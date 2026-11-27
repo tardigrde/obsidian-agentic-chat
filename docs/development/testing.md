@@ -87,4 +87,4 @@ No network (the offline guard throws on a non-loopback host), no fixed ports
 (`listen(0)`), no real waits (`withFakeClock`), one fake DOM (happy-dom), and one
 fake adapter (`test/support/fake-adapter.ts`). `test/ui/` runs the real view and
 `AgentService` with a scripted model. happy-dom has no layout engine, so sizes
-and scrolling stay in e2e. Coverage is advisory.
+and scrolling stay in e2e. Coverage and the CRAP report are advisory: `npm run crap` (after `npm run test:coverage`) ranks functions by complexity and coverage into `coverage/crap.md`; CI puts it in the job summary. It never fails the build.
