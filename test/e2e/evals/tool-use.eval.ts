@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { BudgetTracker, type ObservedRun, type RunUsage, type ToolUseCase } from "../../../scripts/eval/tool-use-core";
 import {
+  EVAL_TEMPERATURE,
   emptyObservation,
   type PlannedRun,
   type RunRecord,
@@ -71,6 +72,7 @@ describe("tool-use eval", function () {
       pathToFileURL(path.join(process.cwd(), "scripts/analyze-session-trace.mjs")).href
     )) as AnalyzerModule;
     await installFixtureOrigin(plan.fixtureBaseUrl);
+    await installEvalTemperature();
     await openChat();
     baseSettings = await configurePlugin();
   });
@@ -229,6 +231,14 @@ async function installFixtureOrigin(baseUrl: string | undefined): Promise<void> 
     if (fixtureOrigin) target.__AGENTIC_CHAT_EVAL_FIXTURE_ORIGIN__ = fixtureOrigin;
     else delete target.__AGENTIC_CHAT_EVAL_FIXTURE_ORIGIN__;
   }, origin);
+}
+
+/** Pin sampling at the documented eval temperature; only the e2e build reads it. */
+async function installEvalTemperature(): Promise<void> {
+  await browser.execute((temperature) => {
+    const target = globalThis as { __AGENTIC_CHAT_EVAL_TEMPERATURE__?: number };
+    target.__AGENTIC_CHAT_EVAL_TEMPERATURE__ = temperature;
+  }, EVAL_TEMPERATURE);
 }
 
 /**
