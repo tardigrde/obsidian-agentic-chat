@@ -47,8 +47,8 @@ export async function captureUndo(app: App, toolName: string, args: unknown): Pr
     if (!path) return null;
     const entry = app.vault.getAbstractFileByPath(path);
     const content = await readExistingContent(app, path, entry);
-    // A file is read as text; restoring a binary from that would corrupt it.
-    if (content?.includes("\uFFFD") || content?.includes("\0")) return null;
+    // The inverse is text; restoring a binary file from it would corrupt it.
+    if (content !== null && (await isBinaryFile(app, path))) return null;
     if (toolName === "write") return contentEntry(path, content);
     if (toolName === "edit" || toolName === "set_properties") return editableContentEntry(path, content);
     if (toolName === "delete") return deleteEntry(app, path, entry, content);
@@ -65,6 +65,19 @@ function stringPath(value: unknown): string {
 function renameEntry(from: string, newPath: unknown): UndoEntry | null {
   const to = stringPath(newPath);
   return from && to ? { kind: "rename", from, to } : null;
+}
+
+/** Whether the bytes on disk are not UTF-8 text. */
+async function isBinaryFile(app: App, path: string): Promise<boolean> {
+  if (typeof app.vault.adapter?.readBinary !== "function") return false;
+  const bytes = new Uint8Array(await app.vault.adapter.readBinary(path));
+  if (bytes.includes(0)) return true;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /** Read a file body from the vault index, falling back to a direct disk read. */

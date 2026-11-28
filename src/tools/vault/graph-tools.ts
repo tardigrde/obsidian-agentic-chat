@@ -35,12 +35,12 @@ export async function inspectProperties(app: App, isIgnored: IgnoreMatcher, note
 export function createSetPropertiesTool(
   app: App,
   isIgnored: IgnoreMatcher,
-  pluginsFolders: readonly string[] = [],
+  pluginsFolder?: string,
 ): AgentTool<typeof SetPropertiesParameters> {
   return {
     ...vaultToolDefinition("set_properties"),
     execute: async (_id, params) => {
-      normalizeMutablePath(isIgnored, pluginsFolders, params.path);
+      normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
       const set: string[] = [];
       const deleted: string[] = [];

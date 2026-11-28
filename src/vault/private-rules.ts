@@ -132,8 +132,8 @@ export function privatePathMessage(path: string, matcher?: PrivateMatcher): stri
  * metadata. The plugins folder is exempt: its skill files are the user's own
  * installs and the agent must still read them.
  */
-export function isUnindexablePath(path: string, pluginsFolders: readonly string[]): boolean {
-  return path.split("/").some((segment) => segment.startsWith(".")) && !pluginsFolderHit(path, pluginsFolders);
+export function isUnindexablePath(path: string, pluginsFolder?: string): boolean {
+  return path.split("/").some((segment) => segment.startsWith(".")) && !pluginsFolderHit(path, pluginsFolder);
 }
 
 /** The note facts from Obsidian's metadata cache: inline and frontmatter tags, and frontmatter. */

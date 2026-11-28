@@ -7,6 +7,8 @@ import { reconcileMovedMcpServers } from "../src/mcp/server-state";
 import { mergeSettings } from "../src/settings-schema";
 import { retiredCommandHint } from "../src/ui/commands";
 import { captureUndo } from "../src/agent/undo";
+import { ToolCallController } from "../src/agent/tool-call-controller";
+import { DEFAULT_SETTINGS } from "../src/settings-schema";
 
 function fileAt(path: string): TFile {
   return Object.assign(new (TFile as unknown as new () => TFile)(), { path });
@@ -65,9 +67,29 @@ describe("mutating vault tools", () => {
   });
 });
 
+describe("a delete the tool would refuse", () => {
+  it("is blocked before any approval card", async () => {
+    const { app } = vaultApp();
+    let asked = 0;
+    const controller = new ToolCallController({
+      app,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "ask", perTool: {} } }),
+      getMode: () => "safe",
+      isPathIgnored: (path: string) => path.endsWith("secret.md"),
+      requestApproval: () => Promise.resolve(void asked++ as never),
+    } as never);
+    const decision = await controller.beforeToolCall({
+      toolCall: { id: "1", name: "delete" },
+      args: { path: "Notes", recursive: true },
+    } as never);
+    expect(decision).toMatchObject({ block: true, reason: expect.stringContaining("holds private or protected content") });
+    expect(asked).toBe(0);
+  });
+});
+
 describe("private rules on notes Obsidian does not index", () => {
   const matcher = createPrivateMatcher("#private", undefined, (path) =>
-    isUnindexablePath(path, [".agentic-plugins"]) ? "unknown" : null,
+    isUnindexablePath(path) ? "unknown" : null,
   );
 
   it("treats a hidden-folder note as private, but not skill files or new notes", () => {
@@ -78,14 +100,23 @@ describe("private rules on notes Obsidian does not index", () => {
 });
 
 describe("undo capture", () => {
-  it("captures no inverse for a binary file, so it cannot restore a corrupt one", async () => {
-    const app = {
+  const appWithBytes = (bytes: Uint8Array) =>
+    ({
       vault: {
-        getAbstractFileByPath: () => fileAt("img.png"),
-        cachedRead: () => Promise.resolve("�PNG\0"),
+        getAbstractFileByPath: () => fileAt("a.md"),
+        cachedRead: () => Promise.resolve(new TextDecoder().decode(bytes)),
+        adapter: { readBinary: () => Promise.resolve(bytes.slice().buffer) },
       },
-    } as unknown as App;
-    await expect(captureUndo(app, "delete", { path: "img.png" })).resolves.toBeNull();
+    }) as unknown as App;
+
+  it("captures no inverse for a binary file, so it cannot restore a corrupt one", async () => {
+    const png = appWithBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    await expect(captureUndo(png, "delete", { path: "a.md" })).resolves.toBeNull();
+  });
+
+  it("keeps undo for a text note that holds a replacement character", async () => {
+    const note = appWithBytes(new TextEncoder().encode("bad � import"));
+    await expect(captureUndo(note, "edit", { path: "a.md" })).resolves.toMatchObject({ kind: "content" });
   });
 });
 

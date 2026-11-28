@@ -23,7 +23,6 @@ import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { type IgnoreMatcher } from "../vault/ignore";
 import { createPrivateMatcher, isUnindexablePath, noteMetadataFromCache } from "../vault/private-rules";
 import { findVaultFile } from "../vault/path-lookup";
-import { DEFAULT_PLUGINS_FOLDER } from "../plugins/loader";
 import type { ReadMemo } from "../vault/read-memo";
 import { formatInstructionsOverlay, loadVaultInstructions } from "./instructions";
 import {
@@ -75,7 +74,7 @@ export async function loadAgentRuntimeResources(
   const ignoreMatcher = createPrivateMatcher(settings.ignoredGlobs, vaultConfigDir, (path) => {
     // NFC-tolerant: a decomposed name on disk must not slip past a composed request.
     const file = findVaultFile(app, path);
-    if (!file) return isUnindexablePath(path, [DEFAULT_PLUGINS_FOLDER, settings.plugins.folder]) ? "unknown" : null;
+    if (!file) return isUnindexablePath(path, settings.plugins.folder) ? "unknown" : null;
     const cache = (app as { metadataCache?: { getFileCache?: (file: TFile) => unknown } }).metadataCache?.getFileCache?.(file);
     return noteMetadataFromCache(cache as Parameters<typeof noteMetadataFromCache>[0]);
   });
@@ -238,7 +237,7 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
       app: options.app,
       isIgnored: options.resources.ignoreMatcher,
       fetcher: options.webDownload ?? createObsidianBinaryFetcher(),
-      blockedFolders: [options.settings.plugins.folder],
+      pluginsFolder: options.settings.plugins.folder,
     }),
     ...(options.askUser ? [createAskUserTool(options.askUser)] : []),
     ...(options.subagentTool ? [options.subagentTool] : []),

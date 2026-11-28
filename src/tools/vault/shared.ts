@@ -18,8 +18,8 @@ export interface VaultToolFactoryContext {
   app: App;
   isIgnored: IgnoreMatcher;
   memo?: ReadMemo;
-  /** Folders the mutating tools must not touch (installed agent plugins). */
-  pluginsFolders: readonly string[];
+  /** The configured plugins folder; the default one is protected either way. */
+  pluginsFolder?: string;
 }
 
 export function normalizeVisibleVaultPath(isIgnored: IgnoreMatcher, path: string): string {
@@ -32,10 +32,10 @@ export function normalizeVisibleVaultPath(isIgnored: IgnoreMatcher, path: string
  * A path a tool may change: visible, not the vault root (an empty path after
  * normalizing `.`, `@`, `./`), and not part of a plugins folder.
  */
-export function normalizeMutablePath(isIgnored: IgnoreMatcher, pluginsFolders: readonly string[], path: string): string {
+export function normalizeMutablePath(isIgnored: IgnoreMatcher, pluginsFolder: string | undefined, path: string): string {
   const normalized = normalizeVisibleVaultPath(isIgnored, path);
   if (!normalized) throw new Error("Path is empty: name a file or folder inside the vault.");
-  const folder = pluginsFolderHit(normalized, pluginsFolders);
+  const folder = pluginsFolderHit(normalized, pluginsFolder);
   if (folder) throw new Error(pluginsFolderMessage(folder));
   return normalized;
 }

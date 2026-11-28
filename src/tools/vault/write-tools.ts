@@ -1,5 +1,4 @@
-import { errorMessage } from "../../utils/errors";
-import { pluginsFolderHit } from "../../vault/path";
+import { assertDeletableTree } from "../../vault/delete-guard";
 import { type App, TAbstractFile, TFile, TFolder } from "obsidian";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { applyExactEditsPartial, type EditApplyResult } from "../../vault/edit";
@@ -30,7 +29,6 @@ import {
   getVisibleVaultFile,
   normalizeMutablePath,
   textResult,
-  trimSlashes,
   untrustedTextResult,
 } from "./shared";
 
@@ -38,12 +36,12 @@ export function createWriteTool(
   app: App,
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
-  pluginsFolders: readonly string[] = [],
+  pluginsFolder?: string,
 ): AgentTool<typeof WriteParameters> {
   return {
     ...vaultToolDefinition("write"),
     execute: async (_id, params) => {
-      const path = normalizeMutablePath(isIgnored, pluginsFolders, params.path);
+      const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       await ensureVaultParentFolder(app, path);
       const existing = findVaultEntry(app, path);
       if (existing instanceof TFolder) {
@@ -67,12 +65,12 @@ export function createEditTool(
   app: App,
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
-  pluginsFolders: readonly string[] = [],
+  pluginsFolder?: string,
 ): AgentTool<typeof EditParameters> {
   return {
     ...vaultToolDefinition("edit"),
     execute: async (_id, params) => {
-      normalizeMutablePath(isIgnored, pluginsFolders, params.path);
+      normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
       // Partial-apply: edits that match are applied, failures are reported per-edit
       // so one bad oldText no longer sinks the whole batch. The result is captured
@@ -146,14 +144,14 @@ export function createRenameTool(
   app: App,
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
-  pluginsFolders: readonly string[] = [],
+  pluginsFolder?: string,
 ): AgentTool<typeof RenameParameters> {
   return {
     ...vaultToolDefinition("rename"),
     execute: async (_id, params) => {
-      normalizeMutablePath(isIgnored, pluginsFolders, params.path);
+      normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
-      const newPath = normalizeMutablePath(isIgnored, pluginsFolders, params.newPath);
+      const newPath = normalizeMutablePath(isIgnored, pluginsFolder, params.newPath);
       // Block both the source (invisible) and the destination (no smuggling into an ignored zone).
       if (findVaultEntry(app, newPath)) {
         throw new Error(`Something already exists at ${newPath}.`);
@@ -172,59 +170,19 @@ export function createDeleteTool(
   app: App,
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
-  pluginsFolders: readonly string[] = [],
+  pluginsFolder?: string,
 ): AgentTool<typeof DeleteParameters> {
   return {
     ...vaultToolDefinition("delete"),
     execute: async (_id, params) => {
-      const path = normalizeMutablePath(isIgnored, pluginsFolders, params.path);
+      const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const recursive = params.recursive === true;
-      if (recursive) await assertDeletableTree(app, path, isIgnored, pluginsFolders);
+      if (recursive) await assertDeletableTree(app, path, isIgnored, pluginsFolder);
       const entry = app.vault.getAbstractFileByPath(path);
       const indexed = entry ? await deleteIndexedEntry(app, entry, path, recursive, memo) : null;
       return indexed ?? deleteStaleEntry(app, path, recursive, memo);
     },
   };
-}
-
-/**
- * A recursive delete takes everything below the folder, so each descendant must
- * pass the same rules as a direct delete. Walks the disk (dot-files are not in
- * the index) and the index. The message names no private path.
- */
-async function assertDeletableTree(
-  app: App,
-  root: string,
-  isIgnored: IgnoreMatcher,
-  pluginsFolders: readonly string[],
-): Promise<void> {
-  const check = (path: string): void => {
-    if (isIgnored(path) || pluginsFolderHit(path, pluginsFolders)) {
-      throw new Error(
-        `Blocked: "${root}" holds private or protected content (Ignored paths, vault metadata, or the plugins folder). Nothing was deleted.`,
-      );
-    }
-  };
-  const walkIndex = (folder: TFolder): void => {
-    for (const child of folder.children) {
-      check(child.path);
-      if (child instanceof TFolder) walkIndex(child);
-    }
-  };
-  const entry = app.vault.getAbstractFileByPath(root);
-  if (entry instanceof TFolder) walkIndex(entry);
-
-  const adapter = app.vault.adapter;
-  if (typeof adapter?.stat !== "function" || (await adapter.stat(root))?.type !== "folder") return;
-  const pending = [root];
-  while (pending.length > 0) {
-    const folder = pending.pop() as string;
-    const listing = await adapter.list(folder).catch((error: unknown) => {
-      throw new Error(`Cannot delete ${root}: unable to inspect it (${errorMessage(error)}). Nothing was deleted.`, { cause: error });
-    });
-    for (const child of [...listing.files, ...listing.folders]) check(trimSlashes(child));
-    pending.push(...listing.folders.map(trimSlashes));
-  }
 }
 
 async function deleteIndexedEntry(

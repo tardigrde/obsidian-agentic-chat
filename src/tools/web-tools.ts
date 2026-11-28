@@ -16,7 +16,7 @@ export interface WebDownloadDeps {
   isIgnored: IgnoreMatcher;
   fetcher: WebBinaryFetcher;
   /** Vault folders `download_file` never writes into. */
-  blockedFolders?: readonly string[];
+  pluginsFolder?: string;
 }
 
 /**

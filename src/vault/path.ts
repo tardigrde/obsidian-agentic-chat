@@ -1,6 +1,6 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
-import { PLUGIN_ID } from "../constants";
+import { DEFAULT_PLUGINS_FOLDER, PLUGIN_ID } from "../constants";
 
 export interface VaultPathOptions {
   /** Permit paths inside this plugin's own folder (used for session storage). */
@@ -51,13 +51,14 @@ export function normalizeLookupPath(path: string): string {
 }
 
 /**
- * Whether `path` is a plugins folder or lies inside one. Package files steer the
- * agent (skills, MCP servers), so the agent's vault tools must not change them.
- * Case-insensitive: macOS and Windows resolve either spelling to the same folder.
+ * The one plugins-folder write rule: the folder that holds `path`, or null.
+ * Package files steer the agent (skills, MCP servers), so no agent tool changes
+ * them. The default folder is protected even when the setting points elsewhere
+ * or a caller passes nothing. Case-insensitive, for macOS and Windows.
  */
-export function pluginsFolderHit(path: string, folders: readonly string[]): string | null {
+export function pluginsFolderHit(path: string, configured?: string): string | null {
   const target = path.normalize("NFC").toLowerCase();
-  for (const folder of folders) {
+  for (const folder of [DEFAULT_PLUGINS_FOLDER, configured ?? ""]) {
     const root = folder.normalize("NFC").replace(/^\/+|\/+$/g, "");
     const lowered = root.toLowerCase();
     if (lowered && (target === lowered || target.startsWith(`${lowered}/`))) return root;

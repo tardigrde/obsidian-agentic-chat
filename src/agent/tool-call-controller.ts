@@ -1,4 +1,4 @@
-import { DEFAULT_PLUGINS_FOLDER } from "../plugins/loader";
+import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
 import { pluginsFolderHit } from "../vault/path";
 import { pluginsFolderMessage } from "../vault/private-rules";
 import type { App } from "obsidian";
@@ -188,7 +188,7 @@ export class AgentToolCallController {
     const checkpoint = this.undoStack.pop();
     if (!checkpoint) return "Nothing to undo.";
     if (typeof checkpoint === "string") {
-      return `The last change (${checkpoint}) cannot be undone here; check the trash. Run /undo again to revert the change before it.`;
+      return `The last change (${checkpoint}) cannot be undone here. If it deleted something, check the trash. Run /undo again to revert the change before it.`;
     }
     const result = await restoreFileCheckpoint(this.app, checkpoint);
     if (result.ok) {
@@ -221,10 +221,11 @@ export class AgentToolCallController {
       await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason });
       return { block: true, reason };
     }
-    const pluginsReason = this.pluginsFolderReason(context.toolCall.name, context.args);
-    if (pluginsReason) {
-      await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: pluginsReason });
-      return { block: true, reason: pluginsReason };
+    // Same rule for writes: no approval card for a change the tool would refuse.
+    const refused = await this.refusedChange(context.toolCall.name, context.args);
+    if (refused) {
+      await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: refused });
+      return { block: true, reason: refused };
     }
     const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
     // Capture the inverse only for allowed mutating calls; a blocked call never
@@ -294,9 +295,10 @@ export class AgentToolCallController {
     return undefined;
   }
 
-  private pluginsFolderReason(toolName: string, args: unknown): string | null {
+  /** Why a mutating call must fail (plugins folder, protected content below a folder), or null. */
+  private async refusedChange(toolName: string, args: unknown): Promise<string | null> {
     if (!UNDOABLE_TOOLS.has(toolName)) return null;
-    const folders = [DEFAULT_PLUGINS_FOLDER, this.getSettings().plugins?.folder ?? DEFAULT_PLUGINS_FOLDER];
+    const configured = this.getSettings().plugins?.folder;
     const record = (args ?? {}) as Record<string, unknown>;
     for (const key of ["path", "newPath"]) {
       const raw = record[key];
@@ -307,8 +309,15 @@ export class AgentToolCallController {
       } catch {
         continue;
       }
-      const folder = pluginsFolderHit(path, folders);
+      const folder = pluginsFolderHit(path, configured);
       if (folder) return pluginsFolderMessage(folder);
+      if (toolName !== "delete" || record.recursive !== true || !path) continue;
+      try {
+        await assertDeletableTree(this.app, path, this.isPathIgnored ?? (() => false), configured);
+      } catch (error) {
+        // A folder the guard cannot inspect goes on: the tool checks again and fails closed.
+        if (error instanceof DeleteRefusedError) return error.message;
+      }
     }
     return null;
   }
