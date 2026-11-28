@@ -372,12 +372,29 @@ async function waitForApprovalCard() {
 
 async function allowApproval(): Promise<void> {
   const modal = await waitForApprovalCard();
-  await browser.execute(() => {
-    const allow = document.querySelector<HTMLButtonElement>('[data-ac="approval"]:not(.is-resolved) [data-ac="approval-allow"]');
-    if (!allow || allow.disabled) throw new Error("approval Allow button is not ready");
-    allow.click();
-  });
+  const allow = await modal.$('[data-ac="approval-allow"]');
+  await allow.waitForExist({ timeout: 5_000 });
+  try {
+    await allow.click();
+  } catch (error) {
+    // Flaky in CI only, cause unknown: report what the pointer would hit.
+    throw new Error(`${String(error)}\nAllow hit test: ${await describeAllowHitTest()}`);
+  }
   await modal.waitForExist({ reverse: true, timeout: 5_000 });
+}
+
+async function describeAllowHitTest(): Promise<string> {
+  return await browser.execute(() => {
+    const button = document.querySelector('[data-ac="approval"]:not(.is-resolved) [data-ac="approval-allow"]');
+    if (!button) return "no pending Allow button";
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return JSON.stringify({
+      rect: [rect.x, rect.y, rect.width, rect.height],
+      viewport: [window.innerWidth, window.innerHeight],
+      hit: hit ? hit.outerHTML.slice(0, 200) : null,
+    });
+  });
 }
 
 async function denyApprovalAndWaitForNextTarget(path: string): Promise<void> {

@@ -22,10 +22,10 @@ Bring your own model: OpenRouter, Ollama, or an OpenAI-compatible gateway.
 - **You see every step.** Each turn has one activity line (`Read 4 notes,
   edited 1`); click it to see every tool call with its arguments, result, and
   timing.
-- **It asks first.** By default, writes, edits, renames, and deletes ask first
-  in an approval card in the chat, with a diff; YOLO mode or a per-tool allow
-  skips the card. `/undo` reverts the last change. Deletes go to trash; if no
-  trash works, the file is removed permanently and the result says so.
+- **It asks first.** By default, writes, edits, renames, and deletes show an
+  approval card in the chat, with a diff. YOLO mode or a per-tool allow skips the
+  card. `/undo` reverts the last change. Deletes go to trash; if no trash works,
+  the file is removed permanently and the result says so.
 - **Private by default.** OpenRouter requests go only to zero-data-retention,
   no-training endpoints. Or run fully local with Ollama. No telemetry.
 - **Vault-native.** Renames update backlinks, frontmatter goes through
