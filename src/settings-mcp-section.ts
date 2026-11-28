@@ -367,7 +367,7 @@ export class McpSettingsSection {
 
     items.push(
       row("Approval", (setting) => {
-        setting.setDesc("Gate every tool call from this server.").addDropdown((dropdown) =>
+        setting.setDesc("Default for this server's tools. A per-tool setting replaces it.").addDropdown((dropdown) =>
           dropdown
             .addOption("ask", "Ask each time")
             .addOption("allow", "Allow automatically")
