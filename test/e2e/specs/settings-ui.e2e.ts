@@ -454,7 +454,7 @@ describe("agentic-chat settings UI", function () {
     await setSettingTextByPlaceholder("https://mcp.example.com/mcp", "https://docs.example.com/mcp");
     await clickMcpAddButton("Add MCP server");
     await waitForSetting("Approval");
-    expect(await readSettingText("Approval")).toContain("A per-tool setting replaces it.");
+    expect(await readSettingsBodyText()).toContain("A per-tool setting replaces it.");
     await setSettingSelect("Approval", "allow");
     await openMcpAdvancedFolds();
     await setSettingSelect("Authentication", "header");
