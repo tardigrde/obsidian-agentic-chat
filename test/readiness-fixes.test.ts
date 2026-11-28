@@ -95,6 +95,7 @@ describe("a recursive delete that fails halfway", () => {
       getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "allow", perTool: { delete: "allow" } } }),
       getMode: () => "safe",
       getTools: () => [],
+      subagentRegistry: { takePendingErrorDetails: () => undefined },
     } as never);
     const args = { path: "Notes", recursive: true };
     const toolCall = { id: "1", name: "delete" };
