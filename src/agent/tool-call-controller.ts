@@ -141,7 +141,7 @@ export class AgentToolCallController {
   /** A string is a barrier: the label of a change that `/undo` cannot revert. */
   private undoStack: (FileCheckpoint | string)[] = [];
   /** Undo records captured pre-execution, keyed by tool call id, pending success. */
-  private readonly pendingBarriers = new Map<string, string>();
+  private readonly pendingBarriers = new Map<string, { label: string; partial: boolean }>();
   private pendingUndo = new Map<string, FileCheckpoint>();
   /** Token for the active turn; a stop only blocks calls that share this token. */
   private currentTurn: object = {};
@@ -232,7 +232,11 @@ export class AgentToolCallController {
     // runs, so it has nothing to undo.
     if (!decision && UNDOABLE_TOOLS.has(context.toolCall.name)) {
       const entry = await captureUndo(this.app, context.toolCall.name, context.args);
-      if (!entry) this.pendingBarriers.set(context.toolCall.id, undoBarrierLabel(context.toolCall.name, context.args));
+      if (!entry) {
+        // A recursive delete can fail halfway, with entries already gone.
+        const partial = (context.args as { recursive?: unknown } | undefined)?.recursive === true;
+        this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial });
+      }
       if (entry) {
         const checkpoint = createFileCheckpointFromUndo({
           toolCallId: context.toolCall.id,
@@ -263,9 +267,7 @@ export class AgentToolCallController {
     const barrier = this.pendingBarriers.get(context.toolCall.id);
     if (barrier) {
       this.pendingBarriers.delete(context.toolCall.id);
-      // A recursive delete can fail halfway, with entries already gone.
-      const partial = (context.args as { recursive?: unknown } | undefined)?.recursive === true;
-      if (!context.isError || partial) this.undoStack.push(barrier);
+      if (!context.isError || barrier.partial) this.undoStack.push(barrier.label);
     }
     // Error-path subagent dispatches throw, so the harness's error `toolResult`
     // would otherwise have empty `details` — inject the persisted dispatch card

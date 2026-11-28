@@ -94,7 +94,7 @@ describe("a recursive delete that fails halfway", () => {
       app,
       getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "allow", perTool: { delete: "allow" } } }),
       getMode: () => "safe",
-      requestApproval: () => Promise.resolve("allow" as never),
+      getTools: () => [],
     } as never);
     const args = { path: "Notes", recursive: true };
     const toolCall = { id: "1", name: "delete" };
