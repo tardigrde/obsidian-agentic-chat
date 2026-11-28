@@ -13,7 +13,12 @@ if (!targetVersion) {
 function setVersion(path) {
   const text = readFileSync(path, "utf8");
   const current = JSON.parse(text).version;
-  writeFileSync(path, text.replace(`"version": "${current}"`, `"version": "${targetVersion}"`));
+  const next = text.replace(`"version": "${current}"`, `"version": "${targetVersion}"`);
+  // A miss, or a hit on an earlier nested "version", must not pass silently.
+  if (JSON.parse(next).version !== targetVersion) {
+    throw new Error(`could not set the version in ${path}`);
+  }
+  writeFileSync(path, next);
 }
 
 setVersion("package.json");

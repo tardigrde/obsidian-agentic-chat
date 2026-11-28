@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +22,7 @@ describe("scripts/version-bump.mjs", () => {
 
     const after = (file: string): string => readFileSync(join(dir, file), "utf8");
     for (const file of ["package.json", "manifest.json"]) {
+      expect((JSON.parse(after(file)) as { version: string }).version).toBe(NEXT);
       expect(after(file)).toBe((before.get(file) as string).replace(`"version": "${current}"`, `"version": "${NEXT}"`));
     }
     const lock = JSON.parse(after("package-lock.json")) as { version: string; packages: Record<string, { version: string }> };
@@ -32,5 +33,18 @@ describe("scripts/version-bump.mjs", () => {
       .filter((line, index) => line !== oldLines[index]);
     expect(changedLockLines).toHaveLength(2);
     expect((JSON.parse(after("versions.json")) as Record<string, string>)[NEXT]).toBe(minApp);
+  });
+
+  it("fails and writes nothing when it cannot set the version", () => {
+    dir = mkdtempSync(join(tmpdir(), "version-bump-"));
+    for (const file of FILES) copyFileSync(file, join(dir, file));
+    // Valid JSON without the "key": "value" spacing the script replaces.
+    const compact = JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")));
+    writeFileSync(join(dir, "package.json"), compact);
+
+    expect(() => execFileSync(process.execPath, [resolve("scripts/version-bump.mjs"), NEXT], { cwd: dir, stdio: "pipe" })).toThrow(
+      /could not set the version/,
+    );
+    expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(compact);
   });
 });

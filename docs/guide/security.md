@@ -9,7 +9,7 @@ leaves your device, see the [Privacy model](./privacy.md).
 - The web, only with **Web access** on.
 - Remote MCP servers, only the ones you enable.
 
-It has no shell, runs no code, and starts no processes.
+The agent has no shell, runs no code, and cannot start a process.
 
 ## What asks first
 
@@ -21,7 +21,9 @@ It has no shell, runs no code, and starts no processes.
 | `web_search`, `fetch_url` (with **Web access** on) | Runs |
 | Explorer subagent | Runs. It cannot ask you, so a call that needs approval is denied |
 
-You can set **allow**, **ask**, or **deny** per tool. A deny always wins.
+You can set **allow**, **ask**, or **deny** per tool. A per-tool **deny** always
+wins. For an MCP tool, its per-tool setting replaces the server setting, so a
+tool set to allow runs even if its server is set to deny.
 
 These turn the question off:
 
