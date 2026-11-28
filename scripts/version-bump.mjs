@@ -8,9 +8,21 @@ if (!targetVersion) {
   process.exit(1);
 }
 
-const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
-packageJson.version = targetVersion;
-writeFileSync("package.json", JSON.stringify(packageJson, null, 2) + "\n");
+// These two are hand-formatted: replace the version string only. Re-serializing
+// them would expand their inline objects.
+function setVersion(path) {
+  const text = readFileSync(path, "utf8");
+  const current = JSON.parse(text).version;
+  const next = text.replace(`"version": "${current}"`, `"version": "${targetVersion}"`);
+  // A miss, or a hit on an earlier nested "version", must not pass silently.
+  if (JSON.parse(next).version !== targetVersion) {
+    throw new Error(`could not set the version in ${path}`);
+  }
+  writeFileSync(path, next);
+}
+
+setVersion("package.json");
+setVersion("manifest.json");
 
 const packageLock = JSON.parse(readFileSync("package-lock.json", "utf8"));
 packageLock.version = targetVersion;
@@ -18,8 +30,6 @@ if (packageLock.packages?.[""]) packageLock.packages[""].version = targetVersion
 writeFileSync("package-lock.json", JSON.stringify(packageLock, null, 2) + "\n");
 
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
-manifest.version = targetVersion;
-writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 const versions = JSON.parse(readFileSync("versions.json", "utf8"));
 versions[targetVersion] = manifest.minAppVersion;

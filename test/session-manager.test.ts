@@ -292,3 +292,32 @@ describe("ObsidianSessionManager.deleteSession", () => {
   });
 });
 
+
+describe("session header plugin version", () => {
+  const header = (adapter: MemoryAdapter, path: string) => parseSessionEntries(adapter.files.get(path) ?? "")[0];
+
+  it("records the release that created the session and keeps it across a rewrite", async () => {
+    const adapter = new MemoryAdapter();
+    const sm = new ObsidianSessionManager(
+      adapter.asDataAdapter(),
+      "sessions",
+      "vault:test",
+      new SessionWriteRegistry(),
+      "1.2.3",
+    );
+    const { path } = await sm.createSession(DEFAULTS);
+    expect(header(adapter, path)).toMatchObject({ type: "session", version: 1, pluginVersion: "1.2.3" });
+
+    await sm.rewriteMessages([userMessage("rewound")]);
+    expect(header(adapter, path)).toMatchObject({ pluginVersion: "1.2.3" });
+  });
+
+  it("takes the version from the plugin manifest", async () => {
+    const adapter = new MemoryAdapter();
+    const app = { vault: { adapter: adapter.asDataAdapter(), getName: () => "test", configDir: ".obsidian" } };
+    const plugin = { manifest: { id: "agentic-chat", version: "9.8.7", dir: ".obsidian/plugins/agentic-chat" } };
+    const sm = ObsidianSessionManager.forPlugin(app as never, plugin as never, new SessionWriteRegistry());
+    const { path } = await sm.createSession(DEFAULTS);
+    expect(header(adapter, path)).toMatchObject({ pluginVersion: "9.8.7" });
+  });
+});

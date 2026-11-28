@@ -121,6 +121,7 @@ export class ObsidianSessionManager {
   private readonly adapter: DataAdapter;
   private readonly sessionDir: string;
   private readonly cwd: string;
+  private readonly pluginVersion: string | undefined;
   private sessionFile: string | null = null;
   private entries: SessionEntry[] = [];
   private leafId: string | null = null;
@@ -152,7 +153,9 @@ export class ObsidianSessionManager {
     sessionDir: string,
     cwd: string,
     registry: SessionWriteRegistry,
+    pluginVersion?: string,
   ) {
+    this.pluginVersion = pluginVersion;
     this.adapter = adapter;
     this.sessionDir = normalizeFolderPath(sessionDir, { allowPluginInternals: true });
     this.cwd = cwd;
@@ -171,6 +174,7 @@ export class ObsidianSessionManager {
       getPluginSessionDir(app, plugin),
       `obsidian-vault:${app.vault.getName()}`,
       registry,
+      plugin.manifest.version,
     );
   }
 
@@ -181,7 +185,7 @@ export class ObsidianSessionManager {
     const fileTimestamp = timestamp.replace(/[:.]/g, "-");
     this.sessionFile = `${this.sessionDir}/${fileTimestamp}_${sessionId}.jsonl`;
     this.beginConversation();
-    this.entries = [createSessionHeader(sessionId, this.cwd, timestamp)];
+    this.entries = [createSessionHeader(sessionId, this.cwd, timestamp, this.pluginVersion)];
     this.leafId = null;
     this.fullCheckpointPaths = new Set();
     await this.adapter.write(this.sessionFile, serializeSessionEntries(this.entries));
