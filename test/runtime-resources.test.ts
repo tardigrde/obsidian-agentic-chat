@@ -70,6 +70,19 @@ function settings(overrides: SettingsOverrides = {}): AgenticChatSettings {
     ...overrides,
     web: { ...DEFAULT_SETTINGS.web, ...(overrides.web ?? {}) },
     mcp: { ...DEFAULT_SETTINGS.mcp, ...(overrides.mcp ?? {}) },
+    // Fixture packages are explicitly enabled: the loader treats a missing key
+    // as disabled now, and these tests exercise loading, not the default.
+    plugins: {
+      ...DEFAULT_SETTINGS.plugins,
+      ...(overrides.plugins ?? {}),
+      enabled: { tools: true, "mcp-server": true, ...(overrides.plugins?.enabled ?? {}) },
+    },
+  };
+}
+
+function pluginMcpState(enabled = true): AgenticChatSettings["plugins"]["mcpState"] {
+  return {
+    [enabledPluginServer().id]: createMcpServerState(enabledPluginServer().id, { enabled }),
   };
 }
 
@@ -207,12 +220,6 @@ describe("agent runtime resources", () => {
       artifactStore: noopArtifactStore,
       askUser: async () => "answer",
       subagentTool,
-      skillScaffolder: {
-        packageExists: async () => false,
-        async scaffoldSkill() {
-          return { rootPath: ".agentic-plugins/x", name: "x", updated: false, skills: 1 };
-        },
-      },
     });
 
     // The core set the model always gets; nothing else.
@@ -234,7 +241,7 @@ describe("agent runtime resources", () => {
       "current_time",
       "search_tools",
     ]);
-    expect(deferred.map((tool) => tool.name)).toEqual(["create_skill", "import_document"]);
+    expect(deferred.map((tool) => tool.name)).toEqual(["import_document"]);
   });
 
   it("includes discovered MCP tools from plugins in the parent tool snapshot", async () => {
@@ -256,7 +263,10 @@ describe("agent runtime resources", () => {
     );
     const resources = await loadAgentRuntimeResources(
       app,
-      settings({ mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1", servers: [enabledPluginServer()] } }),
+      settings({
+        mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
+        plugins: { ...DEFAULT_SETTINGS.plugins, mcpState: pluginMcpState() },
+      }),
       mcpFetcher(),
     );
 
@@ -264,7 +274,7 @@ describe("agent runtime resources", () => {
     const build = () =>
       buildAgentParentTools({
         app: { vault: {}, workspace: {} } as unknown as App,
-        settings: settings({ mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1", servers: [] } }),
+        settings: settings({ mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" } }),
         resources,
         readMemo: new ReadMemo(),
         webFetch: noopFetcher,
@@ -299,7 +309,7 @@ describe("agent runtime resources", () => {
     );
     const serverId = pluginMcpServerId("mcp-server", "docs");
     const loaded = settings({
-      mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1", servers: [] },
+      mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
       plugins: {
         ...DEFAULT_SETTINGS.plugins,
         mcpState: {
@@ -348,7 +358,10 @@ describe("agent runtime resources", () => {
     const { value: resources } = await withFakeClock(() =>
       loadAgentRuntimeResources(
         app,
-        settings({ mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1", servers: [enabledPluginServer()] } }),
+        settings({
+          mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
+          plugins: { ...DEFAULT_SETTINGS.plugins, mcpState: pluginMcpState() },
+        }),
         async () => ({ status: 500, text: "server down", headers: {} }),
       ),
     );

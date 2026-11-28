@@ -92,6 +92,29 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
 
 });
 
+describe("session format version", () => {
+  it("lists a newer session but refuses to load it, leaving the file untouched", async () => {
+    const { sm, adapter } = manager();
+    const content = [
+      JSON.stringify({
+        type: "session",
+        version: 2,
+        id: "future",
+        timestamp: "2026-06-13T00:00:00.000Z",
+        cwd: "vault:test",
+      }),
+      JSON.stringify({ type: "message", id: "m1", parentId: null, timestamp: "t", message: userMessage("from the future") }),
+    ].join("\n") + "\n";
+    await adapter.mkdir("sessions");
+    await adapter.write("sessions/future.jsonl", content);
+
+    const listed = await sm.listSessions();
+    expect(listed.map((info) => info.path)).toContain("sessions/future.jsonl");
+    await expect(sm.loadSession("sessions/future.jsonl")).rejects.toThrow(/newer version/i);
+    expect(adapter.files.get("sessions/future.jsonl")).toBe(content);
+  });
+});
+
 describe("legacy session compatibility", () => {
   it("loads a session that still contains a plan_tracker entry", async () => {
     const { sm, adapter } = manager();
@@ -269,3 +292,32 @@ describe("ObsidianSessionManager.deleteSession", () => {
   });
 });
 
+
+describe("session header plugin version", () => {
+  const header = (adapter: MemoryAdapter, path: string) => parseSessionEntries(adapter.files.get(path) ?? "")[0];
+
+  it("records the release that created the session and keeps it across a rewrite", async () => {
+    const adapter = new MemoryAdapter();
+    const sm = new ObsidianSessionManager(
+      adapter.asDataAdapter(),
+      "sessions",
+      "vault:test",
+      new SessionWriteRegistry(),
+      "1.2.3",
+    );
+    const { path } = await sm.createSession(DEFAULTS);
+    expect(header(adapter, path)).toMatchObject({ type: "session", version: 1, pluginVersion: "1.2.3" });
+
+    await sm.rewriteMessages([userMessage("rewound")]);
+    expect(header(adapter, path)).toMatchObject({ pluginVersion: "1.2.3" });
+  });
+
+  it("takes the version from the plugin manifest", async () => {
+    const adapter = new MemoryAdapter();
+    const app = { vault: { adapter: adapter.asDataAdapter(), getName: () => "test", configDir: ".obsidian" } };
+    const plugin = { manifest: { id: "agentic-chat", version: "9.8.7", dir: ".obsidian/plugins/agentic-chat" } };
+    const sm = ObsidianSessionManager.forPlugin(app as never, plugin as never, new SessionWriteRegistry());
+    const { path } = await sm.createSession(DEFAULTS);
+    expect(header(adapter, path)).toMatchObject({ pluginVersion: "9.8.7" });
+  });
+});

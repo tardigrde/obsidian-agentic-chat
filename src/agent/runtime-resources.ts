@@ -14,7 +14,6 @@ import { createDocumentTools } from "../tools/document-tools";
 import { createObsidianBinaryFetcher, type WebBinaryFetcher, type WebFetcher } from "../tools/web-fetch";
 import { createAskUserTool, type AskUserHandler } from "../tools/ask-user-tool";
 import { createSkillTool } from "../tools/skill-tool";
-import { createCreateSkillTool, type SkillScaffolder } from "../tools/skill-tools";
 import { createCurrentTimeTool } from "../tools/current-time-tool";
 import { createMcpFetcher } from "../mcp/fetcher";
 import { createMcpToolsWithDiagnostics, type McpServerDiagnostic } from "../mcp/tools";
@@ -30,7 +29,7 @@ import {
   formatAgentRolesForSystemPrompt,
   loadAgentRoles,
 } from "./subagents";
-import { buildSystemPrompt } from "./system-prompt";
+import { DEFAULT_SYSTEM_PROMPT, buildSystemPrompt } from "./system-prompt";
 import {
   LoadedToolSet,
   createSearchToolsTool,
@@ -97,7 +96,7 @@ export async function loadAgentRuntimeResources(
     : { proxyUrl: settings.network.proxyUrl, noProxy: settings.network.noProxy };
   // Plugin mcp.json is the source of truth for server shape; client-owned
   // state (enabled/approval/auth/knownTools/oauth) lives in settings.plugins.mcpState
-  // keyed by stable id. No merge with settings.mcp.servers — the two cannot diverge.
+  // keyed by stable id. There is no second server list in settings.
   const pluginServers = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.mcpServers);
   const mcpServers = resolveMcpServers(settings, pluginServers);
   // Plugin servers are runtime copies: their shape comes from mcp.json and their
@@ -149,7 +148,7 @@ export function composeAgentSystemPrompt(
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
     webToolsOffNotice(settings),
   ];
-  return buildSystemPrompt(settings.systemPrompt, resources.skills, overlays);
+  return buildSystemPrompt(DEFAULT_SYSTEM_PROMPT, resources.skills, overlays);
 }
 
 /**
@@ -212,8 +211,6 @@ export interface BuildAgentParentToolsOptions {
   artifactStore?: ToolArtifactStoreLike;
   askUser?: AskUserHandler;
   subagentTool?: AgentTool;
-  /** When present, the agent gets a deferred `create_skill` tool backed by the New skill wizard writer. */
-  skillScaffolder?: SkillScaffolder;
   /** Deferred tools loaded in this session; `search_tools` adds to it. */
   loadedTools?: LoadedToolSet;
   /** Clock for `current_time`; tests inject a fixed one. */
@@ -246,7 +243,6 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
     ...(artifactTool ? [artifactTool] : []),
     createCurrentTimeTool(options.now),
     // Deferred: listed in the system prompt, loaded by search_tools.
-    ...(options.skillScaffolder ? [createCreateSkillTool(options.skillScaffolder)] : []),
     ...createDocumentTools(options.app, options.artifactStore),
     ...options.resources.mcpTools,
   ];

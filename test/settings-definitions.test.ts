@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { App, SettingDefinitionGroup, SettingDefinitionPage } from "obsidian";
 import { AgenticChatSettingTab } from "../src/settings";
-import { createMcpServerSettings } from "../src/mcp/settings";
+import { secretInputDef } from "../src/settings-definition-kit";
+import { perToolApprovalRows } from "../src/settings-tab-agent";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 import { SETTINGS_TABS } from "../src/settings-tabs";
+import { TOOL_CATALOG } from "../src/tools/tool-catalog";
 
 function makeHarness(mutate?: (settings: typeof DEFAULT_SETTINGS) => void) {
   const settings = structuredClone(DEFAULT_SETTINGS);
@@ -24,7 +26,6 @@ function makeHarness(mutate?: (settings: typeof DEFAULT_SETTINGS) => void) {
     saveSettings: async () => {
       calls.saves += 1;
     },
-    requestModeChange: async () => true,
     pluginService: {
       hasCache: () => false,
       hasRetainedImportBackup: () => false,
@@ -54,6 +55,61 @@ function groups(page: SettingDefinitionPage): Array<SettingDefinitionGroup & { i
     return "type" in item && (item.type === "group" || item.type === "list");
   });
 }
+
+describe("secret inputs", () => {
+  function renderSecret(hasValue: boolean): { placeholder: string; values: string[] } {
+    let placeholder = "";
+    const values: string[] = [];
+    const text = {
+      inputEl: { type: "" },
+      setPlaceholder(value: string) {
+        placeholder = value;
+        return this;
+      },
+      setValue(value: string) {
+        values.push(value);
+        return this;
+      },
+      onChange() {
+        return this;
+      },
+    };
+    const setting = {
+      setDesc() {
+        return this;
+      },
+      addText(callback: (component: typeof text) => void) {
+        callback(text);
+        return this;
+      },
+      addButton() {
+        return this;
+      },
+    };
+    secretInputDef(
+      {
+        name: "API key",
+        desc: "Stored with Obsidian secret storage.",
+        placeholder: "paste key",
+        hasValue: () => hasValue,
+        onSet: async () => {},
+        onForget: async () => {},
+      },
+      () => {},
+    ).render?.(setting as never, {} as never);
+    return { placeholder, values };
+  }
+
+  it("shows dots when a value is stored, and never puts the value in the field", () => {
+    const stored = renderSecret(true);
+    expect(stored.placeholder).toBe("••••••••");
+    expect(stored.values).toEqual([""]);
+  });
+
+  it("keeps the normal placeholder when no value is stored", () => {
+    expect(renderSecret(false).placeholder).toBe("paste key");
+  });
+});
 
 describe("declarative settings definitions", () => {
   it("exposes exactly the three tabs from the pure tab map, in order", () => {
@@ -86,10 +142,15 @@ describe("declarative settings definitions", () => {
       expect.arrayContaining(["Model provider", "HTTP proxy", "No proxy", "OpenRouter API key", "Model"]),
     );
     expect(names("agent")).toEqual(
-      expect.arrayContaining(["Permission mode", "Temperature", "System prompt", "Auto-compaction"]),
+      expect.arrayContaining(["Auto-compaction"]),
     );
     expect(names("approval")).toEqual(
       expect.arrayContaining(["Before mutating tools", "Per-tool overrides"]),
+    );
+    // One row for every tool in the one catalog, so no built-in tool is missing
+    // an approval override.
+    expect(names("approval")).toEqual(
+      expect.arrayContaining(TOOL_CATALOG.map((entry) => entry.label)),
     );
     expect(names("mcp")).toEqual(
       expect.arrayContaining(["Enable MCP", "HTTP proxy", "No proxy", "Add MCP server"]),
@@ -103,30 +164,59 @@ describe("declarative settings definitions", () => {
     expect(Object.prototype.hasOwnProperty.call(AgenticChatSettingTab.prototype, "display")).toBe(false);
   });
 
+  it("keys every per-tool approval row by a real catalog tool and shows its real default", () => {
+    const catalogNames = new Set(TOOL_CATALOG.map((entry) => entry.name));
+    const rows = perToolApprovalRows(DEFAULT_SETTINGS);
+    expect(rows.map((row) => row.toolName)).toEqual(TOOL_CATALOG.map((entry) => entry.name));
+    for (const row of rows) {
+      expect(catalogNames.has(row.toolName), row.toolName).toBe(true);
+      const entry = TOOL_CATALOG.find((candidate) => candidate.name === row.toolName);
+      expect(row.defaultLabel).toBe(`Default (${entry?.mutating ? DEFAULT_SETTINGS.approval.mutating : "allow"})`);
+    }
+    expect(rows.find((row) => row.toolName === "read")?.defaultLabel).toBe("Default (allow)");
+    expect(rows.find((row) => row.toolName === "write")?.defaultLabel).toBe("Default (ask)");
+    expect(rows.find((row) => row.toolName === "subagent")?.defaultLabel).toBe("Default (allow)");
+  });
+
+  it("says that a folder delete still asks when the Delete default is allow", () => {
+    const label = (mutating: "allow" | "ask") =>
+      perToolApprovalRows({ ...DEFAULT_SETTINGS, approval: { mutating, perTool: {} } }).find(
+        (row) => row.toolName === "delete",
+      )?.defaultLabel;
+
+    expect(label("allow")).toBe("Default (allow, folders ask)");
+    expect(label("ask")).toBe("Default (ask)");
+  });
+
+  it("rebuilds the rows when the global mutating policy changes, so the Default labels follow it", async () => {
+    const { tab } = makeHarness();
+    let updates = 0;
+    (tab as unknown as { update: () => void }).update = () => {
+      updates += 1;
+    };
+
+    await tab.setControlValue("approval.mutating", "allow");
+
+    expect(updates).toBe(1);
+  });
+
   it("reads and writes nested control keys through the plugin settings", async () => {
     const { tab, settings, calls } = makeHarness();
-    expect(tab.getControlValue("web.maxResults")).toBe(DEFAULT_SETTINGS.web.maxResults);
+    expect(tab.getControlValue("notifications.costCapUsd")).toBe(DEFAULT_SETTINGS.notifications.costCapUsd);
 
     await tab.setControlValue("network.proxyUrl", "  http://192.0.2.10:3128/  ");
     await tab.setControlValue("privacy.denyDataCollection", false);
-    await tab.setControlValue("web.maxResults", 9);
+    await tab.setControlValue("notifications.costCapUsd", 9);
 
     expect(settings.network.proxyUrl).toBe("http://192.0.2.10:3128/");
     expect(settings.privacy.denyDataCollection).toBe(false);
-    expect(settings.web.maxResults).toBe(9);
+    expect(settings.notifications.costCapUsd).toBe(9);
     expect(calls.saves).toBe(3);
   });
 
-  it("rebuilds the MCP section when MCP is enabled and servers change", () => {
+  it("rebuilds the MCP section when MCP is enabled", () => {
     const { tab } = makeHarness((next) => {
       next.mcp.enabled = true;
-      next.mcp.servers = [
-        createMcpServerSettings({
-          id: "docs",
-          name: "Docs MCP",
-          url: "https://docs.example.com/mcp",
-        }),
-      ];
     });
     const mcp = pages(tab)
       .flatMap((page) => groups(page))

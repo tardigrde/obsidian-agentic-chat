@@ -3,18 +3,17 @@ import type { App } from "obsidian";
 import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
-import { activeModelConfig, apiKeyForProvider } from "../settings-schema";
+import { activeModelConfig, apiKeyForProvider, DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
 import { buildModel, type ModelConfig } from "../llm/models";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
-import { createSkillTool } from "../tools/skill-tool";
 import { createVaultTools } from "../tools/vault-tools";
 import { createSubagentTool, SubagentRegistry, type SubagentBackgroundHooks } from "../tools/subagent-tool";
 import { createWebTools } from "../tools/web-tools";
 import type { WebFetcher } from "../tools/web-fetch";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import { ReadMemo } from "../vault/read-memo";
-import { resolveModePolicy } from "./modes";
+import { type AgentMode, DEFAULT_MODE, resolveModePolicy } from "./modes";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { CHILD_PROMPT_OPENING, type AgentRole } from "./subagents";
 import type { AfterToolCallContext, AgentToolCallController, BeforeToolCallContext } from "./tool-call-controller";
@@ -22,6 +21,8 @@ import type { AfterToolCallContext, AgentToolCallController, BeforeToolCallConte
 export interface SubagentRuntimeOptions {
   app: App;
   getSettings: () => AgenticChatSettings;
+  /** Shared runtime posture; defaults to Safe for headless runtimes. */
+  getMode?: () => AgentMode;
   getResources: () => AgentRuntimeResources;
   buildStreamFn: () => StreamFn;
   recordUsage: (usage: Usage, dispatchId: string) => void;
@@ -40,6 +41,7 @@ export interface SubagentRuntimeOptions {
 export class AgentSubagentRuntime {
   private readonly app: App;
   private readonly getSettings: () => AgenticChatSettings;
+  private readonly getMode: () => AgentMode;
   private readonly getResources: () => AgentRuntimeResources;
   private readonly buildStreamFn: () => StreamFn;
   private readonly recordUsage: (usage: Usage, dispatchId: string) => void;
@@ -54,6 +56,7 @@ export class AgentSubagentRuntime {
   constructor(options: SubagentRuntimeOptions) {
     this.app = options.app;
     this.getSettings = options.getSettings;
+    this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     this.getResources = options.getResources;
     this.buildStreamFn = options.buildStreamFn;
     this.recordUsage = options.recordUsage;
@@ -68,7 +71,7 @@ export class AgentSubagentRuntime {
       getProfiles: () => this.getResources().profiles,
       createChildAgent: (profile) => this.createChildAgent(profile),
       recordUsage: this.recordUsage,
-      maxParallel: () => this.getSettings().maxParallelSubagents,
+      maxParallel: () => DEFAULT_PARALLEL_SUBAGENTS,
       registry: this.registry,
       artifactStore: this.artifactStore,
       background: this.background,
@@ -85,7 +88,6 @@ export class AgentSubagentRuntime {
     const childNamespace = this.nextChildNamespace();
     // Strip tools the user explicitly denied before the child is created.
     // Allowed child calls still flow through the parent tool-call controller.
-    const skills = this.getResources().skills;
     // Read the private rules when each check runs, not when the child is built: a
     // retained child is continued later, after an Ignored-paths edit (review of #429).
     const isPrivate: PrivateMatcher = Object.assign((path: string) => this.getResources().ignoreMatcher(path), {
@@ -96,9 +98,8 @@ export class AgentSubagentRuntime {
       ...createVaultTools(this.app, isPrivate, new ReadMemo()),
       ...createWebTools(settings.web, this.webFetch, this.artifactStore),
       ...(artifactTool ? [artifactTool] : []),
-      createSkillTool(this.app, skills, isPrivate),
     ].filter(
-      (tool) => resolveModePolicy(settings.mode, settings.approval, tool.name).policy !== "deny",
+      (tool) => resolveModePolicy(this.getMode(), settings.approval, tool.name).policy !== "deny",
     );
     const tools = filterChildTools(childTools, profile.toolAllowlist ?? []);
     const child = new Agent({

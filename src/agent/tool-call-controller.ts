@@ -1,16 +1,16 @@
 import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
+import { type AgentMode, DEFAULT_MODE } from "./modes";
 import type { ApprovalAuditInput, CheckpointAuditInput } from "./action-audit-log";
 import {
   createFileCheckpointFromUndo,
   restoreFileCheckpoint,
   type FileCheckpoint,
 } from "./file-checkpoints";
-import { type ApprovalPolicy, getPerToolApproval } from "./approval";
+import { type ApprovalPolicy } from "./approval";
 import { resolveToolPolicy } from "./approval-policy";
 import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
-import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import {
   persistedSnapshot,
   SUBAGENT_TOOL_NAME,
@@ -51,6 +51,15 @@ export type ToolGateDecision = { block: true; reason: string; terminate?: boolea
 
 export const STOPPED_APPROVAL_REASON = "The turn was stopped before approval.";
 
+/** A child agent cannot reach the user, so an `ask` becomes a denial. */
+export function subagentApprovalDeniedReason(toolName: string): string {
+  return `The "${toolName}" tool call was denied because a subagent cannot ask you for approval.`;
+}
+
+function isSubagentToolCall(toolCallId: string): boolean {
+  return toolCallId.startsWith("subagent:");
+}
+
 export interface UserApprovalChoice {
   approved: boolean;
   /** Persist this decision for the tool (sets a per-tool "allow" override). */
@@ -84,6 +93,8 @@ export interface AfterToolCallContext {
 interface ToolCallControllerOptions {
   app: App;
   getSettings: () => AgenticChatSettings;
+  /** Shared runtime posture; defaults to Safe when no host supplies one. */
+  getMode?: () => AgentMode;
   confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   getTools: () => AgentTool[];
   getProfiles: () => AgentRole[];
@@ -106,6 +117,7 @@ interface ToolCallControllerOptions {
 export class AgentToolCallController {
   private readonly app: App;
   private readonly getSettings: () => AgenticChatSettings;
+  private readonly getMode: () => AgentMode;
   private readonly confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   private readonly getTools: () => AgentTool[];
   private readonly getProfiles: () => AgentRole[];
@@ -129,6 +141,7 @@ export class AgentToolCallController {
   constructor(options: ToolCallControllerOptions) {
     this.app = options.app;
     this.getSettings = options.getSettings;
+    this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     this.confirmToolCall = options.confirmToolCall;
     this.getTools = options.getTools;
     this.getProfiles = options.getProfiles;
@@ -283,7 +296,7 @@ export class AgentToolCallController {
     if (toolName === SUBAGENT_TOOL_NAME) return this.gateSubagentDispatch(settings, toolCallId, args);
     if (isMcpToolName(toolName)) return this.gateMcpToolCall(settings, toolCallId, toolName, args, signal);
     const decision = resolveToolPolicy({
-      mode: settings.mode,
+      mode: this.getMode(),
       approval: settings.approval,
       family: "vault",
       toolName,
@@ -298,6 +311,11 @@ export class AgentToolCallController {
     }
     if (effectivePolicy === "deny") {
       const denial = reason ?? `The "${toolName}" tool is disabled by your approval settings.`;
+      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
+      return { block: true, reason: denial };
+    }
+    if (effectivePolicy === "ask" && isSubagentToolCall(toolCallId)) {
+      const denial = subagentApprovalDeniedReason(toolName);
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
       return { block: true, reason: denial };
     }
@@ -318,7 +336,7 @@ export class AgentToolCallController {
     signal?: AbortSignal,
   ): Promise<ToolGateDecision> {
     const decision = resolveToolPolicy({
-      mode: settings.mode,
+      mode: this.getMode(),
       approval: settings.approval,
       family: "mcp",
       toolName,
@@ -334,6 +352,11 @@ export class AgentToolCallController {
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason });
       return { block: true, reason };
     }
+    if (decision.policy === "ask" && isSubagentToolCall(toolCallId)) {
+      const reason = subagentApprovalDeniedReason(toolName);
+      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason });
+      return { block: true, reason };
+    }
     const choice = await this.confirmWithAudit(
       { toolName, label, args },
       toolCallId,
@@ -346,17 +369,15 @@ export class AgentToolCallController {
   private resolveMcpServerApproval(settings: AgenticChatSettings, toolName: string): ApprovalPolicy | undefined {
     const serverId = mcpServerIdFromToolName(toolName);
     if (!serverId) return undefined;
-    const state = settings.plugins.mcpState[serverId];
-    if (state && state.approval) return state.approval;
-    const server = settings.mcp.servers.find((candidate) => candidate.id === serverId);
-    return server?.approval;
+    return settings.plugins.mcpState[serverId]?.approval;
   }
 
   /**
-   * Gate a subagent dispatch. The dispatch itself is only delegation; child tool
-   * calls run through the same per-call controller hooks as parent calls. That
-   * means per-tool denies, approvals, checkpoints, and undo capture happen at
-   * the actual child read/write, not as a blunt up-front dispatch approval.
+   * Gate a subagent dispatch. Dispatch itself is only delegation: the child's
+   * tool calls run through the same per-call controller hooks as parent calls,
+   * so per-tool denies, approvals, checkpoints, and undo capture happen at the
+   * actual child read/write. Only an unknown agent or an explicit per-tool
+   * `subagent` deny blocks the dispatch.
    */
   private async gateSubagentDispatch(
     settings: AgenticChatSettings,
@@ -371,19 +392,16 @@ export class AgentToolCallController {
       ? `subagent: unknown agent "${unknown.agent.trim()}". Available: ${available}.`
       : undefined;
     const decision = resolveToolPolicy({
-      mode: settings.mode,
+      mode: this.getMode(),
       approval: settings.approval,
       family: "subagent",
-      canMutate: this.dispatchCanMutate(settings, args),
       unknownAgentReason,
     });
     if (decision.policy === "deny") {
-      const reason = decision.reason ?? "Subagent dispatch is blocked because mutating tools are denied.";
+      const reason = decision.reason ?? "Subagent dispatch is denied by your per-tool approval setting.";
       await this.auditApproval({ decision: "denied", toolCallId, toolName: SUBAGENT_TOOL_NAME, args, reason });
       return { block: true, reason };
     }
-    // Today an `ask` subagent dispatch auto-approves exactly like `allow`; only
-    // the child tool calls are gated afterwards. Pinned by the approval matrix.
     await this.auditApproval({ decision: "auto-approved", toolCallId, toolName: SUBAGENT_TOOL_NAME, args });
     return undefined;
   }
@@ -437,25 +455,6 @@ export class AgentToolCallController {
 
   private labelForTool(toolName: string): string {
     return this.getTools().find((candidate) => candidate.name === toolName)?.label ?? toolName;
-  }
-
-  /** True when any dispatched role's allowlist includes a mutating tool that is not per-tool denied. */
-  private dispatchCanMutate(settings: AgenticChatSettings, args: unknown): boolean {
-    const tasks = normalizeTasks(args ?? {}, (id) => this.subagentRegistry.retainedAgent(id));
-    return tasks.some((task) => {
-      const profile = findAgentRole(this.getProfiles(), task.agent);
-      if (!profile) return false;
-      return profile.toolAllowlist.some((name) => {
-        // Child agents only ever receive vault + web + artifact + skill tools
-        // (see AgentSubagentRuntime.createChildAgent) — never MCP/create_skill.
-        // Gating on those names here would false-trigger a deny prompt for a role
-        // that lists them aspirationally, so only MUTATING_TOOLS counts.
-        if (!MUTATING_TOOLS.has(name)) return false;
-        // Per-tool deny means this mutating tool is effectively read-only for dispatch purposes.
-        if (getPerToolApproval(settings.approval, name) === "deny") return false;
-        return true;
-      });
-    });
   }
 }
 
