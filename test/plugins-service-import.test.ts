@@ -17,7 +17,6 @@ function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSett
   return {
     ...DEFAULT_SETTINGS,
     plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {} },
-    mcp: { ...DEFAULT_SETTINGS.mcp, servers: [] },
     ...overrides,
   };
 }
@@ -50,6 +49,20 @@ function claudePluginTree(): Map<string, Uint8Array> {
 }
 
 describe("PluginService.installFromTree", () => {
+  it("records a new package as enabled", async () => {
+    const { app } = await seed();
+    const current = settings();
+    await serviceFor(app, current).installFromTree(claudePluginTree(), "github:example/docs-helper");
+    expect(current.plugins.enabled["docs-helper"]).toBe(true);
+  });
+
+  it("does not re-enable a disabled package on re-install", async () => {
+    const { app } = await seed();
+    const current = settings();
+    current.plugins.enabled["docs-helper"] = false;
+    await serviceFor(app, current).installFromTree(claudePluginTree(), "github:example/docs-helper");
+    expect(current.plugins.enabled["docs-helper"]).toBe(false);
+  });
   it("converts a Claude plugin into a loadable Agent Plugins package", async () => {
     const { app, vault } = await seed();
     const current = settings();
@@ -125,8 +138,6 @@ describe("PluginService.installFromTree", () => {
     const id = pluginMcpServerId("docs-helper", "files");
     expect(current.plugins.mcpState[id]?.enabled).toBe(false);
     expect(current.plugins.mcpState[id]).toBeDefined();
-    // Legacy location must no longer be used for plugin servers
-    expect(current.mcp.servers.find((s) => s.source === "plugin")).toBeUndefined();
   });
 
   it("re-importing the same name updates the package in place", async () => {
@@ -332,7 +343,7 @@ describe("PluginService.installFromSource", () => {
     expect(result.name).toBe("rootly");
     expect(JSON.parse(vault.contentOf(".agentic-plugins/rootly/plugin.json") as string)).toEqual(manifest);
     expect(current.plugins.sources["rootly"]).toBe("github:owner/repo");
-    expect(current.mcp.servers).toHaveLength(0);
+    expect(current.plugins.mcpState).toEqual({});
   });
 
   it("rejects HTTP failures instead of installing error pages", async () => {
@@ -388,7 +399,7 @@ describe("PluginService.removePackage", () => {
 
     await service.removePackage("docs-helper", ".agentic-plugins/docs-helper");
     expect(app.vault.getAbstractFileByPath(".agentic-plugins/docs-helper")).toBeNull();
-    expect(current.mcp.servers.filter((s) => s.source === "plugin")).toHaveLength(0);
+    expect(current.plugins.mcpState).toEqual({});
     expect(current.plugins.sources["docs-helper"]).toBeUndefined();
   });
 
@@ -417,6 +428,7 @@ describe("PluginService.scaffoldSkill", () => {
     await service.scaffoldSkill({ name: "Release Notes", description: "", body: "# x\n" });
 
     expect(current.plugins.sources["release-notes"]).toBe("New skill wizard");
+    expect(current.plugins.enabled["release-notes"]).toBe(true);
     expect(saves).toBe(1);
   });
 
@@ -482,6 +494,7 @@ describe("PluginService.materializeLegacySkills", () => {
     const plugins = await service.reload();
     const pkg = plugins.find((plugin) => plugin.name === "legacy-skills");
     expect(pkg?.auditStatus).toBe("ok");
+    expect(pkg?.enabled).toBe(true);
     expect(pkg?.skills.map((skill) => skill.name).sort()).toEqual(["my-skill", "top-note"]);
   });
 

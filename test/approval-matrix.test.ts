@@ -14,7 +14,7 @@ import {
 import { type ApprovalPolicy, type ApprovalSettings } from "../src/agent/approval";
 import { type AgentMode, resolveModePolicy } from "../src/agent/modes";
 import type { AgentRole } from "../src/agent/subagents";
-import { createMcpServerSettings } from "../src/mcp/settings";
+import { createMcpServerState } from "../src/mcp/settings";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../src/session/session-manager";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
 import { SubagentRegistry } from "../src/tools/subagent-tool";
@@ -113,16 +113,19 @@ function scriptedStreamFn(
   }) as unknown as StreamFn;
 }
 
+type TestSettings = Partial<AgenticChatSettings> & { mode?: AgentMode };
+
 function makeService(
   streamFn: StreamFn,
-  settings: Partial<AgenticChatSettings>,
+  settings: TestSettings,
   confirmToolCall: () => Promise<UserApprovalChoice> = async () => ({ approved: true, remember: false }),
 ): { service: AgentService; confirmCalls: { count: number } } {
+  const { mode = "safe", ...settingsOverrides } = settings;
   const merged: AgenticChatSettings = {
     ...DEFAULT_SETTINGS,
     openrouterApiKey: "test-key",
-    ...settings,
-    approval: { ...DEFAULT_SETTINGS.approval, ...(settings.approval ?? {}) },
+    ...settingsOverrides,
+    approval: { ...DEFAULT_SETTINGS.approval, ...(settingsOverrides.approval ?? {}) },
   };
   const confirmCalls = { count: 0 };
   const adapter = new MemoryAdapter();
@@ -130,6 +133,7 @@ function makeService(
   const service = new AgentService({
     app: { vault: { on: () => ({}), offref: () => {} }, workspace: {} } as unknown as App,
     getSettings: () => merged,
+    getMode: () => mode,
     sessionManager,
     streamFn,
     confirmToolCall: async () => {
@@ -304,11 +308,7 @@ const GATE_CELLS: GateCell[] = [
   { name: "yolo keeps per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
   { name: "yolo keeps per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
 
-  // The persistent skill writer defaults to ask.
-  { name: "create_skill ignores mutating allow", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "create_skill", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "create_skill honors per-tool allow", mode: "safe", approval: { mutating: "ask", perTool: { create_skill: "allow" } }, tool: "create_skill", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "create_skill honors per-tool deny", mode: "safe", approval: { mutating: "allow", perTool: { create_skill: "deny" } }, tool: "create_skill", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "yolo still asks create_skill", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "create_skill", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  // The persistent skill writer is gone; only vault/MCP/tool families remain.
 
   // Read-only merged and loader tools run without a prompt, even when mutations are denied.
   { name: "skill runs under mutating deny", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "skill", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
@@ -337,13 +337,12 @@ const GATE_CELLS: GateCell[] = [
   { name: "mcp plugin state overrides server settings", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", mcpStateApproval: "allow", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
   { name: "mcp without a configured server defaults to ask", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "mcp__missing__search", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
 
-  // Subagent dispatch: only mutating child allowlists matter; ask auto-approves today.
+  // Subagent dispatch is not gated; the child tool calls are. An explicit
+  // per-tool `subagent` deny and an unknown agent still fail closed.
   { name: "subagent explorer dispatch auto-approves", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent mutating allow auto-approves", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, profiles: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent mutating ask auto-approves today", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, profiles: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent mutating deny blocks", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, profiles: [WRITER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is blocked because mutating tools are denied." },
-  { name: "yolo subagent mutating deny auto-approves", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, profiles: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent per-tool deny makes the dispatch read-only", mode: "safe", approval: { mutating: "deny", perTool: { write: "deny" } }, tool: "subagent", args: { agent: "writer", task: "write" }, profiles: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent dispatch ignores a mutating role allowlist", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, profiles: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent per-tool deny blocks", mode: "safe", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
+  { name: "yolo keeps the subagent per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
   { name: "subagent unknown agent fails closed", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "missing", task: "write" }, profiles: [WRITER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "subagent: unknown agent \"missing\". Available: writer." },
 ];
 
@@ -356,29 +355,24 @@ describe("tool-call controller policy table", () => {
         ...DEFAULT_SETTINGS,
         provider: "openrouter",
         openrouterApiKey: "test-key",
-        mode: cell.mode,
         approval: cell.approval,
-        mcp: {
-          ...DEFAULT_SETTINGS.mcp,
-          servers: cell.mcpServerApproval
-            ? [createMcpServerSettings({ id: "docs", name: "Docs", url: "https://docs.example/mcp", approval: cell.mcpServerApproval })]
-            : [],
-        },
         plugins: {
           ...DEFAULT_SETTINGS.plugins,
-          mcpState: cell.mcpStateApproval
-            ? {
-                docs: {
-                  ...createMcpServerSettings({ id: "docs", approval: cell.mcpStateApproval }),
-                  approval: cell.mcpStateApproval,
-                },
-              }
-            : {},
+          mcpState:
+            cell.mcpStateApproval ?? cell.mcpServerApproval
+              ? {
+                  docs: createMcpServerState("docs", {
+                    enabled: true,
+                    approval: cell.mcpStateApproval ?? cell.mcpServerApproval,
+                  }),
+                }
+              : {},
         },
       };
       const controller = new AgentToolCallController({
         app: {} as App,
         getSettings: () => settings,
+        getMode: () => cell.mode,
         confirmToolCall: async (request) => {
           requests.push(request);
           return { approved: true, remember: false };

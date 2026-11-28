@@ -224,6 +224,55 @@ export async function readSettingText(name: string): Promise<string> {
   }, name);
 }
 
+/** Wait for an installed plugin row (its name is not a normal setting-item-name). */
+export async function waitForPluginRow(name: string): Promise<void> {
+  await focusSettingsWindow();
+  await browser.waitUntil(
+    async () =>
+      await browser.execute((pluginName) => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-plugin-row"));
+        return rows.some(
+          (row) => row.querySelector<HTMLElement>(".agentic-chat-plugin-name")?.innerText.trim() === pluginName,
+        );
+      }, name),
+    { timeout: 5_000, timeoutMsg: `Plugin row "${name}" did not render` },
+  );
+}
+
+/** Toggle an installed plugin row through its checkbox, by manifest name. */
+export async function setPluginToggle(name: string, checked: boolean): Promise<void> {
+  await waitForPluginRow(name);
+  await browser.execute(
+    ({ pluginName, nextChecked }) => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-plugin-row")).find(
+        (candidate) =>
+          candidate.querySelector<HTMLElement>(".agentic-chat-plugin-name")?.innerText.trim() === pluginName,
+      );
+      const toggle = row?.querySelector<HTMLElement>(".checkbox-container");
+      if (!row || !toggle) throw new Error(`Plugin toggle for "${pluginName}" not found`);
+      const enabled = toggle.classList.contains("is-enabled");
+      if (enabled !== nextChecked) toggle.click();
+    },
+    { pluginName: name, nextChecked: checked },
+  );
+}
+
+/** Read the placeholder of a named setting's text input. */
+export async function readSettingPlaceholder(name: string): Promise<string> {
+  await focusSettingsWindow();
+  await waitForSetting(name);
+  return await browser.execute((settingName) => {
+    const root = document.querySelector(".agentic-chat-settings-tabbody") ?? document.querySelector(".setting-page-content") ?? document;
+    const items = Array.from(root.querySelectorAll<HTMLElement>(".setting-item:not(.agentic-chat-settings-block)"));
+    const setting = items.find(
+      (item) => item.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === settingName,
+    );
+    const input = setting?.querySelector<HTMLInputElement>("input");
+    if (!input) throw new Error(`Text input for setting "${settingName}" not found`);
+    return input.placeholder;
+  }, name);
+}
+
 /** Read the selected value of a named dropdown setting. */
 export async function readSettingSelect(name: string): Promise<string> {
   await focusSettingsWindow();
