@@ -60,6 +60,8 @@ export interface SessionHeaderEntry {
   id: string;
   timestamp: string;
   cwd: string;
+  /** Plugin release that created the file. Absent in older files. For bug reports only. */
+  pluginVersion?: string;
 }
 
 export interface MessageSessionEntry {
@@ -187,6 +189,7 @@ export function createSessionHeader(
   id: string,
   cwd: string,
   timestamp = new Date().toISOString(),
+  pluginVersion?: string,
 ): SessionHeaderEntry {
   return {
     type: "session",
@@ -194,6 +197,7 @@ export function createSessionHeader(
     id,
     timestamp,
     cwd,
+    ...(pluginVersion ? { pluginVersion } : {}),
   };
 }
 
