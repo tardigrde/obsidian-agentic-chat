@@ -177,7 +177,8 @@ export function createDeleteTool(
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const recursive = params.recursive === true;
-      if (recursive) await assertDeletableTree(app, path, isIgnored, pluginsFolder);
+      // Also without `recursive`: a folder the index calls empty can hold dot-files.
+      await assertDeletableTree(app, path, isIgnored, pluginsFolder);
       const entry = app.vault.getAbstractFileByPath(path);
       const indexed = entry ? await deleteIndexedEntry(app, entry, path, recursive, memo) : null;
       return indexed ?? deleteStaleEntry(app, path, recursive, memo);

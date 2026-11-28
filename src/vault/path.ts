@@ -59,7 +59,7 @@ export function normalizeLookupPath(path: string): string {
 export function pluginsFolderHit(path: string, configured?: string): string | null {
   const target = path.normalize("NFC").toLowerCase();
   for (const folder of [DEFAULT_PLUGINS_FOLDER, configured ?? ""]) {
-    const root = folder.normalize("NFC").replace(/^\/+|\/+$/g, "");
+    const root = folder.normalize("NFC").trim().replace(/^\/+|\/+$/g, "");
     const lowered = root.toLowerCase();
     if (lowered && (target === lowered || target.startsWith(`${lowered}/`))) return root;
   }

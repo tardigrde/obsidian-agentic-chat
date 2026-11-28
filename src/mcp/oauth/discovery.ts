@@ -159,10 +159,16 @@ function protectedResourceMetadataUrls(input: string): string[] {
 function assertAdvertisedEndpoint(advertised: string, serverUrl: string): void {
   // Judge the parsed URL: the parser drops tabs and newlines that a raw string check misses.
   // Other schemes (and unparseable text) are refused later, where the URL is used.
-  if (!URL.canParse(advertised) || !/^https?:$/u.test(new URL(advertised).protocol)) return;
+  let parsed: URL;
+  try {
+    parsed = new URL(advertised);
+  } catch {
+    return;
+  }
+  if (!/^https?:$/u.test(parsed.protocol)) return;
   const problem = mcpUrlProblem(advertised);
   if (problem) throw new Error(`MCP OAuth endpoint ${problem}`);
-  if (isPrivateNetworkHost(new URL(advertised).hostname) && !isPrivateNetworkHost(new URL(serverUrl).hostname)) {
+  if (isPrivateNetworkHost(parsed.hostname) && !isPrivateNetworkHost(new URL(serverUrl).hostname)) {
     throw new Error("MCP OAuth endpoint points at a private network, but the MCP server does not.");
   }
 }

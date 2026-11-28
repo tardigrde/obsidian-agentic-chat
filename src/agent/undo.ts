@@ -70,7 +70,12 @@ function renameEntry(from: string, newPath: unknown): UndoEntry | null {
 /** Whether the bytes on disk are not UTF-8 text. */
 async function isBinaryFile(app: App, path: string): Promise<boolean> {
   if (typeof app.vault.adapter?.readBinary !== "function") return false;
-  const bytes = new Uint8Array(await app.vault.adapter.readBinary(path));
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await app.vault.adapter.readBinary(path));
+  } catch {
+    return false; // The text read worked; a failed second read proves nothing.
+  }
   if (bytes.includes(0)) return true;
   try {
     new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -115,8 +120,11 @@ async function deleteEntry(
   content: string | null,
 ): Promise<UndoEntry | null> {
   if (content !== null) return { kind: "delete", path, before: content, beforeSummary: summarizeFileBody(content) };
-  if (entry instanceof TFolder && entry.children.length === 0) return { kind: "delete_folder", path };
-  if (entry instanceof TFolder) return null;
+  // Restoring an empty folder is only true when the disk agrees it was empty.
+  if (entry instanceof TFolder) {
+    const empty = entry.children.length === 0 && (typeof app.vault.adapter?.list !== "function" || (await isEmptyFolderOnDisk(app, path)));
+    return empty ? { kind: "delete_folder", path } : null;
+  }
   // Stale-tree empty folder: confirm on disk so /undo can restore it.
   if (await isEmptyFolderOnDisk(app, path)) return { kind: "delete_folder", path };
   return null;

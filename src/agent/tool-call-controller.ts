@@ -315,7 +315,7 @@ export class AgentToolCallController {
       }
       const folder = pluginsFolderHit(path, configured);
       if (folder) return pluginsFolderMessage(folder);
-      if (toolName !== "delete" || record.recursive !== true || !path) continue;
+      if (toolName !== "delete" || !path) continue;
       try {
         await assertDeletableTree(this.app, path, this.isPathIgnored ?? (() => false), configured);
       } catch (error) {

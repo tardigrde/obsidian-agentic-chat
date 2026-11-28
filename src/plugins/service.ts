@@ -132,7 +132,7 @@ export class PluginService {
     // A retained backup still owns the state keys of its package. Pruning now
     // would drop plugin/OAuth state before the backup can be restored.
     const pruned = this.retainedImportBackup ? false : pruneOrphanPluginSettings(settings, plugins);
-    const moved = reconcileMovedMcpServers(settings, plugins.flatMap((plugin) => plugin.mcpServers));
+    const moved = this.retainedImportBackup ? false : reconcileMovedMcpServers(settings, plugins.flatMap((plugin) => plugin.mcpServers));
     if (pruned || moved) await this.saveSettings?.();
     this.notifyDefaultOff(plugins, settings.plugins.enabled);
     return plugins;

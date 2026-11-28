@@ -59,6 +59,17 @@ describe("mutating vault tools", () => {
     expect(changed).toEqual([]);
   });
 
+  it("checks a folder the index calls empty, so hidden private files survive", async () => {
+    const { app, changed } = vaultApp();
+    Object.assign(app.vault.adapter, {
+      stat: () => Promise.resolve({ type: "folder" }),
+      list: () => Promise.resolve({ files: ["Notes/.secret.md"], folders: [] }),
+    });
+    (app.vault.getAbstractFileByPath("Notes") as TFolder).children.length = 0;
+    await expect(run(app, "delete", { path: "Notes" }, (path) => path.endsWith(".secret.md"))).rejects.toThrow(/holds private/);
+    expect(changed).toEqual([]);
+  });
+
   it.each(["write", "delete"])("keeps %s out of the plugins folder", async (name) => {
     const { app, changed } = vaultApp();
     const path = ".Agentic-Plugins/my-skills/skills/x/SKILL.md";
