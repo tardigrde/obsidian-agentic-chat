@@ -160,7 +160,7 @@ export interface NotificationSettings {
   costCapUsd: number;
 }
 
-export const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+export const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 export const DEFAULT_SETTINGS: AgenticChatSettings = {
   settingsVersion: CURRENT_SETTINGS_VERSION,

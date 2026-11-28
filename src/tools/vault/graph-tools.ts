@@ -4,7 +4,7 @@ import { splitFrontmatter } from "../../vault/frontmatter";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { truncateToolOutput } from "../../vault/truncate";
 import { SetPropertiesParameters, vaultToolDefinition } from "../vault-tool-definitions";
-import { getVisibleVaultFile, textResult, untrustedTextResult } from "./shared";
+import { getVisibleVaultFile, normalizeMutablePath, textResult, untrustedTextResult } from "./shared";
 
 type ToolResult = AgentToolResult<Record<string, unknown>>;
 
@@ -35,10 +35,12 @@ export async function inspectProperties(app: App, isIgnored: IgnoreMatcher, note
 export function createSetPropertiesTool(
   app: App,
   isIgnored: IgnoreMatcher,
+  pluginsFolders: readonly string[] = [],
 ): AgentTool<typeof SetPropertiesParameters> {
   return {
     ...vaultToolDefinition("set_properties"),
     execute: async (_id, params) => {
+      normalizeMutablePath(isIgnored, pluginsFolders, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
       const set: string[] = [];
       const deleted: string[] = [];

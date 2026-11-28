@@ -24,7 +24,7 @@ export type ToolUseModel = (typeof TOOL_USE_ALLOWED_MODELS)[number];
  * `low`, not `off`: with `off` this model gets no reasoning parameter and
  * OpenRouter then applies the provider default, which is `high`.
  */
-export const TOOL_USE_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+export const TOOL_USE_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ToolUseThinkingLevel = (typeof TOOL_USE_THINKING_LEVELS)[number];
 export const DEFAULT_TOOL_USE_THINKING_LEVEL: ToolUseThinkingLevel = "low";
 export type ThinkingLevelSource = "cli" | "env" | "suite" | "default";

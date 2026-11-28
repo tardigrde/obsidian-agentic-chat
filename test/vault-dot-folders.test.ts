@@ -5,7 +5,7 @@ import { unwrapToolOutput } from "../src/tools/tool-output-wrapper";
 import { ReadMemo } from "../src/vault/read-memo";
 
 /**
- * Dot-folder staleness harness: the vault tree misses `.agentic-plugins`
+ * Dot-folder staleness harness: the vault tree misses `.drafts`
  * (created outside the session) while the adapter has it — the exact shape
  * from the failed `gemini-image` skill install. `createFolder` throws like
  * real Obsidian when the path exists on disk but not in the tree.
@@ -15,14 +15,14 @@ function makeStaleDotFolderApp() {
   const treeFiles = new Map<string, string>();
   const diskFolders = new Set<string>([
     "/",
-    ".agentic-plugins",
-    ".agentic-plugins/builtins",
-    ".agentic-plugins/builtins/skills",
-    ".agentic-plugins/builtins/skills/self-knowledge",
+    ".drafts",
+    ".drafts/builtins",
+    ".drafts/builtins/skills",
+    ".drafts/builtins/skills/self-knowledge",
   ]);
   const diskFiles = new Map<string, string>([
-    [".agentic-plugins/builtins/plugin.json", '{"name":"builtins"}'],
-    [".agentic-plugins/builtins/skills/self-knowledge/SKILL.md", "# Self\n"],
+    [".drafts/builtins/plugin.json", '{"name":"builtins"}'],
+    [".drafts/builtins/skills/self-knowledge/SKILL.md", "# Self\n"],
   ]);
   const createdFolders: string[] = [];
   const trashed: string[] = [];
@@ -191,61 +191,61 @@ describe("dot-folder stale tree", () => {
   it("write creates nested files under a stale dot-folder without 'Folder already exists'", async () => {
     const { app, createdFolders } = makeStaleDotFolderApp();
     const text = await runText("write", app, {
-      path: ".agentic-plugins/gemini-image/plugin.json",
+      path: ".drafts/gemini-image/plugin.json",
       content: '{"name":"gemini-image"}',
     });
     expect(text).toContain("Wrote");
     // The stale parent is reused from disk, not re-created.
-    expect(createdFolders).not.toContain(".agentic-plugins");
-    expect(createdFolders).toContain(".agentic-plugins/gemini-image");
+    expect(createdFolders).not.toContain(".drafts");
+    expect(createdFolders).toContain(".drafts/gemini-image");
   });
 
   it("ls falls back to the adapter for stale dot-folders", async () => {
     const { app } = makeStaleDotFolderApp();
-    const text = await runText("vault_inspect", app, { action: "list", path: ".agentic-plugins" });
-    expect(text).toContain(".agentic-plugins/builtins");
+    const text = await runText("vault_inspect", app, { action: "list", path: ".drafts" });
+    expect(text).toContain(".drafts/builtins");
   });
 
   it("ls still reports missing folders as not found", async () => {
     const { app } = makeStaleDotFolderApp();
     await expect(
-      runText("vault_inspect", app, { action: "list", path: ".agentic-plugins/nope" }),
+      runText("vault_inspect", app, { action: "list", path: ".drafts/nope" }),
     ).rejects.toThrow(/Folder not found/);
   });
 
   it("read falls back to the adapter for files under stale dot-folders", async () => {
     const { app } = makeStaleDotFolderApp();
-    const text = await runText("read", app, { path: ".agentic-plugins/builtins/plugin.json" });
+    const text = await runText("read", app, { path: ".drafts/builtins/plugin.json" });
     expect(text).toContain('"name":"builtins"');
   });
 
   it("read still reports missing files as not found", async () => {
     const { app } = makeStaleDotFolderApp();
-    await expect(runText("read", app, { path: ".agentic-plugins/builtins/missing.json" })).rejects.toThrow(
+    await expect(runText("read", app, { path: ".drafts/builtins/missing.json" })).rejects.toThrow(
       /File not found/,
     );
   });
 
   it("delete falls back to the adapter for a stale dot-folder file", async () => {
     const { app, trashed } = makeStaleDotFolderApp();
-    const text = await runText("delete", app, { path: ".agentic-plugins/builtins/plugin.json" });
+    const text = await runText("delete", app, { path: ".drafts/builtins/plugin.json" });
     expect(text).toContain("trash");
-    expect(trashed).toContain(".agentic-plugins/builtins/plugin.json");
+    expect(trashed).toContain(".drafts/builtins/plugin.json");
   });
 
   it("delete refuses a stale non-empty folder without recursive, then removes it with recursive:true", async () => {
     const { app, trashed } = makeStaleDotFolderApp();
-    await expect(runText("delete", app, { path: ".agentic-plugins/builtins" })).rejects.toThrow(
+    await expect(runText("delete", app, { path: ".drafts/builtins" })).rejects.toThrow(
       /Folder not empty.*recursive:true/,
     );
-    const text = await runText("delete", app, { path: ".agentic-plugins/builtins", recursive: true });
+    const text = await runText("delete", app, { path: ".drafts/builtins", recursive: true });
     expect(text).toContain("trash");
-    expect(trashed).toContain(".agentic-plugins/builtins");
+    expect(trashed).toContain(".drafts/builtins");
   });
 
   it("delete still reports missing paths as not found", async () => {
     const { app } = makeStaleDotFolderApp();
-    await expect(runText("delete", app, { path: ".agentic-plugins/nope" })).rejects.toThrow(
+    await expect(runText("delete", app, { path: ".drafts/nope" })).rejects.toThrow(
       /File or folder not found/,
     );
   });
@@ -260,7 +260,7 @@ describe("dot-folder stale tree", () => {
       },
     } as unknown as typeof app.vault.adapter;
     await expect(
-      runText("delete", app, { path: ".agentic-plugins/builtins", recursive: true }),
+      runText("delete", app, { path: ".drafts/builtins", recursive: true }),
     ).rejects.toThrow(/unable to inspect|Refusing/);
     expect(trashed).toHaveLength(0);
   });

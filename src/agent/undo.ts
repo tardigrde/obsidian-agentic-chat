@@ -47,6 +47,8 @@ export async function captureUndo(app: App, toolName: string, args: unknown): Pr
     if (!path) return null;
     const entry = app.vault.getAbstractFileByPath(path);
     const content = await readExistingContent(app, path, entry);
+    // A file is read as text; restoring a binary from that would corrupt it.
+    if (content?.includes("\uFFFD") || content?.includes("\0")) return null;
     if (toolName === "write") return contentEntry(path, content);
     if (toolName === "edit" || toolName === "set_properties") return editableContentEntry(path, content);
     if (toolName === "delete") return deleteEntry(app, path, entry, content);

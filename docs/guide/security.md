@@ -32,10 +32,15 @@ These turn the question off:
   Safe.
 - An **allow** policy, or **Always allow** on an approval card.
 
+The agent's file tools never change the plugins folder (installed agent plugins
+and skills). A recursive delete is refused when the folder holds ignored or
+protected content.
+
 ## Private notes
 
 Notes that match **Ignored paths** are hidden from the agent and blocked before
-an approval card appears. The [exceptions](./privacy.md#private-notes): your
+an approval card appears. With a tag or property rule, a note in a hidden folder
+counts as private, because Obsidian does not index it. The [exceptions](./privacy.md#private-notes): your
 instructions file and images you attach yourself.
 
 ## Prompt injection
@@ -60,8 +65,8 @@ What this means for you:
 - `fetch_url` and `download_file` refuse local and private addresses. The check
   is made on the host name of the URL. It does not stop DNS rebinding, and a
   redirect followed by Obsidian's request API is not checked again.
-- `/undo` covers the last vault changes of the current app run only. It does not
-  undo recursive deletes or downloads.
+- `/undo` covers the vault changes of the current conversation since you opened
+  it. It does not undo recursive deletes, binary files, or downloads.
 - An agent package is data, not code. Its skill text still reaches the model, and
   its MCP server receives what the agent sends it. Install packages you trust.
 
@@ -69,4 +74,5 @@ What this means for you:
 
 Open an issue on
 [GitHub](https://github.com/tardigrde/obsidian-agentic-chat/issues). Do not put
-keys or private notes in it.
+keys or private notes in it. Report a security problem privately: see
+[SECURITY.md](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/SECURITY.md).

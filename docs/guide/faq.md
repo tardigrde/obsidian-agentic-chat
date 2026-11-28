@@ -38,7 +38,8 @@ can hide models without a zero-retention endpoint; see
 
 The plugin is free. You pay your model provider per token. With the default
 model, a typical vault task in the eval suite costs about $0.002. `/usage` shows
-the running total; set a **Hard spend cap (USD)** to stop at a limit. See
+the running total; set a **Hard spend cap (USD)** to stop at a limit. The cap works only when the
+plugin knows the price of the model. See
 [What a session costs](./models.md#what-a-session-costs).
 
 ### Does it work on mobile?

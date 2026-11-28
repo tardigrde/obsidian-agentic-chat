@@ -50,6 +50,21 @@ export function normalizeLookupPath(path: string): string {
   return path.trim().replaceAll("\\", "/").replace(/^\/+/, "").replace(/\/+/g, "/").toLowerCase();
 }
 
+/**
+ * Whether `path` is a plugins folder or lies inside one. Package files steer the
+ * agent (skills, MCP servers), so the agent's vault tools must not change them.
+ * Case-insensitive: macOS and Windows resolve either spelling to the same folder.
+ */
+export function pluginsFolderHit(path: string, folders: readonly string[]): string | null {
+  const target = path.normalize("NFC").toLowerCase();
+  for (const folder of folders) {
+    const root = folder.normalize("NFC").replace(/^\/+|\/+$/g, "");
+    const lowered = root.toLowerCase();
+    if (lowered && (target === lowered || target.startsWith(`${lowered}/`))) return root;
+  }
+  return null;
+}
+
 export function getParentPath(path: string): string {
   const index = path.lastIndexOf("/");
   return index === -1 ? "" : path.slice(0, index);

@@ -211,7 +211,7 @@ export class AgentStreamRuntime {
   ): Promise<void> {
     let attempt = 0;
     for (;;) {
-      const outcome = await this.attemptStream(model, context, streamOptions, signal);
+      const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);
       const plan = this.planRetry(outcome, attempt, maxRetries, streamOptions, signal);
       if (!plan) {
         this.finishAttempt(outer, outcome, model, signal);
@@ -226,8 +226,11 @@ export class AgentStreamRuntime {
     model: Model<Api>,
     context: TranscriptContext,
     streamOptions: SimpleStreamOptions,
-    signal?: AbortSignal,
+    signal: AbortSignal | undefined,
+    outer: AssistantMessageEventStream,
   ): Promise<StreamAttemptOutcome> {
+    // Held back only until the first content: before it an attempt can still be
+    // retried, after it never (`shouldRetryStreamError`), so the UI gets it live.
     const buffered: unknown[] = [];
     let hadContent = false;
     let errorMessage: string | undefined;
@@ -237,6 +240,7 @@ export class AgentStreamRuntime {
       for await (const event of inner) {
         buffered.push(event);
         if (isContentEvent(event)) hadContent = true;
+        if (hadContent) for (const held of buffered.splice(0)) outer.push(held as never);
         const eventError = eventErrorMessage(event);
         if (eventError !== undefined) errorMessage = eventError;
       }
