@@ -372,9 +372,11 @@ async function waitForApprovalCard() {
 
 async function allowApproval(): Promise<void> {
   const modal = await waitForApprovalCard();
-  const allow = await modal.$('[data-ac="approval-allow"]');
-  await allow.waitForExist({ timeout: 5_000 });
-  await allow.click();
+  await browser.execute(() => {
+    const allow = document.querySelector<HTMLButtonElement>('[data-ac="approval"]:not(.is-resolved) [data-ac="approval-allow"]');
+    if (!allow || allow.disabled) throw new Error("approval Allow button is not ready");
+    allow.click();
+  });
   await modal.waitForExist({ reverse: true, timeout: 5_000 });
 }
 
