@@ -24,8 +24,15 @@ export interface SlashContext {
   renderActionList(title: string, subtitle: string, items: ActionRow[]): void;
   renderErrorMessage(message: string): void;
   showServiceError(): void;
-  renderOutgoingUserMessage(text: string, attachments: ContextAttachment[], images?: ImageContent[]): void;
+  renderOutgoingUserMessage(
+    text: string,
+    attachments: ContextAttachment[],
+    images?: ImageContent[],
+    pendingMessageEnd?: boolean,
+  ): void;
   renderTranscript(messages: AgentMessage[]): void;
+  /** Add the `/compact` result to the Compact card; false when there is none. */
+  showCompactionResult(result: string): boolean;
   syncChrome(): void;
   setComposerValue(text: string): void;
   inputEl: HTMLTextAreaElement;

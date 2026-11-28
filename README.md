@@ -1,7 +1,11 @@
 # Agentic Chat for Obsidian
 
-An AI agent in the Obsidian sidebar that reads, searches, and edits your vault
-through typed, visible, approval-gated tool calls. Desktop and mobile.
+A native Obsidian agent for desktop and phone. No CLI or companion app to
+install. It asks before it changes your vault, unless you tell it not to. It has
+no shell.
+
+It reads, searches, and edits your vault through typed, visible tool calls.
+Bring your own model: OpenRouter, Ollama, or an OpenAI-compatible gateway.
 
 > **Experimental.** Settings and behavior change often. Pin a version if you
 > need stability. Requires Obsidian 1.13.0+.
@@ -27,6 +31,21 @@ through typed, visible, approval-gated tool calls. Desktop and mobile.
   Obsidian's API, and an ignore list hides folders from the agent's tools.
 - **Extensible without code.** `SKILL.md` skills, remote MCP servers, a
   read-only Explorer subagent, and opt-in web search, all as plain vault files.
+
+## Limits
+
+By design, so that it stays bounded and works on a phone:
+
+- **No shell.** It cannot run commands, scripts, or git.
+- **No stdio MCP.** It connects to remote (HTTP) MCP servers only and never
+  starts a process.
+
+Not available today:
+
+- **No semantic search.** Search matches text, links, and properties. There are
+  no embeddings.
+
+What approvals cover, and what they do not: [Security](docs/guide/security.md).
 
 ## Quickstart (5 minutes)
 
@@ -78,7 +97,8 @@ All commands: [Slash commands](docs/reference/slash-commands.md). All tools:
 
 API keys and tokens live in Obsidian secret storage, not in `data.json`.
 Details and the Obsidian developer-policy disclosures:
-[Privacy model](docs/guide/privacy.md).
+[Privacy model](docs/guide/privacy.md). Security limits:
+[Security](docs/guide/security.md).
 
 ## Desktop and mobile
 
@@ -98,6 +118,7 @@ Everything works on both, with three desktop-only exceptions:
 | [Daily usage](docs/guide/usage.md) | [Agent plugins](docs/features/agent-plugins.md) | [Vault tools](docs/reference/vault-tools.md) |
 | [Recipes](docs/guide/recipes.md) | [Web, MCP, observability](docs/features/web-mcp-observability.md) | [FAQ and glossary](docs/guide/faq.md) |
 | [Choosing a model](docs/guide/models.md) | [Privacy model](docs/guide/privacy.md) | [Troubleshoot](docs/guide/troubleshoot.md) |
+| | [Security](docs/guide/security.md) | |
 
 The same pages, searchable:
 [tardigrde.github.io/obsidian-agentic-chat](https://tardigrde.github.io/obsidian-agentic-chat/).

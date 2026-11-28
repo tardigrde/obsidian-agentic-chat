@@ -14,9 +14,9 @@ each, reasoning effort `low`):
 
 | Axis | Result |
 | --- | --- |
-| Correctness | 92% of tasks passed on all 3 runs; 94% of single runs passed |
-| Cost | about **$0.002 per task** (~41k tokens, billed by the provider) |
-| Speed | 7.5 s median per task |
+| Correctness | 83% of tasks passed on all 3 runs; 94% of single runs passed |
+| Cost | about **$0.002 per task** (~38k tokens, billed by the provider) |
+| Speed | 4.4 s median per task |
 
 The tasks are real vault jobs: find, edit, organize, create, frontmatter, safety
 traps, and recovery from stale state. Method and caveats:

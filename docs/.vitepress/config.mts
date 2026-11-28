@@ -32,6 +32,7 @@ export default defineConfig({
           { text: "Recipes", link: "/guide/recipes" },
           { text: "Choosing a model", link: "/guide/models" },
           { text: "Privacy model", link: "/guide/privacy" },
+          { text: "Security", link: "/guide/security" },
           { text: "Troubleshoot", link: "/guide/troubleshoot" },
           { text: "FAQ and glossary", link: "/guide/faq" },
         ],

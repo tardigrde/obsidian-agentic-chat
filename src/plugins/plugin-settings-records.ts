@@ -7,19 +7,15 @@ import type { McpServerSettings } from "../mcp/settings";
 
 /**
  * The one writer for the plugin-owned parts of settings: `plugins.enabled`,
- * `plugins.sources`, `plugins.mcpState`, and plugin-sourced `mcp.servers`
- * entries. Each function mutates `settings` in place and reports whether it
- * changed anything; the caller decides when to save.
+ * `plugins.sources`, and `plugins.mcpState`. Each function mutates `settings`
+ * in place and reports whether it changed anything; the caller decides when to
+ * save.
  */
 
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
 export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
   const aliveIds = new Set(plugins.flatMap((p) => p.mcpServers.map((s) => s.id)));
-  // Keep mcpState for ids still owned by a legacy user server — one prune
-  // rule with the settings-tab guard (prevents collision over-delete).
-  const isLegacyUserId = (id: string): boolean =>
-    settings.mcp.servers.some((server) => server.id === id && server.source !== "plugin");
-  let mutated = pruneMcpState(settings, aliveIds, isLegacyUserId);
+  let mutated = pruneMcpState(settings, aliveIds);
   const aliveNames = new Set(plugins.map((p) => p.name));
   for (const name of Object.keys(settings.plugins.enabled)) {
     if (!aliveNames.has(name)) {
@@ -33,19 +29,23 @@ export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins
       mutated = true;
     }
   }
-  // Legacy plugin servers in mcp.servers (source=plugin) that no longer have a package
-  const beforeLegacy = settings.mcp.servers.length;
-  settings.mcp.servers = settings.mcp.servers.filter((server) => {
-    if (server.source !== "plugin" || !server.pluginRoot) return true;
-    return plugins.some((p) => p.rootPath === server.pluginRoot);
-  });
-  if (settings.mcp.servers.length !== beforeLegacy) mutated = true;
   return mutated;
 }
 
 /** Record where a package came from ("github:owner/repo", a URL, a wizard). */
 export function recordPluginSource(settings: AgenticChatSettings, name: string, label: string): void {
   settings.plugins.sources = { ...settings.plugins.sources, [name]: label };
+}
+
+/**
+ * A package the user just created or installed starts enabled. Only a missing
+ * key is filled in: an explicitly disabled package stays off when it is
+ * re-installed, so a re-install cannot silently re-enable it.
+ */
+export function recordPluginEnabledByDefault(settings: AgenticChatSettings, name: string): boolean {
+  if (Object.prototype.hasOwnProperty.call(settings.plugins.enabled, name)) return false;
+  settings.plugins.enabled[name] = true;
+  return true;
 }
 
 /** Ensure client-owned state exists for an imported plugin's MCP servers, defaulting to disabled. */
@@ -92,7 +92,6 @@ export function forgetPluginPackage(
   rootPath: string,
   serverIds: readonly string[],
 ): void {
-  settings.mcp.servers = settings.mcp.servers.filter((server) => server.source !== "plugin" || server.pluginRoot !== rootPath);
   for (const id of serverIds) {
     delete settings.plugins.mcpState[id];
     clearMcpPerToolApprovals(settings.approval, id);

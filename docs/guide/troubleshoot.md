@@ -11,14 +11,14 @@ If something fails, find the symptom below. Run `/doctor` first for configuratio
 | Ollama `connection refused` | Start the Ollama server. Keep the default URL `http://localhost:11434` unless your server uses another address. No API key is needed. |
 | Gateway errors on OpenWebUI, LM Studio, or vLLM | Set the base URL to the gateway root that serves `/chat/completions`. For OpenWebUI, use `http://localhost:3000/api`. Paste the bearer token and the exact model id that the gateway exposes. |
 | `net::ERR_NO_SUPPORTED_PROXIES` (desktop) | Use `http://host:port` with no trailing slash. The plugin accepts only the http scheme. On mobile, leave the plugin proxy fields empty and use the device or VPN proxy. |
-| Timeouts before the response starts | Raise **Request timeout** (default 90s). **Network retries** defaults to 2. |
+| Timeouts before the response starts | The request timeout is fixed at 90s, with two retries on rate limits and transient errors. Try another model or provider, and check your network or proxy. |
 
 ## The agent cannot change my notes
 
 | Symptom | Fix |
 | --- | --- |
 | Reads act like the file does not exist | The path is probably on the ignore list. Ignored files report as not found. Check **Advanced > Ignored files**. |
-| Every write asks for approval | Safe mode asks before each write. Approve the call, set a per-tool policy under **Approval**, or switch the mode with the composer Safe/YOLO toggle or the **Permission mode** setting. YOLO auto-approves most mutating tools, but recursive folder deletes still ask and a per-tool deny still wins. |
+| Every write asks for approval | Safe mode asks before each write. Approve the call, set a per-tool policy under **Approval**, or switch the mode with the composer Safe/YOLO toggle. YOLO auto-approves most mutating tools, but recursive folder deletes still ask and a per-tool deny still wins. The mode resets to Safe when the plugin starts. |
 | A denied tool stays blocked | A per-tool **deny** overrides everything, including YOLO. Change it under **Approval > Per-tool overrides**. |
 
 ## Cost and context
