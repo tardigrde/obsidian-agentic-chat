@@ -392,7 +392,8 @@ async function describeAllowHitTest(): Promise<string> {
     return JSON.stringify({
       rect: [rect.x, rect.y, rect.width, rect.height],
       viewport: [window.innerWidth, window.innerHeight],
-      hit: hit ? hit.outerHTML.slice(0, 200) : null,
+      // Identifiers only: element content can hold note text, and this reaches CI logs.
+      hit: hit ? { tag: hit.tagName, id: hit.id, class: hit.getAttribute("class"), ac: hit.getAttribute("data-ac") } : null,
     });
   });
 }

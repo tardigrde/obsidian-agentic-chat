@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createAssistantMessageEventStream,
   normalizeContext,
@@ -8,9 +8,9 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
+import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, type AgenticChatSettings } from "../src/settings-schema";
 import { buildModel } from "../src/llm/models";
-import { AgentStreamRuntime, resolveTemperature, type StreamSimpleFn } from "../src/agent/stream-runtime";
+import { AgentStreamRuntime, type StreamSimpleFn } from "../src/agent/stream-runtime";
 import type { streamOpenAICompatibleViaRequestUrl } from "../src/llm/openai-compatible-request";
 
 type CapturedCall = {
@@ -55,11 +55,32 @@ function stream() {
 }
 
 describe("AgentStreamRuntime", () => {
-  it("lets the eval harness pin temperature and keeps the product default otherwise", () => {
-    expect(resolveTemperature(0.3, 0)).toBe(0);
-    expect(resolveTemperature(0.3, undefined)).toBe(0.3);
-    expect(resolveTemperature(0.3, "0")).toBe(0.3);
-    expect(resolveTemperature(0.3, Number.NaN)).toBe(0.3);
+  it("sends the eval temperature only in the e2e build", () => {
+    const target = globalThis as unknown as Record<string, unknown>;
+    const sentTemperature = (e2eBuild: boolean, override: unknown) => {
+      target.__AGENTIC_CHAT_ENABLE_E2E_STREAM__ = e2eBuild;
+      target.__AGENTIC_CHAT_EVAL_TEMPERATURE__ = override;
+      const sent: (number | undefined)[] = [];
+      const streamSimpleFn: StreamSimpleFn = (_model, _context, options) => {
+        sent.push(options?.temperature);
+        return stream();
+      };
+      const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+      void runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), {});
+      return sent[0];
+    };
+    vi.stubGlobal("window", globalThis);
+    try {
+      expect(sentTemperature(true, 0)).toBe(0);
+      expect(sentTemperature(false, 0)).toBe(DEFAULT_TEMPERATURE);
+      for (const bad of [undefined, "0", Number.NaN]) {
+        expect(sentTemperature(true, bad), String(bad)).toBe(DEFAULT_TEMPERATURE);
+      }
+    } finally {
+      delete target.__AGENTIC_CHAT_ENABLE_E2E_STREAM__;
+      delete target.__AGENTIC_CHAT_EVAL_TEMPERATURE__;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("returns an injected stream function unchanged", () => {

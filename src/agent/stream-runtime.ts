@@ -130,7 +130,7 @@ function evalTemperatureOverride(): unknown {
 }
 
 /** A finite override wins; anything else keeps the product default. */
-export function resolveTemperature(base: number, override: unknown): number {
+function resolveTemperature(base: number, override: unknown): number {
   return typeof override === "number" && Number.isFinite(override) ? override : base;
 }
 
