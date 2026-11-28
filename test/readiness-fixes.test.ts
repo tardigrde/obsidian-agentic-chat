@@ -7,7 +7,7 @@ import { reconcileMovedMcpServers } from "../src/mcp/server-state";
 import { mergeSettings } from "../src/settings-schema";
 import { retiredCommandHint } from "../src/ui/commands";
 import { captureUndo } from "../src/agent/undo";
-import { ToolCallController } from "../src/agent/tool-call-controller";
+import { AgentToolCallController } from "../src/agent/tool-call-controller";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 
 function fileAt(path: string): TFile {
@@ -71,7 +71,7 @@ describe("a delete the tool would refuse", () => {
   it("is blocked before any approval card", async () => {
     const { app } = vaultApp();
     let asked = 0;
-    const controller = new ToolCallController({
+    const controller = new AgentToolCallController({
       app,
       getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "ask", perTool: {} } }),
       getMode: () => "safe",
