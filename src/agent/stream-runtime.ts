@@ -117,6 +117,23 @@ export interface AgentStreamRuntimeOptions {
   openAICompatibleStreamFn?: OpenAICompatibleStreamFn;
 }
 
+/** Set by `scripts/build.mjs`: true only in the e2e build, never in a release. */
+declare const __AGENTIC_CHAT_ENABLE_E2E_STREAM__: boolean | undefined;
+
+/**
+ * The eval harness pins sampling so a score compares like with like. The e2e
+ * spec sets the global; a release build drops the read with the flag.
+ */
+function evalTemperatureOverride(): unknown {
+  if (typeof __AGENTIC_CHAT_ENABLE_E2E_STREAM__ === "undefined" || !__AGENTIC_CHAT_ENABLE_E2E_STREAM__) return undefined;
+  return (window as { __AGENTIC_CHAT_EVAL_TEMPERATURE__?: unknown }).__AGENTIC_CHAT_EVAL_TEMPERATURE__;
+}
+
+/** A finite override wins; anything else keeps the product default. */
+export function resolveTemperature(base: number, override: unknown): number {
+  return typeof override === "number" && Number.isFinite(override) ? override : base;
+}
+
 /**
  * Builds the model stream function used by parent and child agents. This owns
  * request option shaping and the desktop OpenAI-compatible fallback; callers own
@@ -142,7 +159,7 @@ export class AgentStreamRuntime {
       const settings = this.getSettings();
       const streamOptions = {
         ...options,
-        temperature: DEFAULT_TEMPERATURE,
+        temperature: resolveTemperature(DEFAULT_TEMPERATURE, evalTemperatureOverride()),
         ...(DEFAULT_MAX_TOKENS > 0 ? { maxTokens: DEFAULT_MAX_TOKENS } : {}),
         timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         maxRetries: DEFAULT_MAX_NETWORK_RETRIES,

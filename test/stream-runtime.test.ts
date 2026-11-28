@@ -10,7 +10,7 @@ import {
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
 import { buildModel } from "../src/llm/models";
-import { AgentStreamRuntime, type StreamSimpleFn } from "../src/agent/stream-runtime";
+import { AgentStreamRuntime, resolveTemperature, type StreamSimpleFn } from "../src/agent/stream-runtime";
 import type { streamOpenAICompatibleViaRequestUrl } from "../src/llm/openai-compatible-request";
 
 type CapturedCall = {
@@ -55,6 +55,13 @@ function stream() {
 }
 
 describe("AgentStreamRuntime", () => {
+  it("lets the eval harness pin temperature and keeps the product default otherwise", () => {
+    expect(resolveTemperature(0.3, 0)).toBe(0);
+    expect(resolveTemperature(0.3, undefined)).toBe(0.3);
+    expect(resolveTemperature(0.3, "0")).toBe(0.3);
+    expect(resolveTemperature(0.3, Number.NaN)).toBe(0.3);
+  });
+
   it("returns an injected stream function unchanged", () => {
     const injected: StreamFn = () => stream();
     const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamFn: injected });

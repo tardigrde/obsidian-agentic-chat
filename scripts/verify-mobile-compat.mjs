@@ -177,6 +177,7 @@ function scanBundle(source) {
     "__AGENTIC_CHAT_E2E_CALLS__",
     "__AGENTIC_CHAT_E2E_CALL_LOG__",
     "__AGENTIC_CHAT_EVAL_FIXTURE_ORIGIN__",
+    "__AGENTIC_CHAT_EVAL_TEMPERATURE__",
   ]) {
     if (source.includes(marker)) failures.push(`main.js contains WDIO-only marker ${marker}.`);
   }

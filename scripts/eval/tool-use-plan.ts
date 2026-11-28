@@ -26,6 +26,13 @@ export const TOOL_USE_PLAN_VERSION = 1;
 /** Replaced in a case prompt by the base URL of this run's fixture server. */
 export const FIXTURE_PLACEHOLDER = "{{fixture}}";
 
+/**
+ * The one sampling temperature every live eval pins. The spec hands it to the
+ * e2e build through `__AGENTIC_CHAT_EVAL_TEMPERATURE__`; a release build ignores
+ * it and keeps the product default.
+ */
+export const EVAL_TEMPERATURE = 0;
+
 export interface PlannedRun {
   caseId: string;
   /** 1-based run number within the case. */
