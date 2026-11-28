@@ -87,6 +87,23 @@ describe("a delete the tool would refuse", () => {
   });
 });
 
+describe("a recursive delete that fails halfway", () => {
+  it("still stops /undo from reverting an older change", async () => {
+    const { app } = vaultApp();
+    const controller = new AgentToolCallController({
+      app,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "allow", perTool: { delete: "allow" } } }),
+      getMode: () => "safe",
+      requestApproval: () => Promise.resolve("allow" as never),
+    } as never);
+    const args = { path: "Notes", recursive: true };
+    const toolCall = { id: "1", name: "delete" };
+    await controller.beforeToolCall({ toolCall, args } as never);
+    await controller.afterToolCall({ toolCall, args, isError: true, result: {} } as never);
+    await expect(controller.undoLastChange()).resolves.toContain("cannot be undone");
+  });
+});
+
 describe("private rules on notes Obsidian does not index", () => {
   const matcher = createPrivateMatcher("#private", undefined, (path) =>
     isUnindexablePath(path) ? "unknown" : null,

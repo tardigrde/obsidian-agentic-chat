@@ -157,8 +157,9 @@ function protectedResourceMetadataUrls(input: string): string[] {
  * may be on a private network only when the MCP server itself is.
  */
 function assertAdvertisedEndpoint(advertised: string, serverUrl: string): void {
-  // Other schemes are refused later, where the URL is opened or called.
-  if (!/^https?:/iu.test(advertised)) return;
+  // Judge the parsed URL: the parser drops tabs and newlines that a raw string check misses.
+  // Other schemes (and unparseable text) are refused later, where the URL is used.
+  if (!URL.canParse(advertised) || !/^https?:$/u.test(new URL(advertised).protocol)) return;
   const problem = mcpUrlProblem(advertised);
   if (problem) throw new Error(`MCP OAuth endpoint ${problem}`);
   if (isPrivateNetworkHost(new URL(advertised).hostname) && !isPrivateNetworkHost(new URL(serverUrl).hostname)) {

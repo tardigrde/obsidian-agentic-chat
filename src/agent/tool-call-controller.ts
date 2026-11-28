@@ -263,7 +263,9 @@ export class AgentToolCallController {
     const barrier = this.pendingBarriers.get(context.toolCall.id);
     if (barrier) {
       this.pendingBarriers.delete(context.toolCall.id);
-      if (!context.isError) this.undoStack.push(barrier);
+      // A recursive delete can fail halfway, with entries already gone.
+      const partial = (context.args as { recursive?: unknown } | undefined)?.recursive === true;
+      if (!context.isError || partial) this.undoStack.push(barrier);
     }
     // Error-path subagent dispatches throw, so the harness's error `toolResult`
     // would otherwise have empty `details` — inject the persisted dispatch card
