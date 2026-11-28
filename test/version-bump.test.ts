@@ -47,4 +47,19 @@ describe("scripts/version-bump.mjs", () => {
     );
     expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(compact);
   });
+
+  it("writes no file when a later file cannot set the version", () => {
+    dir = mkdtempSync(join(tmpdir(), "version-bump-"));
+    for (const file of FILES) copyFileSync(file, join(dir, file));
+    // A bad manifest comes after package.json in the script: package.json must
+    // still stay untouched.
+    const compactManifest = JSON.stringify(JSON.parse(readFileSync("manifest.json", "utf8")));
+    writeFileSync(join(dir, "manifest.json"), compactManifest);
+    const before = new Map(FILES.map((file) => [file, readFileSync(join(dir, file), "utf8")]));
+
+    expect(() => execFileSync(process.execPath, [resolve("scripts/version-bump.mjs"), NEXT], { cwd: dir, stdio: "pipe" })).toThrow(
+      /could not set the version/,
+    );
+    for (const file of FILES) expect(readFileSync(join(dir, file), "utf8")).toBe(before.get(file));
+  });
 });
