@@ -378,7 +378,7 @@ async function allowApproval(): Promise<void> {
     await allow.click();
   } catch (error) {
     // Flaky in CI only, cause unknown: report what the pointer would hit.
-    throw new Error(`${String(error)}\nAllow hit test: ${await describeAllowHitTest()}`);
+    throw new Error(`${String(error)}\nAllow hit test: ${await describeAllowHitTest()}`, { cause: error });
   }
   await modal.waitForExist({ reverse: true, timeout: 5_000 });
 }
