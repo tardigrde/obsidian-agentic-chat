@@ -14,7 +14,7 @@ only after you enable them. See [Privacy model](./privacy.md).
 Not silently. Every mutating tool asks by default and shows a diff. Deletes go to
 the trash. If no trash works, the file is removed permanently and the result
 says "bypassed trash". `/undo` reverts the last write, edit, rename, frontmatter change,
-or single delete. Even in YOLO mode, recursive folder deletes still ask. A
+or single delete made in this chat, not in other chats or tabs. Even in YOLO mode, recursive folder deletes still ask. A
 recursive delete of a non-empty folder cannot be undone, so keep backups or
 version control anyway.
 
@@ -85,7 +85,7 @@ Include the output of `/doctor`.
 | **Agent** | The model plus a loop: it can call tools, read the results, and continue until the task is done. |
 | **Tool call / step** | One action the agent takes (`read`, `edit`, `rename`, …). Each turn has one activity line (`Read 4 notes, edited 1`); click it to see each step with its arguments, result, and timing. |
 | **Approval gate** | The allow / ask / deny policy for mutating tools, set globally or per tool. **Deny** always wins. |
-| **Safe / YOLO** | Composer switch. Safe follows your approval policy; YOLO auto-approves mutating tools for the session, except recursive folder deletes. |
+| **Safe / YOLO** | Composer switch. Safe follows your approval policy; YOLO auto-approves mutating tools for the session; a per-tool Ask or Deny, and recursive folder delete, still apply. |
 | **Steering** | Sending a message while the agent works. It arrives after the current model turn. |
 | **Standing instructions** | `AGENTS.md` (or `CLAUDE.md` / `GEMINI.md`) at the vault root, added to every turn. |
 | **Skill** | A `SKILL.md` file with reusable instructions. The model sees only its name and description until it is invoked with `/<name>` or by the agent. |

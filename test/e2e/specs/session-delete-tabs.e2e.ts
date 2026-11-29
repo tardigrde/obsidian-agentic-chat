@@ -1,6 +1,13 @@
 import { $, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { configureScriptedPlugin, openChat, submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
+import {
+  configureScriptedPlugin,
+  confirmSessionDelete,
+  openChat,
+  submitComposer,
+  waitForIdle,
+  waitForTranscript,
+} from "../support/chat";
 import { clearScriptedTurns, installScriptedTurns, textTurn } from "../support/scripted-stream";
 
 /**
@@ -80,6 +87,7 @@ async function deleteFromHistory(firstMessage: string): Promise<void> {
     );
     row?.querySelector<HTMLButtonElement>(".agentic-chat-session-delete")?.click();
   }, firstMessage);
+  await confirmSessionDelete();
   await browser.waitUntil(
     async () =>
       await browser.execute(
@@ -187,6 +195,7 @@ describe("session delete across tabs", function () {
     }
 
     await row.$(".agentic-chat-session-delete").click();
+    await confirmSessionDelete();
     await browser.waitUntil(async () => !(await $(".agentic-chat-session-row.is-unreadable").isExisting()), {
       timeout: 5_000,
       timeoutMsg: "the unreadable row stayed in the list",

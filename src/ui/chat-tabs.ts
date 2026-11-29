@@ -9,6 +9,7 @@ import { TabStrip, type TabHeaderElements, type TabView } from "./tab-strip";
 import { tabStatus } from "./tab-status";
 import { errorMessage } from "../utils/errors";
 import { restoreUndeliveredText, UNDELIVERED_STEER_STATUS } from "./composer-input";
+import { messageText } from "./message-content";
 
 /** One open conversation in the leaf: its own agent service + saved UI state. */
 export interface ChatTab {
@@ -262,6 +263,12 @@ export class ChatTabs {
   }
 
   private handleTabEvent(tab: ChatTab, event: AgentEvent): void {
+    // A steer the model has is never returned, so its chips are not kept.
+    if (event.type === "message_end" && event.message.role === "user") {
+      const text = messageText(event.message).trim();
+      const index = tab.state.steeredAttachments.findIndex((entry) => entry.prompt === text);
+      if (index >= 0) tab.state.steeredAttachments.splice(index, 1);
+    }
     if (tab === this.activeTab) {
       this.deps.onActiveEvent(event);
       return;
@@ -298,6 +305,7 @@ export class ChatTabs {
   private restoreUndeliveredSteers(tab: ChatTab): void {
     const texts = tab.service.takeUndeliveredSteers();
     if (texts.length === 0) return;
+    this.restoreSteeredAttachments(tab, texts);
     const isActive = tab === this.activeTab;
     const value = restoreUndeliveredText(isActive ? this.deps.composerValue() : tab.state.draft, texts);
     if (value === null) return;
@@ -307,6 +315,15 @@ export class ChatTabs {
     }
     this.deps.setComposerValueQuiet(value);
     this.deps.setStatus(UNDELIVERED_STEER_STATUS);
+  }
+
+  private restoreSteeredAttachments(tab: ChatTab, texts: readonly string[]): void {
+    const unsent = tab.state.steeredAttachments.filter((entry) => texts.includes(entry.prompt));
+    if (unsent.length === 0) return;
+    tab.state.steeredAttachments = tab.state.steeredAttachments.filter((entry) => !unsent.includes(entry));
+    const back = unsent.flatMap((entry) => entry.attachments).filter((entry) => !tab.state.attachments.includes(entry));
+    tab.state.attachments.push(...new Set(back));
+    if (tab === this.activeTab) this.deps.renderChips();
   }
 
   /** Clear the tab array after the view closes. */

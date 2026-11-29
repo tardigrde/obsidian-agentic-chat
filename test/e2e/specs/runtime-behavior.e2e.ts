@@ -1,5 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { afterEach, before, describe, it } from "mocha";
+import { confirmSessionDelete } from "../support/chat";
 import { waitForComposerReady } from "../support/layout";
 
 const VIEW_TYPE_AGENT_CHAT = "agentic-chat-chat-view";
@@ -189,6 +190,7 @@ describe("agentic-chat runtime behavior", function () {
 
     await searchSessions("Renamed Alpha");
     await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
+    await confirmSessionDelete();
     await $(".agentic-chat-session-empty").waitForExist();
     await expect($(".agentic-chat-session-empty")).toHaveText(/No conversations match your search/);
     await closeOpenModals();

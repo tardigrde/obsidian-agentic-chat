@@ -24,7 +24,7 @@ Bring your own model: OpenRouter, Ollama, or an OpenAI-compatible gateway.
   timing.
 - **It asks first.** By default, writes, edits, renames, and deletes show an
   approval card in the chat, with a diff. YOLO mode or a per-tool allow skips the
-  card; in YOLO mode a recursive folder delete still asks. `/undo` reverts the last change. Deletes go to trash; if no trash works,
+  card; in YOLO mode a recursive folder delete still asks. `/undo` reverts the last change of this chat. Deletes go to trash; if no trash works,
   the file is removed permanently and the result says so.
 - **Private by default.** OpenRouter requests go only to zero-data-retention,
   no-training endpoints. Or run fully local with Ollama. No telemetry.
@@ -80,7 +80,7 @@ Approve the diff, then run `/undo` to see the change reverted. More prompts in
 | Hide notes from the agent | *Advanced → Ignored files*, e.g. `Private/`, `**/diary/**` |
 | Give the agent standing rules | Put them in `AGENTS.md` at the vault root, or run `/init` |
 | Watch cost | The meta under each answer, `/usage`, the context ring, and a spend cap in *Advanced → Notifications* |
-| Undo / rewind | `/undo` for the last vault change; click a sent message to edit and rerun |
+| Undo / rewind | `/undo` for the last vault change of this chat; click a sent message to edit and rerun |
 | Debug setup | `/doctor` |
 
 All commands: [Slash commands](docs/reference/slash-commands.md). All tools:

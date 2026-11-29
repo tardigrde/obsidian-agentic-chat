@@ -72,7 +72,7 @@ await $(".agentic-chat-info").waitForExist();
 | Bare `/<skill-name>` | `src/ui/chat-turn.ts#dispatchPrompt` | `test/commands.test.ts#keeps multiline argument tails for commands such as init and compact` (parse only) | `partial` |
 | Unknown `/word` shows "Unknown command", no model call | `src/ui/chat-actions.ts#showUnknownCommandHint` | `test/e2e/specs/slash-unknown-command.e2e.ts#shows a hint for an unknown command and does not send it to the model` | `covered` |
 | Autocomplete menu for commands | `src/ui/composer-controller.ts#updateAutocomplete` | `test/e2e/specs/smoke.e2e.ts#renders the /sta autocomplete menu above the input card, fully visible` | `covered` |
-| Autocomplete keyboard keys | `src/ui/autocomplete-menu.ts#handleKey` | no committed check | `NONE` |
+| Autocomplete keyboard keys | `src/ui/autocomplete-menu.ts#handleKey` | `test/e2e/specs/chaos-polish.e2e.ts#Enter runs the highlighted slash command; Tab only completes` (Enter and Tab; not the arrows) | `partial` |
 | Built-in skills are available | `src/skills/builtin-skills.ts#builtinSkills` | `test/builtin-skills.test.ts#builtinSkills` (catalog only) | `partial` |
 | Plugin skills load with built-ins | `src/agent/runtime-resources.ts#loadAgentRuntimeResources` | `test/runtime-resources.test.ts#composes the system prompt from a loaded resource snapshot` (unit only) | `partial` |
 | `skill` tool, action `read` | `src/tools/skill-tool.ts#createSkillTool` | `test/skill-tool.test.ts#skill tool: action read` (unit only) | `partial` |
@@ -82,6 +82,7 @@ await $(".agentic-chat-info").waitForExist();
 | New skill modal | `src/ui/new-skill-modal.ts#onOpen` | no committed check | `NONE` |
 | Built-in skills served from code, never copied to the vault | `src/skills/builtin-skills.ts#builtinSkills` | `test/plugins-service-import.test.ts#the plugin never writes a builtins package to the vault` (unit only) | `partial` |
 | Retired standalone inspect tools (`ls`, `search`, `find`, `grep`, `get_active_note`, `get_backlinks`, `get_links`, `local_graph`, `get_properties`) | `src/tools/tool-contracts.ts#BUILTIN_TOOL_NAMES` | `test/tool-contracts.test.ts#drives tool registration order; the old standalone inspect tools are gone` (unit only) | `partial` |
+| Slash menu: Enter or tap runs, Tab completes | `src/ui/autocomplete.ts#runsOnChoose` | `test/e2e/specs/chaos-polish.e2e.ts#Enter runs the highlighted slash command; Tab only completes` | `covered` |
 
 ## Gotchas
 

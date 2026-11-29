@@ -375,6 +375,9 @@ export class ButtonComponent {
   setWarning(): this {
     return this.setClass("mod-warning");
   }
+  setDestructive(): this {
+    return this.setClass("mod-destructive");
+  }
   setDisabled(disabled: boolean): this {
     this.buttonEl.disabled = disabled;
     return this;

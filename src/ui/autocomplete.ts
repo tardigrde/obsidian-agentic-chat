@@ -207,6 +207,17 @@ function parseMentionQuery(query: string): { lookup: string; suffix: string } {
   return { lookup, suffix };
 }
 
+/** These need a name after them, so choosing one only completes it. */
+const NEEDS_NAME = new Set(["skill", "agent"]);
+
+/**
+ * Whether Enter or a click on the item runs it at once. Not when text follows
+ * the caret: running would take that text along as arguments.
+ */
+export function runsOnChoose(text: string, query: AcQuery, item: AcItem): boolean {
+  return item.kind === "command" && !NEEDS_NAME.has(item.value) && !text.slice(query.range[1]).trim();
+}
+
 /**
  * Apply a chosen item to the input, returning the new text + caret position. For
  * mentions the token is stripped and `attach` carries the entry to add as context;

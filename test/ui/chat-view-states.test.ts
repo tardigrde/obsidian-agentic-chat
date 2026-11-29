@@ -556,7 +556,7 @@ describe("chat view state machine", () => {
     }
   });
 
-  it("an attached note shows as a chip, goes out with the prompt, and stays for the next turn", async () => {
+  it("an attached note shows as a chip, goes out with the prompt, and clears", async () => {
     await mount([replayTextTurn("read it")]);
     await seedFile(ui.app, "Notes/Plan.md", "the plan");
     const file = ui.app.vault.getFileByPath("Notes/Plan.md");
@@ -565,7 +565,6 @@ describe("chat view state machine", () => {
     await ui.send("summarize the attached note");
     await ui.idle();
     expect(ui.$(".agentic-chat-user")?.textContent).toContain("Plan");
-    // Context is sticky: it stays attached until removed or the session changes.
-    expect(ui.$(".agentic-chat-chips")?.textContent).toContain("Plan");
+    expect(ui.$(".agentic-chat-chips")?.textContent).not.toContain("Plan");
   });
 });

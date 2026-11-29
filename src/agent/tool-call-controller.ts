@@ -58,6 +58,18 @@ export interface ToolApprovalRequest {
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
 
 export const STOPPED_APPROVAL_REASON = "The turn was stopped before approval.";
+const DECLINED_REASON = "The user declined this action.";
+const DECLINED_MCP_REASON = "The user declined this MCP tool call.";
+/** Result texts of a call the user denied or stopped: expected, so not a failure. */
+export const DENIED_OR_STOPPED_RESULTS: ReadonlySet<string> = new Set([
+  DECLINED_REASON,
+  DECLINED_MCP_REASON,
+  STOPPED_APPROVAL_REASON,
+  // pi and the web tools, when Stop lands on a running call.
+  "Operation aborted",
+  "Aborted.",
+  "Request was aborted.",
+]);
 
 /** A child agent cannot reach the user, so an `ask` becomes a denial. */
 export function subagentApprovalDeniedReason(toolName: string): string {
@@ -379,10 +391,10 @@ export class AgentToolCallController {
     const choice = await this.confirmWithAudit(
       { toolName, label, args },
       toolCallId,
-      "The user declined this action.",
+      DECLINED_REASON,
       signal,
     );
-    return this.decisionForChoice(choice, "The user declined this action.");
+    return this.decisionForChoice(choice, DECLINED_REASON);
   }
 
   private async gateMcpToolCall(
@@ -417,10 +429,10 @@ export class AgentToolCallController {
     const choice = await this.confirmWithAudit(
       { toolName, label, args },
       toolCallId,
-      "The user declined this MCP tool call.",
+      DECLINED_MCP_REASON,
       signal,
     );
-    return this.decisionForChoice(choice, "The user declined this MCP tool call.");
+    return this.decisionForChoice(choice, DECLINED_MCP_REASON);
   }
 
   private resolveMcpServerApproval(settings: AgenticChatSettings, toolName: string): ApprovalPolicy | undefined {

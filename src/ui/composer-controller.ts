@@ -8,6 +8,7 @@ import {
   FOLDER_PREFIX,
   type MentionCandidate,
   resolve,
+  runsOnChoose,
   suggest,
 } from "./autocomplete";
 import type { AutocompleteMenu } from "./autocomplete-menu";
@@ -105,6 +106,13 @@ export class ChatComposer {
     }
   }
 
+  /** Apply a pending recompute now, so Enter never picks from a list the text has outgrown. */
+  flushAutocomplete(): void {
+    if (this.autocompleteTimer === null) return;
+    this.cancelAutocomplete();
+    this.updateAutocomplete();
+  }
+
   private updateAutocomplete(): void {
     if (this.deps.service().isStreaming()) {
       this.deps.menu().hide();
@@ -129,9 +137,11 @@ export class ChatComposer {
     );
   }
 
-  chooseAutocomplete(item: AcItem): void {
-    if (!this.activeQuery) return;
+  /** Complete the chosen item. Returns true when it should also be submitted. */
+  chooseAutocomplete(item: AcItem): boolean {
+    if (!this.activeQuery) return false;
     const input = this.deps.inputEl();
+    const runs = runsOnChoose(input.value, this.activeQuery, item);
     const result = resolve(input.value, this.activeQuery, item);
     input.value = result.text;
     autoGrow(input);
@@ -141,6 +151,7 @@ export class ChatComposer {
     this.activeQuery = null;
     // Re-evaluate so e.g. completing "/skill " immediately offers the skill list.
     this.updateAutocomplete();
+    return runs;
   }
 
   /** All notes and folders as mention candidates, cached until the vault changes. */

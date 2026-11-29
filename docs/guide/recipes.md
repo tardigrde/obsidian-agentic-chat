@@ -75,8 +75,8 @@ Split this note into one note per H2 section under Topics/, and replace each sec
 
 ::: tip Batch edits
 For many small edits, toggle **YOLO** in the composer so they apply without a
-prompt each. Recursive folder deletes still ask, and any per-tool **deny** still
-wins. Switch back to **Safe** afterwards.
+prompt each. A per-tool **Ask** or **Deny** still applies, and a recursive folder
+delete still asks (unless the delete tool is set to Allow). Switch back to **Safe** afterwards.
 :::
 
 ## Write and plan

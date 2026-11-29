@@ -27,8 +27,9 @@ tool set to allow runs even if its server is set to deny.
 
 These turn the question off:
 
-- **YOLO** mode approves most calls. A recursive folder delete still asks,
-  unless you set the delete tool to allow. Every start of the plugin returns to
+- **YOLO** mode approves most calls. A per-tool **ask** or **deny** still
+  applies. A recursive folder delete still asks, unless you set the delete tool
+  to allow. Every start of the plugin returns to
   Safe.
 - An **allow** policy, or **Always allow** on an approval card.
 

@@ -16,7 +16,7 @@ export interface ChatLayoutCallbacks {
   openSubagentReport(artifactId: string, title: string): void;
   loadSubagentTimeline(artifactId: string): Promise<SubagentTranscriptEntry[]>;
   isSubagentRunning(childId: string): boolean;
-  chooseAutocomplete(item: AcItem): void;
+  chooseAutocomplete(item: AcItem, run: boolean): void;
   submit(source: ComposerSubmitSource): void;
   stopActiveTurn(): void;
   cancelEditing(): void;
@@ -24,6 +24,7 @@ export interface ChatLayoutCallbacks {
   resetHistoryNav(): void;
   scheduleAutocomplete(): void;
   cancelAutocomplete(): void;
+  flushAutocomplete(): void;
   handleDrop(event: DragEvent): void;
   cycleEffort(): void;
   /** Open the @ note picker in the composer. */
@@ -172,10 +173,11 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   acHook(inputEl, "composer-input");
   const menu = new AutocompleteMenu(
     composer,
-    (item) => callbacks.chooseAutocomplete(item),
+    (item, run) => callbacks.chooseAutocomplete(item, run),
     () => fieldEl,
   );
   inputEl.addEventListener("keydown", (event) => {
+    if (menu.isOpen() && (event.key === "Enter" || event.key === "Tab")) callbacks.flushAutocomplete();
     if (menu.handleKey(event)) return;
     if (event.key === "Escape" && callbacks.isEditing()) {
       event.preventDefault();
@@ -306,7 +308,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   const modeLabelEl = modeToggleEl.createSpan({ cls: "agentic-chat-mode-label", text: "Safe" });
   modeToggleEl.setAttr(
     "title",
-    "Safe: ask before every edit and action. YOLO: run without asking (for trusted vaults).",
+    "Safe: ask before every edit and action. YOLO: run without asking (for trusted vaults). A per-tool Ask or Deny, and recursive folder delete, still apply.",
   );
   const toggleMode = () => callbacks.toggleMode();
   modeToggleEl.addEventListener("click", toggleMode);

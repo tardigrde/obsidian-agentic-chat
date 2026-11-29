@@ -3,6 +3,7 @@ import { afterEach, before, describe, it } from "mocha";
 import {
   allowApproval,
   configureScriptedPlugin,
+  confirmSessionDelete,
   denyApproval,
   dismissOpenApproval,
   latestInfoText,
@@ -388,6 +389,7 @@ describe("agentic-chat smoke", function () {
     const deleteIndex = (await sessionRowTitles()).indexOf("Smoke renamed session");
     expect(deleteIndex).toBeGreaterThanOrEqual(0);
     await (await $$(".agentic-chat-session-row"))[deleteIndex].$(".agentic-chat-session-delete").click();
+    await confirmSessionDelete();
     await browser.waitUntil(async () => !(await sessionRowTitles()).includes("Smoke renamed session"), {
       timeout: 5_000,
       timeoutMsg: "the deleted session row stayed in the list",

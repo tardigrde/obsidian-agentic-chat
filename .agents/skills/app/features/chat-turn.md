@@ -96,6 +96,8 @@ await browser.waitUntil(async () =>
 | Context ring and breakdown tooltip | `src/ui/chat-chrome.ts#syncContextRing` | `test/context-bar.test.ts#is high at 90% and above` (levels); `test/context-breakdown.test.ts#splits the system prompt, tools, and conversation; deferred tools count as 0 tokens` (breakdown) | `partial` |
 | Usage readout | `src/ui/slash/info.ts#showUsage` | no committed check | `NONE` |
 | Background-tab completion notice | `src/ui/chat-tabs.ts#handleTabEvent` | no committed check | `NONE` |
+| Attached chips clear when the message is sent | `src/ui/chat-turn.ts#dispatchPrompt` | `test/e2e/specs/chaos-polish.e2e.ts#clears an attached chip when the message is sent`; `test/ui/chaos-polish.test.ts#puts the chips back when a steered message comes back unsent` | `covered` |
+| A message queued during a queued turn still sends | `src/ui/chat-turn.ts#flushQueuedPromptIfReady` | `test/e2e/specs/chaos-polish.e2e.ts#sends a message queued while an earlier queued message runs` | `covered` |
 
 ## Gotchas
 

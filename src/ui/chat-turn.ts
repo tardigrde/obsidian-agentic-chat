@@ -57,8 +57,6 @@ export interface ChatTurnDeps {
  * and the agent event switch that ends in the transcript and chrome.
  */
 export class ChatTurn {
-  private flushingQueuedPrompt = false;
-
   constructor(private readonly deps: ChatTurnDeps) {}
 
   async submit(source: ComposerSubmitSource): Promise<void> {
@@ -145,7 +143,9 @@ export class ChatTurn {
     // would send the old draft into the session that is being installed.
     const swapState = service.getSessionSwapState();
     if (swapState !== "idle" && swapState !== "live") return;
-    if (!state.queuedPromptArmed || this.flushingQueuedPrompt || service.isStreaming()) return;
+    // Disarming before the first await is the re-entrancy guard. A second flag
+    // held for the whole turn left a message queued during that turn stuck.
+    if (!state.queuedPromptArmed || service.isStreaming()) return;
     const input = this.deps.inputEl();
     const text = input.value.trim();
     state.queuedPromptArmed = false;
@@ -154,12 +154,10 @@ export class ChatTurn {
       this.deps.syncChrome();
       return;
     }
-    this.flushingQueuedPrompt = true;
     try {
       this.deps.composer().pushHistory(text);
       await this.deliver(text, null);
     } finally {
-      this.flushingQueuedPrompt = false;
       this.deps.renderChips();
       this.deps.syncChrome();
     }
@@ -250,13 +248,19 @@ export class ChatTurn {
       if (!prepared) return;
       tab.state.lastSentPrompt = prepared.prompt;
       tab.state.lastSentDisplay = text;
+      // Chips are send-only: they leave the composer once the model run takes them.
+      const sent = (): void => {
+        if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
+        tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
+        if (this.deps.isLiveTab(tab)) this.deps.renderChips();
+      };
       if (kind === "send") {
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
         this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);
-        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken);
+        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);
       } else {
         this.deps.statusEl().setText("Queued for the active turn.");
-        await service.steerPrompt(prepared.prompt, prepared.images, prepared.sessionToken);
+        await service.steerPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);
       }
       if (!this.deps.isLiveTab(tab)) return;
     } catch (error) {

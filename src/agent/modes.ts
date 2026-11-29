@@ -6,7 +6,7 @@ import { type ApprovalPolicy, type ApprovalSettings, resolvePolicy } from "./app
  *
  * - `safe`  — honor the configured approval policy (per-tool overrides + `approval.mutating`).
  * - `yolo`  — session master auto-approve: force `mutating: "allow"`, but an explicit
- *             per-tool `"deny"` still wins.
+ *             per-tool `"ask"` or `"deny"` still wins.
  *
  * Precedence: slider (yolo) > per-tool override > settings default.
  */
@@ -38,7 +38,7 @@ export const MODES: Record<AgentMode, ModeDefinition> = {
     id: "yolo",
     label: "YOLO",
     icon: "zap",
-    description: "Auto-approve every mutating tool for this session (an explicit per-tool deny still wins).",
+    description: "Auto-approve every mutating tool for this session (a per-tool Ask or Deny, and the recursive folder delete check, still apply).",
   },
 };
 
