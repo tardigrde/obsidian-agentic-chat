@@ -39,6 +39,8 @@ const PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
   edit: ["path"],
   delete: ["path"],
   rename: ["path", "newPath"],
+  set_properties: ["path"],
+  download_file: ["path"],
 };
 
 /** Why a file tool's path is not allowed, or null. The tool itself still blocks the write. */

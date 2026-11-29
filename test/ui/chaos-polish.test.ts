@@ -47,6 +47,8 @@ describe("approval card with a path that is not allowed", () => {
     ["write", { path: "", content: "x" }],
     ["delete", { path: "../outside.md" }],
     ["rename", { path: "Notes/a.md", newPath: "../outside.md" }],
+    ["set_properties", { path: "../outside.md", properties: {} }],
+    ["download_file", { url: "https://example.com/a.png", path: "/tmp/a.png" }],
   ])("%s %j says the path is not allowed and keeps its controls", async (toolName, args) => {
     const card = new ApprovalCard({ app: fakeApp().app, request: { toolName, label: toolName, args } as never });
     document.body.appendChild(card.el);
