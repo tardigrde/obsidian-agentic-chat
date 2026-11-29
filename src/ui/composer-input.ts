@@ -29,7 +29,7 @@ export function resolveComposerAction(source: ComposerSubmitSource, isStreaming:
  * with `#` (pasted markdown, a `##` heading, a tag) is an ordinary message.
  */
 export function parseInlineInstruction(input: string): string | null {
-  const match = /^#[ \t]+([^\n]+)$/.exec(input.trim());
+  const match = /^#[ \t]+(\S[^\n]*)$/.exec(input.trim());
   return match ? match[1].trim() : null;
 }
 

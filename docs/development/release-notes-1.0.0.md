@@ -39,6 +39,7 @@ settings and old conversations keep working.
 | `/style` and output styles | Put the style you want in `AGENTS.md` or in your message. | #368 |
 | The `import_pdf` tool | `import_document` (reads PDF files with the same code). | #368 |
 | The Tool budget setting | Rarely used tools load on demand through `search_tools`. | #391 |
+| The `Quick Ask inline edit` command (fixed text rules, not the model) | **Send selection or note to chat** puts the text in the chat; write your request and press Enter. | #460 |
 | Settings tabs | Three tabs now. | #256 |
 
 Typing a removed command shows what replaces it. Typing any other unknown

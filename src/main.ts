@@ -34,8 +34,7 @@ import { ObsidianSessionManager, SessionWriteRegistry } from "./session/session-
 import { initPricingCache } from "./llm/pricing-cache";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
 import { ChatView } from "./ui/chat-view";
-import { buildQuickAskTarget } from "./ui/quick-ask";
-import { QuickAskModal } from "./ui/quick-ask-modal";
+import { selectedLines } from "./ui/context-attachments";
 import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from "./secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
 import { PluginService } from "./plugins/service";
@@ -109,9 +108,9 @@ export default class AgenticChatPlugin extends Plugin {
     });
 
     this.addCommand({
-      id: "quick-ask-inline-edit",
-      name: "Quick Ask inline edit",
-      editorCallback: (editor, info) => this.openQuickAskInlineEdit(editor, info),
+      id: "send-to-chat",
+      name: "Send selection or note to chat",
+      editorCallback: (editor, info) => this.sendEditorToChat(editor, info),
     });
 
     this.registerContextMenus();
@@ -187,15 +186,26 @@ export default class AgenticChatPlugin extends Plugin {
     editor: Editor,
     info: MarkdownView | MarkdownFileInfo,
   ): void {
-    const selection = editor.getSelection().trim();
-    if (!selection) return;
-    const sourcePath = info.file?.path;
+    if (!editor.getSelection().trim()) return;
     menu.addItem((item) =>
       item
         .setTitle("Send selection to Agentic Chat")
         .setIcon("messages-square")
-        .onClick(() => void this.runOnActiveView((view) => view.attachSelectionFromMenu(selection, sourcePath))),
+        .onClick(() => this.sendEditorToChat(editor, info)),
     );
+  }
+
+  /** Put the selection, or the note when nothing is selected, into the composer. Nothing is sent. */
+  private sendEditorToChat(editor: Editor, info: MarkdownView | MarkdownFileInfo): void {
+    const file = info.file;
+    // Read the editor now: revealing the chat moves the focus.
+    const selection = editor.getSelection().trim();
+    if (selection) {
+      const lines = selectedLines(editor.getCursor("from"), editor.getCursor("to"));
+      void this.runOnActiveView((view) => view.attachSelectionFromMenu(selection, file?.path, lines));
+    } else if (file) {
+      void this.runOnActiveView((view) => view.attachVaultEntryFromMenu(file));
+    }
   }
 
   private addVaultEntryMenuItem(menu: Menu, files: TAbstractFile[]): void {
@@ -212,17 +222,6 @@ export default class AgenticChatPlugin extends Plugin {
             }),
         ),
     );
-  }
-
-  private openQuickAskInlineEdit(editor: Editor, info: MarkdownView | MarkdownFileInfo): void {
-    const target = buildQuickAskTarget(editor, info.file?.path);
-    if (target.text.length === 0 && target.kind === "line") {
-      new Notice("No editor text selected.");
-      return;
-    }
-    new QuickAskModal(this.app, target, (proposal) => {
-      editor.replaceRange(proposal.replacement, proposal.target.from, proposal.target.to);
-    }).open();
   }
 
   /**

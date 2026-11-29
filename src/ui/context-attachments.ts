@@ -6,6 +6,13 @@ export interface TextContextAttachment {
   label: string;
   text: string;
   sourcePath?: string;
+  /** Where the text sits in `sourcePath`, 1-based and inclusive. */
+  lines?: LineRange;
+}
+
+export interface LineRange {
+  from: number;
+  to: number;
 }
 
 /** Composer context attachment: either a vault path/folder token or inline text. */
@@ -14,6 +21,18 @@ export type ContextAttachment = string | TextContextAttachment;
 export interface TextContextAttachmentInput {
   text: string;
   sourcePath?: string;
+  lines?: LineRange;
+}
+
+/** The lines an editor selection covers (editor positions are 0-based). */
+export function selectedLines(from: { line: number; ch: number }, to: { line: number; ch: number }): LineRange {
+  // A selection that ends at column 0 does not include that line's text.
+  const last = to.ch === 0 && to.line > from.line ? to.line - 1 : to.line;
+  return { from: from.line + 1, to: last + 1 };
+}
+
+function lineSpan(lines: LineRange): string {
+  return lines.from === lines.to ? `${lines.from}` : `${lines.from}-${lines.to}`;
 }
 
 /** Keep selected text context bounded; larger selections are truncated visibly. */
@@ -26,12 +45,17 @@ export function isTextContextAttachment(entry: ContextAttachment): entry is Text
 export function createTextContextAttachment(input: TextContextAttachmentInput): TextContextAttachment {
   const text = input.text.trim();
   const source = input.sourcePath?.trim() || undefined;
+  const lines = source ? input.lines : undefined;
+  const span = lines ? lineSpan(lines) : "";
+  let label = "Selection";
+  if (source) label = lines ? `${source}:${span}` : `${source} selection`;
   return {
     type: "text",
-    id: `selection:${source ?? "editor"}:${hashText(text)}`,
-    label: source ? `${source} selection` : "Selection",
+    id: `selection:${source ?? "editor"}:${span}:${hashText(text)}`,
+    label,
     text,
     sourcePath: source,
+    lines,
   };
 }
 
@@ -46,7 +70,8 @@ export function contextAttachmentLabel(entry: ContextAttachment): string {
 }
 
 export function textContextSection(entry: TextContextAttachment, restricted: boolean): string {
-  const source = entry.sourcePath ? ` from "${entry.sourcePath}"` : "";
+  const where = entry.lines ? ` (lines ${lineSpan(entry.lines)})` : "";
+  const source = entry.sourcePath ? ` from "${entry.sourcePath}"${where}` : "";
   if (restricted) {
     return `Selected text${source} is in a restricted (ignore-listed) location; its contents are withheld.`;
   }

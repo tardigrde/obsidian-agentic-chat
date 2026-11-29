@@ -25,7 +25,7 @@ describe("diff line CSS scope", () => {
     expect(duplicates).toEqual([]);
 
     const allowed =
-      /^\.agentic-chat-(step-diff-line|approval-diff-line|quick-ask-diff-line)(?:\.is-(?:add|remove|del|context))?$/;
+      /^\.agentic-chat-(step-diff-line|approval-diff-line)(?:\.is-(?:add|remove|del|context))?$/;
     for (const selector of selectors) {
       expect(selector, selector).toMatch(allowed);
     }

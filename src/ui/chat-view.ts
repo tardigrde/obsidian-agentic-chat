@@ -38,6 +38,7 @@ import { ChatActions } from "./chat-actions";
 import { buildLayout as buildChatLayout } from "./chat-layout";
 import {
   createTextContextAttachment,
+  type LineRange,
   type ContextAttachment,
 } from "./context-attachments";
 import {
@@ -535,14 +536,14 @@ export class ChatView extends ItemView {
   }
 
   /** Add selected editor text from an Obsidian context menu to the next prompt. */
-  attachSelectionFromMenu(text: string, sourcePath?: string): void {
+  attachSelectionFromMenu(text: string, sourcePath?: string, lines?: LineRange): void {
     const selected = text.trim();
     if (!selected) return;
     if (sourcePath && this.service.isPathIgnored(sourcePath)) {
       new Notice("That selection is in an ignored note, so Agentic Chat will not attach it.");
       return;
     }
-    const attachment = createTextContextAttachment({ text: selected, sourcePath });
+    const attachment = createTextContextAttachment({ text: selected, sourcePath, lines });
     this.pushAttachment(attachment);
     this.inputEl.focus();
   }
