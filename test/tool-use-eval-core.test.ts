@@ -321,7 +321,7 @@ describe("tool-use eval core", () => {
     });
 
     it("rejects an unknown suite or case level", () => {
-      for (const value of ["none", "max", "LOW", 7, null]) {
+      for (const value of ["none", "ultra", "LOW", 7, null]) {
         const badSuite = cloneSuite();
         badSuite.thinkingLevel = value;
         expect(() => validateToolUseSuite(badSuite)).toThrow(/suite\.thinkingLevel must be one of/);
@@ -344,10 +344,10 @@ describe("tool-use eval core", () => {
 
     it("names the bad source and the allowed levels", () => {
       expect(() => resolveThinkingLevel({ cli: "none" })).toThrow(
-        /--thinking-level must be one of off, minimal, low, medium, high, xhigh; got "none"/,
+        /--thinking-level must be one of off, minimal, low, medium, high, xhigh, max; got "none"/,
       );
-      expect(() => resolveThinkingLevel({ env: "max" })).toThrow(
-        /AGENTIC_CHAT_THINKING_LEVEL must be one of off, minimal, low, medium, high, xhigh; got "max"/,
+      expect(() => resolveThinkingLevel({ env: "ultra" })).toThrow(
+        /AGENTIC_CHAT_THINKING_LEVEL must be one of off, minimal, low, medium, high, xhigh, max; got "ultra"/,
       );
     });
 
@@ -1298,7 +1298,7 @@ describe("tool-use eval core", () => {
       expect(fromCli.stderr).toContain("--thinking-level must be one of off, minimal, low, medium, high, xhigh");
 
       const fromEnv = runRunner(["--suite", suitePath, "--dry-run"], {
-        AGENTIC_CHAT_THINKING_LEVEL: "max",
+        AGENTIC_CHAT_THINKING_LEVEL: "ultra",
       });
       expect(fromEnv.status).toBe(1);
       expect(fromEnv.stderr).toContain("AGENTIC_CHAT_THINKING_LEVEL must be one of");

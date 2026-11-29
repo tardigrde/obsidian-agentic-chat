@@ -9,7 +9,7 @@ import {
 } from "obsidian";
 import type { AgenticChatHost } from "./plugin-host";
 import { createMcpServerState } from "./mcp/settings";
-import { clearAuthForUrlChange } from "./mcp/server-state";
+import { reconcileMovedMcpServers } from "./mcp/server-state";
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL } from "./llm/models";
 import type { LoadedPlugin } from "./plugins/loader";
 import { indexControls, normalizeControlValue } from "./settings-controls";
@@ -342,12 +342,9 @@ export class AgenticChatSettingTab extends PluginSettingTab {
           lastUrl: server.url,
         });
         mutated = true;
-      } else if (existing.lastUrl !== server.url) {
-        if (existing.lastUrl) clearAuthForUrlChange(existing);
-        existing.lastUrl = server.url;
-        mutated = true;
       }
     }
+    mutated = reconcileMovedMcpServers(this.plugin.settings, pluginServers) || mutated;
     // Orphaned mcpState (and its per-tool approvals) is pruned by
     // PluginService.reload(); this tab only creates entries and heals URLs, so
     // one prune path owns the guard.

@@ -5,7 +5,7 @@ on, so you know what to switch on first. Swap in your own folder and note names.
 
 ::: tip Make results repeatable
 If you run a recipe often, save it as a skill (*Settings → Advanced → Agent
-plugins → New skill…*, or ask the agent to create one) and call it with `/<name>`. See [Agent workflows](../features/agent-workflows.md#skills).
+plugins → New skill…*) and call it with `/<name>`. See [Agent workflows](../features/agent-workflows.md#skills).
 :::
 
 ## Read and summarize

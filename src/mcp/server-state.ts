@@ -1,8 +1,9 @@
-import { clearMcpPerToolApprovals, type ApprovalSettings } from "../agent/approval";
+import { clearMcpPerToolApprovals, type ApprovalPolicy, type ApprovalSettings } from "../agent/approval";
 import { mcpServerStateFromServer, type McpServerSettings, type McpServerState } from "./settings";
 
 /** Client-owned MCP state must not survive a server move: tokens, credentials, tools, OAuth. */
 export interface McpAuthClearable {
+  approval?: ApprovalPolicy;
   authHeaderValue: string;
   oauth: { accessToken: string; refreshToken: string; expiresAt: number };
   knownTools: unknown[];
@@ -10,14 +11,40 @@ export interface McpAuthClearable {
   pendingOAuthResourceUrl?: string;
 }
 
-/** Mutate `state` in place: drop everything bound to the previous endpoint. */
+/**
+ * Mutate `state` in place: drop everything bound to the previous endpoint,
+ * including a standing "allow": the user allowed the old server, not this one.
+ */
 export function clearAuthForUrlChange<T extends McpAuthClearable>(state: T): T {
+  if (state.approval === "allow") state.approval = "ask";
   state.authHeaderValue = "";
   state.oauth = { ...state.oauth, accessToken: "", refreshToken: "", expiresAt: 0 };
   state.knownTools = [];
   state.pendingOAuthChallenge = undefined;
   state.pendingOAuthResourceUrl = undefined;
   return state;
+}
+
+/**
+ * Persist what a moved endpoint loses: auth, tools, and every standing allow,
+ * per server and per tool. Returns true when it changed settings.
+ */
+export function reconcileMovedMcpServers(
+  target: McpStatePruneTarget,
+  servers: ReadonlyArray<{ id: string; url: string }>,
+): boolean {
+  let mutated = false;
+  for (const server of servers) {
+    const state = target.plugins.mcpState[server.id];
+    if (!state || state.lastUrl === server.url) continue;
+    if (state.lastUrl) {
+      clearAuthForUrlChange(state);
+      clearMcpPerToolApprovals(target.approval, server.id);
+    }
+    state.lastUrl = server.url;
+    mutated = true;
+  }
+  return mutated;
 }
 
 /** Copy the server's client-owned fields onto its persisted state record. */

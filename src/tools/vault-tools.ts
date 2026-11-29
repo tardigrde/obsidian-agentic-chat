@@ -18,17 +18,22 @@ export { TEXT_EXTENSIONS } from "./vault/shared";
  * listed, searched, or mutated, and report as "not found" so the model cannot
  * even infer their existence. Defaults to a permit-all matcher.
  */
-export function createVaultTools(app: App, isIgnored: IgnoreMatcher = () => false, memo?: ReadMemo): AgentTool[] {
-  const context: VaultToolFactoryContext = { app, isIgnored, memo };
+export function createVaultTools(
+  app: App,
+  isIgnored: IgnoreMatcher = () => false,
+  memo?: ReadMemo,
+  pluginsFolder?: string,
+): AgentTool[] {
+  const context: VaultToolFactoryContext = { app, isIgnored, memo, pluginsFolder };
   return BUILTIN_TOOL_NAMES.map((name) => VAULT_TOOL_FACTORIES[name](context));
 }
 
 const VAULT_TOOL_FACTORIES: Record<BuiltinToolName, (context: VaultToolFactoryContext) => AgentTool> = {
   read: ({ app, isIgnored, memo }) => createReadTool(app, isIgnored, memo),
   vault_inspect: ({ app, isIgnored }) => createVaultInspectTool(app, isIgnored),
-  write: ({ app, isIgnored, memo }) => createWriteTool(app, isIgnored, memo),
-  edit: ({ app, isIgnored, memo }) => createEditTool(app, isIgnored, memo),
-  rename: ({ app, isIgnored, memo }) => createRenameTool(app, isIgnored, memo),
-  delete: ({ app, isIgnored, memo }) => createDeleteTool(app, isIgnored, memo),
-  set_properties: ({ app, isIgnored }) => createSetPropertiesTool(app, isIgnored),
+  write: ({ app, isIgnored, memo, pluginsFolder }) => createWriteTool(app, isIgnored, memo, pluginsFolder),
+  edit: ({ app, isIgnored, memo, pluginsFolder }) => createEditTool(app, isIgnored, memo, pluginsFolder),
+  rename: ({ app, isIgnored, memo, pluginsFolder }) => createRenameTool(app, isIgnored, memo, pluginsFolder),
+  delete: ({ app, isIgnored, memo, pluginsFolder }) => createDeleteTool(app, isIgnored, memo, pluginsFolder),
+  set_properties: ({ app, isIgnored, pluginsFolder }) => createSetPropertiesTool(app, isIgnored, pluginsFolder),
 };

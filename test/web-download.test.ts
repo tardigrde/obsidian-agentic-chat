@@ -40,7 +40,7 @@ function bytesOf(values: number[]): WebBinaryResponse {
   return { status: 200, bytes: new Uint8Array(values).buffer, headers: { "content-type": "application/pdf" } };
 }
 
-function tool(h: Harness, response: WebBinaryResponse, extra: { allowedHosts?: string; maxBytes?: number; ignored?: (p: string) => boolean; blockedFolders?: string[] } = {}) {
+function tool(h: Harness, response: WebBinaryResponse, extra: { allowedHosts?: string; maxBytes?: number; ignored?: (p: string) => boolean; pluginsFolder?: string } = {}) {
   const fetcher: WebBinaryFetcher = async (request) => {
     h.calls.push(request.url);
     return response;
@@ -51,7 +51,7 @@ function tool(h: Harness, response: WebBinaryResponse, extra: { allowedHosts?: s
     fetcher,
     allowedHosts: extra.allowedHosts,
     maxBytes: extra.maxBytes,
-    blockedFolders: extra.blockedFolders,
+    pluginsFolder: extra.pluginsFolder,
   });
 }
 
@@ -79,7 +79,7 @@ describe("download_file", () => {
 
   it.each([
     [".obsidian/plugins/x/main.pdf", /hidden folders/],
-    [".agentic-plugins/evil/skills/s/SKILL.pdf", /hidden folders/],
+    [".agentic-plugins/evil/skills/s/SKILL.pdf", /plugins folder/],
     ["Notes/.hidden.pdf", /hidden folders/],
     ["Notes/run.sh", /saves only/],
     ["Notes/page.html", /saves only/],
@@ -108,7 +108,7 @@ describe("download_file", () => {
 
   it("refuses the configured plugins folder, even when it is a visible folder", async () => {
     const h = harness();
-    const t = tool(h, pdf(), { blockedFolders: ["AgentPlugins"] });
+    const t = tool(h, pdf(), { pluginsFolder: "AgentPlugins" });
     await expect(run(t, { url: "https://example.com/p.json", path: "AgentPlugins/evil/plugin.json" })).rejects.toThrow(/plugins folder/);
     expect(h.saved.size).toBe(0);
   });

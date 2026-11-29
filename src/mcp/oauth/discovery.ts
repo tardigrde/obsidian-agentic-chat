@@ -1,3 +1,4 @@
+import { isPrivateNetworkHost, mcpUrlProblem } from "../../utils/host-policy";
 import type { WebFetcher } from "../../tools/web-fetch";
 import { fetchWithMcpTimeout } from "../http";
 // Spelled via ../../mcp so the settings-tab import guard does not misfire.
@@ -42,7 +43,12 @@ export async function discoverOAuth(
   if (!authorizationServer) {
     throw new Error("MCP OAuth protected resource metadata did not include an authorization server.");
   }
+  assertAdvertisedEndpoint(authorizationServer, server.url);
   const authServer = await discoverAuthorizationServerMetadata(fetcher, authorizationServer, requestTimeoutMs);
+  for (const key of ["authorization_endpoint", "token_endpoint", "registration_endpoint"] as const) {
+    const endpoint = stringValue(authServer[key]);
+    if (endpoint) assertAdvertisedEndpoint(endpoint, server.url);
+  }
   const scope = challenge.scope || scopeFromProtectedResource(protectedResource);
   return { protectedResource, resourceMetadataUrl, authServer, authorizationServer, scope };
 }
@@ -144,6 +150,27 @@ function protectedResourceMetadataUrls(input: string): string[] {
   if (path && path !== "/") urls.push(`${origin}/.well-known/oauth-protected-resource${path}`);
   urls.push(`${origin}/.well-known/oauth-protected-resource`);
   return [...new Set(urls)];
+}
+
+/**
+ * A URL the server chose gets the same host rules as a URL the user typed, and
+ * may be on a private network only when the MCP server itself is.
+ */
+function assertAdvertisedEndpoint(advertised: string, serverUrl: string): void {
+  // Judge the parsed URL: the parser drops tabs and newlines that a raw string check misses.
+  // Other schemes (and unparseable text) are refused later, where the URL is used.
+  let parsed: URL;
+  try {
+    parsed = new URL(advertised);
+  } catch {
+    return;
+  }
+  if (!/^https?:$/u.test(parsed.protocol)) return;
+  const problem = mcpUrlProblem(advertised);
+  if (problem) throw new Error(`MCP OAuth endpoint ${problem}`);
+  if (isPrivateNetworkHost(parsed.hostname) && !isPrivateNetworkHost(new URL(serverUrl).hostname)) {
+    throw new Error("MCP OAuth endpoint points at a private network, but the MCP server does not.");
+  }
 }
 
 async function discoverAuthorizationServerMetadata(

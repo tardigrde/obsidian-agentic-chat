@@ -1,3 +1,4 @@
+import { assertDeletableTree } from "../../vault/delete-guard";
 import { type App, TAbstractFile, TFile, TFolder } from "obsidian";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { applyExactEditsPartial, type EditApplyResult } from "../../vault/edit";
@@ -26,16 +27,21 @@ import {
 import { buildEditDiffSummary, formatEditFailures } from "../vault/edit-diff";
 import {
   getVisibleVaultFile,
-  normalizeVisibleVaultPath,
+  normalizeMutablePath,
   textResult,
   untrustedTextResult,
 } from "./shared";
 
-export function createWriteTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMemo): AgentTool<typeof WriteParameters> {
+export function createWriteTool(
+  app: App,
+  isIgnored: IgnoreMatcher,
+  memo?: ReadMemo,
+  pluginsFolder?: string,
+): AgentTool<typeof WriteParameters> {
   return {
     ...vaultToolDefinition("write"),
     execute: async (_id, params) => {
-      const path = normalizeVisibleVaultPath(isIgnored, params.path);
+      const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       await ensureVaultParentFolder(app, path);
       const existing = findVaultEntry(app, path);
       if (existing instanceof TFolder) {
@@ -55,10 +61,16 @@ export function createWriteTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadM
   };
 }
 
-export function createEditTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMemo): AgentTool<typeof EditParameters> {
+export function createEditTool(
+  app: App,
+  isIgnored: IgnoreMatcher,
+  memo?: ReadMemo,
+  pluginsFolder?: string,
+): AgentTool<typeof EditParameters> {
   return {
     ...vaultToolDefinition("edit"),
     execute: async (_id, params) => {
+      normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
       // Partial-apply: edits that match are applied, failures are reported per-edit
       // so one bad oldText no longer sinks the whole batch. The result is captured
@@ -128,12 +140,18 @@ export function editToolMessage(
   return diffSummary ? untrustedTextResult(text, details, "edit") : textResult(text, details);
 }
 
-export function createRenameTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMemo): AgentTool<typeof RenameParameters> {
+export function createRenameTool(
+  app: App,
+  isIgnored: IgnoreMatcher,
+  memo?: ReadMemo,
+  pluginsFolder?: string,
+): AgentTool<typeof RenameParameters> {
   return {
     ...vaultToolDefinition("rename"),
     execute: async (_id, params) => {
+      normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
-      const newPath = normalizeVisibleVaultPath(isIgnored, params.newPath);
+      const newPath = normalizeMutablePath(isIgnored, pluginsFolder, params.newPath);
       // Block both the source (invisible) and the destination (no smuggling into an ignored zone).
       if (findVaultEntry(app, newPath)) {
         throw new Error(`Something already exists at ${newPath}.`);
@@ -148,12 +166,19 @@ export function createRenameTool(app: App, isIgnored: IgnoreMatcher, memo?: Read
 }
 
 /** Delete via the vault index when present, else the adapter (stale dot-folder tree). */
-export function createDeleteTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMemo): AgentTool<typeof DeleteParameters> {
+export function createDeleteTool(
+  app: App,
+  isIgnored: IgnoreMatcher,
+  memo?: ReadMemo,
+  pluginsFolder?: string,
+): AgentTool<typeof DeleteParameters> {
   return {
     ...vaultToolDefinition("delete"),
     execute: async (_id, params) => {
-      const path = normalizeVisibleVaultPath(isIgnored, params.path);
+      const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const recursive = params.recursive === true;
+      // Also without `recursive`: a folder the index calls empty can hold dot-files.
+      await assertDeletableTree(app, path, isIgnored, pluginsFolder);
       const entry = app.vault.getAbstractFileByPath(path);
       const indexed = entry ? await deleteIndexedEntry(app, entry, path, recursive, memo) : null;
       return indexed ?? deleteStaleEntry(app, path, recursive, memo);

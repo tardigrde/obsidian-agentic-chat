@@ -77,6 +77,9 @@ export function slashInputTailAfterFirst(input: ParsedSlashInput): string {
 
 const IGNORED_FILES_HINT =
   "the agent can read the whole vault. To keep it out of a folder, add it to Settings → Advanced → Ignored files.";
+const PLAN_HINT = "ask the agent for a plan in your message; approvals still guard every write.";
+const PROJECT_HINT = "projects are gone. Put project instructions in AGENTS.md.";
+const DIAG_HINT = "use /doctor.";
 const MODE_HINT = "use the Safe/YOLO toggle in the composer or Settings → Permission mode.";
 
 /**
@@ -102,6 +105,13 @@ const RETIRED_COMMAND_HINTS: Readonly<Record<string, string>> = {
   "add-dir": IGNORED_FILES_HINT,
   dirs: IGNORED_FILES_HINT,
   "working-dirs": IGNORED_FILES_HINT,
+  adddir: IGNORED_FILES_HINT,
+  planning: PLAN_HINT,
+  endplan: PLAN_HINT,
+  project: PROJECT_HINT,
+  projects: PROJECT_HINT,
+  diag: DIAG_HINT,
+  diagnostics: DIAG_HINT,
 };
 
 /** Hint for a retired command word (case-insensitive), or undefined when it was never retired. */

@@ -1,3 +1,6 @@
+import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
+import { pluginsFolderHit } from "../vault/path";
+import { pluginsFolderMessage } from "../vault/private-rules";
 import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
@@ -38,6 +41,11 @@ const VAULT_PATH_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** A pending tool call the user must approve. */
+function undoBarrierLabel(toolName: string, args: unknown): string {
+  const path = (args as { path?: unknown } | null)?.path;
+  return typeof path === "string" ? `${toolName} ${path}` : toolName;
+}
+
 export interface ToolApprovalRequest {
   toolName: string;
   label: string;
@@ -130,8 +138,10 @@ export class AgentToolCallController {
   private readonly isPathIgnored?: PrivateMatcher;
 
   /** Reversible records of mutating tool calls, newest last (for undo-last-change). */
-  private undoStack: FileCheckpoint[] = [];
+  /** A string is a barrier: the label of a change that `/undo` cannot revert. */
+  private undoStack: (FileCheckpoint | string)[] = [];
   /** Undo records captured pre-execution, keyed by tool call id, pending success. */
+  private readonly pendingBarriers = new Map<string, { label: string; partial: boolean }>();
   private pendingUndo = new Map<string, FileCheckpoint>();
   /** Token for the active turn; a stop only blocks calls that share this token. */
   private currentTurn: object = {};
@@ -177,6 +187,9 @@ export class AgentToolCallController {
   async undoLastChange(): Promise<string> {
     const checkpoint = this.undoStack.pop();
     if (!checkpoint) return "Nothing to undo.";
+    if (typeof checkpoint === "string") {
+      return `The last change (${checkpoint}) cannot be undone here. If it deleted something, check the trash. Run /undo again to revert the change before it.`;
+    }
     const result = await restoreFileCheckpoint(this.app, checkpoint);
     if (result.ok) {
       this.onUndoApplied();
@@ -190,6 +203,7 @@ export class AgentToolCallController {
   clearSessionState(): void {
     this.undoStack = [];
     this.pendingUndo.clear();
+    this.pendingBarriers.clear();
     this.subagentRegistry.clearPendingErrorDetails();
   }
 
@@ -207,11 +221,22 @@ export class AgentToolCallController {
       await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason });
       return { block: true, reason };
     }
+    // Same rule for writes: no approval card for a change the tool would refuse.
+    const refused = await this.refusedChange(context.toolCall.name, context.args);
+    if (refused) {
+      await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: refused });
+      return { block: true, reason: refused };
+    }
     const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
     // Capture the inverse only for allowed mutating calls; a blocked call never
     // runs, so it has nothing to undo.
     if (!decision && UNDOABLE_TOOLS.has(context.toolCall.name)) {
       const entry = await captureUndo(this.app, context.toolCall.name, context.args);
+      if (!entry) {
+        // A recursive delete can fail halfway, with entries already gone.
+        const partial = (context.args as { recursive?: unknown } | undefined)?.recursive === true;
+        this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial });
+      }
       if (entry) {
         const checkpoint = createFileCheckpointFromUndo({
           toolCallId: context.toolCall.id,
@@ -238,6 +263,11 @@ export class AgentToolCallController {
       this.pendingUndo.delete(context.toolCall.id);
       // Only record successful mutations; a failed tool left nothing to undo.
       if (!context.isError) this.undoStack.push(entry);
+    }
+    const barrier = this.pendingBarriers.get(context.toolCall.id);
+    if (barrier) {
+      this.pendingBarriers.delete(context.toolCall.id);
+      if (!context.isError || barrier.partial) this.undoStack.push(barrier.label);
     }
     // Error-path subagent dispatches throw, so the harness's error `toolResult`
     // would otherwise have empty `details` — inject the persisted dispatch card
@@ -267,6 +297,33 @@ export class AgentToolCallController {
       }
     }
     return undefined;
+  }
+
+  /** Why a mutating call must fail (plugins folder, protected content below a folder), or null. */
+  private async refusedChange(toolName: string, args: unknown): Promise<string | null> {
+    if (!UNDOABLE_TOOLS.has(toolName)) return null;
+    const configured = this.getSettings().plugins?.folder;
+    const record = (args ?? {}) as Record<string, unknown>;
+    for (const key of ["path", "newPath"]) {
+      const raw = record[key];
+      if (typeof raw !== "string") continue;
+      let path: string;
+      try {
+        path = normalizeVaultPath(raw);
+      } catch {
+        continue;
+      }
+      const folder = pluginsFolderHit(path, configured);
+      if (folder) return pluginsFolderMessage(folder);
+      if (toolName !== "delete" || !path) continue;
+      try {
+        await assertDeletableTree(this.app, path, this.isPathIgnored ?? (() => false), configured);
+      } catch (error) {
+        // A folder the guard cannot inspect goes on: the tool checks again and fails closed.
+        if (error instanceof DeleteRefusedError) return error.message;
+      }
+    }
+    return null;
   }
 
   private privateTarget(toolName: string, args: unknown): string | null {

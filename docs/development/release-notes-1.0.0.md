@@ -12,11 +12,16 @@ settings and old conversations keep working.
 
 ## Before you upgrade
 
-- Nothing to do by hand. Settings and old conversations load as they are.
+- Old conversations load as they are, and most settings do too. Do these by
+  hand if they apply: add your MCP servers again (Settings > Advanced > MCP), put
+  a custom system prompt in `AGENTS.md`, and turn your agent packages on again
+  (they start off).
 - Removed settings are dropped from `data.json` the first time the plugin
   loads. A notice names the ones you used: working directories (it lists
   them), the plan or other retired permission mode, an output style, and the
-  semantic index.
+  semantic index. These are dropped with no notice: request timeout, network
+  retries, temperature, max tokens, web result and fetch limits, subagent limits,
+  turn limit, compaction threshold, and tool budget.
 
 ## Removed, and what to use instead
 
@@ -73,3 +78,13 @@ the new `artifact` tool is allowed (every artifact action is read-only).
   and the others in Settings.
 - Desktop and mobile.
 - Observability export (Langfuse, OTLP) stays.
+
+## Safety changes
+
+- The agent's file tools cannot change the plugins folder.
+- A recursive delete is refused when the folder holds ignored or protected
+  content.
+- With tag or property rules, a note in a hidden folder counts as private.
+- When an MCP server URL changes, "allow" returns to "ask".
+- `/undo` after a change it cannot revert (a recursive delete or a binary file)
+  says so, and does not revert an older change by mistake.

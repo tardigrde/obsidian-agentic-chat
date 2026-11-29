@@ -50,7 +50,7 @@ Off by default. The plugin does not register the web tools until you enable them
 | Setting | Default |
 | --- | --- |
 | Search provider | Tavily. Brave needs an API key. SearXNG needs an instance URL. |
-| Fetch allowlist | empty (all public hosts). Comma-separated suffixes. Deny wins on every redirect hop. |
+| Fetch allowlist | empty (all public hosts). Comma-separated suffixes. Checked on the URL the agent requests. Obsidian follows redirects itself, so a redirect target is not checked again. |
 
 Search returns at most five results and fetch returns at most 10,000 characters
 per page by default; the tool call can ask for fewer or more within its own

@@ -1,3 +1,4 @@
+import { pluginsFolderHit } from "../vault/path";
 import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
@@ -34,7 +35,7 @@ export interface WebDownloadConfig {
   allowedHosts?: string;
   maxBytes?: number;
   /** Vault folders the tool never writes into (the user's plugins folder: a downloaded plugin.json must not plant a package). */
-  blockedFolders?: readonly string[];
+  pluginsFolder?: string;
 }
 
 /**
@@ -67,7 +68,7 @@ export function createWebDownloadTool(config: WebDownloadConfig): AgentTool<type
       if (!isHostAllowedByAllowlist(host, config.allowedHosts ?? "")) throw new Error(`Blocked by allowlist: ${host}`);
 
       const path = normalizeVisibleVaultPath(config.isIgnored, params.path);
-      assertSavablePath(path, config.blockedFolders);
+      assertSavablePath(path, config.pluginsFolder);
       await assertFree(config.app, path);
 
       if (signal?.aborted) throw new Error("Aborted.");
@@ -116,13 +117,9 @@ async function assertFree(app: App, path: string): Promise<void> {
   if (taken) throw new Error(`${path} already exists. Choose another path; download_file never overwrites.`);
 }
 
-export function assertSavablePath(path: string, blockedFolders: readonly string[] = []): void {
-  for (const folder of blockedFolders) {
-    const root = folder.replace(/^\/+|\/+$/g, "");
-    if (root && (path === root || path.startsWith(`${root}/`))) {
-      throw new Error(`download_file does not write into the plugins folder (${root}).`);
-    }
-  }
+export function assertSavablePath(path: string, pluginsFolder?: string): void {
+  const root = pluginsFolderHit(path, pluginsFolder);
+  if (root) throw new Error(`download_file does not write into the plugins folder (${root}).`);
   const segments = path.split("/");
   if (segments.some((segment) => segment.startsWith("."))) {
     throw new Error(`download_file does not write into hidden folders or dot-files: ${path}`);

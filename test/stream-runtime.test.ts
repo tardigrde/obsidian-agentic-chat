@@ -83,6 +83,21 @@ describe("AgentStreamRuntime", () => {
     }
   });
 
+  it("forwards the first content before the model stream ends", async () => {
+    const inner = stream();
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn: () => inner });
+    const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), {});
+
+    inner.push({ type: "text_delta", contentIndex: 0, delta: "Hel" } as never);
+
+    const first = await Promise.race([
+      outer[Symbol.asyncIterator]().next(),
+      new Promise<"nothing">((resolve) => setTimeout(() => resolve("nothing"), 200)),
+    ]);
+    expect(first).toMatchObject({ value: { type: "text_delta", delta: "Hel" } });
+    inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+  });
+
   it("returns an injected stream function unchanged", () => {
     const injected: StreamFn = () => stream();
     const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamFn: injected });
