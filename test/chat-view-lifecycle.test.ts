@@ -122,6 +122,26 @@ describe("ChatView async lifecycle", () => {
     expect(sendPrompt).not.toHaveBeenCalled();
   });
 
+  it("rejects a bare # instead of sending it to the model", async () => {
+    const sendPrompt = vi.fn(async () => {});
+    const renderErrorMessage = vi.fn();
+    const view = chatViewHarness({
+      state: { queuedPromptArmed: true },
+      inputEl: { value: "#" },
+      service: { isStreaming: () => false, getSessionSwapState: () => "live" },
+      statusEl: { setText: vi.fn() },
+      renderChips: vi.fn(),
+      syncChrome: vi.fn(),
+      sendPrompt,
+      renderErrorMessage,
+    }) as { flushQueuedPromptIfReady: () => Promise<void> };
+
+    await view.flushQueuedPromptIfReady();
+
+    expect(renderErrorMessage).toHaveBeenCalledWith("Add instruction text after #.");
+    expect(sendPrompt).not.toHaveBeenCalled();
+  });
+
   it("clears a queued prompt before deleting the active session", async () => {
     const deleteSession = vi.fn(async () => {});
     const view = chatViewHarness({

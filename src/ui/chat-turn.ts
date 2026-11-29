@@ -113,6 +113,10 @@ export class ChatTurn {
     const input = this.deps.inputEl();
     input.value = "";
     autoGrow(input);
+    if (text === "#") {
+      this.deps.renderErrorMessage("Add instruction text after #.");
+      return;
+    }
     const instruction = parseInlineInstruction(text);
     if (instruction !== null) {
       await this.captureInlineInstruction(instruction);

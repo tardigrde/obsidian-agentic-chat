@@ -403,7 +403,10 @@ describe("agentic-chat smoke", function () {
     await openChat();
     await browser.executeObsidian(async ({ app, obsidian }, notePath) => {
       if (!app.vault.getAbstractFileByPath("Notes")) await app.vault.createFolder("Notes");
-      const file = await app.vault.create(notePath, "one\ntwo\nthree\n");
+      const body = "one\ntwo\nthree\n";
+      const existing = app.vault.getAbstractFileByPath(notePath);
+      const file = existing instanceof obsidian.TFile ? existing : await app.vault.create(notePath, body);
+      if (existing instanceof obsidian.TFile) await app.vault.modify(existing, body);
       const leaf = app.workspace.getLeaf(false);
       await leaf.openFile(file);
       app.workspace.setActiveLeaf(leaf, { focus: true });

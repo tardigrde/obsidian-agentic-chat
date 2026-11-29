@@ -34,7 +34,7 @@ import { ObsidianSessionManager, SessionWriteRegistry } from "./session/session-
 import { initPricingCache } from "./llm/pricing-cache";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
 import { ChatView } from "./ui/chat-view";
-import { selectedLines } from "./ui/context-attachments";
+import { selectedLines, type LineRange } from "./ui/context-attachments";
 import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from "./secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
 import { PluginService } from "./plugins/service";
@@ -42,6 +42,17 @@ import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransi
 import { SettingsStore } from "./settings-store";
 
 declare const __AGENTIC_CHAT_ENABLE_E2E_STREAM__: boolean;
+
+interface EditorSelectionSnapshot {
+  text: string;
+  lines: LineRange;
+}
+
+function readSelection(editor: Editor): EditorSelectionSnapshot | null {
+  const text = editor.getSelection().trim();
+  if (!text) return null;
+  return { text, lines: selectedLines(editor.getCursor("from"), editor.getCursor("to")) };
+}
 
 export default class AgenticChatPlugin extends Plugin {
   /** The same object the settings store owns; both change only through the store. */
@@ -186,12 +197,15 @@ export default class AgenticChatPlugin extends Plugin {
     editor: Editor,
     info: MarkdownView | MarkdownFileInfo,
   ): void {
-    if (!editor.getSelection().trim()) return;
+    // Captured when the menu opens: a lost selection must not send the whole note.
+    const selection = readSelection(editor);
+    if (!selection) return;
+    const sourcePath = info.file?.path;
     menu.addItem((item) =>
       item
         .setTitle("Send selection to Agentic Chat")
         .setIcon("messages-square")
-        .onClick(() => this.sendEditorToChat(editor, info)),
+        .onClick(() => this.attachSelectionToChat(selection, sourcePath)),
     );
   }
 
@@ -199,10 +213,9 @@ export default class AgenticChatPlugin extends Plugin {
   private sendEditorToChat(editor: Editor, info: MarkdownView | MarkdownFileInfo): void {
     const file = info.file;
     // Read the editor now: revealing the chat moves the focus.
-    const selection = editor.getSelection().trim();
+    const selection = readSelection(editor);
     if (selection) {
-      const lines = selectedLines(editor.getCursor("from"), editor.getCursor("to"));
-      void this.runOnActiveView((view) => view.attachSelectionFromMenu(selection, file?.path, lines));
+      this.attachSelectionToChat(selection, file?.path);
     } else if (file) {
       void this.runOnActiveView((view) => view.attachVaultEntryFromMenu(file));
     }
@@ -222,6 +235,10 @@ export default class AgenticChatPlugin extends Plugin {
             }),
         ),
     );
+  }
+
+  private attachSelectionToChat(selection: EditorSelectionSnapshot, sourcePath?: string): void {
+    void this.runOnActiveView((view) => view.attachSelectionFromMenu(selection.text, sourcePath, selection.lines));
   }
 
   /**
