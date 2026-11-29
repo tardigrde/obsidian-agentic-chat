@@ -24,10 +24,13 @@ export function resolveComposerAction(source: ComposerSubmitSource, isStreaming:
   return source === "button" ? "queue" : "steer";
 }
 
+/**
+ * `# <text>` on one line saves a standing instruction. Anything else that starts
+ * with `#` (pasted markdown, a `##` heading, a tag) is an ordinary message.
+ */
 export function parseInlineInstruction(input: string): string | null {
-  const trimmed = input.trim();
-  if (!trimmed.startsWith("#")) return null;
-  return trimmed.slice(1).trim() || null;
+  const match = /^#[ \t]+([^\n]+)$/.exec(input.trim());
+  return match ? match[1].trim() : null;
 }
 
 /** Status shown when steered text comes back to the composer undelivered. */

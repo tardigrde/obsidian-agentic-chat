@@ -19,6 +19,10 @@ describe("composer input helpers", () => {
     expect(parseInlineInstruction("  # Prefer concise answers  ")).toBe("Prefer concise answers");
     expect(parseInlineInstruction("#   ")).toBeNull();
     expect(parseInlineInstruction("Use concise answers")).toBeNull();
+    // Pasted markdown and tags are messages, not instructions to save.
+    expect(parseInlineInstruction("# Meeting notes\n- ship v1")).toBeNull();
+    expect(parseInlineInstruction("## Goals")).toBeNull();
+    expect(parseInlineInstruction("#project/alpha status?")).toBeNull();
   });
 
   it("strips one leading context preamble for retry display", () => {
