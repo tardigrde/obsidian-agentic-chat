@@ -298,7 +298,7 @@ export class ActivityLine {
     if (!step) return;
     // The dispatch call returns at once; the child's own status lives on its row.
     const failed = isError;
-    const approval = step.row.getAttribute("data-ac-approval");
+    const approval = step.row.dataset.acApproval;
     step.declined = failed && (approval === "denied" || approval === "stopped" || DENIED_OR_STOPPED_RESULTS.has(result.trim()));
     if (step.name === SUBAGENT_TOOL_NAME && !isError) {
       const children = subagentChildren((resultObject as { details?: unknown } | undefined)?.details);

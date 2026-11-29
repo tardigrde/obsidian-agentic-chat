@@ -86,8 +86,10 @@ export class AutocompleteMenu {
       this.hide();
       return;
     }
+    // A refresh that finds the same list keeps the row the user arrowed to.
+    const same = items.length === this.items.length && items.every((item, index) => item.label === this.items[index].label);
     this.items = items;
-    this.selected = 0;
+    if (!same) this.selected = 0;
     this.render();
     this.el.show();
     this.open = true;

@@ -250,8 +250,7 @@ export class ChatTurn {
       tab.state.lastSentDisplay = text;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
-        if (kind === "send") tab.state.steeredAttachments = [];
-        else if (staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
+        if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
       };

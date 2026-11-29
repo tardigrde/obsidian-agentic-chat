@@ -9,6 +9,7 @@ import { TabStrip, type TabHeaderElements, type TabView } from "./tab-strip";
 import { tabStatus } from "./tab-status";
 import { errorMessage } from "../utils/errors";
 import { restoreUndeliveredText, UNDELIVERED_STEER_STATUS } from "./composer-input";
+import { messageText } from "./message-content";
 
 /** One open conversation in the leaf: its own agent service + saved UI state. */
 export interface ChatTab {
@@ -262,6 +263,12 @@ export class ChatTabs {
   }
 
   private handleTabEvent(tab: ChatTab, event: AgentEvent): void {
+    // A steer the model has is never returned, so its chips are not kept.
+    if (event.type === "message_end" && event.message.role === "user") {
+      const text = messageText(event.message).trim();
+      const index = tab.state.steeredAttachments.findIndex((entry) => entry.prompt === text);
+      if (index >= 0) tab.state.steeredAttachments.splice(index, 1);
+    }
     if (tab === this.activeTab) {
       this.deps.onActiveEvent(event);
       return;

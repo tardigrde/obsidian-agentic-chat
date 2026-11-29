@@ -165,6 +165,16 @@ describe("slash menu", () => {
     expect(helpShown()).toBe(true);
   });
 
+  it("keeps the highlighted row when a pending refresh finds the same list", async () => {
+    await mount([]);
+    await typeAndOpen("/");
+    // A click schedules a refresh; the arrow and Enter land before it runs.
+    composer().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    composer().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    await press("Enter");
+    expect(document.querySelector(".agentic-chat-session-list")).not.toBeNull();
+  });
+
   it("while the agent runs, a chosen command is routed like a normal send", async () => {
     const held = holds();
     await mount([replayTextTurn("answer", { hold: true })], { waitForRelease: held.wait });
@@ -229,6 +239,19 @@ describe("attachments after a send", () => {
     await ui.idle();
     expect(composer().value).toBe("steer this");
     expect(attachmentChips()).toHaveLength(1);
+  });
+
+  it("forgets a steer's chips once the model has the message", async () => {
+    const held = holds();
+    await mount([replayTextTurn("one", { hold: true }), replayTextTurn("two")], { waitForRelease: held.wait });
+    await ui.send("first");
+    await attachNote();
+    await ui.send("steer this");
+    await held.release();
+    await ui.idle();
+    const view = ui.view as unknown as { tabs: Array<{ state: { steeredAttachments: unknown[] } }> };
+    expect(ui.calls()).toBe(2);
+    expect(view.tabs[0].state.steeredAttachments).toEqual([]);
   });
 
   it("keeps the chips when the send does not happen", async () => {
