@@ -20,7 +20,7 @@ Read-only vault tools run without approval. Mutating tools can be configured glo
 | ask | Show arguments and a diff before running. |
 | deny | Block the tool. |
 
-YOLO auto-approves most mutating tools until you switch back. Recursive folder deletes still ask, and per-tool deny still wins.
+YOLO auto-approves most mutating tools until you switch back. A per-tool **Ask** or **Deny** still applies in YOLO, and a recursive folder delete still asks (unless the delete tool is set to Allow).
 
 ## Compaction
 

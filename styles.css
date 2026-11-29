@@ -1235,6 +1235,12 @@ body.is-mobile,
   font-size: var(--ac-font-small);
 }
 
+.agentic-chat-approval-blocked {
+  margin: 0;
+  color: var(--ac-status-error);
+  font-size: var(--ac-font-small);
+}
+
 .agentic-chat-approval-warning {
   margin: 0;
   color: var(--ac-status-needs-you);

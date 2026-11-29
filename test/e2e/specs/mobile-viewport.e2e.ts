@@ -1,4 +1,5 @@
-import { $, browser, expect } from "@wdio/globals";
+import { mkdirSync } from "node:fs";
+import { $, $$, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { expectWithinWindow, waitForComposerReady } from "../support/layout";
 import { installScriptedTurns, textTurn, toolTurn } from "../support/scripted-stream";
@@ -523,6 +524,18 @@ describe("agentic-chat mobile viewport", function () {
     await expect($(".agentic-chat-session-row")).toBeDisplayed();
     await assertFits(".modal-container .modal", "session modal");
     await assertFits(".agentic-chat-session-list", "session list");
+
+    // Delete asks first; Cancel keeps the conversation.
+    const before = await $$(".agentic-chat-session-row").length;
+    await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
+    const confirm = $("//div[contains(@class,'modal-container')]//button[normalize-space()='Delete']");
+    await confirm.waitForDisplayed({ timeout: 5_000, timeoutMsg: "delete did not ask to confirm" });
+    await expect(confirm).toBeDisplayedInViewport();
+    mkdirSync("logs/pr-pv-shots", { recursive: true });
+    await browser.saveScreenshot("logs/pr-pv-shots/delete-confirm-phone.png");
+    await $("//div[contains(@class,'modal-container')]//button[normalize-space()='Cancel']").click();
+    await confirm.waitForExist({ reverse: true, timeout: 5_000 });
+    expect(await $$(".agentic-chat-session-row").length).toBe(before);
     await closeOpenModals();
   });
 

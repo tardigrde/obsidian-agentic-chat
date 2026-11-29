@@ -298,6 +298,7 @@ export class ChatTabs {
   private restoreUndeliveredSteers(tab: ChatTab): void {
     const texts = tab.service.takeUndeliveredSteers();
     if (texts.length === 0) return;
+    this.restoreSteeredAttachments(tab, texts);
     const isActive = tab === this.activeTab;
     const value = restoreUndeliveredText(isActive ? this.deps.composerValue() : tab.state.draft, texts);
     if (value === null) return;
@@ -307,6 +308,15 @@ export class ChatTabs {
     }
     this.deps.setComposerValueQuiet(value);
     this.deps.setStatus(UNDELIVERED_STEER_STATUS);
+  }
+
+  private restoreSteeredAttachments(tab: ChatTab, texts: readonly string[]): void {
+    const unsent = tab.state.steeredAttachments.filter((entry) => texts.includes(entry.prompt));
+    if (unsent.length === 0) return;
+    tab.state.steeredAttachments = tab.state.steeredAttachments.filter((entry) => !unsent.includes(entry));
+    const back = unsent.flatMap((entry) => entry.attachments).filter((entry) => !tab.state.attachments.includes(entry));
+    tab.state.attachments.push(...new Set(back));
+    if (tab === this.activeTab) this.deps.renderChips();
   }
 
   /** Clear the tab array after the view closes. */

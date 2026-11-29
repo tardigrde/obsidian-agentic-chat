@@ -41,6 +41,14 @@ function open(sessions: SessionInfo[], cb = callbacks(), activePath: string | nu
 }
 
 const rows = () => Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-session-row"));
+/** Answer the delete confirm dialog. */
+async function answerDelete(label: "Delete" | "Cancel"): Promise<void> {
+  await settle();
+  Array.from(document.querySelectorAll<HTMLButtonElement>(".modal button"))
+    .find((button) => button.textContent === label)
+    ?.click();
+  await settle();
+}
 const titles = () => rows().map((row) => row.querySelector(".agentic-chat-session-title")?.textContent ?? "");
 
 afterEach(() => {
@@ -59,7 +67,7 @@ describe("SessionListModal", () => {
     rows()[0].querySelector<HTMLElement>(".agentic-chat-session-main")?.click();
     expect(cb.load).not.toHaveBeenCalled();
     rows()[0].querySelector<HTMLElement>(".agentic-chat-session-delete")?.click();
-    await settle();
+    await answerDelete("Delete");
     expect(cb.delete).toHaveBeenCalledTimes(1);
   });
 
@@ -106,17 +114,27 @@ describe("SessionListModal", () => {
     const cb = open([session("a"), session("b"), session("c")], callbacks({ delete: vi.fn(async () => { throw new Error("disk"); }) }));
     vi.spyOn(console, "error").mockImplementation(() => {});
     rows()[1].querySelector<HTMLButtonElement>(".agentic-chat-session-delete")?.click();
-    expect(titles()).toEqual(["first message of a", "first message of c"]);
-    await settle();
+    await answerDelete("Delete");
     expect(cb.delete).toHaveBeenCalledTimes(1);
     expect(titles()).toEqual(["first message of a", "first message of b", "first message of c"]);
     expect(shownNotices).toContain("Failed to delete conversation.");
   });
 
-  it("removes the row for good when the delete succeeds", async () => {
+  it("keeps the conversation when the delete confirm is cancelled", async () => {
     const cb = open([session("a"), session("b")]);
     rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-delete")?.click();
     await settle();
+    expect(cb.delete).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('"first message of a" moves to the vault trash.');
+    await answerDelete("Cancel");
+    expect(cb.delete).not.toHaveBeenCalled();
+    expect(titles()).toHaveLength(2);
+  });
+
+  it("removes the row for good when the delete succeeds", async () => {
+    const cb = open([session("a"), session("b")]);
+    rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-delete")?.click();
+    await answerDelete("Delete");
     expect(cb.delete).toHaveBeenCalledWith(expect.objectContaining({ path: "sessions/a.jsonl" }));
     expect(titles()).toEqual(["first message of b"]);
     expect(cb.load).not.toHaveBeenCalled();

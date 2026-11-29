@@ -4,6 +4,7 @@ import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../agent/tool-
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, type CompactDiffWindow, type DiffLine } from "../vault/diff";
+import { errorMessage } from "../utils/errors";
 import { normalizeVaultPath } from "../vault/path";
 import { acHook } from "./test-hooks";
 import { isVaultFolder } from "./vault-open";
@@ -30,6 +31,27 @@ export interface ApprovalCardOptions {
   signal?: AbortSignal;
   /** Phase or outcome changed (the view syncs the tab dot and the activity line). */
   onChange?: (card: ApprovalCard) => void;
+}
+
+/** The vault path arguments each file tool takes. Other tools' `path` is their own business. */
+const PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
+  write: ["path"],
+  edit: ["path"],
+  delete: ["path"],
+  rename: ["path", "newPath"],
+};
+
+/** Why a file tool's path is not allowed, or null. The tool itself still blocks the write. */
+function disallowedPath(toolName: string, args: unknown): string | null {
+  for (const key of PATH_ARGS[toolName] ?? []) {
+    const value = (args as Record<string, unknown> | undefined)?.[key];
+    try {
+      if (typeof value !== "string" || !normalizeVaultPath(value)) return "The path is empty.";
+    } catch (error) {
+      return errorMessage(error);
+    }
+  }
+  return null;
 }
 
 /**
@@ -114,7 +136,9 @@ export class ApprovalCard {
     this.descEl = this.bodyEl.createDiv({ cls: "agentic-chat-approval-desc", text: toolApprovalDescription(this.request.toolName) });
     const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
     preview.createEl("pre", { cls: "agentic-chat-approval-args", text: previewArgs(this.request.args) });
-    void this.renderPreview(preview);
+    const blocked = disallowedPath(this.request.toolName, this.request.args);
+    if (blocked) preview.createEl("p", { cls: "agentic-chat-approval-blocked", text: `This path is not allowed. ${blocked}` });
+    else void this.renderPreview(preview);
 
     this.reasonWrap = this.bodyEl.createDiv({ cls: "agentic-chat-deny-reason" });
     this.reasonWrap.hide();

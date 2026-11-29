@@ -1,5 +1,6 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import type { SessionInfo } from "../session/session-manager";
+import { confirmWithModal } from "./confirm-modal";
 import {
   applySessionRename,
   emptySessionMessage,
@@ -108,12 +109,7 @@ export class SessionListModal extends Modal {
       setIcon(remove, "trash-2");
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
-        // Optimistically drop the row first: keeps the list responsive and
-        // stops a quick second click from deleting the same session twice.
-        const index = this.sessions.findIndex((entry) => entry.path === session.path);
-        this.sessions = removeSessionByPath(this.sessions, session.path);
-        this.renderList();
-        void this.deleteSession(session, index);
+        void this.confirmDelete(session, rowState.title);
       });
     }
   }
@@ -133,6 +129,21 @@ export class SessionListModal extends Modal {
       event.stopPropagation();
       this.beginRename(session, titleEl);
     });
+  }
+
+  private async confirmDelete(session: SessionInfo, title: string): Promise<void> {
+    const confirmed = await confirmWithModal(this.app, {
+      title: "Delete conversation?",
+      message: `"${title}" moves to the vault trash.`,
+      confirmText: "Delete",
+      destructive: true,
+    });
+    const index = this.sessions.findIndex((entry) => entry.path === session.path);
+    if (!confirmed || index < 0) return;
+    // Optimistically drop the row first: keeps the list responsive.
+    this.sessions = removeSessionByPath(this.sessions, session.path);
+    this.renderList();
+    await this.deleteSession(session, index);
   }
 
   private async deleteSession(session: SessionInfo, index: number): Promise<void> {

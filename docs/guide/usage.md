@@ -18,6 +18,10 @@ The agent is told which note is active, any text you selected in it, and which o
   the selection with its line numbers, or the note, to the input. Nothing is sent
   until you press Enter.
 
+An attachment goes with one message. Its chip clears when the message is sent, and the sent message keeps its "Attached:" label. Attach it again if a later message needs the full text.
+
+In the `/` menu, Enter or a click runs the highlighted command at once. Tab only completes it, so you can type arguments. `/skill` and `/agent` only complete, because they need a name.
+
 ## Watch tool calls
 
 Tool calls render inline in the transcript. You can expand them to inspect arguments, results, and timing.
@@ -28,7 +32,7 @@ Mutating calls follow the approval policy. When a call is set to **ask**, an app
 
 **Safe** follows your configured approval settings.
 
-**YOLO** auto-approves most mutating tools until you switch back. Recursive folder deletes still ask, and a per-tool deny still wins.
+**YOLO** auto-approves most mutating tools until you switch back. A per-tool **Ask** or **Deny** still applies in YOLO, and a recursive folder delete still asks (unless the delete tool is set to Allow).
 
 ## Switch models
 
@@ -36,7 +40,7 @@ Click the model pill in the composer or run `/model`. Shift-click (or Shift+Ente
 
 ## Sessions and long chats
 
-Each chat is a session, saved as JSONL in the plugin folder and resumed on reload. Tabs sit in the header row at the top, up to five. A tab shows its number until you name it: double-click it (long-press on a phone), or use **Rename current tab** in the tab menu. The tab name is separate from the session name in history. Tabs that do not fit go into the `+N` menu. `/new` starts a new conversation in the current tab; `/sessions` browses, searches, reopens, renames, and deletes sessions.
+Each chat is a session, saved as JSONL in the plugin folder and resumed on reload. Tabs sit in the header row at the top, up to five. A tab shows its number until you name it: double-click it (long-press on a phone), or use **Rename current tab** in the tab menu. The tab name is separate from the session name in history. Tabs that do not fit go into the `+N` menu. `/new` starts a new conversation in the current tab; `/sessions` browses, searches, reopens, renames, and deletes sessions (a delete asks you to confirm).
 
 Long sessions compact older turns automatically before the context window fills. Run `/compact [instructions]` to summarize now; the optional text tells the summary what to keep. `/usage` shows tokens and cost.
 
@@ -65,6 +69,6 @@ Set your reasoning effort with `/effort [level]` (for example, `/effort high`). 
 
 ## Undo and retry
 
-Use `/undo` to revert the last vault mutation made by the agent.
+Use `/undo` to revert the last vault change the agent made **in this chat**. It does not reach changes from another chat or tab.
 
 Every assistant answer has copy and retry actions. Click a sent message to rewind to that prompt, edit it, and regenerate from that point.
