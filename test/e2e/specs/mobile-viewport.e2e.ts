@@ -527,13 +527,17 @@ describe("agentic-chat mobile viewport", function () {
 
     // Delete asks first; Cancel keeps the conversation.
     const before = await $$(".agentic-chat-session-row").length;
+    // A phone modal slides in; a click during the slide lands on the backdrop and closes it.
+    await $(".modal-container .modal").waitForStable({ timeout: 5_000 });
     await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
     const confirm = $("//div[contains(@class,'modal-container')]//button[normalize-space()='Delete']");
     await confirm.waitForDisplayed({ timeout: 5_000, timeoutMsg: "delete did not ask to confirm" });
     await expect(confirm).toBeDisplayedInViewport();
     mkdirSync("logs/pr-pv-shots", { recursive: true });
     await browser.saveScreenshot("logs/pr-pv-shots/delete-confirm-phone.png");
-    await $("//div[contains(@class,'modal-container')]//button[normalize-space()='Cancel']").click();
+    const cancel = $("//div[contains(@class,'modal-container')]//button[normalize-space()='Cancel']");
+    await cancel.waitForStable({ timeout: 5_000 });
+    await cancel.click();
     await confirm.waitForExist({ reverse: true, timeout: 5_000 });
     expect(await $$(".agentic-chat-session-row").length).toBe(before);
     await closeOpenModals();
