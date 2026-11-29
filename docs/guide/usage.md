@@ -26,7 +26,7 @@ In the `/` menu, Enter or a click runs the highlighted command at once. Tab only
 
 Tool calls render inline in the transcript. You can expand them to inspect arguments, results, and timing.
 
-Mutating calls follow the approval policy. When a call is set to **ask**, an approval card appears in the chat, below the turn's activity line. It shows the change as a line-level diff (red removed, green added) and three choices: **Allow**, **Always allow** the tool, and **Deny** (with an optional reason). Enter allows; Esc starts the deny. If the approval is in another tab, that tab gets an orange dot and the card waits there. Stop resolves a waiting card as stopped.
+Mutating calls follow the approval policy. When a call is set to **ask**, an approval card appears in the chat, below the turn's activity line. It shows the change as a line-level diff (red removed, green added) and three choices: **Allow**, **Always allow** the tool, and **Deny** (with an optional reason). Enter allows; Esc starts the deny. If the approval is in another tab, that tab gets an orange dot and the card waits there. Stop resolves a waiting card as stopped. If the path is not allowed, the card says why and only **Deny** works.
 
 ## Safe and YOLO modes
 

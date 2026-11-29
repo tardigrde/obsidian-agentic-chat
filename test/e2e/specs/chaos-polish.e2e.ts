@@ -72,6 +72,8 @@ describe("chaos polish", () => {
     await submitComposer("write outside the vault");
     await waitForApproval();
     await expect($(".agentic-chat-approval-blocked")).toHaveText(expect.stringContaining("This path is not allowed"));
+    await expect($('[data-ac="approval-allow"]')).toBeDisabled();
+    await expect($('[data-ac="approval-always"]')).toBeDisabled();
     await shot("path-not-allowed");
     await denyApproval("outside the vault");
     await waitForTranscript("Not written.");

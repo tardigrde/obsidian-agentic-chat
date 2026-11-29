@@ -56,6 +56,20 @@ describe("approval card with a path that is not allowed", () => {
     card.stop();
   });
 
+  it("cannot be allowed, by button or by Enter; Deny still works", async () => {
+    const args = { path: "../outside.md", content: "x" };
+    const card = new ApprovalCard({ app: fakeApp().app, request: { toolName: "write", label: "write", args } as never });
+    document.body.appendChild(card.el);
+    expect(card.el.querySelector<HTMLButtonElement>('[data-ac="approval-allow"]')?.disabled).toBe(true);
+    expect(card.el.querySelector<HTMLButtonElement>('[data-ac="approval-always"]')?.disabled).toBe(true);
+    card.el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(card.settled).toBe(false);
+    const deny = card.el.querySelector<HTMLButtonElement>('[data-ac="approval-deny"]') as HTMLButtonElement;
+    deny.click();
+    deny.click();
+    expect(await card.choice).toMatchObject({ approved: false });
+  });
+
   it("leaves an MCP tool's own path argument alone", async () => {
     const card = new ApprovalCard({ app: fakeApp().app, request: { toolName: "mcp__files__stat", label: "stat", args: { path: "/etc" } } as never });
     document.body.appendChild(card.el);

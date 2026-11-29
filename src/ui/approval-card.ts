@@ -78,6 +78,8 @@ export class ApprovalCard {
   private denyButton!: HTMLButtonElement;
   private reasonWrap!: HTMLElement;
   private reasonInput!: HTMLTextAreaElement;
+  /** A path the tool refuses: the call can only be denied, so no allow is saved for it. */
+  private blocked = false;
 
   constructor(private readonly options: ApprovalCardOptions) {
     this.request = options.request;
@@ -137,6 +139,7 @@ export class ApprovalCard {
     const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
     preview.createEl("pre", { cls: "agentic-chat-approval-args", text: previewArgs(this.request.args) });
     const blocked = disallowedPath(this.request.toolName, this.request.args);
+    this.blocked = blocked !== null;
     if (blocked) preview.createEl("p", { cls: "agentic-chat-approval-blocked", text: `This path is not allowed. ${blocked}` });
     else void this.renderPreview(preview);
 
@@ -169,7 +172,8 @@ export class ApprovalCard {
       if (this.phaseValue === "deny-armed") this.deny();
       else this.armDeny();
     });
-    this.actionsEl.createSpan({ cls: "agentic-chat-approval-kbd", text: "⏎ allow · Esc deny" });
+    allow.disabled = always.disabled = this.blocked;
+    this.actionsEl.createSpan({ cls: "agentic-chat-approval-kbd", text: this.blocked ? "Esc deny" : "⏎ allow · Esc deny" });
 
     this.el.addEventListener("keydown", (event) => this.onKey(event));
   }
@@ -209,7 +213,7 @@ export class ApprovalCard {
       event.preventDefault();
       // With the deny armed, Enter confirms the deny, never an allow.
       if (this.phaseValue === "deny-armed") this.deny();
-      else this.finish({ approved: true, remember: false }, "allowed");
+      else if (!this.blocked) this.finish({ approved: true, remember: false }, "allowed");
     } else if (event.key === "Escape" && !inField) {
       event.preventDefault();
       if (this.phaseValue === "deny-armed") this.disarmDeny();
