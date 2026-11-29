@@ -125,7 +125,7 @@ describe("SessionListModal", () => {
     rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-delete")?.click();
     await settle();
     expect(cb.delete).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('"first message of a" moves to the vault trash.');
+    expect(document.body.textContent).toContain('"first message of a" moves to the vault trash. If the trash fails, it is deleted for good.');
     await answerDelete("Cancel");
     expect(cb.delete).not.toHaveBeenCalled();
     expect(titles()).toHaveLength(2);

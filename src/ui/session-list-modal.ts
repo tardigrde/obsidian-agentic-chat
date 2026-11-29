@@ -134,7 +134,7 @@ export class SessionListModal extends Modal {
   private async confirmDelete(session: SessionInfo, title: string): Promise<void> {
     const confirmed = await confirmWithModal(this.app, {
       title: "Delete conversation?",
-      message: `"${title}" moves to the vault trash.`,
+      message: `"${title}" moves to the vault trash. If the trash fails, it is deleted for good.`,
       confirmText: "Delete",
       destructive: true,
     });
