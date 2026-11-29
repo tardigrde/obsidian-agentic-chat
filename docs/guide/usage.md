@@ -14,6 +14,9 @@ The agent is told which note is active, any text you selected in it, and which o
 - the folder button in the composer
 - drag and drop from the file explorer
 - Obsidian context menus for notes, folders, or selected editor text
+- The **Send selection or note to chat** command (set a hotkey for it). It adds
+  the selection with its line numbers, or the note, to the input. Nothing is sent
+  until you press Enter.
 
 ## Watch tool calls
 

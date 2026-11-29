@@ -20,6 +20,9 @@ conventions, and your preferences.
 - **Always included.** The file is implicit context whenever present, so it is
   never named in the active-note pointer.
 - **Live.** Edit it mid-session; the next turn uses the new content.
+- **Quick capture.** Send one line that starts with `# ` (hash, space) and the
+  agent proposes an edit that adds it to the file. Multi-line text, `##`
+  headings, and `#tags` are sent as normal messages.
 
 A useful starting point:
 

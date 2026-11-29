@@ -570,7 +570,7 @@ export function sumSessionUsage(jsonlTexts: string[]): SessionUsage {
 /** Built-in charters. A charter file in the skill folder can replace or add to them. */
 export const BUILTIN_CHARTERS: Record<string, string> = {
   broad:
-    "Explore the whole plugin like a curious new user on day one. Cover the chat composer, slash commands, @-mentions, note reads and writes with approvals, session tabs and history, settings tabs, the Quick Ask command on selected editor text, the command palette, and narrow window widths. Spend at most a third of the steps on any one surface. Report every bug you are confident about.",
+    "Explore the whole plugin like a curious new user on day one. Cover the chat composer, slash commands, @-mentions, note reads and writes with approvals, session tabs and history, settings tabs, the send-selection-to-chat command on selected editor text, the command palette, and narrow window widths. Spend at most a third of the steps on any one surface. Report every bug you are confident about.",
 };
 
 export type LoopVerdict = { action: "run" } | { action: "warn"; message: string } | { action: "skip"; message: string };

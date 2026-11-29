@@ -94,6 +94,54 @@ describe("ChatView async lifecycle", () => {
     expect(view.tabs[0].state.queuedPromptArmed).toBe(false);
   });
 
+  it.each([
+    ["/new", "handleSlashCommand", "/new"],
+    ["# Prefer short answers", "captureInlineInstruction", "Prefer short answers"],
+  ])("routes queued %s like a typed one, not to the model", async (draft, handler, argument) => {
+    const sendPrompt = vi.fn(async () => {});
+    const handlers = {
+      handleSlashCommand: vi.fn(async () => true),
+      captureInlineInstruction: vi.fn(async () => {}),
+    };
+    const view = chatViewHarness({
+      state: { queuedPromptArmed: true },
+      inputEl: { value: draft },
+      service: { isStreaming: () => false, getSessionSwapState: () => "live" },
+      activeTabIndex: 0,
+      statusEl: { setText: vi.fn() },
+      renderChips: vi.fn(),
+      syncChrome: vi.fn(),
+      sendPrompt,
+      actionsOwner: { handleSlashCommand: handlers.handleSlashCommand },
+    }) as { flushQueuedPromptIfReady: () => Promise<void>; turn: Record<string, unknown> };
+    if (handler === "captureInlineInstruction") view.turn.captureInlineInstruction = handlers.captureInlineInstruction;
+
+    await view.flushQueuedPromptIfReady();
+
+    expect(handlers[handler as keyof typeof handlers]).toHaveBeenCalledWith(argument);
+    expect(sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("rejects a bare # instead of sending it to the model", async () => {
+    const sendPrompt = vi.fn(async () => {});
+    const renderErrorMessage = vi.fn();
+    const view = chatViewHarness({
+      state: { queuedPromptArmed: true },
+      inputEl: { value: "#" },
+      service: { isStreaming: () => false, getSessionSwapState: () => "live" },
+      statusEl: { setText: vi.fn() },
+      renderChips: vi.fn(),
+      syncChrome: vi.fn(),
+      sendPrompt,
+      renderErrorMessage,
+    }) as { flushQueuedPromptIfReady: () => Promise<void> };
+
+    await view.flushQueuedPromptIfReady();
+
+    expect(renderErrorMessage).toHaveBeenCalledWith("Add instruction text after #.");
+    expect(sendPrompt).not.toHaveBeenCalled();
+  });
+
   it("clears a queued prompt before deleting the active session", async () => {
     const deleteSession = vi.fn(async () => {});
     const view = chatViewHarness({

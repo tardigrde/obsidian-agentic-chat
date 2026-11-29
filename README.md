@@ -74,7 +74,7 @@ Approve the diff, then run `/undo` to see the change reverted. More prompts in
 
 | You want to | Do this |
 | --- | --- |
-| Add context | `@note`, `@note#heading`, `@note^block`, drag a file, or right-click → *Agentic Chat* |
+| Add context | `@note`, `@note#heading`, `@note^block`, drag a file, right-click → *Agentic Chat*, or the *Send selection or note to chat* command |
 | Steer a running turn | Type and press Enter while it works. **Queue** waits; **Stop** replaces |
 | Skip approval prompts | Toggle **Safe → YOLO** in the composer (recursive deletes still ask) |
 | Hide notes from the agent | *Advanced → Ignored files*, e.g. `Private/`, `**/diary/**` |

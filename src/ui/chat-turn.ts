@@ -75,7 +75,7 @@ export class ChatTurn {
         composer.queueComposerPrompt();
         return;
       case "steer":
-        if (text.startsWith("#")) {
+        if (parseInlineInstruction(text) !== null) {
           this.deps.renderErrorMessage("Wait for the agent to finish before saving a standing instruction.");
           return;
         }
@@ -102,22 +102,27 @@ export class ChatTurn {
     }
 
     composer.pushHistory(text);
-    if (text.startsWith("#")) {
-      input.value = "";
-      autoGrow(input);
-      await this.captureInlineInstruction(text);
-      return;
-    }
-    if (text.startsWith("/")) {
-      input.value = "";
-      autoGrow(input);
-      const handled = await this.deps.handleSlashCommand(text);
-      if (handled) {
-        return;
-      }
-    }
+    await this.deliver(text, editIndex);
+  }
+
+  /**
+   * The one place that decides what composer text is: a standing instruction, a
+   * slash command, or a prompt. A typed send and a queued send both end here.
+   */
+  private async deliver(text: string, editIndex: number | null): Promise<void> {
+    const input = this.deps.inputEl();
     input.value = "";
     autoGrow(input);
+    if (text === "#") {
+      this.deps.renderErrorMessage("Add instruction text after #.");
+      return;
+    }
+    const instruction = parseInlineInstruction(text);
+    if (instruction !== null) {
+      await this.captureInlineInstruction(instruction);
+      return;
+    }
+    if (text.startsWith("/") && (await this.deps.handleSlashCommand(text))) return;
     if (editIndex !== null) {
       await this.editAndResend(editIndex, text);
       return;
@@ -152,9 +157,7 @@ export class ChatTurn {
     this.flushingQueuedPrompt = true;
     try {
       this.deps.composer().pushHistory(text);
-      input.value = "";
-      autoGrow(input);
-      await this.deps.sendPrompt(text);
+      await this.deliver(text, null);
     } finally {
       this.flushingQueuedPrompt = false;
       this.deps.renderChips();
@@ -319,12 +322,7 @@ export class ChatTurn {
     this.deps.showServiceError();
   }
 
-  async captureInlineInstruction(raw: string): Promise<void> {
-    const instruction = parseInlineInstruction(raw);
-    if (!instruction) {
-      this.deps.renderErrorMessage("Add instruction text after #.");
-      return;
-    }
+  async captureInlineInstruction(instruction: string): Promise<void> {
     this.deps.clearEmptyState();
     this.deps.renderOutgoingUserMessage(`# ${instruction}`, []);
     await this.deps.service().invokeInstruction(instruction);

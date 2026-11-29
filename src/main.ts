@@ -34,8 +34,7 @@ import { ObsidianSessionManager, SessionWriteRegistry } from "./session/session-
 import { initPricingCache } from "./llm/pricing-cache";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
 import { ChatView } from "./ui/chat-view";
-import { buildQuickAskTarget } from "./ui/quick-ask";
-import { QuickAskModal } from "./ui/quick-ask-modal";
+import { selectedLines, type LineRange } from "./ui/context-attachments";
 import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from "./secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
 import { PluginService } from "./plugins/service";
@@ -43,6 +42,17 @@ import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransi
 import { SettingsStore } from "./settings-store";
 
 declare const __AGENTIC_CHAT_ENABLE_E2E_STREAM__: boolean;
+
+interface EditorSelectionSnapshot {
+  text: string;
+  lines: LineRange;
+}
+
+function readSelection(editor: Editor): EditorSelectionSnapshot | null {
+  const text = editor.getSelection().trim();
+  if (!text) return null;
+  return { text, lines: selectedLines(editor.getCursor("from"), editor.getCursor("to")) };
+}
 
 export default class AgenticChatPlugin extends Plugin {
   /** The same object the settings store owns; both change only through the store. */
@@ -109,9 +119,9 @@ export default class AgenticChatPlugin extends Plugin {
     });
 
     this.addCommand({
-      id: "quick-ask-inline-edit",
-      name: "Quick Ask inline edit",
-      editorCallback: (editor, info) => this.openQuickAskInlineEdit(editor, info),
+      id: "send-to-chat",
+      name: "Send selection or note to chat",
+      editorCallback: (editor, info) => this.sendEditorToChat(editor, info),
     });
 
     this.registerContextMenus();
@@ -187,15 +197,28 @@ export default class AgenticChatPlugin extends Plugin {
     editor: Editor,
     info: MarkdownView | MarkdownFileInfo,
   ): void {
-    const selection = editor.getSelection().trim();
+    // Captured when the menu opens: a lost selection must not send the whole note.
+    const selection = readSelection(editor);
     if (!selection) return;
     const sourcePath = info.file?.path;
     menu.addItem((item) =>
       item
         .setTitle("Send selection to Agentic Chat")
         .setIcon("messages-square")
-        .onClick(() => void this.runOnActiveView((view) => view.attachSelectionFromMenu(selection, sourcePath))),
+        .onClick(() => this.attachSelectionToChat(selection, sourcePath)),
     );
+  }
+
+  /** Put the selection, or the note when nothing is selected, into the composer. Nothing is sent. */
+  private sendEditorToChat(editor: Editor, info: MarkdownView | MarkdownFileInfo): void {
+    const file = info.file;
+    // Read the editor now: revealing the chat moves the focus.
+    const selection = readSelection(editor);
+    if (selection) {
+      this.attachSelectionToChat(selection, file?.path);
+    } else if (file) {
+      void this.runOnActiveView((view) => view.attachVaultEntryFromMenu(file));
+    }
   }
 
   private addVaultEntryMenuItem(menu: Menu, files: TAbstractFile[]): void {
@@ -214,15 +237,8 @@ export default class AgenticChatPlugin extends Plugin {
     );
   }
 
-  private openQuickAskInlineEdit(editor: Editor, info: MarkdownView | MarkdownFileInfo): void {
-    const target = buildQuickAskTarget(editor, info.file?.path);
-    if (target.text.length === 0 && target.kind === "line") {
-      new Notice("No editor text selected.");
-      return;
-    }
-    new QuickAskModal(this.app, target, (proposal) => {
-      editor.replaceRange(proposal.replacement, proposal.target.from, proposal.target.to);
-    }).open();
+  private attachSelectionToChat(selection: EditorSelectionSnapshot, sourcePath?: string): void {
+    void this.runOnActiveView((view) => view.attachSelectionFromMenu(selection.text, sourcePath, selection.lines));
   }
 
   /**

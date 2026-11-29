@@ -3,7 +3,7 @@ import type { App } from "obsidian";
 import { FOLDER_PREFIX } from "../src/ui/autocomplete";
 import { MAX_POINTER_SELECTION_CHARS } from "../src/ui/active-note";
 import { buildPromptContext, loadImageAttachments, sentUserText } from "../src/ui/context-builder";
-import { createTextContextAttachment, MAX_TEXT_CONTEXT_CHARS } from "../src/ui/context-attachments";
+import { createTextContextAttachment, selectedLines, textContextSection, MAX_TEXT_CONTEXT_CHARS } from "../src/ui/context-attachments";
 import { FakeApp } from "./helpers/fake-vault";
 
 function app(): FakeApp & App {
@@ -506,5 +506,22 @@ describe("note dedupe edges (U4)", () => {
     const next = await activeNoteContext(sentUserText([], [steered]));
     expect(next).toContain('Note "Plan.md" is unchanged');
     expect(next).not.toContain("The full plan body");
+  });
+});
+
+describe("selection attachment line range", () => {
+  it("names the selected lines, 1-based, on the chip and for the model", () => {
+    const entry = createTextContextAttachment({ text: "b\nc", sourcePath: "Note.md", lines: { from: 2, to: 3 } });
+    expect(entry.label).toBe("Note.md:2-3");
+    expect(textContextSection(entry, false)).toContain('from "Note.md" (lines 2-3)');
+    expect(createTextContextAttachment({ text: "b", sourcePath: "Note.md", lines: { from: 2, to: 2 } }).label).toBe("Note.md:2");
+    // The same text at another place is a second attachment.
+    const other = createTextContextAttachment({ text: "b\nc", sourcePath: "Note.md", lines: { from: 8, to: 9 } });
+    expect(other.id).not.toBe(entry.id);
+  });
+
+  it("does not count a line the selection only reaches at column 0", () => {
+    expect(selectedLines({ line: 1, ch: 0 }, { line: 3, ch: 0 })).toEqual({ from: 2, to: 3 });
+    expect(selectedLines({ line: 4, ch: 2 }, { line: 4, ch: 9 })).toEqual({ from: 5, to: 5 });
   });
 });
