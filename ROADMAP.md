@@ -21,7 +21,6 @@ is verification and the release decision.
 - Chaos explore (`@app`) after big changes, on the owner's request.
 
 **Dependency hygiene**
-- Bump the top-level `obsidian-launcher` to match the `3.5.0` service.
 - Triage the pre-existing moderate audit findings and unapproved install
   scripts.
 
@@ -33,7 +32,7 @@ is verification and the release decision.
 - UI evidence clips: approval Stop, session-switch queued prompt, semantic crash
   repair, plugin install recovery.
 - Live MCP e2e with Context7 in the regular lane.
-- Subsystem review: semantic index, memory, observability, output styles.
+- Subsystem review: observability.
 
 ## Not doing
 

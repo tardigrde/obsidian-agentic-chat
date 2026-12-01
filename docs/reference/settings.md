@@ -1,91 +1,77 @@
 # Settings reference
 
-**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. The defaults below are the plugin defaults.
+**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Defaults below are plugin defaults.
 
 ## Models
-
-Provider, API key, model id, and request behavior.
 
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Provider | `openrouter` | `openrouter`, `ollama`, or `openai-compatible`. |
-| OpenRouter model | `deepseek/deepseek-v4.1-flash` | Must support tools. The **Browse** list hides models without tool support and, with strict routing on, models without a zero-retention endpoint. |
+| OpenRouter model | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL | `http://localhost:11434` | No API key needed. |
 | Ollama model | `llama3.1` | The tag must support tools. |
-| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`. A bare gateway root resolves to `/api`. |
-| Context window override | `0` (auto-detect) | Looks up the same model slug in the OpenRouter catalog, exact or unambiguous suffix. An unknown window disables auto-compaction. |
-| Deny prompt logging and training | on | OpenRouter only. Route only to providers that do not store or train on prompts. |
-| Require zero data retention | on | OpenRouter only. Route only to zero-retention endpoints. |
-| Allow provider fallbacks | on | OpenRouter only. Fall back to another compliant provider. |
-| No proxy | local hosts | Hosts that bypass the plugin proxy. |
-| HTTP proxy (desktop) | empty | `http://host:port` with no trailing slash. Only the http scheme is accepted. On mobile, leave this empty and use the device or VPN proxy. |
+| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`; a bare gateway root resolves to `/api`. |
+| Context window override | `0` (auto-detect) | Matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
+| Deny prompt logging and training | on | OpenRouter only; providers that do not store or train on prompts. |
+| Require zero data retention | on | OpenRouter only; zero-retention endpoints. |
+| Allow provider fallbacks | on | OpenRouter only; another compliant provider. |
+| No proxy | local hosts | Hosts that skip the plugin proxy. |
+| HTTP proxy (desktop) | empty | `http://host:port`, no trailing slash, http only; covers model calls, browsing, web tools, MCP, and observability. MCP and observability have optional overrides. On mobile, use the device or VPN proxy. |
 
-Sampling is fixed: temperature `0.3`, no output-token cap (the provider decides),
-a `90s` request timeout, and two retries on rate limits and transient errors.
-These are not settings.
+Sampling is fixed: temperature `0.3`, no output-token cap, a `90s` request timeout, and two retries on rate limits and transient errors.
 
-Keys live in Obsidian secret storage. `data.json` stores secret ids, not values.
+Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
 ## Agent
 
-The thinking level is not on this tab. Set it with the effort value in the composer's model pill or with `/effort`. The default is `off`; the levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` (the last two only on models that offer them). `off` sends no reasoning parameter, so the provider decides.
+The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `off` sends no reasoning parameter.
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Auto-compaction | on | Triggers at 80% context fill. The threshold is fixed; the composer Safe/YOLO toggle is runtime-only and starts Safe at every launch. |
+| Auto-compaction | on | Starts at 80% context fill (fixed). The composer Safe/YOLO toggle is runtime-only and starts Safe at every launch. |
 
-The system prompt is built in. Standing instructions come from `AGENTS.md` at
-the vault root, with `CLAUDE.md` and `GEMINI.md` as fallbacks; the file is
-loaded every turn and truncated after 16,000 characters with a notice. To
-customize the prompt, edit that file.
+The system prompt is built in; to change it, edit `AGENTS.md` at the vault root. See [Standing instructions](../features/agent-workflows.md#standing-instructions-agentsmd) for the rules and size limit.
 
 ### Approval
 
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Before mutating tools | ask | Global allow, ask, or deny for vault-changing tools. |
-| Per-tool overrides | default | One row for every built-in tool: allow, ask, or deny (dispatch is allow/deny only; a recursive delete always asks unless deletes are explicitly allowed). The **Default** label shows what an unset tool really follows (read-only tools default allow; mutating tools follow the global policy). Deny wins over everything, including YOLO. |
+| Per-tool overrides | default | One row per built-in tool: allow, ask, or deny; dispatch is allow/deny only. A recursive delete always asks unless allowed per tool. **Default** shows what an unset tool follows: read-only allows, mutating follows the global policy. Deny wins, including over YOLO. |
 
 ## Advanced
 
 ### Web
 
-Off by default. The plugin does not register the web tools until you enable them.
+Off by default; no web tools are registered until you enable them.
 
-| Setting | Default |
-| --- | --- |
-| Search provider | Tavily. Brave needs an API key. SearXNG needs an instance URL. |
-| Fetch allowlist | empty (all public hosts). Comma-separated suffixes. Checked on the URL the agent requests. Obsidian follows redirects itself, so a redirect target is not checked again. |
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Search provider | Tavily | Tavily and Brave need an API key; SearXNG needs an instance URL. |
+| Allowed hosts | empty (all public hosts) | Comma-separated suffixes for `fetch_url` and `download_file`, checked on the requested URL. A redirect is not re-checked. |
 
-Search returns at most five results and fetch returns at most 10,000 characters
-per page by default; the tool call can ask for fewer or more within its own
-bounds.
+Search returns at most five results and fetch at most 10,000 characters per page by default; a tool call can ask for fewer or more.
 
 ### MCP
 
-Off by default. Servers live in agent plugin packages (`.agentic-plugins/`). **Add MCP server** writes a package with `plugin.json` and `mcp.json`. Auth modes: none, bearer, custom header, or OAuth. Each server has its own enable toggle and allow, ask, or deny policy. There is no separate settings-owned server list; an older user server is not migrated, and upgrade shows its name and URL so it can be added again. See [Agent plugins](../features/agent-plugins.md).
+Off by default. Servers live in agent plugin packages (`.agentic-plugins/`); see [MCP tools](../features/web-mcp-observability.md#mcp-tools) for add, auth, and per-server policy. An older settings-list server is not migrated; upgrade shows its name and URL to add it again.
 
 ### Observability
 
-No endpoint is bundled or enabled by default. **Sample rate** (default 100) is the percent of turns that are exported. Backends are Langfuse and generic OTLP HTTP. Payload modes are **Metadata only** (the default), **Redacted text previews**, and **Full prompt/output content**. Metadata includes the turn, model, tool, approval timing, tokens, cost, and errors.
+No endpoint is bundled or enabled by default; **Sample rate** (default 100) sets the percent of turns exported. See [Observability](../features/web-mcp-observability.md#observability).
 
 ### Notifications
 
-The master switch controls background toasts. Errors always show. **Cost alert (USD)** sends one notice when the conversation cost passes a USD amount. **Hard spend cap (USD)** stops the running turn and blocks new turns at a USD amount. Both default to `0` (disabled).
+The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Hard spend cap (USD)** stops the running turn and blocks new turns at an amount. Both default to `0` (disabled).
 
 ### Agent plugins
 
-Plugin management and diagnostics. Buttons: **Install plugin…** and **New skill…**. The installed plugin list shows enable toggles, spec status, component counts, and open-folder shortcuts. Packages you install or create start enabled. A package found in the plugins folder without an enable record starts disabled; the plugin shows one notice naming those packages, and you turn them on here. See [Install](../guide/install.md#installing-agent-plugins).
+Buttons: **Install plugin…** and **New skill…**, plus per-package enable toggles and spec status. See [Agent plugins](../features/agent-plugins.md).
 
 ### Subagents
 
-Ten subagents run at once in one turn; the rest queue. The limit is fixed, not
-a setting.
-
-There is no turn cap and no subagent timeout. Stop, the loop
-guard, and **Hard spend cap (USD)** end a run; the spend cap also counts
-each subagent model call while it runs.
+Ten subagents run at once in one turn; the rest queue. The limit is fixed, not a setting.
 
 ### Ignored files
 
-- **Ignored paths**: private rules, separated by commas or new lines: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). The agent is told a matching note is private and cannot read, list, search, or change it. See [Privacy](../guide/privacy.md#private-notes).
+- **Ignored paths**: private rules, comma- or newline-separated: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). A matching note is private: the agent cannot read, list, search, or change it. See [Privacy](../guide/privacy.md#private-notes).

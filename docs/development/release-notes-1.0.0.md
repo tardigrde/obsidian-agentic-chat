@@ -18,8 +18,8 @@ settings and old conversations keep working.
   (they start off).
 - Removed settings are dropped from `data.json` the first time the plugin
   loads. A notice names the ones you used: working directories (it lists
-  them), the plan or other retired permission mode, an output style, and the
-  semantic index. These are dropped with no notice: request timeout, network
+  them), the plan or other retired permission mode, a custom system prompt, an output
+  style, and the semantic index. These are dropped with no notice: request timeout, network
   retries, temperature, max tokens, web result and fetch limits, subagent limits,
   turn limit, compaction threshold, and tool budget.
 
@@ -28,7 +28,7 @@ settings and old conversations keep working.
 | Removed | Use instead | PR |
 |---|---|---|
 | `/steer`, `/follow-up`, `/followup`, `/redirect` | Type while the agent responds: Enter steers, Queue sends after the turn, Stop then send redirects. | #257 |
-| `/config`, `/mode` and command aliases | The Safe/YOLO toggle in the composer, or Settings → Permission mode. | #252 |
+| `/config`, `/mode` and command aliases | The Safe/YOLO toggle in the composer. | #252 |
 | `/history` | `/sessions` | #252 |
 | `/thinking` | `/effort` | #252 |
 | `/todo`, `/todos` and the todo tracker | Ask the agent to keep a checklist in a note. | #258 |
