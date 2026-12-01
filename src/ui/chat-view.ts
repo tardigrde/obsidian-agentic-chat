@@ -38,6 +38,7 @@ import { ChatActions } from "./chat-actions";
 import { buildLayout as buildChatLayout } from "./chat-layout";
 import {
   createTextContextAttachment,
+  type LineRange,
   type ContextAttachment,
 } from "./context-attachments";
 import {
@@ -335,8 +336,9 @@ export class ChatView extends ItemView {
     this.composer.cancelAutocomplete();
   }
 
-  private chooseAutocomplete(item: AcItem): void {
-    this.composer.chooseAutocomplete(item);
+  private chooseAutocomplete(item: AcItem, run: boolean): void {
+    // Submit like a typed Enter, so a running turn routes it the same way.
+    if (this.composer.chooseAutocomplete(item) && run) void this.submit("enter");
   }
 
   private handleDrop(event: DragEvent): void {
@@ -535,14 +537,14 @@ export class ChatView extends ItemView {
   }
 
   /** Add selected editor text from an Obsidian context menu to the next prompt. */
-  attachSelectionFromMenu(text: string, sourcePath?: string): void {
+  attachSelectionFromMenu(text: string, sourcePath?: string, lines?: LineRange): void {
     const selected = text.trim();
     if (!selected) return;
     if (sourcePath && this.service.isPathIgnored(sourcePath)) {
       new Notice("That selection is in an ignored note, so Agentic Chat will not attach it.");
       return;
     }
-    const attachment = createTextContextAttachment({ text: selected, sourcePath });
+    const attachment = createTextContextAttachment({ text: selected, sourcePath, lines });
     this.pushAttachment(attachment);
     this.inputEl.focus();
   }
@@ -729,7 +731,8 @@ export class ChatView extends ItemView {
           const parsed: unknown = JSON.parse(await this.service.readArtifactText(artifactId));
           return Array.isArray(parsed) ? (parsed as SubagentTranscriptEntry[]) : [];
         },
-        chooseAutocomplete: (item) => this.chooseAutocomplete(item),
+        chooseAutocomplete: (item, run) => this.chooseAutocomplete(item, run),
+        flushAutocomplete: () => this.composer.flushAutocomplete(),
         submit: (source) => void this.submit(source),
         stopActiveTurn: () => this.stopActiveTurn(),
         cancelEditing: () => this.cancelEditing(),

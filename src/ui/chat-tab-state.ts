@@ -9,6 +9,8 @@ import type { ContextAttachment } from "./context-attachments";
  */
 export interface ChatTabWorkingState {
   attachments: ContextAttachment[];
+  /** Chips that left with a steer, to give back if the text comes back unsent. */
+  steeredAttachments: Array<{ prompt: string; attachments: ContextAttachment[] }>;
   /** Composer text while the tab is in the background. */
   draft: string;
   queuedPromptArmed: boolean;
@@ -28,6 +30,7 @@ export interface ChatTabWorkingState {
 export function freshChatTabState(): ChatTabWorkingState {
   return {
     attachments: [],
+    steeredAttachments: [],
     draft: "",
     queuedPromptArmed: false,
     history: new ComposerHistory(),
@@ -48,7 +51,10 @@ export interface ChatTabStateReset {
 
 /** Reset the selected parts of a tab's state in place. */
 export function resetChatTabState(state: ChatTabWorkingState, reset: ChatTabStateReset): void {
-  if (reset.attachments) state.attachments = [];
+  if (reset.attachments) {
+    state.attachments = [];
+    state.steeredAttachments = [];
+  }
   if (reset.lastSent) {
     state.lastSentPrompt = null;
     state.lastSentDisplay = null;

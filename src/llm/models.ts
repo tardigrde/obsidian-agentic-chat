@@ -1,3 +1,4 @@
+import { THINKING_LEVEL_ORDER } from "../constants";
 import { type Model, type OpenAICompletionsCompat, type OpenRouterRouting } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { requestUrl } from "obsidian";
@@ -7,7 +8,7 @@ import { withTimeout } from "../utils/async";
 export { initPricingCache } from "./pricing-cache";
 
 /** Canonical reasoning-effort ladder, lowest → highest, in UI order. */
-export const THINKING_LEVEL_ORDER: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+export { THINKING_LEVEL_ORDER };
 
 /**
  * Thinking levels a model actually supports, in UI order. A model without

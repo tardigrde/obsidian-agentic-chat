@@ -1,4 +1,5 @@
 import { setIcon } from "obsidian";
+import { DENIED_OR_STOPPED_RESULTS } from "../agent/tool-call-controller";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText } from "./assistant-markdown";
 import { callPath, formatElapsed, formatShortElapsed, HIDE_RESULT_TOOLS, safeJson, truncateText } from "./format";
@@ -47,6 +48,8 @@ interface StepEntry {
   time: HTMLElement;
   detail: HTMLElement;
   head: HTMLElement;
+  /** Denied or stopped: not counted as failed. */
+  declined?: boolean;
 }
 
 /**
@@ -295,6 +298,8 @@ export class ActivityLine {
     if (!step) return;
     // The dispatch call returns at once; the child's own status lives on its row.
     const failed = isError;
+    const approval = step.row.dataset.acApproval;
+    step.declined = failed && (approval === "denied" || approval === "stopped" || DENIED_OR_STOPPED_RESULTS.has(result.trim()));
     if (step.name === SUBAGENT_TOOL_NAME && !isError) {
       const children = subagentChildren((resultObject as { details?: unknown } | undefined)?.details);
       if (children.length > 0) this.childView(step).update(children[0]);
@@ -349,6 +354,7 @@ export class ActivityLine {
       // A step without a result when the turn ends (stop, abort) did not finish.
       if (step.status === "running") {
         step.status = "error";
+        step.declined = true;
         step.row.removeClass("is-running");
         step.row.addClass("is-error");
         step.row.setAttribute("data-ac-state", "error");
@@ -385,7 +391,9 @@ export class ActivityLine {
     }
     line.setText(APPROVAL_RECORD_TEXT[outcome]);
     line.toggleClass("is-denied", outcome === "denied" || outcome === "stopped");
-    this.options.onChange?.();
+    // A typed deny reason replaces the result text, so the card's outcome counts too.
+    if (outcome === "denied" || outcome === "stopped") step.declined = true;
+    this.refresh();
   }
 
   dispose(): void {
@@ -474,7 +482,7 @@ export class ActivityLine {
       this.iconState = state;
       renderStatusIcon(this.iconEl, state);
     }
-    const steps = this.order.map((step) => ({ name: step.name, rawArgs: step.rawArgs, status: step.status }));
+    const steps = this.order.map((step) => ({ name: step.name, rawArgs: step.rawArgs, status: step.status, declined: step.declined }));
     const summary = summarizeSteps(steps);
     const running = [...this.order].reverse().find((step) => step.status === "running");
     let text: string;

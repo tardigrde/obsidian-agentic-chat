@@ -95,7 +95,7 @@ export class AgentSubagentRuntime {
     });
     const artifactTool = createArtifactTool(this.artifactStore);
     const childTools = [
-      ...createVaultTools(this.app, isPrivate, new ReadMemo()),
+      ...createVaultTools(this.app, isPrivate, new ReadMemo(), settings.plugins.folder),
       ...createWebTools(settings.web, this.webFetch, this.artifactStore),
       ...(artifactTool ? [artifactTool] : []),
     ].filter(

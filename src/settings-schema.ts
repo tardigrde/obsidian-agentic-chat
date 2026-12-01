@@ -1,3 +1,4 @@
+import { THINKING_LEVEL_ORDER } from "./constants";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
@@ -160,7 +161,7 @@ export interface NotificationSettings {
   costCapUsd: number;
 }
 
-export const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+export const THINKING_LEVELS: ThinkingLevel[] = THINKING_LEVEL_ORDER;
 
 export const DEFAULT_SETTINGS: AgenticChatSettings = {
   settingsVersion: CURRENT_SETTINGS_VERSION,

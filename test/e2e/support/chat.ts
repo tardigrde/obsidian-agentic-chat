@@ -187,6 +187,14 @@ export async function stopFromComposer(): Promise<void> {
   await waitForApprovalSettled();
 }
 
+/** Answer the "Delete conversation?" dialog the history list opens. */
+export async function confirmSessionDelete(): Promise<void> {
+  const button = $("//div[contains(@class,'modal-container')]//button[normalize-space()='Delete']");
+  await button.waitForClickable({ timeout: 5_000, timeoutMsg: "no delete confirm dialog" });
+  await button.click();
+  await button.waitForExist({ reverse: true, timeout: 5_000 });
+}
+
 /** Settle an approval card a failed test left open, so the next test fails on
  * its own assertion and not on a turn that never ends. */
 export async function dismissOpenApproval(): Promise<void> {

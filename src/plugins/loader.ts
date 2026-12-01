@@ -1,3 +1,4 @@
+import { DEFAULT_PLUGINS_FOLDER } from "../constants";
 import { type App, TFolder, TFile } from "obsidian";
 import type { Skill } from "../skills/skill-prompt";
 import {
@@ -20,7 +21,7 @@ import {
 } from "./manifest";
 
 /** Vault folder that holds Agent Plugins packages. */
-export const DEFAULT_PLUGINS_FOLDER = ".agentic-plugins";
+export { DEFAULT_PLUGINS_FOLDER };
 
 /** Audit status of a loaded plugin. */
 export type PluginAuditStatus = "ok" | "partial" | "failed";

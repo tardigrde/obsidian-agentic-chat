@@ -14,7 +14,7 @@ Each one keeps the same five sections, in this order:
 
 | Journey | Covers |
 |---|---|
-| [Open and compose](./open-and-compose.md) | Ribbon, commands, context menus, composer keys, autocomplete entry, attachments, Quick Ask. |
+| [Open and compose](./open-and-compose.md) | Ribbon, commands, context menus, composer keys, autocomplete entry, attachments. |
 | [Chat turn](./chat-turn.md) | Streaming output, reasoning, tool steps, stop, queue, composer steering, ask-user, copy/retry, prompt edit. |
 | [Approval and permissions](./approval-and-permissions.md) | Approval modal, allow/deny/remember, approval policies, Safe/YOLO. |
 | [Sessions and tabs](./sessions-and-tabs.md) | Tabs, new chat, history, rename, delete, export, persistence. |

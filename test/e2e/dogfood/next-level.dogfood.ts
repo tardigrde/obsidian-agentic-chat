@@ -374,8 +374,28 @@ async function allowApproval(): Promise<void> {
   const modal = await waitForApprovalCard();
   const allow = await modal.$('[data-ac="approval-allow"]');
   await allow.waitForExist({ timeout: 5_000 });
-  await allow.click();
+  try {
+    await allow.click();
+  } catch (error) {
+    // Flaky in CI only, cause unknown: report what the pointer would hit.
+    throw new Error(`${String(error)}\nAllow hit test: ${await describeAllowHitTest()}`, { cause: error });
+  }
   await modal.waitForExist({ reverse: true, timeout: 5_000 });
+}
+
+async function describeAllowHitTest(): Promise<string> {
+  return await browser.execute(() => {
+    const button = document.querySelector('[data-ac="approval"]:not(.is-resolved) [data-ac="approval-allow"]');
+    if (!button) return "no pending Allow button";
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    return JSON.stringify({
+      rect: [rect.x, rect.y, rect.width, rect.height],
+      viewport: [window.innerWidth, window.innerHeight],
+      // Identifiers only: element content can hold note text, and this reaches CI logs.
+      hit: hit ? { tag: hit.tagName, id: hit.id, class: hit.getAttribute("class"), ac: hit.getAttribute("data-ac") } : null,
+    });
+  });
 }
 
 async function denyApprovalAndWaitForNextTarget(path: string): Promise<void> {

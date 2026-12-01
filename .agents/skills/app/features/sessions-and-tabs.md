@@ -42,7 +42,7 @@ await $(".agentic-chat-session-list").waitForExist();
 - Session rows: `.agentic-chat-session-row`, `.agentic-chat-session-main`,
   `.agentic-chat-session-rename`, `.agentic-chat-session-delete`,
   `.agentic-chat-session-search`.
-- Export writes a note under `Agentic Chat Sessions/`. Assert with
+- Export writes a note under `Agentic Chat Exports/`. Assert with
   `browser.executeObsidian`. Do not rely on the info block alone.
 
 ## Proof
@@ -89,6 +89,7 @@ await $(".agentic-chat-session-list").waitForExist();
 | A slow append stays in its original session file | `src/session/session-manager.ts#appendEntry` | `test/session-invariants.test.ts#does not append a slow entry to the new session after a swap` | `partial` |
 | Do not open one session in two tabs | `src/ui/slash/session.ts#exportSession` | no committed check | `NONE` |
 | History modal at phone width | `src/ui/session-list-modal.ts#onOpen` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
+| Delete asks to confirm | `src/ui/session-list-modal.ts#confirmDelete` | `test/e2e/specs/chaos-polish.e2e.ts#asks before it deletes a conversation`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
 
 ## Gotchas
 
@@ -98,7 +99,8 @@ await $(".agentic-chat-session-list").waitForExist();
 - The view does not load a session twice when another tab already has it open.
   It switches to the existing tab.
 - Rename commits on Enter or blur. Escape cancels.
-- Delete removes the row before the file operation finishes. A failure restores
+- Delete asks first. After the confirm it removes the row before the file
+  operation finishes. A failure restores
   the row.
 - Export needs at least one user/assistant turn and writes a Markdown note.
 - The tab `x` has no direct e2e helper. A proof that calls `closeTab()` is not

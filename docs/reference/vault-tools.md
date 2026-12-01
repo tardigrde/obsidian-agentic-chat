@@ -8,7 +8,7 @@ Paths that match an ignore glob report as not found. The agent cannot read, list
 
 | Tool | What it does |
 | --- | --- |
-| `read` | Read a note's contents, optionally bounded with `startLine` and `endLine`, or with byte `offset` and `limit`. |
+| `read` | Read a note's contents, optionally bounded with `startLine` and `endLine`, or with a start line `offset` and a line `limit`. |
 | `vault_inspect` | Read-only meta-tool for vault context. Use `action=list` to list a folder, `action=search` to search file names and contents, `action=active_note` to read the active note, `action=local_graph` for a note's link neighborhood, or `action=properties` to read YAML frontmatter. |
 
 Read-only tools run without approval. An explicit per-tool ask or deny still applies.
@@ -23,7 +23,7 @@ Read-only tools run without approval. An explicit per-tool ask or deny still app
 | `rename` | Rename or move a note and preserve inbound wikilinks and backlinks. |
 | `delete` | Move a note or folder to trash. A non-empty folder needs `recursive:true`, which asks even in YOLO unless deletes are explicitly allowed per tool. Stale dot-folder paths use the adapter. If the system trash does nothing, it uses the vault `.trash`; if that fails too, the plugin removes the file permanently and the result says "bypassed trash". |
 
-Mutating tools follow the approval policy. `/undo` reverts the latest undoable vault change, such as an edit, write, rename, single-file delete, or empty-folder delete. A recursive delete of a non-empty folder cannot be reverted.
+Mutating tools follow the approval policy. `/undo` reverts the latest undoable vault change, such as an edit, write, rename, single-file delete, or empty-folder delete. A recursive delete of a non-empty folder, or a delete of a binary file, cannot be reverted; `/undo` says so.
 
 ## Other tools you will see as steps
 
@@ -32,7 +32,7 @@ These tools are always loaded:
 | Tool | What it does |
 | --- | --- |
 | `ask_user` | Inline clarification prompt. The answer steers the run. |
-| `subagent` | Delegates recon to the read-only Explorer, one level deep. |
+| `subagent` | Delegates recon to the read-only Explorer, and can check, continue, or stop it. The Explorer cannot start its own subagents. |
 | `skill` | Read a skill. `action=read` returns its instructions; `action=read_file` reads a file inside the skill folder. Read-only. |
 | `artifact` | Inspect large tool outputs kept out of context. `action=list`, `search`, `read`, or `export`. Read-only. |
 | `web_search` / `fetch_url` / `download_file` | Opt-in web tools. See [Web, MCP, and observability](../features/web-mcp-observability.md). |
@@ -45,7 +45,7 @@ The system prompt lists these tools, but they are not in the model's tool list u
 
 | Tool | What it does |
 | --- | --- |
-| `import_document` | Extract PDF, EPUB, DOCX, PPTX, or XLSX text into artifacts with citations. PDFs are read with the pdf.js that Obsidian ships; a PDF over 50 MB, or one whose text is unreadable (custom font encodings, scans), is refused rather than stored. |
+| `import_document` | Extract PDF, EPUB, DOCX, PPTX, or XLSX text into artifacts with citations. PDFs are read with the pdf.js that Obsidian ships; a PDF over 50 MB (20 MB on mobile), or one whose text is unreadable (custom font encodings, scans), is refused rather than stored. |
 | `mcp__<id>__<tool>` | Opt-in remote MCP tools behind the approval gate. The system prompt lists one line per MCP server. |
 
 ## Removed tools

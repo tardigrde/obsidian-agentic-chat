@@ -10,7 +10,7 @@ if (!targetVersion) {
 
 // These two are hand-formatted: replace the version string only. Re-serializing
 // them would expand their inline objects.
-function setVersion(path) {
+function prepareVersion(path) {
   const text = readFileSync(path, "utf8");
   const current = JSON.parse(text).version;
   const next = text.replace(`"version": "${current}"`, `"version": "${targetVersion}"`);
@@ -18,19 +18,24 @@ function setVersion(path) {
   if (JSON.parse(next).version !== targetVersion) {
     throw new Error(`could not set the version in ${path}`);
   }
-  writeFileSync(path, next);
+  return { path, text: next };
 }
 
-setVersion("package.json");
-setVersion("manifest.json");
+// Validate every file before the first write: a bad manifest must not leave
+// package.json bumped on its own.
+const writes = [];
+writes.push(prepareVersion("package.json"));
+writes.push(prepareVersion("manifest.json"));
 
 const packageLock = JSON.parse(readFileSync("package-lock.json", "utf8"));
 packageLock.version = targetVersion;
 if (packageLock.packages?.[""]) packageLock.packages[""].version = targetVersion;
-writeFileSync("package-lock.json", JSON.stringify(packageLock, null, 2) + "\n");
+writes.push({ path: "package-lock.json", text: JSON.stringify(packageLock, null, 2) + "\n" });
 
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 
 const versions = JSON.parse(readFileSync("versions.json", "utf8"));
 versions[targetVersion] = manifest.minAppVersion;
-writeFileSync("versions.json", JSON.stringify(versions, null, 2) + "\n");
+writes.push({ path: "versions.json", text: JSON.stringify(versions, null, 2) + "\n" });
+
+for (const { path, text } of writes) writeFileSync(path, text);

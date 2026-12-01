@@ -21,7 +21,8 @@ import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/setting
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { type IgnoreMatcher } from "../vault/ignore";
-import { createPrivateMatcher, noteMetadataFromCache } from "../vault/private-rules";
+import { createPrivateMatcher, isUnindexablePath, noteMetadataFromCache } from "../vault/private-rules";
+import { findVaultFile } from "../vault/path-lookup";
 import type { ReadMemo } from "../vault/read-memo";
 import { formatInstructionsOverlay, loadVaultInstructions } from "./instructions";
 import {
@@ -71,8 +72,9 @@ export async function loadAgentRuntimeResources(
   // U4 #11: the same setting also takes #tag and property=value rules, read
   // live from the metadata cache so a newly tagged note is private at once.
   const ignoreMatcher = createPrivateMatcher(settings.ignoredGlobs, vaultConfigDir, (path) => {
-    const file = app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return null;
+    // NFC-tolerant: a decomposed name on disk must not slip past a composed request.
+    const file = findVaultFile(app, path);
+    if (!file) return isUnindexablePath(path, settings.plugins.folder) ? "unknown" : null;
     const cache = (app as { metadataCache?: { getFileCache?: (file: TFile) => unknown } }).metadataCache?.getFileCache?.(file);
     return noteMetadataFromCache(cache as Parameters<typeof noteMetadataFromCache>[0]);
   });
@@ -230,12 +232,12 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
   const loaded = options.loadedTools ?? new LoadedToolSet();
   const artifactTool = createArtifactTool(options.artifactStore);
   const all = [
-    ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo),
+    ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo, options.settings.plugins.folder),
     ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, {
       app: options.app,
       isIgnored: options.resources.ignoreMatcher,
       fetcher: options.webDownload ?? createObsidianBinaryFetcher(),
-      blockedFolders: [options.settings.plugins.folder],
+      pluginsFolder: options.settings.plugins.folder,
     }),
     ...(options.askUser ? [createAskUserTool(options.askUser)] : []),
     ...(options.subagentTool ? [options.subagentTool] : []),

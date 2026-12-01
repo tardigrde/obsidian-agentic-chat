@@ -2,6 +2,7 @@
 // A line starting with "# " is a comment.
 
 import type { IgnoreMatcher } from "./ignore";
+import { pluginsFolderHit } from "./path";
 import { createFileSystemDenyMatcher, createProtectedPathMatcher } from "./file-system-sandbox";
 
 export interface PropertyRule {
@@ -24,7 +25,8 @@ export interface NoteMetadata {
   frontmatter: Record<string, unknown> | null;
 }
 
-export type NoteMetadataLookup = (path: string) => NoteMetadata | null;
+/** `"unknown"`: the note may exist but its tags cannot be read, so it counts as private. */
+export type NoteMetadataLookup = (path: string) => NoteMetadata | "unknown" | null;
 
 const PROPERTY_RULE = /^([^\s/*?=#[\]]+)=(.*)$/u;
 
@@ -93,7 +95,7 @@ export function createPrivateMatcher(text: string, configDir?: string, lookup?: 
         if (globMatcher(path)) return true;
         if (!/\.md$/iu.test(path)) return false;
         const metadata = lookup(path);
-        return metadata !== null && metadataIsPrivate(metadata, rules);
+        return metadata === "unknown" || (metadata !== null && metadataIsPrivate(metadata, rules));
       };
   return Object.assign(matcher, { isProtected: createProtectedPathMatcher(configDir) });
 }
@@ -104,6 +106,10 @@ export function createPrivateMatcher(text: string, configDir?: string, lookup?: 
  * message can name the real cause.
  */
 export type PrivateMatcher = IgnoreMatcher & { isProtected?: IgnoreMatcher };
+
+export function pluginsFolderMessage(folder: string): string {
+  return `Blocked: "${folder}" is the plugins folder. The agent cannot change installed agent plugins or skills; the user manages them in Settings. Do not try another way.`;
+}
 
 /**
  * What the model reads when it touches a private path. It names the real
@@ -119,6 +125,15 @@ export function privatePathMessage(path: string, matcher?: PrivateMatcher): stri
     return `Blocked: "${path}" is protected by the plugin (vault metadata such as the Obsidian config folder, .git and .trash is never readable; this is built in, not a user setting). Do not try to read or change it another way.`;
   }
   return `Blocked: "${path}" is private (excluded in the Ignored paths setting). Do not try to read or change it another way.`;
+}
+
+/**
+ * Obsidian does not index dot-folders or dot-files, so a note there has no
+ * metadata. The plugins folder is exempt: its skill files are the user's own
+ * installs and the agent must still read them.
+ */
+export function isUnindexablePath(path: string, pluginsFolder?: string): boolean {
+  return path.split("/").some((segment) => segment.startsWith(".")) && !pluginsFolderHit(path, pluginsFolder);
 }
 
 /** The note facts from Obsidian's metadata cache: inline and frontmatter tags, and frontmatter. */

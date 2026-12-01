@@ -1,3 +1,4 @@
+import { reconcileMovedMcpServers } from "../mcp/server-state";
 import type { AgenticChatSettings } from "../settings-schema";
 import { clearMcpPerToolApprovals } from "../agent/approval";
 import { createMcpServerState } from "../mcp/settings";
@@ -72,6 +73,8 @@ export function recordImportedMcpState(
  * disabled.
  */
 export function enableGeneratedMcpServer(settings: AgenticChatSettings, server: McpServerSettings): void {
+  // A new endpoint under a known id loses the old one's auth and allows first.
+  reconcileMovedMcpServers(settings, [server]);
   const existingState = settings.plugins.mcpState[server.id];
   if (existingState) {
     existingState.enabled = true;

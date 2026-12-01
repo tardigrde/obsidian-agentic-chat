@@ -22,9 +22,10 @@ Bring your own model: OpenRouter, Ollama, or an OpenAI-compatible gateway.
 - **You see every step.** Each turn has one activity line (`Read 4 notes,
   edited 1`); click it to see every tool call with its arguments, result, and
   timing.
-- **Nothing changes without you.** Writes, edits, renames, and deletes ask first
-  in an approval card in the chat, with a diff. `/undo` reverts the last change. Deletes go to trash; if no
-  trash works, the file is removed permanently and the result says so.
+- **It asks first.** By default, writes, edits, renames, and deletes show an
+  approval card in the chat, with a diff. YOLO mode or a per-tool allow skips the
+  card; in YOLO mode a recursive folder delete still asks. `/undo` reverts the last change of this chat. Deletes go to trash; if no trash works,
+  the file is removed permanently and the result says so.
 - **Private by default.** OpenRouter requests go only to zero-data-retention,
   no-training endpoints. Or run fully local with Ollama. No telemetry.
 - **Vault-native.** Renames update backlinks, frontmatter goes through
@@ -73,13 +74,13 @@ Approve the diff, then run `/undo` to see the change reverted. More prompts in
 
 | You want to | Do this |
 | --- | --- |
-| Add context | `@note`, `@note#heading`, `@note^block`, drag a file, or right-click → *Agentic Chat* |
+| Add context | `@note`, `@note#heading`, `@note^block`, drag a file, right-click → *Agentic Chat*, or the *Send selection or note to chat* command |
 | Steer a running turn | Type and press Enter while it works. **Queue** waits; **Stop** replaces |
 | Skip approval prompts | Toggle **Safe → YOLO** in the composer (recursive deletes still ask) |
 | Hide notes from the agent | *Advanced → Ignored files*, e.g. `Private/`, `**/diary/**` |
 | Give the agent standing rules | Put them in `AGENTS.md` at the vault root, or run `/init` |
 | Watch cost | The meta under each answer, `/usage`, the context ring, and a spend cap in *Advanced → Notifications* |
-| Undo / rewind | `/undo` for the last vault change; click a sent message to edit and rerun |
+| Undo / rewind | `/undo` for the last vault change of this chat; click a sent message to edit and rerun |
 | Debug setup | `/doctor` |
 
 All commands: [Slash commands](docs/reference/slash-commands.md). All tools:

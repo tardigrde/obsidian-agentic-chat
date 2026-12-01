@@ -1235,6 +1235,17 @@ body.is-mobile,
   font-size: var(--ac-font-small);
 }
 
+.agentic-chat-approval-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.agentic-chat-approval-blocked {
+  margin: 0;
+  color: var(--ac-status-error);
+  font-size: var(--ac-font-small);
+}
+
 .agentic-chat-approval-warning {
   margin: 0;
   color: var(--ac-status-needs-you);
@@ -2560,64 +2571,30 @@ body.is-mobile,
   color: var(--ac-status-error);
 }
 
-/* --- Diff lines shared by the approval card and Quick Ask --- */
+/* --- Diff lines of the approval card --- */
 
-.agentic-chat-approval-diff-line,
-.agentic-chat-quick-ask-diff-line {
+.agentic-chat-approval-diff-line {
   display: block;
   margin: 0 calc(var(--ac-space-1h) * -1);
   padding: 0 var(--ac-space-1h);
   white-space: pre-wrap;
 }
 
-.agentic-chat-approval-diff-line.is-add,
-.agentic-chat-quick-ask-diff-line.is-add {
+.agentic-chat-approval-diff-line.is-add {
   /* Normal text on the tint, as in the design: status-coloured text on its own
      12% tint is below 4.5:1 in light mode. The tint and the +/- carry the meaning. */
   color: var(--ac-text);
   background-color: var(--ac-tint-add);
 }
 
-.agentic-chat-approval-diff-line.is-remove,
-.agentic-chat-quick-ask-diff-line.is-remove {
+.agentic-chat-approval-diff-line.is-remove {
   /* Normal text on the tint, like added lines: red on its own tint fails contrast. */
   color: var(--ac-text);
   background-color: var(--ac-tint-remove);
 }
 
-.agentic-chat-approval-diff-line.is-context,
-.agentic-chat-quick-ask-diff-line.is-context {
+.agentic-chat-approval-diff-line.is-context {
   color: var(--ac-text-muted);
-}
-
-/* --- Quick Ask modal --- */
-
-.agentic-chat-quick-ask-target {
-  color: var(--ac-text-muted);
-  margin-top: 0;
-}
-
-.agentic-chat-quick-ask-instruction {
-  width: 100%;
-  min-height: var(--ac-textarea-min);
-  resize: vertical;
-}
-
-.agentic-chat-quick-ask-preview {
-  margin-top: var(--ac-space-2);
-}
-
-.agentic-chat-quick-ask-empty,
-.agentic-chat-quick-ask-summary {
-  color: var(--ac-text-muted);
-  margin: var(--ac-space-1) 0;
-}
-
-.agentic-chat-quick-ask-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--ac-space-1);
-  margin-top: var(--ac-space-2);
 }
 
 /* --- Settings --- */

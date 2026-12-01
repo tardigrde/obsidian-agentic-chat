@@ -11,6 +11,9 @@ Agentic Chat sends vault content only to services you configure. Chat requests g
 - MCP is off by default.
 - Observability export is off by default.
 - Provider API keys, MCP secrets, web-search keys, and OAuth tokens use Obsidian secret storage.
+  Two exceptions are stored as plain text: a header written literally in a
+  package's `mcp.json`, and a user name or password inside a proxy URL (kept in
+  `data.json`).
 - The vault `data.json` stores secret ids and non-secret settings, not secret values.
 
 ## OpenRouter routing

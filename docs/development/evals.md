@@ -127,6 +127,8 @@ display. It runs locally only; CI does not run it.
 
 The live calls pin the model, the temperature, and the reasoning level:
 `deepseek/deepseek-v4.1-flash`, temperature 0, and the level the suite names. The
+e2e build reads the eval temperature from `__AGENTIC_CHAT_EVAL_TEMPERATURE__`; a
+release build ignores it and keeps the product default. The
 `core` and `regression` suites pin `low`, so a new measurement is explicit. The product default is `off`; a user can pick
 any supported level. A tool or prompt comparison must hold the level fixed.
 

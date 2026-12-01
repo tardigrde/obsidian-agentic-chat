@@ -65,4 +65,24 @@ describe("composer queue", () => {
     expect(bubbles[1]).toContain("follow-up queued prompt");
     expect(await $(".agentic-chat-chip.is-pending").isExisting()).toBe(false);
   });
+
+  it("runs a queued slash command as a command and never sends it to the model", async () => {
+    await clearScriptedTurns();
+    await installScriptedTurns([textTurn("held again", "Second held answer.", { hold: true })]);
+    await submitComposer("second held prompt");
+    await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
+    const input = await $('[data-ac="composer-input"]');
+    await input.click();
+    await input.setValue("/nosuchcommand");
+    const send = await $('[data-ac="send"]');
+    await browser.waitUntil(async () => (await send.getAttribute("data-ac-state")) === "queue", { timeout: 5_000 });
+    await send.click();
+    const before = await scriptedCallCount();
+
+    await releaseScriptedTurns();
+    await waitForTranscript("is not a command or a skill", 10_000);
+    await waitForIdle();
+    expect(await scriptedCallCount()).toBe(before);
+    expect((await userBubbles()).some((text) => text.includes("/nosuchcommand"))).toBe(false);
+  });
 });

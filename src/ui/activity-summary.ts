@@ -10,6 +10,8 @@ export interface SummaryStep {
   name: string;
   rawArgs: string;
   status: StepStatus;
+  /** The user denied or stopped the call. */
+  declined?: boolean;
 }
 
 interface Verb {
@@ -97,7 +99,7 @@ function capitalize(value: string): string {
 /**
  * The turn's verbs, grouped in the order they first happen, counts merged per
  * verb: `Searched vault, read 4 notes, edited 1`. Failed steps are left out
- * (they show as `· N failed`). Empty when no step finished.
+ * (they show as `· N failed`), as are denied and stopped ones. Empty when no step finished.
  */
 export function summarizeSteps(steps: readonly SummaryStep[]): string {
   const order: string[] = [];
@@ -119,7 +121,7 @@ export function summarizeSteps(steps: readonly SummaryStep[]): string {
 }
 
 export function failedCount(steps: readonly SummaryStep[]): number {
-  return steps.filter((step) => step.status === "error").length;
+  return steps.filter((step) => step.status === "error" && !step.declined).length;
 }
 
 /** A path for the running label: a note without ".md", cut to `max`. */

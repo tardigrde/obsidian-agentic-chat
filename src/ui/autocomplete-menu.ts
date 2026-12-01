@@ -23,7 +23,7 @@ export class AutocompleteMenu {
 
   constructor(
     parent: HTMLElement,
-    private readonly onChoose: (item: AcItem) => void,
+    private readonly onChoose: (item: AcItem, run: boolean) => void,
     getAnchor?: () => HTMLElement | null,
   ) {
     this.el = parent.createDiv({ cls: "agentic-chat-autocomplete" });
@@ -86,8 +86,10 @@ export class AutocompleteMenu {
       this.hide();
       return;
     }
+    // A refresh that finds the same list keeps the row the user arrowed to.
+    const same = items.length === this.items.length && items.every((item, index) => item.label === this.items[index].label);
     this.items = items;
-    this.selected = 0;
+    if (!same) this.selected = 0;
     this.render();
     this.el.show();
     this.open = true;
@@ -119,11 +121,11 @@ export class AutocompleteMenu {
       case "Tab":
         event.preventDefault();
         if (event.shiftKey) this.move(-1);
-        else this.choose();
+        else this.choose(false);
         return true;
       case "Enter":
         event.preventDefault();
-        this.choose();
+        this.choose(!event.shiftKey && !event.isComposing);
         return true;
       case "Escape":
         event.preventDefault();
@@ -140,10 +142,11 @@ export class AutocompleteMenu {
     this.updateSelection();
   }
 
-  private choose(): void {
+  /** `run`: Enter or a click/tap asks for the item to run; Tab only completes. */
+  private choose(run: boolean): void {
     const item = this.items[this.selected];
     this.hide();
-    if (item) this.onChoose(item);
+    if (item) this.onChoose(item, run);
   }
 
   private render(): void {
@@ -158,7 +161,7 @@ export class AutocompleteMenu {
       row.addEventListener("mousedown", (event) => {
         event.preventDefault();
         this.selected = index;
-        this.choose();
+        this.choose(event.button === 0);
       });
       row.addEventListener("mouseenter", () => {
         this.selected = index;

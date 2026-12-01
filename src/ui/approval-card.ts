@@ -4,6 +4,7 @@ import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../agent/tool-
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, type CompactDiffWindow, type DiffLine } from "../vault/diff";
+import { errorMessage } from "../utils/errors";
 import { normalizeVaultPath } from "../vault/path";
 import { acHook } from "./test-hooks";
 import { isVaultFolder } from "./vault-open";
@@ -32,6 +33,29 @@ export interface ApprovalCardOptions {
   onChange?: (card: ApprovalCard) => void;
 }
 
+/** The vault path arguments each file tool takes. Other tools' `path` is their own business. */
+const PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
+  write: ["path"],
+  edit: ["path"],
+  delete: ["path"],
+  rename: ["path", "newPath"],
+  set_properties: ["path"],
+  download_file: ["path"],
+};
+
+/** Why a file tool's path is not allowed, or null. The tool itself still blocks the write. */
+function disallowedPath(toolName: string, args: unknown): string | null {
+  for (const key of PATH_ARGS[toolName] ?? []) {
+    const value = (args as Record<string, unknown> | undefined)?.[key];
+    try {
+      if (typeof value !== "string" || !normalizeVaultPath(value)) return "The path is empty.";
+    } catch (error) {
+      return errorMessage(error);
+    }
+  }
+  return null;
+}
+
 /**
  * The approval for one tool call, rendered in the transcript below the turn's
  * activity line: title, a one-line description, the diff, and Allow /
@@ -56,6 +80,8 @@ export class ApprovalCard {
   private denyButton!: HTMLButtonElement;
   private reasonWrap!: HTMLElement;
   private reasonInput!: HTMLTextAreaElement;
+  /** A path the tool refuses: the call can only be denied, so no allow is saved for it. */
+  private blocked = false;
 
   constructor(private readonly options: ApprovalCardOptions) {
     this.request = options.request;
@@ -114,7 +140,10 @@ export class ApprovalCard {
     this.descEl = this.bodyEl.createDiv({ cls: "agentic-chat-approval-desc", text: toolApprovalDescription(this.request.toolName) });
     const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
     preview.createEl("pre", { cls: "agentic-chat-approval-args", text: previewArgs(this.request.args) });
-    void this.renderPreview(preview);
+    const blocked = disallowedPath(this.request.toolName, this.request.args);
+    this.blocked = blocked !== null;
+    if (blocked) preview.createEl("p", { cls: "agentic-chat-approval-blocked", text: `This path is not allowed. ${blocked}` });
+    else void this.renderPreview(preview);
 
     this.reasonWrap = this.bodyEl.createDiv({ cls: "agentic-chat-deny-reason" });
     this.reasonWrap.hide();
@@ -145,7 +174,8 @@ export class ApprovalCard {
       if (this.phaseValue === "deny-armed") this.deny();
       else this.armDeny();
     });
-    this.actionsEl.createSpan({ cls: "agentic-chat-approval-kbd", text: "⏎ allow · Esc deny" });
+    allow.disabled = always.disabled = this.blocked;
+    this.actionsEl.createSpan({ cls: "agentic-chat-approval-kbd", text: this.blocked ? "Esc deny" : "⏎ allow · Esc deny" });
 
     this.el.addEventListener("keydown", (event) => this.onKey(event));
   }
@@ -185,7 +215,7 @@ export class ApprovalCard {
       event.preventDefault();
       // With the deny armed, Enter confirms the deny, never an allow.
       if (this.phaseValue === "deny-armed") this.deny();
-      else this.finish({ approved: true, remember: false }, "allowed");
+      else if (!this.blocked) this.finish({ approved: true, remember: false }, "allowed");
     } else if (event.key === "Escape" && !inField) {
       event.preventDefault();
       if (this.phaseValue === "deny-armed") this.disarmDeny();

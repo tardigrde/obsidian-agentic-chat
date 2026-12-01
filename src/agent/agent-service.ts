@@ -596,7 +596,8 @@ export class AgentService {
     }
   }
 
-  async sendPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number): Promise<void> {
+  /** `onAccepted` runs only when the turn really starts, not when it is blocked. */
+  async sendPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: () => void): Promise<void> {
     const trimmed = prompt.trim();
     if (!trimmed) return;
     const attached = images && images.length > 0 ? images : undefined;
@@ -604,6 +605,7 @@ export class AgentService {
     await this.runPrompt((agent) => {
       // Reports that waited (a Stop drained them) go ahead of the user's message.
       const waiting = this.reports.takePending();
+      onAccepted?.();
       return waiting.length > 0
         ? agent.prompt([...waiting, createUserMessage(trimmed, attached)])
         : agent.prompt(trimmed, attached);
@@ -637,7 +639,7 @@ export class AgentService {
    * current model turn, or the run ends and takeUndeliveredSteers returns it.
    * When the agent is idle, the same call sends the text as a normal prompt.
    */
-  async steerPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number): Promise<void> {
+  async steerPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: () => void): Promise<void> {
     const text = normalizeSteeringText(prompt);
     if (!text) return;
     await this.initialize();
@@ -652,10 +654,11 @@ export class AgentService {
         // A send now would hit the "turn is already starting" guard and the text would be lost.
         this.reports.resume();
         this.heldSteers.push(createUserMessage(text, attached));
+        onAccepted?.();
         this.notifyChange();
         return;
       }
-      await this.sendPrompt(text, attached, expectedSessionToken);
+      await this.sendPrompt(text, attached, expectedSessionToken, onAccepted);
       return;
     }
 
@@ -667,6 +670,7 @@ export class AgentService {
     // Steering is user input too: user-provided info ends any running streak.
     this.resetTurnGuards();
     agent.steer(message);
+    onAccepted?.();
     this.notifyChange();
   }
 

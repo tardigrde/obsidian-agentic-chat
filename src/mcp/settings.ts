@@ -31,7 +31,7 @@ export interface McpServerOwnedFields {
   authHeaderValue: string;
   /** OAuth state and tokens for remote MCP servers that use MCP authorization. */
   oauth: McpOAuthSettings;
-  /** Gate every tool call from this server; remote annotations are not trusted. */
+  /** Default policy for this server's tools; a per-tool setting replaces it. Remote annotations are not trusted. */
   approval: ApprovalPolicy;
   /** Last discovered tools, cached only to render per-tool approval controls. */
   knownTools: McpKnownToolSettings[];

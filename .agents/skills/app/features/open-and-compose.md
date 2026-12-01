@@ -11,13 +11,13 @@
 - Attachments: active note, selected text, files, folders, images, and
   drag-and-drop.
 - Empty-state suggestion chips.
-- Quick Ask inline edit.
+- Send selection or note to chat (editor command).
 
 ## How to get to it (user view)
 
 - Click the ribbon icon (`messages-square`, "Open agentic chat").
 - Command palette: `Agentic Chat: Open chat`, `Agentic Chat: New conversation`,
-  or `Agentic Chat: Quick Ask inline edit`.
+  or `Agentic Chat: Send selection or note to chat`.
 - Right-click a text selection in the editor: **Send selection to Agentic Chat**.
 - Right-click a note or folder: **Send to Agentic Chat**. Multi-select adds
   **Send files to Agentic Chat**.
@@ -37,9 +37,8 @@ await $(".agentic-chat-send").click();
   uses the same `submit()` route and avoids key-synthesis differences.
 - Active note: open a Markdown note with `browser.executeObsidian`. There is no chip (U7 #4);
   the model gets a pointer. Read it from `state.lastSentPrompt`.
-- Quick Ask: select editor text, run `agentic-chat:quick-ask-inline-edit`, fill
-  `.agentic-chat-quick-ask-instruction`, then click
-  `.agentic-chat-quick-ask-accept`.
+- Send to chat: select editor text, run `agentic-chat:send-to-chat`, check the
+  `path:from-to` chip in the composer.
 - There is no helper for real drag-and-drop, the ribbon, or the context menus.
   Drive those through the Obsidian UI if you add a check. Do not fake the
   handler.
@@ -51,7 +50,7 @@ await $(".agentic-chat-send").click();
 | Ribbon icon | `src/main.ts#onload` | no committed check | `NONE` |
 | Command palette: Open chat | `src/main.ts#id: "open-chat"` | `test/e2e/specs/smoke.e2e.ts#mounts the chat view with a reachable composer and its toolbar` | `covered` |
 | Command palette: New conversation | `src/main.ts#id: "new-conversation"` | `test/session-actions.test.ts#makeActions` (unit only) | `partial` |
-| Command palette: Quick Ask inline edit | `src/main.ts#id: "quick-ask-inline-edit"` | `test/e2e/specs/smoke.e2e.ts#applies a Quick Ask edit to selected editor text without a model call` | `covered` |
+| Command palette: Send selection or note to chat; send-to-chat | `src/main.ts#id: "send-to-chat"` | `test/e2e/specs/smoke.e2e.ts#puts selected editor lines into the composer and sends nothing` | `covered` |
 | Editor selection context menu | `src/main.ts#registerContextMenus` | no committed check | `NONE` |
 | File context menu | `src/main.ts#registerContextMenus` | no committed check | `NONE` |
 | Files context menu (multi-select) | `src/main.ts#registerContextMenus` | no committed check | `NONE` |
@@ -80,8 +79,6 @@ await $(".agentic-chat-send").click();
 | Ignored active note stays out | `src/ui/active-note.ts#autoActiveNotePath` | `test/e2e/specs/runtime-behavior.e2e.ts#does not auto-attach an ignored active note` | `covered` |
 | Remove an attachment chip | `src/ui/chat-view.ts#renderChips` | `test/ui/context-chip-renderer.test.ts#wires remove callbacks to the matching chip` (unit only) | `partial` |
 | Image attachment guard: one notice per drop; image input from the OpenRouter catalog | `src/ui/composer-controller.ts#noticeNoImages`; `src/llm/models.ts#modelInput` | `test/ui/composer-drop.test.ts#U3 #8: repeated drops of an image on a text-only model show one notice, not one per drop`; `test/models.test.ts#U3 #8 / U4 #6: image input unless the catalog says text-only; unknown models allow images` (no real-app drop) | `partial` |
-| Quick Ask accept | `src/ui/quick-ask-modal.ts#onOpen` | `test/e2e/specs/smoke.e2e.ts#applies a Quick Ask edit to selected editor text without a model call` | `covered` |
-| Quick Ask Enter accept | `src/ui/quick-ask-modal.ts#onOpen` | no committed check | `NONE` |
 
 ## Gotchas
 
@@ -94,6 +91,5 @@ await $(".agentic-chat-send").click();
   files, and standing-instruction files such as `AGENTS.md`.
 - A real drag uses Obsidian's internal drag manager. The parser unit test covers
   path handling only. It does not prove the drop gesture.
-- Quick Ask applies a deterministic text transform. It is not a model call.
 - The folder attachment picker is reachable only from the unused folder menu.
   Do not claim that users can reach it.
