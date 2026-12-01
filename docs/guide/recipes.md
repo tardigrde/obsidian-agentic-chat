@@ -124,7 +124,7 @@ Write the rules once, in `AGENTS.md` at the vault root. They apply to every turn
 ```
 
 `/init` reads the vault and proposes small, diffed edits to `AGENTS.md`. See
-[Standing instructions](../features/agent-workflows.md#standing-instructions-agents-md).
+[Standing instructions](../features/agent-workflows.md#standing-instructions-agentsmd).
 
 ## Keep a long session cheap
 

@@ -2,7 +2,7 @@
 
 All tool paths are vault-relative. The plugin rejects absolute paths and `..` escapes.
 
-Paths that match an ignore glob report as not found. The agent cannot read, list, search, or edit them.
+Paths that match an **Ignored paths** rule stay out of listings and search results. A direct read or change fails with a message that the path is private. The agent cannot read, list, search, or edit them.
 
 ## Read-only tools
 

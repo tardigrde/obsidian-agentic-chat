@@ -29,8 +29,10 @@ Guardrails:
 - `fetch_url` refuses non-HTTP schemes and localhost, private, and link-local
   hosts (a best-effort SSRF guard).
 - **Fetch allowlist** restricts destinations to host suffixes such as
-  `example.com, *.wikipedia.org`, checked on every redirect hop. Empty allows
-  all public hosts.
+  `example.com, *.wikipedia.org`. Empty allows all public hosts. The check is on
+  the URL the agent asks for. Obsidian follows redirects itself, so a redirect
+  target is not checked again. Only HTTPS requests that go through the desktop
+  HTTP proxy are checked on each redirect.
 - Web, MCP, and vault tool outputs are wrapped as untrusted data
   (`[BEGIN_UNTRUSTED_TOOL_OUTPUT ...]`), so the model treats them as data, not
   instructions.
@@ -99,7 +101,7 @@ use Obsidian secret storage.
 
 | Payload mode | Sends |
 | --- | --- |
-| **Metadata only** (default) | Turn, generation, tool, and approval spans; model and provider IDs; tokens; cost; stop reason; error class. No prompts, answers, note contents, tool args or results, or vault paths. |
+| **Metadata only** (default) | Turn, generation, tool, and approval spans; model and provider IDs; tokens; cost; stop reason; the error text of a failed reply. No prompts, answers, note contents, tool args or results. The error text comes from the provider and is not filtered. |
 | Redacted text previews | Metadata plus short masked prompt and answer previews. |
 | Full prompt/output content | Full prompt and answer text. Use it deliberately. |
 

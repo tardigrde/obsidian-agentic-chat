@@ -91,8 +91,8 @@ window, the role's model (or the parent's), and only the tools in its allowlist.
   `action: "continue"` and its id. There is no turn cap and no timeout: Stop,
   the loop guard, and the spend cap end a run, and the spend cap counts each
   child model call as it happens.
-- **Replay.** Child steps are live only. After you reopen a session, the summary
-  remains but the child steps cannot be replayed.
+- **Replay.** Each child's steps are saved as an artifact. After you reopen a
+  session, the row loads them again. Live status and Stop buttons do not return.
 
 When to use it: wide searches ("map every note about pricing") where you only
 want the conclusion in the main chat.

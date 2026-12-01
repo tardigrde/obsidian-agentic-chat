@@ -9,7 +9,7 @@ leaves your device, see the [Privacy model](./privacy.md).
 - The web, only with **Web access** on.
 - Remote MCP servers, only the ones you enable.
 
-The agent has no shell, runs no code, and cannot start a process.
+The agent has no shell, runs no code, and cannot start a process. (On desktop, the plugin itself opens your browser for MCP sign-in.)
 
 ## What asks first
 
@@ -21,7 +21,7 @@ The agent has no shell, runs no code, and cannot start a process.
 | `web_search`, `fetch_url` (with **Web access** on) | Runs |
 | Explorer subagent | Runs. It cannot ask you, so a call that needs approval is denied |
 
-You can set **allow**, **ask**, or **deny** per tool. A per-tool **deny** always
+You can set **allow**, **ask**, or **deny** per tool (the subagent row has allow and deny only). A per-tool **deny** always
 wins. For an MCP tool, its per-tool setting replaces the server setting, so a
 tool set to allow runs even if its server is set to deny.
 
@@ -67,7 +67,7 @@ What this means for you:
   is made on the host name of the URL. It does not stop DNS rebinding, and a
   redirect followed by Obsidian's request API is not checked again.
 - `/undo` covers the vault changes of the current conversation since you opened
-  it. It does not undo recursive deletes, binary files, or downloads.
+  it. A reload of Obsidian clears this history. It does not undo recursive deletes, binary files, or downloads.
 - An agent package is data, not code. Its skill text still reaches the model, and
   its MCP server receives what the agent sends it. Install packages you trust.
 

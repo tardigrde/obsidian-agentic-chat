@@ -13,7 +13,11 @@ Provider, API key, model id, and request behavior.
 | Ollama server URL | `http://localhost:11434` | No API key needed. |
 | Ollama model | `llama3.1` | The tag must support tools. |
 | OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`. A bare gateway root resolves to `/api`. |
-| Context window override | `0` (auto-detect) | Looks up the same model slug in the OpenRouter catalog, exact or unambiguous suffix. An unknown window keeps all tools and disables auto-compaction. |
+| Context window override | `0` (auto-detect) | Looks up the same model slug in the OpenRouter catalog, exact or unambiguous suffix. An unknown window disables auto-compaction. |
+| Deny prompt logging and training | on | OpenRouter only. Route only to providers that do not store or train on prompts. |
+| Require zero data retention | on | OpenRouter only. Route only to zero-retention endpoints. |
+| Allow provider fallbacks | on | OpenRouter only. Fall back to another compliant provider. |
+| No proxy | local hosts | Hosts that bypass the plugin proxy. |
 | HTTP proxy (desktop) | empty | `http://host:port` with no trailing slash. Only the http scheme is accepted. On mobile, leave this empty and use the device or VPN proxy. |
 
 Sampling is fixed: temperature `0.3`, no output-token cap (the provider decides),
@@ -24,9 +28,10 @@ Keys live in Obsidian secret storage. `data.json` stores secret ids, not values.
 
 ## Agent
 
+The thinking level is not on this tab. Set it with the effort value in the composer's model pill or with `/effort`. The default is `off`; the levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` (the last two only on models that offer them). `off` sends no reasoning parameter, so the provider decides.
+
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Thinking level | `off` | `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`. Only models that support reasoning effort are affected. `off` sends no reasoning parameter, so the provider decides; the eval suite pins `low` for a reproducible measurement. |
 | Auto-compaction | on | Triggers at 80% context fill. The threshold is fixed; the composer Safe/YOLO toggle is runtime-only and starts Safe at every launch. |
 
 The system prompt is built in. Standing instructions come from `AGENTS.md` at
@@ -62,7 +67,7 @@ Off by default. Servers live in agent plugin packages (`.agentic-plugins/`). **A
 
 ### Observability
 
-No endpoint is bundled or enabled by default. Backends are Langfuse and generic OTLP HTTP. Payload modes are **Metadata only** (the default), **Redacted text previews**, and **Full prompt/output content**. Metadata includes the turn, model, tool, approval timing, tokens, cost, and errors.
+No endpoint is bundled or enabled by default. **Sample rate** (default 100) is the percent of turns that are exported. Backends are Langfuse and generic OTLP HTTP. Payload modes are **Metadata only** (the default), **Redacted text previews**, and **Full prompt/output content**. Metadata includes the turn, model, tool, approval timing, tokens, cost, and errors.
 
 ### Notifications
 
@@ -77,8 +82,8 @@ Plugin management and diagnostics. Buttons: **Install plugin…** and **New skil
 Ten subagents run at once in one turn; the rest queue. The limit is fixed, not
 a setting.
 
-There is no turn cap and no subagent timeout (removed in U4). Stop, the loop
-guard, and the spend cap (`Spend cap`) end a run; the spend cap also counts
+There is no turn cap and no subagent timeout. Stop, the loop
+guard, and **Hard spend cap (USD)** end a run; the spend cap also counts
 each subagent model call while it runs.
 
 ### Ignored files

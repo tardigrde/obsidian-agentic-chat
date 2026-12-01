@@ -49,7 +49,7 @@ endpoint, so **Browse** hides them and requests fail with "no compliant
 endpoint". Options:
 
 1. Pick another model (the default has compliant endpoints).
-2. Relax **Require zero data retention** or **Deny prompt logging** in
+2. Relax **Require zero data retention** or **Deny prompt logging and training** in
    *Settings → Models*, knowingly.
 3. Run locally with Ollama.
 
@@ -62,14 +62,15 @@ Details: [Privacy model](./privacy.md#openrouter-routing).
   `llama3.1`.
 - Small local models make more tool-call mistakes. Keep the composer on
   **Safe** so you review each edit.
-- Set **Context window (tokens)** if compaction never triggers: the plugin
-  detects windows from the OpenRouter catalog, which may not know your local tag.
+- The plugin assumes a 128k context window for every Ollama model, and you
+  cannot change it. For a smaller window, run `/compact` yourself, or use the
+  **OpenAI-compatible** provider, which has **Context window (tokens)**.
 
 ## Reasoning effort
 
 `/effort <level>` (or the composer knob) sets how much the model thinks:
-`off`, `minimal`, `low`, `medium`, `high`, `xhigh`. Models without reasoning
-support ignore it.
+`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` (the last two only on
+models that offer them). Models without reasoning support ignore it.
 
 - `off` (default) sends no parameter; the provider decides. For DeepSeek v4.1
   Flash that can mean its own `high` default on some routes and none on others.

@@ -4,7 +4,7 @@ Agentic Chat runs on Obsidian desktop and mobile.
 
 Two things get installed at different times:
 
-- **The plugin itself.** This guide covers it up to "Manual install".
+- **The plugin itself.** This page shows three ways to install it. It needs Obsidian 1.13.0 or newer.
 - **Agent plugins.** These are skill and MCP packages you bring into the vault (see below).
 
 ## From Obsidian community plugins
@@ -43,7 +43,7 @@ Open **Settings > Agentic Chat > Advanced** (Agent plugins) and use **Install pl
 
 The importer converts Claude (`.claude-plugin/`), Codex (`.codex-plugin/`), and Copilot or VS Code (`plugin.json` and `.plugin/`) packages to the Agent Plugins 1.0 format. It copies skills whole, converts `mcpServers` to `mcp.json`, and drops unsupported fields (stdio transports, `headersHelper`, `displayName`, and others) with warnings in the install summary. Imported MCP servers are **disabled by default**. Enable them in the Advanced tab under MCP tools after you check their endpoints.
 
-Installing over an existing plugin with the same name replaces it in place. Your edits to its `mcp.json` are preserved by MCP server id.
+Installing over an existing plugin with the same name replaces the package files, so your edits to its `mcp.json` are lost. Per-server settings (enabled, sign-in, approval) are kept by server id.
 
 Use **New skill…** on the same tab to create a single-skill package. Use **Remove** on a plugin row to delete a package and its MCP servers. Built-in skills ship inside the plugin and are not copied to the vault.
 

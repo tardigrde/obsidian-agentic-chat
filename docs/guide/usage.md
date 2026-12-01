@@ -11,7 +11,8 @@ The agent is told which note is active, any text you selected in it, and which o
 - `@note`
 - `@note#heading`
 - `@note^block-id`
-- the folder button in the composer
+- the paperclip button in the composer
+- images (PNG, JPEG, GIF, WebP), for models that accept images
 - drag and drop from the file explorer
 - Obsidian context menus for notes, folders, or selected editor text
 - The **Send selection or note to chat** command (set a hotkey for it). It adds
@@ -40,7 +41,7 @@ Click the model pill in the composer or run `/model`. Shift-click (or Shift+Ente
 
 ## Sessions and long chats
 
-Each chat is a session, saved as JSONL in the plugin folder and resumed on reload. Tabs sit in the header row at the top, up to five. A tab shows its number until you name it: double-click it (long-press on a phone), or use **Rename current tab** in the tab menu. The tab name is separate from the session name in history. Tabs that do not fit go into the `+N` menu. `/new` starts a new conversation in the current tab; `/sessions` browses, searches, reopens, renames, and deletes sessions (a delete asks you to confirm).
+Each chat is a session, saved as JSONL in the plugin folder and resumed on reload. Tabs sit in the header row at the top, up to five; the `+` button opens a new one. A tab shows its number until you name it: double-click it (long-press on a phone), or use **Rename current tab** in the tab menu. The tab name is separate from the session name in history. Tabs that do not fit go into the `+N` menu. `/new` starts a new conversation in the current tab; `/sessions` browses, searches, reopens, renames, and deletes sessions (a delete asks you to confirm).
 
 Long sessions compact older turns automatically before the context window fills. Run `/compact [instructions]` to summarize now; the optional text tells the summary what to keep. `/usage` shows tokens and cost.
 
@@ -69,6 +70,6 @@ Set your reasoning effort with `/effort [level]` (for example, `/effort high`). 
 
 ## Undo and retry
 
-Use `/undo` to revert the last vault change the agent made **in this chat**. It does not reach changes from another chat or tab.
+Use `/undo` to revert the last vault change the agent made **in this chat**. It does not reach changes from another chat or tab. A reload of Obsidian or a switch to another session clears this history.
 
 Every assistant answer has copy and retry actions. Click a sent message to rewind to that prompt, edit it, and regenerate from that point.
