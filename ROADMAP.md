@@ -1,8 +1,6 @@
 # Roadmap
 
 Active direction only. Open work, acceptance, and evidence live in GitHub Issues.
-The detailed pre-2026-11-07 backlog is in
-[roadmap-archive-2026-11.md](docs/development/roadmap-archive-2026-11.md).
 
 ## Now
 

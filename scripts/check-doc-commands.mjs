@@ -24,8 +24,6 @@ export const DOC_GLOBS = [
 
 /** History, not instructions: archives keep the commands of their day. */
 export const IGNORED_DOCS = [
-  "docs/development/roadmap-archive-*.md",
-  "docs/development/feature-cut-2026-11.md",
   "CHANGELOG.md",
 ];
 

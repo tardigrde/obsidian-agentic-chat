@@ -6,7 +6,7 @@ export default defineConfig({
   base: "/obsidian-agentic-chat/",
   lastUpdated: true,
   // Internal runbooks stay in the repo but off the public site.
-  srcExclude: ["**/harness-guide-audit.md", "**/live-dogfood.md"],
+  srcExclude: ["**/live-dogfood.md"],
   head: [
     ["meta", { name: "theme-color", content: "#46648f" }],
     ["meta", { property: "og:type", content: "website" }],
