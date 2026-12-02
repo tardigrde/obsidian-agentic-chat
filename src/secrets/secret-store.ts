@@ -214,7 +214,7 @@ function takeProxyUserinfo(settings: AgenticChatSettings): void {
   for (const scope of PROXY_SCOPES) {
     const proxy = settings[scope];
     if (!proxy || typeof proxy.proxyUrl !== "string") continue;
-    const { url, userinfo } = splitProxyUserinfo(proxy.proxyUrl);
+    const { url, userinfo } = splitProxyUserinfo(proxy.proxyUrl.trim());
     proxy.proxyUrl = url;
     if (userinfo) proxy.proxyCredentials = userinfo;
     if (!url.trim()) proxy.proxyCredentials = "";

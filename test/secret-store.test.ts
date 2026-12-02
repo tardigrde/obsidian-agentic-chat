@@ -458,6 +458,18 @@ describe("proxy credentials in secret storage (#471)", () => {
     }
   });
 
+  it("moves credentials out of a URL with surrounding whitespace", () => {
+    const store = new MemorySecretStore();
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.mcp.proxyUrl = "  http://u:p@proxy.example:3128 \n";
+
+    const persisted = JSON.stringify(settingsForStorage(settings, store));
+
+    expect(persisted).not.toContain("u:p");
+    expect(settings.mcp.proxyUrl).toBe("http://proxy.example:3128");
+    expect(store.getSecret("agentic-chat-mcp-proxy-credentials")).toBe("u:p");
+  });
+
   it("keeps stored credentials for a new URL without userinfo and forgets them when the URL is cleared", () => {
     const store = new MemorySecretStore();
     const settings = structuredClone(DEFAULT_SETTINGS);
