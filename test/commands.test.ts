@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseSlashInput,
   resolveCommand,
+  retiredCommandHint,
   SLASH_COMMANDS,
   slashInputTailAfterFirst,
   visibleCommands,
@@ -111,5 +112,13 @@ describe("parseSlashInput", () => {
     expect(input.args).toEqual(["summarize", "Daily.md", "with", "context"]);
     expect(slashInputTailAfterFirst(input)).toBe("Daily.md with context");
     expect(slashInputTailAfterFirst(parseSlashInput("/skill"))).toBe("");
+  });
+});
+
+describe("retiredCommandHint", () => {
+  it("points /mode to the composer toggle only, not to a Settings row that does not exist", () => {
+    const hint = retiredCommandHint("mode");
+    expect(hint).toContain("Safe/YOLO toggle in the composer");
+    expect(hint).not.toContain("Settings");
   });
 });
