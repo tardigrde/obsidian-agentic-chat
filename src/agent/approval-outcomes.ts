@@ -33,7 +33,9 @@ export function approvalRecordsFromEntries(entries: readonly SessionEntry[]): Ma
     if (entry.type !== "action_audit" || entry.event.category !== "approval") continue;
     const event = entry.event;
     const record = recordFor(event, asked.has(event.toolCallId));
+    // A decision closes the request: a later call that reuses the id starts fresh.
     if (event.decision === "requested") asked.add(event.toolCallId);
+    else asked.delete(event.toolCallId);
     if (record) records.set(event.toolCallId, record);
   }
   return records;

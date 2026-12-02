@@ -321,7 +321,7 @@ export class TranscriptView {
    * The session holds every record, so it replaces the live cache, uncapped.
    */
   renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>): void {
-    if (approvals) this.approvalOutcomes = new Map([...this.approvalOutcomes, ...approvals]);
+    if (approvals) this.approvalOutcomes = new Map(approvals);
     this.destroyMountedBubbles();
     // The DOM is rebuilt, so no earlier local render is pending its message_end.
     // Leaving the count here makes a later externally delivered user message

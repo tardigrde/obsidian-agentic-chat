@@ -35,6 +35,15 @@ describe("approvalRecordsFromEntries", () => {
     });
   });
 
+  it("a reused call id starts fresh: a later rule block is not read as the user's deny", () => {
+    const records = approvalRecordsFromEntries([
+      audit("call-1", "requested"),
+      audit("call-1", "approved", { remember: false }),
+      audit("call-1", "denied", { reason: "disabled by your approval settings" }),
+    ]);
+    expect(records.get("call-1")).toBe("blocked");
+  });
+
   it("ignores other entries", () => {
     const other = { type: "action_audit", id: "t", parentId: null, timestamp: "x", event: { category: "turn", action: "agent_start", timestamp: "x" } } as SessionEntry;
     expect(approvalRecordsFromEntries([other]).size).toBe(0);
