@@ -78,6 +78,18 @@ describe("PluginService.generateMcpServerPackage", () => {
     expect(second.pluginName).toBe("docs-2");
     expect(app.vault.getAbstractFileByPath(".agentic-plugins/docs-2/plugin.json")).not.toBeNull();
   });
+
+  it("picks a suffixed name when Obsidian does not index the dot folder (A8)", async () => {
+    const app = await seed();
+    await serviceFor(app, settings()).generateMcpServerPackage({ serverName: "docs", url: "https://docs.example.com/mcp" });
+    // Obsidian does not index dot folders such as `.agentic-plugins`: only the adapter sees them.
+    const lookup = app.vault.getAbstractFileByPath.bind(app.vault);
+    app.vault.getAbstractFileByPath = ((path: string) => (path === ".agentic-plugins" ? null : lookup(path))) as never;
+
+    const second = await serviceFor(app, settings()).generateMcpServerPackage({ serverName: "docs", url: "https://docs.example.com/mcp" });
+
+    expect(second.pluginName).toBe("docs-2");
+  });
 });
 
 describe("generated MCP packages", () => {

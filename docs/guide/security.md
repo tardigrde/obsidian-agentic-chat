@@ -19,7 +19,9 @@ server setting, so an allowed tool runs even when its server is set to deny.
 
 **YOLO** approves most calls, but a per-tool **ask** or **deny**, and a recursive
 folder delete, still ask unless you allow that tool. The plugin returns to Safe
-on every start, and an **allow** policy or **Always allow** also skips the card.
+on every start, and an **allow** policy skips the card. **Allow in this chat** on a
+card skips it for that tool until the chat ends or you switch to Safe; it never
+changes your settings, and a per-tool **deny** still wins.
 
 The agent's file tools never change the plugins folder, and a recursive delete is
 refused when the folder holds ignored or protected content.

@@ -28,6 +28,7 @@ function makeController(
     recordApproval?: (input: ApprovalAuditInput) => Promise<void> | void;
     recordCheckpoint?: (input: CheckpointAuditInput) => Promise<void> | void;
     recordFileCheckpoint?: (checkpoint: FileCheckpoint) => Promise<void> | void;
+    getMode?: () => AgentMode;
   } = {},
 ): { controller: AgentToolCallController; requests: ToolApprovalRequest[]; undoNotifications: { count: number } } {
   const { mode = "safe", ...settingsOverrides } = options.settings ?? {};
@@ -42,7 +43,7 @@ function makeController(
   const controller = new AgentToolCallController({
     app: options.app ?? fakeApp().app,
     getSettings: () => settings,
-    getMode: () => mode,
+    getMode: options.getMode ?? (() => mode),
     confirmToolCall: async (request, signal) => {
       requests.push(request);
       return options.confirmToolCall ? options.confirmToolCall(request, signal) : { approved: true, remember: false };
@@ -102,6 +103,86 @@ describe("approval audit: Allow once vs Always allow (U3 #1)", () => {
       ["once", false],
       ["always", true],
     ]);
+  });
+});
+
+describe("a path the file tools refuse (chaos A4, A13)", () => {
+  it("fails before any approval card, with the real path error and no approval record", async () => {
+    const approvals: ApprovalAuditInput[] = [];
+    const { controller, requests } = makeController({
+      settings: { approval: { mutating: "ask", perTool: {} } },
+      recordApproval: (input) => {
+        approvals.push(input);
+      },
+    });
+    for (const args of [{ path: "../outside.md", content: "x" }, { path: "/tmp/outside.md", content: "x" }]) {
+      const decision = await controller.beforeToolCall({ toolCall: { id: args.path, name: "write" }, args });
+      expect(decision).toMatchObject({ block: true });
+      expect(decision?.reason).toMatch(/^This path is not allowed\. Path must/);
+    }
+    expect(requests).toHaveLength(0);
+    expect(approvals).toHaveLength(0);
+  });
+});
+
+describe("Allow in this chat (A5)", () => {
+  const write = (id: string) => ({ toolCall: { id, name: "write" }, args: { path: `${id}.md`, content: id } });
+
+  function setup(approval: AgenticChatSettings["approval"], getMode?: () => AgentMode) {
+    let remember = true;
+    const made = makeController({
+      settings: { approval },
+      getMode,
+      confirmToolCall: async () => {
+        const choice = { approved: true, remember };
+        remember = false;
+        return choice;
+      },
+    });
+    return made;
+  }
+
+  it("lasts for this chat only and never writes settings", async () => {
+    const approval = { mutating: "ask" as const, perTool: {} };
+    const { controller, requests } = setup(approval);
+
+    await controller.beforeToolCall(write("a"));
+    expect(await controller.beforeToolCall(write("b"))).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(approval.perTool).toEqual({});
+
+    controller.clearSessionState();
+    await controller.beforeToolCall(write("c"));
+    expect(requests).toHaveLength(2);
+  });
+
+  it("wins over a settings Ask, but a settings Deny still wins over it", async () => {
+    const approval = { mutating: "ask" as const, perTool: { write: "ask" as const } };
+    const { controller, requests } = setup(approval);
+    await controller.beforeToolCall(write("a"));
+    expect(await controller.beforeToolCall(write("b"))).toBeUndefined();
+    expect(requests).toHaveLength(1);
+
+    approval.perTool.write = "deny" as never;
+    expect(await controller.beforeToolCall(write("c"))).toMatchObject({ block: true });
+  });
+
+  it("is cleared by clearChatGrants (the view calls it on a switch to Safe)", async () => {
+    const approval = { mutating: "ask" as const, perTool: { write: "ask" as const } };
+    const { controller, requests } = setup(approval, () => "yolo");
+    await controller.beforeToolCall(write("a"));
+    expect(requests).toHaveLength(1);
+    controller.clearChatGrants();
+    await controller.beforeToolCall(write("b"));
+    expect(requests).toHaveLength(2);
+  });
+
+  it("does not cover a recursive delete", async () => {
+    const approval = { mutating: "ask" as const, perTool: {} };
+    const { controller, requests } = setup(approval);
+    await controller.beforeToolCall({ toolCall: { id: "d1", name: "delete" }, args: { path: "A.md" } });
+    await controller.beforeToolCall({ toolCall: { id: "d2", name: "delete" }, args: { path: "Folder", recursive: true } });
+    expect(requests).toHaveLength(2);
   });
 });
 

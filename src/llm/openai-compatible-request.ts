@@ -538,8 +538,21 @@ function emitToolCall(stream: AssistantMessageEventStream, output: AssistantMess
 
 function chatCompletionsUrl(baseUrl: string): string {
   const normalized = normalizeOpenAICompatibleApiBaseUrl(baseUrl);
+  if (!isHttpUrl(normalized)) {
+    // Fail before the request: a relative URL gives a cryptic provider error (chaos A16).
+    throw new Error(`Base URL "${baseUrl.trim()}" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`);
+  }
   if (/\/chat\/completions$/i.test(normalized)) return normalized;
   return `${normalized}/chat/completions`;
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
 }
 
 async function withRequestGuards<T>(

@@ -46,6 +46,29 @@ async function collect(stream: ReturnType<typeof streamOpenAICompatibleViaReques
   return { events, result: await stream.result() };
 }
 
+describe("a Base URL that is not a URL (chaos A16)", () => {
+  it("fails the turn with a message that names the setting, and sends nothing", async () => {
+    const broken = buildModel({
+      provider: "openai-compatible",
+      modelId: "m",
+      privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: false },
+      ollamaBaseUrl: "http://localhost:11434",
+      openaiCompatibleBaseUrl: "llm.example/api",
+    });
+    let sent = 0;
+    const requester: OpenAICompatibleRequester = async () => {
+      sent += 1;
+      return { status: 200, text: "{}", headers: {} };
+    };
+    const { result } = await collect(
+      streamOpenAICompatibleViaRequestUrl(broken, normalizeContext({ messages: [] } as Context), { apiKey: "k" }, requester),
+    );
+    expect(result.errorMessage).toContain('Base URL "llm.example/api" is not a valid http(s) URL');
+    expect(result.errorMessage).toContain("Settings");
+    expect(sent).toBe(0);
+  });
+});
+
 describe("streamOpenAICompatibleViaRequestUrl", () => {
   it("adapts a WebFetcher into an OpenAI-compatible requester", async () => {
     let captured: Parameters<WebFetcher>[0] | undefined;

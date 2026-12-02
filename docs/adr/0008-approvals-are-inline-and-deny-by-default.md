@@ -35,5 +35,5 @@ disarm the injection gate.
 ## Links
 
 - `src/agent/approval-policy.ts`
-- `src/agent/approval-memory.ts`
+- `src/agent/tool-call-controller.ts` (chat grants: "Allow in this chat")
 - `test/e2e/specs/multi-tab-approval.e2e.ts`

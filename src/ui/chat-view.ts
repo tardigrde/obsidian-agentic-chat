@@ -17,7 +17,6 @@ import type { AgenticChatHost } from "../plugin-host";
 import type { AgentService } from "../agent/agent-service";
 import type { AskUserRequest } from "../tools/ask-user-tool";
 import type { ToolApprovalRequest, UserApprovalChoice } from "../agent/tool-call-controller";
-import { applyRememberedApprovalChoice } from "../agent/approval-memory";
 import { ApprovalCard } from "./approval-card";
 import { VIEW_TYPE_AGENT_CHAT } from "../constants";
 import { errorMessage } from "../utils/errors";
@@ -598,11 +597,8 @@ export class ChatView extends ItemView {
       this.notifier.notify("approval", `Tab ${index + 1} • ${this.tabLabel(tab)} needs approval: ${request.label}`);
     }
     try {
-      const choice = await card.choice;
-      await this.plugin.settingsStore.update((settings) =>
-        applyRememberedApprovalChoice(settings, request.toolName, choice),
-      );
-      return choice;
+      // "Allow in this chat" stays in the tab's tool gate; settings keep their own rules (A5).
+      return await card.choice;
     } finally {
       tab.pendingApprovals = (tab.pendingApprovals ?? []).filter((pending) => pending !== card);
       // Settled out of sight: keep it for the switch-back (recorded once).
@@ -845,6 +841,8 @@ export class ChatView extends ItemView {
 
   /** S4: called by the plugin after any persisted mode change (e.g. settings tab) so every leaf reflects the single source atomically. */
   refreshModeFromSettings(): void {
+    // "Allow in this chat" lasts until the switch to Safe, with or without a call in between (A5).
+    if (this.plugin.mode === "safe") for (const tab of this.tabs) tab.service.clearChatGrants();
     this.syncChrome();
   }
 

@@ -36,7 +36,7 @@ function isSafeKey(key: string): boolean {
 
 /**
  * Single writer for the shared perTool map — S1.
- * All vault + MCP renderers and approval-memory go through here so the map
+ * All vault + MCP renderers go through here so the map
  * cannot diverge (two renderers writing the same key).
  */
 export function setPerToolApproval(

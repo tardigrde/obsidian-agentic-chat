@@ -250,7 +250,9 @@ export function openAICompatibleDefinitions(
       {
         type: "text",
         key: "openaiCompatibleBaseUrl",
-        placeholder: DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+        // Neutral: the placeholder can be read as the field's name, so it must
+        // not look like a saved value (chaos A16).
+        placeholder: "https://gateway.example.com/v1",
       },
       "Base URL for an OpenAI chat-completions compatible gateway. Bare OpenWebUI roots are resolved to /api.",
     ),

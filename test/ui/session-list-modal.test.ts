@@ -145,8 +145,13 @@ describe("SessionListModal", () => {
     rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-rename")?.click();
     const input = document.querySelector<HTMLInputElement>(".agentic-chat-session-rename-input");
     expect(input?.value).toBe("Old name");
+    // Real keys bubble to the row, which loads on Enter or Space (A2): a space
+    // typed in the name and the Enter that commits must stay in the input.
+    const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    input!.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(false);
     input!.value = "New name";
-    input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await settle();
     expect(cb.rename).toHaveBeenCalledWith(expect.objectContaining({ path: "sessions/a.jsonl" }), "New name");
     expect(titles()[0]).toBe("New name");
@@ -194,5 +199,34 @@ describe("SessionListModal", () => {
     await settle();
     expect(titles()[0]).toBe("Keep me");
     expect(shownNotices).toContain("Failed to rename conversation.");
+  });
+});
+
+describe("SessionListModal keyboard (chaos A2)", () => {
+  const mains = () => rows().map((row) => row.querySelector<HTMLElement>(".agentic-chat-session-main") as HTMLElement);
+  const key = (el: HTMLElement, name: string) =>
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+
+  it("rows are focusable buttons; Enter and Space load; arrows move between rows", () => {
+    const cb = open([session("a"), session("b"), session("c")]);
+    const [first, second] = mains();
+    expect(first?.getAttribute("role")).toBe("button");
+    expect(first?.tabIndex).toBe(0);
+
+    first?.focus();
+    key(first as HTMLElement, "ArrowDown");
+    expect(document.activeElement).toBe(second);
+    key(second as HTMLElement, "ArrowUp");
+    expect(document.activeElement).toBe(first);
+
+    key(second as HTMLElement, "Enter");
+    expect(cb.load).toHaveBeenCalledTimes(1);
+    expect(cb.load.mock.calls[0]?.[0]).toMatchObject({ id: "b" });
+  });
+
+  it("Space loads too", () => {
+    const cb = open([session("a")]);
+    key(mains()[0] as HTMLElement, " ");
+    expect(cb.load).toHaveBeenCalledTimes(1);
   });
 });
