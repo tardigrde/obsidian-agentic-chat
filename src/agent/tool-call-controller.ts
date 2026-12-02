@@ -56,6 +56,9 @@ export interface ToolApprovalRequest {
   toolCallId?: string;
 }
 
+/** Audit reason for a call a chat grant allowed without a card. */
+const CHAT_GRANT_REASON = "Allowed in this chat.";
+
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
 
 export { STOPPED_APPROVAL_REASON };
@@ -153,6 +156,13 @@ export class AgentToolCallController {
   /** Reversible records of mutating tool calls, newest last (for undo-last-change). */
   /** A string is a barrier: the label of a change that `/undo` cannot revert. */
   private undoStack: (FileCheckpoint | string)[] = [];
+  /**
+   * Tools the user allowed "in this chat" on a card (A5). They last for this
+   * conversation only and never touch settings. A per-tool Deny in settings
+   * still wins; a switch to Safe mode clears them.
+   */
+  private readonly chatGrants = new Set<string>();
+  private grantsMode: AgentMode | undefined;
   /** Undo records captured pre-execution, keyed by tool call id, pending success. */
   private readonly pendingBarriers = new Map<string, { label: string; partial: boolean }>();
   private pendingUndo = new Map<string, FileCheckpoint>();
@@ -214,6 +224,7 @@ export class AgentToolCallController {
   }
 
   clearSessionState(): void {
+    this.chatGrants.clear();
     this.undoStack = [];
     this.pendingUndo.clear();
     this.pendingBarriers.clear();
@@ -384,6 +395,10 @@ export class AgentToolCallController {
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
       return { block: true, reason: denial };
     }
+    if (effectivePolicy === "ask" && this.hasChatGrant(toolName, args)) {
+      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: CHAT_GRANT_REASON });
+      return undefined;
+    }
     if (effectivePolicy === "ask" && isSubagentToolCall(toolCallId)) {
       const denial = subagentApprovalDeniedReason(toolName);
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
@@ -421,6 +436,10 @@ export class AgentToolCallController {
       const reason = decision.reason ?? `The "${toolName}" MCP tool is disabled by your MCP approval settings.`;
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason });
       return { block: true, reason };
+    }
+    if (decision.policy === "ask" && this.hasChatGrant(toolName, args)) {
+      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: CHAT_GRANT_REASON });
+      return undefined;
     }
     if (decision.policy === "ask" && isSubagentToolCall(toolCallId)) {
       const reason = subagentApprovalDeniedReason(toolName);
@@ -490,6 +509,10 @@ export class AgentToolCallController {
       args: request.args,
     });
     const choice = await this.confirmToolCall({ ...request, toolCallId }, signal);
+    if (choice.approved && choice.remember === true) {
+      this.syncGrantsMode();
+      this.chatGrants.add(request.toolName);
+    }
     const stopped = !choice.approved && choice.stopped === true;
     if (stopped) {
       // Latch and abort before the audit: a slow or failing audit must not let a
@@ -517,6 +540,20 @@ export class AgentToolCallController {
     const decision = deniedDecision(choice, fallback);
     if (decision?.terminate) this.stopTurn = this.currentTurn;
     return decision;
+  }
+
+  /** A chat grant covers this call. A recursive delete always asks (same rule as settings). */
+  private hasChatGrant(toolName: string, args: unknown): boolean {
+    this.syncGrantsMode();
+    if ((args as { recursive?: unknown } | undefined)?.recursive === true) return false;
+    return this.chatGrants.has(toolName);
+  }
+
+  /** A switch into Safe mode clears the chat grants: Safe means "ask". */
+  private syncGrantsMode(): void {
+    const mode = this.getMode();
+    if (mode === "safe" && this.grantsMode !== undefined && this.grantsMode !== "safe") this.chatGrants.clear();
+    this.grantsMode = mode;
   }
 
   private async auditApproval(input: ApprovalAuditInput): Promise<void> {

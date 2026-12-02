@@ -59,7 +59,7 @@ function disallowedPath(toolName: string, args: unknown): string | null {
 /**
  * The approval for one tool call, rendered in the transcript below the turn's
  * activity line: title, a one-line description, the diff, and Allow /
- * Always allow / Deny. Enter allows; Esc starts the two-step deny. The element
+ * Allow in this chat / Deny. Enter allows; Esc starts the two-step deny. The element
  * outlives a tab switch: the view moves it back in when the tab shows again.
  */
 export class ApprovalCard {
@@ -166,8 +166,8 @@ export class ApprovalCard {
     this.actionsEl = this.el.createDiv({ cls: "agentic-chat-approval-actions" });
     const allow = acHook(this.button("Allow", ["mod-cta"]), "approval-allow");
     allow.addEventListener("click", () => this.finish({ approved: true, remember: false }, "allowed"));
-    const always = acHook(this.button(`Always allow ${this.request.toolName}`, []), "approval-always");
-    always.setAttr("title", "Allow now and stop asking for this tool. Changeable in settings.");
+    const always = acHook(this.button(`Allow ${this.request.toolName} in this chat`, []), "approval-always");
+    always.setAttr("title", "Allow now and stop asking for this tool in this chat. Settings keep their own per-tool rules.");
     always.addEventListener("click", () => this.finish({ approved: true, remember: true }, "always"));
     this.denyButton = acHook(this.button("Deny", ["agentic-chat-approval-deny"]), "approval-deny");
     this.denyButton.addEventListener("click", () => {
@@ -273,7 +273,7 @@ export class ApprovalCard {
     this.actionsEl.empty();
     const text: Record<ApprovalOutcome, string> = {
       allowed: "Allowed once",
-      always: `Allowed: always for ${this.request.toolName}`,
+      always: `Allowed in this chat: ${this.request.toolName}`,
       denied: "Denied",
       stopped: "Stopped",
     };

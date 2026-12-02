@@ -3,7 +3,7 @@
 ## Sub-features
 
 - Inline approval card for a mutating tool call, in the transcript below the
-  turn's activity line: Allow, Always allow <tool>, and Deny (two-step, with an
+  turn's activity line: Allow, Allow <tool> in this chat, and Deny (two-step, with an
   optional reason). Enter allows, Esc starts the deny. The ApprovalModal is gone.
 - Diff, rename, delete, and skill-body previews.
 - Global mutating policy: ask, allow, deny.
@@ -54,9 +54,8 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Deny is two-step and blocks the change | `src/ui/approval-card.ts#armDeny` | `test/e2e/specs/approval-deterministic.e2e.ts#continues after a denied scripted write without creating the note` | `covered` |
 | Enter allows, Esc starts the deny | `src/ui/approval-card.ts#onKey` | `test/e2e/specs/approval-deterministic.e2e.ts#allows with Enter and starts the deny with Esc` | `covered` |
 | Diff preview before an edit | `src/ui/approval-card.ts#renderPreview` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted edit and undo restores the prior text` | `covered` |
-| Always allow remembers allow for this tool | `src/ui/approval-card.ts#render` | `test/e2e/specs/approval-deterministic.e2e.ts#Always allow remembers allow for the tool, so the next write does not ask` | `covered` |
-| Approval audit records Allow once vs Always allow | `src/agent/action-audit-log.ts#buildApprovalAuditEvent` | `test/tool-call-controller.test.ts#records remember on the user's approval decision, so a log can tell the two apart` (unit only) | `partial` |
-| A web download's Always allow is remembered now that it has a settings row | `src/agent/approval-memory.ts#applyRememberedApprovalChoice` | `test/approval-memory.test.ts#remembers allow for a web download now that it has a settings row` (unit only) | `partial` |
+| Allow in this chat stops asking in this chat only, never in settings | `src/agent/tool-call-controller.ts#hasChatGrant` | `test/e2e/specs/approval-deterministic.e2e.ts#Allow in this chat stops asking in this chat only, and never writes settings (A5)` | `covered` |
+| Approval audit records Allow once vs Allow in this chat | `src/agent/action-audit-log.ts#buildApprovalAuditEvent` | `test/tool-call-controller.test.ts#records remember on the user's approval decision, so a log can tell the two apart` (unit only) | `partial` |
 | A subagent child never prompts; an ask becomes a denial | `src/agent/tool-call-controller.ts#gateToolCall` | `test/tool-call-controller.test.ts#denies a child call that would ask, without an approval card` (unit only) | `partial` |
 | Every built-in tool has a per-tool row with its real default label | `src/settings-tab-agent.ts#perToolApprovalRows` | `test/settings-definitions.test.ts#keys every per-tool approval row by a real catalog tool and shows its real default`; `test/e2e/specs/settings-ui.e2e.ts#shows one approval row per tool with the real default label` | `covered` |
 | Global mutating gate persists | `src/settings-tab-agent.ts#approvalDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#removes the working-directory section and still saves approval controls` (persistence; behavior also exercised by `approval-deterministic.e2e.ts`) | `covered` |
@@ -81,10 +80,10 @@ await allowApproval(); // test/e2e/support/chat.ts
 - Deny needs two clicks: the first enables the reason field, the second
   confirms.
 - `deny` overrides `allow` at every layer. A per-tool deny overrides the global
-  policy, and a remembered choice writes into the same `perTool` map.
-- "Always allow" is offered for every tool that has a per-tool row, including
-  `download_file`. A remembered deny is no longer offered from the card; set it
-  in settings.
+  policy. "Allow in this chat" lives in the tab's tool gate, not in `perTool`.
+- "Allow in this chat" is offered for every tool that has a per-tool row,
+  including `download_file`. It lasts for the chat; a switch to Safe clears it.
+  A remembered deny is not offered from the card; set it in settings.
 - The plugin refuses mode changes while any tab streams.
 - A background approval does not take focus or switch tabs. The card waits in
   its tab and shows when the user switches there.

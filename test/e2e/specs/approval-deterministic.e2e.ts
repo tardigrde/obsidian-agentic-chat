@@ -276,7 +276,7 @@ describe("agentic-chat deterministic approvals", function () {
     expect(await readNote(INSTRUCTIONS_PATH)).toBe(INSTRUCTIONS_BODY);
   });
 
-  it("Always allow remembers allow for the tool, so the next write does not ask", async function () {
+  it("Allow in this chat stops asking in this chat only, and never writes settings (A5)", async function () {
     await installScriptedTurns([
       toolTurn("remember allow write call", "e2e-remember-allow-write", "write", {
         path: REMEMBER_DENY_PATH,
@@ -288,23 +288,35 @@ describe("agentic-chat deterministic approvals", function () {
         content: "second write without asking",
       }),
       textTurn("remember allow second final", "Wrote again without asking."),
+      toolTurn("new chat write call", "e2e-remember-allow-new-chat", "write", {
+        path: REMEMBER_DENY_SECOND_PATH,
+        content: "new chat asks again",
+      }),
+      textTurn("new chat final", "The new chat asked again."),
     ]);
     await sendPrompt("scripted remember allowed write");
     await alwaysAllowApproval();
     expect(await lastApprovalOutcome()).toBe("always");
-
-    await browser.waitUntil(async () => (await perToolApproval("write")) === "allow", {
-      timeout: 5_000,
-      timeoutMsg: "remembered allow policy was not saved for write",
-    });
     await expect($('[data-ac="messages"]')).toHaveText(/Remembered the allow decision/);
+    expect(await perToolApproval("write")).toBeFalsy();
 
     await sendPrompt("scripted remember allowed write again");
-    // The remembered allow answers without a card; wait for the final turn.
+    // The chat grant answers without a card; wait for the final turn.
     await expect($('[data-ac="messages"]')).toHaveText(/Wrote again without asking/);
     expect(await $(PENDING_APPROVAL).isExisting()).toBe(false);
     expect(await readNote(REMEMBER_DENY_SECOND_PATH)).toBe("second write without asking");
-    await setApproval("ask");
+
+    // A new chat starts with no grants: the same tool asks again.
+    await sendPrompt("/new");
+    await browser.waitUntil(async () => !(await $('[data-ac="messages"]').getText()).includes("Wrote again without asking"), {
+      timeout: 5_000,
+      timeoutMsg: "/new did not start a new chat",
+    });
+    await sendPrompt("scripted write in a new chat");
+    await waitForApproval();
+    await allowApproval();
+    await expect($('[data-ac="messages"]')).toHaveText(/The new chat asked again/);
+    expect(await perToolApproval("write")).toBeFalsy();
   });
 
   it("keeps a plain queued message editable until the active turn finishes", async function () {

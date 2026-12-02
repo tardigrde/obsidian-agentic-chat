@@ -15,7 +15,7 @@ export type { ApprovalRecord };
 
 const APPROVAL_RECORD_TEXT: Record<ApprovalRecord, string> = {
   allowed: "Allowed by you",
-  always: "Allowed by you (always)",
+  always: "Allowed by you (this chat)",
   denied: "Denied by you",
   stopped: "Stopped by you",
   blocked: "Blocked by your settings",
