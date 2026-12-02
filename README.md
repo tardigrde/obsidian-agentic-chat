@@ -54,7 +54,7 @@ Approve the diff, then run `/undo` to see it reverted. More prompts:
 | Data | Goes to | When |
 | --- | --- | --- |
 | Prompts, the notes a turn reads or attaches, tool results | Your model provider | Every turn |
-| OpenRouter model catalog (no vault content) | openrouter.ai | Price cache missing or older than 3 days |
+| OpenRouter model catalog (no vault content) | openrouter.ai | Price cache missing or older than 3 days, or (OpenRouter) a model missing from it |
 | Search queries, fetched URLs | Tavily / Brave / SearXNG and the target sites | Only with **Web access** on |
 | Tool arguments | MCP servers you enabled | Only then |
 | Trace metadata (prompts if you choose) | Your Langfuse / OTLP endpoint | Only with **Observability** on |

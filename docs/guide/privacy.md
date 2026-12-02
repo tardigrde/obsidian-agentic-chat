@@ -8,7 +8,7 @@ egress. Every tool call renders inline, and mutating calls need approval.
 
 - No telemetry or analytics. The plugin's only own request fetches OpenRouter's
   public model catalog for local pricing, whatever provider you use. It runs at
-  start when the cache is missing or older than three days, and again when a
+  start when the cache is missing or older than three days, and again (OpenRouter only) when a
   model is not in the cache. It has no vault content.
 - Web access, MCP, and observability export are off by default. Ollama keeps
   prompts, notes, and tool results on your device if its server is local.

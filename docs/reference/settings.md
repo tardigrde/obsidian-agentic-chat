@@ -11,7 +11,7 @@
 | Ollama server URL | `http://localhost:11434` | No API key needed. |
 | Ollama model | `llama3.1` | The tag must support tools. |
 | OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`; a bare gateway root resolves to `/api`. |
-| Context window override | `0` (auto-detect) | Matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
+| Context window (tokens), OpenAI-compatible only | `0` (auto-detect) | Matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
 | Deny prompt logging and training | on | OpenRouter only; providers that do not store or train on prompts. |
 | Require zero data retention | on | OpenRouter only; zero-retention endpoints. |
 | Allow provider fallbacks | on | OpenRouter only; another compliant provider. |

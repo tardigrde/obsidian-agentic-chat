@@ -19,5 +19,5 @@ accident. Comments are for local invariants; see
 | [0011](0011-one-session-per-tab-and-two-generations.md) | One session per tab, two generations |
 | [0012](0012-runs-are-bounded-by-stop-guard-and-spend.md) | Runs are bounded by Stop, the loop guard, and spend |
 | [0013](0013-plugin-packages-are-data.md) | Plugin packages are data; MCP servers start disabled |
-| [0014](0014-outbound-sources-are-untrusted.md) | Outbound sources are untrusted and re-checked per hop |
+| [0014](0014-outbound-sources-are-untrusted.md) | Outbound sources are untrusted and checked before the first request |
 | [0015](0015-model-catalog-and-pricing-are-advisory.md) | The model catalog and pricing are advisory |
