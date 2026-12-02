@@ -98,14 +98,27 @@ export function effectiveProxy(override: ProxySettings, base: ProxySettings): Pr
 const URL_USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i;
 
 /**
- * Split `user:pass@` out of a proxy URL by string surgery, so the rest of the
- * URL keeps the exact form the user typed. A URL without userinfo comes back
+ * Split `user:pass@` out of a proxy URL. The common `scheme://user:pass@host`
+ * form is cut by string surgery, so the rest keeps the exact text the user
+ * typed. Any other form the URL parser accepts (`http:/u:p@host`,
+ * `http:u:p@host`, backslashes) falls back to the parser, so no accepted
+ * spelling keeps credentials in the URL. No userinfo: the URL comes back
  * unchanged with empty userinfo.
  */
 export function splitProxyUserinfo(url: string): { url: string; userinfo: string } {
   const match = URL_USERINFO.exec(url);
-  if (!match) return { url, userinfo: "" };
-  return { url: match[1] + url.slice(match[0].length), userinfo: match[2] };
+  if (match) return { url: match[1] + url.slice(match[0].length), userinfo: match[2] };
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { url, userinfo: "" };
+  }
+  if (!parsed.username && !parsed.password) return { url, userinfo: "" };
+  const userinfo = parsed.password ? `${parsed.username}:${parsed.password}` : parsed.username;
+  parsed.username = "";
+  parsed.password = "";
+  return { url: parsed.toString(), userinfo };
 }
 
 /**

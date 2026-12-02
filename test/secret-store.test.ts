@@ -458,6 +458,22 @@ describe("proxy credentials in secret storage (#471)", () => {
     }
   });
 
+  it.each(["http:/u:p@proxy.example:3128", "http:u:p@proxy.example:3128", "http:\\\\u:p@proxy.example:3128"])(
+    "moves credentials out of the parser-accepted form %s",
+    (typed) => {
+      const store = new MemorySecretStore();
+      const settings = structuredClone(DEFAULT_SETTINGS);
+      settings.network.proxyUrl = typed;
+
+      const persisted = JSON.stringify(settingsForStorage(settings, store));
+
+      expect(persisted).not.toContain("u:p");
+      expect(settings.network.proxyUrl).toBe("http://proxy.example:3128/");
+      expect(store.getSecret("agentic-chat-network-proxy-credentials")).toBe("u:p");
+      expect(proxyConnectionUrl(settings.network)).toBe("http://u:p@proxy.example:3128/");
+    },
+  );
+
   it("moves credentials out of a URL with surrounding whitespace", () => {
     const store = new MemorySecretStore();
     const settings = structuredClone(DEFAULT_SETTINGS);
