@@ -1,31 +1,25 @@
 # Context and control
 
-Agentic Chat gives the model context through explicit attachments and vault tools. Vault tools accept only vault-relative paths. The plugin rejects `..` and absolute paths, and ignored paths report as not found.
+Tool paths are vault-relative: the plugin rejects `..` and absolute paths, and a direct access to an ignored path fails with a message that it is private.
 
 ## Context attachments
 
-The active note is not attached. The agent gets a short pointer instead: the active note's path, any selected text, and the other open notes (paths only). It reads the text with `read` (line ranges) or `vault_inspect` (search). You can add note, heading, block, folder, drag-and-drop, and selected-text attachments.
+The active note is not attached. The agent gets a pointer with its path, the selected text, and the other open notes (paths only), and reads text with `read` (line ranges) or `vault_inspect` (search). An attachment can be a note, heading, block, folder, a dragged item, selected text, or an image (PNG, JPEG, GIF, WebP); an image needs a model that accepts images.
 
-The ignore list always wins. Ignored notes are invisible to the agent and are never named in the pointer.
-
-Root standing-instruction files (`AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`) are also left out of the pointer. They are implicit context whenever present.
+The ignore list always wins: ignored notes stay out of listings and search, are never named in the pointer, and cannot be read. Root `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md` are also left out; they are implicit context when present.
 
 ## Approval gates
 
-Read-only vault tools run without approval. Mutating tools can be configured globally or per tool as:
+Read-only vault tools need no approval. Mutating tools use one policy, global or per tool: **allow** (run without asking), **ask** (show the arguments, with a diff or preview where available), or **deny** (block).
 
-| Policy | Behavior |
-| --- | --- |
-| allow | Run without asking. |
-| ask | Show arguments and a diff before running. |
-| deny | Block the tool. |
+**Always allow** on an approval card sets that tool to allow; change it in **Agent > Approval gates > Per-tool overrides**.
 
-YOLO auto-approves most mutating tools until you switch back. A per-tool **Ask** or **Deny** still applies in YOLO, and a recursive folder delete still asks (unless the delete tool is set to Allow).
+YOLO auto-approves most mutating tools until you switch back; a per-tool **Ask** or **Deny** still applies. A recursive folder delete still asks unless that tool is set to Allow.
 
 ## Compaction
 
-Long sessions compact automatically before they overflow the configured context window. Run `/compact [instructions]` to summarize older turns immediately. Anything after the command is passed as guidance for what the summary should preserve.
+Long sessions compact before the context window overflows. `/compact [instructions]` summarizes older turns now; text after the command guides what the summary keeps.
 
-The context ring in the toolbar reports the full next-request load: the transcript, the system prompt and loaded skills, the active tool schemas, and the response reserve. Hover the ring, or tap it (on a phone too), to see the breakdown: instructions and skills, built-in and MCP tools, tool results, and the reserve. Deferred MCP tools are not sent, so they show as a count. The numbers are estimates; the last line shows the provider's count for the last reply, when the provider reported one.
+The toolbar context ring shows the next-request load (transcript, prompt and skills, tool schemas, reserve); hover or tap for a breakdown. Deferred MCP tools show only as a count, and the numbers are estimates; the last line shows the provider count, when reported.
 
-Compaction summaries preserve artifact references for large tool outputs, so you can reopen exact source snapshots with the `artifact` tool (`action=read` or `action=search`) after older turns are summarized away.
+Compaction keeps artifact references, so the `artifact` tool can reopen exact source snapshots later (`action=read` or `action=search`).

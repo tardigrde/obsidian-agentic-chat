@@ -1,124 +1,83 @@
 # Mobile testing
 
-This plugin declares `"isDesktopOnly": false`, so release confidence needs two
-layers:
-
-1. Desktop-run automation that catches mobile-incompatible code paths and
-   phone-width UI regressions.
-2. A real Obsidian Mobile smoke pass before publishing meaningful mobile-facing
-   changes.
+This plugin is not desktop-only (`"isDesktopOnly": false`). Release confidence
+needs desktop automation for mobile-incompatible code and phone-width UI, plus a
+real Obsidian Mobile smoke pass before mobile-facing changes.
 
 ## Automated local gates
-
-Run these before release work:
 
 ```bash
 npm run verify:mobile
 npm run verify -- app --mobile
 ```
 
-`verify:mobile` is a static and bundle-level gate. It fails if source code adds
-unallowlisted Node/Electron APIs, if the release bundle contains direct
-desktop-only requires, or if the README stops documenting the current
-mobile/desktop auth and networking behavior:
+`verify:mobile` is a static and bundle gate. It fails on unallowlisted
+Node/Electron APIs, desktop-only requires in the release bundle, or a README that
+stops documenting mobile/desktop auth and networking:
 
-- MCP OAuth sign-in uses a localhost callback on desktop and an
-  `obsidian://agentic-chat-mcp-oauth` callback on mobile when the provider
-  supports app redirects. Localhost-only providers still require desktop.
-- Plugin-owned HTTP proxy settings use desktop Node networking when configured.
+- MCP OAuth uses a localhost callback on desktop and
+  `obsidian://agentic-chat-mcp-oauth` on mobile when the provider supports app
+  redirects. Localhost-only providers need desktop.
+- Plugin HTTP proxy settings use desktop Node networking when configured.
 
-`verify -- app --mobile` builds the e2e bundle, boots Obsidian Desktop through
-the WDIO harness, enables `wdio-obsidian-service` mobile emulation, and applies
-Chrome phone-sized device metrics. CI runs it on every ready PR (`e2e` job). This catches layout/touch-path
-regressions in the chat composer, settings tabs, approval modal, session list,
-and long assistant messages. It is not a substitute for real Obsidian Mobile
-because the runtime is still Electron.
+`verify -- app --mobile` builds the e2e bundle, boots Obsidian Desktop under
+WDIO with `wdio-obsidian-service` emulation and Chrome phone metrics. CI runs it
+on every ready PR (`e2e`). It catches layout and touch regressions in the
+composer, settings tabs, approval modal, session list, and long messages. The
+runtime is still Electron: it cannot prove the mobile plugin loader, WebView
+APIs, iOS/Android secret storage, OS keyboard/touch, file providers, or device
+proxy routing.
 
-`npm run build` also runs `verify:mobile`, so CI and semantic-release block on
-the mobile compatibility gate.
-
-A narrow **desktop** window is a different layout: Obsidian keeps its desktop
-sidebars. `clip.e2e.ts` covers it with a 390 px desktop viewport and asserts
-that the chat view, input, and send button stay inside the window.
+`npm run build` runs `verify:mobile`, so CI and semantic-release block on it. A
+narrow desktop window keeps desktop sidebars; `clip.e2e.ts` covers 390 px.
 
 ## Release checklist
 
 Before a release with mobile-facing changes:
 
-1. CI is green at the release commit: `e2e` ran the production boot, the full
-   suite, and the phone-width spec.
+1. CI is green at the release commit: `e2e` ran the production boot, full suite,
+   and phone-width spec.
 2. `npm run verify:mobile` passes locally.
-3. Android smoke (below) on a device or emulator, recorded.
-4. iOS smoke (below) on a device, recorded.
-5. The release notes name the devices, OS versions, Obsidian version, and any
-   known mobile gaps.
+3. Android and iOS smokes (below) are recorded.
+4. Release notes name the devices, OS versions, Obsidian version, and known gaps.
 
 ## Android device or emulator smoke
 
-Prerequisites:
-
-- Android device or emulator with Obsidian installed.
-- USB debugging enabled and `adb devices` showing the target.
-- A test vault already opened once in Obsidian Mobile.
-
-Build and install the local plugin assets into that vault:
+You need an Android device or emulator with Obsidian, USB debugging on, `adb devices`
+showing the target, and a test vault opened once in Obsidian Mobile.
 
 ```bash
 npm run build
 npm run install:android -- /sdcard/Documents/MyTestVault
 ```
 
-If your vault lives elsewhere, pass that vault root instead. The script copies
-`manifest.json`, `main.js`, and `styles.css` to:
+The script copies `manifest.json`, `main.js`, and `styles.css` to
+`<vault>/.obsidian/plugins/agentic-chat/`.
 
-```text
-<vault>/.obsidian/plugins/agentic-chat/
-```
+Smoke checklist in Obsidian Mobile:
 
-Then run this smoke checklist in Obsidian Mobile:
-
-- Enable **Agentic Chat** from Community plugins.
-- Open the Agentic Chat sidebar/ribbon entry.
-- Open settings and switch through Models, Approval, Web, MCP, Notifications,
-  and Resources.
-- Save a provider API key and model, then reopen settings and confirm the values
-  persist.
-- Send a no-tool prompt through a real provider or local gateway.
-- Run `/help`, `/doctor`, `/sessions`, and `/new`.
-- Ask for a vault read, then ask for a write/edit and confirm the approval modal
-  is readable and touchable.
-- Confirm session history persists after closing and reopening Obsidian.
-- Confirm Web and MCP are off by default on a fresh install.
-- Leave plugin proxy fields empty on mobile. Use Android/VPN/network-level proxy
-  routing if the device needs a proxy.
-- For MCP OAuth on mobile, use a provider/server that accepts the
-  `obsidian://agentic-chat-mcp-oauth` redirect. If it only accepts localhost
-  redirects, authenticate on desktop first or use bearer/static-header auth.
+- Enable **Agentic Chat** in Community plugins; open its sidebar/ribbon entry.
+- In settings, switch through Models, Agent, and Advanced, and open the Approval,
+  Web, MCP, Notifications, Plugins, and ignored-files sections.
+- Save a provider key and model, reopen settings, and confirm they persist.
+- Send a no-tool prompt through a real provider or local gateway. Run `/help`,
+  `/doctor`, `/sessions`, and `/new`.
+- Ask for a vault read, then a write/edit; check the approval modal is readable
+  and touchable.
+- Reopen Obsidian and confirm session history persists. Confirm Web and MCP are
+  off by default on a fresh install.
+- Keep plugin proxy fields empty; use Android/VPN/network proxy routing if needed.
+  For MCP OAuth, use a provider that accepts
+  `obsidian://agentic-chat-mcp-oauth`, or authenticate on desktop / use bearer
+  auth.
 
 Record the device/emulator, Android version, Obsidian version, plugin version,
-the smoke date, and any failures in the release notes or PR before publishing.
-For mobile-facing changes, a PR/release without this entry is not considered
-fully mobile-validated even when `test:e2e:mobile` passes.
+smoke date, and failures in the release notes or PR. Without this entry, a
+mobile-facing release is not fully validated, even when `test:e2e:mobile` passes.
 
 ## iOS smoke
 
-iOS plugin file installation and automation are more constrained from this Linux
-workspace. Treat iOS as a manual/macOS-backed smoke pass:
-
-- Sync or manually copy the built plugin assets into the test vault's
-  `.obsidian/plugins/agentic-chat/` folder.
-- Run the same smoke checklist as Android.
-- Record the iOS version, Obsidian version, plugin version, smoke date, and
-  failures in the release notes or PR.
-
-## What desktop cannot prove
-
-The desktop mobile viewport run cannot prove:
-
-- Obsidian Mobile's actual plugin loader behavior.
-- Availability of Web APIs inside the mobile WebView.
-- Secret storage behavior on Android/iOS.
-- OS keyboard, touch selection, and mobile file-provider edge cases.
-- Device/VPN/proxy routing.
-
-For those, use the real-device checklist.
+iOS installation and automation are constrained from Linux. Copy the assets into
+`<vault>/.obsidian/plugins/agentic-chat/`, run the Android checklist, and record
+the iOS, Obsidian, and plugin versions, smoke date, and failures in the release
+notes or PR.

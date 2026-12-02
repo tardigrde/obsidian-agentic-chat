@@ -2,16 +2,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Guards the release decisions from #289. The default "angular" preset ignores
-// `feat!:` headers and turns a BREAKING CHANGE footer into a 1.0.0 bump. While
-// the plugin is on 0.x, breaking changes must bump minor, and both the analyzer
-// and the notes must use the same preset that release.yml installs.
+// `feat!:` headers. Both the analyzer and the notes must use the same preset
+// that release.yml installs. From 1.0.0 a breaking change bumps major, so the
+// old 0.x rule (breaking -> minor) must stay removed.
 
 type PluginEntry = string | [string, Record<string, unknown>];
 
 const releaseConfig = (
   JSON.parse(readFileSync("package.json", "utf8")) as { release: { plugins: PluginEntry[] } }
 ).release;
-const manifest = JSON.parse(readFileSync("manifest.json", "utf8")) as { version: string };
 /** Workflow text without `#` comments, so a condition in a comment cannot satisfy a check. */
 function workflowCode(file: string): string {
   return readFileSync(file, "utf8")
@@ -35,31 +34,26 @@ describe("release config", () => {
     expect(pluginOptions("@semantic-release/release-notes-generator").preset).toBe("conventionalcommits");
   });
 
-  it("bumps minor for breaking changes on 0.x, and drops that rule from 1.0", () => {
+  it("has no breaking-to-minor rule, so a breaking change bumps major", () => {
     const rules = (pluginOptions("@semantic-release/commit-analyzer").releaseRules ?? []) as Array<{
       breaking?: boolean;
       release?: string;
     }>;
-    const breakingAsMinor = { breaking: true, release: "minor" };
-    if (manifest.version.startsWith("0.")) expect(rules).toContainEqual(breakingAsMinor);
-    // After 1.0, a breaking change must bump major again: remove the 0.x rule.
-    else expect(rules).not.toContainEqual(breakingAsMinor);
+    expect(rules).not.toContainEqual({ breaking: true, release: "minor" });
   });
 
   it("installs the preset package in the release job", () => {
     expect(releaseYml).toMatch(/--package conventional-changelog-conventionalcommits@\d+\.\d+\.\d+/);
   });
 
-  it("releases only a main push that passed the CI workflow", () => {
-    expect(releaseYml).toMatch(/workflow_run:\s*\n\s*workflows: \[CI\]/);
-    // Renaming the CI workflow would silently stop every release.
+  it("is started by hand and releases only a main commit that passed CI", () => {
+    expect(releaseYml).toMatch(/^on:\s*\n\s*workflow_dispatch:/m);
+    expect(releaseYml).not.toMatch(/^\s*(push|workflow_run|pull_request\w*):/m);
+    expect(releaseYml).toContain("if: github.ref == 'refs/heads/main'");
+    expect(releaseYml).toContain("ref: ${{ github.sha }}");
+    // Renaming the CI workflow file or name would make the gate fail closed.
     expect(ciYml).toMatch(/^name: CI$/m);
-    expect(releaseYml).toContain("github.event.workflow_run.conclusion == 'success'");
-    // Fork protection: only same-repo push runs on main reach the job secrets.
-    expect(releaseYml).toContain("github.event.workflow_run.event == 'push'");
-    expect(releaseYml).toContain("github.event.workflow_run.head_branch == 'main'");
-    expect(releaseYml).toContain("github.event.workflow_run.head_repository.full_name == github.repository");
-    expect(releaseYml).toContain("ref: ${{ github.event.workflow_run.head_sha }}");
-    expect(releaseYml).not.toMatch(/^\s*push:/m);
+    expect(releaseYml).toContain("actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=main");
+    expect(releaseYml).toContain('"$conclusion" != "success"');
   });
 });

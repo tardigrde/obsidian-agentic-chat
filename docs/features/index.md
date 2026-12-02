@@ -1,54 +1,36 @@
 # Feature map
 
-Agentic Chat is a sidebar chat panel (`ItemView`) with streaming answers, one activity line per turn (click it to see each step), session tabs, and approval-gated vault edits.
+Agentic Chat is a sidebar chat panel (`ItemView`): streaming answers, one activity line per turn, session tabs, and approval-gated vault edits.
 
 ## Core chat
 
-- Native Obsidian `ItemView` in the sidebar.
-- Streaming assistant output.
-- One activity line per turn; click it to see each tool step.
-- Reasoning tokens in a collapsible section when the model provides them.
-- Obsidian-style Markdown rendering, including callouts and Mermaid diagrams.
-- Session tabs, history browsing, rename, delete, export, and clear actions.
+- Native Obsidian `ItemView`, streaming output, and Obsidian Markdown rendering (callouts, Mermaid diagrams).
+- One activity line per turn; click it for each tool step.
+- Reasoning tokens in a collapsible section, when the model sends them.
+- Session tabs: history, rename, delete, export, clear.
 
 ## Vault work
 
-- Read and write notes.
-- Edit notes by exact replacement.
-- Search paths and note contents through the unified `vault_inspect` meta-tool.
-- Traverse local note graph context.
-- Read and update YAML frontmatter through Obsidian APIs.
-- Rename notes with backlink preservation.
-- Trash-safe deletes. Files and folders go to trash. A non-empty folder needs `recursive:true`, which asks even in YOLO unless deletes are explicitly allowed per tool.
+- Read, write, and edit notes; an edit replaces exact strings.
+- `vault_inspect` lists folders, searches paths and contents, and reads the active note, the local link graph, and YAML frontmatter; `set_properties` writes frontmatter through Obsidian APIs.
+- Rename keeps backlinks.
+- Trash-safe deletes: files and folders go to trash. A non-empty folder needs `recursive:true`, which asks even in YOLO unless deletes are allowed per tool.
 
 ## Agent workflows
 
-- Inline clarification prompts with `ask_user`.
-- Safe and YOLO approval postures.
-- Gitignore-style ignore list.
-- `/undo` for the most recent vault mutation.
-- Long-session compaction before context overflow, plus `/compact [instructions]` for manual compaction.
+- `ask_user` for inline clarification, Safe and YOLO approval postures, and a gitignore-style ignore list.
+- `/undo` reverts the latest vault change; auto-compaction and `/compact [instructions]` keep context in bounds.
 - Token, cost, next-request estimate, cost alert, and spend-cap readouts.
-- Real-time composer control: Enter steers the active turn, **Queue** holds a draft until the turn ends, and **Stop** then send replaces the turn.
-- Reasoning effort control through `/effort`.
+- Enter steers the turn, **Queue** holds a draft, and **Stop** then send replaces the turn; `/effort` sets reasoning effort.
 
 ## Document import
 
-- Import PDF, EPUB, DOCX, PPTX, and XLSX files into plugin-managed source artifacts.
-- The `import_document` tool extracts text with provenance and citation anchors.
-- Artifact chunks are inspectable with the `artifact` tool (`action=read` or `action=search`).
+- PDF, EPUB, DOCX, PPTX, and XLSX files become source artifacts; `import_document` extracts text with provenance and citation anchors, and `artifact` reads or searches the chunks.
 
 ## Extensibility
 
-- [Agent workflows](agent-workflows.md): standing instructions (`AGENTS.md`), skills, and subagents.
-- [Agent plugins](agent-plugins.md): packages in the vault (`.agentic-plugins/`) that follow the Agent Plugins 1.0.0 spec and contribute skills and MCP servers.
-- Skills loaded from plugin `SKILL.md` files, alongside built-in skills. Plugin skills load first and win name collisions.
-- Built-in self-knowledge skill with tool inventory, loop guards, and error patterns.
-- Read-only Explorer subagent for recon delegation (single built-in role, one level deep).
-- Optional web search and URL fetch.
-- Optional Streamable HTTP MCP tools over HTTPS, or loopback HTTP for local servers. Generated into plugin packages from the settings UI.
-- `/doctor` audit of agent plugin spec compliance.
-- Optional OTLP or Langfuse observability export.
-- Artifact system for large tool outputs.
-- `skill` tool to read full skill content on demand.
-- Deferred tools (MCP tools, `import_document`) load on demand through `search_tools`.
+- [Agent workflows](agent-workflows.md): `AGENTS.md` standing instructions, skills, subagents.
+- [Agent plugins](agent-plugins.md): packages in `.agentic-plugins/` (Agent Plugins 1.0.0) that add skills and MCP servers.
+- Built-in self-knowledge skill and a read-only Explorer subagent.
+- Optional web search, URL fetch, Streamable HTTP MCP tools, and OTLP or Langfuse export.
+- Artifacts hold large tool outputs; `skill` reads full skill content; `search_tools` loads deferred tools (MCP, `import_document`).

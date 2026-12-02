@@ -93,9 +93,13 @@ Witness and agent review: [docs/development/trust.md](docs/development/trust.md)
 
 Use `~/MyTestVault` as the local dogfood vault unless the user names another vault.
 
+These are choices, not a sequence. On a fresh clone, start with `dev:vault`: it
+builds the bundle. `install:local` copies an existing `main.js`, so run
+`npm run build` first.
+
 ```bash
-npm run install:local -- ~/MyTestVault
-npm run dev:vault -- ~/MyTestVault
+npm run dev:vault -- ~/MyTestVault   # build, install, and watch
+npm run install:local -- ~/MyTestVault   # copy an existing main.js
 npm run dogfood -- ~/MyTestVault
 ```
 

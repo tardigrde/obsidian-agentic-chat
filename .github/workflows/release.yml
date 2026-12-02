@@ -1,16 +1,15 @@
 name: Release
 
-# Release only a main commit that passed the full CI workflow (verify ci,
-# e2e, mobile lane, scripted eval). The release job does not re-run a subset.
-# Untrusted code never reaches this job: it runs only for a CI run triggered
-# by a push to this repository's main (no fork, no pull_request event).
+# Started by hand (Actions > Release > Run workflow), never by a merge. It
+# releases only a main commit that passed the full CI workflow (verify ci,
+# e2e, mobile lane, scripted eval); the "Require green CI" step checks that.
+# Untrusted code never reaches this job: a manual run needs write access, and
+# the job runs only on main.
 on:
-  workflow_run: # NOSONAR:S7631 -- gated below to same-repo push runs on main.
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
   id-token: write
   attestations: write
@@ -23,18 +22,25 @@ concurrency:
 
 jobs:
   release:
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }} # NOSONAR:S7631 -- same-repo main push only (see job if).
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Require green CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Release only a SHA whose CI push run on main succeeded.
+          conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&branch=main&per_page=1" --jq '.workflow_runs[0].conclusion')
+          if [ "$conclusion" != "success" ]; then
+            echo "CI for ${GITHUB_SHA} is '${conclusion:-missing}', not 'success'. Not releasing."
+            exit 1
+          fi
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
