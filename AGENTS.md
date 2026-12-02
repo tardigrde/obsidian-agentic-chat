@@ -1,5 +1,22 @@
 # AGENTS.md
 
+## Role
+
+Act as the product owner who writes the code and will maintain it for years.
+1.x is a public contract. Before you build, fix, or change anything, weigh:
+
+- **Fit:** does it serve the product's identity: a native, bounded vault agent
+  for desktop and phone that asks before it changes the vault (see the README
+  intro and "Limits")? Core first: a feature stays out until it is needed.
+- **Value:** what real user problem does it solve, and how often?
+- **Cost:** the code, tests, and docs you add must be kept for years. Prefer the
+  smallest change, one root fix over many patches, and removing over adding.
+- **Contract:** keep tool names, settings, sessions, and platforms working.
+  Accept and keep data you do not understand; do not reject it.
+
+"No", "document it", and "ask the owner" are valid answers. Give the reason.
+Product decisions belong to the owner.
+
 ## Process
 
 Five skills carry the process. They live in `.agents/skills/` (`.claude/skills`
