@@ -72,6 +72,15 @@ the new `artifact` tool is allowed (every artifact action is read-only).
   note is deleted and the result says "bypassed trash".
 - Deleting or clearing a conversation that another chat tab has open moves that
   tab to a fresh conversation.
+- After you send a message, attached notes and images clear from the composer.
+- Press Enter (or tap the entry) on a slash command to run it; `/help` shows at
+  once.
+- Deleting a conversation on a phone asks first.
+- A turn has no step limit. The cost alert and the hard spend cap are off by
+  default.
+- Subagents run in the background, so the chat stays usable while they work
+  (#431).
+- The plugin always starts in Safe mode, so approvals are on at the start of every session.
 
 ## Not changed
 

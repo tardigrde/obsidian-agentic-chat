@@ -80,7 +80,7 @@ const IGNORED_FILES_HINT =
 const PLAN_HINT = "ask the agent for a plan in your message; approvals still guard every write.";
 const PROJECT_HINT = "projects are gone. Put project instructions in AGENTS.md.";
 const DIAG_HINT = "use /doctor.";
-const MODE_HINT = "use the Safe/YOLO toggle in the composer or Settings → Permission mode.";
+const MODE_HINT = "use the Safe/YOLO toggle in the composer.";
 
 /**
  * Commands and aliases removed by the product cuts, mapped to what replaces them.

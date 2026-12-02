@@ -6,8 +6,8 @@ reads, searches, and edits your vault through typed, visible tool calls, one
 activity line per turn. Bring your own model: OpenRouter, Ollama, or an
 OpenAI-compatible gateway.
 
-> **Experimental.** Settings and behavior change often. Pin a version if you
-> need stability. Requires Obsidian 1.13.0+.
+> Agentic Chat follows semantic versioning. Settings and old conversations keep
+> working across 1.x. Requires Obsidian 1.13.0+.
 
 **[Docs](https://tardigrde.github.io/obsidian-agentic-chat/)** ·
 [Recipes](docs/guide/recipes.md) ·
@@ -87,6 +87,7 @@ Everything works on both, with three desktop-only exceptions:
 - Reference: [Settings](docs/reference/settings.md),
   [Slash commands](docs/reference/slash-commands.md),
   [Vault tools](docs/reference/vault-tools.md).
+- Upgrading: [1.0.0 release notes](docs/development/release-notes-1.0.0.md).
 
 Searchable: [tardigrde.github.io/obsidian-agentic-chat](https://tardigrde.github.io/obsidian-agentic-chat/).
 
