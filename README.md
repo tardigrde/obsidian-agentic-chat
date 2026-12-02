@@ -68,12 +68,8 @@ from a literal header in an MCP package and proxy credentials. Details:
 
 Everything works on both, with three desktop-only exceptions:
 
-- **Proxy support.** The plugin proxy uses Obsidian desktop's Node networking
-  path. On mobile, leave the proxy fields empty and use the device, VPN, or
-  network proxy.
-- **MCP OAuth.** Sign-in uses a localhost callback on desktop and an
-  `obsidian://agentic-chat-mcp-oauth` callback on mobile. Providers that require
-  localhost redirects need desktop sign-in or bearer / static-header auth.
+- **Proxy support.** The plugin's HTTP proxy uses Obsidian desktop's Node networking path. On mobile, leave the plugin proxy fields empty and use the device, VPN, or network proxy.
+- **MCP OAuth.** OAuth sign-in uses a localhost callback on desktop and an `obsidian://agentic-chat-mcp-oauth` callback on mobile. Providers that require localhost redirects still require Obsidian desktop sign-in (or bearer / static-header auth).
 - **Agent plugin import from a vault folder.** GitHub URLs and archives work
   everywhere.
 
