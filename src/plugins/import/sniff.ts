@@ -33,7 +33,6 @@ export type SniffResult =
   | { kind: "marketplace"; name: string; sources: MarketplaceSourceEntry[] }
   | { kind: "nothing"; error: string };
 
-const AP_SCHEMA_MARKERS = ["https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "https://api.agent-plugins.org/schemas/1.0.0/plugin.schema.json"];
 
 const DECODER = new TextDecoder("utf-8");
 
@@ -84,7 +83,7 @@ export function sniffSource(tree: FileTree): SniffResult {
     kind: "nothing",
     error:
       "No agent plugin package found in this source. An Agent Plugins package has a " +
-      "plugin.json with a 1.0.0 schema at its root, or a skills/<name>/SKILL.md directory. " +
+      "plugin.json with an Agent Plugins schema at its root, or a skills/<name>/SKILL.md directory. " +
       `Files seen: ${sample || "(empty)"}.`,
   };
 }
@@ -99,8 +98,9 @@ function manifestAtRoot(tree: FileTree): ManifestFind {
   return { format: isAgentPlugins ? "agent-plugins" : "vscode", isAgentPlugins };
 }
 
+/** An Agent Plugins plugin.json of any version (a newer one is reported on load, not here). */
 function isAgentPluginsSchema(raw: string): boolean {
-  return AP_SCHEMA_MARKERS.some((marker) => raw.includes(marker));
+  return /https:\/\/(?:api\.)?agent-plugins\.org\/schemas\/\d+\.\d+\.\d+\/plugin\.schema\.json/.test(raw);
 }
 
 function candidate(tree: FileTree, root: string, format: ManifestFormat, isAgentPlugins: boolean): SniffedCandidate {

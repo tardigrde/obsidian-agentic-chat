@@ -234,6 +234,16 @@ describe("sniffSource", () => {
     }
   });
 
+  it("detects an Agent Plugins package of a later version or on the api. host", () => {
+    for (const schema of [
+      "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+      "https://api.agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+    ]) {
+      const result = sniffSource(treeOf({ "plugin.json": JSON.stringify({ $schema: schema, name: "x" }) }));
+      expect(result.kind === "package" && result.candidates[0]?.isAgentPlugins, schema).toBe(true);
+    }
+  });
+
   it("detects .claude-plugin, .codex-plugin, and .plugin layouts", () => {
     const claude = sniffSource(
       treeOf({ ".claude-plugin/plugin.json": JSON.stringify({ name: "c" }), "skills/c/SKILL.md": "# c" }),

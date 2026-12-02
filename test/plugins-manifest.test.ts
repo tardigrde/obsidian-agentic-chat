@@ -21,6 +21,35 @@ function mcpDoc(servers: Record<string, unknown>): string {
   return JSON.stringify({ $schema: AGENT_PLUGINS_MCP_SCHEMA_ID, mcpServers: servers });
 }
 
+describe("packages that declare a newer Agent Plugins 1.x", () => {
+  const plugin11 = "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json";
+  const mcp11 = "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json";
+
+  it("loads a 1.1 plugin.json, and refuses a 2.0 one", () => {
+    expect(validatePluginManifest(JSON.stringify({ $schema: plugin11, name: "my-plugin" })).fatal).toBeNull();
+    const two = validatePluginManifest(JSON.stringify({ $schema: plugin11.replace("1.1.0", "2.0.0"), name: "my-plugin" }));
+    expect(two.fatal).toMatch(/unsupported Agent Plugins schema/);
+  });
+
+  it("loads a 1.1 mcp.json with fields this client does not know, and warns", () => {
+    const raw = JSON.stringify({
+      $schema: mcp11,
+      futureTopLevel: {},
+      mcpServers: { docs: { type: "streamable-http", url: "https://mcp.example.com/mcp", timeoutMs: 5000 } },
+    });
+    const result = validateMcpConfig(raw, AGENT_PLUGINS_MCP_SCHEMA_ID);
+    expect(result.ok).toBe(true);
+    expect(result.servers[0]?.problems).toEqual([]);
+    expect(result.reports.map((report) => report.severity)).toEqual(["warning", "warning"]);
+  });
+
+  it("keeps the 1.0.0 rules: an unknown server field in a 1.0.0 file is an error (likely a typo)", () => {
+    const raw = mcpDoc({ docs: { type: "streamable-http", url: "https://mcp.example.com/mcp", header: {} } });
+    const result = validateMcpConfig(raw, AGENT_PLUGINS_MCP_SCHEMA_ID);
+    expect(result.servers[0]?.problems.join(" ")).toMatch(/unknown or misplaced field "header"/);
+  });
+});
+
 describe("validatePluginManifest", () => {
   it("accepts a minimal manifest", () => {
     const result = validatePluginManifest(MINIMAL_MANIFEST);

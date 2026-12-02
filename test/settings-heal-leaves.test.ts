@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MemorySecretStore, settingsForStorage } from "../src/secrets/secret-store";
 import { DEFAULT_SETTINGS, mergeSettings } from "../src/settings-schema";
 
 type Json = Record<string, unknown>;
@@ -79,5 +80,38 @@ describe("mergeSettings heals every primitive leaf", () => {
     expect(merged.ollamaModel).toBe(DEFAULT_SETTINGS.ollamaModel);
     expect(merged.notifications).toEqual(DEFAULT_SETTINGS.notifications);
     expect(merged.compaction).toEqual(DEFAULT_SETTINGS.compaction);
+  });
+});
+
+describe("settings a newer 1.x wrote", () => {
+  it("keeps unknown keys, top-level and nested, so a downgrade and save loses nothing", () => {
+    const stored = {
+      settingsVersion: DEFAULT_SETTINGS.settingsVersion,
+      futureTopLevel: { on: true },
+      approval: { mutating: "ask", perTool: {}, futureApproval: "session" },
+      network: { proxyUrl: "", noProxy: "", futureNetwork: 3 },
+      mcp: { enabled: false, futureMcp: ["a"] },
+      plugins: { folder: ".agents/plugins", enabled: {}, sources: {}, mcpState: {}, futurePlugins: true },
+      observability: { enabled: false, futureObservability: "x" },
+      notifications: { futureNotice: 1 },
+    };
+    const merged = mergeSettings(stored as never) as unknown as Record<string, Record<string, unknown>>;
+    expect(merged.futureTopLevel).toEqual({ on: true });
+    expect(merged.approval.futureApproval).toBe("session");
+    expect(merged.network.futureNetwork).toBe(3);
+    expect(merged.mcp.futureMcp).toEqual(["a"]);
+    expect(merged.plugins.futurePlugins).toBe(true);
+    expect(merged.observability.futureObservability).toBe("x");
+    expect(merged.notifications.futureNotice).toBe(1);
+
+    const saved = settingsForStorage(merged as never, new MemorySecretStore()) as unknown as Record<string, Record<string, unknown>>;
+    expect(saved.futureTopLevel).toEqual({ on: true });
+    expect(saved.approval.futureApproval).toBe("session");
+    expect(saved.observability.futureObservability).toBe("x");
+  });
+
+  it("still drops retired keys", () => {
+    const merged = mergeSettings({ approval: { mutating: "ask", perTool: {}, workingDirs: ["A"] } } as never) as unknown as Record<string, Record<string, unknown>>;
+    expect(merged.approval).not.toHaveProperty("workingDirs");
   });
 });

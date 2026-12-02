@@ -10,7 +10,17 @@ import { expect, it } from "vitest";
 import * as schema from "../src/settings-schema";
 import * as secrets from "../src/secrets/secret-store";
 import * as sessions from "../src/session/session-manager";
-import { MemoryAdapter } from "./helpers/memory-adapter";
+
+/** The in-memory adapter moved (test/helpers/memory-adapter → test/support/fake-adapter); load whichever the tag has. */
+async function memoryAdapter(): Promise<{ asDataAdapter(): unknown; files: Map<string, string> }> {
+  const modules = import.meta.glob(["./support/fake-adapter.ts", "./helpers/memory-adapter.ts"]);
+  for (const [file, load] of Object.entries(modules)) {
+    const loaded = (await load()) as Record<string, new () => { asDataAdapter(): unknown; files: Map<string, string> }>;
+    const Adapter = file.includes("fake-adapter") ? loaded.FakeAdapter : loaded.MemoryAdapter;
+    if (Adapter) return new Adapter();
+  }
+  throw new Error("no in-memory adapter in this release's tests");
+}
 
 const OUT = process.env.RELEASE_FIXTURE_OUT ?? "";
 const FAKE_KEY = "fixture-not-a-real-key";
@@ -50,7 +60,7 @@ it("captures data.json and a session JSONL", async () => {
   );
 
   // One session with every entry type this release can write.
-  const adapter = new MemoryAdapter();
+  const adapter = await memoryAdapter();
   const manager = new sessions.ObsidianSessionManager(
     adapter.asDataAdapter(),
     "sessions",
@@ -100,6 +110,14 @@ it("captures data.json and a session JSONL", async () => {
       updatedAt: "2026-11-01T00:00:00.000Z",
     });
   }
+  // Entry types added in later releases: written only when the release has them.
+  if (typeof optional.appendTabLabel === "function") await optional.appendTabLabel("Plan");
+  if (typeof optional.appendActionAuditEvent === "function") {
+    const approval = { category: "approval", action: "decision", toolCallId: "call-1", toolName: "read", touchedFiles: [], timestamp: "2026-11-01T00:00:00.000Z" };
+    await optional.appendActionAuditEvent({ ...approval, decision: "requested" });
+    await optional.appendActionAuditEvent({ ...approval, decision: "denied", reason: "Not this note." });
+  }
+  if (typeof optional.appendDiagnostics === "function") await optional.appendDiagnostics({ mcpServers: 0, tools: 12 });
   for (const [file, content] of adapter.files) {
     // One session per capture, under a stable name the upgrade test reads.
     if (file.endsWith(".jsonl")) writeFileSync(path.join(OUT, "sessions", "fixture.jsonl"), content);
