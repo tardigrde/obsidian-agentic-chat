@@ -1,6 +1,6 @@
 import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
 import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
-import { pluginsFolderHit } from "../vault/path";
+import { disallowedToolPath, pluginsFolderHit } from "../vault/path";
 import { pluginsFolderMessage } from "../vault/private-rules";
 import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -237,6 +237,11 @@ export class AgentToolCallController {
     if (this.stopTurn === this.currentTurn) {
       return { block: true, reason: STOPPED_APPROVAL_REASON, terminate: true };
     }
+    // A path the file tools refuse (`..`, absolute, empty) fails here, before
+    // any card, with the real path error (chaos A4, A13). No approval record:
+    // it is the model's mistake, so the row counts it as failed.
+    const badPath = disallowedToolPath(context.toolCall.name, context.args);
+    if (badPath) return { block: true, reason: `This path is not allowed. ${badPath}` };
     // A private path is blocked before the approval card and the undo
     // checkpoint: the user is never asked to approve a call that must fail (U4 #11).
     const privatePath = this.privateTarget(context.toolCall.name, context.args);

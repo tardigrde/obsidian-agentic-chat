@@ -1,6 +1,7 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
 import { DEFAULT_PLUGINS_FOLDER, PLUGIN_ID } from "../constants";
+import { errorMessage } from "../utils/errors";
 
 /** A Windows drive root (`C:`, `C:/...`). Obsidian file names cannot hold `:`. */
 const WINDOWS_DRIVE = /^[a-z]:(\/|$)/i;
@@ -102,4 +103,30 @@ function isPluginInternalPath(path: string): boolean {
   if (path.endsWith(needle)) return true;
   if (path.includes(`${needle}/`)) return true;
   return false;
+}
+
+/** The vault path arguments each file tool takes. Other tools' `path` is their own business. */
+const TOOL_PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
+  write: ["path"],
+  edit: ["path"],
+  delete: ["path"],
+  rename: ["path", "newPath"],
+  set_properties: ["path"],
+  download_file: ["path"],
+};
+
+/**
+ * Why a file tool's path argument is not allowed, or null. The tool gate
+ * refuses such a call before any approval card, and the card checks again.
+ */
+export function disallowedToolPath(toolName: string, args: unknown): string | null {
+  for (const key of TOOL_PATH_ARGS[toolName] ?? []) {
+    const value = (args as Record<string, unknown> | undefined)?.[key];
+    try {
+      if (typeof value !== "string" || !normalizeVaultPath(value)) return "The path is empty.";
+    } catch (error) {
+      return errorMessage(error);
+    }
+  }
+  return null;
 }

@@ -4,11 +4,10 @@ import { after, before, describe, it } from "mocha";
 import {
   configureScriptedPlugin,
   confirmSessionDelete,
-  denyApproval,
   openChat,
   submitComposer,
   trashPaths,
-  waitForApproval,
+  PENDING_APPROVAL,
   waitForIdle,
   waitForTranscript,
 } from "../support/chat";
@@ -64,22 +63,18 @@ describe("chaos polish", () => {
     await trashPaths([ATTACHED]);
   });
 
-  it("says a path outside the vault is not allowed, and does not count the denial as failed", async () => {
+  it("refuses a path outside the vault before any card, and the model gets the real error (A4, A13)", async () => {
     await installScriptedTurns([
       toolTurn("outside", "call-outside", "write", { path: "../outside.md", content: "x" }),
-      textTurn("after deny", "Not written."),
+      textTurn("after refusal", "Not written."),
     ]);
     await submitComposer("write outside the vault");
-    await waitForApproval();
-    await expect($(".agentic-chat-approval-blocked")).toHaveText(expect.stringContaining("This path is not allowed"));
-    await expect($('[data-ac="approval-allow"]')).toBeDisabled();
-    await expect($('[data-ac="approval-always"]')).toBeDisabled();
-    await shot("path-not-allowed");
-    await denyApproval("outside the vault");
     await waitForTranscript("Not written.");
     await waitForIdle();
-    expect(await text(".agentic-chat-activity-fail")).not.toContain("failed");
-    await shot("denied-not-failed");
+    expect(await $(PENDING_APPROVAL).isExisting()).toBe(false);
+    // The model's call failed: the row counts it, and its error is the path rule.
+    expect(await text(".agentic-chat-activity-fail")).toContain("1 failed");
+    await shot("path-not-allowed-no-card");
   });
 
   it("Enter runs the highlighted slash command; Tab only completes", async () => {

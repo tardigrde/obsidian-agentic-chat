@@ -388,7 +388,8 @@ describe("tool-call controller policy table", () => {
 
       const decision = await controller.beforeToolCall({
         toolCall: { id: `call-${cell.name}`, name: cell.tool },
-        args: cell.args ?? {},
+        // A file tool needs a valid path: a bad one is refused before the gate (A13).
+        args: cell.args ?? { path: "Notes/A.md" },
       });
 
       const decisions = approvals.map((approval) => approval.decision);

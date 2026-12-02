@@ -106,6 +106,25 @@ describe("approval audit: Allow once vs Always allow (U3 #1)", () => {
   });
 });
 
+describe("a path the file tools refuse (chaos A4, A13)", () => {
+  it("fails before any approval card, with the real path error and no approval record", async () => {
+    const approvals: ApprovalAuditInput[] = [];
+    const { controller, requests } = makeController({
+      settings: { approval: { mutating: "ask", perTool: {} } },
+      recordApproval: (input) => {
+        approvals.push(input);
+      },
+    });
+    for (const args of [{ path: "../outside.md", content: "x" }, { path: "/tmp/outside.md", content: "x" }]) {
+      const decision = await controller.beforeToolCall({ toolCall: { id: args.path, name: "write" }, args });
+      expect(decision).toMatchObject({ block: true });
+      expect(decision?.reason).toMatch(/^This path is not allowed\. Path must/);
+    }
+    expect(requests).toHaveLength(0);
+    expect(approvals).toHaveLength(0);
+  });
+});
+
 describe("Allow in this chat (A5)", () => {
   const write = (id: string) => ({ toolCall: { id, name: "write" }, args: { path: `${id}.md`, content: id } });
 
