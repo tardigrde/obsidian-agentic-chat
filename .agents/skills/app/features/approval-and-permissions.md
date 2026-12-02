@@ -72,8 +72,8 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Tall approval card keeps Allow and Deny on screen (U7 #3) | `src/ui/approval-card.ts#ApprovalCard` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps Allow and Deny on screen for a tall approval card (U7 #3)` (tall write card in a browser) | `partial` |
 | Approval card at phone width | `src/ui/approval-card.ts#ApprovalCard` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the approval card visible and touchable at phone width` | `covered` |
 | Approved delete really leaves the vault (system trash that does nothing falls back to `.trash`) | `src/tools/vault/adapter-trash.ts#trashVaultEntry` | `test/e2e/specs/trash-fallback.e2e.ts#the note is gone from the vault when the tool says it moved it to trash` | `covered` |
-| A path that is not allowed is named on the card | `src/ui/approval-card.ts#disallowedPath` | `test/e2e/specs/chaos-polish.e2e.ts#says a path outside the vault is not allowed, and does not count the denial as failed` | `covered` |
-| A denied or stopped call is not counted as failed | `src/ui/activity-line.ts#endStep` | `test/e2e/specs/chaos-polish.e2e.ts#says a path outside the vault is not allowed, and does not count the denial as failed`; `test/ui/chaos-polish.test.ts#does not count a stopped call as failed` | `covered` |
+| A path that is not allowed fails before any card, with the path error | `src/vault/path.ts#disallowedToolPath` | `test/e2e/specs/chaos-polish.e2e.ts#refuses a path outside the vault before any card, and the model gets the real error (A4, A13)` | `covered` |
+| A denied or stopped call is not counted as failed | `src/ui/activity-line.ts#endStep` | `test/e2e/specs/approval-deterministic.e2e.ts#continues after a denied scripted write without creating the note`; `test/ui/chaos-polish.test.ts#does not count a call a per-tool Deny blocked as failed, and says why`; `test/ui/chaos-polish.test.ts#does not count a stopped call as failed` | `covered` |
 
 ## Gotchas
 

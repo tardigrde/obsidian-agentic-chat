@@ -1,4 +1,4 @@
-import { browser, expect, $ } from "@wdio/globals";
+import { $, $$, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, beforeEach, describe, it } from "mocha";
 import { waitForComposerReady } from "../support/layout";
 import {
@@ -256,6 +256,9 @@ describe("agentic-chat deterministic approvals", function () {
     await expect($('[data-ac="messages"]')).toHaveText(/The denied write was not applied/);
     expect(await noteExists(DENIED_NOTE_PATH)).toBe(false);
     expect(await scriptedCallLabels()).toEqual(["denied write call", "denied write final"]);
+    // A denied call never ran: the activity row does not count it as failed.
+    const fail = await $$(".agentic-chat-activity-fail").map((el) => el.getText());
+    expect(fail.join(" ")).not.toContain("failed");
   });
 
   it("captures # composer text into standing instructions through approval", async function () {
