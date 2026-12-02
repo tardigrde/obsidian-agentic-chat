@@ -154,11 +154,11 @@ describe("ApprovalCard rendering", () => {
 });
 
 describe("ApprovalCard decisions", () => {
-  it("Always allow remembers the choice for the tool", async () => {
+  it("Allow in this chat remembers the choice for the tool in this chat (A5)", async () => {
     const c = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
-    button("Always allow write")?.click();
+    button("Allow in this chat")?.click();
     await expect(c.choice).resolves.toEqual({ approved: true, remember: true });
-    expect($(".agentic-chat-approval-outcome")?.textContent).toBe("Allowed: always for write");
+    expect($(".agentic-chat-approval-outcome")?.textContent).toBe("Allowed in this chat: write");
   });
 
   it("a web download offers Always allow now that it has a settings row", async () => {

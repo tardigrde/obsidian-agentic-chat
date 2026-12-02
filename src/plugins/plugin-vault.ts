@@ -91,14 +91,18 @@ export class PluginVault {
   }
 
   /** First free package folder name for `seed`: `name`, then `name-2`, ... */
-  nextAvailableName(seed: string): string {
+  /**
+   * A package folder name not in use yet. Asks the adapter: Obsidian does not
+   * index dot folders such as the default `.agentic-plugins`, so the vault tree
+   * would say every name is free (chaos A8: "File already exists.").
+   */
+  async nextAvailableName(seed: string): Promise<string> {
     const base = slugifyPluginName(seed);
-    const root = this.app.vault.getAbstractFileByPath(this.folder());
-    const existing = new Set((root instanceof TFolder ? root.children : []).map((child) => child.name));
-    if (!existing.has(base)) return base;
+    const taken = async (name: string): Promise<boolean> => await this.app.vault.adapter.exists(`${this.folder()}/${name}`);
+    if (!(await taken(base))) return base;
     for (let index = 2; index < 100; index += 1) {
       const candidate = `${base}-${index}`;
-      if (!existing.has(candidate)) return candidate;
+      if (!(await taken(candidate))) return candidate;
     }
     return `${base}-${Date.now()}`;
   }

@@ -99,7 +99,7 @@ export async function writeMcpServerPackage(
   vault: PluginVault,
   input: { serverName: string; serverKey: string; url: string },
 ): Promise<McpServerPackage> {
-  const pluginName = vault.nextAvailableName(input.serverName);
+  const pluginName = await vault.nextAvailableName(input.serverName);
   const rootPath = `${vault.folder()}/${pluginName}`;
   await ensureVaultFolder(vault.app, rootPath);
   await vault.app.vault.create(

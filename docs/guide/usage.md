@@ -23,7 +23,7 @@ Tool calls render inline; expand one for arguments, results, and timing.
 
 Mutating calls follow the approval policy. When a call is set to **ask**, an
 approval card appears below the activity line with a line-level diff (red
-removed, green added): **Allow**, **Always allow**, or **Deny** with an optional
+removed, green added): **Allow**, **Allow in this chat**, or **Deny** with an optional
 reason. Enter allows; Esc starts the deny. If the approval is in another tab,
 the card waits there. If the path is not allowed, the card says why and only
 **Deny** works.

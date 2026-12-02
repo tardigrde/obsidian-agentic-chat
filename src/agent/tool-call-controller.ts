@@ -1,6 +1,6 @@
 import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
 import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
-import { pluginsFolderHit } from "../vault/path";
+import { disallowedToolPath, pluginsFolderHit } from "../vault/path";
 import { pluginsFolderMessage } from "../vault/private-rules";
 import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -56,6 +56,9 @@ export interface ToolApprovalRequest {
   toolCallId?: string;
 }
 
+/** Audit reason for a call a chat grant allowed without a card. */
+const CHAT_GRANT_REASON = "Allowed in this chat.";
+
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
 
 export { STOPPED_APPROVAL_REASON };
@@ -83,7 +86,7 @@ function isSubagentToolCall(toolCallId: string): boolean {
 
 export interface UserApprovalChoice {
   approved: boolean;
-  /** Persist this decision for the tool (sets a per-tool "allow" override). */
+  /** "Allow in this chat": skip the card for this tool until the chat ends or Safe mode (never written to settings). */
   remember: boolean;
   /** Optional reason the user typed when denying; echoed back to the agent. */
   reason?: string;
@@ -153,6 +156,12 @@ export class AgentToolCallController {
   /** Reversible records of mutating tool calls, newest last (for undo-last-change). */
   /** A string is a barrier: the label of a change that `/undo` cannot revert. */
   private undoStack: (FileCheckpoint | string)[] = [];
+  /**
+   * Tools the user allowed "in this chat" on a card (A5). They last for this
+   * conversation only and never touch settings. A per-tool Deny in settings
+   * still wins; a switch to Safe mode clears them.
+   */
+  private readonly chatGrants = new Set<string>();
   /** Undo records captured pre-execution, keyed by tool call id, pending success. */
   private readonly pendingBarriers = new Map<string, { label: string; partial: boolean }>();
   private pendingUndo = new Map<string, FileCheckpoint>();
@@ -214,6 +223,7 @@ export class AgentToolCallController {
   }
 
   clearSessionState(): void {
+    this.chatGrants.clear();
     this.undoStack = [];
     this.pendingUndo.clear();
     this.pendingBarriers.clear();
@@ -226,6 +236,11 @@ export class AgentToolCallController {
     if (this.stopTurn === this.currentTurn) {
       return { block: true, reason: STOPPED_APPROVAL_REASON, terminate: true };
     }
+    // A path the file tools refuse (`..`, absolute, empty) fails here, before
+    // any card, with the real path error (chaos A4, A13). No approval record:
+    // it is the model's mistake, so the row counts it as failed.
+    const badPath = disallowedToolPath(context.toolCall.name, context.args);
+    if (badPath) return { block: true, reason: `This path is not allowed. ${badPath}` };
     // A private path is blocked before the approval card and the undo
     // checkpoint: the user is never asked to approve a call that must fail (U4 #11).
     const privatePath = this.privateTarget(context.toolCall.name, context.args);
@@ -384,6 +399,10 @@ export class AgentToolCallController {
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
       return { block: true, reason: denial };
     }
+    if (effectivePolicy === "ask" && this.hasChatGrant(toolName, args)) {
+      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: CHAT_GRANT_REASON });
+      return undefined;
+    }
     if (effectivePolicy === "ask" && isSubagentToolCall(toolCallId)) {
       const denial = subagentApprovalDeniedReason(toolName);
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
@@ -421,6 +440,10 @@ export class AgentToolCallController {
       const reason = decision.reason ?? `The "${toolName}" MCP tool is disabled by your MCP approval settings.`;
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason });
       return { block: true, reason };
+    }
+    if (decision.policy === "ask" && this.hasChatGrant(toolName, args)) {
+      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: CHAT_GRANT_REASON });
+      return undefined;
     }
     if (decision.policy === "ask" && isSubagentToolCall(toolCallId)) {
       const reason = subagentApprovalDeniedReason(toolName);
@@ -490,6 +513,9 @@ export class AgentToolCallController {
       args: request.args,
     });
     const choice = await this.confirmToolCall({ ...request, toolCallId }, signal);
+    if (choice.approved && choice.remember === true) {
+      this.chatGrants.add(request.toolName);
+    }
     const stopped = !choice.approved && choice.stopped === true;
     if (stopped) {
       // Latch and abort before the audit: a slow or failing audit must not let a
@@ -517,6 +543,17 @@ export class AgentToolCallController {
     const decision = deniedDecision(choice, fallback);
     if (decision?.terminate) this.stopTurn = this.currentTurn;
     return decision;
+  }
+
+  /** A switch to Safe mode ends the chat grants: Safe means "ask" (the view calls this on the switch). */
+  clearChatGrants(): void {
+    this.chatGrants.clear();
+  }
+
+  /** A chat grant covers this call. A recursive delete always asks (same rule as settings). */
+  private hasChatGrant(toolName: string, args: unknown): boolean {
+    if ((args as { recursive?: unknown } | undefined)?.recursive === true) return false;
+    return this.chatGrants.has(toolName);
   }
 
   private async auditApproval(input: ApprovalAuditInput): Promise<void> {

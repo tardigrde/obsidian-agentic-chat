@@ -578,6 +578,11 @@ export class AgentService {
     });
   }
 
+  /** End this chat's "Allow in this chat" grants (a switch to Safe mode). */
+  clearChatGrants(): void {
+    this.toolCalls.clearChatGrants();
+  }
+
   /** Whether there's a captured vault change that {@link undoLastChange} can revert. */
   canUndo(): boolean {
     return this.toolCalls.canUndo();

@@ -4,8 +4,7 @@ import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../agent/tool-
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, type CompactDiffWindow, type DiffLine } from "../vault/diff";
-import { errorMessage } from "../utils/errors";
-import { normalizeVaultPath } from "../vault/path";
+import { disallowedToolPath, normalizeVaultPath } from "../vault/path";
 import { acHook } from "./test-hooks";
 import { isVaultFolder } from "./vault-open";
 
@@ -33,33 +32,10 @@ export interface ApprovalCardOptions {
   onChange?: (card: ApprovalCard) => void;
 }
 
-/** The vault path arguments each file tool takes. Other tools' `path` is their own business. */
-const PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
-  write: ["path"],
-  edit: ["path"],
-  delete: ["path"],
-  rename: ["path", "newPath"],
-  set_properties: ["path"],
-  download_file: ["path"],
-};
-
-/** Why a file tool's path is not allowed, or null. The tool itself still blocks the write. */
-function disallowedPath(toolName: string, args: unknown): string | null {
-  for (const key of PATH_ARGS[toolName] ?? []) {
-    const value = (args as Record<string, unknown> | undefined)?.[key];
-    try {
-      if (typeof value !== "string" || !normalizeVaultPath(value)) return "The path is empty.";
-    } catch (error) {
-      return errorMessage(error);
-    }
-  }
-  return null;
-}
-
 /**
  * The approval for one tool call, rendered in the transcript below the turn's
  * activity line: title, a one-line description, the diff, and Allow /
- * Always allow / Deny. Enter allows; Esc starts the two-step deny. The element
+ * Allow in this chat / Deny. Enter allows; Esc starts the two-step deny. The element
  * outlives a tab switch: the view moves it back in when the tab shows again.
  */
 export class ApprovalCard {
@@ -140,7 +116,7 @@ export class ApprovalCard {
     this.descEl = this.bodyEl.createDiv({ cls: "agentic-chat-approval-desc", text: toolApprovalDescription(this.request.toolName) });
     const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
     preview.createEl("pre", { cls: "agentic-chat-approval-args", text: previewArgs(this.request.args) });
-    const blocked = disallowedPath(this.request.toolName, this.request.args);
+    const blocked = disallowedToolPath(this.request.toolName, this.request.args);
     this.blocked = blocked !== null;
     if (blocked) preview.createEl("p", { cls: "agentic-chat-approval-blocked", text: `This path is not allowed. ${blocked}` });
     else void this.renderPreview(preview);
@@ -166,8 +142,8 @@ export class ApprovalCard {
     this.actionsEl = this.el.createDiv({ cls: "agentic-chat-approval-actions" });
     const allow = acHook(this.button("Allow", ["mod-cta"]), "approval-allow");
     allow.addEventListener("click", () => this.finish({ approved: true, remember: false }, "allowed"));
-    const always = acHook(this.button(`Always allow ${this.request.toolName}`, []), "approval-always");
-    always.setAttr("title", "Allow now and stop asking for this tool. Changeable in settings.");
+    const always = acHook(this.button("Allow in this chat", []), "approval-always");
+    always.setAttr("title", `Allow now and stop asking for ${this.request.toolName} in this chat. Settings keep their own per-tool rules.`);
     always.addEventListener("click", () => this.finish({ approved: true, remember: true }, "always"));
     this.denyButton = acHook(this.button("Deny", ["agentic-chat-approval-deny"]), "approval-deny");
     this.denyButton.addEventListener("click", () => {
@@ -273,7 +249,7 @@ export class ApprovalCard {
     this.actionsEl.empty();
     const text: Record<ApprovalOutcome, string> = {
       allowed: "Allowed once",
-      always: `Allowed: always for ${this.request.toolName}`,
+      always: `Allowed in this chat: ${this.request.toolName}`,
       denied: "Denied",
       stopped: "Stopped",
     };
