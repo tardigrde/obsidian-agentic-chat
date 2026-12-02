@@ -841,6 +841,8 @@ export class ChatView extends ItemView {
 
   /** S4: called by the plugin after any persisted mode change (e.g. settings tab) so every leaf reflects the single source atomically. */
   refreshModeFromSettings(): void {
+    // "Allow in this chat" lasts until the switch to Safe, with or without a call in between (A5).
+    if (this.plugin.mode === "safe") for (const tab of this.tabs) tab.service.clearChatGrants();
     this.syncChrome();
   }
 

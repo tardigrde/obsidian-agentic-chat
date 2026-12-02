@@ -115,7 +115,7 @@ export function createSearchToolsTool(options: SearchToolsOptions): AgentTool<ty
     execute: async (_id, params) => {
       // A query that names a loaded tool: say so, and load nothing (the model
       // already has it; loading look-alikes only fills the context).
-      const named = loadedToolNamed(options.getDeferredTools(), options.loaded, params.query);
+      const named = loadedToolNamed(options.loaded, params.query);
       if (named) {
         return toolResult(`${named} is already loaded. Call it by name.`, { query: params.query, loaded: [] });
       }
@@ -140,12 +140,13 @@ export function createSearchToolsTool(options: SearchToolsOptions): AgentTool<ty
 }
 
 /** The loaded deferred tool whose full or MCP-local name is the whole query. */
-function loadedToolNamed(tools: readonly AgentTool[], loaded: LoadedToolSet, query: string): string | undefined {
+/** The loaded tool the query names exactly. The deferred list never holds loaded tools, so check the set. */
+function loadedToolNamed(loaded: LoadedToolSet, query: string): string | undefined {
   const exact = query.trim().toLowerCase();
-  return tools.find((tool) => {
-    const name = tool.name.toLowerCase();
-    return loaded.has(tool.name) && (name === exact || localToolName(name) === exact);
-  })?.name;
+  return loaded.list().find((loadedName) => {
+    const name = loadedName.toLowerCase();
+    return name === exact || localToolName(name) === exact;
+  });
 }
 
 const BM25_K1 = 1.2;

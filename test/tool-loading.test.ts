@@ -164,7 +164,8 @@ describe("search_tools", () => {
   it("says a tool named in the query is already loaded, and loads nothing else", async () => {
     const loaded = new LoadedToolSet();
     loaded.add(["import_document"]);
-    const catalog = [tool("import_document", "Extract document text."), ...mcpCatalog()];
+    // As in production (runtime-resources.ts): the deferred list never holds a loaded tool.
+    const catalog = mcpCatalog();
     const search = createSearchToolsTool({ getDeferredTools: () => catalog, loaded });
 
     const result = await search.execute("1", { query: "import_document" });

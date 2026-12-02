@@ -86,7 +86,7 @@ function isSubagentToolCall(toolCallId: string): boolean {
 
 export interface UserApprovalChoice {
   approved: boolean;
-  /** Persist this decision for the tool (sets a per-tool "allow" override). */
+  /** "Allow in this chat": skip the card for this tool until the chat ends or Safe mode (never written to settings). */
   remember: boolean;
   /** Optional reason the user typed when denying; echoed back to the agent. */
   reason?: string;
@@ -162,7 +162,6 @@ export class AgentToolCallController {
    * still wins; a switch to Safe mode clears them.
    */
   private readonly chatGrants = new Set<string>();
-  private grantsMode: AgentMode | undefined;
   /** Undo records captured pre-execution, keyed by tool call id, pending success. */
   private readonly pendingBarriers = new Map<string, { label: string; partial: boolean }>();
   private pendingUndo = new Map<string, FileCheckpoint>();
@@ -515,7 +514,6 @@ export class AgentToolCallController {
     });
     const choice = await this.confirmToolCall({ ...request, toolCallId }, signal);
     if (choice.approved && choice.remember === true) {
-      this.syncGrantsMode();
       this.chatGrants.add(request.toolName);
     }
     const stopped = !choice.approved && choice.stopped === true;
@@ -547,18 +545,15 @@ export class AgentToolCallController {
     return decision;
   }
 
-  /** A chat grant covers this call. A recursive delete always asks (same rule as settings). */
-  private hasChatGrant(toolName: string, args: unknown): boolean {
-    this.syncGrantsMode();
-    if ((args as { recursive?: unknown } | undefined)?.recursive === true) return false;
-    return this.chatGrants.has(toolName);
+  /** A switch to Safe mode ends the chat grants: Safe means "ask" (the view calls this on the switch). */
+  clearChatGrants(): void {
+    this.chatGrants.clear();
   }
 
-  /** A switch into Safe mode clears the chat grants: Safe means "ask". */
-  private syncGrantsMode(): void {
-    const mode = this.getMode();
-    if (mode === "safe" && this.grantsMode !== undefined && this.grantsMode !== "safe") this.chatGrants.clear();
-    this.grantsMode = mode;
+  /** A chat grant covers this call. A recursive delete always asks (same rule as settings). */
+  private hasChatGrant(toolName: string, args: unknown): boolean {
+    if ((args as { recursive?: unknown } | undefined)?.recursive === true) return false;
+    return this.chatGrants.has(toolName);
   }
 
   private async auditApproval(input: ApprovalAuditInput): Promise<void> {

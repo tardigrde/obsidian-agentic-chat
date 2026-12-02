@@ -167,13 +167,12 @@ describe("Allow in this chat (A5)", () => {
     expect(await controller.beforeToolCall(write("c"))).toMatchObject({ block: true });
   });
 
-  it("is cleared by a switch to Safe mode", async () => {
-    let mode: AgentMode = "yolo";
+  it("is cleared by clearChatGrants (the view calls it on a switch to Safe)", async () => {
     const approval = { mutating: "ask" as const, perTool: { write: "ask" as const } };
-    const { controller, requests } = setup(approval, () => mode);
+    const { controller, requests } = setup(approval, () => "yolo");
     await controller.beforeToolCall(write("a"));
     expect(requests).toHaveLength(1);
-    mode = "safe";
+    controller.clearChatGrants();
     await controller.beforeToolCall(write("b"));
     expect(requests).toHaveLength(2);
   });
