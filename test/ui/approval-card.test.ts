@@ -156,7 +156,7 @@ describe("ApprovalCard rendering", () => {
 describe("ApprovalCard decisions", () => {
   it("Allow in this chat remembers the choice for the tool in this chat (A5)", async () => {
     const c = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
-    button("Allow write in this chat")?.click();
+    button("Allow in this chat")?.click();
     await expect(c.choice).resolves.toEqual({ approved: true, remember: true });
     expect($(".agentic-chat-approval-outcome")?.textContent).toBe("Allowed in this chat: write");
   });

@@ -142,8 +142,8 @@ export class ApprovalCard {
     this.actionsEl = this.el.createDiv({ cls: "agentic-chat-approval-actions" });
     const allow = acHook(this.button("Allow", ["mod-cta"]), "approval-allow");
     allow.addEventListener("click", () => this.finish({ approved: true, remember: false }, "allowed"));
-    const always = acHook(this.button(`Allow ${this.request.toolName} in this chat`, []), "approval-always");
-    always.setAttr("title", "Allow now and stop asking for this tool in this chat. Settings keep their own per-tool rules.");
+    const always = acHook(this.button("Allow in this chat", []), "approval-always");
+    always.setAttr("title", `Allow now and stop asking for ${this.request.toolName} in this chat. Settings keep their own per-tool rules.`);
     always.addEventListener("click", () => this.finish({ approved: true, remember: true }, "always"));
     this.denyButton = acHook(this.button("Deny", ["agentic-chat-approval-deny"]), "approval-deny");
     this.denyButton.addEventListener("click", () => {
