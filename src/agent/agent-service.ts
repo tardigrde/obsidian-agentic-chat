@@ -12,7 +12,7 @@ import { type ImageContent, type Usage, type UserMessage } from "@earendil-works
 import type { AgenticChatSettings } from "../settings-schema";
 import { activeModelId, apiKeyForProvider } from "../settings-schema";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
-import { effectiveProxy } from "../network/proxy";
+import { effectiveProxy, type ProxySettings } from "../network/proxy";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
 import type { AskUserHandler } from "../tools/ask-user-tool";
 import { createDynamicProxiedFetcher } from "../mcp/fetcher";
@@ -966,7 +966,7 @@ export class AgentService {
     }
   }
 
-  private effectiveObservabilityProxySettings(): { proxyUrl: string; noProxy: string } {
+  private effectiveObservabilityProxySettings(): ProxySettings {
     const settings = this.getSettings();
     return effectiveProxy(settings.observability, settings.network);
   }

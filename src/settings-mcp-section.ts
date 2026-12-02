@@ -16,7 +16,7 @@ import {
 } from "./mcp/settings";
 import { authenticateAndProbe, probeAndCache } from "./mcp/server-admin";
 import { healMcpToolGlobs } from "./mcp/tool-filter";
-import { effectiveProxy, DEFAULT_PROXY_SETTINGS, PROXY_URL_EXAMPLE } from "./network/proxy";
+import { effectiveProxy, DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import { resolveMcpServers } from "./plugins/loader";
 import { validateMcpUrl } from "./plugins/manifest";
 import {
@@ -25,6 +25,7 @@ import {
   copyToClipboard,
   headingRow,
   renderItemsInto,
+  proxyUrlControlDef,
   row,
   secretInputDef,
   warning,
@@ -193,10 +194,10 @@ export class McpSettingsSection {
         },
         { visible: proxyVisible },
       ),
-      controlDef(
-        "HTTP proxy",
-        { type: "text", key: "mcp.proxyUrl", placeholder: PROXY_URL_EXAMPLE },
+      proxyUrlControlDef(
+        "mcp.proxyUrl",
         "Optional MCP-only override. Leave empty to inherit the global network proxy from the Models tab.",
+        settings.mcp,
         { visible: proxyVisible },
       ),
       controlDef(

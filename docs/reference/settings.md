@@ -16,7 +16,7 @@
 | Require zero data retention | on | OpenRouter only; zero-retention endpoints. |
 | Allow provider fallbacks | on | OpenRouter only; another compliant provider. |
 | No proxy | local hosts | Hosts that skip the plugin proxy. |
-| HTTP proxy (desktop) | empty | `http://host:port`, no trailing slash, http only; covers model calls, browsing, web tools, MCP, and observability. MCP and observability have optional overrides. On mobile, use the device or VPN proxy. |
+| HTTP proxy (desktop) | empty | `http://host:port`, no trailing slash, http only; covers model calls, browsing, web tools, MCP, and observability. MCP and observability have optional overrides. A `user:pass@` in the URL moves to Obsidian secret storage on save; the field then shows the URL without it. Clear the URL to forget the credentials. On mobile, use the device or VPN proxy. |
 
 Sampling is fixed: temperature `0.3`, no output-token cap, a `90s` request timeout, and two retries on rate limits and transient errors.
 

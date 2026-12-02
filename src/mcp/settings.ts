@@ -1,5 +1,12 @@
 import type { ApprovalPolicy } from "../agent/approval";
-import { DEFAULT_PROXY_SETTINGS, type ProxySettings, normalizeNoProxy, normalizeProxyUrl } from "../network/proxy";
+import {
+  DEFAULT_PROXY_SETTINGS,
+  MCP_PROXY_CREDENTIALS_SECRET_ID,
+  type StoredProxySettings,
+  normalizeNoProxy,
+  normalizeProxyUrl,
+  proxySecretIdSetting,
+} from "../network/proxy";
 import { ensureMcpScopeRefs, mcpSecretId } from "../secrets/secret-ids";
 import { isValidHttpHeaderName } from "./http-headers";
 import { mcpUrlProblem } from "../utils/host-policy";
@@ -7,7 +14,7 @@ import { healMcpToolGlobs } from "./tool-filter";
 
 export type McpAuthType = "none" | "bearer" | "header" | "oauth";
 
-export interface McpSettings extends ProxySettings {
+export interface McpSettings extends StoredProxySettings {
   /**
    * Master egress gate for remote MCP servers. Off by default; when off no MCP
    * tools are registered and no MCP endpoint is contacted.
@@ -112,6 +119,8 @@ export interface McpOAuthSettings {
 export const DEFAULT_MCP_SETTINGS: McpSettings = {
   enabled: false,
   ...DEFAULT_PROXY_SETTINGS,
+  proxyCredentialsSecretId: MCP_PROXY_CREDENTIALS_SECRET_ID,
+  proxyCredentials: "",
 };
 
 export const DEFAULT_MCP_OAUTH_SETTINGS: McpOAuthSettings = {
@@ -138,6 +147,8 @@ export function healMcpSettings(stored: Partial<McpSettings> | null | undefined)
     enabled: stored?.enabled === true,
     proxyUrl: normalizeProxyUrl(stored?.proxyUrl),
     noProxy: normalizeNoProxy(stored?.noProxy),
+    proxyCredentialsSecretId: proxySecretIdSetting(stored?.proxyCredentialsSecretId, MCP_PROXY_CREDENTIALS_SECRET_ID),
+    proxyCredentials: "",
   };
 }
 

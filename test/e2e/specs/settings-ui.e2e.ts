@@ -74,6 +74,7 @@ const WEB_SEARCH_KEY_SECRET_ID = "agentic-chat-web-search-api-key";
 const WEB_SEARCH_KEY = "e2e-web-search-key";
 const LANGFUSE_PUBLIC_KEY_SECRET_ID = "agentic-chat-langfuse-public-key";
 const LANGFUSE_SECRET_KEY_SECRET_ID = "agentic-chat-langfuse-secret-key";
+const OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID = "agentic-chat-observability-proxy-credentials";
 
 async function resetSettingsForUiSpec(): Promise<void> {
   await browser.executeObsidian(async ({ app }) => {
@@ -163,8 +164,25 @@ async function resetSettingsForUiSpec(): Promise<void> {
     app.secretStorage?.setSecret?.(secretId, "");
     app.secretStorage?.setSecret?.("agentic-chat-langfuse-public-key", "");
     app.secretStorage?.setSecret?.("agentic-chat-langfuse-secret-key", "");
+    app.secretStorage?.setSecret?.("agentic-chat-observability-proxy-credentials", "");
     await plugin.saveSettings?.();
   }, OPENAI_COMPATIBLE_KEY_SECRET_ID);
+}
+
+/** Value and description of a named row inside one settings section. */
+async function readSectionRow(section: string, name: string): Promise<{ value: string; desc: string }> {
+  return await browser.execute(
+    ({ settingSection, settingName }) => {
+      const root = document.querySelector(`.agentic-chat-settings-section[data-settings-section="${settingSection}"]`);
+      const items = Array.from(root?.querySelectorAll<HTMLElement>(".setting-item:not(.agentic-chat-settings-block)") ?? []);
+      const item = items.find((el) => el.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === settingName);
+      return {
+        value: item?.querySelector<HTMLInputElement>("input")?.value ?? "",
+        desc: item?.querySelector<HTMLElement>(".setting-item-description")?.innerText ?? "",
+      };
+    },
+    { settingSection: section, settingName: name },
+  );
 }
 
 describe("agentic-chat settings UI", function () {
@@ -631,6 +649,33 @@ describe("agentic-chat settings UI", function () {
     expect("langfusePublicKey" in storedObservability).toBe(false);
     expect("langfuseSecretKey" in storedObservability).toBe(false);
     expect("authHeaderValue" in storedObservability).toBe(false);
+  });
+
+  it("moves a proxy password typed in the Advanced tab to secret storage (#471)", async function () {
+    await selectSettingsTab("Advanced");
+    await setSettingToggle("Enable observability", true);
+    await waitForSetting("HTTP proxy", "observability");
+    await setSettingText("HTTP proxy", "http://proxyuser:e2e-proxy-pass@192.0.2.10:3128", "observability");
+
+    // The redraw runs only after the save resolves, so once the field shows the
+    // stored state, data.json and the secret store hold this write.
+    await browser.waitUntil(
+      async () => {
+        const row = await readSectionRow("observability", "HTTP proxy");
+        return row.value === "http://192.0.2.10:3128" && row.desc.includes("Proxy credentials are stored");
+      },
+      { timeout: 5_000, timeoutMsg: "The HTTP proxy field did not show the stored-credentials state" },
+    );
+    expect(
+      ((await readAgenticChatSettings()) as unknown as SettingsSnapshot).observability.proxyUrl,
+    ).toBe("http://192.0.2.10:3128");
+    expect(await readSecret(OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID)).toBe("proxyuser:e2e-proxy-pass");
+    const stored = await readStoredData();
+    expect(JSON.stringify(stored)).not.toContain("e2e-proxy-pass");
+    expect((stored.observability as { proxyUrl?: string }).proxyUrl).toBe("http://192.0.2.10:3128");
+    if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
+      await browser.saveScreenshot(`${process.env.AGENTIC_CHAT_SCREENSHOT_DIR}/settings-proxy-credentials.png`);
+    }
   });
 
   it("persists plugin folder and ignored globs through the Advanced tab", async function () {

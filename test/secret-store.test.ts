@@ -12,6 +12,8 @@ import {
 } from "../src/secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "../src/secrets/legacy-plaintext";
 import { clearMcpSecretSlots } from "../src/settings-mcp-edits";
+import { effectiveProxy, proxyConnectionUrl, splitProxyUserinfo } from "../src/network/proxy";
+import { AgenticChatSettingTab } from "../src/settings";
 
 describe("secret storage migration", () => {
   it("keeps top-level secret handling in one registry", () => {
@@ -22,6 +24,9 @@ describe("secret storage migration", () => {
       "observability.langfusePublicKey",
       "observability.langfuseSecretKey",
       "observability.authHeaderValue",
+      "network.proxyCredentials",
+      "mcp.proxyCredentials",
+      "observability.proxyCredentials",
     ]);
   });
 
@@ -298,6 +303,9 @@ describe("secret slot parity pin", () => {
     settings.observability.langfusePublicKey = "lf-public";
     settings.observability.langfuseSecretKey = "lf-secret";
     settings.observability.authHeaderValue = "Bearer otel";
+    settings.network.proxyUrl = "http://net:pw@proxy.example:3128/";
+    settings.mcp.proxyUrl = "http://mcp:pw@proxy.example:3128/";
+    settings.observability.proxyUrl = "http://otel:pw@proxy.example:3128/";
     const state = settings.plugins.mcpState.plugin_docs_docs;
     state.authHeaderValue = "state-header";
     state.oauth.clientSecret = "state-client-secret";
@@ -315,6 +323,11 @@ describe("secret slot parity pin", () => {
     delete expectedObservability.langfusePublicKey;
     delete expectedObservability.langfuseSecretKey;
     delete expectedObservability.authHeaderValue;
+    for (const scope of ["network", "mcp", "observability"] as const) {
+      const proxy = expected[scope] as Record<string, unknown>;
+      proxy.proxyUrl = "http://proxy.example:3128/";
+      delete proxy.proxyCredentials;
+    }
     const expectedState = (expected.plugins as { mcpState: Record<string, Record<string, unknown>> }).mcpState
       .plugin_docs_docs;
     delete expectedState.authHeaderValue;
@@ -330,7 +343,10 @@ describe("secret slot parity pin", () => {
       "agentic-chat-mcp-plugin-docs-docs-oauth-access-token": "state-access-token",
       "agentic-chat-mcp-plugin-docs-docs-oauth-client-secret": "state-client-secret",
       "agentic-chat-mcp-plugin-docs-docs-oauth-refresh-token": "state-refresh-token",
+      "agentic-chat-mcp-proxy-credentials": "mcp:pw",
+      "agentic-chat-network-proxy-credentials": "net:pw",
       "agentic-chat-observability-auth-header-value": "Bearer otel",
+      "agentic-chat-observability-proxy-credentials": "otel:pw",
       "agentic-chat-openai-compatible-api-key": "oai-key",
       "agentic-chat-openrouter-api-key": "or-key",
       "agentic-chat-web-search-api-key": "search-key",
@@ -363,5 +379,142 @@ describe("clearing MCP secret slots", () => {
     clearMcpSecretSlots(app, server);
 
     expect(values.get(normalized) ?? "").toBe("");
+  });
+});
+
+describe("proxy credentials in secret storage (#471)", () => {
+  const SCOPES = ["network", "mcp", "observability"] as const;
+
+  /** The order of `loadSettings` in src/main.ts: migrate, merge, hydrate, then the save every load ends with. */
+  function load(stored: Record<string, unknown>, store: MemorySecretStore) {
+    migrateLegacyPlaintextSecrets(stored, store);
+    const settings = mergeSettings(stored as Partial<AgenticChatSettings>);
+    hydrateSettingsSecrets(settings, store);
+    const persisted = JSON.parse(JSON.stringify(settingsForStorage(settings, store))) as Record<string, unknown>;
+    return { settings, persisted };
+  }
+
+  function dialedUrl(settings: AgenticChatSettings, scope: (typeof SCOPES)[number]): string {
+    return proxyConnectionUrl(scope === "network" ? settings.network : effectiveProxy(settings[scope], settings.network));
+  }
+
+  it.each(SCOPES)("moves user:pass@ out of a stored %s.proxyUrl on load and dials with it", (scope) => {
+    const store = new MemorySecretStore();
+    const { settings, persisted } = load({ [scope]: { proxyUrl: "http://u:p@proxy.example:3128" } }, store);
+
+    const persistedProxy = persisted[scope] as Record<string, unknown>;
+    expect(persistedProxy.proxyUrl).toBe("http://proxy.example:3128/");
+    expect("proxyCredentials" in persistedProxy).toBe(false);
+    expect(JSON.stringify(persisted)).not.toContain("u:p");
+    expect(store.getSecret(`agentic-chat-${scope}-proxy-credentials`)).toBe("u:p");
+    expect(settings[scope].proxyUrl).toBe("http://proxy.example:3128/");
+    expect(dialedUrl(settings, scope)).toBe("http://u:p@proxy.example:3128/");
+  });
+
+  it("is idempotent: a second load of the rewritten data changes nothing", () => {
+    const store = new MemorySecretStore();
+    const first = load(
+      {
+        network: { proxyUrl: "http://u:p@proxy.example:3128" },
+        mcp: { proxyUrl: "http://mu:mp@mcp-proxy.example:3128" },
+        observability: { proxyUrl: "http://ou:op@otel-proxy.example:3128" },
+      },
+      store,
+    );
+    const secrets = new Map(store.secrets);
+    const second = load(structuredClone(first.persisted), store);
+
+    expect(second.persisted).toEqual(first.persisted);
+    expect(second.settings).toEqual(first.settings);
+    expect(store.secrets).toEqual(secrets);
+    for (const scope of SCOPES) expect(dialedUrl(second.settings, scope)).toBe(dialedUrl(first.settings, scope));
+  });
+
+  it("never writes credentials typed in the settings UI to data.json", async () => {
+    const store = new MemorySecretStore();
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const written: string[] = [];
+    const plugin = {
+      settings,
+      settingsStore: {
+        update: async (mutator: (current: AgenticChatSettings) => boolean | void) => {
+          mutator(settings);
+          written.push(JSON.stringify(settingsForStorage(settings, store)));
+          return true;
+        },
+      },
+      pluginService: { reload: async () => [], getLoaded: () => [], hasCache: () => false },
+    };
+    const tab = new AgenticChatSettingTab({} as App, plugin as never);
+
+    for (const scope of SCOPES) await tab.setControlValue(`${scope}.proxyUrl`, "http://u:p@proxy.example:3128");
+
+    expect(written).toHaveLength(3);
+    for (const json of written) expect(json).not.toContain("u:p");
+    for (const scope of SCOPES) {
+      expect(settings[scope].proxyUrl).toBe("http://proxy.example:3128");
+      expect(store.getSecret(`agentic-chat-${scope}-proxy-credentials`)).toBe("u:p");
+      expect(dialedUrl(settings, scope)).toBe("http://u:p@proxy.example:3128");
+    }
+  });
+
+  it.each(["http:/u:p@proxy.example:3128", "http:u:p@proxy.example:3128", "http:\\\\u:p@proxy.example:3128"])(
+    "moves credentials out of the parser-accepted form %s",
+    (typed) => {
+      const store = new MemorySecretStore();
+      const settings = structuredClone(DEFAULT_SETTINGS);
+      settings.network.proxyUrl = typed;
+
+      const persisted = JSON.stringify(settingsForStorage(settings, store));
+
+      expect(persisted).not.toContain("u:p");
+      expect(settings.network.proxyUrl).toBe("http://proxy.example:3128/");
+      expect(store.getSecret("agentic-chat-network-proxy-credentials")).toBe("u:p");
+      expect(proxyConnectionUrl(settings.network)).toBe("http://u:p@proxy.example:3128/");
+    },
+  );
+
+  it.each([
+    ["http://proxy.example\\path@other.example", "http://proxy.example\\path@other.example", ""],
+    ["http://u:p@proxy.example\\path@other.example", "http://proxy.example\\path@other.example", "u:p"],
+    ["http://proxy.example/a@b?c=d@e", "http://proxy.example/a@b?c=d@e", ""],
+  ])("splits %s at the authority the URL parser sees", (typed, url, userinfo) => {
+    expect(splitProxyUserinfo(typed)).toEqual({ url, userinfo });
+    expect(new URL(splitProxyUserinfo(typed).url).host).toBe("proxy.example");
+  });
+
+  it("dials stored credentials with a retyped single-slash URL", () => {
+    expect(proxyConnectionUrl({ proxyUrl: "http:/proxy.example:3128", noProxy: "", proxyCredentials: "u%40c:p%3Aw" })).toBe(
+      "http://u%40c:p%3Aw@proxy.example:3128/",
+    );
+  });
+
+  it("moves credentials out of a URL with surrounding whitespace", () => {
+    const store = new MemorySecretStore();
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.mcp.proxyUrl = "  http://u:p@proxy.example:3128 \n";
+
+    const persisted = JSON.stringify(settingsForStorage(settings, store));
+
+    expect(persisted).not.toContain("u:p");
+    expect(settings.mcp.proxyUrl).toBe("http://proxy.example:3128");
+    expect(store.getSecret("agentic-chat-mcp-proxy-credentials")).toBe("u:p");
+  });
+
+  it("keeps stored credentials for a new URL without userinfo and forgets them when the URL is cleared", () => {
+    const store = new MemorySecretStore();
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.network.proxyUrl = "http://u:p@proxy.example:3128";
+    settingsForStorage(settings, store);
+
+    settings.network.proxyUrl = "http://other.example:8080";
+    settingsForStorage(settings, store);
+    expect(store.getSecret("agentic-chat-network-proxy-credentials")).toBe("u:p");
+    expect(proxyConnectionUrl(settings.network)).toBe("http://u:p@other.example:8080");
+
+    settings.network.proxyUrl = "";
+    settingsForStorage(settings, store);
+    expect(store.getSecret("agentic-chat-network-proxy-credentials")).toBe("");
+    expect(settings.network.proxyCredentials).toBe("");
   });
 });

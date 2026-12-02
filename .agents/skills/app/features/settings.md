@@ -56,6 +56,7 @@ await closeAgenticChatSettings();
 | OpenRouter privacy toggles | `src/settings-tab-models.ts#openRouterDefinitions` | no committed check | `NONE` |
 | Ollama server URL and model | `src/settings-tab-models.ts#ollamaDefinitions` | no committed check | `NONE` |
 | Global network proxy | `src/settings-tab-models.ts#headingRow("Network proxy")` | no committed check | `NONE` |
+| Proxy URL credentials move to secret storage; the field says they are stored | `src/settings-definition-kit.ts#proxyUrlControlDef` | `test/e2e/specs/settings-ui.e2e.ts#moves a proxy password typed in the Advanced tab to secret storage (#471)`; `test/secret-store.test.ts#proxy credentials in secret storage (#471)` | `covered` |
 | Mode is runtime-only and starts Safe; no settings row | `src/main.ts#setMode` | `test/plugin-mode-broadcast.test.ts#starts in Safe even when an old data.json stored a mode`; `test/e2e/specs/settings-ui.e2e.ts#has no Permission mode setting row and starts in Safe` | `covered` |
 | Agent: compaction toggle; retired sampling, timeout, retries, prompt rows | `src/settings-tab-agent.ts#agentDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#removes the turn, subagent, sampling, and prompt rows` | `covered` |
 | Agent: tool budget rows removed | `src/settings-tab-agent.ts#agentDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#keeps the context window section and drops the retired tool and threshold rows` | `covered` |

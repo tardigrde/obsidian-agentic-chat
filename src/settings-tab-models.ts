@@ -1,8 +1,8 @@
 import { Notice, type SettingDefinitionItem } from "obsidian";
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL, listOpenRouterModels } from "./llm/models";
 import { createFetchFromWebFetcher, createProxiedFetcher } from "./mcp/fetcher";
-import { DEFAULT_PROXY_SETTINGS, PROXY_URL_EXAMPLE } from "./network/proxy";
-import { apiKeyWarning, controlDef, headingRow, row } from "./settings-definition-kit";
+import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
+import { apiKeyWarning, controlDef, headingRow, proxyUrlControlDef, row } from "./settings-definition-kit";
 import {
   PROVIDERS,
   PROVIDER_LABELS,
@@ -104,10 +104,10 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
       "OpenRouter with privacy routing, local Ollama, or any OpenAI-compatible gateway.",
     ),
     headingRow("Network proxy"),
-    controlDef(
-      "HTTP proxy",
-      { type: "text", key: "network.proxyUrl", placeholder: PROXY_URL_EXAMPLE },
+    proxyUrlControlDef(
+      "network.proxyUrl",
       "Optional HTTP proxy for plugin-owned network calls: OpenRouter/OpenAI-compatible chat, model browsing, web tools, and MCP unless MCP overrides it.",
+      settings.network,
     ),
     controlDef(
       "No proxy",

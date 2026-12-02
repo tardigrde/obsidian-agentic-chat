@@ -58,6 +58,11 @@ const CONTROL_KEYS_THAT_REDRAW = new Set([
   "observability.enabled",
   "observability.backend",
   "plugins.folder",
+  // Saving a proxy URL moves its user:pass@ to secret storage: show the URL
+  // without them and the "credentials are stored" note (#471).
+  "network.proxyUrl",
+  "mcp.proxyUrl",
+  "observability.proxyUrl",
   // The per-tool "Default (…)" labels follow the global policy.
   "approval.mutating",
 ]);

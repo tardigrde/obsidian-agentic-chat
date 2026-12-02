@@ -331,6 +331,21 @@ describe("fetchHttpsViaHttpProxy (tunnel path)", () => {
     harness.restore();
   });
 
+  it("sends stored proxy credentials (not in the URL) as Basic proxy auth (#471)", async () => {
+    const harness = installProxyModules({ httpsResponse: "HTTP/1.1 204 No Content\r\n\r\n" });
+    const fetcher = createProxiedFetcher({
+      proxyUrl: "http://192.0.2.10:3128",
+      noProxy: "",
+      proxyCredentials: "u%40corp:p%3Aw",
+    });
+
+    await fetcher({ url: "https://mcp.example.com/rpc", method: "GET", headers: {} });
+
+    const connect = harness.proxySocket.writes.join("");
+    expect(connect).toContain(`Proxy-Authorization: Basic ${Buffer.from("u@corp:p:w").toString("base64")}`);
+    harness.restore();
+  });
+
   it("surfaces a failed proxy CONNECT as a status-0 error response", async () => {
     installProxyModules({ connectResponse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n" });
     const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" });

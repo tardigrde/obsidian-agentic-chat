@@ -166,6 +166,8 @@ describe("MCP server shape round-trip", () => {
       enabled: false,
       proxyUrl: "",
       noProxy: "localhost,127.0.0.1,::1",
+      proxyCredentialsSecretId: "agentic-chat-mcp-proxy-credentials",
+      proxyCredentials: "",
     });
   });
 });

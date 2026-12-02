@@ -15,7 +15,7 @@ import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
 import { isRecord } from "./utils/records";
 import { DEFAULT_PLUGIN_SETTINGS, healPluginMcpState, type PluginSettings } from "./plugins/settings";
 import { DEFAULT_PLUGINS_FOLDER } from "./plugins/loader";
-import { healMcpSettings, type McpSettings } from "./mcp/settings";
+import { DEFAULT_MCP_SETTINGS, healMcpSettings, type McpSettings } from "./mcp/settings";
 import { WEB_SEARCH_PROVIDERS, type WebSearchProvider } from "./tools/web-search";
 import {
   OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
@@ -24,9 +24,12 @@ import {
 } from "./secrets/secret-ids";
 import {
   DEFAULT_PROXY_SETTINGS,
+  NETWORK_PROXY_CREDENTIALS_SECRET_ID,
   type ProxySettings,
+  type StoredProxySettings,
   normalizeNoProxy,
   normalizeProxyUrl,
+  proxySecretIdSetting,
 } from "./network/proxy";
 import { normalizeAllowedHosts } from "./tools/web-allowlist";
 import {
@@ -123,7 +126,7 @@ export interface AgenticChatSettings {
  * Shape and normalization are shared with the MCP and observability overrides
  * (see {@link ProxySettings}); empty proxyUrl means "no global proxy".
  */
-export type NetworkSettings = ProxySettings;
+export type NetworkSettings = StoredProxySettings;
 
 export interface WebSettings {
   /**
@@ -185,7 +188,11 @@ export const DEFAULT_SETTINGS: AgenticChatSettings = {
   ignoredGlobs: "",
   notifications: { enabled: true, costAlertUsd: 0, costCapUsd: 0 },
   compaction: { enabled: true },
-  network: { ...DEFAULT_PROXY_SETTINGS },
+  network: {
+    ...DEFAULT_PROXY_SETTINGS,
+    proxyCredentialsSecretId: NETWORK_PROXY_CREDENTIALS_SECRET_ID,
+    proxyCredentials: "",
+  },
   web: {
     enabled: false,
     searchProvider: "tavily",
@@ -194,10 +201,7 @@ export const DEFAULT_SETTINGS: AgenticChatSettings = {
     searxngUrl: "",
     allowedHosts: "",
   },
-  mcp: {
-    enabled: false,
-    ...DEFAULT_PROXY_SETTINGS,
-  },
+  mcp: { ...DEFAULT_MCP_SETTINGS },
   observability: DEFAULT_OBSERVABILITY_SETTINGS,
 };
 
@@ -519,6 +523,8 @@ function healNetworkSettings(stored: Partial<NetworkSettings> | null | undefined
   return {
     proxyUrl: normalizeProxyUrl(typeof stored?.proxyUrl === "string" ? stored.proxyUrl : undefined),
     noProxy: normalizeNoProxy(typeof stored?.noProxy === "string" ? stored.noProxy : undefined),
+    proxyCredentialsSecretId: proxySecretIdSetting(stored?.proxyCredentialsSecretId, NETWORK_PROXY_CREDENTIALS_SECRET_ID),
+    proxyCredentials: "",
   };
 }
 
