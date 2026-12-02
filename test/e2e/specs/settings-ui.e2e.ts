@@ -657,16 +657,8 @@ describe("agentic-chat settings UI", function () {
     await waitForSetting("HTTP proxy", "observability");
     await setSettingText("HTTP proxy", "http://proxyuser:e2e-proxy-pass@192.0.2.10:3128", "observability");
 
-    await waitForAgenticChatSetting(
-      (settings) => (settings as unknown as SettingsSnapshot).observability.proxyUrl === "http://192.0.2.10:3128",
-      "The proxy URL kept its credentials after save",
-    );
-    expect(await readSecret(OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID)).toBe("proxyuser:e2e-proxy-pass");
-    const stored = await readStoredData();
-    expect(JSON.stringify(stored)).not.toContain("e2e-proxy-pass");
-    expect((stored.observability as { proxyUrl?: string }).proxyUrl).toBe("http://192.0.2.10:3128");
-
-    // The redrawn field shows the URL without credentials and says they are stored.
+    // The redraw runs only after the save resolves, so once the field shows the
+    // stored state, data.json and the secret store hold this write.
     await browser.waitUntil(
       async () => {
         const row = await readSectionRow("observability", "HTTP proxy");
@@ -674,6 +666,13 @@ describe("agentic-chat settings UI", function () {
       },
       { timeout: 5_000, timeoutMsg: "The HTTP proxy field did not show the stored-credentials state" },
     );
+    expect(
+      ((await readAgenticChatSettings()) as unknown as SettingsSnapshot).observability.proxyUrl,
+    ).toBe("http://192.0.2.10:3128");
+    expect(await readSecret(OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID)).toBe("proxyuser:e2e-proxy-pass");
+    const stored = await readStoredData();
+    expect(JSON.stringify(stored)).not.toContain("e2e-proxy-pass");
+    expect((stored.observability as { proxyUrl?: string }).proxyUrl).toBe("http://192.0.2.10:3128");
     if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
       await browser.saveScreenshot(`${process.env.AGENTIC_CHAT_SCREENSHOT_DIR}/settings-proxy-credentials.png`);
     }
