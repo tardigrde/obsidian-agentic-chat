@@ -161,6 +161,19 @@ describe("search_tools", () => {
     expect(text).toContain("Call them by name from your next step");
   });
 
+  it("says a tool named in the query is already loaded, and loads nothing else", async () => {
+    const loaded = new LoadedToolSet();
+    loaded.add(["import_document"]);
+    const catalog = [tool("import_document", "Extract document text."), ...mcpCatalog()];
+    const search = createSearchToolsTool({ getDeferredTools: () => catalog, loaded });
+
+    const result = await search.execute("1", { query: "import_document" });
+
+    const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+    expect(text).toContain("import_document is already loaded");
+    expect(result.details).toEqual({ query: "import_document", loaded: [] });
+  });
+
   it("honors a smaller limit", async () => {
     const search = createSearchToolsTool({ getDeferredTools: () => mcpCatalog(), loaded: new LoadedToolSet() });
     const result = await search.execute("1", { query: "document", limit: 2 });

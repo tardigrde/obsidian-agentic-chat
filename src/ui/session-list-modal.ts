@@ -77,6 +77,11 @@ export class SessionListModal extends Modal {
     const list = this.listEl;
     if (!list) return;
     list.empty();
+    if (!list.dataset.acArrows) {
+      // Up and Down move focus between the loadable rows.
+      list.dataset.acArrows = "1";
+      list.addEventListener("keydown", (event) => moveRowFocus(list, event));
+    }
     const rows = sessionRows(this.sessions, this.query, this.activePath);
     if (rows.length === 0) {
       list.createEl("p", { cls: "agentic-chat-session-empty", text: emptySessionMessage(this.sessions.length) });
@@ -95,9 +100,18 @@ export class SessionListModal extends Modal {
       if (session.unreadable) {
         row.addClass("is-unreadable");
       } else {
-        main.addEventListener("click", () => {
+        const load = (): void => {
           this.callbacks.load(session);
           this.close();
+        };
+        main.addEventListener("click", load);
+        // Keyboard users (chaos A2): the row is a button; Enter or Space loads it.
+        main.setAttribute("role", "button");
+        main.tabIndex = 0;
+        main.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          load();
         });
         this.addRenameButton(row, session, titleEl);
       }
@@ -213,4 +227,15 @@ export class SessionListModal extends Modal {
       void commit(true);
     });
   }
+}
+
+function moveRowFocus(list: HTMLElement, event: KeyboardEvent): void {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const rows = Array.from(list.querySelectorAll<HTMLElement>(".agentic-chat-session-main[role='button']"));
+  const index = rows.indexOf(event.target as HTMLElement);
+  if (index === -1) return;
+  const next = rows[index + (event.key === "ArrowDown" ? 1 : -1)];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
 }
