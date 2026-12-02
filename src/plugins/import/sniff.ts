@@ -83,7 +83,7 @@ export function sniffSource(tree: FileTree): SniffResult {
     kind: "nothing",
     error:
       "No agent plugin package found in this source. An Agent Plugins package has a " +
-      "plugin.json with a 1.0.0 schema at its root, or a skills/<name>/SKILL.md directory. " +
+      "plugin.json with an Agent Plugins schema at its root, or a skills/<name>/SKILL.md directory. " +
       `Files seen: ${sample || "(empty)"}.`,
   };
 }

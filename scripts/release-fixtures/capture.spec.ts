@@ -10,7 +10,17 @@ import { expect, it } from "vitest";
 import * as schema from "../src/settings-schema";
 import * as secrets from "../src/secrets/secret-store";
 import * as sessions from "../src/session/session-manager";
-import { FakeAdapter as MemoryAdapter } from "./support/fake-adapter";
+
+/** The in-memory adapter moved (test/helpers/memory-adapter → test/support/fake-adapter); load whichever the tag has. */
+async function memoryAdapter(): Promise<{ asDataAdapter(): unknown; files: Map<string, string> }> {
+  const modules = import.meta.glob(["./support/fake-adapter.ts", "./helpers/memory-adapter.ts"]);
+  for (const [file, load] of Object.entries(modules)) {
+    const loaded = (await load()) as Record<string, new () => { asDataAdapter(): unknown; files: Map<string, string> }>;
+    const Adapter = file.includes("fake-adapter") ? loaded.FakeAdapter : loaded.MemoryAdapter;
+    if (Adapter) return new Adapter();
+  }
+  throw new Error("no in-memory adapter in this release's tests");
+}
 
 const OUT = process.env.RELEASE_FIXTURE_OUT ?? "";
 const FAKE_KEY = "fixture-not-a-real-key";
@@ -50,7 +60,7 @@ it("captures data.json and a session JSONL", async () => {
   );
 
   // One session with every entry type this release can write.
-  const adapter = new MemoryAdapter();
+  const adapter = await memoryAdapter();
   const manager = new sessions.ObsidianSessionManager(
     adapter.asDataAdapter(),
     "sessions",
