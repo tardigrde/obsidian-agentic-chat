@@ -58,6 +58,7 @@ export default defineConfig({
       {
         text: "Development",
         items: [
+          { text: "1.0.0 release notes", link: "/development/release-notes-1.0.0" },
           { text: "Development guide", link: "/development/" },
           { text: "Testing", link: "/development/testing" },
           { text: "Code comments", link: "/development/comments" },
