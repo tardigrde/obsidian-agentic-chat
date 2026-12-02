@@ -5,6 +5,12 @@
   "rebaseWhen": "conflicted",
   "packageRules": [
     {
+      "description": "typescript stays on 5.x for typescript-eslint, madge and the comment-budget script; TS 7 is used through the typescript-7 alias (scripts/tsc7.mjs). A major bump fails npm install with peer conflicts (#457)",
+      "matchPackageNames": ["typescript"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "vitest and @vitest/* peer each other; a split bump fails npm install with ERESOLVE (#163/#165)",
       "groupName": "vitest",
       "matchPackageNames": ["vitest", "@vitest/**"],
