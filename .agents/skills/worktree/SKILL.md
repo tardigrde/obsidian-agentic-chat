@@ -17,7 +17,8 @@ npm run worktree:cleanup -- --dry-run        # then --apply for the safe ones
 `new` creates `<repo-parent>/<repo-name>-worktrees/<name>` on `wt/<name>` and
 symlinks each `config/worktree-links` entry (`node_modules`, `.obsidian-cache`,
 `.env`). `--base`, `--path`, `--branch`, and `--json` change the defaults.
-`npm run worktree:list` shows every worktree and its bucket.
+`npm run worktree:list` shows path, branch, head, dirty state, and mtime. Use
+`worktree:cleanup -- --dry-run` for buckets.
 
 `env` loads `.env` from the current worktree, does not overwrite exported
 variables, and never prints values.

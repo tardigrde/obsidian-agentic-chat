@@ -57,10 +57,10 @@ makes it stale; ask for a new review at the new head.
 
 ### Order for each PR
 
-1. Keep the PR a **draft** while you implement. A draft gets no OpenCode run and
-   no `e2e`, so it costs nothing.
-2. When the fast checks pass locally, run `gh pr ready <pr>`. That starts `ci`,
-   `e2e`, and the OpenCode finder (`OpenCode review`) on the head.
+1. Keep the PR a **draft** while you implement. A draft skips `e2e` and the
+   OpenCode finder. `ci`, `witness`, and the review report still run.
+2. When the fast checks pass locally, run `gh pr ready <pr>`. That starts `e2e`
+   and the OpenCode finder (`OpenCode review`) on the head.
 3. Run `npm run delegate -- review` only after `ci` and `e2e` are green. It waits
    for the finder (up to `DELEGATE_OPENCODE_WAIT` seconds, default 600) and gives
    the reviewer the finder's state on the first line of

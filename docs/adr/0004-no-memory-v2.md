@@ -1,6 +1,7 @@
 # 0004 — Do not merge memory v2
 
-- Status: Accepted
+- Status: Accepted. Superseded by the 2026-11 feature cut (slice 5): the memory
+  store and `search_memory` were removed; durable facts go in `AGENTS.md`.
 - Date: 2026-11-07
 - Issue: #143, #145
 

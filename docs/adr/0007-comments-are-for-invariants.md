@@ -22,16 +22,15 @@ choices. A few comments documented known hacks, and nothing stopped new prose
 from piling up.
 
 A hard ban would push people to delete useful context or hide it behind
-directives. A warning on net growth changes the direction at low cost. It is
-compared with the base branch, so it needs no baseline file that conflicts
-between PRs.
+directives. A warning on net growth changes the direction at low cost, and the
+base-branch comparison needs no baseline file that conflicts between PRs.
 
 ## Consequences
 
 - Deleting or rewording a comment is free. Adding one warns.
 - A comment that needs more than three lines is a signal to write an ADR.
-- Tools that scan source text must ignore comments. See
-  `blankComments` in `scripts/lib/comments.mjs`.
+- Tools that scan source text must ignore comments. See `blankComments` in
+  `scripts/lib/comments.mjs`.
 - The cleanup procedure and its gotchas are in `docs/development/comments.md`.
 
 ## Links

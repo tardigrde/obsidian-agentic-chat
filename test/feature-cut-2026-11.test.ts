@@ -10,8 +10,7 @@ import { SETTINGS_SECTION_IDS } from "../src/settings-tabs";
 import { resolveCommand, retiredCommandHint, SLASH_COMMANDS } from "../src/ui/commands";
 
 /**
- * Witness for the November 2026 feature cut
- * (docs/development/feature-cut-2026-11.md). Each test proves that one removed
+ * Witness for the November 2026 feature cut. Each test proves that one removed
  * entry point is gone.
  */
 const commandNames = (): string[] => SLASH_COMMANDS.map((command) => command.name);
