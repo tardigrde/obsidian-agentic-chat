@@ -6,6 +6,7 @@ import {
   type SettingDefinitionRender,
   type SettingGroup,
 } from "obsidian";
+import { PROXY_URL_EXAMPLE } from "./network/proxy";
 
 /** Row builders shared by the settings tab and its section modules. */
 
@@ -61,6 +62,23 @@ export function boundedNumberRow(options: {
       });
     });
   });
+}
+
+/**
+ * The HTTP proxy URL row. Credentials typed into the URL (`user:pass@`) move to
+ * Obsidian secret storage on save; the description says when some are stored,
+ * like the secret fields do, because the field then shows the URL without them.
+ */
+export function proxyUrlControlDef(
+  key: string,
+  desc: string,
+  proxy: { proxyCredentials?: string },
+  extra: Omit<SettingDefinitionControl, "name" | "desc" | "control"> = {},
+): SettingDefinitionControl {
+  const status = proxy.proxyCredentials?.trim()
+    ? " Proxy credentials are stored with Obsidian secret storage. Enter a URL with user:pass@ to replace them, or clear the URL to forget them."
+    : " Credentials in the URL (user:pass@) are moved to Obsidian secret storage.";
+  return controlDef("HTTP proxy", { type: "text", key, placeholder: PROXY_URL_EXAMPLE }, `${desc}${status}`, extra);
 }
 
 export function headingRow(name: string): SettingDefinitionRender {

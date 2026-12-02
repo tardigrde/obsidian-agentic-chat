@@ -16,6 +16,7 @@ import { createAskUserTool, type AskUserHandler } from "../tools/ask-user-tool";
 import { createSkillTool } from "../tools/skill-tool";
 import { createCurrentTimeTool } from "../tools/current-time-tool";
 import { createMcpFetcher } from "../mcp/fetcher";
+import { effectiveProxy } from "../network/proxy";
 import { createMcpToolsWithDiagnostics, type McpServerDiagnostic } from "../mcp/tools";
 import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/settings";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
@@ -93,9 +94,7 @@ export async function loadAgentRuntimeResources(
   // adapter guard keeps minimal test harnesses working.
   const adapter = app.vault.adapter;
   const instructionsOverlay = adapter ? formatInstructionsOverlay(await loadVaultInstructions(adapter)) : "";
-  const mcpProxySettings = settings.mcp.proxyUrl
-    ? settings.mcp
-    : { proxyUrl: settings.network.proxyUrl, noProxy: settings.network.noProxy };
+  const mcpProxySettings = effectiveProxy(settings.mcp, settings.network);
   // Plugin mcp.json is the source of truth for server shape; client-owned
   // state (enabled/approval/auth/knownTools/oauth) lives in settings.plugins.mcpState
   // keyed by stable id. There is no second server list in settings.

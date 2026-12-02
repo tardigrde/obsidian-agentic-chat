@@ -9,12 +9,40 @@ export interface ProxySettings {
   proxyUrl: string;
   /** Comma-separated hosts/domains that bypass the proxy. */
   noProxy: string;
+  /**
+   * Runtime-only `user:pass` (still percent-encoded) for {@link proxyUrl},
+   * hydrated from Obsidian secretStorage. The proxied fetcher puts it back
+   * into the URL in memory; it is never persisted (see {@link StoredProxySettings}).
+   */
+  proxyCredentials?: string;
 }
+
+/**
+ * A proxy pair as the settings hold it. Credentials typed into the URL are
+ * moved into Obsidian secret storage on save; data.json keeps only the URL
+ * without userinfo and the secret id (#471).
+ */
+export interface StoredProxySettings extends ProxySettings {
+  /**
+   * Secret id in Obsidian secretStorage for the proxy userinfo. Optional so a
+   * pre-#471 shape stays valid; `ensureSecretRefs` fills the scope default.
+   */
+  proxyCredentialsSecretId?: string;
+}
+
+export const NETWORK_PROXY_CREDENTIALS_SECRET_ID = "agentic-chat-network-proxy-credentials";
+export const MCP_PROXY_CREDENTIALS_SECRET_ID = "agentic-chat-mcp-proxy-credentials";
+export const OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID = "agentic-chat-observability-proxy-credentials";
 
 export const DEFAULT_PROXY_SETTINGS: Readonly<ProxySettings> = {
   proxyUrl: "",
   noProxy: "localhost,127.0.0.1,::1",
 };
+
+/** A persisted proxy secret id, or the scope's default when absent or blank. */
+export function proxySecretIdSetting(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
 
 /**
  * Settings-input example. Plain http is the ONLY proxy scheme
@@ -62,5 +90,32 @@ export function normalizeNoProxy(input: string | undefined, fallback: string = D
  * otherwise the subsystem inherits the global network proxy wholesale.
  */
 export function effectiveProxy(override: ProxySettings, base: ProxySettings): ProxySettings {
-  return override.proxyUrl ? { proxyUrl: override.proxyUrl, noProxy: override.noProxy } : base;
+  return override.proxyUrl
+    ? { proxyUrl: override.proxyUrl, noProxy: override.noProxy, proxyCredentials: override.proxyCredentials }
+    : { proxyUrl: base.proxyUrl, noProxy: base.noProxy, proxyCredentials: base.proxyCredentials };
+}
+
+const URL_USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i;
+
+/**
+ * Split `user:pass@` out of a proxy URL by string surgery, so the rest of the
+ * URL keeps the exact form the user typed. A URL without userinfo comes back
+ * unchanged with empty userinfo.
+ */
+export function splitProxyUserinfo(url: string): { url: string; userinfo: string } {
+  const match = URL_USERINFO.exec(url);
+  if (!match) return { url, userinfo: "" };
+  return { url: match[1] + url.slice(match[0].length), userinfo: match[2] };
+}
+
+/**
+ * The URL a proxied connection dials: the stored URL with its credentials put
+ * back in memory only. Userinfo typed into the URL itself wins.
+ */
+export function proxyConnectionUrl(settings: ProxySettings): string {
+  const url = settings.proxyUrl.trim();
+  const credentials = settings.proxyCredentials?.trim() ?? "";
+  if (!url || !credentials || splitProxyUserinfo(url).userinfo) return url;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(url);
+  return scheme ? `${scheme[0]}${credentials}@${url.slice(scheme[0].length)}` : url;
 }

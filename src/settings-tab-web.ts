@@ -1,7 +1,7 @@
 import type { SettingDefinitionItem } from "obsidian";
-import { DEFAULT_PROXY_SETTINGS, PROXY_URL_EXAMPLE } from "./network/proxy";
+import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import type { ObservabilityBackend, ObservabilityPayloadMode } from "./observability/settings";
-import { controlDef, row, warning } from "./settings-definition-kit";
+import { controlDef, proxyUrlControlDef, row, warning } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
 import { WEB_SEARCH_PROVIDER_LABELS, WEB_SEARCH_PROVIDERS } from "./tools/web-search";
 import { normalizeAllowedHosts } from "./tools/web-allowlist";
@@ -169,10 +169,10 @@ export function observabilityDefinitions(
       { type: "slider", key: "observability.sampleRate", min: 0, max: 100, step: 1 },
       "Percentage of agent turns to export.",
     ),
-    controlDef(
-      "HTTP proxy",
-      { type: "text", key: "observability.proxyUrl", placeholder: PROXY_URL_EXAMPLE },
+    proxyUrlControlDef(
+      "observability.proxyUrl",
       "Optional observability-only override. Leave empty to inherit the global network proxy from the Models tab.",
+      settings.observability,
     ),
     controlDef(
       "No proxy",

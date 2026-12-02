@@ -1,6 +1,6 @@
 import type { App } from "obsidian";
 import type { AgenticChatSettings } from "../settings-schema";
-import type { WebSettings } from "../settings-schema";
+import type { NetworkSettings, WebSettings } from "../settings-schema";
 import type { McpOAuthSettings, McpServerState, McpSettings } from "../mcp/settings";
 import type { PluginSettings } from "../plugins/settings";
 import {
@@ -13,6 +13,12 @@ import {
   mcpSecretId,
   normalizeSecretId,
 } from "./secret-ids";
+import {
+  MCP_PROXY_CREDENTIALS_SECRET_ID,
+  NETWORK_PROXY_CREDENTIALS_SECRET_ID,
+  OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
+  splitProxyUserinfo,
+} from "../network/proxy";
 import {
   OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID,
   OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID,
@@ -123,7 +129,26 @@ export const SETTINGS_SECRET_SLOTS: readonly SettingsSecretSlot[] = [
     secretIdPath: ["observability", "authHeaderValueSecretId"],
     defaultSecretId: OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID,
   },
+  // Proxy userinfo (#471): settingsForStorage moves it out of the URL first.
+  {
+    valuePath: ["network", "proxyCredentials"],
+    secretIdPath: ["network", "proxyCredentialsSecretId"],
+    defaultSecretId: NETWORK_PROXY_CREDENTIALS_SECRET_ID,
+  },
+  {
+    valuePath: ["mcp", "proxyCredentials"],
+    secretIdPath: ["mcp", "proxyCredentialsSecretId"],
+    defaultSecretId: MCP_PROXY_CREDENTIALS_SECRET_ID,
+  },
+  {
+    valuePath: ["observability", "proxyCredentials"],
+    secretIdPath: ["observability", "proxyCredentialsSecretId"],
+    defaultSecretId: OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
+  },
 ];
+
+/** Settings scopes whose `proxyUrl` may carry `user:pass@` the user typed. */
+const PROXY_SCOPES = ["network", "mcp", "observability"] as const;
 
 /** Omit plaintext secret keys from a settings shape; persisted JSON must never carry them. */
 type WithoutPlaintext<T, K extends keyof T> = Omit<T, K>;
@@ -147,12 +172,13 @@ export type PersistedSettings = WithoutPlaintext<
   AgenticChatSettings,
   "openrouterApiKey" | "openaiCompatibleApiKey"
 > & {
+  network: WithoutPlaintext<NetworkSettings, "proxyCredentials">;
   web: WithoutPlaintext<WebSettings, "searchApiKey">;
   observability: WithoutPlaintext<
     ObservabilitySettings,
-    "langfusePublicKey" | "langfuseSecretKey" | "authHeaderValue"
+    "langfusePublicKey" | "langfuseSecretKey" | "authHeaderValue" | "proxyCredentials"
   >;
-  mcp: McpSettings;
+  mcp: WithoutPlaintext<McpSettings, "proxyCredentials">;
   // Optional: pre-S7 data.json predates client-owned plugin server state.
   plugins: Omit<PluginSettings, "mcpState"> & { mcpState?: Record<string, PersistedMcpServerState> };
 };
@@ -165,6 +191,7 @@ export function hydrateSettingsSecrets(settings: AgenticChatSettings, store: Sec
 
 export function settingsForStorage(settings: AgenticChatSettings, store: SecretStore): PersistedSettings {
   ensureSecretRefs(settings);
+  takeProxyUserinfo(settings);
   // Clone as runtime shape; every plaintext key is deleted below before the
   // PersistedSettings cast at return, so the cast is covered by construction.
   const stored: AgenticChatSettings = cloneSettings(settings);
@@ -174,6 +201,24 @@ export function settingsForStorage(settings: AgenticChatSettings, store: SecretS
     if (storedState) storeMcpRecordSecrets(id, state, storedState, store);
   }
   return stored;
+}
+
+/**
+ * Move `user:pass@` out of each proxy URL into its runtime credentials slot,
+ * which the secret slots below then persist to secret storage. Runs on every
+ * save, so it covers the settings UI and the one-time on-load rewrite of an
+ * older data.json alike (#471). A URL without userinfo keeps the stored
+ * credentials; an empty URL forgets them.
+ */
+function takeProxyUserinfo(settings: AgenticChatSettings): void {
+  for (const scope of PROXY_SCOPES) {
+    const proxy = settings[scope];
+    if (!proxy || typeof proxy.proxyUrl !== "string") continue;
+    const { url, userinfo } = splitProxyUserinfo(proxy.proxyUrl);
+    proxy.proxyUrl = url;
+    if (userinfo) proxy.proxyCredentials = userinfo;
+    if (!url.trim()) proxy.proxyCredentials = "";
+  }
 }
 
 export function ensureSecretRefs(settings: AgenticChatSettings): void {

@@ -1,7 +1,7 @@
 import type { WebFetcher, WebHttpRequest, WebHttpResponse } from "../tools/web-fetch";
 import { optionalNodeRequire } from "../platform/node-runtime";
 import { createObsidianFetcher } from "../tools/web-fetch";
-import type { ProxySettings } from "../network/proxy";
+import { proxyConnectionUrl, type ProxySettings } from "../network/proxy";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
 import { errorMessage } from "../utils/errors";
 // H3: MCP transient retries (429/5xx + Retry-After, 500ms→8s+jitter) are owned by
@@ -22,7 +22,7 @@ export function createProxiedFetcher(
   settings: ProxyFetchSettings,
   fallback: WebFetcher = createObsidianFetcher(),
 ): WebFetcher {
-  const proxyUrl = settings.proxyUrl.trim();
+  const proxyUrl = proxyConnectionUrl(settings);
   if (!proxyUrl) return fallback;
   return async (request, signal) => {
     if (!shouldProxyMcpRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);

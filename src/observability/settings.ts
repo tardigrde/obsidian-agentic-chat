@@ -1,4 +1,11 @@
-import { DEFAULT_PROXY_SETTINGS, type ProxySettings, normalizeNoProxy, normalizeProxyUrl } from "../network/proxy";
+import {
+  DEFAULT_PROXY_SETTINGS,
+  OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
+  type StoredProxySettings,
+  normalizeNoProxy,
+  normalizeProxyUrl,
+  proxySecretIdSetting,
+} from "../network/proxy";
 
 export const OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID = "agentic-chat-langfuse-public-key";
 export const OBSERVABILITY_LANGFUSE_SECRET_KEY_SECRET_ID = "agentic-chat-langfuse-secret-key";
@@ -7,7 +14,7 @@ export const OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID = "agentic-chat-observabi
 export type ObservabilityBackend = "langfuse" | "otlp";
 export type ObservabilityPayloadMode = "metadata" | "redacted-previews" | "full-content";
 
-export interface ObservabilitySettings extends ProxySettings {
+export interface ObservabilitySettings extends StoredProxySettings {
   /** Opt-in telemetry export. Off by default; no endpoint is built in. */
   enabled: boolean;
   /** Langfuse is a convenience preset over OTLP/HTTP JSON. */
@@ -48,6 +55,8 @@ export const DEFAULT_OBSERVABILITY_SETTINGS: ObservabilitySettings = {
   backend: "langfuse",
   endpoint: "",
   ...DEFAULT_PROXY_SETTINGS,
+  proxyCredentialsSecretId: OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
+  proxyCredentials: "",
   sampleRate: 100,
   payloadMode: "metadata",
   langfusePublicKeySecretId: OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID,
@@ -72,6 +81,11 @@ export function healObservabilitySettings(
     endpoint: normalizeObservabilityEndpoint(stored?.endpoint),
     proxyUrl: normalizeProxyUrl(stored?.proxyUrl),
     noProxy: normalizeNoProxy(stored?.noProxy),
+    proxyCredentialsSecretId: proxySecretIdSetting(
+      stored?.proxyCredentialsSecretId,
+      OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
+    ),
+    proxyCredentials: "",
     sampleRate: clampSampleRate(stored?.sampleRate),
     payloadMode: healPayloadMode(stored?.payloadMode),
     langfusePublicKeySecretId: stringSetting(

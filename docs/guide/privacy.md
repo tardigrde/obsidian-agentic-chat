@@ -12,9 +12,9 @@ egress. Every tool call renders inline, and mutating calls need approval.
   model is not in the cache. It has no vault content.
 - Web access, MCP, and observability export are off by default. Ollama keeps
   prompts, notes, and tool results on your device if its server is local.
-- API keys, MCP secrets, web-search keys, and OAuth tokens use Obsidian secret
-  storage. Two exceptions are plain text: a literal header in a package's
-  `mcp.json`, and a user name or password in a proxy URL (`data.json`).
+- API keys, MCP secrets, web-search keys, OAuth tokens, and the user name and
+  password in a proxy URL use Obsidian secret storage. One exception is plain
+  text: a literal header in a package's `mcp.json`.
 - `data.json` stores secret ids and non-secret settings, not secret values.
 
 ## OpenRouter routing

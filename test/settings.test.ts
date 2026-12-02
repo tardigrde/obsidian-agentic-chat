@@ -232,6 +232,8 @@ describe("mergeSettings — network proxy", () => {
     expect(mergeSettings(null).network).toEqual({
       proxyUrl: "",
       noProxy: "localhost,127.0.0.1,::1",
+      proxyCredentialsSecretId: "agentic-chat-network-proxy-credentials",
+      proxyCredentials: "",
     });
   });
 
@@ -246,6 +248,8 @@ describe("mergeSettings — network proxy", () => {
     expect(merged.network).toEqual({
       proxyUrl: "http://192.0.2.10:3128/",
       noProxy: "localhost,*.internal.example",
+      proxyCredentialsSecretId: "agentic-chat-network-proxy-credentials",
+      proxyCredentials: "",
     });
     expect(mergeSettings({ network: { proxyUrl: "socks://proxy:1080", noProxy: "" } }).network.proxyUrl).toBe("");
   });
@@ -327,6 +331,8 @@ describe("mergeSettings — MCP", () => {
       enabled: true,
       proxyUrl: "http://192.0.2.10:3128/",
       noProxy: "localhost,*.internal.example",
+      proxyCredentialsSecretId: "agentic-chat-mcp-proxy-credentials",
+      proxyCredentials: "",
     });
     expect(JSON.stringify(merged)).not.toContain("mcp.servers");
 
@@ -369,6 +375,8 @@ describe("mergeSettings — MCP", () => {
       enabled: true,
       proxyUrl: "http://192.0.2.10:3128/",
       noProxy: "localhost,*.internal.example",
+      proxyCredentialsSecretId: "agentic-chat-mcp-proxy-credentials",
+      proxyCredentials: "",
     });
 
     expect(mergeSettings({ mcp: { enabled: true, proxyUrl: "socks://proxy:1080", noProxy: "" } }).mcp.proxyUrl).toBe("");
