@@ -1049,7 +1049,7 @@ export class ChatView extends ItemView {
   // --- transcript entry points (the TranscriptView owns the pane) ---
 
   private renderTranscript(messages: AgentMessage[]): void {
-    this.transcript.renderTranscript(messages);
+    this.transcript.renderTranscript(messages, this.service.approvalRecords());
   }
 
   private renderOutgoingUserMessage(

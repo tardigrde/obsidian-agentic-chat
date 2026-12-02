@@ -15,6 +15,13 @@ describe("normalizeVaultPath", () => {
     expect(() => normalizeVaultPath("/etc/passwd")).toThrow(/vault-relative/);
   });
 
+  it("rejects Windows drive and network paths as absolute", () => {
+    for (const path of ["C:\\Users\\me\\notes.md", "c:/notes.md", "D:", "\\\\server\\share\\x.md"]) {
+      expect(() => normalizeVaultPath(path), path).toThrow(/vault-relative/);
+    }
+    expect(normalizeVaultPath("C-notes.md")).toBe("C-notes.md");
+  });
+
   it("rejects parent-directory escapes", () => {
     expect(() => normalizeVaultPath("../secrets.md")).toThrow(/'\.\.'/);
     expect(() => normalizeVaultPath("Folder/../../escape.md")).toThrow(/'\.\.'/);

@@ -1694,7 +1694,7 @@ body.is-mobile,
   width: var(--ac-line);
   height: var(--ac-line);
   overflow: hidden;
-  clip-path: inset(50%);
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 

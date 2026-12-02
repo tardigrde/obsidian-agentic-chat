@@ -1,4 +1,5 @@
 import { setIcon } from "obsidian";
+import { isDeclinedRecord, type ApprovalRecord } from "../agent/approval-outcomes";
 import { DENIED_OR_STOPPED_RESULTS } from "../agent/tool-call-controller";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText } from "./assistant-markdown";
@@ -10,13 +11,14 @@ import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { acHook } from "./test-hooks";
 
 /** How the user settled an approval, as recorded on the step row. */
-export type ApprovalRecord = "allowed" | "always" | "denied" | "stopped";
+export type { ApprovalRecord };
 
 const APPROVAL_RECORD_TEXT: Record<ApprovalRecord, string> = {
   allowed: "Allowed by you",
   always: "Allowed by you (always)",
   denied: "Denied by you",
   stopped: "Stopped by you",
+  blocked: "Blocked by your settings",
 };
 
 /** The line's own state, from the status vocabulary. */
@@ -298,8 +300,8 @@ export class ActivityLine {
     if (!step) return;
     // The dispatch call returns at once; the child's own status lives on its row.
     const failed = isError;
-    const approval = step.row.dataset.acApproval;
-    step.declined = failed && (approval === "denied" || approval === "stopped" || DENIED_OR_STOPPED_RESULTS.has(result.trim()));
+    const approval = step.row.dataset.acApproval as ApprovalRecord | undefined;
+    step.declined = failed && (isDeclinedRecord(approval) || DENIED_OR_STOPPED_RESULTS.has(result.trim()));
     if (step.name === SUBAGENT_TOOL_NAME && !isError) {
       const children = subagentChildren((resultObject as { details?: unknown } | undefined)?.details);
       if (children.length > 0) this.childView(step).update(children[0]);
@@ -390,9 +392,9 @@ export class ActivityLine {
       step.head.after(line);
     }
     line.setText(APPROVAL_RECORD_TEXT[outcome]);
-    line.toggleClass("is-denied", outcome === "denied" || outcome === "stopped");
+    line.toggleClass("is-denied", isDeclinedRecord(outcome));
     // A typed deny reason replaces the result text, so the card's outcome counts too.
-    if (outcome === "denied" || outcome === "stopped") step.declined = true;
+    if (isDeclinedRecord(outcome)) step.declined = true;
     this.refresh();
   }
 

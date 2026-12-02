@@ -1,3 +1,4 @@
+import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
 import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
 import { pluginsFolderHit } from "../vault/path";
 import { pluginsFolderMessage } from "../vault/private-rules";
@@ -57,7 +58,7 @@ export interface ToolApprovalRequest {
 
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
 
-export const STOPPED_APPROVAL_REASON = "The turn was stopped before approval.";
+export { STOPPED_APPROVAL_REASON };
 const DECLINED_REASON = "The user declined this action.";
 const DECLINED_MCP_REASON = "The user declined this MCP tool call.";
 /** Result texts of a call the user denied or stopped: expected, so not a failure. */

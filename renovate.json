@@ -3,6 +3,8 @@
   "extends": ["config:recommended"],
   "prHourlyLimit": 0,
   "rebaseWhen": "conflicted",
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on monday"] },
+  "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
       "description": "typescript stays on 5.x for typescript-eslint, madge and the comment-budget script; TS 7 is used through the typescript-7 alias (scripts/tsc7.mjs). A major bump fails npm install with peer conflicts (#457)",

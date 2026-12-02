@@ -75,7 +75,7 @@ export class TranscriptView {
   private turnLive = false;
   private turnBubbles: AssistantBubble[] = [];
   // Settled approvals by tool call id, so a re-render (tab switch) keeps the record line.
-  private readonly approvalOutcomes = new Map<string, ApprovalRecord>();
+  private approvalOutcomes = new Map<string, ApprovalRecord>();
   private turnError = false;
   private locallyRenderedUserMessages = 0;
   // Last error message rendered inside an assistant bubble. Used to suppress the
@@ -182,19 +182,31 @@ export class TranscriptView {
     const outcome = card.outcome;
     const id = card.toolCallId;
     const segment = id ? this.turnSegments.find((candidate) => candidate.hasStep(id)) : undefined;
-    if (outcome && id) {
-      this.approvalOutcomes.set(id, outcome);
-      if (this.approvalOutcomes.size > MAX_APPROVAL_OUTCOMES) {
-        const oldest = this.approvalOutcomes.keys().next().value;
-        if (oldest !== undefined) this.approvalOutcomes.delete(oldest);
-      }
-    }
+    if (outcome && id) this.rememberApprovalOutcome(id, outcome);
     if (outcome && id && segment) {
       card.el.remove();
       segment.recordApproval(id, outcome);
       return;
     }
     if (!card.el.isConnected) (this.activity?.approvalSlot ?? this.messagesEl).appendChild(card.el);
+  }
+
+  /**
+   * A call settled with no card (a rule blocked it): show the record on its
+   * live row, as replay will.
+   */
+  recordApprovalOutcome(id: string, outcome: ApprovalRecord): void {
+    this.rememberApprovalOutcome(id, outcome);
+    this.applyApprovalRecord(id);
+  }
+
+  private rememberApprovalOutcome(id: string, outcome: ApprovalRecord): void {
+    this.approvalOutcomes.delete(id);
+    this.approvalOutcomes.set(id, outcome);
+    if (this.approvalOutcomes.size > MAX_APPROVAL_OUTCOMES) {
+      const oldest = this.approvalOutcomes.keys().next().value;
+      if (oldest !== undefined) this.approvalOutcomes.delete(oldest);
+    }
   }
 
   private applyApprovalRecord(id: string): void {
@@ -302,7 +314,14 @@ export class TranscriptView {
     this.mountedBubbles.clear();
   }
 
-  renderTranscript(messages: AgentMessage[]): void {
+  /**
+   * Rebuild the pane. `approvals` are the session's recorded approval outcomes
+   * (from its audit events), so a replayed row shows the same "Denied by you"
+   * or "Blocked by your settings" line, and failed count, as the live row did.
+   * The session holds every record, so it replaces the live cache, uncapped.
+   */
+  renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>): void {
+    if (approvals) this.approvalOutcomes = new Map(approvals);
     this.destroyMountedBubbles();
     // The DOM is rebuilt, so no earlier local render is pending its message_end.
     // Leaving the count here makes a later externally delivered user message
