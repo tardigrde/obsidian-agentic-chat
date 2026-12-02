@@ -1,5 +1,6 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
+import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approval-outcomes";
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { collectArtifactIdsFromMessages } from "../artifacts/artifact-references";
@@ -577,6 +578,11 @@ export class ObsidianSessionManager {
     if (generation !== this.sessionGeneration || this.sessionFile !== sessionFile) return;
     this.entries.push(entry);
     this.leafId = entry.id;
+  }
+
+  /** One approval record per tool call, from this session's audit events. */
+  approvalRecords(): Map<string, ApprovalRecord> {
+    return approvalRecordsFromEntries(this.entries);
   }
 
   buildSessionContext(): SessionContext {

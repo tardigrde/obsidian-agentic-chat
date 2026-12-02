@@ -85,6 +85,14 @@ describe("TranscriptView approval records", () => {
     expect(outcomes.has("call-0")).toBe(false);
     expect(outcomes.has("call-249")).toBe(true);
   });
+
+  it("a session's records replace the previous session's, so an old id cannot label a new call", () => {
+    const view = new TranscriptView(document.createElement("div"), host());
+    view.recordApprovalOutcome("old-session-call", "denied");
+    view.renderTranscript([], new Map([["new-call", "blocked"]]));
+    const outcomes = (view as unknown as { approvalOutcomes: Map<string, string> }).approvalOutcomes;
+    expect([...outcomes]).toEqual([["new-call", "blocked"]]);
+  });
 });
 
 describe("TranscriptView scroll scheduling", () => {

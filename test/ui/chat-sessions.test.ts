@@ -58,6 +58,44 @@ describe("chat sessions", () => {
     expect(ui.calls()).toBe(0);
   });
 
+  it("reloads denied and blocked calls without counting them as failed", async () => {
+    ui = await mountChatView();
+    const path = "sessions/2026-11-01T10-00-00-000Z_bbbb.jsonl";
+    const audit = (id: string, decision: string, reason?: string) => ({
+      type: "action_audit",
+      id: `a-${id}-${decision}`,
+      parentId: null,
+      event: { category: "approval", action: "decision", decision, toolCallId: id, toolName: "write", touchedFiles: [], timestamp: "2026-11-01T10:00:00.000Z", ...(reason ? { reason } : {}) },
+    });
+    const call = (id: string) => ({ type: "toolCall", id, name: "write", arguments: { path: `Notes/${id}.md`, content: "x" } });
+    const result = (id: string, text: string) => ({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "write",
+      content: [{ type: "text", text }],
+      details: {},
+      isError: true,
+    });
+    await ui.adapter.write(
+      path,
+      sessionFile("bbbb", [
+        { type: "message", id: "m1", parentId: null, message: { role: "user", content: [{ type: "text", text: "write two notes" }], timestamp: 1 } },
+        { type: "message", id: "m2", parentId: "m1", message: { role: "assistant", content: [call("t-user"), call("t-rule")] } },
+        audit("t-user", "requested"),
+        audit("t-user", "denied", "not this folder"),
+        audit("t-rule", "denied", 'The "write" tool is disabled by your approval settings.'),
+        { type: "message", id: "m3", parentId: "m2", message: result("t-user", "not this folder") },
+        { type: "message", id: "m4", parentId: "m3", message: result("t-rule", 'The "write" tool is disabled by your approval settings.') },
+        { type: "message", id: "m5", parentId: "m4", message: { role: "assistant", content: [{ type: "text", text: "done" }] } },
+      ]),
+    );
+
+    await (ui.view as unknown as { loadSession: (path: string) => Promise<void> }).loadSession(path);
+    await settle();
+    expect(ui.$$('[data-ac="step-approval"]').map((el) => el.textContent)).toEqual(["Denied by you", "Blocked by your settings"]);
+    expect(ui.$$(".agentic-chat-activity-fail").map((el) => el.textContent).join("")).toBe("");
+  });
+
   it("history lists the earlier conversation and loading it restores the transcript", async () => {
     ui = await mountChatView({ turns: [replayTextTurn("first answer"), replayTextTurn("second answer")] });
     await ui.send("first conversation");

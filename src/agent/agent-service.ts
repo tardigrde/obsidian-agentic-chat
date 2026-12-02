@@ -1,3 +1,4 @@
+import type { ApprovalRecord } from "./approval-outcomes";
 import { TFile, Notice, type App, type EventRef } from "obsidian";
 import {
   type Agent,
@@ -381,6 +382,11 @@ export class AgentService {
    */
   getMessages(): AgentMessage[] {
     return conversationMessages(this.agent?.state.messages ?? []);
+  }
+
+  /** How each tool call's approval settled in this session (cards and rules). */
+  approvalRecords(): Map<string, ApprovalRecord> {
+    return this.sessionManager.approvalRecords();
   }
 
   isStreaming(): boolean {

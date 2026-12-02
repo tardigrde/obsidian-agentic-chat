@@ -124,10 +124,15 @@ function usageDetails(usage: Usage): Record<string, number> {
   };
 }
 
-export function statusForAssistant(message: AgentMessage): OtlpSpan["status"] {
+/**
+ * The span status of an assistant message. A provider error text can quote the
+ * prompt or a vault path, so metadata mode exports only the stop reason.
+ */
+export function statusForAssistant(message: AgentMessage, payloadMode: ObservabilityPayloadMode): OtlpSpan["status"] {
   if (message.role !== "assistant") return { code: "unset" };
   if (message.stopReason === "error" || message.stopReason === "aborted") {
-    return { code: "error", message: message.errorMessage ?? message.stopReason };
+    const text = payloadMode === "metadata" ? undefined : message.errorMessage;
+    return { code: "error", message: text ?? message.stopReason };
   }
   return { code: "ok" };
 }
