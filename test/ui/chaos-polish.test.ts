@@ -111,6 +111,14 @@ describe("denied and stopped calls", () => {
     expect(failedText()).toBe("");
   });
 
+  it("does not count a call a per-tool Deny blocked as failed, and says why", async () => {
+    await mount([write, replayTextTurn("ok")], { settings: { approval: { mutating: "ask", perTool: { write: "deny" } } as never } });
+    await ui.send("create a note");
+    await ui.idle();
+    expect(ui.$('[data-ac="step-approval"]')?.textContent).toBe("Blocked by your settings");
+    expect(failedText()).toBe("");
+  });
+
   it("still counts a call that failed", async () => {
     await mount([replayToolCallTurn("call-1", "read", { path: "Notes/missing.md" }), replayTextTurn("ok")]);
     await ui.send("read it");

@@ -742,6 +742,17 @@ describe("delete", () => {
     await expect(run(getTool(app, "delete"), { path: "Note.md" })).rejects.toThrow(/stat failed/);
   });
 
+  it("says the note is gone for good when Obsidian is set to delete permanently", async () => {
+    const app = makeApp({ files: { "Note.md": { content: "body" } } });
+    (app.vault as unknown as { getConfig: (key: string) => unknown }).getConfig = (key) =>
+      key === "trashOption" ? "none" : undefined;
+
+    const result = await run(getTool(app, "delete"), { path: "Note.md" });
+
+    expect(unwrapToolOutput(result.text)).toBe("Deleted Note.md (bypassed trash).");
+    expect(result.details).toMatchObject({ bypassedTrash: true });
+  });
+
   it("removes the note and says so when no trash works", async () => {
     const app = makeApp({ files: { "Note.md": { content: "body" } } });
     const onDisk = new Set(["Note.md"]);

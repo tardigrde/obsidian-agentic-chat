@@ -357,7 +357,10 @@ export class ChatTurn {
       case "tool_execution_update":
         transcript.ensureBubble().updateStep(event.toolCallId, event.partialResult);
         break;
-      case "tool_execution_end":
+      case "tool_execution_end": {
+        // A rule blocked the call with no card: its row says so, as replay will.
+        const blocked = this.deps.service().approvalRecords().get(event.toolCallId);
+        if (blocked === "blocked") transcript.recordApprovalOutcome(event.toolCallId, blocked);
         transcript.ensureBubble().endStep(
           event.toolCallId,
           toolResultText(event.result),
@@ -366,6 +369,7 @@ export class ChatTurn {
         );
         transcript.addToolResultUsage((event.result as { details?: unknown } | undefined)?.details);
         break;
+      }
       case "agent_end":
         transcript.endRun();
         this.deps.chrome().setRunning(false);

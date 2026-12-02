@@ -72,8 +72,10 @@ export class AgentObservabilityRuntime {
         "agentic.tool.name": input.toolName,
         "agentic.tool.call_id": input.toolCallId,
       });
-      if (input.reason) span.attributes["agentic.approval.reason"] = safePreview(input.reason);
-      this.endSpan(span, { code: input.decision === "denied" ? "error" : "ok", message: input.reason });
+      // A deny reason is user text or names a path: metadata mode keeps only the decision.
+      const reason = trace.settings.payloadMode === "metadata" ? undefined : input.reason;
+      if (reason) span.attributes["agentic.approval.reason"] = safePreview(reason);
+      this.endSpan(span, { code: input.decision === "denied" ? "error" : "ok", message: reason });
     } catch (error) {
       console.warn(`Agentic Chat observability approval event failed: ${errorMessage(error)}`);
     }
@@ -188,7 +190,7 @@ export class AgentObservabilityRuntime {
     addContentAttribute(generation, "langfuse.observation.output", output, trace.settings.payloadMode);
     addContentAttribute(trace.root, "langfuse.trace.output", output, trace.settings.payloadMode);
     generation.attributes["agentic.output_chars"] = output.length;
-    this.endSpan(generation, statusForAssistant(message));
+    this.endSpan(generation, statusForAssistant(message, trace.settings.payloadMode));
     trace.generationSpan = null;
   }
 

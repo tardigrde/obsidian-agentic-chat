@@ -68,6 +68,34 @@ describe("observability settings and OTLP export", () => {
     expect(observabilityAuthHeaders(settings.observability)).toEqual({ Authorization: "Bearer otel-token" });
   });
 
+  it("keeps error and deny text out of metadata-only traces", async () => {
+    const requests: WebHttpRequest[] = [];
+    const runtime = runtimeWithRequests(requests, {
+      observability: {
+        ...DEFAULT_SETTINGS.observability,
+        enabled: true,
+        backend: "langfuse",
+        endpoint: "https://langfuse.corp.example",
+        langfusePublicKey: "pk-lf-public",
+        langfuseSecretKey: "sk-lf-secret",
+        payloadMode: "metadata",
+      },
+    });
+
+    runtime.handleAgentEvent({ type: "agent_start" });
+    runtime.handleAgentEvent({ type: "message_start", message: assistantMessage("") });
+    runtime.recordApproval({ decision: "denied", toolCallId: "call-1", toolName: "read", reason: "Diary/2026 secret.md is private" });
+    runtime.handleAgentEvent({
+      type: "message_end",
+      message: { ...assistantMessage(""), stopReason: "error", errorMessage: "400: cannot read Diary/2026 secret.md" },
+    });
+    await runtime.flush();
+
+    const body = JSON.stringify(JSON.parse(requests[0].body ?? "{}"));
+    expect(body).not.toContain("secret.md");
+    expect(body).toContain("approval.decision");
+  });
+
   it("exports metadata-only Langfuse traces without prompt or answer text", async () => {
     const requests: WebHttpRequest[] = [];
     const runtime = runtimeWithRequests(requests, {

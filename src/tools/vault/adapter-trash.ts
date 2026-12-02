@@ -52,14 +52,16 @@ export function adapterDeletionMessage(path: string, disposition: "trash" | "rem
  * anything (a Linux desktop with no trash service), so a delete that did not
  * happen falls back to the vault's own `.trash` folder, then to permanent
  * removal. The caller reports the real outcome, never a delete that did not
- * happen.
+ * happen. With Obsidian set to delete permanently, `trashFile` removes the
+ * entry for good, so that is reported as "removed", not as trash.
  */
 export async function trashVaultEntry(app: App, entry: TAbstractFile): Promise<"trash" | "removed"> {
   const path = entry.path;
   const isFolder = entry instanceof TFolder;
+  const permanent = deletesPermanently(app);
   await app.fileManager.trashFile(entry);
   const adapter = app.vault.adapter;
-  if (!(await stillOnDisk(adapter, path))) return "trash";
+  if (!(await stillOnDisk(adapter, path))) return permanent ? "removed" : "trash";
   try {
     await adapter.trashLocal(path);
   } catch {
@@ -69,6 +71,15 @@ export async function trashVaultEntry(app: App, entry: TAbstractFile): Promise<"
   if (isFolder) await adapter.rmdir(path, false);
   else await adapter.remove(path);
   return "removed";
+}
+
+/**
+ * Obsidian's "Deleted files" setting (`trashOption`): `system`, `local`, or
+ * `none` (delete permanently). `getConfig` is not in the public typings.
+ */
+function deletesPermanently(app: App): boolean {
+  const vault = app.vault as unknown as { getConfig?: (key: string) => unknown };
+  return typeof vault.getConfig === "function" && vault.getConfig("trashOption") === "none";
 }
 
 /**

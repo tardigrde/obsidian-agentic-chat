@@ -2,6 +2,9 @@
 // https://github.com/lhr0909/pi-obsidian
 import { DEFAULT_PLUGINS_FOLDER, PLUGIN_ID } from "../constants";
 
+/** A Windows drive root (`C:`, `C:/...`). Obsidian file names cannot hold `:`. */
+const WINDOWS_DRIVE = /^[a-z]:(\/|$)/i;
+
 export interface VaultPathOptions {
   /** Permit paths inside this plugin's own folder (used for session storage). */
   allowPluginInternals?: boolean;
@@ -16,7 +19,8 @@ export function normalizeVaultPath(input: string, options: VaultPathOptions = {}
   const withoutAt = stripLeadingAt(input.trim());
   const withForwardSlashes = withoutAt.replaceAll("\\", "/");
 
-  if (withForwardSlashes.startsWith("/")) {
+  // `/x`, `\\server\share` (now `//server/share`), and drive paths like `C:\x`.
+  if (withForwardSlashes.startsWith("/") || WINDOWS_DRIVE.test(withForwardSlashes)) {
     throw new Error("Path must be vault-relative, not absolute.");
   }
 
