@@ -12,7 +12,7 @@ import {
 } from "../src/secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "../src/secrets/legacy-plaintext";
 import { clearMcpSecretSlots } from "../src/settings-mcp-edits";
-import { effectiveProxy, proxyConnectionUrl } from "../src/network/proxy";
+import { effectiveProxy, proxyConnectionUrl, splitProxyUserinfo } from "../src/network/proxy";
 import { AgenticChatSettingTab } from "../src/settings";
 
 describe("secret storage migration", () => {
@@ -473,6 +473,21 @@ describe("proxy credentials in secret storage (#471)", () => {
       expect(proxyConnectionUrl(settings.network)).toBe("http://u:p@proxy.example:3128/");
     },
   );
+
+  it.each([
+    ["http://proxy.example\\path@other.example", "http://proxy.example\\path@other.example", ""],
+    ["http://u:p@proxy.example\\path@other.example", "http://proxy.example\\path@other.example", "u:p"],
+    ["http://proxy.example/a@b?c=d@e", "http://proxy.example/a@b?c=d@e", ""],
+  ])("splits %s at the authority the URL parser sees", (typed, url, userinfo) => {
+    expect(splitProxyUserinfo(typed)).toEqual({ url, userinfo });
+    expect(new URL(splitProxyUserinfo(typed).url).host).toBe("proxy.example");
+  });
+
+  it("dials stored credentials with a retyped single-slash URL", () => {
+    expect(proxyConnectionUrl({ proxyUrl: "http:/proxy.example:3128", noProxy: "", proxyCredentials: "u%40c:p%3Aw" })).toBe(
+      "http://u%40c:p%3Aw@proxy.example:3128/",
+    );
+  });
 
   it("moves credentials out of a URL with surrounding whitespace", () => {
     const store = new MemorySecretStore();

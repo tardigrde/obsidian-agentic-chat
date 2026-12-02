@@ -95,12 +95,14 @@ export function effectiveProxy(override: ProxySettings, base: ProxySettings): Pr
     : { proxyUrl: base.proxyUrl, noProxy: base.noProxy, proxyCredentials: base.proxyCredentials };
 }
 
-const URL_USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i;
+// The authority ends at `/`, `?`, `#`, or `\` (the parser reads a backslash
+// as a path delimiter in http URLs), so an `@` after them is not userinfo.
+const URL_USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#\\]*)@/i;
 
 /**
  * Split `user:pass@` out of a proxy URL. The common `scheme://user:pass@host`
  * form is cut by string surgery, so the rest keeps the exact text the user
- * typed. Any other form the URL parser accepts (`http:/u:p@host`,
+ * typed. Any other http spelling the URL parser accepts (`http:/u:p@host`,
  * `http:u:p@host`, backslashes) falls back to the parser, so no accepted
  * spelling keeps credentials in the URL. No userinfo: the URL comes back
  * unchanged with empty userinfo.
@@ -130,5 +132,15 @@ export function proxyConnectionUrl(settings: ProxySettings): string {
   const credentials = settings.proxyCredentials?.trim() ?? "";
   if (!url || !credentials || splitProxyUserinfo(url).userinfo) return url;
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(url);
-  return scheme ? `${scheme[0]}${credentials}@${url.slice(scheme[0].length)}` : url;
+  if (scheme) return `${scheme[0]}${credentials}@${url.slice(scheme[0].length)}`;
+  // Another spelling the http parser accepts (`http:/host`): set the parts.
+  try {
+    const parsed = new URL(url);
+    const colon = credentials.indexOf(":");
+    parsed.username = colon < 0 ? credentials : credentials.slice(0, colon);
+    parsed.password = colon < 0 ? "" : credentials.slice(colon + 1);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
 }
