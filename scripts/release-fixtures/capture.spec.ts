@@ -10,7 +10,7 @@ import { expect, it } from "vitest";
 import * as schema from "../src/settings-schema";
 import * as secrets from "../src/secrets/secret-store";
 import * as sessions from "../src/session/session-manager";
-import { MemoryAdapter } from "./helpers/memory-adapter";
+import { FakeAdapter as MemoryAdapter } from "./support/fake-adapter";
 
 const OUT = process.env.RELEASE_FIXTURE_OUT ?? "";
 const FAKE_KEY = "fixture-not-a-real-key";
@@ -100,6 +100,14 @@ it("captures data.json and a session JSONL", async () => {
       updatedAt: "2026-11-01T00:00:00.000Z",
     });
   }
+  // Entry types added in later releases: written only when the release has them.
+  if (typeof optional.appendTabLabel === "function") await optional.appendTabLabel("Plan");
+  if (typeof optional.appendActionAuditEvent === "function") {
+    const approval = { category: "approval", action: "decision", toolCallId: "call-1", toolName: "read", touchedFiles: [], timestamp: "2026-11-01T00:00:00.000Z" };
+    await optional.appendActionAuditEvent({ ...approval, decision: "requested" });
+    await optional.appendActionAuditEvent({ ...approval, decision: "denied", reason: "Not this note." });
+  }
+  if (typeof optional.appendDiagnostics === "function") await optional.appendDiagnostics({ mcpServers: 0, tools: 12 });
   for (const [file, content] of adapter.files) {
     // One session per capture, under a stable name the upgrade test reads.
     if (file.endsWith(".jsonl")) writeFileSync(path.join(OUT, "sessions", "fixture.jsonl"), content);

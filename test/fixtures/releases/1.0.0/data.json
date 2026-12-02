@@ -1,0 +1,66 @@
+{
+  "settingsVersion": 1,
+  "provider": "openrouter",
+  "openrouterApiKeySecretId": "agentic-chat-openrouter-api-key",
+  "openrouterModel": "deepseek/deepseek-v4.1-flash",
+  "ollamaBaseUrl": "http://localhost:11434",
+  "ollamaModel": "llama3.1",
+  "openaiCompatibleBaseUrl": "http://localhost:3000/api",
+  "openaiCompatibleApiKeySecretId": "agentic-chat-openai-compatible-api-key",
+  "openaiCompatibleModel": "",
+  "openaiCompatibleContextWindow": 0,
+  "thinkingLevel": "off",
+  "privacy": {
+    "denyDataCollection": true,
+    "requireZDR": true,
+    "allowFallbacks": true
+  },
+  "approval": {
+    "mutating": "ask",
+    "perTool": {}
+  },
+  "plugins": {
+    "folder": ".agentic-plugins",
+    "enabled": {},
+    "sources": {},
+    "mcpState": {}
+  },
+  "ignoredGlobs": "",
+  "notifications": {
+    "enabled": true,
+    "costAlertUsd": 0,
+    "costCapUsd": 0
+  },
+  "compaction": {
+    "enabled": true
+  },
+  "network": {
+    "proxyUrl": "",
+    "noProxy": "localhost,127.0.0.1,::1"
+  },
+  "web": {
+    "enabled": false,
+    "searchProvider": "tavily",
+    "searchApiKeySecretId": "agentic-chat-web-search-api-key",
+    "searxngUrl": "",
+    "allowedHosts": ""
+  },
+  "mcp": {
+    "enabled": false,
+    "proxyUrl": "",
+    "noProxy": "localhost,127.0.0.1,::1"
+  },
+  "observability": {
+    "enabled": false,
+    "backend": "langfuse",
+    "endpoint": "",
+    "proxyUrl": "",
+    "noProxy": "localhost,127.0.0.1,::1",
+    "sampleRate": 100,
+    "payloadMode": "metadata",
+    "langfusePublicKeySecretId": "agentic-chat-langfuse-public-key",
+    "langfuseSecretKeySecretId": "agentic-chat-langfuse-secret-key",
+    "authHeaderName": "",
+    "authHeaderValueSecretId": "agentic-chat-observability-auth-header-value"
+  }
+}

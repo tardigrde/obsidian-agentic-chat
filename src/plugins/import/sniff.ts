@@ -33,7 +33,6 @@ export type SniffResult =
   | { kind: "marketplace"; name: string; sources: MarketplaceSourceEntry[] }
   | { kind: "nothing"; error: string };
 
-const AP_SCHEMA_MARKERS = ["https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "https://api.agent-plugins.org/schemas/1.0.0/plugin.schema.json"];
 
 const DECODER = new TextDecoder("utf-8");
 
@@ -99,8 +98,9 @@ function manifestAtRoot(tree: FileTree): ManifestFind {
   return { format: isAgentPlugins ? "agent-plugins" : "vscode", isAgentPlugins };
 }
 
+/** An Agent Plugins plugin.json of any version (a newer one is reported on load, not here). */
 function isAgentPluginsSchema(raw: string): boolean {
-  return AP_SCHEMA_MARKERS.some((marker) => raw.includes(marker));
+  return /https:\/\/(?:api\.)?agent-plugins\.org\/schemas\/\d+\.\d+\.\d+\/plugin\.schema\.json/.test(raw);
 }
 
 function candidate(tree: FileTree, root: string, format: ManifestFormat, isAgentPlugins: boolean): SniffedCandidate {

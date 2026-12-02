@@ -272,10 +272,10 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
     ),
     openaiCompatibleContextWindow: healContextWindow(stored?.openaiCompatibleContextWindow),
     privacy: { ...DEFAULT_SETTINGS.privacy, ...(stored?.privacy ?? {}) },
-    approval: healApprovalSettings(stored?.approval),
+    approval: keepUnknownKeys(stored?.approval, healApprovalSettings(stored?.approval), ["workingDirs"]),
     notifications: { ...DEFAULT_SETTINGS.notifications, ...stored?.notifications },
     compaction: { ...DEFAULT_SETTINGS.compaction, ...stored?.compaction },
-    network: healNetworkSettings(stored?.network),
+    network: keepUnknownKeys(stored?.network, healNetworkSettings(stored?.network)),
     web: {
       ...DEFAULT_SETTINGS.web,
       ...stored?.web,
@@ -287,13 +287,30 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
         typeof stored?.web?.allowedHosts === "string" ? stored.web.allowedHosts : "",
       ),
     },
-    mcp: healedMcp,
-    plugins: healedPlugins,
-    observability: healObservabilitySettings(sanitizeProxyLeaves(stored?.observability)),
+    mcp: keepUnknownKeys(stored?.mcp, healedMcp, ["servers"]),
+    plugins: keepUnknownKeys(stored?.plugins, healedPlugins),
+    observability: keepUnknownKeys(
+      stored?.observability,
+      healObservabilitySettings(sanitizeProxyLeaves(stored?.observability)),
+    ),
   };
   // Last pass: a persisted leaf whose type (or UI-bounded number) is invalid
   // falls back to the default, including leaves no dedicated heal covers yet.
   return healPrimitiveLeaves(merged, DEFAULT_SETTINGS);
+}
+
+/**
+ * Keys a newer 1.x wrote that this build does not know. They are kept, so a
+ * downgrade followed by a save does not lose them; the healed known keys win.
+ * `retired` keys are dropped on purpose (they have their own notices).
+ */
+function keepUnknownKeys<T extends object>(stored: unknown, healed: T, retired: readonly string[] = []): T {
+  if (!isRecord(stored)) return healed;
+  const unknown: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(stored)) {
+    if (!(key in healed) && !retired.includes(key)) unknown[key] = value;
+  }
+  return { ...unknown, ...healed };
 }
 
 function migrateSettings(

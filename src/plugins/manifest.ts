@@ -33,6 +33,33 @@ export const FIRST_PARTY_PACKAGE_NAMES: ReadonlySet<string> = new Set(["builtins
 /** The Agent Plugins spec version this client implements. */
 export const AGENT_PLUGINS_VERSION = "1.0.0";
 
+const SCHEMA_ID_PATTERN = /^https:\/\/(?:api\.)?agent-plugins\.org\/schemas\/(\d+)\.(\d+)\.(\d+)\/(plugin|mcp)\.schema\.json$/;
+
+/**
+ * The spec version an Agent Plugins `$schema` id names, or null when it is not
+ * one. A later 1.x only adds fields (semver), so this client loads it: unknown
+ * fields there are reported and ignored, not fatal.
+ */
+export function agentPluginsSchemaVersion(id: unknown, kind: "plugin" | "mcp"): [number, number, number] | null {
+  if (typeof id !== "string") return null;
+  const match = SCHEMA_ID_PATTERN.exec(id);
+  if (!match || match[4] !== kind) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/** Same major as this client: loadable. */
+function isSupportedSchema(id: unknown, kind: "plugin" | "mcp"): boolean {
+  return agentPluginsSchemaVersion(id, kind)?.[0] === AGENT_PLUGINS_MAJOR;
+}
+
+/** A 1.x newer than 1.0.0: its unknown fields are expected, not typos. */
+function isNewerMinorSchema(id: unknown, kind: "plugin" | "mcp"): boolean {
+  const version = agentPluginsSchemaVersion(id, kind);
+  return version !== null && version[0] === AGENT_PLUGINS_MAJOR && (version[1] > 0 || version[2] > 0);
+}
+
+const AGENT_PLUGINS_MAJOR = 1;
+
 /** Transports this client can actually connect to. Others are skipped + reported. */
 export const SUPPORTED_MCP_TRANSPORTS = ["streamable-http"] as const;
 
@@ -172,7 +199,7 @@ function manifestFromFields(value: Record<string, unknown>, nameValue: string): 
 
 function manifestSchemaProblem(value: Record<string, unknown>): string | null {
   const schema = value["$schema"];
-  if (schema === AGENT_PLUGINS_SCHEMA_ID) return null;
+  if (isSupportedSchema(schema, "plugin")) return null;
   if (typeof schema !== "string") return 'plugin.json must declare a "$schema" string.';
   return (
     `plugin.json targets unsupported Agent Plugins schema "${schema}". ` +
@@ -233,8 +260,14 @@ export function validateMcpConfig(raw: string, expectedSchemaId: string): Plugin
     };
   }
 
+  const schema = value["$schema"];
+  const newer = isNewerMinorSchema(schema, "mcp");
   const topLevelKeys = Object.keys(value);
-  if (topLevelKeys.length === 0 || topLevelKeys.some((key) => key !== "$schema" && key !== "mcpServers")) {
+  const unknownTopLevel = topLevelKeys.filter((key) => key !== "$schema" && key !== "mcpServers");
+  if (newer) {
+    for (const key of unknownTopLevel) reports.push({ severity: "warning", message: `mcp.json field "${key}" is not known to this version; ignored.` });
+  }
+  if (topLevelKeys.length === 0 || (!newer && unknownTopLevel.length > 0)) {
     return {
       ok: false,
       reason: 'mcp.json must be an object containing only "$schema" and "mcpServers".',
@@ -243,8 +276,8 @@ export function validateMcpConfig(raw: string, expectedSchemaId: string): Plugin
     };
   }
 
-  const schema = value["$schema"];
-  if (schema !== expectedSchemaId) {
+  const expectedMajor = agentPluginsSchemaVersion(expectedSchemaId, "mcp")?.[0];
+  if (schema !== expectedSchemaId && (!isSupportedSchema(schema, "mcp") || expectedMajor !== AGENT_PLUGINS_MAJOR)) {
     return {
       ok: false,
       reason:
@@ -267,12 +300,12 @@ export function validateMcpConfig(raw: string, expectedSchemaId: string): Plugin
 
   const servers: PluginMcpServer[] = [];
   for (const [key, entry] of Object.entries(mcpServers)) {
-    servers.push(validateMcpServerEntry(key, entry, reports));
+    servers.push(validateMcpServerEntry(key, entry, reports, newer));
   }
   return { ok: true, reason: null, servers, reports };
 }
 
-function validateMcpServerEntry(key: string, value: unknown, reports: PluginReportItem[]): PluginMcpServer {
+function validateMcpServerEntry(key: string, value: unknown, reports: PluginReportItem[], newer = false): PluginMcpServer {
   const problems: string[] = [];
   if (!isRecord(value)) {
     problems.push("server entry must be an object.");
@@ -287,7 +320,11 @@ function validateMcpServerEntry(key: string, value: unknown, reports: PluginRepo
     return { key, transport: "streamable-http", problems };
   }
 
-  problems.push(...misplacedFieldProblems(record, transport));
+  const misplaced = misplacedFieldProblems(record, transport);
+  // A newer 1.x may add server fields: warn and ignore them. In a 1.0.0 file an
+  // unknown field is most likely a typo, so it stays an error (per spec).
+  if (newer) for (const problem of misplaced) reports.push({ severity: "warning", message: `mcp.json server "${key}": ${problem} Ignored.` });
+  else problems.push(...misplaced);
   if (transport === "stdio") {
     validateStdioEntry(key, record, problems, reports);
   } else {
