@@ -109,7 +109,8 @@ export class SessionListModal extends Modal {
         main.setAttribute("role", "button");
         main.tabIndex = 0;
         main.addEventListener("keydown", (event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
+          // Only keys aimed at the row: the rename input inside it bubbles here too.
+          if (event.target !== main || (event.key !== "Enter" && event.key !== " ")) return;
           event.preventDefault();
           load();
         });
