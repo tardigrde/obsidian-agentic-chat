@@ -129,6 +129,15 @@ export function reviewGate({
   // One verdict per head: the first one is final, so asking again cannot flip it.
   const latest = candidates[0];
 
+  // A verdict is final when posted: an edit could turn a FAIL into a PASS, or
+  // an old comment into the first verdict at this head.
+  const edited = candidates.filter((comment) => comment.updatedAt && comment.updatedAt !== comment.createdAt);
+  if (edited.length > 0) {
+    errors.push(
+      `a verdict at head ${headSha.slice(0, 7)} was edited after it was posted; verdicts are final: push a new head and review it`,
+    );
+  }
+
   if (!latest && !authorIsBot) {
     errors.push(
       `no verdict at head ${headSha.slice(0, 7)}; run \`npm run delegate -- review\` after ci and e2e pass`,
@@ -234,6 +243,7 @@ function normalizeComment(item) {
     authorAssociation: item.author_association ?? "",
     body: item.body ?? "",
     createdAt: item.created_at ?? item.submitted_at ?? "",
+    updatedAt: item.updated_at ?? "",
   };
 }
 

@@ -98,9 +98,10 @@ A script computes the verdict from your findings; you do not write it.
 ```
 
 Every finding, confirmed or rejected, needs a command and its output: reading
-code is not proof. Answer every finder finding. The script refuses an
-incomplete review and posts nothing. A posted verdict is final for its head; a
-verdict never sets a label.
+code is not proof. Answer every finder finding at its own `file` and `line`;
+`blocks` is `true` or `false`. The script refuses an incomplete review and posts
+nothing. A posted verdict is final for its head, and the gate fails an edited
+one; a verdict never sets a label.
 
 ## Stop conditions
 

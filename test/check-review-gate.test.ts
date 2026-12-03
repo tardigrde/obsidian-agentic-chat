@@ -163,6 +163,26 @@ describe("check-review-gate", () => {
     expect(result.verdict).toBe("FAIL");
   });
 
+  it("fails when a verdict at the head was edited after it was posted", () => {
+    const edited = gate({
+      comments: [
+        comment("reviewer", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:00:00Z", {
+          updatedAt: "2026-11-06T12:10:00Z",
+        }),
+      ],
+    });
+    expect(edited.ok).toBe(false);
+    expect(edited.errors.join("\n")).toMatch(/edited after it was posted/);
+    const untouched = gate({
+      comments: [
+        comment("reviewer", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:00:00Z", {
+          updatedAt: "2026-11-06T12:00:00Z",
+        }),
+      ],
+    });
+    expect(untouched.ok).toBe(true);
+  });
+
   it("requires a test count in Fast lane", () => {
     const base = "Verdict: PASS\nHead: abcdef1234567890\nReviewer: x\n";
     expect(parseVerdict(`${base}Fast lane: lol`)).toBeNull();

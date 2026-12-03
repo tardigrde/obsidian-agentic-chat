@@ -1,6 +1,7 @@
 export interface Finder {
   state: string;
   count: number;
+  locations?: string[];
 }
 export interface ReviewFinding {
   source?: string;

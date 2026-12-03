@@ -20,12 +20,13 @@ const SOURCES = new Set(["finder", "own"]);
 const OUTPUT_CHARS = 200;
 const MAX_LISTED = 10;
 
-/** The state line and finding count of a `delegate-opencode.mjs` file. */
+/** The state line and the `file:line` of each finding of a `delegate-opencode.mjs` file. */
 export function parseFinder(text) {
   const lines = String(text ?? "").split(/\r?\n/);
   const state = /^OpenCode job:\s*(\w+)/.exec(lines[0] ?? "")?.[1] ?? "unknown";
-  const count = state === "pass" ? lines.filter((line) => line.startsWith("- ")).length : 0;
-  return { state, count };
+  const findings = state === "pass" ? lines.filter((line) => line.startsWith("- ")) : [];
+  const locations = findings.map((line) => /^- (\S+:\d+)/.exec(line)?.[1] ?? line.slice(2, 60));
+  return { state, count: findings.length, locations };
 }
 
 const filled = (value) => typeof value === "string" && value.trim() !== "";
@@ -47,10 +48,18 @@ export function validateReview(review, finder) {
     if (!filled(finding?.command) || !filled(finding?.output)) {
       errors.push(`${where(finding)}: a finding needs the command you ran and its output`);
     }
+    // One predicate decides FAIL and the rendered tag, so "true" cannot render as blocking and pass.
+    if (finding?.status === "confirmed" && typeof finding.blocks !== "boolean") {
+      errors.push(`${where(finding)}: blocks must be true or false`);
+    }
   }
-  const answered = review.findings.filter((finding) => finding?.source === "finder").length;
-  if (finder.state === "pass" && answered < finder.count) {
-    errors.push(`${answered} of ${finder.count} finder findings answered; confirm or reject each one with a run`);
+  // Matched by location, not counted: a duplicate answer cannot stand in for a skipped finding.
+  const answered = new Set(review.findings.filter((finding) => finding?.source === "finder").map(where));
+  const missing = finder.state === "pass" ? (finder.locations ?? []).filter((location) => !answered.has(location)) : [];
+  if (missing.length > 0) {
+    errors.push(
+      `${finder.count - missing.length} of ${finder.count} finder findings answered; not answered: ${missing.join(", ")}. Confirm or reject each one with a run, at its file and line`,
+    );
   }
   return errors;
 }
@@ -62,7 +71,7 @@ function oneLine(text, max) {
 
 function tagOf(finding) {
   if (finding.status !== "confirmed") return "rejected";
-  return finding.blocks ? "confirmed, blocks" : "confirmed";
+  return finding.blocks === true ? "confirmed, blocks" : "confirmed";
 }
 
 function finderLine(finder, confirmed) {

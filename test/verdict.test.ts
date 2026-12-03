@@ -12,10 +12,10 @@ function review(findings: object[], extra: object = {}) {
 
 describe("verdict", () => {
   it("reads the finder state and its findings", () => {
-    expect(parseFinder(finderPass)).toEqual({ state: "pass", count: 2 });
-    expect(parseFinder("OpenCode job: pass\nNo findings: the job passed and posted none.")).toEqual({ state: "pass", count: 0 });
-    expect(parseFinder("OpenCode job: pending\nThe job was still running")).toEqual({ state: "pending", count: 0 });
-    expect(parseFinder("garbage")).toEqual({ state: "unknown", count: 0 });
+    expect(parseFinder(finderPass)).toEqual({ state: "pass", count: 2, locations: ["src/a.ts:3", "src/b.ts:9"] });
+    expect(parseFinder("OpenCode job: pass\nNo findings: the job passed and posted none.")).toEqual({ state: "pass", count: 0, locations: [] });
+    expect(parseFinder("OpenCode job: pending\nThe job was still running")).toEqual({ state: "pending", count: 0, locations: [] });
+    expect(parseFinder("garbage")).toEqual({ state: "unknown", count: 0, locations: [] });
   });
 
   it("refuses a finding without the command and output that prove it", () => {
@@ -26,6 +26,21 @@ describe("verdict", () => {
   it("refuses a review that leaves a finder finding unanswered", () => {
     const answered = [{ source: "finder", file: "src/a.ts", line: 3, claim: "a bug", status: "rejected", ...proven }];
     expect(validateReview(review(answered), parseFinder(finderPass)).join("\n")).toMatch(/1 of 2 finder findings/);
+  });
+
+  it("matches finder answers by location, so a duplicate cannot stand in for a skipped one", () => {
+    const twice = [
+      { source: "finder", file: "src/a.ts", line: 3, claim: "a bug", status: "rejected", ...proven },
+      { source: "finder", file: "src/a.ts", line: 3, claim: "a bug again", status: "rejected", ...proven },
+    ];
+    expect(validateReview(review(twice), parseFinder(finderPass)).join("\n")).toMatch(/not answered: src\/b\.ts:9/);
+    const both = [twice[0], { ...twice[0], file: "src/b.ts", line: 9 }];
+    expect(validateReview(review(both), parseFinder(finderPass))).toEqual([]);
+  });
+
+  it("refuses a confirmed finding whose blocks is not true or false", () => {
+    const finding = { source: "own", file: "src/a.ts", line: 3, claim: "x", status: "confirmed", blocks: "true", ...proven };
+    expect(validateReview(review([finding]), { state: "pass", count: 0, locations: [] }).join("\n")).toMatch(/src\/a\.ts:3: blocks must be true or false/);
   });
 
   it("refuses a malformed review", () => {
