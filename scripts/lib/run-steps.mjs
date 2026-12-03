@@ -29,15 +29,19 @@ export async function runSteps(steps, runOne, { passed, onDone = () => {} }) {
   const pending = [];
   const controller = new AbortController();
   let failed;
+  let crashed; // the first runner bug (a throw or a rejection)
 
   const finish = (index, result) => {
     results[index] = result;
     onDone(result);
     if (!failed && !passed(result)) failed = result;
   };
+  // Take each step off the list only after it settled, so a throw leaves the
+  // rest for the catch below to wait on.
   const join = async () => {
-    for (const { index, settled } of pending.splice(0)) {
-      const outcome = await settled;
+    while (pending.length > 0) {
+      const outcome = await pending[0].settled;
+      const { index } = pending.shift();
       if ("error" in outcome) throw outcome.error;
       finish(index, outcome.value);
     }
@@ -46,10 +50,14 @@ export async function runSteps(steps, runOne, { passed, onDone = () => {} }) {
   try {
     for (const [index, step] of steps.entries()) {
       if (step.join) await join();
+      if (crashed) throw crashed.error;
       if (failed) break;
       if (step.concurrent) {
         const settled = settle(() => runOne(step, { quiet: true, signal: controller.signal })).then((outcome) => {
-          if ("error" in outcome) controller.abort(); // a runner bug stops the other steps now
+          if ("error" in outcome) {
+            crashed ??= outcome; // no new step starts
+            controller.abort(); // a runner bug stops the other steps now
+          }
           return outcome;
         });
         pending.push({ index, settled });

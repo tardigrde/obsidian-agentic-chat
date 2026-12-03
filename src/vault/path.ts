@@ -120,7 +120,7 @@ const TOOL_PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
  * refuses such a call before any approval card, and the card checks again.
  */
 export function disallowedToolPath(toolName: string, args: unknown): string | null {
-  for (const key of TOOL_PATH_ARGS[toolName] ?? []) {
+  for (const key of Object.prototype.hasOwnProperty.call(TOOL_PATH_ARGS, toolName) ? TOOL_PATH_ARGS[toolName] : []) {
     const value = (args as Record<string, unknown> | undefined)?.[key];
     try {
       if (typeof value !== "string" || !normalizeVaultPath(value)) return "The path is empty.";
