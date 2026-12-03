@@ -31,7 +31,7 @@ export function parseFinder(text) {
 }
 
 const filled = (value) => typeof value === "string" && value.trim() !== "";
-const where = (finding) => `${finding.file ?? "?"}:${finding.line ?? "?"}`;
+const where = (finding) => `${finding?.file ?? "?"}:${finding?.line ?? "?"}`;
 
 /**
  * The finder findings with no answer. Each answer covers one finding: at its

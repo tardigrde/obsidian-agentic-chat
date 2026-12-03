@@ -598,6 +598,11 @@ describe("generated witness block", () => {
     expect(next).toContain(block);
   });
 
+  it("keeps blank lines outside the witness block", () => {
+    const body = "Intro\n\n\n\nCode:\n\n<!-- witness\ntest: old.test.ts\n-->\n";
+    expect(upsertWitnessBlock(body, block)).toBe(`Intro\n\n\n\nCode:\n\n${block}\n`);
+  });
+
   it("appends the block to a body without one", () => {
     expect(upsertWitnessBlock("Intro", block)).toBe(`Intro\n\n${block}\n`);
     expect(upsertWitnessBlock("", block)).toBe(`${block}\n`);

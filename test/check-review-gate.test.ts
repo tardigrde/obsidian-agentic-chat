@@ -188,11 +188,28 @@ describe("check-review-gate", () => {
     // A clean first verdict is recorded; an edited one is not.
     expect(gate().record).toEqual({ verdict: "PASS", reviewer: "reviewer-agent" });
     const edited = comment("reviewer", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:00:00Z", { updatedAt: "2026-11-06T12:10:00Z" });
-    expect(gate({ comments: [edited] }).record).toBeNull();
+    expect(gate({ comments: [edited] }).record).toEqual({ verdict: "FAIL", reviewer: "reviewer-agent (edited)" });
     // A PASS that cites CI is recorded only once CI is green.
     const citesCi = "Verdict: PASS\nHead: " + HEAD + "\nReviewer: r\nFast lane: CI (ci + e2e green at this head)";
     expect(gate({ comments: [comment("reviewer", citesCi)] }).record).toBeNull();
     expect(gate({ comments: [comment("reviewer", citesCi)], ciGreen: true }).record).toEqual({ verdict: "PASS", reviewer: "r" });
+  });
+
+  it("burns the head when a verdict was edited, so deleting it and posting a PASS stays red", () => {
+    const editedFail = comment("reviewer", verdictBody(HEAD, "FAIL", "reviewer-agent"), "2026-11-06T12:00:00Z", {
+      updatedAt: "2026-11-06T12:10:00Z",
+    });
+    const first = gate({ comments: [editedFail] });
+    expect(first.ok).toBe(false);
+    expect(first.record).toEqual({ verdict: "FAIL", reviewer: "reviewer-agent (edited)" });
+    // The edited FAIL is deleted and a fresh PASS is posted at the same head.
+    const run = { startedAt: "2026-11-06T12:11:00Z", messages: [recordLine(first.record!, HEAD)] };
+    const after = gate({
+      comments: [comment("reviewer", verdictBody(HEAD, "PASS", "again"), "2026-11-06T12:20:00Z")],
+      recorded: firstRecorded([run], HEAD),
+    });
+    expect(after.ok).toBe(false);
+    expect(after.errors.join("\n")).toMatch(/FAIL \(reviewer-agent \(edited\)\), recorded by an earlier run/);
   });
 
   it("fails when a verdict at the head was edited after it was posted", () => {

@@ -55,7 +55,7 @@ After `ci` and `e2e` are green, run
 `npm run delegate -- review <pr> <worktree> "<focus>"` (see `@verify-pr`). One
 verdict per head (BRAIN-44 P3):
 
-1. The finder (`OpenCode review`, CI, read-only, capped at 15 minutes) posts
+1. The finder (`OpenCode review`, CI, read-only, capped at 25 minutes) posts
    candidate findings. The script waits for it and writes its state to
    `logs/delegate/opencode-<pr>.md`.
 2. The verifier (deepseek-v4.1-flash, a separate local run) proves the witness
@@ -73,8 +73,9 @@ verdict per head (BRAIN-44 P3):
    of the check records the verdict it saw as an annotation on its own check
    run, which cannot be deleted; a later run keeps the first record, PASS or
    FAIL, so deleting or editing the comment does not change it. A run records
-   only a clean verdict: never an edited one, and a PASS only when it passes.
-   An edited verdict comment with no record fails the check. A PR opened by a bot (Renovate, Dependabot) needs
+   a PASS only when it passes. An edited verdict comment with no record is
+   recorded as FAIL: the head is burned, and only a new head can pass. A PR
+   opened by a bot (Renovate, Dependabot) needs
    no verdict. A push makes the verdict stale.
 
 `verify-witness` writes the witness block from a passing run

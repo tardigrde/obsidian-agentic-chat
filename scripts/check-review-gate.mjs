@@ -185,11 +185,15 @@ export function reviewGate({
   }
 
   const ok = errors.length === 0;
-  // Record only a clean first verdict: a FAIL, or a PASS this run accepted.
-  const record =
-    !recorded && edited.length === 0 && latest && (latest.parsed.verdict === "FAIL" || ok)
-      ? { verdict: latest.parsed.verdict, reviewer: latest.parsed.reviewer }
-      : null;
+  // Record the first verdict: a FAIL, or a PASS this run accepted. An edit burns
+  // the head (recorded as FAIL), so deleting the edited comment and posting a
+  // new PASS cannot clear it; only a new head can.
+  let record = null;
+  if (!recorded && edited.length > 0) {
+    record = { verdict: "FAIL", reviewer: `${edited[0].parsed.reviewer} (edited)` };
+  } else if (!recorded && latest && (latest.parsed.verdict === "FAIL" || ok)) {
+    record = { verdict: latest.parsed.verdict, reviewer: latest.parsed.reviewer };
+  }
   return {
     ok,
     errors,

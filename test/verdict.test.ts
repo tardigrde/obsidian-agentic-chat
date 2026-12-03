@@ -18,6 +18,10 @@ describe("verdict", () => {
     expect(parseFinder("garbage")).toEqual({ state: "unknown", count: 0, locations: [] });
   });
 
+  it("reports a null finding as invalid instead of throwing", () => {
+    expect(validateReview(review([null as unknown as object]), { state: "pass", count: 0 }).join("\n")).toMatch(/\?:\?: status must be/);
+  });
+
   it("refuses a finding without the command and output that prove it", () => {
     const errors = validateReview(review([{ source: "own", file: "src/a.ts", line: 3, claim: "x", status: "confirmed", blocks: true, command: "", output: "" }]), { state: "pass", count: 0 });
     expect(errors.join("\n")).toMatch(/src\/a\.ts:3.*command you ran and its output/);

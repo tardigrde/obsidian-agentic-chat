@@ -38,12 +38,13 @@ export function formatWitnessBlock({ testFile, sources }) {
 export function upsertWitnessBlock(body, block) {
   const text = String(body ?? "");
   let replaced = false;
-  const next = text.replace(BLOCK_PATTERN, () => {
+  // A dropped block takes its own line break with it; other text stays as written.
+  const next = text.replace(new RegExp(`(?:${BLOCK_PATTERN.source})(\\r?\\n)?`, "gi"), (_match, _comment, _fence, lineBreak) => {
     if (replaced) return "";
     replaced = true;
-    return block;
+    return block + (lineBreak ?? "");
   });
-  if (replaced) return next.replace(/\n{3,}/g, "\n\n");
+  if (replaced) return next;
   const trimmed = text.trimEnd();
   return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
 }
