@@ -53,9 +53,18 @@ describe("getParentPath", () => {
 });
 
 describe("disallowedToolPath with prototype names", () => {
+  // The result, or "threw": a crash in the tool gate is the bug, not a test error.
+  const check = (name: string, args: unknown) => {
+    try {
+      return disallowedToolPath(name, args);
+    } catch {
+      return "threw";
+    }
+  };
+
   it("treats a tool named like an Object prototype key as a tool without a path", () => {
-    expect(disallowedToolPath("constructor", { path: "" })).toBeNull();
-    expect(disallowedToolPath("toString", {})).toBeNull();
-    expect(disallowedToolPath("__proto__", {})).toBeNull();
+    expect(check("constructor", { path: "" })).toBeNull();
+    expect(check("toString", {})).toBeNull();
+    expect(check("__proto__", {})).toBeNull();
   });
 });
