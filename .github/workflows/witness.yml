@@ -5,6 +5,8 @@ permissions:
 
 on:
   pull_request:
+    # edited: the witness block lives in the PR body (`verify:witness --pr` writes
+    # it). labeled/unlabeled: the job proves or drops the no-behavior-change label.
     types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
 
 concurrency:

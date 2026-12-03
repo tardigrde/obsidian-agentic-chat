@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+/* eslint-disable no-console -- CLI prints the stats table. */
+import { execFileSync } from "node:child_process";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+import { foundBy as foundByLayer } from "./gate-report.mjs";
+
+/**
+ * Factory stats (BRAIN-44 P0): the measurement table, recomputed from GitHub
+ * over a rolling window of merged PRs (default 30, bot PRs excluded). Judge the
+ * trend over windows, not single PRs.
+ *
+ *   npm run factory:stats [-- --window 30] [--json]
+ *
+ * Owner turns and Claude tokens are not on GitHub: the table says so instead
+ * of guessing.
+ */
+
+const VERDICT = /^Verdict:\s*(PASS\+NOTES|PASS|FAIL)\b/m;
+/** `Found by:` layers that are gates before merge; chaos and user are after. */
+const BEFORE_MERGE = new Set(["unit", "e2e", "ci", "review", "eval", "dogfood"]);
+
+const median = (values) => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+};
+
+/**
+ * @param {Array<{ number: number, title: string, body: string, comments: string[], ciRuns: Array<{ conclusion: string, seconds: number }> }>} prs
+ */
+export function summarize(prs) {
+  const fixes = prs.filter((pr) => /^fix\b/i.test(pr.title));
+  const foundBy = {};
+  for (const pr of fixes) {
+    const layer = foundByLayer(pr.body);
+    if (layer) foundBy[layer] = (foundBy[layer] ?? 0) + 1;
+  }
+  const named = Object.values(foundBy).reduce((sum, count) => sum + count, 0);
+  const beforeMerge = Object.entries(foundBy).filter(([layer]) => BEFORE_MERGE.has(layer)).reduce((sum, [, count]) => sum + count, 0);
+  const verdicts = prs.map((pr) => pr.comments.filter((body) => VERDICT.test(body)).length);
+  const runs = prs.map((pr) => pr.ciRuns.length);
+  // The first green run of each PR: runs are sorted oldest first.
+  const greenSeconds = prs.flatMap((pr) => pr.ciRuns.filter((run) => run.conclusion === "success").slice(0, 1).map((run) => run.seconds));
+  return {
+    window: prs.length,
+    fixShare: prs.length > 0 ? fixes.length / prs.length : 0,
+    foundBy,
+    foundByNamed: named,
+    fixes: fixes.length,
+    gateCatchShare: named > 0 ? beforeMerge / named : null,
+    ciRunsPerPr: median(runs),
+    verdictsPerPr: median(verdicts),
+    greenCiSeconds: median(greenSeconds),
+  };
+}
+
+const pct = (value) => (value === null ? "n/a" : `${Math.round(value * 100)}%`);
+
+export function formatTable(stats) {
+  const foundBy = Object.entries(stats.foundBy).map(([layer, count]) => `${layer} ${count}`).join(", ") || "none named";
+  return [
+    `Factory stats: last ${stats.window} merged PRs (bots excluded)`,
+    "",
+    "| Metric | Value |",
+    "|---|---|",
+    `| Fix PRs (escape proxy) | ${pct(stats.fixShare)} (${stats.fixes}) |`,
+    `| Found by (fix PRs with a line: ${stats.foundByNamed} of ${stats.fixes}) | ${foundBy} |`,
+    `| Caught by a gate before merge (of fix PRs with a Found by line) | ${pct(stats.gateCatchShare)} |`,
+    `| CI time of a green PR (median, ci workflow) | ${stats.greenCiSeconds ?? "n/a"} s |`,
+    `| CI runs per PR (median) | ${stats.ciRunsPerPr ?? "n/a"} |`,
+    `| Verdicts per PR (median) | ${stats.verdictsPerPr ?? "n/a"} |`,
+    "| Owner turns per PR | not measured: not on GitHub (session transcripts) |",
+    "| Claude tokens per PR | not measured yet |",
+  ].join("\n");
+}
+
+function gh(args) {
+  return JSON.parse(execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })); // NOSONAR:S4036 -- the GitHub CLI.
+}
+
+/** The `window` most recently merged PRs by people, newest first. */
+export function selectWindow(prs, window) {
+  return prs
+    .filter((pr) => !pr.author?.is_bot && !/\[bot\]$|^app\//.test(pr.author?.login ?? ""))
+    .sort((left, right) => String(right.mergedAt).localeCompare(String(left.mergedAt)))
+    .slice(0, window);
+}
+
+/** CI runs oldest first, with their duration. */
+export function ciRunsOldestFirst(runs) {
+  return [...runs]
+    .sort((left, right) => String(left.startedAt).localeCompare(String(right.startedAt)))
+    .map((run) => ({ conclusion: run.conclusion, seconds: Math.round((Date.parse(run.updatedAt) - Date.parse(run.startedAt)) / 1000) }));
+}
+
+function fetchPrs(window) {
+  // A wide list, because `gh pr list` sorts by creation, not merge time. A PR
+  // opened more than this many PRs before it merged can still be missed.
+  const merged = gh(["pr", "list", "--state", "merged", "--limit", String(Math.max(window * 4, 100)), "--json", "number,title,body,author,headRefName,comments,mergedAt"]);
+  return selectWindow(merged, window).map((pr) => ({
+    number: pr.number,
+    title: pr.title,
+    body: pr.body ?? "",
+    comments: (pr.comments ?? []).map((comment) => comment.body ?? ""),
+    ciRuns: ciRunsOldestFirst(gh(["run", "list", "--workflow", "ci.yml", "--branch", pr.headRefName, "--event", "pull_request", "--limit", "50", "--json", "conclusion,startedAt,updatedAt"])),
+  }));
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const windowIndex = args.indexOf("--window");
+  const window = windowIndex >= 0 ? Number(args[windowIndex + 1]) : 30;
+  const stats = summarize(fetchPrs(window));
+  console.log(args.includes("--json") ? JSON.stringify(stats, null, 2) : formatTable(stats));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

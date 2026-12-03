@@ -50,5 +50,5 @@ expected. Use survivors in `chat-view.ts` and `assistant-bubble.ts` for the next
 3. If the test would be slow or flaky, keep the survivor and record why.
 
 Do not chase 100%. The score is a signal about test strength, not a release goal.
-For a defect that reaches a release, use
-[escaped-defects.md](escaped-defects.md).
+For a defect that reaches a release, see
+[measure.md](measure.md#when-a-defect-escapes).
