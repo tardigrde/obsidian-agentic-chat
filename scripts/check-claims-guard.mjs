@@ -19,12 +19,11 @@ import { APPROVAL_LABEL, guardViolations, parseClaims } from "./claims.mjs";
 
 const FEATURES_DIR = ".agents/skills/app/features";
 
+/** A file's text at `ref`, or null when the tree has no such file. A file the tree lists but git cannot read fails the guard (closed). */
 function gitShow(ref, file, cwd) {
-  try {
-    return execFileSync("git", ["show", `${ref}:${file}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }); // NOSONAR:S4036 -- git from PATH.
-  } catch {
-    return null;
-  }
+  const listed = execFileSync("git", ["ls-tree", "--name-only", ref, "--", file], { cwd, encoding: "utf8" }).trim(); // NOSONAR:S4036 -- git from PATH.
+  if (!listed) return null;
+  return execFileSync("git", ["show", `${ref}:${file}`], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }); // NOSONAR:S4036 -- git from PATH.
 }
 
 function readHead(file) {

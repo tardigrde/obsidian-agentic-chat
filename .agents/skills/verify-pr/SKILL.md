@@ -18,8 +18,8 @@ npm run verify -- check --no-app   # only when CI did not run at this head
 
 ## What a reviewer runs
 
-Run only `check --no-app` (lint, typecheck, unit tests, build), `npx vitest`,
-and the witness on a unit test. Do not run
+Run only `check --no-app` (lint, typecheck, unit tests, build), `plan`,
+`npx vitest`, and the witness on a unit test. Do not run
 anything that starts Obsidian or calls a model: no `verify -- app`, e2e, dogfood,
 `eval`, `explore`, or `check` without `--no-app`. The `e2e` CI job is the proof
 for the real-app tier. When the witness is an e2e spec, cite the author's red and
@@ -56,9 +56,13 @@ with that label is `FAIL`.
 6. Judge the test: it asserts behavior a caller can see. Reject a test that
    mirrors the implementation, mocks the subject, or passes with the fix
    reverted.
-7. Check that the PR body evidence (command, counts, report path) matches the
+7. Run `npm run verify -- plan` and read its lenses. For each lens, the PR
+   answers the question with a test or a run (for the write lens, a
+   `crashAtEveryStep` or `runOnceAndTwice` test). A lens is a question, not a
+   gate: an unanswered lens that the diff really touches is a note.
+8. Check that the PR body evidence (command, counts, report path) matches the
    runs. Stale evidence is `FAIL`.
-8. Ask the bug-class questions; each "yes" needs a test or a note:
+9. Ask the bug-class questions; each "yes" needs a test or a note:
    - Per-instance state that another tab or window shares? Model two instances
      over one adapter.
    - A persisted shape (`data.json`, session JSONL)? The upgrade fixtures must
@@ -68,7 +72,7 @@ with that label is `FAIL`.
    - Work queued for the runtime (steer, follow-up)? Assert the queue is empty
      at `agent_end`.
    - A prompt or tool change? The canary table must be in the PR.
-9. Report the verdict. Do not merge and do not fix.
+10. Report the verdict. Do not merge and do not fix.
 
 ## Verdicts
 

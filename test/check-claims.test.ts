@@ -99,6 +99,10 @@ describe("claims guard on a real repository", () => {
       expect(runGuard({ base, labels: ["claims-approved"], cwd: root })).toMatchObject({ ok: true, approved: true });
       // A base that git cannot read fails the guard instead of passing it.
       expect(() => runGuard({ base: "0".repeat(40), labels: [], cwd: root })).toThrow();
+      // A journey file the base lists but git cannot read fails it too, instead of dropping its claims.
+      const blob = git("rev-parse", `${base}:.agents/skills/app/features/settings.md`);
+      rmSync(path.join(root, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+      expect(() => runGuard({ base, labels: [], cwd: root })).toThrow();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
