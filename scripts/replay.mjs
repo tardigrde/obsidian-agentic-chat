@@ -75,10 +75,17 @@ export function summarize(results) {
 
 /**
  * A worker that could not start: no exit code (a spawn error, not a timeout),
- * or a non-zero exit with no output or only a sandbox error.
+ * or a non-zero exit with no output, only a sandbox error, or no change to the
+ * checkout (it crashed before it worked on the case). Exit 0 with no change
+ * is a worker that gave up: a miss.
  */
 export const isInfraFailure = (worker) =>
-  !worker.timedOut && (worker.exit === null || (worker.exit !== 0 && (worker.log.trim() === "" || worker.log.trimStart().startsWith("bwrap:"))));
+  !worker.timedOut &&
+  (worker.exit === null ||
+    (worker.exit !== 0 && (worker.changed === false || worker.log.trim() === "" || worker.log.trimStart().startsWith("bwrap:"))));
+
+/** Did the worker change any file of the checkout? */
+const changedFiles = (dir) => git(["status", "--porcelain", "--", ".", ":!node_modules"], dir) !== "";
 
 function git(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim(); // NOSONAR:S4036 -- git from PATH, a developer tool.
@@ -120,7 +127,7 @@ function acceptance(root, dir, testCase) {
   }
   const report = path.join(dir, "replay-vitest.json");
   const command = [process.execPath, "node_modules/vitest/vitest.mjs", "run", "--reporter=json", `--outputFile=${report}`, ...testCase.tests];
-  spawnSync("bwrap", sandboxArgs(sandbox(root, dir), command), { cwd: dir, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 64 * 1024 * 1024 }); // NOSONAR:S4036 -- bwrap from PATH.
+  spawnSync("bwrap", sandboxArgs(sandbox(root, dir), command), { cwd: dir, encoding: "utf8", timeout: 10 * 60_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024 }); // NOSONAR:S4036 -- bwrap from PATH.
   const json = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : null;
   return outcome(json);
 }
@@ -201,6 +208,8 @@ function runWorker(root, dir, testCase, { model, timeoutMinutes }) {
     cwd: dir,
     encoding: "utf8",
     timeout: timeoutMinutes * 60_000,
+    // SIGTERM stops bwrap but not the worker inside it; SIGKILL lets --die-with-parent end both.
+    killSignal: "SIGKILL",
     maxBuffer: 64 * 1024 * 1024,
   });
   return { exit: result.status, timedOut: result.error?.code === "ETIMEDOUT", seconds: Math.round((Date.now() - started) / 1000), log: `${result.stdout ?? ""}${result.stderr ?? ""}` };
@@ -240,6 +249,7 @@ function validateCase(root, dir, testCase) {
 function runCase(root, dir, testCase, options, runDir) {
   const names = testCase.behaviorTests ?? [];
   const worker = runWorker(root, dir, testCase, { model: options.model, timeoutMinutes: options.timeout });
+  worker.changed = changedFiles(dir);
   writeFileSync(path.join(runDir, `worker-${testCase.pr}.log`), worker.log);
   const base = { pr: testCase.pr, class: testCase.class, valid: names.length > 0, seconds: worker.seconds, timedOut: worker.timedOut, exit: worker.exit };
   if (isInfraFailure(worker)) return { result: { ...base, infra: true, fixed: false }, line: `worker did not run (exit ${worker.exit}); not scored` };

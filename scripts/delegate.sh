@@ -90,9 +90,12 @@ has_verdict() { # <pr> <short-head>
 
 do_review() { # <pr> <worktree-name> <focus>
   PR=$1; W=$(tree "$2"); mkdir -p "$W/logs/delegate"
-  git -C "$W" pull -q --ff-only
-  HEAD=$(git -C "$W" rev-parse HEAD)
   PR_HEAD=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
+  # Check out the PR head itself: the worktree needs no tracking branch.
+  # A worktree with tracked changes refuses the checkout, so nothing is lost.
+  git -C "$W" fetch -q origin "pull/$PR/head" || die "cannot fetch the head of PR #$PR"
+  git -C "$W" checkout -q --detach "$PR_HEAD" || die "cannot check out ${PR_HEAD:0:7} in $W (local changes?)"
+  HEAD=$(git -C "$W" rev-parse HEAD)
   [ "$HEAD" = "$PR_HEAD" ] || die "worktree head ${HEAD:0:7} is not PR head ${PR_HEAD:0:7}"
   ci_green "$PR" || die "ci and e2e have not both passed at ${HEAD:0:7}; review after they are green"
   if has_verdict "$PR" "${HEAD:0:7}"; then
