@@ -57,7 +57,7 @@ async function main() {
   if (process.argv.includes("--help")) {
     console.log(
       "Usage: npm run tests:status [-- --json] [-- --file <history.jsonl>]\n" +
-        "       npm run tests:status -- --digest [--since <iso>] [--until <iso>] [--classify] [--write-defects]\n\n" +
+        "       npm run tests:status -- --digest [--since <iso>] [--until <iso>] [--classify]\n\n" +
         "Flaky tests, slower steps and tests, last red per lane, live cost. Reads logs/history.jsonl\n" +
         "in the main worktree (every worktree appends there).",
     );

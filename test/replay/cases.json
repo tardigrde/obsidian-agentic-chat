@@ -1,0 +1,206 @@
+{
+  "$comment": "Replay benchmark (BRAIN-44 P0). Each case is a merged fix: the factory gets the report at the fix's parent commit, and passes when the fix's own unit tests pass. scripts/replay.mjs --validate checks that each case is red on an assertion before the fix.",
+  "cases": [
+    {
+      "pr": 230,
+      "merge": "63195d3bd5754037f58272760fcd96734e665f47",
+      "class": "wrong-oracle",
+      "report": "When I run /compact with my own instructions while an automatic compaction is already running, my instructions are silently dropped and I get the automatic result, as if my command had worked.",
+      "tests": [
+        "test/agent-service.test.ts",
+        "test/compaction-runtime.test.ts"
+      ],
+      "behaviorTests": [
+        "AgentService reports busy when a manual compaction races another pass",
+        "AgentCompactionRuntime returns busy instead of silently dropping manual instructions"
+      ]
+    },
+    {
+      "pr": 277,
+      "merge": "b29989ec60a46bef46d2b44f7fe8441566369234",
+      "class": "wrong-oracle",
+      "report": "The context readout (the context bar and its percent) counts only the conversation transcript. It ignores the system prompt, the tool definitions, and the space reserved for the answer, so it shows much less than the real request uses.",
+      "tests": [
+        "test/context-bar.test.ts",
+        "test/context-load.test.ts",
+        "test/cost.test.ts",
+        "test/readouts.test.ts",
+        "test/service-readouts.test.ts"
+      ],
+      "behaviorTests": [
+        "agent readouts pins the first-turn full load: transcript + system prompt + tool schemas + reserve",
+        "agent readouts counts loaded skill bodies because they are part of the composed system prompt",
+        "agent readouts counts tool schemas on a later turn, not only the first"
+      ]
+    },
+    {
+      "pr": 254,
+      "merge": "9a00424063cdb5947a751639ffb03c02b804fcee",
+      "class": "fake-world",
+      "report": "If Obsidian crashes or a disk write fails while a session transcript is being rewritten, the session file is left truncated and the chat history is lost.",
+      "tests": [
+        "test/session-rewrite-atomic.test.ts"
+      ],
+      "behaviorTests": [
+        "ObsidianSessionManager.rewriteMessages atomicity keeps the original session when the rewrite write is torn",
+        "ObsidianSessionManager.rewriteMessages atomicity falls back safely when rename cannot overwrite the existing file",
+        "ObsidianSessionManager.rewriteMessages atomicity restores the original session when the fallback replace fails",
+        "ObsidianSessionManager.rewriteMessages atomicity does not clean a temp file while its rewrite is in flight",
+        "ObsidianSessionManager.rewriteMessages atomicity cleans a stale temp file and never lists it as a session",
+        "ObsidianSessionManager.rewriteMessages atomicity lists and restores a session that only has a backup file",
+        "ObsidianSessionManager.rewriteMessages atomicity drops a stale backup once the main session is valid",
+        "ObsidianSessionManager.rewriteMessages atomicity deletes a leftover backup with its session",
+        "ObsidianSessionManager.rewriteMessages atomicity restores a truncated session from the backup on load"
+      ]
+    },
+    {
+      "pr": 227,
+      "merge": "f54076bd6c2cebe97fc2ae843537d036db1938fe",
+      "class": "fake-world",
+      "report": "If writing the semantic search index is interrupted, the index file is left half-written and the index is corrupt on the next load.",
+      "tests": [
+        "test/semantic-index-atomic.test.ts",
+        "test/semantic-index.test.ts"
+      ],
+      "behaviorTests": [
+        "semantic index atomic writes backs up the previous complete index before replacing it",
+        "semantic index atomic writes leaves the target untouched when the backup write fails",
+        "semantic index atomic writes keeps the backup while a rebuild is interrupted",
+        "semantic index atomic writes falls back to the backup when the target is corrupt or missing",
+        "semantic index write faults keeps the previous complete index when a rebuild cannot start"
+      ]
+    },
+    {
+      "pr": 310,
+      "merge": "de1a53fd3173b84285268ba74adf70f373ce6248",
+      "class": "nobody-claimed",
+      "report": "New session titles contain the hidden 'Focus:' hint and the attached-context markers instead of only the words I typed.",
+      "tests": [
+        "test/session-manager.test.ts"
+      ],
+      "behaviorTests": [
+        "deriveAutoName strips the focus hint that follows an attachment context",
+        "deriveAutoName strips an unchanged-context marker and its focus hint"
+      ]
+    },
+    {
+      "pr": 311,
+      "merge": "5768bf4056e23ce64e36236f26adae22152806ea",
+      "class": "nobody-claimed",
+      "report": "After a turn fails, Retry sends my prompt a second time instead of replacing the failed turn, so the model sees the prompt twice.",
+      "tests": [
+        "test/chat-view-retry.test.ts",
+        "test/message-content.test.ts"
+      ],
+      "behaviorTests": [
+        "ChatView retry sends a failed (error) turn's prompt once when retried, not twice",
+        "ChatView retry sends a failed (aborted) turn's prompt once when retried, not twice"
+      ]
+    },
+    {
+      "pr": 235,
+      "merge": "3960f19a8d0f9bbd98e37e56e2259cdb9a09c05b",
+      "class": "nobody-claimed",
+      "report": "If I deny a tool call and my reason has the same text as the stop message, the whole turn is aborted as if I had pressed Stop.",
+      "tests": [
+        "test/agent-service.test.ts",
+        "test/approval-modal.test.ts",
+        "test/tool-call-controller.test.ts"
+      ],
+      "behaviorTests": [
+        "ApprovalModal closes and settles with a denial when the turn aborts",
+        "ApprovalModal settles once as denied when the modal stop button is used",
+        "AgentToolCallController does not stop the turn when a deny reuses the stop text as its reason"
+      ]
+    },
+    {
+      "pr": 294,
+      "merge": "dfd3b5d94c0c9c9675e768c1efa928001c218dac",
+      "class": "nobody-claimed",
+      "report": "Moving plaintext secrets into Obsidian secret storage can overwrite a newer value that is already in the store, and it can lose a legacy secret.",
+      "tests": [
+        "test/secret-store.test.ts"
+      ],
+      "behaviorTests": [
+        "legacy plaintext secret migration (#285) does not overwrite a newer value already in the secret store",
+        "legacy plaintext secret migration (#285) repoints a malformed configured secret id at the fallback id so hydration finds the value",
+        "legacy plaintext secret migration (#285) reports a failed write instead of throwing and keeps the value in memory only",
+        "legacy plaintext secret migration (#285) keeps distinct secrets for MCP servers that have no id"
+      ]
+    },
+    {
+      "pr": 300,
+      "merge": "598b0c5f4b89af264d8d9dd54593a97720842142",
+      "class": "nobody-claimed",
+      "report": "Settings controls save what I type without validation: an invalid value in a setting is written to the settings file as it is.",
+      "tests": [
+        "test/settings-control-normalize.test.ts"
+      ],
+      "behaviorTests": [
+        "setControlValue normalization (#286) never stores a malformed dropdown value for provider",
+        "setControlValue normalization (#286) never stores a malformed text value for network.noProxy",
+        "setControlValue normalization (#286) never stores a malformed toggle value for privacy.denyDataCollection",
+        "setControlValue normalization (#286) never stores a malformed toggle value for privacy.requireZDR",
+        "setControlValue normalization (#286) never stores a malformed toggle value for privacy.allowFallbacks",
+        "setControlValue normalization (#286) never stores a malformed slider value for temperature",
+        "setControlValue normalization (#286) never stores a malformed number value for maxTokens",
+        "setControlValue normalization (#286) never stores a malformed slider value for maxNetworkRetries",
+        "setControlValue normalization (#286) never stores a malformed toggle value for compaction.enabled",
+        "setControlValue normalization (#286) never stores a malformed slider value for compaction.thresholdPercent",
+        "setControlValue normalization (#286) never stores a malformed toggle value for toolBudget.enabled",
+        "setControlValue normalization (#286) never stores a malformed slider value for toolBudget.thresholdPercent",
+        "setControlValue normalization (#286) never stores a malformed dropdown value for approval.mutating",
+        "setControlValue normalization (#286) never stores a malformed toggle value for web.enabled",
+        "setControlValue normalization (#286) never stores a malformed dropdown value for web.searchProvider",
+        "setControlValue normalization (#286) never stores a malformed slider value for web.maxResults",
+        "setControlValue normalization (#286) never stores a malformed toggle value for mcp.enabled",
+        "setControlValue normalization (#286) never stores a malformed text value for mcp.noProxy",
+        "setControlValue normalization (#286) never stores a malformed toggle value for observability.enabled",
+        "setControlValue normalization (#286) never stores a malformed dropdown value for observability.backend",
+        "setControlValue normalization (#286) never stores a malformed dropdown value for observability.payloadMode",
+        "setControlValue normalization (#286) never stores a malformed slider value for observability.sampleRate",
+        "setControlValue normalization (#286) never stores a malformed text value for observability.proxyUrl",
+        "setControlValue normalization (#286) never stores a malformed text value for observability.noProxy",
+        "setControlValue normalization (#286) never stores a malformed toggle value for notifications.enabled",
+        "setControlValue normalization (#286) never stores a malformed number value for notifications.costAlertUsd",
+        "setControlValue normalization (#286) never stores a malformed number value for notifications.costCapUsd",
+        "setControlValue normalization (#286) never stores a malformed toggle value for embeddings.enabled",
+        "setControlValue normalization (#286) never stores a malformed dropdown value for embeddings.provider",
+        "setControlValue normalization (#286) never stores a malformed dropdown value for embeddings.languageCoverage",
+        "setControlValue normalization (#286) never stores a malformed text value for ollamaModel",
+        "setControlValue normalization (#286) stores observability.proxyUrl trimmed",
+        "setControlValue normalization (#286) ignores an unknown provider id",
+        "setControlValue normalization (#286) clamps numbers to the control range and keeps 0 as the cost-cap off value",
+        "setControlValue normalization (#286) guards rows the current settings hide and keeps the live settings object"
+      ]
+    },
+    {
+      "pr": 275,
+      "merge": "6c914cb12662c7cf371f137e784a348079300219",
+      "class": "nobody-claimed",
+      "report": "When I retry a failed turn, the images I attached to the prompt are dropped.",
+      "tests": [
+        "test/chat-view-retry.test.ts",
+        "test/message-content.test.ts"
+      ],
+      "behaviorTests": [
+        "ChatView retry keeps the image in the provider context when retrying from history",
+        "ChatView retry resends the last user turn's image blocks",
+        "ChatView retry does not duplicate or mutate image attachments when retried twice"
+      ]
+    },
+    {
+      "pr": 299,
+      "merge": "19b8e88aac78f86d048543aef9f1051c718bdba4",
+      "class": "nobody-claimed",
+      "report": "A steering message that was not delivered before the turn ended is lost, or it is sent together with my next prompt, instead of coming back to the composer.",
+      "tests": [
+        "test/agent-service.test.ts",
+        "test/composer-input.test.ts"
+      ],
+      "behaviorTests": [
+        "AgentService returns steering stranded by a turn-cap end and keeps it out of the next prompt"
+      ]
+    }
+  ]
+}

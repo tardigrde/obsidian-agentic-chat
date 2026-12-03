@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   classifyFailure,
   countRuns,
-  defectRows,
   formatDigest,
   foundBy,
-  renderDefects,
   tallyFoundBy,
 } from "../scripts/gate-report.mjs";
 
@@ -53,18 +51,4 @@ describe("gate digest (#393 T25)", () => {
     expect(unlabelled).toBe(1);
   });
 
-  it("regenerates only the marked block of the escaped-defect page, newest fix first", () => {
-    const rows = defectRows([
-      { number: 7, title: "fix: a | b", body: "Found by: e2e", mergedAt: "2026-11-01T10:00:00Z" },
-      { number: 9, title: "fix: later", body: "Found by: user", mergedAt: "2026-11-03T10:00:00Z" },
-      { number: 8, title: "feat: no line", body: "", mergedAt: "2026-11-02T10:00:00Z" },
-    ]);
-    expect(rows).toEqual(["| 2026-11-03 | #9 | fix: later | user |", "| 2026-11-01 | #7 | fix: a \\| b | e2e |"]);
-    const doc = "# Escaped defects\n\nintro\n<!-- generated: defects start -->\nold\n<!-- generated: defects end -->\n\nfooter\n";
-    const out = renderDefects(doc, rows);
-    expect(out).toContain("intro\n<!-- generated: defects start -->\n| Merged | PR | Fix | Found by |");
-    expect(out).not.toContain("old");
-    expect(out).toContain("footer");
-    expect(() => renderDefects("# no markers", rows)).toThrow(/no generated block/);
-  });
 });

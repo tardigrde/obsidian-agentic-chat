@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the digest. */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { historyPath, readHistory, summarizeHistory } from "./lib/run-result.mjs";
@@ -10,14 +9,12 @@ import { historyPath, readHistory, summarizeHistory } from "./lib/run-result.mjs
  * Defect history as data (#393 T25).
  *
  *   npm run tests:status -- --digest [--since <iso>] [--until <iso>]
- *   npm run tests:status -- --digest --write-defects
  *
  * The digest reads the gate runs of a window from GitHub (`ci`, `witness`,
  * `review`), the `Found by:` line of the PRs merged in it, and the local
  * history (flaky tests). It prints gate reds by conclusion and by cause, the
- * flakes, and the catches per layer. `--write-defects` regenerates the table
- * in docs/development/escaped-defects.md from the PR bodies. Advisory: it
- * never fails a build. The default window is the last 7 days.
+ * flakes, and the catches per layer. `npm run factory:stats` reports the
+ * `Found by:` layers over a window of PRs. Advisory: it never fails a build. The default window is the last 7 days.
  */
 
 export const GATES = [
@@ -27,9 +24,6 @@ export const GATES = [
 ];
 export const RED_CONCLUSIONS = new Set(["failure", "startup_failure", "timed_out"]);
 export const FOUND_BY = ["review", "chaos", "e2e", "unit", "eval", "user", "ci", "dogfood"];
-export const DEFECTS_FILE = "docs/development/escaped-defects.md";
-const START = "<!-- generated: defects start -->";
-const END = "<!-- generated: defects end -->";
 
 /** Red runs of one gate, with a count per conclusion ("none" when GitHub recorded no conclusion). */
 export function countRuns(runs) {
@@ -96,22 +90,6 @@ export function formatDigest({ since, until, gates, causes, foundByTally, flaky 
   return `${lines.join("\n")}\n`;
 }
 
-/** Escaped-defect rows from merged fix PRs that name the layer that found the defect. */
-export function defectRows(prs) {
-  return prs
-    .filter((pr) => foundBy(pr.body))
-    .sort((a, b) => String(b.mergedAt).localeCompare(String(a.mergedAt)))
-    .map((pr) => `| ${String(pr.mergedAt).slice(0, 10)} | #${pr.number} | ${pr.title.replaceAll("|", "\\|")} | ${foundBy(pr.body)} |`);
-}
-
-export function renderDefects(doc, rows) {
-  const start = doc.indexOf(START);
-  const end = doc.indexOf(END);
-  if (start < 0 || end < start) throw new Error(`${DEFECTS_FILE} has no generated block (${START} ... ${END})`);
-  const table = ["| Merged | PR | Fix | Found by |", "|---|---|---|---|", ...(rows.length > 0 ? rows : ["| — | — | no fix PR with a `Found by:` line yet | — |"])];
-  return `${doc.slice(0, start + START.length)}\n${table.join("\n")}\n${doc.slice(end)}`;
-}
-
 function gh(args) {
   return JSON.parse(execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })); // NOSONAR:S4036 -- gh from PATH, the developer's own GitHub CLI.
 }
@@ -132,7 +110,7 @@ function argValue(name) {
 export function main() {
   if (process.argv.includes("--help")) {
     console.log(
-      "Usage: npm run tests:status -- --digest [--since <iso>] [--until <iso>] [--classify] [--write-defects]\n\n" +
+      "Usage: npm run tests:status -- --digest [--since <iso>] [--until <iso>] [--classify]\n\n" +
         "Gate reds of ci, witness, and review in the window (GitHub), CI reds by cause with --classify,\n" +
         "flaky tests (local history), and catches per layer (Found by: in merged PR bodies).",
     );
@@ -153,11 +131,6 @@ export function main() {
   const prs = gh(["pr", "list", "--state", "merged", "--search", `merged:${since.slice(0, 10)}..${until.slice(0, 10)}`, "--limit", "1000", "--json", "number,title,body,mergedAt"]);
   const flaky = summarizeHistory(readHistory(historyPath())).flaky;
   process.stdout.write(formatDigest({ since, until, gates, causes, foundByTally: tallyFoundBy(prs), flaky }));
-  if (process.argv.includes("--write-defects")) {
-    const all = gh(["pr", "list", "--state", "merged", "--search", "Found by in:body", "--limit", "1000", "--json", "number,title,body,mergedAt"]);
-    writeFileSync(DEFECTS_FILE, renderDefects(readFileSync(DEFECTS_FILE, "utf8"), defectRows(all)));
-    console.log(`Wrote ${DEFECTS_FILE}`);
-  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
