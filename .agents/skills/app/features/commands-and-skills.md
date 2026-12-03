@@ -1,5 +1,21 @@
 # Commands and skills
 
+## Claims
+
+Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+
+| ID | Claim | Status | Tests |
+|---|---|---|---|
+| CMD-1 | Typing `/` in the composer opens a command menu above the input card. | draft | `test/e2e/specs/smoke.e2e.ts#renders the /sta autocomplete menu above the input card, fully visible` |
+| CMD-2 | `/help` lists the commands and answers without a model call. | draft | `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` |
+| CMD-3 | `/compact` summarizes older turns in a card below the last kept turn. | draft | `test/e2e/specs/smoke.e2e.ts#shows the compaction summary inside the Compact card below the kept turn` |
+| CMD-4 | A slash word that is not a command or skill shows a hint and is not sent to the model. | draft | `test/e2e/specs/slash-unknown-command.e2e.ts#shows a hint for an unknown command and does not send it to the model` |
+| CMD-5 | `/skill <name>` shows a Skill block that names the skill, then runs it. | draft | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn` |
+| CMD-6 | Text after a skill name fills the skill's `$1` and `$ARGUMENTS` placeholders. | draft | `test/skills.test.ts#substitutes $ARGUMENTS/$1 placeholders from the arg string` |
+| CMD-7 | A skill cannot read a file outside its own folder. | draft | `test/skill-tool.test.ts#refuses a path that escapes the skill folder` |
+| CMD-8 | Creating a skill with an existing name asks before it replaces the package. | draft | `test/e2e/specs/overwrite-confirm.e2e.ts#shows the overwrite confirm modal` |
+| CMD-9 | Built-in skills work with no file in the vault. | draft | `test/builtin-skills.test.ts#ships every built-in skill as a built-in file, not a vault path`, `test/plugins-service-import.test.ts#the plugin never writes a builtins package to the vault` |
+
 ## Sub-features
 
 - Slash command catalog in `src/ui/commands.ts`.

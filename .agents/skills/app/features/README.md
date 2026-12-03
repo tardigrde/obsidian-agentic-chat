@@ -2,13 +2,40 @@
 
 This directory maps every user path into Agentic Chat to its committed proof. It
 is the audit index for [SKILL.md](../SKILL.md). The map has eight journey files.
-Each one keeps the same five sections, in this order:
+Each one keeps the same six sections, in this order:
 
-1. `## Sub-features`
-2. `## How to get to it (user view)`
-3. `## Driving it with the probe harness`
-4. `## Proof`
-5. `## Gotchas`
+1. `## Claims`
+2. `## Sub-features`
+3. `## How to get to it (user view)`
+4. `## Driving it with the probe harness`
+5. `## Proof`
+6. `## Gotchas`
+
+## Claims
+
+The claims are the human layer: what is true for a user, in one plain
+sentence each. The rest of a journey file is the agent layer.
+
+| ID | Claim | Status | Tests |
+|---|---|---|---|
+| SET-1 | An API key typed in settings is never written to `data.json`. | agreed 2026-12-04 | `test/...#test title` |
+
+- **ID:** the journey prefix and a number (`OPEN`, `TURN`, `APPR`, `SESS`,
+  `CMD`, `SET`, `MCP`, `SUB`). Never reuse an ID.
+- **Status:** `draft` (a proposal) or `agreed YYYY-MM-DD` (the owner said ok
+  on that day).
+- **Tests:** the committed tests that prove the claim, as `path#test title`, or
+  `NONE` for a known gap. An agreed claim cites at least one test.
+- **Agreed claims belong to the owner.** The Witness workflow fails a PR that
+  adds, edits, or removes an agreed claim, or changes a test it cites
+  (`scripts/check-claims-guard.mjs`), unless the PR has the `claims-approved`
+  label. Add that label only after the owner said ok in the conversation, and
+  quote the ok in the PR body. Never edit a cited test to make a change pass.
+- A bug fix starts with a claim: find the claim it breaks (or draft one), and
+  write the failing test that the claim cites.
+- A confirmed chaos finding is handled the same way: the claim it breaks (or a
+  new draft claim) plus the test that proves the fix. The claims table is the
+  ledger; there is no second list.
 
 ## Journeys
 

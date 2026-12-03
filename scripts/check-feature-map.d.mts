@@ -4,6 +4,8 @@ export interface FeatureMapResult {
   journeys: number;
   rows: number;
   refs: number;
+  claims?: number;
+  agreed?: number;
 }
 
 export interface EntryPoint {

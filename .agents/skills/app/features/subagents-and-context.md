@@ -1,5 +1,21 @@
 # Subagents and context
 
+## Claims
+
+Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+
+| ID | Claim | Status | Tests |
+|---|---|---|---|
+| SUB-1 | A subagent runs in the background, so its call returns at once and its report arrives later. | draft | `test/subagents.test.ts#returns at once with the child id, then delivers the report with usage`, `test/e2e/specs/timeline-u4.e2e.ts#U5 #1-#3: a subagent runs in the background; the turn ends, the row keeps running, the report starts a turn` |
+| SUB-2 | Stopping the parent turn does not stop a subagent, because each subagent has its own Stop. | draft | `test/subagents.test.ts#the parent's Stop signal does not stop a child; its own stop does (owner, 2026-11-23)`, `test/subagents.test.ts#stops one child by id without stopping its sibling` |
+| SUB-3 | A subagent never shows an approval card, and a call that would ask is denied. | draft | `test/tool-call-controller.test.ts#denies a child call that would ask, without an approval card` |
+| SUB-4 | The Explorer subagent can read and search the vault, but it cannot write or delete. | draft | `test/subagent-runtime.test.ts#gives the built-in explorer the vault_inspect tool, so it can list and search the vault`, `test/subagents.test.ts#offers the single built-in explorer role` |
+| SUB-5 | A chat runs at most ten subagents at once, and an extra start fails and names the limit. | draft | `test/subagents.test.ts#enforces a hard per-chat limit: a start over maxParallelSubagents fails and names the limit` |
+| SUB-6 | The body of the active note is never sent; the model gets a pointer instead. | draft | `test/ui/chat-sessions.test.ts#U7 #4: never sends the active note body; the pointer follows the active note and is not repeated while unchanged`, `test/context-builder.test.ts#points at the active note without sending its text, and attaches explicit notes in full (U7 #4)` |
+| SUB-7 | An attached note is sent in full up to a size budget, and a larger note becomes a path reference. | draft | `test/attachments.test.ts#inlines a note that fits the budget`, `test/attachments.test.ts#switches to a path-only reference when over the budget (no body inlined)` |
+| SUB-8 | A note on the ignore list is never sent, even when you attach it. | draft | `test/attachments.test.ts#never inlines content for a restricted (ignore-listed) path`, `test/context-builder.test.ts#never names an ignored active note, and withholds an ignored attachment's contents` |
+| SUB-9 | An answer lists the notes it read as clickable chips, with duplicates removed and at most eight. | draft | `test/ui/chat-render.test.ts#renders deduped chips only for read-style tools and opens the note on click`, `test/ui/chat-render.test.ts#caps the chip row at 8 with a +N overflow counter` |
+
 ## Sub-features
 
 - The `subagent` tool starts one child agent per call, keeps its context

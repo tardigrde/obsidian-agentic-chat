@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { guardViolations, parseClaims, testBlock } from "../scripts/claims.mjs";
+
+const table = (...rows: string[]) => ["# J", "", "## Claims", "", "| ID | Claim | Status | Tests |", "|---|---|---|---|", ...rows, "", "## Sub-features", ""].join("\n");
+const TEST_FILE = [
+  'describe("x", () => {',
+  '  it("keeps the key secret", () => {',
+  "    expect(secret()).toBe(1);",
+  "  });",
+  "",
+  '  it("other", () => {});',
+  "});",
+].join("\n");
+
+const agreed = "| SET-1 | An API key is never written to data.json. | agreed 2026-12-04 | `test/s.test.ts#keeps the key secret` |";
+const draft = "| SET-2 | A changed setting survives a reload. | draft | NONE |";
+
+function guard(baseRows: string[], headRows: string[], headTest = TEST_FILE) {
+  return guardViolations({
+    baseClaims: parseClaims(table(...baseRows), "settings.md"),
+    headClaims: parseClaims(table(...headRows), "settings.md"),
+    readBase: (file: string) => (file === "test/s.test.ts" ? TEST_FILE : null),
+    readHead: (file: string) => (file === "test/s.test.ts" ? headTest : null),
+  });
+}
+
+describe("claims", () => {
+  it("parses a claims table: ID, text, status, and cited tests", () => {
+    const [claim, other] = parseClaims(table(agreed, draft), "settings.md");
+    expect(claim).toMatchObject({ id: "SET-1", agreed: true, tests: [{ path: "test/s.test.ts", anchor: "keeps the key secret" }] });
+    expect(other).toMatchObject({ id: "SET-2", agreed: false, tests: [], testsCell: "NONE" });
+  });
+
+  it("takes the source of one test, to its closing line", () => {
+    expect(testBlock(TEST_FILE, "keeps the key secret")).toBe('  it("keeps the key secret", () => {\n    expect(secret()).toBe(1);\n  });');
+    expect(testBlock(TEST_FILE, "missing")).toBeNull();
+  });
+
+  it("lets drafts change freely", () => {
+    expect(guard([agreed, draft], [agreed, draft.replace("survives", "stays after")])).toEqual([]);
+    expect(guard([agreed, draft], [agreed])).toEqual([]);
+  });
+
+  it("flags an agreed claim that is edited, removed, or newly agreed", () => {
+    expect(guard([agreed], [agreed.replace("never", "not")])).toEqual(["agreed claim SET-1 was changed"]);
+    expect(guard([agreed], [])).toEqual(["agreed claim SET-1 was removed"]);
+    expect(guard([draft], [draft.replace("| draft | NONE |", "| agreed 2026-12-05 | `test/s.test.ts#other` |")])).toEqual(["claim SET-2 became agreed"]);
+  });
+
+  it("flags a test cited by an agreed claim that is changed or gone, and ignores other tests", () => {
+    expect(guard([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBeDefined()"))).toEqual([
+      'test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, was changed',
+    ]);
+    expect(guard([agreed], [agreed], TEST_FILE.replace("keeps the key secret", "renamed"))).toEqual([
+      'test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, is gone',
+    ]);
+    expect(guard([agreed], [agreed], TEST_FILE.replace('it("other", () => {});', 'it("other", () => { expect(1).toBe(1); });'))).toEqual([]);
+  });
+});
+
+describe("claims guard on a real repository", () => {
+  it("fails an agreed-claim edit without the label and passes it with the label", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { runGuard } = await import("../scripts/check-claims-guard.mjs");
+    const root = mkdtempSync(path.join(os.tmpdir(), "claims-guard-"));
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, encoding: "utf8" }).trim();
+    try {
+      mkdirSync(path.join(root, ".agents/skills/app/features"), { recursive: true });
+      mkdirSync(path.join(root, "test"));
+      writeFileSync(path.join(root, "test/s.test.ts"), TEST_FILE);
+      writeFileSync(path.join(root, ".agents/skills/app/features/settings.md"), table(agreed));
+      git("init", "-q");
+      git("add", "-A");
+      git("commit", "-qm", "base");
+      const base = git("rev-parse", "HEAD");
+      expect(runGuard({ base, labels: [], cwd: root }).ok).toBe(true);
+      writeFileSync(path.join(root, "test/s.test.ts"), TEST_FILE.replace("toBe(1)", "toBe(2)"));
+      const blocked = runGuard({ base, labels: [], cwd: root });
+      expect(blocked).toMatchObject({ ok: false, approved: false });
+      expect(blocked.violations).toEqual(['test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, was changed']);
+      expect(runGuard({ base, labels: ["claims-approved"], cwd: root })).toMatchObject({ ok: true, approved: true });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
