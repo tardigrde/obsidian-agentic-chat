@@ -71,9 +71,10 @@ verdict per head (BRAIN-44 P3):
    until the first verdict at the head is `PASS` or `PASS+NOTES`. The first
    verdict at a head is final: a `FAIL` needs a fix and a new head. Each run
    of the check records the verdict it saw as an annotation on its own check
-   run, which cannot be deleted; a later run keeps the first record, so
-   deleting or editing the comment does not change it. An edited verdict
-   comment fails the check. A PR opened by a bot (Renovate, Dependabot) needs
+   run, which cannot be deleted; a later run keeps the first record, PASS or
+   FAIL, so deleting or editing the comment does not change it. A run records
+   only a clean verdict: never an edited one, and a PASS only when it passes.
+   An edited verdict comment with no record fails the check. A PR opened by a bot (Renovate, Dependabot) needs
    no verdict. A push makes the verdict stale.
 
 `verify-witness` writes the witness block from a passing run

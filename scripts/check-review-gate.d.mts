@@ -21,6 +21,7 @@ export interface ReviewGateInput {
 export interface ReviewGateResult {
   ok: boolean;
   errors: string[];
+  record: { verdict: string; reviewer: string } | null;
   verdict: string | null;
   reviewer: string | null;
   commentsAtHead: number;

@@ -179,6 +179,22 @@ describe("check-review-gate", () => {
     expect(gate({ recorded: firstRecorded([passRun], HEAD) }).ok).toBe(true);
   });
 
+  it("keeps a recorded PASS final, and records only a clean verdict", () => {
+    const recorded = { verdict: "PASS", reviewer: "reviewer-agent" };
+    // The PASS comment is gone, or a later FAIL was posted: the first verdict stands.
+    expect(gate({ comments: [], recorded }).ok).toBe(true);
+    expect(gate({ comments: [comment("reviewer", verdictBody(HEAD, "FAIL", "again"), "2026-11-06T13:00:00Z")], recorded }).ok).toBe(true);
+    expect(gate({ recorded }).record).toBeNull();
+    // A clean first verdict is recorded; an edited one is not.
+    expect(gate().record).toEqual({ verdict: "PASS", reviewer: "reviewer-agent" });
+    const edited = comment("reviewer", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:00:00Z", { updatedAt: "2026-11-06T12:10:00Z" });
+    expect(gate({ comments: [edited] }).record).toBeNull();
+    // A PASS that cites CI is recorded only once CI is green.
+    const citesCi = "Verdict: PASS\nHead: " + HEAD + "\nReviewer: r\nFast lane: CI (ci + e2e green at this head)";
+    expect(gate({ comments: [comment("reviewer", citesCi)] }).record).toBeNull();
+    expect(gate({ comments: [comment("reviewer", citesCi)], ciGreen: true }).record).toEqual({ verdict: "PASS", reviewer: "r" });
+  });
+
   it("fails when a verdict at the head was edited after it was posted", () => {
     const edited = gate({
       comments: [

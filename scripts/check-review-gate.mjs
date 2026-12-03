@@ -158,15 +158,17 @@ export function reviewGate({
   // A verdict is final when posted: an edit could turn a FAIL into a PASS, or
   // an old comment into the first verdict at this head.
   const edited = candidates.filter((comment) => comment.updatedAt && comment.updatedAt !== comment.createdAt);
-  if (edited.length > 0) {
+
+  if (recorded) {
+    // The first recorded verdict decides; the comments are not read again.
+    if (recorded.verdict === "FAIL") {
+      errors.push(
+        `the verdict at head ${headSha.slice(0, 7)} is FAIL (${recorded.reviewer}), recorded by an earlier run of this check; push a fix, then review the new head`,
+      );
+    }
+  } else if (edited.length > 0) {
     errors.push(
       `a verdict at head ${headSha.slice(0, 7)} was edited after it was posted; verdicts are final: push a new head and review it`,
-    );
-  }
-
-  if (recorded?.verdict === "FAIL") {
-    errors.push(
-      `the verdict at head ${headSha.slice(0, 7)} is FAIL (${recorded.reviewer}), recorded by an earlier run of this check; push a fix, then review the new head`,
     );
   } else if (!latest && !authorIsBot) {
     errors.push(
@@ -182,9 +184,16 @@ export function reviewGate({
     );
   }
 
+  const ok = errors.length === 0;
+  // Record only a clean first verdict: a FAIL, or a PASS this run accepted.
+  const record =
+    !recorded && edited.length === 0 && latest && (latest.parsed.verdict === "FAIL" || ok)
+      ? { verdict: latest.parsed.verdict, reviewer: latest.parsed.reviewer }
+      : null;
   return {
-    ok: errors.length === 0,
+    ok,
     errors,
+    record,
     sizeNotes: sizeNotes({ changedLines, changedFiles, labels }),
     verdict: recorded?.verdict ?? latest?.parsed.verdict ?? null,
     reviewer: recorded?.reviewer ?? latest?.parsed.reviewer ?? null,
@@ -363,8 +372,8 @@ async function main() {
     recorded,
   });
   // Record what this run saw, so a later run cannot see a different first verdict.
-  if (result.verdict && process.env.GITHUB_ACTIONS === "true") {
-    console.log(`::notice title=${RECORD_TITLE}::${recordLine(result, head)}`);
+  if (result.record && process.env.GITHUB_ACTIONS === "true") {
+    console.log(`::notice title=${RECORD_TITLE}::${recordLine(result.record, head)}`);
   }
 
   const lines = formatReport(result, size);
