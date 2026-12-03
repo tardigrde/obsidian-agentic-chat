@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the benchmark table. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -12,8 +12,9 @@ import { pathToFileURL } from "node:url";
  * merged fix. The factory gets only the bug report, in a throwaway copy of the
  * fix's parent commit with no later history. It passes when the fix's behavior
  * tests (copied in after the run) pass: those that fail on an assertion before
- * the fix, not on a name only the real fix added. The worker runs in bwrap: it
- * can write only its copy, and it cannot read this repository's checkouts.
+ * the fix, not on a name only the real fix added. The worker and the scoring
+ * run in bwrap: the home folder and this repository's checkouts are hidden, and
+ * the scoring copy takes only the worker's src/.
  * Run it before and after a big factory change.
  *
  *   npm run replay -- --validate [--case <pr>] [--write]   find each case's behavior tests
@@ -32,10 +33,10 @@ export function loadCases(root = process.cwd()) {
 }
 
 // A missing import is `undefined` in Vitest, so a test of a name the fix added
-// fails with a TypeError, not an assertion: it tests names, not behavior. Only
-// the error's first line counts, so an assertion that mentions such a text
-// stays a behavior failure.
-const API_ERROR = /^(TypeError|SyntaxError): .*(is not a function|is not a constructor|is not iterable|Cannot read properties of undefined|does not provide an export)/;
+// fails with a TypeError or ReferenceError, not an assertion: it tests names,
+// not behavior. Only the first line of the test's first failure counts, so an
+// assertion that mentions such a text stays a behavior failure.
+const API_ERROR = /^(?:(?:TypeError|SyntaxError): .*(?:is not a function|is not a constructor|is not iterable|Cannot read properties of undefined|does not provide an export)|ReferenceError: .* is not defined)/;
 const errorHeader = (message) => String(message).split("\n", 1)[0].trim();
 
 const testName = (test) => test.fullName ?? [...(test.ancestorTitles ?? []), test.title].join(" ");
@@ -50,7 +51,7 @@ export function outcome(report) {
   const status = Object.fromEntries(tests.map((test) => [testName(test), test.status]));
   const behaviorFailures = tests
     .filter((test) => test.status === "failed")
-    .filter((test) => !(test.failureMessages ?? []).some((message) => API_ERROR.test(errorHeader(message))))
+    .filter((test) => !API_ERROR.test(errorHeader(test.failureMessages?.[0] ?? "")))
     .map(testName);
   return { status, behaviorFailures };
 }
@@ -71,8 +72,12 @@ export function summarize(results) {
   return { cases: results.length, valid: valid.length, infra, fixed, rate: valid.length > 0 ? fixed / valid.length : 0 };
 }
 
-/** A worker that could not start: no exit code (spawn error, not a timeout), or a non-zero exit with no output. */
-export const isInfraFailure = (worker) => !worker.timedOut && (worker.exit === null || (worker.exit !== 0 && worker.log.trim() === ""));
+/**
+ * A worker that could not start: no exit code (a spawn error, not a timeout),
+ * or a non-zero exit with no output or only a sandbox error.
+ */
+export const isInfraFailure = (worker) =>
+  !worker.timedOut && (worker.exit === null || (worker.exit !== 0 && (worker.log.trim() === "" || worker.log.trimStart().startsWith("bwrap:"))));
 
 function git(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim(); // NOSONAR:S4036 -- git from PATH, a developer tool.
@@ -80,11 +85,11 @@ function git(args, cwd) {
 
 /**
  * A copy of the fix's parent in a new one-commit repository: no worktree link
- * and no later objects, so `git log` or `git show` cannot reveal the fix. It
- * shares this checkout's node_modules.
+ * and no later objects, so `git log` or `git show` cannot reveal the fix. The
+ * folder name does not name the case. It shares this checkout's node_modules.
  */
 function checkoutBefore(root, testCase) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), `replay-${testCase.pr}-`));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "replay-"));
   const archive = spawnSync("git", ["archive", "--format=tar", `${testCase.merge}^`], { cwd: root, maxBuffer: 512 * 1024 * 1024 }); // NOSONAR:S4036 -- git from PATH.
   if (archive.status !== 0) throw new Error(`git archive ${testCase.merge}^ failed`);
   execFileSync("tar", ["-x", "-C", dir], { input: archive.stdout }); // NOSONAR:S4036 -- tar from PATH.
@@ -95,28 +100,26 @@ function checkoutBefore(root, testCase) {
   return dir;
 }
 
-function removeCheckout(dir) {
-  rmSync(dir, { recursive: true, force: true });
+/**
+ * A fresh copy that takes only the worker's `src/`. Nothing else the worker
+ * changed (test setup, node_modules, commits, the index) reaches the scoring.
+ */
+function scoringCopy(root, testCase, workerDir) {
+  const fresh = checkoutBefore(root, testCase);
+  rmSync(path.join(fresh, "src"), { recursive: true, force: true });
+  if (existsSync(path.join(workerDir, "src"))) cpSync(path.join(workerDir, "src"), path.join(fresh, "src"), { recursive: true, verbatimSymlinks: true });
+  return fresh;
 }
 
-/**
- * Score the copy: keep the worker's `src/` changes, reset everything else to
- * the parent (so a changed Vitest config, setup, or mock cannot pass a case),
- * then add the fix's tests from this repository and run them.
- */
+/** Add the fix's tests from this repository and run them, in the sandbox. */
 function acceptance(root, dir, testCase) {
-  git(["checkout", "HEAD", "--", ".", ":(exclude)src"], dir);
-  git(["clean", "-fdq", "-e", "node_modules", "--", ".", ":(exclude)src"], dir); // keep the node_modules link
   for (const file of testCase.tests) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), git(["show", `${testCase.merge}:${file}`], root) + "\n");
   }
   const report = path.join(dir, "replay-vitest.json");
-  spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "--reporter=json", `--outputFile=${report}`, ...testCase.tests], {
-    cwd: dir,
-    encoding: "utf8",
-    timeout: 10 * 60_000,
-  });
+  const command = [process.execPath, "node_modules/vitest/vitest.mjs", "run", "--reporter=json", `--outputFile=${report}`, ...testCase.tests];
+  spawnSync("bwrap", sandboxArgs(sandbox(root, dir), command), { cwd: dir, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 64 * 1024 * 1024 }); // NOSONAR:S4036 -- bwrap from PATH.
   const json = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : null;
   return outcome(json);
 }
@@ -130,42 +133,66 @@ function workerPrompt(testCase) {
     "",
     "Reproduce it with a failing unit test, then fix the root cause. Run the tests you touched.",
     "Do not commit, push, or open a PR. Do not start Obsidian, and do not call a live model.",
+    "Do not look up this bug or its fix on GitHub or the web.",
   ].join("\n");
 }
 
-/** Folders opencode writes its own state to; the sandbox keeps them writable. */
-const OPENCODE_STATE = [".local/share/opencode", ".local/state/opencode", ".cache/opencode"];
-
 /**
- * The bwrap arguments that run a worker with the whole filesystem read-only,
- * except its case copy, a private /tmp, and opencode's state. A worker once
- * wrote into the checkout that started the run; this makes that impossible.
- * `hide` paths (this repository's checkouts, Claude transcripts) are replaced
- * by empty folders, so the worker cannot read the fix; `expose` paths (the
- * shared node_modules) are mounted back read-only.
+ * A sandbox for one case. opencode keeps its Go login in its data folder, so
+ * that folder stays writable; its repository snapshots are hidden. Old opencode
+ * sessions stay readable on purpose only (a SQLite query); the prompt forbids
+ * looking the fix up. Claude transcripts and the rest of the home folder are
+ * hidden.
  */
-export function sandboxArgs({ dir, home, hide = [], expose = [] }, command) {
-  const state = OPENCODE_STATE.flatMap((folder) => ["--bind-try", path.join(home, folder), path.join(home, folder)]);
-  const hidden = hide.flatMap((folder) => ["--tmpfs", folder]);
-  const exposed = expose.flatMap((folder) => ["--ro-bind", folder, folder]);
-  return ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", ...hidden, ...exposed, "--tmpfs", "/tmp", "--bind", dir, dir, ...state, "--chdir", dir, "--die-with-parent", "--", ...command];
+function sandbox(root, dir) {
+  const home = os.homedir();
+  const nodeBin = path.dirname(process.execPath);
+  const opencodeData = path.join(home, ".local", "share", "opencode");
+  return {
+    dir,
+    home,
+    hide: [...checkouts(root), path.join(opencodeData, "repos")],
+    expose: [path.join(home, ".opencode"), path.join(home, ".config", "opencode"), path.dirname(nodeBin), realpathSync(path.join(root, "node_modules"))],
+    writable: [opencodeData, path.join(home, ".local", "state", "opencode"), path.join(home, ".cache", "opencode")],
+    path: [nodeBin, path.join(home, ".opencode", "bin"), "/usr/local/bin", "/usr/bin", "/bin"].join(":"),
+  };
 }
 
-/** Every checkout of this repository, and where Claude keeps transcripts. */
-function hiddenPaths(root, home) {
-  const checkouts = git(["worktree", "list", "--porcelain"], root)
+/**
+ * The bwrap arguments for one case. The filesystem is read-only and the home
+ * folder and the `hide` paths are empty, except the `expose` paths (read-only)
+ * and the `writable` ones; a `hide` path inside a writable one stays empty. The
+ * case folder and a private /tmp are writable.
+ */
+export function sandboxArgs({ dir, home, hide = [], expose = [], writable = [], path: searchPath }, command) {
+  const readOnly = expose.flatMap((folder) => ["--ro-bind-try", folder, folder]);
+  const readWrite = writable.flatMap((folder) => ["--bind-try", folder, folder]);
+  // Mounts apply in order: a hidden checkout before the node_modules inside it
+  // comes back; a hidden folder inside a writable one after that folder.
+  const inside = (folder) => writable.some((parent) => folder.startsWith(`${parent}/`));
+  const emptyFirst = hide.filter((folder) => !inside(folder)).flatMap((folder) => ["--tmpfs", folder]);
+  const emptyLast = hide.filter(inside).flatMap((folder) => ["--tmpfs", folder]);
+  return [
+    "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+    "--tmpfs", home, ...emptyFirst, ...readOnly, ...readWrite, ...emptyLast,
+    "--tmpfs", "/tmp", "--bind", dir, dir,
+    ...(searchPath ? ["--setenv", "PATH", searchPath] : []),
+    "--chdir", dir, "--die-with-parent", "--", ...command,
+  ];
+}
+
+/** Every checkout of this repository. */
+function checkouts(root) {
+  return git(["worktree", "list", "--porcelain"], root)
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => line.slice("worktree ".length));
-  return [...checkouts, path.join(home, ".claude")];
 }
 
 function runWorker(root, dir, testCase, { model, timeoutMinutes }) {
   const started = Date.now();
-  const home = os.homedir();
-  const command = ["opencode", "run", "--model", model, "--auto", "--archived", "--title", `replay #${testCase.pr}`, workerPrompt(testCase)];
-  const box = { dir, home, hide: hiddenPaths(root, home), expose: [realpathSync(path.join(root, "node_modules"))] };
-  const result = spawnSync("bwrap", sandboxArgs(box, command), { // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
+  const command = ["opencode", "run", "--model", model, "--auto", "--archived", "--title", "replay", workerPrompt(testCase)];
+  const result = spawnSync("bwrap", sandboxArgs(sandbox(root, dir), command), { // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
     cwd: dir,
     encoding: "utf8",
     timeout: timeoutMinutes * 60_000,
@@ -177,7 +204,7 @@ function runWorker(root, dir, testCase, { model, timeoutMinutes }) {
 /** No sandbox, no run: an unconfined worker can edit any checkout. */
 function requireSandbox() {
   if (spawnSync("bwrap", ["--ro-bind", "/", "/", "true"]).status !== 0) { // NOSONAR:S4036 -- bwrap from PATH.
-    throw new Error("replay --run needs bwrap (bubblewrap) to keep the worker in its checkout");
+    throw new Error("replay needs bwrap (bubblewrap) to keep the worker and its code in a sandbox");
   }
 }
 
@@ -211,7 +238,13 @@ function runCase(root, dir, testCase, options, runDir) {
   writeFileSync(path.join(runDir, `worker-${testCase.pr}.log`), worker.log);
   const base = { pr: testCase.pr, class: testCase.class, valid: names.length > 0, seconds: worker.seconds, timedOut: worker.timedOut, exit: worker.exit };
   if (isInfraFailure(worker)) return { result: { ...base, infra: true, fixed: false }, line: `worker did not run (exit ${worker.exit}); not scored` };
-  const after = acceptance(root, dir, testCase);
+  const scored = scoringCopy(root, testCase, dir);
+  let after;
+  try {
+    after = acceptance(root, scored, testCase);
+  } finally {
+    rmSync(scored, { recursive: true, force: true });
+  }
   const passing = names.filter((name) => after.status[name] === "passed").length;
   const fixed = isFixed(after, names);
   return { result: { ...base, fixed, passing, of: names.length }, line: `${fixed ? "fixed" : "not fixed"} (${passing}/${names.length}, ${worker.seconds}s)` };
@@ -229,7 +262,7 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   const validate = options.mode === "validate";
   const root = process.cwd();
-  if (!validate) requireSandbox();
+  requireSandbox();
   const cases = loadCases(root).filter((testCase) => options.case === 0 || testCase.pr === options.case);
   const runDir = path.join(root, "logs", "replay", new Date().toISOString().replaceAll(":", "-"));
   mkdirSync(runDir, { recursive: true });
@@ -241,7 +274,7 @@ function main() {
       results.push(result);
       console.log(`#${testCase.pr} ${testCase.class}: ${line}`);
     } finally {
-      removeCheckout(dir);
+      rmSync(dir, { recursive: true, force: true });
     }
   }
   if (validate && options.write) writeBehaviorTests(root, cases);

@@ -67,7 +67,7 @@ export function formatTable(stats) {
     "|---|---|",
     `| Fix PRs (escape proxy) | ${pct(stats.fixShare)} (${stats.fixes}) |`,
     `| Found by (fix PRs with a line: ${stats.foundByNamed} of ${stats.fixes}) | ${foundBy} |`,
-    `| Bugs caught by a gate before merge | ${pct(stats.gateCatchShare)} |`,
+    `| Caught by a gate before merge (of fix PRs with a Found by line) | ${pct(stats.gateCatchShare)} |`,
     `| CI time of a green PR (median, ci workflow) | ${stats.greenCiSeconds ?? "n/a"} s |`,
     `| CI runs per PR (median) | ${stats.ciRunsPerPr ?? "n/a"} |`,
     `| Verdicts per PR (median) | ${stats.verdictsPerPr ?? "n/a"} |`,
@@ -96,7 +96,8 @@ export function ciRunsOldestFirst(runs) {
 }
 
 function fetchPrs(window) {
-  // A wide list, because `gh pr list` does not sort by merge time.
+  // A wide list, because `gh pr list` sorts by creation, not merge time. A PR
+  // opened more than this many PRs before it merged can still be missed.
   const merged = gh(["pr", "list", "--state", "merged", "--limit", String(Math.max(window * 4, 100)), "--json", "number,title,body,author,headRefName,comments,mergedAt"]);
   return selectWindow(merged, window).map((pr) => ({
     number: pr.number,

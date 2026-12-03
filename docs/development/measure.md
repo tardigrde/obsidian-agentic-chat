@@ -26,17 +26,23 @@ npm run replay -- --run [--case <pr>]  # the factory on each case (OpenCode Go q
 `test/replay/cases.json` lists merged fixes from the 2026-12-03 bug
 classification: wrong oracle, fake world, and nobody claimed it. For each case
 a worker gets only the bug report, in a throwaway copy of the fix's parent: a
-new one-commit repository, so the history cannot show the fix. Before scoring,
-everything outside `src/` is reset, so a worker cannot pass by changing the test
-setup.
+new one-commit repository, so the history cannot show the fix. Scoring uses a
+fresh copy that takes only the worker's `src/`, so a changed test setup,
+`node_modules`, or commit cannot pass a case.
+
 The case passes when the fix's behavior tests pass: the tests that fail on an
 assertion before the fix. A test that fails only because it calls a name the
 real fix added does not count, because a different correct fix uses other
-names. A case without a behavior test is dropped. The worker runs in `bwrap`:
-the filesystem is read-only except its copy, a private `/tmp`, and opencode's
-state, and this repository's checkouts and `~/.claude` are hidden. The network
-stays open (the model needs it), so the prompt forbids looking the fix up. A
-worker that never started is reported as `infra`, not as a miss. Results go to
+names. A case without a behavior test is dropped.
+
+The worker and the scoring run in `bwrap`. The filesystem is read-only; the
+home folder, this repository's checkouts, and opencode's repository snapshots
+are hidden. Only opencode, its config and data, Node, and `node_modules` are
+mounted back. Two limits stay: old opencode sessions are readable if the worker
+queries opencode's SQLite file on purpose (its Go login lives there), and the
+network is open, because the model needs it. The prompt forbids looking the fix
+up. A worker that never started is reported as `infra`, not as a miss.
+Results go to
 `logs/replay/` (not committed). Never in CI.
 
 ## When a defect escapes

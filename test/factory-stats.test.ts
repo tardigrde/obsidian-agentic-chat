@@ -51,7 +51,7 @@ describe("factory stats", () => {
 
   it("says what it cannot measure instead of guessing", () => {
     const table = formatTable(summarize([pr("feat: a")]));
-    expect(table).toContain("| Bugs caught by a gate before merge | n/a |");
+    expect(table).toContain("| Caught by a gate before merge (of fix PRs with a Found by line) | n/a |");
     expect(table).toContain("Owner turns per PR | not measured");
     expect(table).toContain("Claude tokens per PR | not measured");
   });
@@ -78,6 +78,8 @@ describe("replay benchmark", () => {
     expect(before.behaviorFailures).toEqual(["keeps the value"]);
     const quoted = outcome(report([{ name: "reports the crash text", status: "failed", message: "AssertionError: expected 'ok' to be 'Cannot read properties of undefined'" }]));
     expect(quoted.behaviorFailures).toEqual(["reports the crash text"]);
+    const undefinedName = outcome(report([{ name: "calls a new name", status: "failed", message: "ReferenceError: healThing is not defined" }]));
+    expect(undefinedName.behaviorFailures).toEqual([]);
     const after = outcome(report([{ name: "keeps the value", status: "passed" }, { name: "calls the new helper", status: "failed" }]));
     expect(isFixed(after, before.behaviorFailures)).toBe(true);
     expect(isFixed(outcome(report([{ name: "keeps the value", status: "failed" }])), before.behaviorFailures)).toBe(false);
@@ -85,15 +87,28 @@ describe("replay benchmark", () => {
     expect(isFixed(after, [])).toBe(false);
   });
 
-  it("lets a worker write only its copy, and hides this repository's checkouts", () => {
-    const args = sandboxArgs({ dir: "/tmp/replay-1", home: "/home/u", hide: ["/repo", "/repo-worktrees/a"], expose: ["/repo/node_modules"] }, ["opencode", "run"]);
+  it("hides the home folder and the checkouts, then mounts back only what a run needs", () => {
+    const args = sandboxArgs(
+      {
+        dir: "/tmp/replay-1",
+        home: "/home/u",
+        hide: ["/home/u/repo", "/home/u/.local/share/opencode/repos"],
+        expose: ["/home/u/repo/node_modules", "/home/u/.opencode"],
+        writable: ["/home/u/.local/share/opencode"],
+        path: "/node/bin:/usr/bin",
+      },
+      ["opencode", "run"],
+    );
+    const at = (flag: string, value: string) => args.findIndex((arg, index) => arg === flag && args[index + 1] === value);
     expect(args.slice(0, 3)).toEqual(["--ro-bind", "/", "/"]);
-    const after = (flag: string) => args.flatMap((arg, index) => (arg === flag ? [args[index + 1]] : []));
-    expect([...after("--bind"), ...after("--bind-try")]).toEqual(["/tmp/replay-1", "/home/u/.local/share/opencode", "/home/u/.local/state/opencode", "/home/u/.cache/opencode"]);
-    expect(after("--tmpfs")).toEqual(["/repo", "/repo-worktrees/a", "/tmp"]);
-    // node_modules is mounted back after its checkout is hidden, read-only.
-    expect(args.indexOf("/repo/node_modules")).toBeGreaterThan(args.lastIndexOf("/repo-worktrees/a"));
-    expect(args[args.indexOf("/repo/node_modules") - 1]).toBe("--ro-bind");
+    expect(at("--tmpfs", "/home/u")).toBeGreaterThan(0);
+    // node_modules comes back after its checkout is hidden, read-only.
+    expect(at("--ro-bind-try", "/home/u/repo/node_modules")).toBeGreaterThan(at("--tmpfs", "/home/u/repo"));
+    // A hidden folder inside a writable one stays hidden.
+    expect(at("--tmpfs", "/home/u/.local/share/opencode/repos")).toBeGreaterThan(at("--bind-try", "/home/u/.local/share/opencode"));
+    const writable = args.flatMap((arg, index) => (arg === "--bind" || arg === "--bind-try" ? [args[index + 1]] : []));
+    expect(writable).toEqual(["/home/u/.local/share/opencode", "/tmp/replay-1"]);
+    expect(args.slice(at("--setenv", "PATH"), at("--setenv", "PATH") + 3)).toEqual(["--setenv", "PATH", "/node/bin:/usr/bin"]);
     expect(args).toContain("--die-with-parent");
     expect(args.slice(args.indexOf("--") + 1)).toEqual(["opencode", "run"]);
   });
@@ -103,6 +118,7 @@ describe("replay benchmark", () => {
     expect(isInfraFailure({ exit: 1, timedOut: false, log: "" })).toBe(true);
     expect(isInfraFailure({ exit: 1, timedOut: false, log: "gave up" })).toBe(false);
     expect(isInfraFailure({ exit: null, timedOut: true, log: "" })).toBe(false);
+    expect(isInfraFailure({ exit: 1, timedOut: false, log: "bwrap: Can't mount tmpfs" })).toBe(true);
     expect(summarizeReplay([{ valid: true, fixed: true }, { valid: true, infra: true, fixed: false }])).toMatchObject({ valid: 1, infra: 1, rate: 1 });
   });
 
