@@ -18,10 +18,13 @@ function row(
   return `| ${entry} | \`${source}\` | ${proof} | \`${status}\` |`;
 }
 
-function journey(proofRow = row(), section = "## Gotchas") {
+const CLAIMS = ["## Claims", "", "| ID | Claim | Status | Tests |", "|---|---|---|---|", "| SAM-1 | A user can do the sample thing. | draft | `test/e2e/sample.e2e.ts#sample flow` |", ""];
+
+function journey(proofRow = row(), section = "## Gotchas", claims = CLAIMS) {
   return [
     "# Sample",
     "",
+    ...claims,
     "## Sub-features",
     "",
     "- one",
@@ -92,13 +95,13 @@ describe("check-feature-map", () => {
     const result = runCli(process.cwd());
     expect(result.status).toBe(0);
     expect(result.output).toContain("feature map: PASS");
-    expect(result.output).toMatch(/\(\d+ journeys, \d+ rows, \d+ refs\)/);
+    expect(result.output).toMatch(/\(\d+ journeys, \d+ rows, \d+ refs, \d+ claims, \d+ agreed\)/);
   });
 
   it("accepts a valid fixture and counts rows and refs", () => {
     const result = run(root);
     expect(result.status).toBe(0);
-    expect(result.output).toContain("feature map: PASS (1 journeys, 1 rows, 2 refs)");
+    expect(result.output).toContain("feature map: PASS (1 journeys, 1 rows, 2 refs, 1 claims, 0 agreed)");
   });
 
   it("rejects a missing file and an anchor that is no longer in the file", () => {
@@ -357,5 +360,45 @@ describe("check-feature-map", () => {
     );
     expect(run(root).output).toContain('journey "sample.md" is not linked');
     expect(run(root).output).toContain("link target is missing");
+  });
+
+  it("rejects a journey without claims, a bad claim row, and an agreed claim without a test", () => {
+    const features = path.join(root, FEATURES);
+    writeFileSync(path.join(features, "sample.md"), journey(row(), "## Gotchas", []));
+    expect(run(root).output).toContain('missing section "## Claims"');
+    const claims = (...rows: string[]) => ["## Claims", "", "| ID | Claim | Status | Tests |", "|---|---|---|---|", ...rows, ""];
+    writeFileSync(
+      path.join(features, "sample.md"),
+      journey(row(), "## Gotchas", claims(
+        "| sam1 | A user can do the sample thing. | draft | NONE |",
+        "| SAM-2 | A user can do the other thing. | agreed | `test/e2e/sample.e2e.ts#sample flow` |",
+        "| SAM-3 | A user sees the result at once. | agreed 2026-12-04 | NONE |",
+        "| SAM-4 | A user gets a clear error. | draft | `test/e2e/sample.e2e.ts#no such test` |",
+        "| SAM-4 | A user can undo the thing. | draft | `src/a.ts#alpha` |",
+      )),
+    );
+    const output = run(root).output;
+    expect(output).toContain('claim ID "sam1" is not like SET-1');
+    expect(output).toContain('status must be "draft" or "agreed YYYY-MM-DD", got "agreed"');
+    expect(output).toContain("agreed claim SAM-3 needs a test");
+    expect(output).toContain('anchor "no such test" is not in test/e2e/sample.e2e.ts');
+    expect(output).toContain("claim ID SAM-4 is also at");
+    expect(output).toContain("a claim cites a test under test/, got src/a.ts");
+  });
+
+  it("rejects a draft claim whose cited title is not a test the guard can find", () => {
+    const features = path.join(root, FEATURES);
+    writeFileSync(path.join(root, "test", "e2e", "sample.e2e.ts"), 'it("sample flow", () => {});\n// sample note\n');
+    const claims = ["## Claims", "", "| ID | Claim | Status | Tests |", "|---|---|---|---|", "| SAM-1 | A user can do the sample thing. | draft | `test/e2e/sample.e2e.ts#sample note` |", ""];
+    writeFileSync(path.join(features, "sample.md"), journey(row(), "## Gotchas", claims));
+    expect(run(root).output).toContain('claim SAM-1 cites "sample note", which is not a test title the guard can find');
+  });
+
+  it("rejects an agreed claim whose cited title is not a test the guard can find", () => {
+    const features = path.join(root, FEATURES);
+    writeFileSync(path.join(root, "test", "e2e", "sample.e2e.ts"), 'it("sample flow", () => {});\n// sample note\n');
+    const claims = ["## Claims", "", "| ID | Claim | Status | Tests |", "|---|---|---|---|", "| SAM-1 | A user can do the sample thing. | agreed 2026-12-04 | `test/e2e/sample.e2e.ts#sample note` |", ""];
+    writeFileSync(path.join(features, "sample.md"), journey(row(), "## Gotchas", claims));
+    expect(run(root).output).toContain('claim SAM-1 cites "sample note", which is not a test title the guard can find');
   });
 });

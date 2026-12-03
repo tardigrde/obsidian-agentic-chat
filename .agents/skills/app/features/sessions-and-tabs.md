@@ -1,5 +1,21 @@
 # Sessions and tabs
 
+## Claims
+
+Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+
+| ID | Claim | Status | Tests |
+|---|---|---|---|
+| SESS-1 | The tab strip holds up to five chats, and a narrow pane puts the other tabs in a +N menu. | draft | `test/e2e/specs/tabs-v2.e2e.ts#holds five tabs; in a 360px pane the rest go into the +N menu` |
+| SESS-2 | Stop in one tab ends only that tab, and the other tab keeps working. | draft | `test/e2e/specs/two-tab-stop.e2e.ts#stopping one tab does not abort the other tab's turn` |
+| SESS-3 | A tab rename survives a reload, and the conversation name does not change. | draft | `test/e2e/specs/tabs-v2.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` |
+| SESS-4 | An empty rename clears the label, so the tab shows its number again. | draft | `test/e2e/specs/tabs-v2.e2e.ts#clears a label with an empty name, so the tab shows its number again` |
+| SESS-5 | `/sessions` opens your conversation history, where you can search, rename, load, and delete a conversation. | draft | `test/e2e/specs/runtime-behavior.e2e.ts#reopens, renames, and deletes persisted sessions without a model call` |
+| SESS-6 | Deleting a conversation asks for confirmation first. | draft | `test/e2e/specs/chaos-polish.e2e.ts#asks before it deletes a conversation` |
+| SESS-7 | If you delete a conversation that another tab has open, that tab keeps a valid conversation. | draft | `test/e2e/specs/session-delete-tabs.e2e.ts#a tab whose conversation is deleted from another tab keeps a valid, listed session` |
+| SESS-8 | The conversation history stays usable at phone width. | draft | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` |
+| SESS-9 | The arrow keys, Home, and End move between tabs. | draft | `test/ui/tab-strip.test.ts#Left, Right, Home, and End move and activate, wrapping at the ends` |
+
 ## Sub-features
 
 - Up to five independent tabs, each with its own session and agent service.

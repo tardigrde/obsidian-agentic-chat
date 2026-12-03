@@ -1,5 +1,21 @@
 # MCP and OAuth
 
+## Claims
+
+Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+
+| ID | Claim | Status | Tests |
+|---|---|---|---|
+| MCP-1 | When MCP is off, the model gets no MCP tools. | draft | `test/mcp-tools.test.ts#registers nothing while MCP is disabled` |
+| MCP-2 | An MCP server address must use HTTPS, except a loopback address may use plain HTTP. | draft | `test/mcp-client.test.ts#rejects non-HTTPS endpoints before network access`, `test/mcp-client.test.ts#allows loopback http endpoints` |
+| MCP-3 | An MCP auth header value is stored in Obsidian secret storage, never in the data file. | draft | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` |
+| MCP-4 | An imported MCP server starts disabled and needs your enable action. | draft | `test/plugins-service-import.test.ts#records the source label and persists imported MCP servers disabled by default` |
+| MCP-5 | Removing a server asks first, and Cancel keeps it. | draft | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#adds a server, tests it, and removes its package` |
+| MCP-6 | On mobile, OAuth sign-in returns to the app through the obsidian:// callback. | draft | `test/mcp-oauth.test.ts#delivers Obsidian protocol OAuth callbacks for mobile sign-in` |
+| MCP-7 | A sign-in callback from another flow is rejected. | draft | `test/mcp-oauth.test.ts#does not let a fresh receiver consume another flow's callback`, `test/mcp-oauth.test.ts#routes concurrent Obsidian protocol OAuth callbacks by state` |
+| MCP-8 | A server that needs OAuth shows a sign-in banner, and sign-in starts only when you click Authenticate & test. | draft | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#shows the OAuth banner for a bare MCP server whose 401 advertises resource_metadata (no auto-redirect)` |
+| MCP-9 | An expired OAuth token refreshes by itself before the next request. | draft | `test/mcp-client.test.ts#refreshes near-expiry OAuth tokens before sending MCP requests and persists the new token`, `test/mcp-oauth.test.ts#refreshes expired OAuth access tokens` |
+
 ## Sub-features
 
 - MCP master toggle and MCP-only proxy override.
