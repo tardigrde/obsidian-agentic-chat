@@ -47,7 +47,8 @@ Brackets name the script or CI check that enforces a rule.
 
 1. **Witness.** Every behavior change has the smallest check that fails before
    and passes after; for a bug, run it before the fix. `npm run verify:witness`
-   writes the evidence block [Witness job].
+   writes the evidence block [Witness job, for `src/`]. A tooling or test
+   change has no CI witness run: show its red-first test run in the PR.
 2. **Lowest lane that can fail.** Run what `npm run verify -- plan` prints. Cite
    `logs/verify/<ts>/summary.json` and its per-tier counts line.
 3. **Counts, not exit codes.** Zero tests or all skipped is a failure. The only

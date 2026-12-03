@@ -75,7 +75,7 @@ The rules are in [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/
 
 ## Evidence
 
-The full rules are in [trust.md](trust.md). The witness is red before and green
+The rules are in AGENTS.md; [trust.md](trust.md) explains the witness and the review. The witness is red before and green
 after, with counts. A source may be in `src/` or `scripts/`, and may be a file the
 PR deletes; a pure deletion uses `kind: removal` with `gone:` and `absent:`.
 UI needs a committed e2e assertion that fails without the change

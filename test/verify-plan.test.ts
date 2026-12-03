@@ -69,7 +69,7 @@ describe("verify plan", () => {
   });
 
   it("names the design lenses that match the diff, and none for docs", () => {
-    const lenses = (files: string[]) => planFor(files, manifest, testFiles).lenses.map((lens) => lens.heading);
+    const lenses = (files: string[]) => (planFor(files, manifest, testFiles).lenses ?? []).map((lens) => lens.heading);
     expect(lenses(["src/session/session-store.ts"])).toContain("Writes: run twice, crash halfway");
     expect(lenses(["src/ui/chat-view.ts"])).toContain("Experience first");
     expect(lenses(["docs/development/testing.md"])).toEqual([]);
@@ -77,7 +77,9 @@ describe("verify plan", () => {
 
   it("points every lens at a heading that exists in lenses.md", () => {
     const doc = readFileSync("docs/development/lenses.md", "utf8");
-    for (const lens of LENSES) expect(doc).toContain(`## ${lens.heading}\n`);
+    const lenses = LENSES ?? [];
+    expect(lenses.length).toBeGreaterThan(0);
+    for (const lens of lenses) expect(doc).toContain(`## ${lens.heading}\n`);
   });
 
   it("relates a source file to unit tests by name", () => {

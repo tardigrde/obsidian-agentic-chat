@@ -56,9 +56,14 @@ with that label is `FAIL`.
 6. Judge the test: it asserts behavior a caller can see. Reject a test that
    mirrors the implementation, mocks the subject, or passes with the fix
    reverted.
-7. Check that the PR body evidence (command, counts, report path) matches the
+7. Run `npm run verify -- plan` and read its lenses. For each lens, the PR
+   answers the question with a test or a run (for the write lens, a
+   `crashAtEveryStep` or `runOnceAndTwice` test). An unanswered lens that the
+   diff really touches is a note; a write path with no crash proof is a
+   finding.
+8. Check that the PR body evidence (command, counts, report path) matches the
    runs. Stale evidence is `FAIL`.
-8. Ask the bug-class questions; each "yes" needs a test or a note:
+9. Ask the bug-class questions; each "yes" needs a test or a note:
    - Per-instance state that another tab or window shares? Model two instances
      over one adapter.
    - A persisted shape (`data.json`, session JSONL)? The upgrade fixtures must
@@ -68,7 +73,7 @@ with that label is `FAIL`.
    - Work queued for the runtime (steer, follow-up)? Assert the queue is empty
      at `agent_end`.
    - A prompt or tool change? The canary table must be in the PR.
-9. Report the verdict. Do not merge and do not fix.
+10. Report the verdict. Do not merge and do not fix.
 
 ## Verdicts
 
