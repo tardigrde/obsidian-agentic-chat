@@ -79,4 +79,44 @@ describe("runSteps", () => {
     expect(quiet).toEqual({ unit: true, lint: false });
     expect(done).toEqual(["lint", "unit"]);
   });
+
+  it("stops the other steps and rejects when a concurrent step rejects before its join", async () => {
+    const log: string[] = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const run = (step: Step, options: { quiet: boolean; signal?: AbortSignal }) =>
+        step.label === "broken" ? Promise.reject(new Error("runner bug")) : fake(log)(step, options);
+      const steps: Step[] = [
+        { label: "unit", ms: 5_000, concurrent: true },
+        { label: "broken", ms: 0, concurrent: true },
+        { label: "lint", ms: 30 },
+        { label: "build", ms: 5, join: true },
+      ];
+      await expect(runSteps(steps, run, { passed })).rejects.toThrow("runner bug");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      expect(log).toContain("abort unit");
+      expect(log).not.toContain("start build");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("stops the concurrent step when a sequential step throws", async () => {
+    const log: string[] = [];
+    const run = (step: Step, options: { quiet: boolean; signal?: AbortSignal }) => {
+      if (step.label === "lint") throw new Error("cannot spawn");
+      return fake(log)(step, options);
+    };
+    const steps: Step[] = [
+      { label: "unit", ms: 5_000, concurrent: true },
+      { label: "lint", ms: 5 },
+    ];
+    const started = Date.now();
+    await expect(runSteps(steps, run, { passed })).rejects.toThrow("cannot spawn");
+    expect(log).toContain("abort unit");
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
 });
