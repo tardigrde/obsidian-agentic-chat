@@ -127,7 +127,7 @@ function acceptance(root, dir, testCase) {
   }
   const report = path.join(dir, "replay-vitest.json");
   const command = [process.execPath, "node_modules/vitest/vitest.mjs", "run", "--reporter=json", `--outputFile=${report}`, ...testCase.tests];
-  spawnSync("bwrap", sandboxArgs(sandbox(root, dir), command), { cwd: dir, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 64 * 1024 * 1024 }); // NOSONAR:S4036 -- bwrap from PATH.
+  spawnSync("bwrap", sandboxArgs(sandbox(root, dir), command), { cwd: dir, encoding: "utf8", timeout: 10 * 60_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024 }); // NOSONAR:S4036 -- bwrap from PATH.
   const json = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : null;
   return outcome(json);
 }
@@ -208,6 +208,8 @@ function runWorker(root, dir, testCase, { model, timeoutMinutes }) {
     cwd: dir,
     encoding: "utf8",
     timeout: timeoutMinutes * 60_000,
+    // SIGTERM stops bwrap but not the worker inside it; SIGKILL lets --die-with-parent end both.
+    killSignal: "SIGKILL",
     maxBuffer: 64 * 1024 * 1024,
   });
   return { exit: result.status, timedOut: result.error?.code === "ETIMEDOUT", seconds: Math.round((Date.now() - started) / 1000), log: `${result.stdout ?? ""}${result.stderr ?? ""}` };

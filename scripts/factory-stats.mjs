@@ -115,8 +115,10 @@ function fetchMerged(window) {
 
 function fetchPrs(window) {
   return fetchMerged(window).map((pr) => {
-    // Per PR: asking for commits in the list query exceeds GitHub's node limit.
-    const shas = gh(["pr", "view", String(pr.number), "--json", "commits"]).commits.map((commit) => commit.oid);
+    // Per PR and paginated: asking for commits in the list query exceeds GitHub's node limit.
+    const shas = execFileSync("gh", ["api", "--paginate", `repos/{owner}/{repo}/pulls/${pr.number}/commits?per_page=100`, "--jq", ".[].sha"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }) // NOSONAR:S4036 -- the GitHub CLI.
+      .split("\n")
+      .filter(Boolean);
     const runs = gh(["run", "list", "--workflow", "ci.yml", "--branch", pr.headRefName, "--event", "pull_request", "--limit", "100", "--json", "headSha,conclusion,startedAt,updatedAt"]);
     return {
       number: pr.number,
