@@ -41,6 +41,7 @@ export function summarize(prs) {
   const beforeMerge = Object.entries(foundBy).filter(([layer]) => BEFORE_MERGE.has(layer)).reduce((sum, [, count]) => sum + count, 0);
   const verdicts = prs.map((pr) => pr.comments.filter((body) => VERDICT.test(body)).length);
   const runs = prs.map((pr) => pr.ciRuns.length);
+  // The first green run of each PR: runs are sorted oldest first.
   const greenSeconds = prs.flatMap((pr) => pr.ciRuns.filter((run) => run.conclusion === "success").slice(0, 1).map((run) => run.seconds));
   return {
     window: prs.length,
@@ -79,23 +80,31 @@ function gh(args) {
   return JSON.parse(execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })); // NOSONAR:S4036 -- the GitHub CLI.
 }
 
-function fetchPrs(window) {
-  const merged = gh(["pr", "list", "--state", "merged", "--limit", String(window * 2), "--json", "number,title,body,author,headRefName,comments"])
+/** The `window` most recently merged PRs by people, newest first. */
+export function selectWindow(prs, window) {
+  return prs
     .filter((pr) => !pr.author?.is_bot && !/\[bot\]$|^app\//.test(pr.author?.login ?? ""))
+    .sort((left, right) => String(right.mergedAt).localeCompare(String(left.mergedAt)))
     .slice(0, window);
-  return merged.map((pr) => {
-    const runs = gh(["run", "list", "--workflow", "ci.yml", "--branch", pr.headRefName, "--event", "pull_request", "--limit", "50", "--json", "conclusion,startedAt,updatedAt"]);
-    return {
-      number: pr.number,
-      title: pr.title,
-      body: pr.body ?? "",
-      comments: (pr.comments ?? []).map((comment) => comment.body ?? ""),
-      ciRuns: runs.map((run) => ({
-        conclusion: run.conclusion,
-        seconds: Math.round((Date.parse(run.updatedAt) - Date.parse(run.startedAt)) / 1000),
-      })),
-    };
-  });
+}
+
+/** CI runs oldest first, with their duration. */
+export function ciRunsOldestFirst(runs) {
+  return [...runs]
+    .sort((left, right) => String(left.startedAt).localeCompare(String(right.startedAt)))
+    .map((run) => ({ conclusion: run.conclusion, seconds: Math.round((Date.parse(run.updatedAt) - Date.parse(run.startedAt)) / 1000) }));
+}
+
+function fetchPrs(window) {
+  // A wide list, because `gh pr list` does not sort by merge time.
+  const merged = gh(["pr", "list", "--state", "merged", "--limit", String(Math.max(window * 4, 100)), "--json", "number,title,body,author,headRefName,comments,mergedAt"]);
+  return selectWindow(merged, window).map((pr) => ({
+    number: pr.number,
+    title: pr.title,
+    body: pr.body ?? "",
+    comments: (pr.comments ?? []).map((comment) => comment.body ?? ""),
+    ciRuns: ciRunsOldestFirst(gh(["run", "list", "--workflow", "ci.yml", "--branch", pr.headRefName, "--event", "pull_request", "--limit", "50", "--json", "conclusion,startedAt,updatedAt"])),
+  }));
 }
 
 function main() {

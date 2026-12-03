@@ -9,11 +9,12 @@ import { pathToFileURL } from "node:url";
 
 /**
  * Replay benchmark (BRAIN-44 P0). Each case in test/replay/cases.json is a
- * merged fix. The factory gets only the bug report, in a throwaway worktree at
- * the fix's parent commit. It passes when the fix's behavior tests (copied in
- * after the run) pass: those that fail on an assertion before the fix, not on a
- * name only the real fix added. The worker runs in bwrap: it can write only its
- * checkout. Run it before and after a big factory change.
+ * merged fix. The factory gets only the bug report, in a throwaway copy of the
+ * fix's parent commit with no later history. It passes when the fix's behavior
+ * tests (copied in after the run) pass: those that fail on an assertion before
+ * the fix, not on a name only the real fix added. The worker runs in bwrap: it
+ * can write only its copy, and it cannot read this repository's checkouts.
+ * Run it before and after a big factory change.
  *
  *   npm run replay -- --validate [--case <pr>] [--write]   find each case's behavior tests
  *       (red on an assertion before the fix; --write stores them in the case file)
@@ -31,8 +32,11 @@ export function loadCases(root = process.cwd()) {
 }
 
 // A missing import is `undefined` in Vitest, so a test of a name the fix added
-// fails with a TypeError, not an assertion: it tests names, not behavior.
-const API_ERROR = /is not a function|is not a constructor|is not iterable|Cannot read properties of undefined|does not provide an export/;
+// fails with a TypeError, not an assertion: it tests names, not behavior. Only
+// the error's first line counts, so an assertion that mentions such a text
+// stays a behavior failure.
+const API_ERROR = /^(TypeError|SyntaxError): .*(is not a function|is not a constructor|is not iterable|Cannot read properties of undefined|does not provide an export)/;
+const errorHeader = (message) => String(message).split("\n", 1)[0].trim();
 
 const testName = (test) => test.fullName ?? [...(test.ancestorTitles ?? []), test.title].join(" ");
 
@@ -46,7 +50,7 @@ export function outcome(report) {
   const status = Object.fromEntries(tests.map((test) => [testName(test), test.status]));
   const behaviorFailures = tests
     .filter((test) => test.status === "failed")
-    .filter((test) => !(test.failureMessages ?? []).some((message) => API_ERROR.test(message)))
+    .filter((test) => !(test.failureMessages ?? []).some((message) => API_ERROR.test(errorHeader(message))))
     .map(testName);
   return { status, behaviorFailures };
 }
@@ -59,33 +63,54 @@ export const behaviorTests = (before) => before.behaviorFailures;
 /** Fixed: every behavior test of the case passes. */
 export const isFixed = (after, names) => names.length > 0 && names.every((name) => after.status[name] === "passed");
 
+/** The fix rate over valid cases. A worker that never ran (infra) is not a miss. */
 export function summarize(results) {
-  const valid = results.filter((result) => result.valid !== false);
+  const valid = results.filter((result) => result.valid !== false && !result.infra);
   const fixed = valid.filter((result) => result.fixed).length;
-  return { cases: results.length, valid: valid.length, fixed, rate: valid.length > 0 ? fixed / valid.length : 0 };
+  const infra = results.filter((result) => result.infra).length;
+  return { cases: results.length, valid: valid.length, infra, fixed, rate: valid.length > 0 ? fixed / valid.length : 0 };
 }
+
+/** A worker that could not start: no exit code (spawn error, not a timeout), or a non-zero exit with no output. */
+export const isInfraFailure = (worker) => !worker.timedOut && (worker.exit === null || (worker.exit !== 0 && worker.log.trim() === ""));
 
 function git(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim(); // NOSONAR:S4036 -- git from PATH, a developer tool.
 }
 
-/** A detached worktree at the fix's parent, sharing this checkout's node_modules. */
+/**
+ * A copy of the fix's parent in a new one-commit repository: no worktree link
+ * and no later objects, so `git log` or `git show` cannot reveal the fix. It
+ * shares this checkout's node_modules.
+ */
 function checkoutBefore(root, testCase) {
   const dir = mkdtempSync(path.join(os.tmpdir(), `replay-${testCase.pr}-`));
-  rmSync(dir, { recursive: true, force: true });
-  git(["worktree", "add", "--detach", "--quiet", dir, `${testCase.merge}^`], root);
+  const archive = spawnSync("git", ["archive", "--format=tar", `${testCase.merge}^`], { cwd: root, maxBuffer: 512 * 1024 * 1024 }); // NOSONAR:S4036 -- git from PATH.
+  if (archive.status !== 0) throw new Error(`git archive ${testCase.merge}^ failed`);
+  execFileSync("tar", ["-x", "-C", dir], { input: archive.stdout }); // NOSONAR:S4036 -- tar from PATH.
+  git(["init", "--quiet"], dir);
+  git(["add", "--all"], dir);
+  git(["-c", "user.name=replay", "-c", "user.email=replay@localhost", "commit", "--quiet", "--no-verify", "-m", "before the fix"], dir);
   symlinkSync(realpathSync(path.join(root, "node_modules")), path.join(dir, "node_modules"), "dir");
   return dir;
 }
 
-function removeCheckout(root, dir) {
-  spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: root }); // NOSONAR:S4036 -- git from PATH, a developer tool.
+function removeCheckout(dir) {
   rmSync(dir, { recursive: true, force: true });
 }
 
-/** Copy the fix's tests in (overwriting the worker's copies) and run them. */
-function acceptance(dir, testCase) {
-  git(["checkout", testCase.merge, "--", ...testCase.tests], dir);
+/**
+ * Score the copy: keep the worker's `src/` changes, reset everything else to
+ * the parent (so a changed Vitest config, setup, or mock cannot pass a case),
+ * then add the fix's tests from this repository and run them.
+ */
+function acceptance(root, dir, testCase) {
+  git(["checkout", "HEAD", "--", ".", ":(exclude)src"], dir);
+  git(["clean", "-fdq", "-e", "node_modules", "--", ".", ":(exclude)src"], dir); // keep the node_modules link
+  for (const file of testCase.tests) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), git(["show", `${testCase.merge}:${file}`], root) + "\n");
+  }
   const report = path.join(dir, "replay-vitest.json");
   spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "--reporter=json", `--outputFile=${report}`, ...testCase.tests], {
     cwd: dir,
@@ -113,18 +138,34 @@ const OPENCODE_STATE = [".local/share/opencode", ".local/state/opencode", ".cach
 
 /**
  * The bwrap arguments that run a worker with the whole filesystem read-only,
- * except its case checkout, a private /tmp, and opencode's state. A worker once
+ * except its case copy, a private /tmp, and opencode's state. A worker once
  * wrote into the checkout that started the run; this makes that impossible.
+ * `hide` paths (this repository's checkouts, Claude transcripts) are replaced
+ * by empty folders, so the worker cannot read the fix; `expose` paths (the
+ * shared node_modules) are mounted back read-only.
  */
-export function sandboxArgs(dir, home, command) {
+export function sandboxArgs({ dir, home, hide = [], expose = [] }, command) {
   const state = OPENCODE_STATE.flatMap((folder) => ["--bind-try", path.join(home, folder), path.join(home, folder)]);
-  return ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--bind", dir, dir, ...state, "--chdir", dir, "--die-with-parent", "--", ...command];
+  const hidden = hide.flatMap((folder) => ["--tmpfs", folder]);
+  const exposed = expose.flatMap((folder) => ["--ro-bind", folder, folder]);
+  return ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", ...hidden, ...exposed, "--tmpfs", "/tmp", "--bind", dir, dir, ...state, "--chdir", dir, "--die-with-parent", "--", ...command];
 }
 
-function runWorker(dir, testCase, { model, timeoutMinutes }) {
+/** Every checkout of this repository, and where Claude keeps transcripts. */
+function hiddenPaths(root, home) {
+  const checkouts = git(["worktree", "list", "--porcelain"], root)
+    .split("\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length));
+  return [...checkouts, path.join(home, ".claude")];
+}
+
+function runWorker(root, dir, testCase, { model, timeoutMinutes }) {
   const started = Date.now();
+  const home = os.homedir();
   const command = ["opencode", "run", "--model", model, "--auto", "--archived", "--title", `replay #${testCase.pr}`, workerPrompt(testCase)];
-  const result = spawnSync("bwrap", sandboxArgs(dir, os.homedir(), command), { // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
+  const box = { dir, home, hide: hiddenPaths(root, home), expose: [realpathSync(path.join(root, "node_modules"))] };
+  const result = spawnSync("bwrap", sandboxArgs(box, command), { // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
     cwd: dir,
     encoding: "utf8",
     timeout: timeoutMinutes * 60_000,
@@ -156,23 +197,24 @@ function parseArgs(argv) {
 }
 
 /** Validate mode: the behavior tests of one case, red on an assertion before its fix. */
-function validateCase(dir, testCase) {
-  const names = behaviorTests(acceptance(dir, testCase));
+function validateCase(root, dir, testCase) {
+  const names = behaviorTests(acceptance(root, dir, testCase));
   testCase.behaviorTests = names;
   const result = { pr: testCase.pr, class: testCase.class, valid: names.length > 0, behaviorTests: names.length };
   return { result, line: `${result.valid ? "valid" : "NOT valid"}, ${result.behaviorTests} behavior tests` };
 }
 
 /** Run mode: the worker on one case, then the case's behavior tests. */
-function runCase(dir, testCase, options, runDir) {
+function runCase(root, dir, testCase, options, runDir) {
   const names = testCase.behaviorTests ?? [];
-  const worker = runWorker(dir, testCase, { model: options.model, timeoutMinutes: options.timeout });
+  const worker = runWorker(root, dir, testCase, { model: options.model, timeoutMinutes: options.timeout });
   writeFileSync(path.join(runDir, `worker-${testCase.pr}.log`), worker.log);
-  const after = acceptance(dir, testCase);
+  const base = { pr: testCase.pr, class: testCase.class, valid: names.length > 0, seconds: worker.seconds, timedOut: worker.timedOut, exit: worker.exit };
+  if (isInfraFailure(worker)) return { result: { ...base, infra: true, fixed: false }, line: `worker did not run (exit ${worker.exit}); not scored` };
+  const after = acceptance(root, dir, testCase);
   const passing = names.filter((name) => after.status[name] === "passed").length;
   const fixed = isFixed(after, names);
-  const result = { pr: testCase.pr, class: testCase.class, valid: names.length > 0, fixed, passing, of: names.length, seconds: worker.seconds, timedOut: worker.timedOut };
-  return { result, line: `${fixed ? "fixed" : "not fixed"} (${passing}/${names.length}, ${worker.seconds}s)` };
+  return { result: { ...base, fixed, passing, of: names.length }, line: `${fixed ? "fixed" : "not fixed"} (${passing}/${names.length}, ${worker.seconds}s)` };
 }
 
 function writeBehaviorTests(root, cases) {
@@ -195,11 +237,11 @@ function main() {
   for (const testCase of cases) {
     const dir = checkoutBefore(root, testCase);
     try {
-      const { result, line } = validate ? validateCase(dir, testCase) : runCase(dir, testCase, options, runDir);
+      const { result, line } = validate ? validateCase(root, dir, testCase) : runCase(root, dir, testCase, options, runDir);
       results.push(result);
       console.log(`#${testCase.pr} ${testCase.class}: ${line}`);
     } finally {
-      removeCheckout(root, dir);
+      removeCheckout(dir);
     }
   }
   if (validate && options.write) writeBehaviorTests(root, cases);

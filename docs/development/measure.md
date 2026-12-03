@@ -25,13 +25,18 @@ npm run replay -- --run [--case <pr>]  # the factory on each case (OpenCode Go q
 
 `test/replay/cases.json` lists merged fixes from the 2026-12-03 bug
 classification: wrong oracle, fake world, and nobody claimed it. For each case
-a worker gets only the bug report, in a throwaway worktree at the fix's parent.
+a worker gets only the bug report, in a throwaway copy of the fix's parent: a
+new one-commit repository, so the history cannot show the fix. Before scoring,
+everything outside `src/` is reset, so a worker cannot pass by changing the test
+setup.
 The case passes when the fix's behavior tests pass: the tests that fail on an
 assertion before the fix. A test that fails only because it calls a name the
 real fix added does not count, because a different correct fix uses other
 names. A case without a behavior test is dropped. The worker runs in `bwrap`:
-the filesystem is read-only except its checkout, a private `/tmp`, and
-opencode's state, so it cannot edit another checkout. Results go to
+the filesystem is read-only except its copy, a private `/tmp`, and opencode's
+state, and this repository's checkouts and `~/.claude` are hidden. The network
+stays open (the model needs it), so the prompt forbids looking the fix up. A
+worker that never started is reported as `infra`, not as a miss. Results go to
 `logs/replay/` (not committed). Never in CI.
 
 ## When a defect escapes

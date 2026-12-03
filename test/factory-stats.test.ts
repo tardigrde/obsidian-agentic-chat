@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatTable, summarize } from "../scripts/factory-stats.mjs";
-import { isFixed, loadCases, outcome, sandboxArgs, summarize as summarizeReplay } from "../scripts/replay.mjs";
+import { ciRunsOldestFirst, formatTable, selectWindow, summarize } from "../scripts/factory-stats.mjs";
+import { isFixed, isInfraFailure, loadCases, outcome, sandboxArgs, summarize as summarizeReplay } from "../scripts/replay.mjs";
 
 const pr = (title: string, extra: Partial<{ body: string; comments: string[]; ciRuns: Array<{ conclusion: string; seconds: number }> }> = {}) => ({
   number: 1,
@@ -31,6 +31,24 @@ describe("factory stats", () => {
     expect(stats).toMatchObject({ ciRunsPerPr: 2, verdictsPerPr: 1, greenCiSeconds: 200 });
   });
 
+  it("takes the most recently merged PRs by people, not the first ones listed", () => {
+    const listed = [
+      { number: 30, mergedAt: "2026-11-02T00:00:00Z", author: { login: "me" } },
+      { number: 20, mergedAt: "2026-11-01T00:00:00Z", author: { login: "me" } },
+      { number: 10, mergedAt: "2026-11-05T00:00:00Z", author: { login: "me" } },
+      { number: 40, mergedAt: "2026-11-09T00:00:00Z", author: { login: "renovate[bot]", is_bot: true } },
+    ];
+    expect(selectWindow(listed, 2).map((pr) => pr.number)).toEqual([10, 30]);
+  });
+
+  it("times the first green CI run of a PR, whatever order GitHub lists runs in", () => {
+    const newestFirst = [
+      { conclusion: "success", startedAt: "2026-11-01T12:00:00Z", updatedAt: "2026-11-01T12:16:39Z" },
+      { conclusion: "success", startedAt: "2026-11-01T10:00:00Z", updatedAt: "2026-11-01T10:03:20Z" },
+    ];
+    expect(summarize([pr("feat: a", { ciRuns: ciRunsOldestFirst(newestFirst) })]).greenCiSeconds).toBe(200);
+  });
+
   it("says what it cannot measure instead of guessing", () => {
     const table = formatTable(summarize([pr("feat: a")]));
     expect(table).toContain("| Bugs caught by a gate before merge | n/a |");
@@ -58,6 +76,8 @@ describe("replay benchmark", () => {
       ]),
     );
     expect(before.behaviorFailures).toEqual(["keeps the value"]);
+    const quoted = outcome(report([{ name: "reports the crash text", status: "failed", message: "AssertionError: expected 'ok' to be 'Cannot read properties of undefined'" }]));
+    expect(quoted.behaviorFailures).toEqual(["reports the crash text"]);
     const after = outcome(report([{ name: "keeps the value", status: "passed" }, { name: "calls the new helper", status: "failed" }]));
     expect(isFixed(after, before.behaviorFailures)).toBe(true);
     expect(isFixed(outcome(report([{ name: "keeps the value", status: "failed" }])), before.behaviorFailures)).toBe(false);
@@ -65,20 +85,32 @@ describe("replay benchmark", () => {
     expect(isFixed(after, [])).toBe(false);
   });
 
-  it("lets a worker write only its checkout, a private /tmp, and opencode's state", () => {
-    const args = sandboxArgs("/tmp/replay-1", "/home/u", ["opencode", "run"]);
+  it("lets a worker write only its copy, and hides this repository's checkouts", () => {
+    const args = sandboxArgs({ dir: "/tmp/replay-1", home: "/home/u", hide: ["/repo", "/repo-worktrees/a"], expose: ["/repo/node_modules"] }, ["opencode", "run"]);
     expect(args.slice(0, 3)).toEqual(["--ro-bind", "/", "/"]);
-    const writable = args.flatMap((arg, index) => (arg === "--bind" || arg === "--bind-try" ? [args[index + 1]] : []));
-    expect(writable).toEqual(["/tmp/replay-1", "/home/u/.local/share/opencode", "/home/u/.local/state/opencode", "/home/u/.cache/opencode"]);
+    const after = (flag: string) => args.flatMap((arg, index) => (arg === flag ? [args[index + 1]] : []));
+    expect([...after("--bind"), ...after("--bind-try")]).toEqual(["/tmp/replay-1", "/home/u/.local/share/opencode", "/home/u/.local/state/opencode", "/home/u/.cache/opencode"]);
+    expect(after("--tmpfs")).toEqual(["/repo", "/repo-worktrees/a", "/tmp"]);
+    // node_modules is mounted back after its checkout is hidden, read-only.
+    expect(args.indexOf("/repo/node_modules")).toBeGreaterThan(args.lastIndexOf("/repo-worktrees/a"));
+    expect(args[args.indexOf("/repo/node_modules") - 1]).toBe("--ro-bind");
     expect(args).toContain("--die-with-parent");
-    expect(args.slice(args.indexOf("--chdir"), args.indexOf("--chdir") + 2)).toEqual(["--chdir", "/tmp/replay-1"]);
     expect(args.slice(args.indexOf("--") + 1)).toEqual(["opencode", "run"]);
+  });
+
+  it("does not score a worker that never ran", () => {
+    expect(isInfraFailure({ exit: null, timedOut: false, log: "" })).toBe(true);
+    expect(isInfraFailure({ exit: 1, timedOut: false, log: "" })).toBe(true);
+    expect(isInfraFailure({ exit: 1, timedOut: false, log: "gave up" })).toBe(false);
+    expect(isInfraFailure({ exit: null, timedOut: true, log: "" })).toBe(false);
+    expect(summarizeReplay([{ valid: true, fixed: true }, { valid: true, infra: true, fixed: false }])).toMatchObject({ valid: 1, infra: 1, rate: 1 });
   });
 
   it("counts the fix rate over valid cases only", () => {
     expect(summarizeReplay([{ valid: true, fixed: true }, { valid: true, fixed: false }, { valid: false, fixed: false }])).toEqual({
       cases: 3,
       valid: 2,
+      infra: 0,
       fixed: 1,
       rate: 0.5,
     });
