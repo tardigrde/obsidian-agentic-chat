@@ -39,8 +39,9 @@ A used `--out` is refused.
 Before you trust a run:
 
 - The bundle is the one you just built: every mode rebuilds first.
-- The vault is a throwaway sandbox, never `~/MyTestVault`. Explore refuses any
-  path outside its temp root.
+- `verify -- app` and explore runs use a throwaway sandbox vault, never
+  `~/MyTestVault` (that one is for `npm run dogfood` by hand). Explore refuses
+  any path outside its temp root.
 - The reporter header shows a `Session ID` and the Obsidian version.
 - A live run needs `AGENTIC_CHAT_API_KEY`; without it the live spec skips. Read
   the counts.

@@ -74,8 +74,8 @@ Brackets name the script or CI check that enforces a rule.
 11. **One review verdict per head.** After CI is green, a reviewer agent that
     did not write the PR runs `npm run delegate -- review`. A script writes the
     verdict from proven findings; the first verdict at a head is final [review
-    check]. At most 3 review rounds per PR; after the third, fix what was
-    confirmed and ask the owner.
+    check]. A PR opened by a bot (Renovate) needs no verdict. At most 3 review
+    rounds per PR; after the third, fix what was confirmed and ask the owner.
 12. **Merge.** Default: only after the owner writes "merge"; green checks are
     not permission. An agent may merge on its own when every required check is
     green, the verdict is PASS or PASS+NOTES, and either:
