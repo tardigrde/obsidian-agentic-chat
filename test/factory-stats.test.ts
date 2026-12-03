@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import * as stats from "../scripts/factory-stats.mjs";
 import { ciRunsOldestFirst, formatTable, selectWindow, summarize } from "../scripts/factory-stats.mjs";
 import { isFixed, isInfraFailure, loadCases, mergeBehaviorTests, outcome, sandboxArgs, selectCases, summarize as summarizeReplay } from "../scripts/replay.mjs";
 
@@ -47,6 +48,21 @@ describe("factory stats", () => {
       { conclusion: "success", startedAt: "2026-11-01T10:00:00Z", updatedAt: "2026-11-01T10:03:20Z" },
     ];
     expect(summarize([pr("feat: a", { ciRuns: ciRunsOldestFirst(newestFirst) })]).greenCiSeconds).toBe(200);
+  });
+
+  it("lists merged PRs by merge date, so a PR opened long ago is not missed", () => {
+    // Read through the module, so a missing helper fails the assertion, not the import.
+    const args: string[] = (stats as Record<string, unknown>).mergedListArgs ? stats.mergedListArgs("2026-11-01", 500) : [];
+    expect(args.slice(args.indexOf("--search"), args.indexOf("--search") + 2)).toEqual(["--search", "merged:>=2026-11-01"]);
+  });
+
+  it("joins CI runs to a PR by its commits, not by a reused branch name", () => {
+    const runs = [
+      { headSha: "a1", conclusion: "success", startedAt: "2026-11-01T10:00:00Z", updatedAt: "2026-11-01T10:01:40Z" },
+      { headSha: "old", conclusion: "failure", startedAt: "2026-10-01T10:00:00Z", updatedAt: "2026-10-01T10:09:00Z" },
+    ];
+    const join = (stats as Record<string, unknown>).ciRunsForPr ? stats.ciRunsForPr(runs, ["a1", "b2"]) : null;
+    expect(join).toEqual([{ conclusion: "success", seconds: 100 }]);
   });
 
   it("says what it cannot measure instead of guessing", () => {
@@ -151,6 +167,11 @@ describe("replay benchmark", () => {
     expect(isInfraFailure({ exit: 1, timedOut: false, log: "gave up" })).toBe(false);
     expect(isInfraFailure({ exit: null, timedOut: true, log: "" })).toBe(false);
     expect(isInfraFailure({ exit: 1, timedOut: false, log: "bwrap: Can't mount tmpfs" })).toBe(true);
+    // A worker that crashed with an error text but changed nothing never worked on the case.
+    expect(isInfraFailure({ exit: 1, timedOut: false, log: "Error: model not found", changed: false })).toBe(true);
+    expect(isInfraFailure({ exit: 1, timedOut: false, log: "Error: model not found", changed: true })).toBe(false);
+    // Exit 0 with no change: the worker gave up, which is a miss.
+    expect(isInfraFailure({ exit: 0, timedOut: false, log: "done", changed: false })).toBe(false);
     expect(summarizeReplay([{ valid: true, fixed: true }, { valid: true, infra: true, fixed: false }])).toMatchObject({ valid: 1, infra: 1, rate: 1 });
   });
 

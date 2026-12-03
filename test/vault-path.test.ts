@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getParentPath, normalizeFolderPath, normalizeVaultPath } from "../src/vault/path";
+import { disallowedToolPath, getParentPath, normalizeFolderPath, normalizeVaultPath } from "../src/vault/path";
 
 describe("normalizeVaultPath", () => {
   it("keeps a clean vault-relative path", () => {
@@ -49,5 +49,22 @@ describe("getParentPath", () => {
   it("returns the parent folder, or empty at the root", () => {
     expect(getParentPath("a/b/c.md")).toBe("a/b");
     expect(getParentPath("c.md")).toBe("");
+  });
+});
+
+describe("disallowedToolPath with prototype names", () => {
+  // The result, or "threw": a crash in the tool gate is the bug, not a test error.
+  const check = (name: string, args: unknown) => {
+    try {
+      return disallowedToolPath(name, args);
+    } catch {
+      return "threw";
+    }
+  };
+
+  it("treats a tool named like an Object prototype key as a tool without a path", () => {
+    expect(check("constructor", { path: "" })).toBeNull();
+    expect(check("toString", {})).toBeNull();
+    expect(check("__proto__", {})).toBeNull();
   });
 });

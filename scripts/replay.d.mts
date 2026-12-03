@@ -21,7 +21,7 @@ export function sandboxArgs(
   box: { dir: string; home: string; hide?: string[]; expose?: string[]; writable?: string[]; path?: string },
   command: string[],
 ): string[];
-export function isInfraFailure(worker: { exit: number | null; timedOut: boolean; log: string }): boolean;
+export function isInfraFailure(worker: { exit: number | null; timedOut: boolean; log: string; changed?: boolean }): boolean;
 export function mergeBehaviorTests<T extends { cases: Array<{ pr: number; behaviorTests?: string[] }> }>(
   data: T,
   cases: Array<{ pr: number; behaviorTests?: string[] }>,
