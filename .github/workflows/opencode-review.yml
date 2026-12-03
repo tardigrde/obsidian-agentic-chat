@@ -31,10 +31,11 @@ jobs:
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
-    # Capped: the local verifier waits for it, and a finder that did not finish
-    # makes the verdict FAIL (it is not "no findings"). A large diff takes
-    # 10+ minutes, so the action stops itself at 14 and the job at 15.
-    timeout-minutes: 15
+    # The local verifier waits for it (DELEGATE_OPENCODE_WAIT, 1800 s), and a
+    # finder that did not finish makes the verdict FAIL (it is not "no
+    # findings"). A 70 KB diff takes 13-15 minutes, so the action keeps its own
+    # default stop (1500 s) and the job stops at 30 minutes.
+    timeout-minutes: 30
     steps:
       - name: Check out the PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,4 +57,3 @@ jobs:
           prompt-file: .github/opencode-review-prompt.md
           max-findings: 20
           severity-threshold: medium
-          timeout-seconds: 840
