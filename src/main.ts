@@ -1,3 +1,4 @@
+import { deprecated } from "./deprecations";
 import {
   Platform,
   Plugin,
@@ -301,6 +302,7 @@ export default class AgenticChatPlugin extends Plugin {
     this.settingsStore.replace(this.settings);
     hydrateSettingsSecrets(this.settings, withUnmigratedSecrets(this.secretStore, unmigrated));
     if (legacySkillFolders.length > 0) {
+      deprecated("skills-legacy-folders");
       // Run the migration before persisting the new schema: if it fails we
       // skip the save, so data.json keeps the legacy keys and the migration
       // retries on the next load instead of permanently losing the user's

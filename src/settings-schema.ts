@@ -1,3 +1,4 @@
+import { deprecated } from "./deprecations";
 import { THINKING_LEVEL_ORDER } from "./constants";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
@@ -389,6 +390,7 @@ function dropRetiredSettingKeys(
   const retiredKeys = RETIRED_SETTING_KEYS.filter((key) => deleteSettingPath(remaining, key));
   // Make the silent drop of hand-authored config visible (until the next save).
   if (retiredKeys.length > 0) {
+    deprecated("settings-retired-keys");
     console.warn(`Agentic chat: dropped retired setting(s): ${retiredKeys.join(", ")}.`);
   }
   return remaining;
@@ -441,6 +443,7 @@ function healApprovalSettings(
 ): ApprovalSettings {
   const approval = (stored ?? {}) as Partial<ApprovalSettings> & { workingDirs?: unknown };
   if ("workingDirs" in approval) {
+    deprecated("settings-approval-working-dirs");
     console.warn("Agentic chat: dropped retired setting(s): approval.workingDirs.");
   }
   return {

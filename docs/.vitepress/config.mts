@@ -61,6 +61,7 @@ export default defineConfig({
           { text: "1.0.0 release notes", link: "/development/release-notes-1.0.0" },
           { text: "Development guide", link: "/development/" },
           { text: "Testing", link: "/development/testing" },
+          { text: "The 1.x contract", link: "/development/contract" },
           { text: "Code comments", link: "/development/comments" },
           { text: "Decision records", link: "/adr/" },
           { text: "Verification", link: "/development/verification" },

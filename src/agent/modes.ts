@@ -1,3 +1,4 @@
+import { deprecated } from "../deprecations";
 import { type ApprovalPolicy, type ApprovalSettings, resolvePolicy } from "./approval";
 
 /**
@@ -70,7 +71,10 @@ export function healMode(stored: string | undefined): AgentMode {
   if (stored && Object.prototype.hasOwnProperty.call(MODES, stored)) return stored as AgentMode;
   // Legacy modes: agent (full approval) → safe; ask (read-only) and plan → safe;
   // anything else → default.
-  if (stored === "agent" || stored === "ask" || stored === "plan") return "safe";
+  if (stored === "agent" || stored === "ask" || stored === "plan") {
+    deprecated("settings-retired-modes");
+    return "safe";
+  }
   return DEFAULT_MODE;
 }
 

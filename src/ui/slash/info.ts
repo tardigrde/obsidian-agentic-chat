@@ -1,3 +1,4 @@
+import { deprecationsInUse } from "../../deprecations";
 import type { LoadedPlugin } from "../../plugins/loader";
 import { buildDoctorReport, doctorDiagnosticsSummary, type DoctorInput } from "../../agent/doctor-report";
 import { modelCatalogStatus } from "../../llm/pricing-cache";
@@ -36,6 +37,7 @@ export async function runDoctor(ctx: SlashContext): Promise<void> {
     subagentCostUsd: sumSubagentResultUsage(ctx.service.getMessages()).usage.cost.total,
     hasApiKey: ctx.service.hasProviderKey(),
     builtinSkillNames: BUILTIN_SKILL_NAMES,
+    deprecations: deprecationsInUse(),
   };
   const report = buildDoctorReport(input);
   ctx.renderDoctorReport(report);

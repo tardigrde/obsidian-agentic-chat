@@ -61,12 +61,17 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{settings,settings-*,secret-store,retired-settings-notice,upgrade-fixtures,modes}.test.ts"
+        "test/{settings,settings-*,secret-store,retired-settings-notice,upgrade-fixtures,modes,contract,deprecations}.test.ts"
       ],
       "triggers": [
         "src/settings*.ts",
         "src/secrets/**",
-        "test/fixtures/releases/**"
+        "src/deprecations.ts",
+        "src/main.ts",
+        "src/tools/tool-catalog.ts",
+        "src/ui/commands.ts",
+        "test/fixtures/releases/**",
+        "test/fixtures/contract/**"
       ],
       "needs": {
         "display": false,
@@ -75,7 +80,7 @@
       },
       "budgetSeconds": 6,
       "command": "npm run verify -- change <file>",
-      "why": "Settings schema, healing, migration from every captured release (upgrade fixtures), secret storage."
+      "why": "Settings schema, healing, migration from every captured release (upgrade fixtures), secret storage, the 1.x contract snapshot and the deprecation list."
     },
     {
       "id": "unit-mcp",

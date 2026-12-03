@@ -78,6 +78,10 @@ skills hold procedure, `scripts/` and CI hold gates.
    permission.
 8. Never call a model from CI, and never present a scripted run as live. The
    one exception is the advisory `OpenCode review` job: it is not a gate.
+9. 1.x is a contract ([docs/development/contract.md](docs/development/contract.md)).
+   A rename or removal of a tool, slash command, command ID, settings key, or
+   stored value needs a deprecation entry in `src/deprecations.ts`; a major
+   release deletes every entry that is due.
 
 ## Testing
 

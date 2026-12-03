@@ -1,3 +1,4 @@
+import { deprecated } from "../deprecations";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { textContent } from "../tools/result";
@@ -58,7 +59,9 @@ export function isStopNoticeMessage(message: AgentMessage): boolean {
   // this runs inside convertToLlm on every request.
   if (block?.type !== "text" || typeof block.text !== "string") return false;
   const text = block.text;
-  return STOP_NOTICE_PREFIXES.some((prefix) => text.startsWith(prefix));
+  if (!STOP_NOTICE_PREFIXES.some((prefix) => text.startsWith(prefix))) return false;
+  deprecated("session-legacy-stop-notice");
+  return true;
 }
 
 /**

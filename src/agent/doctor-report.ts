@@ -46,6 +46,8 @@ export interface DoctorInput {
   subagentCostUsd: number;
   hasApiKey: boolean;
   builtinSkillNames: readonly string[];
+  /** Legacy paths this load used (src/deprecations.ts); the next major removes them. */
+  deprecations?: ReadonlyArray<{ what: string; replacement?: string; removeIn: string }>;
   now?: number;
 }
 
@@ -125,7 +127,12 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     .filter((plugin) => plugin.enabled)
     .flatMap((plugin) => plugin.skills.map((skill) => ({ plugin: plugin.name, skill: skill.name })))
     .filter((entry) => input.builtinSkillNames.includes(entry.skill));
-  const notes = overridden.map((entry) => `ℹ️ The vault skill "${entry.skill}" (plugin ${entry.plugin}) overrides the built-in one.`);
+  const notes = [
+    ...overridden.map((entry) => `ℹ️ The vault skill "${entry.skill}" (plugin ${entry.plugin}) overrides the built-in one.`),
+    ...(input.deprecations ?? []).map(
+      (entry) => `ℹ️ Deprecated, removed in ${entry.removeIn}: ${entry.what}.${entry.replacement ? ` Use ${entry.replacement}.` : ""}`,
+    ),
+  ];
 
   const okPlugins = input.plugins.length - failedPlugins.length;
   const mcp = d.resources.mcpServers;

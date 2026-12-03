@@ -44,7 +44,8 @@ npm run verify -- plan
 
 [Verification](./verification.md): the lane reference, real-Obsidian runs, the
 fake-green list, and CI. [Evals](./evals.md): agent evals. [Trust the
-change](./trust.md): witness, agent review, merge protocol. [Mobile
+change](./trust.md): witness, agent review, merge protocol. [The 1.x
+contract](./contract.md): what is a break, deprecation, the contract gate. [Mobile
 testing](./mobile-testing.md), [Mutation testing](./mutation.md), [Community
 plugin review](./community-review.md).
 

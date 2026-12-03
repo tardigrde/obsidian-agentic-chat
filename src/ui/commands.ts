@@ -1,3 +1,4 @@
+import { deprecated } from "../deprecations";
 /**
  * Single source of truth for slash commands: drives the autocomplete menu, the
  * `/help` listing, and command routing in `ChatView`. Routing is a
@@ -118,5 +119,6 @@ const RETIRED_COMMAND_HINTS: Readonly<Record<string, string>> = {
 export function retiredCommandHint(word: string): string | undefined {
   const lower = word.toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(RETIRED_COMMAND_HINTS, lower)) return undefined;
+  deprecated("slash-retired-command-hints");
   return `/${lower} was removed: ${RETIRED_COMMAND_HINTS[lower]}`;
 }
