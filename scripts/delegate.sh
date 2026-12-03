@@ -63,17 +63,13 @@ run() { # <dir> <title> <config> <prompt-file> <log>
     --title "$title" --model "$MODEL" < "$prompt_file" 2>&1 | node "$ROOT/scripts/redact-log.mjs" | tee "$log_file")
 }
 
-# Post a verdict and set the label a PASS earns. The comment is advisory (#393 D4).
+# Post a verdict. The comment is advisory (#393 D4). It never sets a label:
+# the Witness job proves a no-behavior-change label itself.
 post_verdict() { # <pr> <file>
-  local pr=$1 file=$2 verdict
+  local pr=$1 file=$2
   # A reviewer may paste a log; redact the file before it becomes a comment.
   node "$ROOT/scripts/redact-log.mjs" --file "$file" --in-place
   gh pr comment "$pr" --body-file "$file" > /dev/null
-  verdict=$(sed -n 's/^Verdict: //p' "$file" | head -n 1)
-  if [ "$verdict" = "PASS" ] || [ "$verdict" = "PASS+NOTES" ]; then
-    # The reviewer confirms a pure refactor; the label then replaces the witness run.
-    if grep -qi '^Behavior change: none' "$file"; then gh pr edit "$pr" --add-label no-behavior-change > /dev/null; fi
-  fi
 }
 
 do_review() { # <pr> <worktree-name> <focus>

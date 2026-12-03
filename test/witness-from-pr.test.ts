@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  checkRefactor,
   checkRemoval,
   extractWitnessBlock,
   parseWitnessBlock,
@@ -175,7 +176,7 @@ describe("witness-from-pr", () => {
         root,
         changedFiles: ["src/a.ts"],
       }),
-    ).toMatchObject({ action: "skip" });
+    ).toMatchObject({ action: "refactor" });
     expect(
       witnessDecision({ body: "none", labels: [], root, changedFiles: ["docs/a.md"] }),
     ).toMatchObject({ action: "skip" });
@@ -347,6 +348,54 @@ describe("witness-from-pr", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it("proves a no-behavior-change label: tests unchanged, or an identical bundle", () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "witness-refactor-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo });
+      git("init");
+      git("config", "user.email", "witness@example.test");
+      git("config", "user.name", "Witness Test");
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      mkdirSync(path.join(repo, "test"), { recursive: true });
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 1;\n");
+      writeFileSync(path.join(repo, "test", "a.test.ts"), "expect(a).toBe(1);\n");
+      writeFileSync(path.join(repo, "test", "manifest.json"), "{}\n");
+      git("add", ".");
+      git("commit", "-m", "base");
+      const base = git("rev-parse", "HEAD").toString().trim();
+      const commit = (file: string, text: string) => {
+        writeFileSync(path.join(repo, file), text);
+        git("add", ".");
+        git("commit", "-m", file);
+      };
+      // A fake build: the "bundle" is src/a.ts with comments removed.
+      const bundle = (dir: string) =>
+        execFileSync("git", ["-C", dir, "show", "HEAD:src/a.ts"]).toString().replace(/\/\/.*$/gm, "").trim();
+
+      // 1. A refactor that adds a test and edits the manifest: existing tests unchanged.
+      commit("src/a.ts", "export const a = 1; // renamed\n");
+      commit("test/b.test.ts", "expect(1).toBe(1);\n");
+      commit("test/manifest.json", "{\"b\": 1}\n");
+      expect(checkRefactor({ base, cwd: repo, bundle })).toMatchObject({ verdict: "PASS", route: "tests-unchanged" });
+
+      // 2. It edits an existing test, but the bundle is byte-identical.
+      commit("test/a.test.ts", "expect(a).toBe(1); // tidy\n");
+      expect(checkRefactor({ base, cwd: repo, bundle })).toMatchObject({ verdict: "PASS", route: "bundle-identical" });
+
+      // 3. It edits an existing test and the bundle changed: not proven.
+      commit("src/a.ts", "export const a = 2;\n");
+      const changed = checkRefactor({ base, cwd: repo, bundle });
+      expect(changed).toMatchObject({ verdict: "FAIL", route: "bundle-changed" });
+      expect(changed.reason).toContain("witness");
+
+      // 4. A build input changed: the bundle hash proves nothing.
+      commit("package.json", "{}\n");
+      expect(checkRefactor({ base, cwd: repo, bundle })).toMatchObject({ verdict: "FAIL", route: "build-changed" });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
 
   it("exits non-zero when a source change has no witness", () => {
     const repo = mkdtempSync(path.join(os.tmpdir(), "witness-cli-"));

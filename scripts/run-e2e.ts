@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import ObsidianLauncher from "obsidian-launcher";
 import { driverStartedOn, isPortFree } from "./e2e-ports";
 import { parseObsidianVersions } from "wdio-obsidian-service";
+import { e2eObsidianVersions } from "./lib/obsidian-version.mjs";
 
 const cacheDir = path.resolve(".obsidian-cache");
 const wdioBin = path.resolve("node_modules/@wdio/cli/bin/wdio.js");
@@ -22,7 +23,7 @@ void main().catch((error: unknown) => {
 async function main(): Promise<void> {
   maybeReexecWithProxySupport();
 
-  const versions = await parseObsidianVersions(process.env.OBSIDIAN_VERSIONS ?? "latest/latest", { cacheDir });
+  const versions = await parseObsidianVersions(e2eObsidianVersions(process.env), { cacheDir });
   if (versions.length !== 1) {
     throw new Error(
       "The fixed-port e2e runner supports one Obsidian version pair at a time. " +

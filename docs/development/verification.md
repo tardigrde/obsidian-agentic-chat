@@ -91,8 +91,10 @@ provider cache-read tokens. It accepts `OPENAI_COMPATIBLE_*` or `OPENWEBUI_*`;
 methods. Add `AGENTIC_CHAT_LIVE_MCP_ACCESS_TOKEN` to verify tool discovery;
 `_REFRESH_TOKEN`, `_CLIENT_ID`, and `_TOKEN_ENDPOINT` are optional.
 
-`npm run test:e2e` runs one Obsidian version pair; set
-`OBSIDIAN_VERSIONS=earliest/earliest`. `npm run test:e2e:matrix` runs
+`npm run test:e2e` runs one Obsidian version pair: the pinned release in
+`scripts/lib/obsidian-version.mjs`, or `OBSIDIAN_VERSIONS` (for example
+`earliest/earliest`). The nightly `Obsidian canary` workflow runs `latest/latest`;
+when it goes red on a new release, fix the break and move the pin. `npm run test:e2e:matrix` runs
 `OBSIDIAN_VERSION_MATRIX` sequentially, default `earliest/earliest,latest/latest`.
 Live dogfood:
 [`live-dogfood.md`](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/docs/development/live-dogfood.md)
