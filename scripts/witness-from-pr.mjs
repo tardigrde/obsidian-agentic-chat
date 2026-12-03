@@ -29,6 +29,25 @@ export function extractWitnessBlocks(body) {
   );
 }
 
+/** The PR-body witness block for a passing `verify-witness` run. Generated, never typed. */
+export function formatWitnessBlock({ testFile, sources }) {
+  return ["<!-- witness", `test: ${testFile}`, ...sources.map((source) => `src: ${source}`), "-->"].join("\n");
+}
+
+/** `body` with every witness block replaced by `block` (appended when it has none). */
+export function upsertWitnessBlock(body, block) {
+  const text = String(body ?? "");
+  let replaced = false;
+  const next = text.replace(BLOCK_PATTERN, () => {
+    if (replaced) return "";
+    replaced = true;
+    return block;
+  });
+  if (replaced) return next.replace(/\n{3,}/g, "\n\n");
+  const trimmed = text.trimEnd();
+  return trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+}
+
 export function extractWitnessBlock(body) {
   const blocks = extractWitnessBlocks(body);
   return (

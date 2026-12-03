@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { parseVerdict } from "../scripts/check-review-gate.mjs";
+import { parseFinder, renderVerdict, validateReview } from "../scripts/verdict.mjs";
+
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
+const proven = { command: "npx vitest run test/a.test.ts", output: "Tests 1 failed (1)" };
+const finderPass = "OpenCode job: pass\n- src/a.ts:3 **Medium — a bug**\n- src/b.ts:9 **Medium — another**";
+
+function review(findings: object[], extra: object = {}) {
+  return { behaviorChange: "none", witness: "PASS (1 failed reverted)", findings, ...extra };
+}
+
+describe("verdict", () => {
+  it("reads the finder state and its findings", () => {
+    expect(parseFinder(finderPass)).toEqual({ state: "pass", count: 2 });
+    expect(parseFinder("OpenCode job: pass\nNo findings: the job passed and posted none.")).toEqual({ state: "pass", count: 0 });
+    expect(parseFinder("OpenCode job: pending\nThe job was still running")).toEqual({ state: "pending", count: 0 });
+    expect(parseFinder("garbage")).toEqual({ state: "unknown", count: 0 });
+  });
+
+  it("refuses a finding without the command and output that prove it", () => {
+    const errors = validateReview(review([{ source: "own", file: "src/a.ts", line: 3, claim: "x", status: "confirmed", blocks: true, command: "", output: "" }]), { state: "pass", count: 0 });
+    expect(errors.join("\n")).toMatch(/src\/a\.ts:3.*command you ran and its output/);
+  });
+
+  it("refuses a review that leaves a finder finding unanswered", () => {
+    const answered = [{ source: "finder", file: "src/a.ts", line: 3, claim: "a bug", status: "rejected", ...proven }];
+    expect(validateReview(review(answered), parseFinder(finderPass)).join("\n")).toMatch(/1 of 2 finder findings/);
+  });
+
+  it("refuses a malformed review", () => {
+    expect(validateReview(null, { state: "pass", count: 0 })).not.toEqual([]);
+    expect(validateReview(review([{ file: "a", status: "maybe" }]), { state: "pass", count: 0 }).join("\n")).toMatch(/status/);
+    expect(validateReview(review([], { behaviorChange: "" }), { state: "pass", count: 0 }).join("\n")).toMatch(/behaviorChange/);
+  });
+
+  it("computes the verdict from proven findings, not from the model's word", () => {
+    const base = { head: HEAD, reviewer: "opencode deepseek-v4.1-flash", finder: { state: "pass", count: 0 } };
+    expect(renderVerdict({ ...base, review: review([]) })).toMatch(/^Verdict: PASS\n/);
+    const note = { source: "own", file: "src/a.ts", line: 3, claim: "a note", status: "confirmed", blocks: false, ...proven };
+    expect(renderVerdict({ ...base, review: review([note]) })).toMatch(/^Verdict: PASS\+NOTES\n/);
+    expect(renderVerdict({ ...base, review: review([{ ...note, blocks: true }]) })).toMatch(/^Verdict: FAIL\n/);
+    const rejected = { ...note, status: "rejected", blocks: true };
+    expect(renderVerdict({ ...base, review: review([rejected]) })).toMatch(/^Verdict: PASS\n/);
+  });
+
+  it("fails when the finder did not run at this head: that is not 'no findings'", () => {
+    for (const state of ["pending", "failed", "skipped", "missing", "unknown"]) {
+      const text = renderVerdict({ head: HEAD, reviewer: "r", finder: { state, count: 0 }, review: review([]) });
+      expect(text, state).toMatch(/^Verdict: FAIL\n/);
+      expect(text, state).toContain(`Finder: ${state}`);
+    }
+  });
+
+  it("writes a comment the review gate accepts, short and with the proof", () => {
+    const note = { source: "finder", file: "src/a.ts", line: 3, claim: "a bug", status: "confirmed", blocks: false, ...proven };
+    const text = renderVerdict({ head: HEAD, reviewer: "opencode deepseek-v4.1-flash", finder: { state: "pass", count: 1 }, review: review([note]) });
+    expect(parseVerdict(text)).toMatchObject({ verdict: "PASS+NOTES", head: HEAD, citesCi: true });
+    expect(text).toContain("src/a.ts:3");
+    expect(text).toContain("npx vitest run test/a.test.ts");
+    expect(text).toContain("Tests 1 failed (1)");
+    expect(text.split("\n").length).toBeLessThan(20);
+  });
+});

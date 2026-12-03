@@ -25,6 +25,8 @@ export interface RefactorResult {
   reason: string;
 }
 
+export function formatWitnessBlock(input: { testFile: string; sources: readonly string[] }): string;
+export function upsertWitnessBlock(body: string | null | undefined, block: string): string;
 export function extractWitnessBlocks(body: string | null | undefined): string[];
 export function extractWitnessBlock(body: string | null | undefined): string | null;
 export function parseWitnessBlock(block: string | null | undefined): WitnessSpec;

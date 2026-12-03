@@ -7,9 +7,12 @@ import {
   checkRefactor,
   checkRemoval,
   extractWitnessBlock,
+  extractWitnessBlocks,
   parseWitnessBlock,
   validateWitnessSpec,
   witnessDecision,
+  formatWitnessBlock,
+  upsertWitnessBlock,
 } from "../scripts/witness-from-pr.mjs";
 
 const CLI = path.resolve("scripts/witness-from-pr.mjs");
@@ -570,5 +573,33 @@ describe("witness-from-pr", () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe("generated witness block", () => {
+  const block = formatWitnessBlock({ testFile: "test/a.test.ts", sources: ["src/a.ts", "src/b.ts"] });
+
+  it("writes a block the parser reads back", () => {
+    expect(block).toBe("<!-- witness\ntest: test/a.test.ts\nsrc: src/a.ts\nsrc: src/b.ts\n-->");
+    expect(parseWitnessBlock(extractWitnessBlock(block))).toMatchObject({
+      testFile: "test/a.test.ts",
+      sources: ["src/a.ts", "src/b.ts"],
+      errors: [],
+    });
+  });
+
+  it("replaces every old block in a PR body and keeps the rest", () => {
+    const body = "Intro\n\n<!-- witness\ntest: old.test.ts\n-->\n\nMiddle\n\n```witness\ntest: older.test.ts\n```\nEnd";
+    const next = upsertWitnessBlock(body, block);
+    expect(extractWitnessBlocks(next)).toHaveLength(1);
+    expect(next).toContain("Intro");
+    expect(next).toContain("Middle");
+    expect(next).toContain("End");
+    expect(next).toContain(block);
+  });
+
+  it("appends the block to a body without one", () => {
+    expect(upsertWitnessBlock("Intro", block)).toBe(`Intro\n\n${block}\n`);
+    expect(upsertWitnessBlock("", block)).toBe(`${block}\n`);
   });
 });
