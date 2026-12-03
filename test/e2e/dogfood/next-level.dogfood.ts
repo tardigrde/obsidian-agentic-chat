@@ -375,9 +375,13 @@ async function allowApproval(): Promise<void> {
   const allow = await modal.$('[data-ac="approval-allow"]');
   await allow.waitForExist({ timeout: 5_000 });
   try {
+    // CI reds (6 of 237 runs) had the whole card right of the 1024 px window
+    // (hit test: rect x=999, hit null): the pane was still moving into place.
+    // Wait until the pointer can reach the button, then click.
+    await allow.waitForClickable({ timeout: 10_000 });
     await allow.click();
   } catch (error) {
-    // Flaky in CI only, cause unknown: report what the pointer would hit.
+    // Report what the pointer would hit, so a remaining red names its cause.
     throw new Error(`${String(error)}\nAllow hit test: ${await describeAllowHitTest()}`, { cause: error });
   }
   await modal.waitForExist({ reverse: true, timeout: 5_000 });
@@ -402,6 +406,7 @@ async function denyApprovalAndWaitForNextTarget(path: string): Promise<void> {
   const modal = await waitForApprovalCard();
   const deny = await modal.$('[data-ac="approval-deny"]');
   await deny.waitForExist({ timeout: 5_000 });
+  await deny.waitForClickable({ timeout: 10_000 });
   await deny.click();
   // Deny is two-step: the first click arms the optional reason field.
   const confirmDeny = await modal.$("button=Confirm deny");

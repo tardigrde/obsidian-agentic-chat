@@ -1,5 +1,6 @@
 import * as path from "path";
 import { parseObsidianVersions } from "wdio-obsidian-service";
+import { e2eObsidianVersions } from "./scripts/lib/obsidian-version.mjs";
 import { env } from "process";
 import { browser } from "@wdio/globals";
 import { collectE2EFailureArtifacts } from "./test/e2e/support/failure-artifacts";
@@ -98,10 +99,11 @@ function viewportArgs(): string[] {
   ];
 }
 
-// Local default: one latest desktop build. The fixed-port runner supports one
-// Obsidian version pair per invocation; `npm run test:e2e:matrix` loops over
-// supported pairs (earliest + latest by default) for broader coverage.
-const versions = await parseObsidianVersions(env.OBSIDIAN_VERSIONS ?? "latest/latest", { cacheDir });
+// Default: the pinned desktop build (scripts/lib/obsidian-version.mjs). The
+// fixed-port runner supports one Obsidian version pair per invocation;
+// `npm run test:e2e:matrix` loops over supported pairs (earliest + latest by
+// default) for broader coverage.
+const versions = await parseObsidianVersions(e2eObsidianVersions(env), { cacheDir });
 
 // Base, local-only e2e config (D1). It boots Obsidian Desktop through Electron.
 // `AGENTIC_CHAT_E2E_MOBILE_VIEWPORT=1` narrows that desktop runtime to a

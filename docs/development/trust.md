@@ -42,7 +42,11 @@ A `src:` path is in `src/` or `scripts/` and in the diff; the PR may delete it.
 A pure deletion uses `kind: removal`, a `gone:` path present at the base but not
 the head, and an `absent:` text present under `src/` at the base and absent at
 the head. A PR that changes `src/` needs a filled block, or the
-`no-behavior-change` label for a pure refactor the reviewer confirms. A PR that
+`no-behavior-change` label for a pure refactor. The Witness job proves the
+label: the PR changes only `src/`, `test/`, `docs/`, and Markdown files, and
+either no existing test (`test/manifest.json` aside) or a production bundle
+byte-identical to the merge-base. A refactor that edits old tests
+and changes the bundle needs a witness. A PR that
 changes only tests, docs, or tooling skips the witness run.
 
 ## Agent review
