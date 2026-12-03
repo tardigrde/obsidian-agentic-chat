@@ -44,6 +44,12 @@ export const DEPRECATIONS = {
     since: "1.0.0",
     removeIn: "2.0.0",
   },
+  "secrets-legacy-plaintext": {
+    what: "API keys and tokens stored as plaintext in data.json move to secret storage on load",
+    kind: "migration",
+    since: "1.0.0",
+    removeIn: "2.0.0",
+  },
   "skills-legacy-folders": {
     what: "the old skills and templates folders become the legacy-skills plugin package",
     kind: "migration",

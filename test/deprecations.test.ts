@@ -3,6 +3,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { healMode } from "../src/agent/modes";
 import { DEPRECATIONS, deprecationsInUse, resetDeprecationsInUse } from "../src/deprecations";
+import { migrateLegacyPlaintextSecrets } from "../src/secrets/legacy-plaintext";
+import { MemorySecretStore } from "../src/secrets/secret-store";
 import { mergeSettings } from "../src/settings-schema";
 import { retiredCommandHint } from "../src/ui/commands";
 import { listFiles } from "../scripts/lib/glob.mjs";
@@ -43,16 +45,19 @@ describe("deprecations", () => {
     healMode("ask");
     mergeSettings({ outputStyle: "concise" } as never);
     retiredCommandHint("mode");
+    migrateLegacyPlaintextSecrets({ openrouterApiKey: "fixture-not-a-real-key" }, new MemorySecretStore());
     expect(deprecationsInUse().map((entry) => entry.id)).toEqual([
       "settings-retired-keys",
       "settings-retired-modes",
+      "secrets-legacy-plaintext",
       "slash-retired-command-hints",
     ]);
     healMode("safe");
     mergeSettings({});
     resetDeprecationsInUse();
     healMode("safe");
-    expect(deprecationsInUse()).toEqual([]);
+    migrateLegacyPlaintextSecrets({ openrouterApiKey: "" }, new MemorySecretStore());
+    expect(deprecationsInUse(), "an empty legacy field is not a legacy path in use").toEqual([]);
   });
 
 });

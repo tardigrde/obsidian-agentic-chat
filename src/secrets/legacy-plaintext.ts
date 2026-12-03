@@ -1,3 +1,4 @@
+import { deprecated } from "../deprecations";
 import {
   MCP_SECRET_SLOTS,
   SETTINGS_SECRET_SLOTS,
@@ -107,6 +108,7 @@ function takeSecretInto(
   const value = record[valueKey];
   delete record[valueKey];
   if (typeof value !== "string" || !value.trim()) return;
+  deprecated("secrets-legacy-plaintext");
   const secret = value.trim();
   const configuredId = stringValue(record[secretIdKey]);
   if (configuredId) {
