@@ -1,7 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { formatTable, summarize } from "../scripts/factory-stats.mjs";
-import { isFixed, loadCases, outcome, summarize as summarizeReplay } from "../scripts/replay.mjs";
+import { isFixed, loadCases, outcome, sandboxArgs, summarize as summarizeReplay } from "../scripts/replay.mjs";
 
 const pr = (title: string, extra: Partial<{ body: string; comments: string[]; ciRuns: Array<{ conclusion: string; seconds: number }> }> = {}) => ({
   number: 1,
@@ -66,6 +65,16 @@ describe("replay benchmark", () => {
     expect(isFixed(after, [])).toBe(false);
   });
 
+  it("lets a worker write only its checkout, a private /tmp, and opencode's state", () => {
+    const args = sandboxArgs("/tmp/replay-1", "/home/u", ["opencode", "run"]);
+    expect(args.slice(0, 3)).toEqual(["--ro-bind", "/", "/"]);
+    const writable = args.flatMap((arg, index) => (arg === "--bind" || arg === "--bind-try" ? [args[index + 1]] : []));
+    expect(writable).toEqual(["/tmp/replay-1", "/home/u/.local/share/opencode", "/home/u/.local/state/opencode", "/home/u/.cache/opencode"]);
+    expect(args).toContain("--die-with-parent");
+    expect(args.slice(args.indexOf("--chdir"), args.indexOf("--chdir") + 2)).toEqual(["--chdir", "/tmp/replay-1"]);
+    expect(args.slice(args.indexOf("--") + 1)).toEqual(["opencode", "run"]);
+  });
+
   it("counts the fix rate over valid cases only", () => {
     expect(summarizeReplay([{ valid: true, fixed: true }, { valid: true, fixed: false }, { valid: false, fixed: false }])).toEqual({
       cases: 3,
@@ -75,15 +84,15 @@ describe("replay benchmark", () => {
     });
   });
 
-  it("has a case list whose tests exist at each merge commit, each with behavior tests", () => {
+  // CI checks out one commit, so the history is checked by `npm run replay -- --validate`.
+  it("has a complete case list: a report, a merge commit, test files, and behavior tests", () => {
     const cases = loadCases();
     expect(cases.length).toBeGreaterThanOrEqual(10);
     for (const testCase of cases) {
       expect(testCase.report.length, `#${testCase.pr} report`).toBeGreaterThan(20);
+      expect(testCase.merge, `#${testCase.pr} merge`).toMatch(/^[0-9a-f]{40}$/);
+      expect(testCase.tests.every((file) => /^test\/[\w-]+\.test\.ts$/.test(file)), `#${testCase.pr} tests`).toBe(true);
       expect(testCase.behaviorTests?.length, `#${testCase.pr} behavior tests`).toBeGreaterThan(0);
-      for (const file of testCase.tests) {
-        expect(() => execFileSync("git", ["cat-file", "-e", `${testCase.merge}:${file}`]), `#${testCase.pr} ${file}`).not.toThrow();
-      }
     }
   });
 });

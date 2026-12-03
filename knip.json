@@ -24,7 +24,7 @@
     "scripts/release-fixtures/**"
   ],
   "ignoreBinaries": [
-    "opencode",
+    "bwrap",
     "systemd-inhibit",
     "Xephyr"
   ],

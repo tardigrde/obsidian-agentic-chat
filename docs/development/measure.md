@@ -29,8 +29,10 @@ a worker gets only the bug report, in a throwaway worktree at the fix's parent.
 The case passes when the fix's behavior tests pass: the tests that fail on an
 assertion before the fix. A test that fails only because it calls a name the
 real fix added does not count, because a different correct fix uses other
-names. A case without a behavior test is dropped. Results go to `logs/replay/`
-(not committed). Never in CI.
+names. A case without a behavior test is dropped. The worker runs in `bwrap`:
+the filesystem is read-only except its checkout, a private `/tmp`, and
+opencode's state, so it cannot edit another checkout. Results go to
+`logs/replay/` (not committed). Never in CI.
 
 ## When a defect escapes
 

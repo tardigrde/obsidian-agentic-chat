@@ -16,3 +16,4 @@ export function outcome(report: unknown): Outcome;
 export function behaviorTests(before: Outcome): string[];
 export function isFixed(after: Outcome, names: readonly string[]): boolean;
 export function summarize(results: Array<{ valid?: boolean; fixed?: boolean }>): { cases: number; valid: number; fixed: number; rate: number };
+export function sandboxArgs(dir: string, home: string, command: string[]): string[];
