@@ -95,17 +95,37 @@ export function ciRunsOldestFirst(runs) {
     .map((run) => ({ conclusion: run.conclusion, seconds: Math.round((Date.parse(run.updatedAt) - Date.parse(run.startedAt)) / 1000) }));
 }
 
+/** The CI runs of one PR: those on one of its commits (a branch name can be reused). */
+export const ciRunsForPr = (runs, shas) => ciRunsOldestFirst(runs.filter((run) => shas.includes(run.headSha)));
+
+/** `gh pr list` arguments for PRs merged on or after a day (search by merge date, not creation). */
+export const mergedListArgs = (since, limit) => [
+  "pr", "list", "--state", "merged", "--search", `merged:>=${since}`, "--limit", String(limit),
+  "--json", "number,title,body,author,headRefName,comments,mergedAt",
+];
+
+function fetchMerged(window) {
+  // Widen the merge-date range until it holds the window after bot filtering.
+  for (let days = 30; ; days *= 2) {
+    const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const merged = gh(mergedListArgs(since, 1000));
+    if (selectWindow(merged, window).length >= window || days >= 3650) return selectWindow(merged, window);
+  }
+}
+
 function fetchPrs(window) {
-  // A wide list, because `gh pr list` sorts by creation, not merge time. A PR
-  // opened more than this many PRs before it merged can still be missed.
-  const merged = gh(["pr", "list", "--state", "merged", "--limit", String(Math.max(window * 4, 100)), "--json", "number,title,body,author,headRefName,comments,mergedAt"]);
-  return selectWindow(merged, window).map((pr) => ({
-    number: pr.number,
-    title: pr.title,
-    body: pr.body ?? "",
-    comments: (pr.comments ?? []).map((comment) => comment.body ?? ""),
-    ciRuns: ciRunsOldestFirst(gh(["run", "list", "--workflow", "ci.yml", "--branch", pr.headRefName, "--event", "pull_request", "--limit", "50", "--json", "conclusion,startedAt,updatedAt"])),
-  }));
+  return fetchMerged(window).map((pr) => {
+    // Per PR: asking for commits in the list query exceeds GitHub's node limit.
+    const shas = gh(["pr", "view", String(pr.number), "--json", "commits"]).commits.map((commit) => commit.oid);
+    const runs = gh(["run", "list", "--workflow", "ci.yml", "--branch", pr.headRefName, "--event", "pull_request", "--limit", "100", "--json", "headSha,conclusion,startedAt,updatedAt"]);
+    return {
+      number: pr.number,
+      title: pr.title,
+      body: pr.body ?? "",
+      comments: (pr.comments ?? []).map((comment) => comment.body ?? ""),
+      ciRuns: ciRunsForPr(runs, shas),
+    };
+  });
 }
 
 function main() {

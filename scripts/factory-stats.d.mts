@@ -20,3 +20,5 @@ export function summarize(prs: StatsPr[]): FactoryStats;
 export function formatTable(stats: FactoryStats): string;
 export function selectWindow<T extends { mergedAt?: string; author?: { login?: string; is_bot?: boolean } }>(prs: T[], window: number): T[];
 export function ciRunsOldestFirst(runs: Array<{ conclusion: string; startedAt: string; updatedAt: string }>): Array<{ conclusion: string; seconds: number }>;
+export function ciRunsForPr(runs: Array<{ headSha: string; conclusion: string; startedAt: string; updatedAt: string }>, shas: readonly string[]): Array<{ conclusion: string; seconds: number }>;
+export function mergedListArgs(since: string, limit: number): string[];

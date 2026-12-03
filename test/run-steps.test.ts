@@ -119,4 +119,39 @@ describe("runSteps", () => {
     expect(log).toContain("abort unit");
     expect(Date.now() - started).toBeLessThan(2_000);
   });
+
+  it("waits for every running peer before it rejects when a join meets a runner bug", async () => {
+    const log: string[] = [];
+    const run = (step: Step, { signal }: { quiet: boolean; signal?: AbortSignal }) => {
+      if (step.label === "broken") return Promise.reject(new Error("runner bug"));
+      return new Promise<{ label: string; ok: boolean }>((resolve) => {
+        // A step that needs time to clean up after an abort.
+        signal?.addEventListener("abort", () => setTimeout(() => {
+          log.push(`cleaned ${step.label}`);
+          resolve({ label: step.label, ok: false });
+        }, 30));
+      });
+    };
+    const steps: Step[] = [
+      { label: "broken", ms: 0, concurrent: true },
+      { label: "unit", ms: 5_000, concurrent: true },
+      { label: "build", ms: 5, join: true },
+    ];
+    await expect(runSteps(steps, run, { passed })).rejects.toThrow("runner bug");
+    expect(log).toContain("cleaned unit");
+  });
+
+  it("starts no new sequential step after a concurrent step rejects", async () => {
+    const log: string[] = [];
+    const run = (step: Step, options: { quiet: boolean; signal?: AbortSignal }) =>
+      step.label === "broken" ? Promise.reject(new Error("runner bug")) : fake(log)(step, options);
+    const steps: Step[] = [
+      { label: "broken", ms: 0, concurrent: true },
+      { label: "lint", ms: 20 },
+      { label: "knip", ms: 5 },
+      { label: "build", ms: 5, join: true },
+    ];
+    await expect(runSteps(steps, run, { passed })).rejects.toThrow("runner bug");
+    expect(log).not.toContain("start knip");
+  });
 });
