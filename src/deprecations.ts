@@ -25,50 +25,23 @@ export interface Deprecation {
   names?: readonly string[];
 }
 
+/** A legacy path removed before 1.0 (so deprecated "since" 1.0.0) and due in 2.0.0. */
+function pre1(kind: Deprecation["kind"], what: string): Deprecation {
+  return { what, kind, since: "1.0.0", removeIn: "2.0.0" };
+}
+
 export const DEPRECATIONS = {
-  "settings-retired-keys": {
-    what: "data.json keys of removed features (projects, outputStyle, mode, ...) are dropped on load",
-    kind: "migration",
-    since: "1.0.0",
-    removeIn: "2.0.0",
-  },
-  "settings-approval-working-dirs": {
-    what: "approval.workingDirs from a pre-0.52 data.json is dropped on load",
-    kind: "migration",
-    since: "1.0.0",
-    removeIn: "2.0.0",
-  },
-  "settings-retired-modes": {
-    what: "the retired ask, plan, and agent modes load as Safe mode",
-    kind: "migration",
-    since: "1.0.0",
-    removeIn: "2.0.0",
-  },
-  "secrets-legacy-plaintext": {
-    what: "API keys and tokens stored as plaintext in data.json move to secret storage on load",
-    kind: "migration",
-    since: "1.0.0",
-    removeIn: "2.0.0",
-  },
-  "skills-legacy-folders": {
-    what: "the old skills and templates folders become the legacy-skills plugin package",
-    kind: "migration",
-    since: "1.0.0",
-    removeIn: "2.0.0",
-  },
-  "session-legacy-stop-notice": {
-    what: "guard stop notices in session files written before #283 are found by their text",
-    kind: "migration",
-    since: "1.0.0",
-    removeIn: "2.0.0",
-  },
-  "slash-retired-command-hints": {
-    what: "removed slash commands (/mode, /history, /status, ...) answer with a pointer to their replacement",
-    kind: "hint",
-    since: "1.0.0",
-    removeIn: "2.0.0",
-  },
-} as const satisfies Record<string, Deprecation>;
+  "settings-retired-keys": pre1("migration", "data.json keys of removed features (projects, outputStyle, mode, ...) are dropped on load"),
+  "settings-approval-working-dirs": pre1("migration", "approval.workingDirs from a pre-0.52 data.json is dropped on load"),
+  "settings-retired-modes": pre1("migration", "the retired ask, plan, and agent modes load as Safe mode"),
+  "secrets-legacy-plaintext": pre1("migration", "API keys and tokens stored as plaintext in data.json move to secret storage on load"),
+  "skills-legacy-folders": pre1("migration", "the old skills and templates folders become the legacy-skills plugin package"),
+  "session-legacy-stop-notice": pre1("migration", "guard stop notices in session files written before #283 are found by their text"),
+  "slash-retired-command-hints": pre1(
+    "hint",
+    "removed slash commands (/mode, /history, /status, ...) answer with a pointer to their replacement",
+  ),
+} satisfies Record<string, Deprecation>;
 
 export type DeprecationId = keyof typeof DEPRECATIONS;
 
@@ -88,7 +61,7 @@ export function deprecated(id: DeprecationId): void {
 export function deprecationsInUse(): Array<{ id: DeprecationId } & Deprecation> {
   return (Object.keys(DEPRECATIONS) as DeprecationId[])
     .filter((id) => used.has(id))
-    .map((id) => ({ id, ...(DEPRECATIONS[id] as Deprecation) }));
+    .map((id) => ({ id, ...DEPRECATIONS[id] }));
 }
 
 /** Tests only: forget what ran. */

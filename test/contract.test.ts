@@ -91,9 +91,6 @@ function aliasNames(): Set<string> {
 describe("1.x contract", () => {
   it("keeps every name in the snapshot, and the snapshot lists every current name", async () => {
     const current = await currentContract();
-    if (process.env.CONTRACT_UPDATE === "1") {
-      writeFileSync(SNAPSHOT, `${JSON.stringify(current, null, 2)}\n`);
-    }
     const snapshot = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Contract;
     const aliases = aliasNames();
     const removed: string[] = [];
@@ -105,6 +102,17 @@ describe("1.x contract", () => {
       for (const name of now) if (!was.has(name)) added.push(`${group}:${name}`);
     }
     expect(removed, "a 1.x name was removed or renamed: keep it working and add an alias entry in src/deprecations.ts").toEqual([]);
+    // Update mode records additions only: a removal failed above, before any write.
+    if (process.env.CONTRACT_UPDATE === "1" && added.length > 0) {
+      const merged = Object.fromEntries(
+        Object.keys({ ...snapshot, ...current }).map((group) => [
+          group,
+          [...new Set([...(snapshot[group] ?? []), ...(current[group] ?? [])])].sort(),
+        ]),
+      );
+      writeFileSync(SNAPSHOT, `${JSON.stringify(merged, null, 2)}\n`);
+      return;
+    }
     expect(added, "a new name: run CONTRACT_UPDATE=1 npx vitest run test/contract.test.ts and commit the snapshot").toEqual([]);
   });
 

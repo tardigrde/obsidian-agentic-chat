@@ -129,9 +129,10 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     .filter((entry) => input.builtinSkillNames.includes(entry.skill));
   const notes = [
     ...overridden.map((entry) => `ℹ️ The vault skill "${entry.skill}" (plugin ${entry.plugin}) overrides the built-in one.`),
-    ...(input.deprecations ?? []).map(
-      (entry) => `ℹ️ Deprecated, removed in ${entry.removeIn}: ${entry.what}.${entry.replacement ? ` Use ${entry.replacement}.` : ""}`,
-    ),
+    ...(input.deprecations ?? []).map((entry) => {
+      const use = entry.replacement ? " Use " + entry.replacement + "." : "";
+      return `ℹ️ Deprecated, removed in ${entry.removeIn}: ${entry.what}.${use}`;
+    }),
   ];
 
   const okPlugins = input.plugins.length - failedPlugins.length;
