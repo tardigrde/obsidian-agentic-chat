@@ -18,7 +18,7 @@ sentence each. The rest of a journey file is the agent layer.
 
 | ID | Claim | Status | Tests |
 |---|---|---|---|
-| SET-1 | An API key typed in settings is never written to `data.json`. | agreed 2026-12-04 | `test/...#test title` |
+| EX-1 | (example) An API key typed in settings is never written to `data.json`. | agreed 2026-12-04 | `test/...#test title` |
 
 - **ID:** the journey prefix and a number (`OPEN`, `TURN`, `APPR`, `SESS`,
   `CMD`, `SET`, `MCP`, `SUB`). Never reuse an ID.
@@ -31,6 +31,9 @@ sentence each. The rest of a journey file is the agent layer.
   (`scripts/check-claims-guard.mjs`), unless the PR has the `claims-approved`
   label. Add that label only after the owner said ok in the conversation, and
   quote the ok in the PR body. Never edit a cited test to make a change pass.
+  Limit: the guard step lives in `.github/workflows/witness.yml`, which a PR
+  can edit (CODEOWNERS names it). A PR that changes that workflow needs the
+  owner's eyes like any gate change.
 - A bug fix starts with a claim: find the claim it breaks (or draft one), and
   write the failing test that the claim cites.
 - A confirmed chaos finding is handled the same way: the claim it breaks (or a

@@ -67,13 +67,31 @@ export function checkClaims(claims, checkRef) {
 export function testBlock(text, title) {
   const lines = text.split("\n");
   const quoted = [`"${title}"`, `'${title}'`, `\`${title}\``];
-  const start = lines.findIndex((line) => /\b(it|test)(\.\w+)?\(/.test(line) && quoted.some((q) => line.includes(q)));
+  // The title must be the first argument of it(...) or test(...), not text in a body.
+  const opens = (line) => quoted.some((q) => new RegExp(`\\b(?:it|test)(?:\\.only|\\.skip)?\\(\\s*${escapeRegExp(q)}`).test(line));
+  const start = lines.findIndex(opens);
   if (start < 0) return null;
+  // A one-line test closes on its own line.
+  if (/\)\s*;?\s*$/.test(lines[start]) && balanced(lines[start])) return lines[start];
   const indent = lines[start].match(/^\s*/)[0];
   for (let index = start + 1; index < lines.length; index += 1) {
     if (lines[index].startsWith(`${indent}})`) || lines[index].startsWith(`${indent}}, `)) return lines.slice(start, index + 1).join("\n");
   }
   return lines.slice(start).join("\n");
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Every bracket opened on the line is closed on it. */
+function balanced(line) {
+  let depth = 0;
+  for (const char of line) {
+    if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char)) depth -= 1;
+  }
+  return depth === 0;
 }
 
 const rowKey = (claim) => JSON.stringify([claim.claim, claim.status, claim.testsCell]);

@@ -39,9 +39,11 @@ function journeys(read, list) {
   return list.filter((file) => file.endsWith(".md") && file !== "README.md").flatMap((file) => parseClaims(read(`${FEATURES_DIR}/${file}`) ?? "", file));
 }
 
+/** The base's journey files. A base without the map has none; any other git error fails the guard (closed). */
 function baseJourneyFiles(base, cwd) {
+  execFileSync("git", ["cat-file", "-e", `${base}^{commit}`], { cwd, stdio: "ignore" }); // NOSONAR:S4036 -- throws when the base is not readable.
   try {
-    return execFileSync("git", ["ls-tree", "--name-only", `${base}:${FEATURES_DIR}`], { cwd, encoding: "utf8" }).split("\n").filter(Boolean); // NOSONAR:S4036 -- git from PATH.
+    return execFileSync("git", ["ls-tree", "--name-only", `${base}:${FEATURES_DIR}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); // NOSONAR:S4036 -- git from PATH.
   } catch {
     return [];
   }

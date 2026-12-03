@@ -407,12 +407,13 @@ export function checkFeatureMap(root = process.cwd()) {
   checkLineRefs(root, files, errors);
   checkInventory(root, allRows, errors);
   errors.push(...checkClaims(allClaims, (ref, where) => checkClaimRef(root, ref, where)));
-  // The guard protects an agreed claim's tests by their source: it must find each one.
-  for (const claim of allClaims.filter((item) => item.agreed)) {
+  // The guard protects an agreed claim's tests by their source: it must find
+  // each one. Drafts too, so a draft can be agreed without a new test.
+  for (const claim of allClaims) {
     for (const ref of claim.tests) {
       const absolute = path.join(root, normalizedPath(ref.path));
       if (isFile(absolute) && testBlock(readFileSync(absolute, "utf8"), ref.anchor) === null) {
-        errors.push(`${claim.file}:${claim.line}: agreed claim ${claim.id} cites "${ref.anchor}", which is not a test title the guard can find (it("<title>", ...) on one line)`);
+        errors.push(`${claim.file}:${claim.line}: claim ${claim.id} cites "${ref.anchor}", which is not a test title the guard can find (it("<title>", ...); not an it.each template)`);
       }
     }
   }

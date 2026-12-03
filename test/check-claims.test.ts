@@ -36,6 +36,12 @@ describe("claims", () => {
     expect(testBlock(TEST_FILE, "missing")).toBeNull();
   });
 
+  it("finds a title only as the test's first argument, and a one-line test alone", () => {
+    const text = ['it("other", () => body("keeps the key secret"));', 'it("keeps the key secret", () => check());', 'describe("y", () => {', '  it("two", () => check());', "});"].join("\n");
+    expect(testBlock(text, "keeps the key secret")).toBe('it("keeps the key secret", () => check());');
+    expect(testBlock("it.each([1])(\"routes %s\", () => {});", "routes %s")).toBeNull();
+  });
+
   it("lets drafts change freely", () => {
     expect(guard([agreed, draft], [agreed, draft.replace("survives", "stays after")])).toEqual([]);
     expect(guard([agreed, draft], [agreed])).toEqual([]);
@@ -82,6 +88,8 @@ describe("claims guard on a real repository", () => {
       expect(blocked).toMatchObject({ ok: false, approved: false });
       expect(blocked.violations).toEqual(['test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, was changed']);
       expect(runGuard({ base, labels: ["claims-approved"], cwd: root })).toMatchObject({ ok: true, approved: true });
+      // A base that git cannot read fails the guard instead of passing it.
+      expect(() => runGuard({ base: "0".repeat(40), labels: [], cwd: root })).toThrow();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

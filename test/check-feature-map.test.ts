@@ -391,6 +391,6 @@ describe("check-feature-map", () => {
     writeFileSync(path.join(root, "test", "e2e", "sample.e2e.ts"), 'it("sample flow", () => {});\n// sample note\n');
     const claims = ["## Claims", "", "| ID | Claim | Status | Tests |", "|---|---|---|---|", "| SAM-1 | A user can do the sample thing. | agreed 2026-12-04 | `test/e2e/sample.e2e.ts#sample note` |", ""];
     writeFileSync(path.join(features, "sample.md"), journey(row(), "## Gotchas", claims));
-    expect(run(root).output).toContain('agreed claim SAM-1 cites "sample note", which is not a test title the guard can find');
+    expect(run(root).output).toContain('claim SAM-1 cites "sample note", which is not a test title the guard can find');
   });
 });
