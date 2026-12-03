@@ -126,5 +126,8 @@
     "web.searchProvider=brave",
     "web.searchProvider=searxng",
     "web.searchProvider=tavily"
+  ],
+  "pluginId": [
+    "agentic-chat"
   ]
 }

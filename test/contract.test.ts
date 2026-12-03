@@ -69,6 +69,8 @@ async function currentContract(): Promise<Contract> {
   const registered = await registeredNames();
   const sorted = (values: string[]) => [...new Set(values)].sort();
   return {
+    // The plugin id prefixes every command ID (hotkeys) and names the data folder.
+    pluginId: [JSON.parse(readFileSync("manifest.json", "utf8")).id as string],
     tools: sorted(TOOL_CATALOG.map((tool) => tool.name)),
     slashCommands: sorted(SLASH_COMMANDS.map((command) => command.name)),
     commandIds: sorted(registered.commandIds),

@@ -453,7 +453,7 @@ function healApprovalSettings(
   };
 }
 
-/** Persisted mode values that `healMode` maps onto Safe, with the name the user knew them by. */
+/** Retired persisted mode values (the `mode` key is dropped on load), with the name the user knew them by. */
 const RETIRED_MODE_LABELS: Readonly<Record<string, string>> = { plan: "Plan", ask: "Ask", agent: "Agent" };
 
 /**

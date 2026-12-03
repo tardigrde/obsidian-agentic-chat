@@ -1,4 +1,3 @@
-import { deprecated } from "../deprecations";
 import { type ApprovalPolicy, type ApprovalSettings, resolvePolicy } from "./approval";
 
 /**
@@ -63,19 +62,6 @@ export function resolveModePolicy(
   // explicit per-tool override (e.g. a deliberate "deny") still take precedence.
   const effective: ApprovalSettings = mode === "yolo" ? { ...approval, mutating: "allow" } : approval;
   return { policy: resolvePolicy(effective, toolName) };
-}
-
-/** Heal a persisted/legacy mode value, mapping the retired ask/plan/agent set onto the new one. */
-export function healMode(stored: string | undefined): AgentMode {
-  // hasOwnProperty (not `in`) so a prototype key like "constructor"/"toString" isn't treated as a mode.
-  if (stored && Object.prototype.hasOwnProperty.call(MODES, stored)) return stored as AgentMode;
-  // Legacy modes: agent (full approval) → safe; ask (read-only) and plan → safe;
-  // anything else → default.
-  if (stored === "agent" || stored === "ask" || stored === "plan") {
-    deprecated("settings-retired-modes");
-    return "safe";
-  }
-  return DEFAULT_MODE;
 }
 
 /**

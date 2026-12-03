@@ -23,6 +23,8 @@ export interface Deprecation {
   removeIn: "2.0.0";
   /** For an alias: the contract names it keeps working, as "<group>:<name>" (test/fixtures/contract/1.x.json). */
   names?: readonly string[];
+  /** For an alias: the test file that uses each old name and shows it still works. */
+  test?: string;
 }
 
 /** A legacy path removed before 1.0 (so deprecated "since" 1.0.0) and due in 2.0.0. */
@@ -31,10 +33,10 @@ function pre1(kind: Deprecation["kind"], what: string): Deprecation {
 }
 
 export const DEPRECATIONS = {
-  "settings-retired-keys": pre1("migration", "data.json keys of removed features (projects, outputStyle, mode, ...) are dropped on load"),
+  "settings-retired-keys": pre1("migration", "data.json keys of removed features (projects, outputStyle, the ask/plan/agent mode, ...) are dropped on load"),
   "settings-approval-working-dirs": pre1("migration", "approval.workingDirs from a pre-0.52 data.json is dropped on load"),
-  "settings-retired-modes": pre1("migration", "the retired ask, plan, and agent modes load as Safe mode"),
   "secrets-legacy-plaintext": pre1("migration", "API keys and tokens stored as plaintext in data.json move to secret storage on load"),
+  "secrets-legacy-long-ids": pre1("migration", "a secret stored under a pre-plugins id longer than 64 characters is copied to its current id"),
   "skills-legacy-folders": pre1("migration", "the old skills and templates folders become the legacy-skills plugin package"),
   "session-legacy-stop-notice": pre1("migration", "guard stop notices in session files written before #283 are found by their text"),
   "slash-retired-command-hints": pre1(

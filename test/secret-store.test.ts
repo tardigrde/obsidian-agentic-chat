@@ -354,6 +354,28 @@ describe("secret slot parity pin", () => {
   });
 });
 
+describe("secrets under a pre-plugins long id", () => {
+  it("copies a value found only under the old 120-char id to the current id", () => {
+    const values = new Map<string, string>();
+    const app = {
+      secretStorage: {
+        getSecret: (id: string) => values.get(id) ?? "",
+        setSecret: (id: string, value: string) => {
+          values.set(id, value);
+        },
+      },
+    } as unknown as App;
+    const id = `agentic-chat-mcp-${"x".repeat(80)}-auth-header-value`;
+    const oldId = id.slice(0, 120);
+    values.set(oldId, "fixture-not-a-real-token");
+
+    expect(new ObsidianSecretStore(app).getSecret(id)).toBe("fixture-not-a-real-token");
+    // After the copy, the current id holds it: a 2.0 that drops the old-id read keeps it.
+    expect(values.get(normalizeSecretId(id))).toBe("fixture-not-a-real-token");
+    expect(values.get(oldId), "the old copy stays, for a vault that syncs to an older version").toBe("fixture-not-a-real-token");
+  });
+});
+
 describe("clearing MCP secret slots", () => {
   it("clears the normalized slot for a legacy id over 64 chars", () => {
     const values = new Map<string, string>();
