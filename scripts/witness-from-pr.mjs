@@ -273,8 +273,20 @@ export function checkRemoval({ base, spec, cwd = process.cwd() }) {
   return { verdict: results.every((result) => result.ok) ? "PASS" : "FAIL", results };
 }
 
-/** Files whose change makes a bundle comparison meaningless. */
-const BUILD_INPUTS = new Set(["package.json", "package-lock.json", "scripts/build.mjs", "tsconfig.json"]);
+/**
+ * Files that decide how the bundle is built or which tests run. A change to
+ * one makes both routes meaningless: the bundle comparison, and "the old suite
+ * still runs".
+ */
+const BUILD_INPUTS = new Set([
+  "package.json",
+  "package-lock.json",
+  "scripts/build.mjs",
+  "tsconfig.json",
+  "vitest.config.ts",
+  "wdio.conf.mts",
+  "wdio.dogfood.conf.mts",
+]);
 /** Test bookkeeping that a new test file must touch; it asserts nothing. */
 const TEST_BOOKKEEPING = new Set(["test/manifest.json"]);
 
@@ -311,6 +323,14 @@ export function checkRefactor({ base, cwd = process.cwd(), bundle }) {
     ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=MD", `${base}...HEAD`, "--", "test"],
     cwd,
   ).filter((file) => !TEST_BOOKKEEPING.has(file));
+  const buildInput = changed.find((file) => BUILD_INPUTS.has(file));
+  if (buildInput) {
+    return {
+      verdict: "FAIL",
+      route: "build-changed",
+      reason: `this PR changes ${buildInput}, which decides the build or the tests that run, so neither route proves the label; add a witness block`,
+    };
+  }
   if (editedTests.length === 0) {
     return {
       verdict: "PASS",
@@ -318,19 +338,14 @@ export function checkRefactor({ base, cwd = process.cwd(), bundle }) {
       reason: "no existing test changed, so the required ci and e2e checks run the old suite against the new code",
     };
   }
-  const buildInput = changed.find((file) => BUILD_INPUTS.has(file));
-  if (buildInput) {
-    return {
-      verdict: "FAIL",
-      route: "build-changed",
-      reason: `this PR edits existing tests (${editedTests[0]}) and a build input (${buildInput}), so a bundle comparison proves nothing; add a witness block`,
-    };
-  }
   const hash = bundle ?? ((dir) => productionBundleHash(dir, cwd));
   const scratch = mkdtempSync(path.join(os.tmpdir(), "witness-base-"));
   const baseTree = path.join(scratch, "base");
   try {
-    gitLines(["worktree", "add", "--detach", baseTree, base], cwd);
+    // The fork point, like the three-dot diff above: commits that landed on
+    // the base branch after the fork are not this PR's change.
+    const forkPoint = gitLines(["merge-base", base, "HEAD"], cwd)[0].trim();
+    gitLines(["worktree", "add", "--detach", baseTree, forkPoint], cwd);
     const baseHash = hash(baseTree);
     const headHash = hash(cwd);
     if (baseHash === headHash) {

@@ -397,6 +397,64 @@ describe("witness-from-pr", () => {
     }
   });
 
+  it("does not let a test or build config change ride the tests-unchanged route", () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "witness-refactor-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo });
+      git("init");
+      git("config", "user.email", "witness@example.test");
+      git("config", "user.name", "Witness Test");
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 1;\n");
+      writeFileSync(path.join(repo, "vitest.config.ts"), "export default {};\n");
+      git("add", ".");
+      git("commit", "-m", "base");
+      const base = git("rev-parse", "HEAD").toString().trim();
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 2;\n");
+      writeFileSync(path.join(repo, "vitest.config.ts"), "export default { test: { include: [] } };\n");
+      git("add", ".");
+      git("commit", "-m", "refactor and skip every test");
+      expect(checkRefactor({ base, cwd: repo, bundle: () => "same" })).toMatchObject({ verdict: "FAIL", route: "build-changed" });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("builds the base side at the merge-base, so new commits on main do not count", () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "witness-refactor-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo });
+      git("init", "-b", "main");
+      git("config", "user.email", "witness@example.test");
+      git("config", "user.name", "Witness Test");
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      mkdirSync(path.join(repo, "test"), { recursive: true });
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 1;\n");
+      writeFileSync(path.join(repo, "src", "b.ts"), "export const b = 1;\n");
+      writeFileSync(path.join(repo, "test", "a.test.ts"), "expect(a).toBe(1);\n");
+      git("add", ".");
+      git("commit", "-m", "fork point");
+      git("checkout", "-q", "-b", "pr");
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 1; // tidy\n");
+      writeFileSync(path.join(repo, "test", "a.test.ts"), "expect(a).toBe(1); // tidy\n");
+      git("add", ".");
+      git("commit", "-m", "pr refactor");
+      git("checkout", "-q", "main");
+      writeFileSync(path.join(repo, "src", "b.ts"), "export const b = 2;\n");
+      git("add", ".");
+      git("commit", "-m", "main moves on");
+      const baseTip = git("rev-parse", "HEAD").toString().trim();
+      git("checkout", "-q", "pr");
+      const bundle = (dir: string) =>
+        ["src/a.ts", "src/b.ts"]
+          .map((file) => execFileSync("git", ["-C", dir, "show", `HEAD:${file}`]).toString().replace(/\/\/.*$/gm, "").trim())
+          .join("\n");
+      expect(checkRefactor({ base: baseTip, cwd: repo, bundle })).toMatchObject({ verdict: "PASS", route: "bundle-identical" });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("exits non-zero when a source change has no witness", () => {
     const repo = mkdtempSync(path.join(os.tmpdir(), "witness-cli-"));
     try {
