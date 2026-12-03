@@ -274,19 +274,14 @@ export function checkRemoval({ base, spec, cwd = process.cwd() }) {
 }
 
 /**
- * Files that decide how the bundle is built or which tests run. A change to
- * one makes both routes meaningless: the bundle comparison, and "the old suite
- * still runs".
+ * The only places a `no-behavior-change` PR may change. Anything else (build,
+ * CI, runner, or test config, package files, styles) can change what is
+ * built or which tests run, so neither route below would prove the label.
  */
-const BUILD_INPUTS = new Set([
-  "package.json",
-  "package-lock.json",
-  "scripts/build.mjs",
-  "tsconfig.json",
-  "vitest.config.ts",
-  "wdio.conf.mts",
-  "wdio.dogfood.conf.mts",
-]);
+function inLabelScope(file) {
+  return /^(?:src|test|docs)\//.test(file) || /^[^/]+\.md$/.test(file);
+}
+
 /** Test bookkeeping that a new test file must touch; it asserts nothing. */
 const TEST_BOOKKEEPING = new Set(["test/manifest.json"]);
 
@@ -323,12 +318,12 @@ export function checkRefactor({ base, cwd = process.cwd(), bundle }) {
     ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=MD", `${base}...HEAD`, "--", "test"],
     cwd,
   ).filter((file) => !TEST_BOOKKEEPING.has(file));
-  const buildInput = changed.find((file) => BUILD_INPUTS.has(file));
-  if (buildInput) {
+  const outside = changed.find((file) => !inLabelScope(file));
+  if (outside) {
     return {
       verdict: "FAIL",
-      route: "build-changed",
-      reason: `this PR changes ${buildInput}, which decides the build or the tests that run, so neither route proves the label; add a witness block`,
+      route: "outside-scope",
+      reason: `this PR changes ${outside}, outside src/, test/, docs/, and Markdown; it can change what is built or which tests run, so the label is not proven; add a witness block`,
     };
   }
   if (editedTests.length === 0) {

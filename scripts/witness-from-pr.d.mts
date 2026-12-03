@@ -21,7 +21,7 @@ export interface RemovalResult {
 
 export interface RefactorResult {
   verdict: "PASS" | "FAIL";
-  route: "tests-unchanged" | "bundle-identical" | "bundle-changed" | "build-changed";
+  route: "tests-unchanged" | "bundle-identical" | "bundle-changed" | "outside-scope";
   reason: string;
 }
 
