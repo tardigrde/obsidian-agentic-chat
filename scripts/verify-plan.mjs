@@ -18,6 +18,15 @@ import { compareStrings, matchesAny } from "./lib/glob.mjs";
  */
 
 const MAX_RELATED_TESTS = 6;
+
+/** Design lenses (docs/development/lenses.md) and the paths that call for them. */
+export const LENSES = [
+  { heading: "Writes: run twice, crash halfway", globs: ["src/session/**", "src/settings*", "src/vault/**", "src/retrieval/**"] },
+  { heading: "Model the domain", globs: ["src/agent/**", "src/ui/chat-tab-state.ts", "src/ui/chrome-state.ts"] },
+  { heading: "Boundaries", globs: ["src/llm/**", "src/mcp/**", "src/tools/**", "src/network/**"] },
+  { heading: "Experience first", globs: ["src/ui/**", "styles.css", "src/settings-tab*"] },
+  { heading: "Explain the number", globs: ["scripts/eval/**", "test/evals/**", "scripts/factory-stats.mjs", "scripts/replay.mjs"] },
+];
 const BIG_CHANGE_SRC_FILES = 15;
 
 function sh(args, cwd) {
@@ -177,7 +186,8 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
       `This is a big change (${srcCount} src/ files). Propose a chaos explore run to the owner: npm run verify -- explore --mode explore --live`,
     );
   }
-  return { files, steps: ordered, proposals, explain };
+  const lenses = LENSES.filter((lens) => files.some((file) => matchesAny(file, lens.globs)));
+  return { files, steps: ordered, proposals, explain, lenses };
 }
 
 function formatPlan(plan, base) {
@@ -196,6 +206,10 @@ function formatPlan(plan, base) {
     lines.push("", "No display? Run `npm run verify -- check --no-app` here and let CI run the app job.");
   }
   for (const proposal of plan.proposals) lines.push("", proposal);
+  if (plan.lenses.length > 0) {
+    lines.push("", "Lenses to answer in the PR (docs/development/lenses.md):");
+    for (const lens of plan.lenses) lines.push(`  - ${lens.heading}`);
+  }
   lines.push("", "Why: npm run verify -- plan --explain <path>");
   return `${lines.join("\n")}\n`;
 }

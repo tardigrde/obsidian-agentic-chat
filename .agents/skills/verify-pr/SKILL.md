@@ -111,6 +111,5 @@ one; a verdict never sets a label.
 - The source diff is empty: nothing to verify.
 - The PR changes product behavior or a data format without an explicit
   decision in the body: `FAIL`; that decision is the owner's.
-- More than about 400 lines or 10 files under `src/` (tests, docs, and
-  deletions do not count): `PASS+NOTES` and ask for a split, unless it is one
-  mechanical unit.
+- A large PR is not a finding by itself. The review gate prints its size
+  (added `src/` lines) as a note; judge the risk, not the count.
