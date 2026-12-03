@@ -108,7 +108,7 @@ paths must exist in the repository.
   action, not on an import or a type.
 - Keep one journey as the single place that documents a behavior. Other
   journeys may link to it instead of repeating the proof table.
-- Run `npm run check:feature-map` after any edit. It checks the five sections,
+- Run `npm run check:feature-map` after any edit. It checks the six sections,
   the table shape, the status values, and that every `path#anchor` is still in its file. It
   also enumerates the command ids, slash commands, and literal settings rows in
   the source and fails when one is not named in a proof row. It runs in

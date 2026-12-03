@@ -40,6 +40,13 @@ describe("claims", () => {
     const text = ['it("other", () => body("keeps the key secret"));', 'it("keeps the key secret", () => check());', 'describe("y", () => {', '  it("two", () => check());', "});"].join("\n");
     expect(testBlock(text, "keeps the key secret")).toBe('it("keeps the key secret", () => check());');
     expect(testBlock("it.each([1])(\"routes %s\", () => {});", "routes %s")).toBeNull();
+    // A skipped or commented-out test never runs, so a claim cannot cite it.
+    expect(testBlock('it.skip("a", () => {});\n// it("b", () => {});', "a")).toBeNull();
+    expect(testBlock('it.skip("a", () => {});\n// it("b", () => {});', "b")).toBeNull();
+    // A bracket inside a string does not hide a one-line test.
+    expect(testBlock('it("c", () => expect("(").toBe("("));\nit("d", () => {});', "c")).toBe('it("c", () => expect("(").toBe("("));');
+    // A test whose closer the guard does not know is not findable, never "the rest of the file".
+    expect(testBlock('it("e", function () {\n  x();\n}.bind(this));\nit("f", () => {});', "e")).toBeNull();
   });
 
   it("lets drafts change freely", () => {

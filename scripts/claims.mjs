@@ -67,8 +67,9 @@ export function checkClaims(claims, checkRef) {
 export function testBlock(text, title) {
   const lines = text.split("\n");
   const quoted = [`"${title}"`, `'${title}'`, `\`${title}\``];
-  // The title must be the first argument of it(...) or test(...), not text in a body.
-  const opens = (line) => quoted.some((q) => new RegExp(`\\b(?:it|test)(?:\\.only|\\.skip)?\\(\\s*${escapeRegExp(q)}`).test(line));
+  // The title must be the first argument of a test that runs: it(...) or
+  // test(...) at the start of the line, not a comment, a skip, or body text.
+  const opens = (line) => quoted.some((q) => new RegExp(`^\\s*(?:it|test)(?:\\.only)?\\(\\s*${escapeRegExp(q)}`).test(line));
   const start = lines.findIndex(opens);
   if (start < 0) return null;
   // A one-line test closes on its own line.
@@ -77,17 +78,19 @@ export function testBlock(text, title) {
   for (let index = start + 1; index < lines.length; index += 1) {
     if (lines[index].startsWith(`${indent}})`) || lines[index].startsWith(`${indent}}, `)) return lines.slice(start, index + 1).join("\n");
   }
-  return lines.slice(start).join("\n");
+  // No closer the guard knows: not findable, so the checker rejects the citation.
+  return null;
 }
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Every bracket opened on the line is closed on it. */
+/** Every bracket opened on the line is closed on it (brackets in strings do not count). */
 function balanced(line) {
   let depth = 0;
-  for (const char of line) {
+  const code = line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""');
+  for (const char of code) {
     if ("([{".includes(char)) depth += 1;
     else if (")]}".includes(char)) depth -= 1;
   }

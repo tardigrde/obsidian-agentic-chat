@@ -43,10 +43,12 @@ function journeys(read, list) {
 function baseJourneyFiles(base, cwd) {
   execFileSync("git", ["cat-file", "-e", `${base}^{commit}`], { cwd, stdio: "ignore" }); // NOSONAR:S4036 -- throws when the base is not readable.
   try {
-    return execFileSync("git", ["ls-tree", "--name-only", `${base}:${FEATURES_DIR}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); // NOSONAR:S4036 -- git from PATH.
+    execFileSync("git", ["cat-file", "-e", `${base}:${FEATURES_DIR}`], { cwd, stdio: "ignore" }); // NOSONAR:S4036 -- git from PATH.
   } catch {
-    return [];
+    return []; // the base has no feature map yet
   }
+  // Any error past this point is a broken read: let it fail the guard.
+  return execFileSync("git", ["ls-tree", "--name-only", `${base}:${FEATURES_DIR}`], { cwd, encoding: "utf8" }).split("\n").filter(Boolean); // NOSONAR:S4036 -- git from PATH.
 }
 
 export function runGuard({ base, labels, cwd = process.cwd() }) {
