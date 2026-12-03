@@ -49,6 +49,6 @@ describe("expectUserSees", () => {
   });
 
   it("fails for a missing element", async () => {
-    await expect(expectUserSees('[data-ac="no-such-thing"]', { timeout: 500 })).rejects.toThrow(/a user cannot see/);
+    await expect(expectUserSees(".e2e-no-such-element", { timeout: 500 })).rejects.toThrow(/a user cannot see/);
   });
 });
