@@ -209,7 +209,8 @@ export function reviewGate({
 /**
  * The size budget measures risky code only (#288): lines added under `src/`.
  * Deleted lines, tests, docs, skills, generated files, and lockfiles are free,
- * so a removal or a docs sweep does not need the `large-pr` override.
+ * so a removal or a docs sweep does not show up as a large PR. The size is a
+ * note, never a block.
  */
 const BUDGETED_PREFIX = "src/";
 

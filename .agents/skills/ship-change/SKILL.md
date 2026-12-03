@@ -16,22 +16,11 @@ npm run verify -- eval --canary        # a prompt, tool, or agent-loop change (l
 
 Run every command `plan` prints; it always ends with `check`, the merge gate.
 
-## Non-negotiables
+## Rules
 
-1. **Witness first.** The smallest check that fails before and passes after.
-   For a bug, run it before the fix and keep both outputs.
-2. **Lowest failing lane.** The cheapest tier that can fail for the risk you
-   added. No dogfood for a CSS change; no prompt change on unit tests alone.
-3. **Counts, not exit codes.** Zero tests or all skipped is a failure.
-4. **UI evidence:** a committed e2e assertion that fails without the change,
-   plus one screenshot in the PR. A removal uses a `kind: removal` witness.
-5. **Prompt or tool change: the canary.** A change to the system prompt, a tool
-   description, or the agent loop runs the canary (5 cases x 5 runs, about
-   $0.03; add `--parallel 2` to halve the wall time) and pastes its table in the
-   PR. One case outside its interval is `Weak`: run it once more. A `Signal` (a
-   strong move, or two cases the same way) needs `eval:ab` on those cases before
-   you ship.
-6. **No secrets, vault data, or sessions in a commit.**
+The rules are in `AGENTS.md` (Rules). The ones you meet on every change: a
+witness shown red first, the lanes `plan` prints with counts, an
+`expectUserSees` assertion for UI, and the canary for a prompt or tool change.
 
 ## Route
 
@@ -64,19 +53,12 @@ Run every command `plan` prints; it always ends with `check`, the merge gate.
    legitimate.
 4. Re-run the repro. Unit tests show branch behavior, not bug absence.
 
-## Evals
-
-Correctness, cost, and time are judged together; a trade-off is not a win.
-Hold everything fixed but one variable. Never weaken a check or tune a case to
-move a number. A new `core` baseline (12 cases x 3 runs) at most once per PR.
-Details: [evals.md](../../../docs/development/evals.md).
-
 ## Done means
 
 - The witness exists and was shown failing first.
 - The lanes `plan` printed are green, with counts.
-- Changed entry points have an e2e assertion, a screenshot, and a current
-  feature-map row.
+- Changed entry points have an e2e assertion and a current feature-map row.
+- The lenses `plan` named are answered in the PR.
 - A prompt or tool change has its canary table in the PR.
 - The evidence is in the report, not "it works".
 
@@ -87,6 +69,5 @@ implementation, or would be deleted right after it proved the fix.
 
 ## After the change
 
-A reviewer agent posts one verdict after CI is green (`@verify-pr`). The owner
-merges only on "merge". After a big change (a new tool or entry point, a prompt
-rewrite, three or more merged PRs), propose an explore run (`@app`).
+A reviewer agent posts one verdict after CI is green (`@verify-pr`). Merge
+follows AGENTS.md rule 12.

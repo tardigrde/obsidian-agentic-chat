@@ -67,6 +67,7 @@ export default defineConfig({
           { text: "Verification", link: "/development/verification" },
           { text: "Evals", link: "/development/evals" },
           { text: "Measuring the factory", link: "/development/measure" },
+          { text: "Design lenses", link: "/development/lenses" },
           { text: "UI v2 design", link: "/development/design/ui-v2" },
           { text: "Publishing docs", link: "/reference/publishing-docs" },
         ],

@@ -70,35 +70,16 @@ headed lanes on a nested display: `npm run nested -- npm run verify -- app smoke
 
 ## Rules
 
-The eight rules are in [trust.md](trust.md#the-eight-rules). `check` enforces
-the skip rule and the manifest.
-
-## Factory flow
-
-One change is one PR (`@ship-change`); several PRs are the factory (`@factory`).
-The lead implements and fixes; delegates only review and research; the owner
-merges.
-
-| Step | Command |
-|---|---|
-| map, list behaviors and tests, split into few PRs | read code; one line per PR in `NEXT.md` |
-| research | `npm run delegate -- research <name> "<question>"` |
-| one worktree per PR | `npm run worktree:new -- <name>` |
-| plan, witness, change, verify | `npm run verify -- plan`, then what it prints |
-| open and mark ready (a draft gets no `e2e` or OpenCode finder) | `gh pr create` with the template; then `gh pr ready <pr>` |
-| review after `ci` and `e2e`; waits for the finder | `npm run delegate -- review <pr> <name> "<focus>"` |
-| fix confirmed findings; review again at the new head | push, then review |
-| merge | only after the owner writes "merge" |
-| after a big change or 3+ merged PRs | **propose** `npm run verify -- explore --mode explore --live` |
-| clean up | `npm run worktree:cleanup -- --dry-run`, then `--apply` |
+The rules are in [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/AGENTS.md#rules).
+`check` enforces the skip rule and the manifest.
 
 ## Evidence
 
 The full rules are in [trust.md](trust.md). The witness is red before and green
 after, with counts. A source may be in `src/` or `scripts/`, and may be a file the
 PR deletes; a pure deletion uses `kind: removal` with `gone:` and `absent:`.
-UI needs a committed e2e assertion that fails without the change, plus one
-screenshot. Live work cites `mode: live`, model, and cost.
+UI needs a committed e2e assertion that fails without the change
+(`expectUserSees` for visibility). Live work cites `mode: live`, model, and cost.
 
 ## Hermetic T1
 

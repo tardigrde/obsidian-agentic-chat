@@ -178,7 +178,7 @@ as not compared. Compare correctness and time only, or rerun the older side.
 
 A case at pass^3 in three baselines in a row moves to `regression`, and `core`
 gets a harder variant. A case at 0 across three is a case bug; check the grader.
-Live runs are local only; CI has no model key.
+Live runs are local only; CI has no eval model key (the one model in CI is the `OpenCode review` finder).
 
 A case can ask for a seeded synthetic vault:
 
