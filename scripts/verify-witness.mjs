@@ -888,9 +888,10 @@ function selfTest() {
 }
 
 function writePrBlock(pr, block) {
-  const view = spawnSync("gh", ["pr", "view", pr, "--json", "body", "--jq", ".body"], { encoding: "utf8" });
+  // NOSONAR:S4036 -- gh is the GitHub CLI the developer runs; pr is validated as digits.
+  const view = spawnSync("gh", ["pr", "view", pr, "--json", "body", "--jq", ".body"], { encoding: "utf8" }); // NOSONAR:S4036
   if (view.status !== 0) throw new Error(`gh pr view ${pr} failed: ${view.stderr}`);
-  const edit = spawnSync("gh", ["pr", "edit", pr, "--body-file", "-"], {
+  const edit = spawnSync("gh", ["pr", "edit", pr, "--body-file", "-"], { // NOSONAR:S4036 -- see above.
     encoding: "utf8",
     input: upsertWitnessBlock(view.stdout.replace(/\n$/, ""), block),
   });

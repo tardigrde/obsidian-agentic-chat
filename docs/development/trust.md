@@ -55,7 +55,7 @@ After `ci` and `e2e` are green, run
 `npm run delegate -- review <pr> <worktree> "<focus>"` (see `@verify-pr`). One
 verdict per head (BRAIN-44 P3):
 
-1. The finder (`OpenCode review`, CI, read-only, capped at 10 minutes) posts
+1. The finder (`OpenCode review`, CI, read-only, capped at 15 minutes) posts
    candidate findings. The script waits for it and writes its state to
    `logs/delegate/opencode-<pr>.md`.
 2. The verifier (deepseek-v4.1-flash, a separate local run) proves the witness

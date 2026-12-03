@@ -62,7 +62,7 @@ the head is PASS. A push makes it stale; ask for a new review at the new head.
 2. When the fast checks pass locally, run `gh pr ready <pr>`. That starts `e2e`
    and the OpenCode finder (`OpenCode review`) on the head.
 3. Run `npm run delegate -- review` only after `ci` and `e2e` are green. It waits
-   for the finder (up to `DELEGATE_OPENCODE_WAIT` seconds, default 900) and gives
+   for the finder (up to `DELEGATE_OPENCODE_WAIT` seconds, default 1200) and gives
    the reviewer the finder's state on the first line of
    `logs/delegate/opencode-<pr>.md`. Only `pass` means the finder ran; `failed`,
    `skipped`, `pending`, or `missing` is not "no findings": the verdict is FAIL.

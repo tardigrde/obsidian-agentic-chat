@@ -60,6 +60,17 @@ function oneLine(text, max) {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+function tagOf(finding) {
+  if (finding.status !== "confirmed") return "rejected";
+  return finding.blocks ? "confirmed, blocks" : "confirmed";
+}
+
+function finderLine(finder, confirmed) {
+  if (finder.state !== "pass") return `Finder: ${finder.state} at this head. Its findings were not read, so the review is not complete.`;
+  const fromFinder = confirmed.filter((finding) => finding.source === "finder").length;
+  return `Finder: pass, ${finder.count} findings (${fromFinder} confirmed)`;
+}
+
 /** The verdict comment. Call only with a review that `validateReview` accepted. */
 export function renderVerdict({ head, reviewer, finder, review }) {
   const confirmed = review.findings.filter((finding) => finding.status === "confirmed");
@@ -76,15 +87,14 @@ export function renderVerdict({ head, reviewer, finder, review }) {
     "Fast lane: CI (ci + e2e green at this head)",
     `Behavior change: ${oneLine(review.behaviorChange, 160)}`,
     `Witness: ${oneLine(review.witness, 160)}`,
-    finderRan
-      ? `Finder: pass, ${finder.count} findings (${confirmed.filter((finding) => finding.source === "finder").length} confirmed)`
-      : `Finder: ${finder.state} at this head. Its findings were not read, so the review is not complete.`,
+    finderLine(finder, confirmed),
   ];
   const listed = [...confirmed, ...review.findings.filter((finding) => finding.status === "rejected")].slice(0, MAX_LISTED);
   for (const finding of listed) {
-    const tag = finding.status === "confirmed" ? (finding.blocks ? "confirmed, blocks" : "confirmed") : "rejected";
-    lines.push(`- ${tag}: \`${where(finding)}\` ${oneLine(finding.claim, 160)}`);
-    lines.push(`  \`${oneLine(finding.command, 120)}\` → ${oneLine(finding.output, OUTPUT_CHARS)}`);
+    lines.push(
+      `- ${tagOf(finding)}: \`${where(finding)}\` ${oneLine(finding.claim, 160)}`,
+      `  \`${oneLine(finding.command, 120)}\` → ${oneLine(finding.output, OUTPUT_CHARS)}`,
+    );
   }
   if (review.findings.length > MAX_LISTED) lines.push(`- ${review.findings.length - MAX_LISTED} more (${rejected} rejected in all)`);
   return `${lines.join("\n")}\n`;

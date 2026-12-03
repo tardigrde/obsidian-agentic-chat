@@ -72,7 +72,7 @@ post_verdict() { # <pr> <file> <head>
   node "$ROOT/scripts/redact-log.mjs" --file "$file" --in-place
   gh pr comment "$pr" --body-file "$file" > /dev/null
   run_id=$(gh run list --workflow review.yml --commit "$head" --limit 1 --json databaseId -q '.[0].databaseId')
-  if [ -n "$run_id" ]; then gh run rerun "$run_id" > /dev/null || echo "delegate: re-run review job $run_id by hand" >&2; fi
+  if [[ -n "$run_id" ]]; then gh run rerun "$run_id" > /dev/null || echo "delegate: re-run review job $run_id by hand" >&2; fi
 }
 
 # Exit 0 when ci and e2e passed at the PR's current head.
@@ -84,7 +84,8 @@ ci_green() { # <pr>
 
 # Exit 0 when a verdict for this head is already on the PR (the first one is final).
 has_verdict() { # <pr> <short-head>
-  gh pr view "$1" --json comments -q '.comments[].body' | grep -qE "^Head: \`?$2"
+  local pr=$1 head=$2
+  gh pr view "$pr" --json comments -q '.comments[].body' | grep -qE "^Head: \`?$head"
 }
 
 do_review() { # <pr> <worktree-name> <focus>
@@ -102,10 +103,10 @@ do_review() { # <pr> <worktree-name> <focus>
   PROMPT="$W/logs/delegate/review-$PR.md"; LOG="$W/logs/delegate/review-$PR.log"
   rm -f "$W/$OUT" "$VERDICT"
   # The reviewer may not call `gh`, so wait for the finder here and write its state and
-  # its findings for this head to one file (DELEGATE_OPENCODE_WAIT seconds, default 900;
-  # the finder job itself stops at 10 minutes).
+  # its findings for this head to one file (DELEGATE_OPENCODE_WAIT seconds, default 1200;
+  # the finder job itself stops at 15 minutes).
   BOT="$W/logs/delegate/opencode-$PR.md"
-  (cd "$W" && DELEGATE_OPENCODE_WAIT=${DELEGATE_OPENCODE_WAIT:-900} node "$ROOT/scripts/delegate-opencode.mjs" "$PR" "$BOT" --head "$HEAD") \
+  (cd "$W" && DELEGATE_OPENCODE_WAIT=${DELEGATE_OPENCODE_WAIT:-1200} node "$ROOT/scripts/delegate-opencode.mjs" "$PR" "$BOT" --head "$HEAD") \
     || echo "OpenCode job: unknown
 The finder step crashed. The findings were NOT read." > "$BOT"
   cat > "$PROMPT" <<EOF
@@ -141,8 +142,8 @@ computes it from your findings.
 EOF
   status=0
   run "$W" "review $PR" "$(config "$OUT")" "$PROMPT" "$LOG" || status=$?
-  [ -f "$W/$OUT" ] || die "no review written (exit $status); see $LOG"
-  [ "$status" -eq 0 ] || echo "delegate: WARNING reviewer exited $status; the review may be partial" >&2
+  [[ -f "$W/$OUT" ]] || die "no review written (exit $status); see $LOG"
+  [[ "$status" -eq 0 ]] || echo "delegate: WARNING reviewer exited $status; the review may be partial" >&2
   node "$ROOT/scripts/verdict.mjs" --review "$W/$OUT" --finder "$BOT" --head "$HEAD" \
     --reviewer "$REVIEWER" --out "$VERDICT" > /dev/null \
     || die "the review is not complete (see the lines above); nothing was posted. Run the review again."
