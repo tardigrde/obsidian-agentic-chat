@@ -6,7 +6,7 @@ description: Use when a task needs its own worktree, env-dependent commands, a w
 # Worktree
 
 One task, one branch, one worktree. Never put two writers in one worktree.
-Where this fits in a change: [testing.md](../../../docs/development/testing.md#factory-flow).
+Where this fits in a change: the flow table in `@factory`.
 
 ```bash
 npm run worktree:new -- <name>               # branch wt/<name> from main, links local files

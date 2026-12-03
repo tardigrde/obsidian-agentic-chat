@@ -33,7 +33,7 @@ npm run docs:dev     # VitePress docs site
    change and passes after it. Paste both results in the PR.
 3. Run the lowest `verify` lane that can catch your risk. Report test counts,
    not exit codes. Zero tests is a failure.
-4. UI changes need a committed e2e assertion and one screenshot.
+4. UI changes need a committed e2e assertion (`expectUserSees` for visibility).
 5. Never commit secrets, vault `data.json`, or session files.
 
 The PR template walks through each step. Details: [Testing](docs/development/testing.md),

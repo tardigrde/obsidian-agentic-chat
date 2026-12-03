@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Orchestrate a goal that spans several PRs (refactor, feature, cleanup batch) - split it, implement each PR as the lead agent, get an agent review per PR, merge only on the owner's "merge", then propose an explore run. Use when the user gives a goal with /factory <goal>.
+description: Orchestrate a goal that spans several PRs (refactor, feature, cleanup batch) - split it, implement each PR as the lead agent, get an agent review per PR, merge per AGENTS.md rule 12, then propose an explore run. Use when the user gives a goal with /factory <goal>.
 argument-hint: <goal, for example "refactor the UI so behavior stays the same but the architecture is simpler">
 ---
 
@@ -8,33 +8,37 @@ argument-hint: <goal, for example "refactor the UI so behavior stays the same bu
 
 The goal is the argument. You are the lead agent: you map, split, implement,
 fix, and report. A reviewer agent reviews; a research agent answers read-only
-questions when you ask. The owner decides the merge.
+questions when you ask. Merge follows AGENTS.md rule 12.
 
-The step-by-step flow, with who does each step and its command, is the
-"Factory flow" table in [testing.md](../../../docs/development/testing.md#factory-flow).
-Each PR inside it follows `@ship-change`.
+Each PR follows `@ship-change`. The flow, step by step:
 
-```bash
-npm run worktree:new -- <name>                              # one PR, one worktree
-npm run delegate -- research <name> "<question>"            # optional, read-only
-gh pr ready <pr>                                            # a draft is not reviewed
-npm run delegate -- review <pr> <name> "<focus>"            # after ci and e2e are green
-```
+| Step | Command |
+|---|---|
+| map, list behaviors and tests, split into few PRs | read code; one line per PR in `NEXT.md` |
+| research | `npm run delegate -- research <name> "<question>"` |
+| one worktree per PR | `npm run worktree:new -- <name>` |
+| plan, witness, change, verify | `npm run verify -- plan`, then what it prints |
+| open and mark ready (a draft gets no `e2e` or OpenCode finder) | `gh pr create` with the template; then `gh pr ready <pr>` |
+| review after `ci` and `e2e`; waits for the finder | `npm run delegate -- review <pr> <name> "<focus>"` |
+| fix confirmed findings; review again at the new head | push, then review |
+| merge | AGENTS.md rule 12: the owner's "merge", or agent merge for a low-profile PR or with the owner's authority |
+| after a big change or 3+ merged PRs | **propose** `npm run verify -- explore --mode explore --live` |
+| clean up | `npm run worktree:cleanup -- --dry-run`, then `--apply` |
+
 
 ## Map and split
 
 1. Read the code the goal touches. For a refactor, list the behaviors that must
    not change and the test that pins each. A behavior with no test gets one
    first.
-2. Cut the goal into as few PRs as the risk allows (until v1: few, larger PRs).
+2. Cut the goal into as few PRs as the risk allows.
    Write the plan in `NEXT.md` (git-ignored): one line per PR with its witness.
 3. Merge `main` into the next branch after each merge, fix conflicts, re-run
    `check`.
 
 ## Rules
 
-- `AGENTS.md` non-negotiables apply to every PR: witness, counts, UI assertion
-  plus screenshot, an agent review, merge only on "merge".
+- The `AGENTS.md` rules apply to every PR; merge follows rule 12.
 - The lead agent implements and fixes. Delegates never edit the repo: the
   sandbox gives them read access and one output file.
 - A refactor PR must not change behavior. If a test must change, stop and say

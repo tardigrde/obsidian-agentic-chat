@@ -5,19 +5,11 @@ layers carry it: the **witness**, the PR **evidence** (command, counts,
 artifact), an **agent review with evidence** by a reviewer that did not write it,
 and a **regression gate**.
 
-## The eight rules
+## Rules
 
-1. Merge only when the owner writes "merge".
-2. Cite `logs/verify/<ts>/summary.json` and its per-tier counts line.
-3. Zero tests or all skipped fails. The only T1/T2 skip is
-   `it.skip("flaky #<open issue>: ...")`.
-4. No model in CI; live work is local, with a key and display. Exception: the
-   advisory `OpenCode review` job (`.github/workflows/opencode-review.yml`), never
-   a gate.
-5. Never present scripted as live; each run result states its mode.
-6. Never retry a flaky test; fix the observation or the fixture.
-7. No `no-behavior-change` for a behavior change or a deletion.
-8. Every test file is in one `test/manifest.json` group.
+The rules are in [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/AGENTS.md#rules),
+the one rules list. This page explains how the witness and the review enforce
+rules 1, 10, and 11.
 
 ## The witness contract
 

@@ -12,7 +12,13 @@ export interface Plan {
   steps: PlanStep[];
   proposals: string[];
   explain: Array<{ file: string; reasons: string[] }>;
+  lenses: Lens[];
 }
+export interface Lens {
+  heading: string;
+  globs: string[];
+}
+export const LENSES: readonly Lens[];
 export function defaultBase(cwd?: string): string;
 export function changedFiles(base: string, cwd?: string): string[];
 export function relatedUnitTests(file: string, unitTests: string[]): string[];

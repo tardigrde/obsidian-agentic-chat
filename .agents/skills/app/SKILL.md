@@ -1,6 +1,6 @@
 ---
 name: App
-description: Use for any run in the real Obsidian app - a committed e2e spec, a recorded run with video, the generated-vault dogfood, or a chaos explore. Drives the plugin in a throwaway vault, captures evidence, and keeps the feature map honest. Replaces verify-obsidian-chat, probe-feature, and chaos-monkey.
+description: Use for any run in the real Obsidian app - a committed e2e spec, a recorded run with video, the generated-vault dogfood, or a chaos explore. Drives the plugin in a throwaway vault, captures evidence, and keeps the feature map honest.
 ---
 
 # App
@@ -39,8 +39,9 @@ A used `--out` is refused.
 Before you trust a run:
 
 - The bundle is the one you just built: every mode rebuilds first.
-- The vault is a throwaway sandbox, never `~/MyTestVault`. Explore refuses any
-  path outside its temp root.
+- `verify -- app` and explore runs use a throwaway sandbox vault, never
+  `~/MyTestVault` (that one is for `npm run dogfood` by hand). Explore refuses
+  any path outside its temp root.
 - The reporter header shows a `Session ID` and the Obsidian version.
 - A live run needs `AGENTIC_CHAT_API_KEY`; without it the live spec skips. Read
   the counts.
@@ -63,8 +64,8 @@ what is visible. Wait on a state, never on a fixed sleep.
 
 ## Evidence
 
-- **UI change:** a committed e2e assertion that fails without the change, plus
-  one screenshot attached to the PR. No video is required.
+- **UI change:** a committed e2e assertion that fails without the change. For
+  "the user can see it", use `expectUserSees` (`test/e2e/support/visible.ts`).
 - **Removal:** a `kind: removal` witness, plus the command gone from `/help` and
   the registry, and the feature map row gone or marked removed.
 - **Mode:** `scripted` uses the `__AGENTIC_CHAT_E2E_TURNS__` hook; `live` means a
