@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { listTestFiles, loadManifest } from "../scripts/check-test-manifest.mjs";
-import { appNeeded, planFor, relatedUnitTests } from "../scripts/verify-plan.mjs";
+import { appNeeded, LENSES, planFor, relatedUnitTests } from "../scripts/verify-plan.mjs";
 
 const manifest = loadManifest();
 const testFiles = listTestFiles(manifest);
@@ -66,6 +66,18 @@ describe("verify plan", () => {
     const plan = planFor(files, manifest, testFiles);
     expect(plan.proposals[0]).toContain("verify -- explore");
     expect(plan.steps.map((step) => step.command).some((cmd) => cmd.includes("explore"))).toBe(false);
+  });
+
+  it("names the design lenses that match the diff, and none for docs", () => {
+    const lenses = (files: string[]) => planFor(files, manifest, testFiles).lenses.map((lens) => lens.heading);
+    expect(lenses(["src/session/session-store.ts"])).toContain("Writes: run twice, crash halfway");
+    expect(lenses(["src/ui/chat-view.ts"])).toContain("Experience first");
+    expect(lenses(["docs/development/testing.md"])).toEqual([]);
+  });
+
+  it("points every lens at a heading that exists in lenses.md", () => {
+    const doc = readFileSync("docs/development/lenses.md", "utf8");
+    for (const lens of LENSES) expect(doc).toContain(`## ${lens.heading}\n`);
   });
 
   it("relates a source file to unit tests by name", () => {

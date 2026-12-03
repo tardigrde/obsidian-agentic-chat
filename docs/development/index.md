@@ -21,6 +21,34 @@ They install under `~/MyTestVault/.obsidian/plugins/agentic-chat/` and create
 `.hotreload`; enable `pjeby/hot-reload` for automatic reloads. `dogfood` takes
 `--once --no-open --no-tail` for a non-interactive check.
 
+For automatic reloads, install and enable `pjeby/hot-reload` in the same vault.
+Without it, reload from DevTools:
+
+```js
+await app.plugins.disablePlugin("agentic-chat");
+await app.plugins.enablePlugin("agentic-chat");
+```
+
+## Providers and environment
+
+OpenWebUI or any OpenAI-compatible gateway: provider `OpenAI-compatible`; base
+URL is the gateway base whose `/chat/completions` endpoint is valid (for
+OpenWebUI usually `http://localhost:3000/api`); API key is the gateway bearer
+token; model is the model id the gateway exposes.
+
+Environment variables are for scripts and live harnesses, not the plugin UI:
+
+```bash
+AGENTIC_CHAT_VAULT=~/MyTestVault
+OBSIDIAN_VAULT=~/MyTestVault
+AGENTIC_CHAT_BASE_URL=https://openrouter.ai/api/v1
+AGENTIC_CHAT_API_KEY=...
+AGENTIC_CHAT_MODEL=...
+```
+
+Never commit the vault's `.obsidian/plugins/agentic-chat/data.json` or
+`sessions/`.
+
 ## Docs loop
 
 ```bash
@@ -46,7 +74,8 @@ npm run verify -- plan
 fake-green list, and CI. [Evals](./evals.md): agent evals. [Trust the
 change](./trust.md): witness, agent review, merge protocol. [The 1.x
 contract](./contract.md): what is a break, deprecation, the contract gate. [Measuring
-the factory](./measure.md): factory stats and the replay benchmark. [Mobile
+the factory](./measure.md): factory stats and the replay benchmark. [Design
+lenses](./lenses.md): questions `plan` names for a diff. [Mobile
 testing](./mobile-testing.md), [Mutation testing](./mutation.md), [Community
 plugin review](./community-review.md).
 
