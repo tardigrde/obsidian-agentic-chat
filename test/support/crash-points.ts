@@ -1,0 +1,136 @@
+import { FakeAdapter } from "./fake-adapter";
+
+/**
+ * The "run twice, crash halfway" lens (docs/development/lenses.md) as test
+ * helpers over the in-memory adapter.
+ *
+ * `crashAtEveryStep` runs a write once to count its file operations, then once
+ * per operation with a crash at that operation: the process dies there, so no
+ * cleanup runs. After each crash it restarts on the files left behind and runs
+ * your check, which loads the data and asserts that nothing the user had is
+ * lost.
+ */
+
+const MUTATIONS = ["write", "append", "remove", "rename", "mkdir", "trashLocal"] as const;
+
+export class CrashError extends Error {
+  constructor(readonly step: number) {
+    super(`crash at file operation ${step}`);
+    this.name = "CrashError";
+  }
+}
+
+export interface CrashOptions {
+  /**
+   * Behave like an adapter that refuses to rename over an existing file
+   * (`DataAdapter.rename` does not promise to overwrite). Default: overwrite.
+   */
+  renameOverwrites?: boolean;
+}
+
+/** A FakeAdapter that dies at the `crashAt`-th file change and stays dead. */
+export class CrashingAdapter extends FakeAdapter {
+  operations = 0;
+  dead = false;
+
+  constructor(
+    files: Map<string, string>,
+    folders: Set<string>,
+    private readonly crashAt: number,
+    private readonly options: CrashOptions = {},
+  ) {
+    super();
+    for (const [path, content] of files) this.files.set(path, content);
+    for (const folder of folders) this.folders.add(folder);
+    for (const name of MUTATIONS) {
+      const original = (FakeAdapter.prototype[name] as (...args: unknown[]) => Promise<void>).bind(this);
+      this[name] = (async (...args: unknown[]) => {
+        this.step();
+        if (name === "rename" && this.options.renameOverwrites === false && this.files.has(String(args[1]))) {
+          throw new Error(`Destination file already exists: ${String(args[1])}`);
+        }
+        return await original(...args);
+      }) as never;
+    }
+    const read = FakeAdapter.prototype.read.bind(this);
+    this.read = async (path: string) => {
+      if (this.dead) throw new CrashError(this.operations);
+      return await read(path);
+    };
+  }
+
+  private step(): void {
+    if (this.dead) throw new CrashError(this.operations);
+    this.operations += 1;
+    if (this.operations === this.crashAt) {
+      this.dead = true;
+      throw new CrashError(this.crashAt);
+    }
+  }
+
+  /** The files after a restart: a live adapter on what the crash left on disk. */
+  restart(): FakeAdapter {
+    return new CrashingAdapter(this.files, this.folders, 0, this.options);
+  }
+}
+
+export interface CrashScenario {
+  /** Files and folders before the write. */
+  files?: Record<string, string>;
+  folders?: string[];
+  /** Work that runs before the write, never crashed (for example create a session). */
+  prepare?: (adapter: FakeAdapter) => Promise<void>;
+  /** The write under test. It may throw: a crash rejects it. */
+  write: (adapter: FakeAdapter) => Promise<unknown>;
+  /** After a restart: load and assert that the user's data is intact. */
+  check: (adapter: FakeAdapter, step: number) => Promise<void>;
+  options?: CrashOptions;
+}
+
+/**
+ * Run `write` with a crash at each of its file operations, then `check` the
+ * restart. Returns how many crash points ran; zero means the write did no file
+ * operation, which is a test bug.
+ */
+export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps: number }> {
+  const make = (crashAt: number) => {
+    const adapter = new CrashingAdapter(new Map(Object.entries(scenario.files ?? {})), new Set(scenario.folders ?? []), crashAt, scenario.options);
+    return adapter;
+  };
+  const counter = make(0);
+  await scenario.prepare?.(counter);
+  const before = counter.operations;
+  await scenario.write(counter);
+  const steps = counter.operations - before;
+  if (steps === 0) throw new Error("the write did no file operation: nothing to crash");
+  for (let step = 1; step <= steps; step += 1) {
+    const prepared = make(0);
+    await scenario.prepare?.(prepared);
+    const adapter = new CrashingAdapter(prepared.files, prepared.folders, step, scenario.options);
+    await scenario.write(adapter).catch((error: unknown) => {
+      if (!(error instanceof CrashError) && !adapter.dead) throw error;
+    });
+    try {
+      await scenario.check(adapter.restart(), step);
+    } catch (error) {
+      throw new Error(`after a crash at file operation ${step} of ${steps}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+  }
+  return { steps };
+}
+
+/**
+ * Run `write` once and twice on the same start, and return both file maps.
+ * Compare them in the test: a write that is safe to repeat leaves the same files.
+ */
+export async function runOnceAndTwice(
+  files: Record<string, string>,
+  write: (adapter: FakeAdapter) => Promise<unknown>,
+): Promise<{ once: Record<string, string>; twice: Record<string, string> }> {
+  const once = new FakeAdapter(files);
+  await write(once);
+  const twice = new FakeAdapter(files);
+  await write(twice);
+  await write(twice);
+  return { once: Object.fromEntries(once.files), twice: Object.fromEntries(twice.files) };
+}

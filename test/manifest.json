@@ -42,7 +42,7 @@
       "runner": "vitest",
       "globs": [
         "test/session-*.test.ts",
-        "test/{undo,file-checkpoints,action-audit-log,multi-instance-isolation,memory-adapter-faults}.test.ts"
+        "test/{undo,file-checkpoints,action-audit-log,multi-instance-isolation,memory-adapter-faults,crash-points}.test.ts"
       ],
       "triggers": [
         "src/session/**"
