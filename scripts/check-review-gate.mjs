@@ -102,6 +102,31 @@ export function sizeNotes({ changedLines, changedFiles }) {
   return notes;
 }
 
+/**
+ * The gate records the verdict it saw as an annotation on its own check run.
+ * A check run cannot be deleted or edited, so a later run reads the first
+ * record and a deleted or rewritten comment cannot replace it. `delegate.sh`
+ * re-runs the check right after it posts, so the record follows the post.
+ */
+export const RECORD_TITLE = "review verdict";
+const RECORD = /^verdict (PASS\+NOTES|PASS|FAIL) by (.+) at ([0-9a-f]{40})$/;
+
+export function recordLine({ verdict, reviewer }, headSha) {
+  return `verdict ${verdict} by ${String(reviewer).replace(/\s+/g, " ")} at ${headSha}`;
+}
+
+/** The first recorded verdict at this head, from earlier runs of this check. */
+export function firstRecorded(runs, headSha) {
+  const ordered = [...runs].sort((left, right) => String(left.startedAt).localeCompare(String(right.startedAt)));
+  for (const run of ordered) {
+    for (const message of run.messages ?? []) {
+      const match = RECORD.exec(String(message).trim());
+      if (match && match[3] === headSha) return { verdict: match[1], reviewer: match[2] };
+    }
+  }
+  return null;
+}
+
 export function reviewGate({
   comments,
   author,
@@ -112,6 +137,7 @@ export function reviewGate({
   singleAccount = false,
   ciGreen = false,
   authorIsBot = false,
+  recorded = null,
 }) {
   const errors = [];
   const normalizedAuthor = String(author ?? "").toLowerCase();
@@ -138,7 +164,11 @@ export function reviewGate({
     );
   }
 
-  if (!latest && !authorIsBot) {
+  if (recorded?.verdict === "FAIL") {
+    errors.push(
+      `the verdict at head ${headSha.slice(0, 7)} is FAIL (${recorded.reviewer}), recorded by an earlier run of this check; push a fix, then review the new head`,
+    );
+  } else if (!latest && !authorIsBot) {
     errors.push(
       `no verdict at head ${headSha.slice(0, 7)}; run \`npm run delegate -- review\` after ci and e2e pass`,
     );
@@ -156,8 +186,8 @@ export function reviewGate({
     ok: errors.length === 0,
     errors,
     sizeNotes: sizeNotes({ changedLines, changedFiles, labels }),
-    verdict: latest?.parsed.verdict ?? null,
-    reviewer: latest?.parsed.reviewer ?? null,
+    verdict: recorded?.verdict ?? latest?.parsed.verdict ?? null,
+    reviewer: recorded?.reviewer ?? latest?.parsed.reviewer ?? null,
     commentsAtHead: candidates.length,
     ignoredAtHead: Math.max(0, candidates.length - 1),
   };
@@ -259,6 +289,20 @@ export function formatReport(result, size) {
   return lines;
 }
 
+/** Earlier runs of this check at the head, with their annotation messages. */
+async function recordedRuns(repository, head, token) {
+  const { check_runs: runs = [] } = await api(`/repos/${repository}/commits/${head}/check-runs?check_name=review&filter=all&per_page=100`, token);
+  const done = runs.filter((run) => run.app?.slug === "github-actions" && run.status === "completed");
+  return Promise.all(
+    done.map(async (run) => ({
+      startedAt: run.started_at,
+      messages: (await api(`/repos/${repository}/check-runs/${run.id}/annotations?per_page=100`, token))
+        .filter((annotation) => annotation.title === RECORD_TITLE)
+        .map((annotation) => annotation.message),
+    })),
+  );
+}
+
 async function main() {
   const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
   const repository = process.env.GITHUB_REPOSITORY;
@@ -302,6 +346,7 @@ async function main() {
       .map((run) => run.name),
   );
   const ciGreen = passed.has("ci") && passed.has("e2e");
+  const recorded = firstRecorded(await recordedRuns(repository, head, token), head);
   const base = pull.base.sha;
   const diff = readNumstat(base, head);
   const size = measureNumstat(diff);
@@ -315,7 +360,12 @@ async function main() {
     singleAccount: process.env.REVIEW_GATE_SINGLE_ACCOUNT === "1",
     ciGreen,
     authorIsBot: pull.user?.type === "Bot",
+    recorded,
   });
+  // Record what this run saw, so a later run cannot see a different first verdict.
+  if (result.verdict && process.env.GITHUB_ACTIONS === "true") {
+    console.log(`::notice title=${RECORD_TITLE}::${recordLine(result, head)}`);
+  }
 
   const lines = formatReport(result, size);
   for (const line of lines) console.log(line);

@@ -5,9 +5,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as gateModule from "../scripts/check-review-gate.mjs";
 import {
+  firstRecorded,
   formatReport,
   isGeneratedFile,
   parseVerdict,
+  recordLine,
   reviewGate,
   sizeNotes,
 } from "../scripts/check-review-gate.mjs";
@@ -161,6 +163,20 @@ describe("check-review-gate", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.verdict).toBe("FAIL");
+  });
+
+  it("keeps the first recorded verdict after its comment is deleted or rewritten", () => {
+    const failRun = { startedAt: "2026-11-06T12:01:00Z", messages: [recordLine({ verdict: "FAIL", reviewer: "reviewer-agent" }, HEAD)] };
+    const passRun = { startedAt: "2026-11-06T12:30:00Z", messages: [recordLine({ verdict: "PASS", reviewer: "again" }, HEAD)] };
+    const recorded = firstRecorded([passRun, failRun], HEAD);
+    expect(recorded).toEqual({ verdict: "FAIL", reviewer: "reviewer-agent" });
+    // The FAIL comment is gone; only a later PASS is on the PR.
+    const deleted = gate({ comments: [comment("reviewer", verdictBody(HEAD, "PASS", "again"))], recorded });
+    expect(deleted.ok).toBe(false);
+    expect(deleted.errors.join("\n")).toMatch(/FAIL \(reviewer-agent\), recorded by an earlier run/);
+    // A record for another head does not count.
+    expect(firstRecorded([failRun], "abcdef0123456789abcdef0123456789abcdef01")).toBeNull();
+    expect(gate({ recorded: firstRecorded([passRun], HEAD) }).ok).toBe(true);
   });
 
   it("fails when a verdict at the head was edited after it was posted", () => {

@@ -69,9 +69,12 @@ verdict per head (BRAIN-44 P3):
    confirmed note; otherwise `PASS`. The model never types the verdict.
 4. The script posts it and re-runs the required `review` check, which fails
    until the first verdict at the head is `PASS` or `PASS+NOTES`. The first
-   verdict at a head is final: a `FAIL` needs a fix and a new head. A PR opened
-   by a bot (Renovate, Dependabot) needs no verdict. A push makes the verdict
-   stale.
+   verdict at a head is final: a `FAIL` needs a fix and a new head. Each run
+   of the check records the verdict it saw as an annotation on its own check
+   run, which cannot be deleted; a later run keeps the first record, so
+   deleting or editing the comment does not change it. An edited verdict
+   comment fails the check. A PR opened by a bot (Renovate, Dependabot) needs
+   no verdict. A push makes the verdict stale.
 
 `verify-witness` writes the witness block from a passing run
 (`--pr <number>` puts it in the PR body), so it is never typed.

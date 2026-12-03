@@ -25,12 +25,32 @@ export function parseFinder(text) {
   const lines = String(text ?? "").split(/\r?\n/);
   const state = /^OpenCode job:\s*(\w+)/.exec(lines[0] ?? "")?.[1] ?? "unknown";
   const findings = state === "pass" ? lines.filter((line) => line.startsWith("- ")) : [];
-  const locations = findings.map((line) => /^- (\S+:\d+)/.exec(line)?.[1] ?? line.slice(2, 60));
+  // A finding without file:line has no location; it is answered by count.
+  const locations = findings.flatMap((line) => /^- (\S+:\d+)/.exec(line)?.[1] ?? []);
   return { state, count: findings.length, locations };
 }
 
 const filled = (value) => typeof value === "string" && value.trim() !== "";
 const where = (finding) => `${finding.file ?? "?"}:${finding.line ?? "?"}`;
+
+/**
+ * The finder findings with no answer. Each answer covers one finding: at its
+ * file:line first (so two findings at one line need two answers), then any
+ * finding the finder gave without a location.
+ */
+function unanswered(findings, finder) {
+  const answers = findings.filter((finding) => finding?.source === "finder").map(where);
+  const left = [...answers];
+  const locations = [];
+  for (const location of finder.locations ?? []) {
+    const index = left.indexOf(location);
+    if (index >= 0) left.splice(index, 1);
+    else locations.push(location);
+  }
+  const withoutLocation = finder.count - (finder.locations ?? []).length;
+  const count = locations.length + Math.max(0, withoutLocation - left.length);
+  return { count, locations };
+}
 
 /** Every reason this review cannot become a verdict. Empty when it can. */
 export function validateReview(review, finder) {
@@ -53,13 +73,14 @@ export function validateReview(review, finder) {
       errors.push(`${where(finding)}: blocks must be true or false`);
     }
   }
-  // Matched by location, not counted: a duplicate answer cannot stand in for a skipped finding.
-  const answered = new Set(review.findings.filter((finding) => finding?.source === "finder").map(where));
-  const missing = finder.state === "pass" ? (finder.locations ?? []).filter((location) => !answered.has(location)) : [];
-  if (missing.length > 0) {
-    errors.push(
-      `${finder.count - missing.length} of ${finder.count} finder findings answered; not answered: ${missing.join(", ")}. Confirm or reject each one with a run, at its file and line`,
-    );
+  if (finder.state === "pass") {
+    const missing = unanswered(review.findings, finder);
+    if (missing.count > 0) {
+      const named = missing.locations.length > 0 ? `; not answered: ${missing.locations.join(", ")}` : "";
+      errors.push(
+        `${finder.count - missing.count} of ${finder.count} finder findings answered${named}. Confirm or reject each one with a run, at its file and line`,
+      );
+    }
   }
   return errors;
 }

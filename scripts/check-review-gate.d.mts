@@ -15,6 +15,7 @@ export interface ReviewGateInput {
   ciGreen?: boolean;
   /** A bot opened the PR (Renovate, Dependabot): no verdict needed. */
   authorIsBot?: boolean;
+  recorded?: { verdict: string; reviewer: string } | null;
 }
 
 export interface ReviewGateResult {
@@ -40,3 +41,6 @@ export function formatReport(
 export function reviewGate(input: ReviewGateInput): ReviewGateResult;
 export function readNumstat(base: string, head: string, cwd?: string): string;
 export function measureNumstat(output: string): { changedLines: number; changedFiles: number };
+export const RECORD_TITLE: string;
+export function recordLine(verdict: { verdict: string; reviewer: string | null }, headSha: string): string;
+export function firstRecorded(runs: Array<{ startedAt: string; messages?: string[] }>, headSha: string): { verdict: string; reviewer: string } | null;

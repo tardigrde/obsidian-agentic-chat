@@ -38,6 +38,15 @@ describe("verdict", () => {
     expect(validateReview(review(both), parseFinder(finderPass))).toEqual([]);
   });
 
+  it("needs one answer per finder finding, also two at the same line or one without a line", () => {
+    const finder = parseFinder("OpenCode job: pass\n- src/a.ts:3 **one**\n- src/a.ts:3 **two**\n- **no location given**");
+    const answer = { source: "finder", file: "src/a.ts", line: 3, claim: "a bug", status: "rejected", ...proven };
+    expect(validateReview(review([answer]), finder).join("\n")).toMatch(/1 of 3 finder findings answered/);
+    expect(validateReview(review([answer, answer]), finder).join("\n")).toMatch(/2 of 3 finder findings answered/);
+    const other = { ...answer, file: "src/c.ts", line: 1 };
+    expect(validateReview(review([answer, answer, other]), finder)).toEqual([]);
+  });
+
   it("refuses a confirmed finding whose blocks is not true or false", () => {
     const finding = { source: "own", file: "src/a.ts", line: 3, claim: "x", status: "confirmed", blocks: "true", ...proven };
     expect(validateReview(review([finding]), { state: "pass", count: 0, locations: [] }).join("\n")).toMatch(/src\/a\.ts:3: blocks must be true or false/);
