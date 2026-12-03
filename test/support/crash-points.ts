@@ -93,8 +93,9 @@ export interface CrashScenario {
 
 /**
  * Run `write` with a crash at each of its file operations, then `check` the
- * restart. Returns how many crash points ran; zero means the write did no file
- * operation, which is a test bug.
+ * restart; `check` also runs on the finished write (step = steps + 1), so a
+ * last step that destroys data fails too. Returns how many crash points ran;
+ * zero means the write did no file operation, which is a test bug.
  */
 export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps: number }> {
   const make = (crashAt: number) => {
@@ -107,6 +108,11 @@ export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps
   await scenario.write(counter);
   const steps = counter.operations - before;
   if (steps === 0) throw new Error("the write did no file operation: nothing to crash");
+  try {
+    await scenario.check(counter.restart(), steps + 1);
+  } catch (error) {
+    throw new Error(`after the write finished (${steps} file operations): ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
   for (let step = 1; step <= steps; step += 1) {
     const prepared = make(0);
     await scenario.prepare?.(prepared);

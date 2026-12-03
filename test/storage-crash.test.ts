@@ -1,7 +1,7 @@
 import type { DataAdapter } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { writeFileAtomically } from "../src/vault/storage";
-import { crashAtEveryStep } from "./support/crash-points";
+import { crashAtEveryStep, runOnceAndTwice } from "./support/crash-points";
 import type { FakeAdapter } from "./support/fake-adapter";
 
 /** The crash lens on writeFileAtomically, with its production fallback (renameOver's default). */
@@ -19,6 +19,12 @@ describe("writeFileAtomically under the crash lens", () => {
       },
     });
     expect(steps).toBe(2); // write the temp file, rename it over the target
+  });
+
+  it("leaves the same files when it runs twice", async () => {
+    const { once, twice } = await runOnceAndTwice({ "note.md": "old" }, (adapter) => writeFileAtomically(data(adapter), "note.md", "new"));
+    expect(twice).toEqual(once);
+    expect(once).toEqual({ "note.md": "new" });
   });
 
   it("keeps the new bytes in the temp file when a crash hits the remove-then-rename fallback", async () => {

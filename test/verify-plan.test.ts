@@ -72,7 +72,7 @@ describe("verify plan", () => {
     const lenses = (files: string[]) => (planFor(files, manifest, testFiles).lenses ?? []).map((lens) => lens.heading);
     expect(lenses(["src/session/session-store.ts"])).toContain("Writes: run twice, crash halfway");
     expect(lenses(["src/ui/chat-view.ts"])).toContain("Experience first");
-    expect(lenses(["docs/development/testing.md"])).toEqual([]);
+    expect(planFor(["docs/development/testing.md"], manifest, testFiles).lenses).toEqual([]);
   });
 
   it("points every lens at a heading that exists in lenses.md", () => {

@@ -31,7 +31,9 @@ describe("session rewrite under the crash lens", () => {
         check: async (adapter) => {
           const sm = manager(adapter);
           await sm.loadSession(sessionPath);
-          expect([1, 3]).toContain(sm.buildSessionContext().messages.length);
+          const texts = sm.buildSessionContext().messages.map((message) => JSON.stringify((message as { content: unknown }).content));
+          const as = (...items: string[]) => items.map((text) => JSON.stringify([{ type: "text", text }]));
+          expect([as("first"), as("first", "second", "third")]).toContainEqual(texts);
         },
       });
       expect(steps).toBeGreaterThan(1);

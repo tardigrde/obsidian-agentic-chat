@@ -27,6 +27,20 @@ describe("crashAtEveryStep", () => {
     await expect(crashAtEveryStep(scenario)).rejects.toThrow(/after a crash at file operation 2 of 2: Not found: note.md/);
   });
 
+  it("catches a write whose last step destroys the file", async () => {
+    const scenario = {
+      files: { "note.md": "old" },
+      write: async (adapter: FakeAdapter) => {
+        await adapter.write("note.md", "new");
+        await adapter.remove("note.md"); // seeded bug: the finished write loses the file
+      },
+      check: async (adapter: FakeAdapter) => {
+        expect(["old", "new"]).toContain(await adapter.read("note.md").catch(() => "(lost)"));
+      },
+    };
+    await expect(crashAtEveryStep(scenario)).rejects.toThrow(/after the write finished \(2 file operations\)/);
+  });
+
   it("refuses a write that does not run the same steps each time", async () => {
     let runs = 0;
     const scenario = {

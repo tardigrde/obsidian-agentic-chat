@@ -14,9 +14,10 @@ Applies to: sessions, settings, the vault index, any file the plugin writes
   and is no user data lost?
 - Two writers at once (two tabs, two devices through sync): who wins, and is
   the loser's data kept?
-- Proof: a unit test with `crashAtEveryStep` or `runOnceAndTwice` from
-  `test/support/crash-points.ts`. They kill the write at each file operation
-  (no cleanup runs), restart on what is left, and run your check.
+- Proof: a unit test with the helpers in `test/support/crash-points.ts`.
+  `crashAtEveryStep` kills the write at each file operation (no cleanup runs),
+  restarts on what is left, and runs your check; `runOnceAndTwice` returns the
+  files after one run and after two, for you to compare.
 
 ## One owner per piece of state
 
