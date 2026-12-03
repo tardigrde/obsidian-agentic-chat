@@ -234,6 +234,11 @@ function main() {
     return;
   }
   const cwd = process.cwd();
+  if (options.appNeeded) {
+    // CI: `app=true|false` for $GITHUB_OUTPUT. Needs only git, not the manifest.
+    console.log(`app=${appNeeded(changedFiles(options.base ?? defaultBase(cwd), cwd))}`);
+    return;
+  }
   const manifest = loadManifest(cwd);
   const testFiles = listTestFiles(manifest, cwd);
   const base = options.base ?? defaultBase(cwd);
@@ -248,11 +253,6 @@ function main() {
     return;
   }
 
-  if (options.appNeeded) {
-    // CI: `app=true|false` for $GITHUB_OUTPUT.
-    console.log(`app=${appNeeded(changedFiles(base, cwd))}`);
-    return;
-  }
   const exists = (file) => existsSync(path.join(cwd, file));
   const plan = planFor(changedFiles(base, cwd), manifest, testFiles, exists);
   if (options.json) {

@@ -1,3 +1,7 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { listTestFiles, loadManifest } from "../scripts/check-test-manifest.mjs";
 import { appNeeded, planFor, relatedUnitTests } from "../scripts/verify-plan.mjs";
@@ -75,6 +79,36 @@ describe("appNeeded (CI skips the real-Obsidian jobs only for a docs-only diff)"
   it("skips the app only when every changed file is documentation", () => {
     expect(appNeeded(["docs/development/trust.md", "README.md", "docs/.vitepress/config.mts"])).toBe(false);
     expect(appNeeded([".agents/skills/app/SKILL.md"])).toBe(false);
+  });
+
+  it("prints app=false for CI only when the diff since the base is docs only", () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "plan-app-needed-"));
+    const script = path.resolve("scripts/verify-plan.mjs");
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+      git("init", "-q");
+      git("config", "user.email", "plan@example.test");
+      git("config", "user.name", "Plan Test");
+      mkdirSync(path.join(repo, "docs"), { recursive: true });
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      writeFileSync(path.join(repo, "docs", "a.md"), "a\n");
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 1;\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "base");
+      const base = git("rev-parse", "HEAD");
+      const appNeededSince = () =>
+        spawnSync(process.execPath, [script, "--app-needed", "--base", base], { cwd: repo, encoding: "utf8" }).stdout.trim();
+
+      writeFileSync(path.join(repo, "docs", "a.md"), "b\n");
+      git("commit", "-q", "-am", "docs");
+      expect(appNeededSince()).toBe("app=false");
+
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 2;\n");
+      git("commit", "-q", "-am", "code");
+      expect(appNeededSince()).toBe("app=true");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("runs the app for anything else, and for an empty or unknown diff", () => {
