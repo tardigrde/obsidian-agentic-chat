@@ -1,5 +1,21 @@
 # Approval and permissions
 
+## Claims
+
+Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+
+| ID | Claim | Status | Tests |
+|---|---|---|---|
+| APPR-1 | In Safe mode, a change to the vault shows an approval card inside the chat turn, not in a separate window. | draft | `test/e2e/specs/activity-line.e2e.ts#renders an approval as an inline card below the activity line, never a modal` |
+| APPR-2 | The card previews an edit as the exact added and removed lines, with a count. | draft | `test/ui/approval-card.test.ts#previews an edit as an exact diff with a +/- stat and expandable context; Allow settles once` |
+| APPR-3 | The card previews a delete as a move to trash, and a rename as the old path to the new path. | draft | `test/ui/approval-card.test.ts#previews a delete as a trash move and a rename as from -> to` |
+| APPR-4 | With the keyboard, Enter allows the call and Esc starts the deny. | draft | `test/e2e/specs/approval-deterministic.e2e.ts#allows with Enter and starts the deny with Esc` |
+| APPR-5 | Deny needs a second click, and the change does not happen. | draft | `test/e2e/specs/approval-deterministic.e2e.ts#continues after a denied scripted write without creating the note`, `test/ui/chat-view-states.test.ts#approval pending -> Deny twice with a reason: the tool does not run and the reason reaches the model` |
+| APPR-6 | Stop while a card waits settles it as stopped and writes nothing. | draft | `test/e2e/specs/approval-deterministic.e2e.ts#resolves the approval card as stopped when the user stops the turn` |
+| APPR-7 | Allow in this chat stops asking for that tool in this chat only, and never changes settings. | draft | `test/e2e/specs/approval-deterministic.e2e.ts#Allow in this chat stops asking in this chat only, and never writes settings (A5)` |
+| APPR-8 | An approval in a background tab waits in that tab with an orange dot, and the tab does not switch. | draft | `test/e2e/specs/multi-tab-approval.e2e.ts#keeps a background tab's approval in that tab with an orange dot (no auto-switch)` |
+| APPR-9 | A path outside the vault is refused before any card, and the model gets the real error. | draft | `test/e2e/specs/chaos-polish.e2e.ts#refuses a path outside the vault before any card, and the model gets the real error (A4, A13)` |
+
 ## Sub-features
 
 - Inline approval card for a mutating tool call, in the transcript below the

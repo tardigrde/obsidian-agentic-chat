@@ -59,3 +59,18 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         working-directory: pr
         run: node ../trusted/scripts/witness-from-pr.mjs
+
+      # Agreed claims (BRAIN-44 P6) belong to the owner: a change to one, or to
+      # a test it cites, needs the claims-approved label. The guard comes from
+      # the trusted base; the first PR that adds it has no base copy to run.
+      - name: Protect agreed claims
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        working-directory: pr
+        run: |
+          if [ -f ../trusted/scripts/check-claims-guard.mjs ]; then
+            node ../trusted/scripts/check-claims-guard.mjs
+          else
+            echo "claims guard: not on the base yet (the PR that adds it)"
+          fi

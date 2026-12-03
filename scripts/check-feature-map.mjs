@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { checkClaims, parseClaims, testBlock } from "./claims.mjs";
 
 /**
  * Check the committed feature map.
@@ -22,6 +23,7 @@ import { pathToFileURL } from "node:url";
 
 const FEATURES_DIR = path.join(".agents", "skills", "app", "features");
 const SECTIONS = [
+  "## Claims",
   "## Sub-features",
   "## How to get to it (user view)",
   "## Driving it with the probe harness",
@@ -136,6 +138,13 @@ function parseProofRows(lines, file) {
     rows.push({ line: index + 1, text: line, cells, file });
   }
   return rows;
+}
+
+/** A claim cites a test: a file under test/ whose text has the title. */
+function checkClaimRef(root, ref, where) {
+  const errors = checkRef(root, ref, where, false);
+  if (!normalizedPath(ref.path).startsWith("test/")) errors.push(`${where}: a claim cites a test under test/, got ${ref.path}`);
+  return errors;
 }
 
 function journeyFiles(root) {
@@ -350,7 +359,9 @@ function checkJourney(root, file) {
   const rows = parseProofRows(lines, file);
   if (rows.length === 0) errors.push(`${file}: no proof rows`);
   for (const row of rows) errors.push(...checkRow(root, row));
-  return { errors, rows };
+  const claims = parseClaims(lines.join("\n"), file);
+  if (claims.length === 0) errors.push(`${file}: no claims`);
+  return { errors, rows, claims };
 }
 
 function checkReadme(root, journeyFileList) {
@@ -379,12 +390,14 @@ export function checkFeatureMap(root = process.cwd()) {
   const files = journeyFiles(root);
   const errors = checkReadme(root, files);
   const allRows = [];
+  const allClaims = [];
   let rows = 0;
   let refs = 0;
   for (const file of files) {
     const result = checkJourney(root, file);
     errors.push(...result.errors);
     allRows.push(...result.rows);
+    allClaims.push(...result.claims);
     rows += result.rows.length;
     refs += result.rows.reduce(
       (total, row) => total + refsIn(row.cells[1]).length + refsIn(row.cells[2]).length,
@@ -393,12 +406,26 @@ export function checkFeatureMap(root = process.cwd()) {
   }
   checkLineRefs(root, files, errors);
   checkInventory(root, allRows, errors);
-  return { ok: errors.length === 0, errors, journeys: files.length, rows, refs };
+  errors.push(...checkClaims(allClaims, (ref, where) => checkClaimRef(root, ref, where)));
+  // The guard protects an agreed claim's tests by their source: it must find
+  // each one. Drafts too, so a draft can be agreed without a new test.
+  for (const claim of allClaims) {
+    for (const ref of claim.tests) {
+      const absolute = path.join(root, normalizedPath(ref.path));
+      if (isFile(absolute) && testBlock(readFileSync(absolute, "utf8"), ref.anchor) === null) {
+        errors.push(`${claim.file}:${claim.line}: claim ${claim.id} cites "${ref.anchor}", which is not a test title the guard can find (it("<title>", ...); not an it.each template)`);
+      }
+    }
+  }
+  const agreed = allClaims.filter((claim) => claim.agreed).length;
+  return { ok: errors.length === 0, errors, journeys: files.length, rows, refs, claims: allClaims.length, agreed };
 }
 
 /** The CLI report, as text. Tests read it in process instead of spawning the CLI. */
 export function formatFeatureMapReport(result) {
-  if (result.ok) return `feature map: PASS (${result.journeys} journeys, ${result.rows} rows, ${result.refs} refs)\n`;
+  if (result.ok) {
+    return `feature map: PASS (${result.journeys} journeys, ${result.rows} rows, ${result.refs} refs, ${result.claims} claims, ${result.agreed} agreed)\n`;
+  }
   return [`feature map: FAIL (${result.errors.length} errors)`, ...result.errors.map((error) => `  ${error}`)].join("\n") + "\n";
 }
 
