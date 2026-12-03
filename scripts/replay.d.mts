@@ -7,6 +7,7 @@ export interface ReplayCase {
   behaviorTests?: string[];
 }
 export interface Outcome {
+  ran: boolean;
   status: Record<string, string>;
   behaviorFailures: string[];
 }
@@ -21,3 +22,8 @@ export function sandboxArgs(
   command: string[],
 ): string[];
 export function isInfraFailure(worker: { exit: number | null; timedOut: boolean; log: string }): boolean;
+export function mergeBehaviorTests<T extends { cases: Array<{ pr: number; behaviorTests?: string[] }> }>(
+  data: T,
+  cases: Array<{ pr: number; behaviorTests?: string[] }>,
+): T;
+export function selectCases<T extends { pr: number }>(cases: T[], pr: number): T[];

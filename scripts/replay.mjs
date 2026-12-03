@@ -53,7 +53,8 @@ export function outcome(report) {
     .filter((test) => test.status === "failed")
     .filter((test) => !API_ERROR.test(errorHeader(test.failureMessages?.[0] ?? "")))
     .map(testName);
-  return { status, behaviorFailures };
+  // No report: the scoring itself crashed (bwrap, vitest), which is not a miss.
+  return { ran: report != null, status, behaviorFailures };
 }
 
 /**
@@ -162,7 +163,9 @@ function sandbox(root, dir) {
  * The bwrap arguments for one case. The filesystem is read-only and the home
  * folder and the `hide` paths are empty, except the `expose` paths (read-only)
  * and the `writable` ones; a `hide` path inside a writable one stays empty. The
- * case folder and a private /tmp are writable.
+ * case folder and a private /tmp are writable. The network is open, so the
+ * environment is cleared (no host tokens or SSH agent) and host processes are
+ * not visible.
  */
 export function sandboxArgs({ dir, home, hide = [], expose = [], writable = [], path: searchPath }, command) {
   const readOnly = expose.flatMap((folder) => ["--ro-bind-try", folder, folder]);
@@ -173,10 +176,12 @@ export function sandboxArgs({ dir, home, hide = [], expose = [], writable = [], 
   const emptyFirst = hide.filter((folder) => !inside(folder)).flatMap((folder) => ["--tmpfs", folder]);
   const emptyLast = hide.filter(inside).flatMap((folder) => ["--tmpfs", folder]);
   return [
-    "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-    "--tmpfs", home, ...emptyFirst, ...readOnly, ...readWrite, ...emptyLast,
-    "--tmpfs", "/tmp", "--bind", dir, dir,
-    ...(searchPath ? ["--setenv", "PATH", searchPath] : []),
+    "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc",
+    // /tmp first, so a mount below it (a checkout's node_modules) stays visible.
+    "--tmpfs", "/tmp", "--tmpfs", home, ...emptyFirst, ...readOnly, ...readWrite, ...emptyLast,
+    "--bind", dir, dir,
+    "--clearenv", "--setenv", "HOME", home, "--setenv", "LANG", "C.UTF-8",
+    "--setenv", "PATH", searchPath ?? "/usr/local/bin:/usr/bin:/bin",
     "--chdir", dir, "--die-with-parent", "--", ...command,
   ];
 }
@@ -245,25 +250,39 @@ function runCase(root, dir, testCase, options, runDir) {
   } finally {
     rmSync(scored, { recursive: true, force: true });
   }
+  if (!after.ran) return { result: { ...base, infra: true, fixed: false }, line: "scoring left no test report; not scored" };
   const passing = names.filter((name) => after.status[name] === "passed").length;
   const fixed = isFixed(after, names);
   return { result: { ...base, fixed, passing, of: names.length }, line: `${fixed ? "fixed" : "not fixed"} (${passing}/${names.length}, ${worker.seconds}s)` };
 }
 
+/** Validated behavior tests into the case list; an empty result keeps the saved list. */
+export function mergeBehaviorTests(data, cases) {
+  const byPr = new Map(cases.filter((testCase) => testCase.behaviorTests?.length > 0).map((testCase) => [testCase.pr, testCase.behaviorTests]));
+  for (const testCase of data.cases) if (byPr.has(testCase.pr)) testCase.behaviorTests = byPr.get(testCase.pr);
+  return data;
+}
+
 function writeBehaviorTests(root, cases) {
   const file = path.join(root, CASES_FILE);
-  const data = JSON.parse(readFileSync(file, "utf8"));
-  const byPr = new Map(cases.map((testCase) => [testCase.pr, testCase.behaviorTests]));
-  for (const testCase of data.cases) if (byPr.has(testCase.pr)) testCase.behaviorTests = byPr.get(testCase.pr);
+  const data = mergeBehaviorTests(JSON.parse(readFileSync(file, "utf8")), cases);
   writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+/** All cases, or the one `--case` names; a name with no case is an error, not an empty pass. */
+export function selectCases(cases, pr) {
+  if (pr === 0) return cases;
+  const picked = cases.filter((testCase) => testCase.pr === pr);
+  if (picked.length === 0) throw new Error(`no case #${pr} in ${CASES_FILE}`);
+  return picked;
 }
 
 function main() {
   const options = parseArgs(process.argv.slice(2));
   const validate = options.mode === "validate";
   const root = process.cwd();
+  const cases = selectCases(loadCases(root), options.case);
   requireSandbox();
-  const cases = loadCases(root).filter((testCase) => options.case === 0 || testCase.pr === options.case);
   const runDir = path.join(root, "logs", "replay", new Date().toISOString().replaceAll(":", "-"));
   mkdirSync(runDir, { recursive: true });
   const results = [];

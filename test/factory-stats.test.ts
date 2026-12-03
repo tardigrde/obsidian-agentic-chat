@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ciRunsOldestFirst, formatTable, selectWindow, summarize } from "../scripts/factory-stats.mjs";
-import { isFixed, isInfraFailure, loadCases, outcome, sandboxArgs, summarize as summarizeReplay } from "../scripts/replay.mjs";
+import { isFixed, isInfraFailure, loadCases, mergeBehaviorTests, outcome, sandboxArgs, selectCases, summarize as summarizeReplay } from "../scripts/replay.mjs";
 
 const pr = (title: string, extra: Partial<{ body: string; comments: string[]; ciRuns: Array<{ conclusion: string; seconds: number }> }> = {}) => ({
   number: 1,
@@ -111,6 +111,38 @@ describe("replay benchmark", () => {
     expect(args.slice(at("--setenv", "PATH"), at("--setenv", "PATH") + 3)).toEqual(["--setenv", "PATH", "/node/bin:/usr/bin"]);
     expect(args).toContain("--die-with-parent");
     expect(args.slice(args.indexOf("--") + 1)).toEqual(["opencode", "run"]);
+  });
+
+  it("gives the sandbox no host environment and no host processes", () => {
+    const args = sandboxArgs({ dir: "/tmp/replay-1", home: "/home/u", path: "/usr/bin" }, ["opencode", "run"]);
+    const clear = args.indexOf("--clearenv");
+    expect(clear).toBeGreaterThan(0);
+    const set = args.flatMap((arg, index) => (arg === "--setenv" ? [index] : []));
+    expect(set.every((index) => index > clear)).toBe(true);
+    expect(set.map((index) => args[index + 1]).sort()).toEqual(["HOME", "LANG", "PATH"]);
+    expect(args).toContain("--unshare-pid");
+  });
+
+  it("keeps a node_modules under /tmp: the private /tmp is mounted first", () => {
+    const args = sandboxArgs({ dir: "/tmp/replay-1", home: "/home/u", expose: ["/tmp/repo/node_modules"] }, ["true"]);
+    const at = (flag: string, value: string) => args.findIndex((arg, index) => arg === flag && args[index + 1] === value);
+    expect(at("--tmpfs", "/tmp")).toBeLessThan(at("--ro-bind-try", "/tmp/repo/node_modules"));
+    expect(at("--tmpfs", "/tmp")).toBeLessThan(at("--bind", "/tmp/replay-1"));
+  });
+
+  it("does not score a run whose test report is missing", () => {
+    expect(outcome(null).ran).toBe(false);
+    expect(outcome(report([{ name: "a", status: "passed" }])).ran).toBe(true);
+  });
+
+  it("keeps saved behavior tests when validation finds none, and refuses an unknown case", () => {
+    const data = { cases: [{ pr: 1, behaviorTests: ["old"] }, { pr: 2, behaviorTests: ["x"] }] };
+    mergeBehaviorTests(data, [{ pr: 1, behaviorTests: [] }, { pr: 2, behaviorTests: ["y"] }]);
+    expect(data.cases).toEqual([{ pr: 1, behaviorTests: ["old"] }, { pr: 2, behaviorTests: ["y"] }]);
+    const cases = [{ pr: 1 }, { pr: 2 }];
+    expect(selectCases(cases, 0)).toEqual(cases);
+    expect(selectCases(cases, 2)).toEqual([{ pr: 2 }]);
+    expect(() => selectCases(cases, 9)).toThrow(/no case #9/);
   });
 
   it("does not score a worker that never ran", () => {
