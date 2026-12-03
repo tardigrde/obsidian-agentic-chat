@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MODE,
-  healMode,
   MODE_ORDER,
   MODES,
   resolveModePolicy,
@@ -45,18 +44,6 @@ describe("resolveModePolicy", () => {
 
   it("yolo still allows read-only tools", () => {
     expect(resolveModePolicy("yolo", allow, "grep").policy).toBe("allow");
-  });
-});
-
-describe("healMode", () => {
-  it("keeps current modes and maps the retired ask/plan/agent set to safe", () => {
-    expect(healMode("safe")).toBe("safe");
-    expect(healMode("yolo")).toBe("yolo");
-    expect(healMode("plan")).toBe("safe");
-    expect(healMode("agent")).toBe("safe");
-    expect(healMode("ask")).toBe("safe");
-    expect(healMode("nonsense")).toBe(DEFAULT_MODE);
-    expect(healMode(undefined)).toBe(DEFAULT_MODE);
   });
 });
 

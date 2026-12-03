@@ -113,4 +113,19 @@ describe("buildDoctorReport", () => {
     const text = JSON.stringify(summary);
     for (const leak of ["Notion", "notion.example", "token", "401", "broken", "Plan"]) expect(text).not.toContain(leak);
   });
+
+  it("notes each legacy path in use with the release that removes it", () => {
+    const report = buildDoctorReport(
+      input({
+        deprecations: [
+          { what: "the retired ask, plan, and agent modes load as Safe mode", removeIn: "2.0.0" },
+          { what: "an old name", replacement: "the new name", removeIn: "2.0.0" },
+        ],
+      }),
+    );
+    expect(report.notes.filter((note) => note.includes("Deprecated"))).toEqual([
+      "ℹ️ Deprecated, removed in 2.0.0: the retired ask, plan, and agent modes load as Safe mode.",
+      "ℹ️ Deprecated, removed in 2.0.0: an old name. Use the new name.",
+    ]);
+  });
 });

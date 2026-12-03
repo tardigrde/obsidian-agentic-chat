@@ -64,16 +64,6 @@ export function resolveModePolicy(
   return { policy: resolvePolicy(effective, toolName) };
 }
 
-/** Heal a persisted/legacy mode value, mapping the retired ask/plan/agent set onto the new one. */
-export function healMode(stored: string | undefined): AgentMode {
-  // hasOwnProperty (not `in`) so a prototype key like "constructor"/"toString" isn't treated as a mode.
-  if (stored && Object.prototype.hasOwnProperty.call(MODES, stored)) return stored as AgentMode;
-  // Legacy modes: agent (full approval) → safe; ask (read-only) and plan → safe;
-  // anything else → default.
-  if (stored === "agent" || stored === "ask" || stored === "plan") return "safe";
-  return DEFAULT_MODE;
-}
-
 /**
  * Single validation gate for every mode surface (settings dropdown,
  * composer Safe↔YOLO toggle). Returns an error message when the transition is

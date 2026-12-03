@@ -1,3 +1,4 @@
+import { deprecated } from "../deprecations";
 import type { App } from "obsidian";
 import type { AgenticChatSettings } from "../settings-schema";
 import type { NetworkSettings, WebSettings } from "../settings-schema";
@@ -49,11 +50,16 @@ export class ObsidianSecretStore implements SecretStore {
     const normalized = normalizeSecretId(id);
     const value = this.app.secretStorage.getSecret(normalized) ?? "";
     if (value) return value;
-    // Backward compat: pre-plugins ids were truncated to 120 chars instead of
-    // hashed, so a long id stored under the old scheme resolves differently.
+    // Pre-plugins ids were truncated to 120 chars instead of hashed, so a long
+    // id stored under the old scheme resolves differently. Copy a hit to the
+    // current id: 2.0 drops this read. The old copy stays for older versions.
     const legacy = legacySecretId(id);
-    if (legacy !== normalized) return this.app.secretStorage.getSecret(legacy) ?? "";
-    return "";
+    const old = legacy === normalized ? "" : (this.app.secretStorage.getSecret(legacy) ?? "");
+    if (old) {
+      deprecated("secrets-legacy-long-ids");
+      this.app.secretStorage.setSecret(normalized, old);
+    }
+    return old;
   }
 
   setSecret(id: string, value: string): void {
@@ -76,8 +82,12 @@ export class MemorySecretStore implements SecretStore {
     const value = this.secrets.get(normalized) ?? "";
     if (value) return value;
     const legacy = legacySecretId(id);
-    if (legacy !== normalized) return this.secrets.get(legacy) ?? "";
-    return "";
+    const old = legacy === normalized ? "" : (this.secrets.get(legacy) ?? "");
+    if (old) {
+      deprecated("secrets-legacy-long-ids");
+      this.secrets.set(normalized, old);
+    }
+    return old;
   }
 
   setSecret(id: string, value: string): void {
