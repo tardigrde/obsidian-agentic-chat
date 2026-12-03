@@ -66,6 +66,17 @@ function command(id, cmd, { budgetSeconds, why, needs = {}, live = false }) {
  * Build the plan for a list of changed paths. Pure: no git, no filesystem
  * beyond what the caller passes, so fixture diffs can pin it.
  */
+/**
+ * Whether CI must run the real-Obsidian jobs (e2e, dogfood) for this diff.
+ * False only when every file is documentation: the docs site, a root Markdown
+ * file, or an agent skill. A Markdown file elsewhere (an e2e vault fixture)
+ * counts as code. An empty diff runs them.
+ */
+export function appNeeded(files) {
+  const isDoc = (file) => file.startsWith("docs/") || /^[^/]+\.md$/.test(file) || /^\.agents\/.*\.md$/.test(file);
+  return files.length === 0 || !files.every(isDoc);
+}
+
 export function planFor(files, manifest, testFiles, exists = () => true) {
   const unitTests = testFiles.filter((file) => groupFor(manifest, file)?.runner === "vitest" && groupFor(manifest, file)?.tier === "T1");
   const steps = new Map();
@@ -190,13 +201,14 @@ function formatPlan(plan, base) {
 }
 
 function parseArgs(argv) {
-  const options = { base: undefined, json: false, explain: undefined, run: false, help: false };
+  const options = { base: undefined, json: false, explain: undefined, run: false, appNeeded: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--base") options.base = argv[++index];
     else if (arg === "--json") options.json = true;
     else if (arg === "--explain") options.explain = argv[++index];
     else if (arg === "--run") options.run = true;
+    else if (arg === "--app-needed") options.appNeeded = true;
     else if (arg === "--help" || arg === "-h") options.help = true;
     else if (arg !== "--") throw new Error(`unknown option ${arg}`);
   }
@@ -214,9 +226,10 @@ function main() {
   }
   if (options.help) {
     console.log(
-      "Usage: npm run verify -- plan [--base <ref>] [--json] [--explain <path>] [--run]\n\n" +
+      "Usage: npm run verify -- plan [--base <ref>] [--json] [--explain <path>] [--run] [--app-needed]\n\n" +
         "Reads the diff since <ref> (default origin/main) plus uncommitted files, and prints\n" +
-        "the commands it needs. --run executes the deterministic ones (never a LIVE step).",
+        "the commands it needs. --run executes the deterministic ones (never a LIVE step).\n" +
+        "--app-needed prints app=false only for a docs-only diff (CI skips e2e then).",
     );
     return;
   }
@@ -235,6 +248,11 @@ function main() {
     return;
   }
 
+  if (options.appNeeded) {
+    // CI: `app=true|false` for $GITHUB_OUTPUT.
+    console.log(`app=${appNeeded(changedFiles(base, cwd))}`);
+    return;
+  }
   const exists = (file) => existsSync(path.join(cwd, file));
   const plan = planFor(changedFiles(base, cwd), manifest, testFiles, exists);
   if (options.json) {

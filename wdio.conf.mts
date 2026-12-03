@@ -109,6 +109,15 @@ const versions = await parseObsidianVersions(e2eObsidianVersions(env), { cacheDi
 // `AGENTIC_CHAT_E2E_MOBILE_VIEWPORT=1` narrows that desktop runtime to a
 // phone-sized viewport for layout/touch-path smoke tests; real Obsidian Mobile
 // still needs the manual/ADB checklist in docs/development/mobile-testing.md.
+/** `"1/2"` -> `{ current: 1, total: 2 }`; anything else -> undefined (run the whole suite). */
+function shardFromEnv(value: string | undefined): { current: number; total: number } | undefined {
+  const match = /^(\d+)\/(\d+)$/.exec(value ?? "");
+  if (!match) return undefined;
+  const current = Number(match[1]);
+  const total = Number(match[2]);
+  return current >= 1 && current <= total ? { current, total } : undefined;
+}
+
 export const config: WebdriverIO.Config = {
   runner: "local",
   framework: "mocha",
@@ -127,8 +136,11 @@ export const config: WebdriverIO.Config = {
   specs: configSpecs,
   exclude: configExclude,
 
-  // One Obsidian instance at a time keeps a local run simple and quiet.
+  // One Obsidian instance at a time keeps a local run simple and quiet. Two in
+  // one machine are not safe (shared ports and CPU: 14 of 108 failed).
   maxInstances: Number(env.WDIO_MAX_INSTANCES || 1),
+  // CI splits the suite over runners: WDIO_SHARD=1/2. Unset or malformed runs it all.
+  ...(shardFromEnv(env.WDIO_SHARD) ? { shard: shardFromEnv(env.WDIO_SHARD) } : {}),
 
   capabilities: versions.map<WebdriverIO.Capabilities>(([appVersion, installerVersion]) => ({
     browserName: "obsidian",

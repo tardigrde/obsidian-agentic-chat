@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { listTestFiles, loadManifest } from "../scripts/check-test-manifest.mjs";
-import { planFor, relatedUnitTests } from "../scripts/verify-plan.mjs";
+import { appNeeded, planFor, relatedUnitTests } from "../scripts/verify-plan.mjs";
 
 const manifest = loadManifest();
 const testFiles = listTestFiles(manifest);
@@ -68,5 +68,18 @@ describe("verify plan", () => {
     expect(relatedUnitTests("src/ui/chat-view.ts", ["test/chat-view-tabs.test.ts", "test/chat-tab-state.test.ts"])).toEqual([
       "test/chat-view-tabs.test.ts",
     ]);
+  });
+});
+
+describe("appNeeded (CI skips the real-Obsidian jobs only for a docs-only diff)", () => {
+  it("skips the app only when every changed file is documentation", () => {
+    expect(appNeeded(["docs/development/trust.md", "README.md", "docs/.vitepress/config.mts"])).toBe(false);
+    expect(appNeeded([".agents/skills/app/SKILL.md"])).toBe(false);
+  });
+
+  it("runs the app for anything else, and for an empty or unknown diff", () => {
+    for (const files of [["src/main.ts"], ["docs/a.md", "styles.css"], ["test/e2e/specs/x.e2e.ts"], ["package.json"], [".github/workflows/ci.yml"], ["manifest.json"], []]) {
+      expect(appNeeded(files), files.join(",")).toBe(true);
+    }
   });
 });

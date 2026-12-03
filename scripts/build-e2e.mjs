@@ -15,7 +15,7 @@ function run(command, args, env = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-run(process.execPath, [path.join("node_modules", "typescript", "bin", "tsc"), "-noEmit"]);
+run(process.execPath, [path.join("scripts", "tsc7.mjs"), "-noEmit"]);
 run(process.execPath, ["scripts/build.mjs", "production"], {
   AGENTIC_CHAT_ENABLE_E2E_STREAM: "1",
 });
