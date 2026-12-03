@@ -7,6 +7,7 @@ import path from "node:path";
 import process from "node:process";
 import { createLineRedactor, createRedactor } from "./redact-log.mjs";
 import { LANE_NAMES, RETIRED_LANES, lanes, usage } from "./verify-lanes.mjs";
+import { runSteps } from "./lib/run-steps.mjs";
 import {
   RUN_REPORT_ENV,
   appendHistory,
@@ -31,7 +32,8 @@ function childEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
-function runStep(s) {
+/** `quiet` holds the output (a concurrent step prints it when done); `signal` stops the child. */
+function runStep(s, { quiet = false, signal } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let output = "";
@@ -45,6 +47,9 @@ function runStep(s) {
       env: childEnv({ ...s.env, [RUN_REPORT_ENV]: reportFile }),
       shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "pipe"],
+      signal,
+      // Vitest finishes its run before it honors SIGTERM; a stopped step must stop now.
+      killSignal: "SIGKILL",
     });
 
     const finish = (code) => {
@@ -76,7 +81,7 @@ function runStep(s) {
     const stderrLines = createLineRedactor(REDACTOR.redact);
     const write = (text) => {
       output += text;
-      process.stdout.write(text);
+      if (!quiet) process.stdout.write(text);
     };
     const flush = () => {
       for (const buffer of [stdoutLines, stderrLines]) {
@@ -449,26 +454,32 @@ async function main() {
     return 2;
   }
   const startedAt = Date.now();
-  const results = [];
 
   process.stdout.write(`[verify] ${laneName}: ${steps.length} steps\n`);
 
   const dir = runDir(startedAt);
   await mkdir(dir, { recursive: true });
-  for (const [index, rawStep] of steps.entries()) {
-    const s = withJsonReporter(rawStep, dir, index);
-    process.stdout.write(`\n[verify] ${s.label}\n`);
-    const result = await runStep(s);
-    results.push(result);
-    const status = stepStatus(result);
-    explainStatus(result, status);
-    if (status === "PASS") continue;
-
-    if (s.explainE2eSandboxFailure) printNestedE2eSandboxHint(result.output);
+  const { results, failed } = await runSteps(
+    steps.map((rawStep, index) => withJsonReporter(rawStep, dir, index)),
+    (s, options) => {
+      const note = s.concurrent ? " (runs alongside the next steps; its output follows when it ends)" : "";
+      process.stdout.write(`\n[verify] ${s.label}${note}\n`);
+      return runStep(s, options);
+    },
+    {
+      passed: (result) => stepStatus(result) === "PASS",
+      onDone: (result) => {
+        if (result.concurrent) process.stdout.write(`\n[verify] ${result.label} (concurrent) output:\n${result.output}`);
+        explainStatus(result, stepStatus(result));
+      },
+    },
+  );
+  if (failed) {
+    if (failed.explainE2eSandboxFailure) printNestedE2eSandboxHint(failed.output);
     printTable(results, laneName);
     await writeSummary(results, laneName, startedAt, Date.now(), "FAIL", laneArgs);
-    const exitCode = result.code === 0 ? 1 : result.code;
-    process.stderr.write(`\n[verify] ${s.label} failed with exit code ${exitCode}.\n`);
+    const exitCode = failed.code === 0 ? 1 : failed.code;
+    process.stderr.write(`\n[verify] ${failed.label} failed with exit code ${exitCode}.\n`);
     process.stderr.write(`[verify] artifacts: ${dir}\n`);
     return exitCode;
   }

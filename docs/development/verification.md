@@ -131,13 +131,24 @@ denies `.env` reads and off-allowlist commands. A real key leak into ignored
 | job | runs |
 |---|---|
 | `ci` | `npm run verify -- check --no-app --coverage` on Node 24 (coverage is an artifact, not a threshold), then `npm run docs:build` |
-| `e2e` | `verify -- app --prod`, `verify -- app`, and `verify -- app --mobile` |
+| `e2e 1/2`, `e2e 2/2` | `verify -- app` split over two runners (`WDIO_SHARD`); shard 1 also runs `verify -- app --prod`, shard 2 `verify -- app --mobile` |
+| `e2e` | the required check: green only when both shards passed |
 | `dogfood-scripted` | `verify -- app --dogfood` |
 | `witness` | the verifier self-test, then the PR's witness block ([trust.md](trust.md)) |
-| `review` | advisory report: verdict comment at head, PR size; never fails |
+| `review` | the agent verdict at the head ([trust.md](trust.md)); red until it is PASS |
 
-Live specs never run in CI. Draft PRs run `ci`, `witness`, and the advisory
-`review` report; they skip `e2e`, `dogfood-scripted`, and the OpenCode finder. A
+The real-Obsidian jobs run in `ghcr.io/tardigrde/ci-image` (Node, Electron
+libraries, Xvfb; built in `tardigrde/images`, pinned by digest, updated by
+Renovate). Two Obsidian instances in one machine are not safe, so the suite is
+split over runners, not instances. A docs-only diff (`verify -- plan
+--app-needed` prints `app=false`: only `docs/`, root Markdown, and skills)
+skips their steps; the jobs still report.
+
+`check` runs the unit suite alongside the static checks and joins it before
+the builds; a failing step stops it.
+
+Live specs never run in CI. Draft PRs run `ci`, `witness`, and `review`; they
+skip `e2e`, `dogfood-scripted`, and the OpenCode finder. A
 newer push cancels running PR jobs (never on `main`). `ci`, `e2e`, and
 `dogfood-scripted` upload their `run-result.json`; `witness` writes one but does
 not upload it. Mutation testing is a weekly local run on five UI hot spots (`npm run mutation`,

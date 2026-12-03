@@ -17,3 +17,4 @@ export function defaultBase(cwd?: string): string;
 export function changedFiles(base: string, cwd?: string): string[];
 export function relatedUnitTests(file: string, unitTests: string[]): string[];
 export function planFor(files: string[], manifest: TestManifest, testFiles: string[], exists?: (file: string) => boolean): Plan;
+export function appNeeded(files: readonly string[]): boolean;

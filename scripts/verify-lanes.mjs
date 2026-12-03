@@ -202,13 +202,16 @@ export const lanes = {
     const coverage = takeFlag(args, "--coverage");
     if (args.length > 0) throw new Error(`verify check takes --no-app and --coverage, got: ${args.join(" ")}`);
     return [
-      ...staticSteps(),
+      // The unit suite is the longest step: it runs alongside the static checks
+      // and is joined before the witness self-test and the builds.
       step(coverage ? "unit tests + coverage report" : "unit tests", bin("vitest"), coverage ? ["run", "--coverage"] : ["run"], {
         expectTests: true,
         tier: "T1",
         vitestJson: true,
+        concurrent: true,
       }),
-      step("witness self-test", NODE, ["scripts/verify-witness.mjs", "--self-test"], { tier: "T1" }),
+      ...staticSteps(),
+      step("witness self-test", NODE, ["scripts/verify-witness.mjs", "--self-test"], { tier: "T1", join: true }),
       ...buildSteps(),
       ...(noApp ? [] : [productionBootStep(), step("e2e bundle", NODE, ["scripts/build-e2e.mjs"]), e2eStep("smoke e2e", [SMOKE_SPEC])]),
     ];

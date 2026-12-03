@@ -88,34 +88,56 @@ jobs:
         if: always() && github.event_name == 'pull_request'
         run: node scripts/diff-coverage.mjs --base HEAD^1 --markdown | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # T2: a production-bundle boot, the full deterministic e2e suite in a real
-  # Obsidian under Xvfb, and the phone-width spec. Headless ozone lacks the accessibility tree
-  # `toHaveText` needs, so the job uses Xvfb. Live specs live in test/e2e/live
-  # and never run here. Draft PRs skip it; marking ready runs it.
-  e2e:
+  # T2 in the shared CI image (ghcr.io/tardigrde/ci-image: Node, Electron
+  # libraries, Xvfb; built in tardigrde/images, updated by Renovate). Headless
+  # ozone lacks the accessibility tree `toHaveText` needs, so the jobs use Xvfb.
+  # Live specs live in test/e2e/live and never run here. Draft PRs skip these
+  # jobs, and a docs-only diff (verify-plan --app-needed) skips their steps.
+  # The suite is split over two runners: two Obsidian instances in one machine
+  # are not safe. Shard 1 also boots the production bundle; shard 2 runs the
+  # phone-width spec.
+  e2e-shard:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/tardigrde/ci-image:24.23.0@sha256:fca96f41af098a182713f25e0523f54b11b6518de8577c8171cca08eccfc81cd
     permissions:
       contents: read
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: e2e ${{ matrix.shard }}/2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # @earendil-works/pi-* require node >=22.19 (tested on 24).
-          node-version: "24"
-          cache: npm
+          # The PR merge commit and its first parent (the base), for the scope.
+          fetch-depth: 2
+
+      - name: Scope
+        id: scope
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            node scripts/verify-plan.mjs --app-needed --base HEAD^1 | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "app=true" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache npm
+        if: steps.scope.outputs.app == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Install Electron system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libxtst6 libxrandr2 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libdrm2 libsecret-1-0 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
+        if: steps.scope.outputs.app == 'true'
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
       - name: Cache Obsidian runtime
+        if: steps.scope.outputs.app == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .obsidian-cache
@@ -126,31 +148,48 @@ jobs:
       # The bundle users install, booted once in a real Obsidian. Every other
       # app step runs the e2e bundle with the scripted-turn hook.
       - name: Production bundle boot (xvfb)
+        if: steps.scope.outputs.app == 'true' && matrix.shard == 1
         run: xvfb-run -a npm run verify -- app --prod
 
-      - name: Full e2e suite (xvfb)
+      - name: E2e suite, shard ${{ matrix.shard }}/2 (xvfb)
+        if: steps.scope.outputs.app == 'true'
+        env:
+          WDIO_SHARD: ${{ matrix.shard }}/2
         run: xvfb-run -a npm run verify -- app
 
       - name: Phone-width spec (xvfb)
+        if: steps.scope.outputs.app == 'true' && matrix.shard == 2
         run: xvfb-run -a npm run verify -- app --mobile --reuse-bundle
 
       - name: Upload run result
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: run-result-e2e
+          name: run-result-e2e-${{ matrix.shard }}
           path: |
             logs/verify/*/run-result.json
             logs/verify/*/summary.json
           retention-days: 30
+          if-no-files-found: ignore
 
       - name: Upload e2e failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-artifacts
+          name: e2e-artifacts-${{ matrix.shard }}
           path: logs/e2e-artifacts/
           retention-days: 14
+
+  # The required `e2e` check: green only when every shard passed. A skipped
+  # shard (draft PR) is not a pass.
+  e2e:
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    needs: e2e-shard
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: All shards passed
+        run: test "${{ needs.e2e-shard.result }}" = success
 
   # T2: the scripted dogfood eval in its own job, so its red names itself on
   # the PR page instead of hiding inside `e2e` (it caught the #391 production
@@ -158,26 +197,39 @@ jobs:
   dogfood-scripted:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/tardigrde/ci-image:24.23.0@sha256:fca96f41af098a182713f25e0523f54b11b6518de8577c8171cca08eccfc81cd
     permissions:
       contents: read
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
-          cache: npm
+          fetch-depth: 2
+
+      - name: Scope
+        id: scope
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            node scripts/verify-plan.mjs --app-needed --base HEAD^1 | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "app=true" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache npm
+        if: steps.scope.outputs.app == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Install Electron system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libxtst6 libxrandr2 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libdrm2 libsecret-1-0 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
+        if: steps.scope.outputs.app == 'true'
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
       - name: Cache Obsidian runtime
+        if: steps.scope.outputs.app == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .obsidian-cache
@@ -186,6 +238,7 @@ jobs:
             e2e-obsidian-${{ runner.os }}-
 
       - name: Scripted dogfood eval (xvfb)
+        if: steps.scope.outputs.app == 'true'
         run: xvfb-run -a npm run verify -- app --dogfood
 
       - name: Upload artifacts
@@ -199,3 +252,4 @@ jobs:
             logs/verify/*/summary.json
             logs/eval-runs/
           retention-days: 14
+          if-no-files-found: ignore
