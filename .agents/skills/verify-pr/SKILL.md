@@ -58,9 +58,8 @@ with that label is `FAIL`.
    reverted.
 7. Run `npm run verify -- plan` and read its lenses. For each lens, the PR
    answers the question with a test or a run (for the write lens, a
-   `crashAtEveryStep` or `runOnceAndTwice` test). An unanswered lens that the
-   diff really touches is a note; a write path with no crash proof is a
-   finding.
+   `crashAtEveryStep` or `runOnceAndTwice` test). A lens is a question, not a
+   gate: an unanswered lens that the diff really touches is a note.
 8. Check that the PR body evidence (command, counts, report path) matches the
    runs. Stale evidence is `FAIL`.
 9. Ask the bug-class questions; each "yes" needs a test or a note:

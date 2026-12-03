@@ -9,6 +9,10 @@ import { FakeAdapter } from "./fake-adapter";
  * cleanup runs. After each crash it restarts on the files left behind and runs
  * your check, which loads the data and asserts that nothing the user had is
  * lost.
+ *
+ * The model: a crash happens between file operations, and each adapter
+ * operation is whole (no torn write). Every mutating method of FakeAdapter is
+ * wrapped; code that needs another adapter method cannot run on the fake.
  */
 
 const MUTATIONS = ["write", "append", "remove", "rename", "mkdir", "trashLocal"] as const;
@@ -110,6 +114,8 @@ export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps
     await scenario.write(adapter).catch((error: unknown) => {
       if (!(error instanceof CrashError) && !adapter.dead) throw error;
     });
+    // A write that takes another path on this run would skip the crash: a test bug.
+    if (!adapter.dead) throw new Error(`the write finished before file operation ${step} of ${steps}: it does not run the same steps each time`);
     try {
       await scenario.check(adapter.restart(), step);
     } catch (error) {
@@ -127,8 +133,10 @@ export async function runOnceAndTwice(
   files: Record<string, string>,
   write: (adapter: FakeAdapter) => Promise<unknown>,
 ): Promise<{ once: Record<string, string>; twice: Record<string, string> }> {
-  const once = new FakeAdapter(files);
+  const once = new CrashingAdapter(new Map(Object.entries(files)), new Set(), 0);
   await write(once);
+  // A write that changes nothing would look safe to repeat: a test bug.
+  if (once.operations === 0) throw new Error("the write did no file operation: nothing to compare");
   const twice = new FakeAdapter(files);
   await write(twice);
   await write(twice);
