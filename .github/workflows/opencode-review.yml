@@ -1,6 +1,6 @@
 name: OpenCode review
 
-# Advisory inline review by tardigrde/opencode-pr-review. It posts one COMMENT
+# The finder (BRAIN-44 P3): inline review by tardigrde/opencode-pr-review. It posts one COMMENT
 # review with inline findings. It never approves, requests changes, or merges,
 # and it is not the agent-review verdict (verify-pr). The model only reads the
 # diff and tracked files in a sandbox; it runs no commands, so no test, lint,
@@ -24,13 +24,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Not `review`: that name is the Review report job (review.yml).
+  # Not `review`: that name is the verdict check (review.yml).
   opencode-review:
     if: >
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
+    # The local verifier waits for it (DELEGATE_OPENCODE_WAIT, 1800 s), and a
+    # finder that did not finish makes the verdict FAIL (it is not "no
+    # findings"). A 70 KB diff takes 13-15 minutes, so the action keeps its own
+    # default stop (1500 s) and the job stops at 30 minutes.
     timeout-minutes: 30
     steps:
       - name: Check out the PR head

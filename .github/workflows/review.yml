@@ -1,4 +1,4 @@
-name: Review report
+name: Review
 
 permissions:
   contents: read
@@ -7,11 +7,11 @@ permissions:
   # The report reads the ci and e2e check runs when a verdict cites CI.
   checks: read
 
-# Advisory (#393 T02, decisions D4/D7). The agent-review verdict is a PR
-# comment the owner reads before writing "merge"; this job only reports whether
-# a verdict exists at the head and how large the PR is. It never fails, and a
-# comment no longer triggers a run (comment runs attached to main and could not
-# update the PR check anyway).
+# One agent-review verdict per head (BRAIN-44 P3). Red until the first
+# verdict at the head is PASS or PASS+NOTES; a FAIL needs a new head. A
+# comment does not trigger a run (comment runs attach to main and cannot update
+# the PR check), so `npm run delegate -- review` re-runs this job after it
+# posts the verdict. A PR opened by a bot needs no verdict.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -46,9 +46,7 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Verdict and size report (advisory)
-        # A base whose script still enforces must not turn the report red.
-        continue-on-error: true
+      - name: Verdict at the head
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}

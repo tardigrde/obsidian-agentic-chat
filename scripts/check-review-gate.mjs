@@ -5,13 +5,15 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 /**
- * Report the agent-review verdict and the PR size (#393 T02, decisions D4/D7).
+ * The `review` check: one agent-review verdict per head (BRAIN-44 P3).
  *
- * Advisory: the `review` check always exits 0. A missing verdict and a large
- * PR are printed (and written to the job summary), never enforced. The owner
- * reads the verdict before writing "merge". The verdict is "agent review with
- * evidence" by a reviewer agent other than the author agent, on the same
- * GitHub account, not an independent human review.
+ * It fails until the first verdict at the current head is PASS or PASS+NOTES.
+ * The first verdict at a head is final: asking again does not change it, so a
+ * FAIL is cleared only by a new head (a fix). `scripts/verdict.mjs` writes the
+ * verdict from the reviewer's proven findings; `npm run delegate -- review`
+ * posts it and runs this check again. A PR opened by a bot (Renovate,
+ * Dependabot) needs no verdict: CI decides. The PR size is printed, never
+ * enforced (#393 D7).
  *
  * A verdict is a comment that contains all of:
  *   Verdict: PASS | PASS+NOTES | FAIL
@@ -21,9 +23,8 @@ import { pathToFileURL } from "node:url";
  *              or "CI ..." when the gate itself sees the ci and e2e checks pass at the head
  *
  * The comment must be at the current head and come from an OWNER, MEMBER, or
- * COLLABORATOR account that is not a bot. A FAIL is sticky: only a later PASS
- * from a different Reviewer clears it. Comments are ordered by creation time,
- * so editing an old comment does not move it. A different GitHub account is
+ * COLLABORATOR account that is not a bot. Comments are ordered by creation
+ * time, so editing an old comment does not move it. A different GitHub account is
  * preferred. On a single-account repository, set REVIEW_GATE_SINGLE_ACCOUNT=1
  * and keep the separate-agent rule in the process, not in GitHub.
  */
@@ -85,10 +86,6 @@ function isTrustedAuthor(comment) {
   return TRUSTED_ASSOCIATIONS.has(String(comment.authorAssociation ?? "").toUpperCase());
 }
 
-function sameReviewer(left, right) {
-  return left.parsed.reviewer.toLowerCase() === right.parsed.reviewer.toLowerCase();
-}
-
 function headMatches(reviewed, current) {
   return reviewed.length >= 7 && current.startsWith(reviewed);
 }
@@ -105,6 +102,31 @@ export function sizeNotes({ changedLines, changedFiles }) {
   return notes;
 }
 
+/**
+ * The gate records the verdict it saw as an annotation on its own check run.
+ * A check run cannot be deleted or edited, so a later run reads the first
+ * record and a deleted or rewritten comment cannot replace it. `delegate.sh`
+ * re-runs the check right after it posts, so the record follows the post.
+ */
+export const RECORD_TITLE = "review verdict";
+const RECORD = /^verdict (PASS\+NOTES|PASS|FAIL) by (.+) at ([0-9a-f]{40})$/;
+
+export function recordLine({ verdict, reviewer }, headSha) {
+  return `verdict ${verdict} by ${String(reviewer).replace(/\s+/g, " ")} at ${headSha}`;
+}
+
+/** The first recorded verdict at this head, from earlier runs of this check. */
+export function firstRecorded(runs, headSha) {
+  const ordered = [...runs].sort((left, right) => String(left.startedAt).localeCompare(String(right.startedAt)));
+  for (const run of ordered) {
+    for (const message of run.messages ?? []) {
+      const match = RECORD.exec(String(message).trim());
+      if (match && match[3] === headSha) return { verdict: match[1], reviewer: match[2] };
+    }
+  }
+  return null;
+}
+
 export function reviewGate({
   comments,
   author,
@@ -114,6 +136,8 @@ export function reviewGate({
   labels = [],
   singleAccount = false,
   ciGreen = false,
+  authorIsBot = false,
+  recorded = null,
 }) {
   const errors = [];
   const normalizedAuthor = String(author ?? "").toLowerCase();
@@ -128,38 +152,57 @@ export function reviewGate({
     )
     // Creation time, not update time: editing an old comment must not reorder it.
     .sort((left, right) => String(left.createdAt ?? "").localeCompare(String(right.createdAt ?? "")));
-  const isPass = (comment) => comment.parsed.verdict !== "FAIL";
-  const later = (comment, other) =>
-    String(comment.createdAt ?? "") > String(other.createdAt ?? "");
-  // A FAIL is sticky: only a later PASS from a different Reviewer clears it.
-  const openFail = candidates.find(
-    (failed) =>
-      !isPass(failed) &&
-      !candidates.some((other) => isPass(other) && later(other, failed) && !sameReviewer(other, failed)),
-  );
-  const latest = openFail ?? candidates.at(-1);
+  // One verdict per head: the first one is final, so asking again cannot flip it.
+  const latest = candidates[0];
 
-  if (!latest) {
+  // A verdict is final when posted: an edit could turn a FAIL into a PASS, or
+  // an old comment into the first verdict at this head.
+  const edited = candidates.filter((comment) => comment.updatedAt && comment.updatedAt !== comment.createdAt);
+
+  if (recorded) {
+    // The first recorded verdict decides; the comments are not read again.
+    if (recorded.verdict === "FAIL") {
+      errors.push(
+        `the verdict at head ${headSha.slice(0, 7)} is FAIL (${recorded.reviewer}), recorded by an earlier run of this check; push a fix, then review the new head`,
+      );
+    }
+  } else if (edited.length > 0) {
     errors.push(
-      `no verdict at head ${headSha.slice(0, 7)}; post a comment with Verdict, Head, Reviewer, and Fast lane (with a "N passed" count) from a trusted independent reviewer`,
+      `a verdict at head ${headSha.slice(0, 7)} was edited after it was posted; verdicts are final: push a new head and review it`,
     );
-  } else if (openFail) {
+  } else if (!latest && !authorIsBot) {
     errors.push(
-      `a FAIL verdict at this head by ${openFail.parsed.reviewer} is not cleared; only a later PASS from a different Reviewer clears it`,
+      `no verdict at head ${headSha.slice(0, 7)}; run \`npm run delegate -- review\` after ci and e2e pass`,
     );
-  } else if (latest.parsed.citesCi && !ciGreen) {
+  } else if (latest?.parsed.verdict === "FAIL") {
+    errors.push(
+      `the verdict at head ${headSha.slice(0, 7)} is FAIL (${latest.parsed.reviewer}); push a fix, then review the new head`,
+    );
+  } else if (latest?.parsed.citesCi && !ciGreen) {
     errors.push(
       `the verdict at head ${headSha.slice(0, 7)} cites CI, but the ci and e2e checks have not both passed at this head`,
     );
   }
 
+  const ok = errors.length === 0;
+  // Record the first verdict: a FAIL, or a PASS this run accepted. An edit burns
+  // the head (recorded as FAIL), so deleting the edited comment and posting a
+  // new PASS cannot clear it; only a new head can.
+  let record = null;
+  if (!recorded && edited.length > 0) {
+    record = { verdict: "FAIL", reviewer: `${edited[0].parsed.reviewer} (edited)` };
+  } else if (!recorded && latest && (latest.parsed.verdict === "FAIL" || ok)) {
+    record = { verdict: latest.parsed.verdict, reviewer: latest.parsed.reviewer };
+  }
   return {
-    ok: errors.length === 0,
+    ok,
     errors,
+    record,
     sizeNotes: sizeNotes({ changedLines, changedFiles, labels }),
-    verdict: latest?.parsed.verdict ?? null,
-    reviewer: latest?.parsed.reviewer ?? null,
+    verdict: recorded?.verdict ?? latest?.parsed.verdict ?? null,
+    reviewer: recorded?.reviewer ?? latest?.parsed.reviewer ?? null,
     commentsAtHead: candidates.length,
+    ignoredAtHead: Math.max(0, candidates.length - 1),
   };
 }
 
@@ -243,19 +286,34 @@ function normalizeComment(item) {
     authorAssociation: item.author_association ?? "",
     body: item.body ?? "",
     createdAt: item.created_at ?? item.submitted_at ?? "",
+    updatedAt: item.updated_at ?? "",
   };
 }
 
-/** The report lines. Pure, so tests can pin the advisory wording. */
+/** The report lines. Pure, so tests can pin the wording. */
 export function formatReport(result, size) {
   const lines = [
-    `review report: verdict ${result.ok ? "present" : "missing or open"}; src/ size ${size.changedFiles} files, ${size.changedLines} added lines`,
+    `review: ${result.ok ? "pass" : "no passing verdict"}; src/ size ${size.changedFiles} files, ${size.changedLines} added lines`,
   ];
   if (result.verdict) lines.push(`  verdict: ${result.verdict} by ${result.reviewer}`);
-  for (const error of result.errors) lines.push(`  note: ${error}`);
+  if (result.ignoredAtHead > 0) lines.push(`  note: ${result.ignoredAtHead} later verdict(s) at this head ignored: the first one is final`);
+  for (const error of result.errors) lines.push(`  error: ${error}`);
   for (const note of result.sizeNotes ?? []) lines.push(`  note: ${note}`);
-  lines.push("  advisory: this check never blocks; the owner reads the verdict before merging.");
   return lines;
+}
+
+/** Earlier runs of this check at the head, with their annotation messages. */
+async function recordedRuns(repository, head, token) {
+  const { check_runs: runs = [] } = await api(`/repos/${repository}/commits/${head}/check-runs?check_name=review&filter=all&per_page=100`, token);
+  const done = runs.filter((run) => run.app?.slug === "github-actions" && run.status === "completed");
+  return Promise.all(
+    done.map(async (run) => ({
+      startedAt: run.started_at,
+      messages: (await api(`/repos/${repository}/check-runs/${run.id}/annotations?per_page=100`, token))
+        .filter((annotation) => annotation.title === RECORD_TITLE)
+        .map((annotation) => annotation.message),
+    })),
+  );
 }
 
 async function main() {
@@ -263,14 +321,16 @@ async function main() {
   const repository = process.env.GITHUB_REPOSITORY;
   const number = process.env.PR_NUMBER;
   if (!token || !repository || !number) {
-    console.error("review report: GH_TOKEN, GITHUB_REPOSITORY, and PR_NUMBER are required");
+    console.error("review: GH_TOKEN, GITHUB_REPOSITORY, and PR_NUMBER are required");
+    process.exitCode = 1;
     return;
   }
 
   const pull = await api(`/repos/${repository}/pulls/${number}`, token);
   const fullSha = /^[0-9a-f]{40}$/;
   if (!fullSha.test(pull.head.sha) || !fullSha.test(pull.base.sha)) {
-    console.error("review report: GitHub returned an invalid commit SHA");
+    console.error("review: GitHub returned an invalid commit SHA");
+    process.exitCode = 1;
     return;
   }
   const head = execFileSync(
@@ -279,7 +339,8 @@ async function main() {
     { encoding: "utf8" },
   ).trim();
   if (head !== pull.head.sha) {
-    console.error("review report: checked out head does not match the API head");
+    console.error("review: checked out head does not match the API head");
+    process.exitCode = 1;
     return;
   }
 
@@ -298,6 +359,7 @@ async function main() {
       .map((run) => run.name),
   );
   const ciGreen = passed.has("ci") && passed.has("e2e");
+  const recorded = firstRecorded(await recordedRuns(repository, head, token), head);
   const base = pull.base.sha;
   const diff = readNumstat(base, head);
   const size = measureNumstat(diff);
@@ -310,7 +372,13 @@ async function main() {
     labels: (pull.labels ?? []).map((label) => label.name),
     singleAccount: process.env.REVIEW_GATE_SINGLE_ACCOUNT === "1",
     ciGreen,
+    authorIsBot: pull.user?.type === "Bot",
+    recorded,
   });
+  // Record what this run saw, so a later run cannot see a different first verdict.
+  if (result.record && process.env.GITHUB_ACTIONS === "true") {
+    console.log(`::notice title=${RECORD_TITLE}::${recordLine(result.record, head)}`);
+  }
 
   const lines = formatReport(result, size);
   for (const line of lines) console.log(line);
@@ -318,13 +386,15 @@ async function main() {
     const { appendFileSync } = await import("node:fs");
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Agent review\n\n${lines.map((line) => `- ${line.trim()}`).join("\n")}\n`);
   }
+  if (!result.ok) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await main();
   } catch (error) {
-    // Advisory: an API hiccup is reported, not turned into a red check.
-    console.error(`review report: ${error instanceof Error ? error.message : String(error)}`);
+    // A required check never passes blind: an API error is red; re-run the job.
+    console.error(`review: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
   }
 }

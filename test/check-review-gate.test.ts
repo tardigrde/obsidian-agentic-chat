@@ -5,9 +5,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as gateModule from "../scripts/check-review-gate.mjs";
 import {
+  firstRecorded,
   formatReport,
   isGeneratedFile,
   parseVerdict,
+  recordLine,
   reviewGate,
   sizeNotes,
 } from "../scripts/check-review-gate.mjs";
@@ -78,7 +80,7 @@ describe("check-review-gate", () => {
   it("rejects a FAIL verdict", () => {
     const failed = gate({ comments: [comment("reviewer", verdictBody(HEAD, "FAIL"))] });
     expect(failed.ok).toBe(false);
-    expect(failed.errors.join("\n")).toContain("a FAIL verdict at this head by reviewer-agent is not cleared");
+    expect(failed.errors.join("\n")).toContain("is FAIL (reviewer-agent); push a fix");
   });
 
   it("ignores the author's own verdict unless the repo is single-account", () => {
@@ -106,15 +108,25 @@ describe("check-review-gate", () => {
     ).toMatchObject({ verdict: "PASS", head: "abcdef1234567890", reviewer: "x" });
   });
 
-  it("uses the latest verdict at the same head", () => {
-    const result = gate({
+  it("keeps the first verdict at a head: one verdict per head (BRAIN-44 P3)", () => {
+    const passThenFail = gate({
       comments: [
         comment("reviewer", verdictBody(), "2026-11-06T12:00:00Z"),
         comment("reviewer", verdictBody(HEAD, "FAIL"), "2026-11-06T12:05:00Z"),
       ],
     });
-    expect(result.ok).toBe(false);
-    expect(result.verdict).toBe("FAIL");
+    expect(passThenFail).toMatchObject({ ok: true, verdict: "PASS", ignoredAtHead: 1 });
+    // A FAIL is not cleared by asking again, by the same or another reviewer: push a fix.
+    for (const reviewer of ["reviewer-agent", "second-reviewer"]) {
+      const failThenPass = gate({
+        comments: [
+          comment("reviewer", verdictBody(HEAD, "FAIL", "reviewer-agent"), "2026-11-06T12:00:00Z"),
+          comment("reviewer", verdictBody(HEAD, "PASS", reviewer), "2026-11-06T12:05:00Z"),
+        ],
+      });
+      expect(failThenPass.ok, reviewer).toBe(false);
+      expect(failThenPass.errors.join("\n")).toContain("push a fix");
+    }
   });
 
   it("ignores verdicts from accounts without a trusted association", () => {
@@ -140,39 +152,84 @@ describe("check-review-gate", () => {
     expect(bot.ok).toBe(false);
   });
 
-  it("keeps a FAIL sticky against a later PASS from the same Reviewer", () => {
-    const result = gate({
-      singleAccount: true,
-      comments: [
-        comment("owner", verdictBody(HEAD, "FAIL", "reviewer-agent"), "2026-11-06T12:00:00Z"),
-        comment("owner", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:05:00Z"),
-      ],
-    });
-    expect(result.ok).toBe(false);
-    expect(result.verdict).toBe("FAIL");
-  });
-
-  it("clears a FAIL with a later PASS from a different Reviewer", () => {
+  it("orders verdicts by creation time, so editing a comment does not move it", () => {
     const result = gate({
       comments: [
-        comment("reviewer", verdictBody(HEAD, "FAIL", "reviewer-agent"), "2026-11-06T12:00:00Z"),
-        comment("reviewer", verdictBody(HEAD, "PASS+NOTES", "second-reviewer"), "2026-11-06T12:05:00Z"),
-      ],
-    });
-    expect(result).toMatchObject({ ok: true, verdict: "PASS+NOTES", reviewer: "second-reviewer" });
-  });
-
-  it("orders verdicts by creation time, so editing an old PASS does not clear a FAIL", () => {
-    const result = gate({
-      comments: [
-        comment("reviewer", verdictBody(HEAD, "PASS", "second-reviewer"), "2026-11-06T12:00:00Z", {
+        comment("reviewer", verdictBody(HEAD, "PASS", "second-reviewer"), "2026-11-06T12:05:00Z"),
+        comment("reviewer", verdictBody(HEAD, "FAIL", "reviewer-agent"), "2026-11-06T12:00:00Z", {
           updatedAt: "2026-11-06T12:10:00Z",
         }),
-        comment("reviewer", verdictBody(HEAD, "FAIL", "reviewer-agent"), "2026-11-06T12:05:00Z"),
       ],
     });
     expect(result.ok).toBe(false);
     expect(result.verdict).toBe("FAIL");
+  });
+
+  it("keeps the first recorded verdict after its comment is deleted or rewritten", () => {
+    const failRun = { startedAt: "2026-11-06T12:01:00Z", messages: [recordLine({ verdict: "FAIL", reviewer: "reviewer-agent" }, HEAD)] };
+    const passRun = { startedAt: "2026-11-06T12:30:00Z", messages: [recordLine({ verdict: "PASS", reviewer: "again" }, HEAD)] };
+    const recorded = firstRecorded([passRun, failRun], HEAD);
+    expect(recorded).toEqual({ verdict: "FAIL", reviewer: "reviewer-agent" });
+    // The FAIL comment is gone; only a later PASS is on the PR.
+    const deleted = gate({ comments: [comment("reviewer", verdictBody(HEAD, "PASS", "again"))], recorded });
+    expect(deleted.ok).toBe(false);
+    expect(deleted.errors.join("\n")).toMatch(/FAIL \(reviewer-agent\), recorded by an earlier run/);
+    // A record for another head does not count.
+    expect(firstRecorded([failRun], "abcdef0123456789abcdef0123456789abcdef01")).toBeNull();
+    expect(gate({ recorded: firstRecorded([passRun], HEAD) }).ok).toBe(true);
+  });
+
+  it("keeps a recorded PASS final, and records only a clean verdict", () => {
+    const recorded = { verdict: "PASS", reviewer: "reviewer-agent" };
+    // The PASS comment is gone, or a later FAIL was posted: the first verdict stands.
+    expect(gate({ comments: [], recorded }).ok).toBe(true);
+    expect(gate({ comments: [comment("reviewer", verdictBody(HEAD, "FAIL", "again"), "2026-11-06T13:00:00Z")], recorded }).ok).toBe(true);
+    expect(gate({ recorded }).record).toBeNull();
+    // A clean first verdict is recorded; an edited one is not.
+    expect(gate().record).toEqual({ verdict: "PASS", reviewer: "reviewer-agent" });
+    const edited = comment("reviewer", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:00:00Z", { updatedAt: "2026-11-06T12:10:00Z" });
+    expect(gate({ comments: [edited] }).record).toEqual({ verdict: "FAIL", reviewer: "reviewer-agent (edited)" });
+    // A PASS that cites CI is recorded only once CI is green.
+    const citesCi = "Verdict: PASS\nHead: " + HEAD + "\nReviewer: r\nFast lane: CI (ci + e2e green at this head)";
+    expect(gate({ comments: [comment("reviewer", citesCi)] }).record).toBeNull();
+    expect(gate({ comments: [comment("reviewer", citesCi)], ciGreen: true }).record).toEqual({ verdict: "PASS", reviewer: "r" });
+  });
+
+  it("burns the head when a verdict was edited, so deleting it and posting a PASS stays red", () => {
+    const editedFail = comment("reviewer", verdictBody(HEAD, "FAIL", "reviewer-agent"), "2026-11-06T12:00:00Z", {
+      updatedAt: "2026-11-06T12:10:00Z",
+    });
+    const first = gate({ comments: [editedFail] });
+    expect(first.ok).toBe(false);
+    expect(first.record).toEqual({ verdict: "FAIL", reviewer: "reviewer-agent (edited)" });
+    // The edited FAIL is deleted and a fresh PASS is posted at the same head.
+    const run = { startedAt: "2026-11-06T12:11:00Z", messages: [recordLine(first.record!, HEAD)] };
+    const after = gate({
+      comments: [comment("reviewer", verdictBody(HEAD, "PASS", "again"), "2026-11-06T12:20:00Z")],
+      recorded: firstRecorded([run], HEAD),
+    });
+    expect(after.ok).toBe(false);
+    expect(after.errors.join("\n")).toMatch(/FAIL \(reviewer-agent \(edited\)\), recorded by an earlier run/);
+  });
+
+  it("fails when a verdict at the head was edited after it was posted", () => {
+    const edited = gate({
+      comments: [
+        comment("reviewer", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:00:00Z", {
+          updatedAt: "2026-11-06T12:10:00Z",
+        }),
+      ],
+    });
+    expect(edited.ok).toBe(false);
+    expect(edited.errors.join("\n")).toMatch(/edited after it was posted/);
+    const untouched = gate({
+      comments: [
+        comment("reviewer", verdictBody(HEAD, "PASS", "reviewer-agent"), "2026-11-06T12:00:00Z", {
+          updatedAt: "2026-11-06T12:00:00Z",
+        }),
+      ],
+    });
+    expect(untouched.ok).toBe(true);
   });
 
   it("requires a test count in Fast lane", () => {
@@ -201,22 +258,25 @@ describe("check-review-gate", () => {
     expect(report).toContain("large PR: 1500 added lines");
   });
 
-  it("a missing verdict is reported, never enforced (#393 D4)", () => {
+  it("a missing verdict fails the check (BRAIN-44 P3)", () => {
     const result = gate({ comments: [] });
     expect(result.ok).toBe(false);
     const report = formatReport(result, { changedLines: 10, changedFiles: 1 });
-    expect(report[0]).toBe("review report: verdict missing or open; src/ size 1 files, 10 added lines");
-    expect(report.join("\n")).toContain("note: no verdict at head");
-    expect(report.at(-1)).toContain("never blocks");
+    expect(report[0]).toBe("review: no passing verdict; src/ size 1 files, 10 added lines");
+    expect(report.join("\n")).toContain("no verdict at head");
   });
 
-  it("the CLI exits 0 even when it cannot read the PR", () => {
+  it("does not require a verdict on a bot's dependency PR", () => {
+    expect(gate({ comments: [], authorIsBot: true })).toMatchObject({ ok: true, verdict: null });
+  });
+
+  it("the CLI fails when it cannot read the PR: a required check never passes blind", () => {
     const result = spawnSync(process.execPath, ["scripts/check-review-gate.mjs"], {
       encoding: "utf8",
       env: { PATH: process.env.PATH ?? "" },
     });
-    expect(result.status).toBe(0);
-    expect(result.stderr).toContain("review report:");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("review:");
   });
 
   it("accepts a verdict that cites CI only when ci and e2e are green at the head", () => {

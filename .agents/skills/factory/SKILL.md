@@ -51,22 +51,21 @@ npm run delegate -- review <pr> <name> "<focus>"            # after ci and e2e a
 default, `DELEGATE_MODEL` to change it) with a sandbox: read-only tools, a shell
 allowlist, no web, no `.env`, and one writable file. It cites green CI instead
 of re-running `check`, proves the witness with `scripts/verify-witness.mjs`, and
-writes `Verdict / Head / Reviewer / Fast lane / Behavior change` as one PR
-comment. The comment is advisory: the owner reads it before "merge". A push
-makes it stale; ask for a new review at the new head.
+writes its proven findings as JSON; `scripts/verdict.mjs` turns them into one
+verdict comment. The required `review` check fails until the first verdict at
+the head is PASS. A push makes it stale; ask for a new review at the new head.
 
 ### Order for each PR
 
 1. Keep the PR a **draft** while you implement. A draft skips `e2e` and the
-   OpenCode finder. `ci`, `witness`, and the review report still run.
+   OpenCode finder. `ci`, `witness`, and `review` (red, no verdict yet) still run.
 2. When the fast checks pass locally, run `gh pr ready <pr>`. That starts `e2e`
    and the OpenCode finder (`OpenCode review`) on the head.
 3. Run `npm run delegate -- review` only after `ci` and `e2e` are green. It waits
-   for the finder (up to `DELEGATE_OPENCODE_WAIT` seconds, default 600) and gives
+   for the finder (up to `DELEGATE_OPENCODE_WAIT` seconds, default 1800) and gives
    the reviewer the finder's state on the first line of
    `logs/delegate/opencode-<pr>.md`. Only `pass` means the finder ran; `failed`,
-   `skipped`, `pending`, or `missing` is not "no findings", and the verdict must
-   say so.
+   `skipped`, `pending`, or `missing` is not "no findings": the verdict is FAIL.
 4. The reviewer confirms or rejects each finding in the verdict. You fix every
    **confirmed** finding and push. For each note you do not fix, say why in the
    PR. A rejected finding needs no change.

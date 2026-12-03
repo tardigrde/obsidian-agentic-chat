@@ -72,36 +72,37 @@ with that label is `FAIL`.
 
 ## Verdicts
 
-- `PASS`: witness red then green, CI or `check` green with counts, no blocker.
-- `PASS+NOTES`: proven, but a non-blocking risk needs the owner's attention.
-- `FAIL`: the witness passes without the fix, the red run never reached an
+A script computes the verdict from your findings; you do not write it.
+
+- `PASS`: no confirmed finding.
+- `PASS+NOTES`: a confirmed finding that does not block (`"blocks": false`).
+- `FAIL`: a confirmed blocking finding, or the finder did not run at the head.
+  Blocking: the witness passes without the fix, the red run never reached an
   assertion, the merge lane fails, the test is not a witness, or new global
   state has no isolation proof.
 
 ## Output
 
-```text
-Verdict: PASS | PASS+NOTES | FAIL
-Head: <full or 7+ char sha>
-Reviewer: <agent, not the author>
-Witness: <command>
-  before fix: FAIL (assertion, counts)
-  after fix:  PASS (counts)
-Witness proof: logs/witness/<ts>/report.md
-Fast lane: PASS (X passed, Y files) | CI (ci + e2e green at this head)
-Behavior change: none | yes (<one line>)
-New global state: none | <file:line + isolation test>
-Notes: none | <max 5 bullets>
+`npm run delegate -- review` asks for this JSON and runs `scripts/verdict.mjs`:
+
+```json
+{
+  "behaviorChange": "none | <one line>",
+  "witness": "PASS (2 failed reverted) | <why none is needed>",
+  "findings": [
+    { "source": "finder | own", "file": "src/x.ts", "line": 12, "claim": "<the risk>",
+      "status": "confirmed | rejected", "blocks": false,
+      "command": "<the command you ran>", "output": "<the lines that decide it>" }
+  ]
+}
 ```
 
-Keep it short: the block above is the whole comment, about 10 lines, and a
-`PASS` with no notes is about 6. Write no extra headings, no pasted logs, and no
-prose that repeats a line of the block. A note is one line: the risk and the
-`file:line`. Put long evidence in `logs/` and cite the path.
-
-Post it as one PR comment after `ci` and `e2e` are green. It is advisory: the
-owner reads it before "merge". A verdict never sets a label. A push makes the
-verdict stale.
+Every finding, confirmed or rejected, needs a command and its output: reading
+code is not proof. Answer every finder finding at its own `file` and `line`,
+once per finding (two findings at one line need two answers); `blocks` is
+`true` or `false`. The script refuses an incomplete review and posts
+nothing. A posted verdict is final for its head, and the gate fails an edited
+one; a verdict never sets a label.
 
 ## Stop conditions
 

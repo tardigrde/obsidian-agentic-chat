@@ -5,9 +5,11 @@
 #   npm run delegate -- review   <pr> <worktree> "<focus>"
 #   npm run delegate -- research <name> "<question>"
 #
-# review:   read-only verify-pr review of a PR in its worktree; may write only
-#           logs/delegate/verdict-<pr>.md, which the script posts to the PR as
-#           an advisory comment (no gate).
+# review:   read-only verify-pr review of a PR in its worktree, after ci and
+#           e2e pass at its head. The model may write only
+#           logs/delegate/review-<pr>.json (its proven findings);
+#           scripts/verdict.mjs turns that into the verdict, which is posted
+#           and gated by the `review` check: one verdict per head (BRAIN-44 P3).
 # research: read-only question about the code in the main checkout; may write
 #           only logs/delegate/research-<name>.md.
 #
@@ -63,13 +65,27 @@ run() { # <dir> <title> <config> <prompt-file> <log>
     --title "$title" --model "$MODEL" < "$prompt_file" 2>&1 | node "$ROOT/scripts/redact-log.mjs" | tee "$log_file")
 }
 
-# Post a verdict. The comment is advisory (#393 D4). It never sets a label:
-# the Witness job proves a no-behavior-change label itself.
-post_verdict() { # <pr> <file>
-  local pr=$1 file=$2
-  # A reviewer may paste a log; redact the file before it becomes a comment.
+# Post the verdict, then re-run the `review` check: a comment does not trigger it.
+post_verdict() { # <pr> <file> <head>
+  local pr=$1 file=$2 head=$3 run_id
+  # A reviewer may paste a log into a finding; redact before it becomes a comment.
   node "$ROOT/scripts/redact-log.mjs" --file "$file" --in-place
   gh pr comment "$pr" --body-file "$file" > /dev/null
+  run_id=$(gh run list --workflow review.yml --commit "$head" --limit 1 --json databaseId -q '.[0].databaseId')
+  if [[ -n "$run_id" ]]; then gh run rerun "$run_id" > /dev/null || echo "delegate: re-run review job $run_id by hand" >&2; fi
+}
+
+# Exit 0 when ci and e2e passed at the PR's current head.
+ci_green() { # <pr>
+  local passed
+  passed=$(gh pr checks "$1" --json name,bucket -q '[.[] | select(.bucket == "pass") | .name] | join(",")')
+  [[ ",$passed," == *",ci,"* && ",$passed," == *",e2e,"* ]]
+}
+
+# Exit 0 when a verdict for this head is already on the PR (the first one is final).
+has_verdict() { # <pr> <short-head>
+  local pr=$1 head=$2
+  gh pr view "$pr" --json comments -q '.comments[].body' | grep -qE "^Head: \`?$head"
 }
 
 do_review() { # <pr> <worktree-name> <focus>
@@ -78,52 +94,61 @@ do_review() { # <pr> <worktree-name> <focus>
   HEAD=$(git -C "$W" rev-parse HEAD)
   PR_HEAD=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
   [ "$HEAD" = "$PR_HEAD" ] || die "worktree head ${HEAD:0:7} is not PR head ${PR_HEAD:0:7}"
-  OUT="logs/delegate/verdict-$PR.md"
+  ci_green "$PR" || die "ci and e2e have not both passed at ${HEAD:0:7}; review after they are green"
+  if has_verdict "$PR" "${HEAD:0:7}"; then
+    die "PR #$PR already has a verdict at ${HEAD:0:7}; the first one is final (push a fix for a new head)"
+  fi
+  OUT="logs/delegate/review-$PR.json"
+  VERDICT="$W/logs/delegate/verdict-$PR.md"
   PROMPT="$W/logs/delegate/review-$PR.md"; LOG="$W/logs/delegate/review-$PR.log"
-  rm -f "$W/$OUT"
-  # The reviewer may not call `gh`, so wait for the OpenCode job here and write its state
-  # and its findings for this head to one file (DELEGATE_OPENCODE_WAIT seconds, default 600).
+  rm -f "$W/$OUT" "$VERDICT"
+  # The reviewer may not call `gh`, so wait for the finder here and write its state and
+  # its findings for this head to one file (DELEGATE_OPENCODE_WAIT seconds, default 1800;
+  # the finder action itself stops at 25 minutes).
   BOT="$W/logs/delegate/opencode-$PR.md"
-  (cd "$W" && node "$ROOT/scripts/delegate-opencode.mjs" "$PR" "$BOT" --head "$HEAD") \
+  (cd "$W" && DELEGATE_OPENCODE_WAIT=${DELEGATE_OPENCODE_WAIT:-1800} node "$ROOT/scripts/delegate-opencode.mjs" "$PR" "$BOT" --head "$HEAD") \
     || echo "OpenCode job: unknown
-The finder step crashed. The findings were NOT read. Say so in the verdict." > "$BOT"
+The finder step crashed. The findings were NOT read." > "$BOT"
   cat > "$PROMPT" <<EOF
-You are the reviewer agent. You did not write this change. Work in $W (head $HEAD).
+You are the verifier. You did not write this change. Work in $W (head $HEAD).
 Read AGENTS.md and .agents/skills/verify-pr/SKILL.md first and follow verify-pr.
 Do not edit any repo file. Do not run live chaos, opencode, or any live model call.
 Do not start Obsidian: no e2e, \`verify -- app\`, dogfood, eval, or explore. Allowed:
-\`npm run verify -- check --no-app\` (lint, typecheck, unit, build), \`npx vitest\`, and a
-unit-test witness.
+\`npm run verify -- check --no-app\`, \`npx vitest\`, \`node scripts/verify-witness.mjs\`, git, and reading files.
+ci and e2e already passed at this head; do not re-run the whole suite.
 
 Review PR #$PR (gh pr view $PR; git diff origin/main...HEAD).
 Focus: $3
-Always: prove the witness. For a src/ change it must fail ON AN ASSERTION without the
-src change, for example node scripts/verify-witness.mjs --base origin/main --test-file <t> --src <s>.
-Fast lane: if \`gh pr checks $PR\` shows ci and e2e passing at this head, cite them and do
-not re-run \`npm run verify -- check --no-app\`. Otherwise run it and report the counts.
-Read logs/delegate/opencode-$PR.md. Its first line is "OpenCode job: <state>". Only "pass"
-means the finder ran. For any other state, say in the verdict that the finder did not run;
-that is not "no findings". Confirm or reject each inline finding in your findings.
-Decide whether the change alters runtime behavior. Write "none" only for a pure
-refactor that you checked against the diff.
+1. Prove the witness: for a src/ change, the test must fail ON AN ASSERTION without the src change
+   (node scripts/verify-witness.mjs --base origin/main --test-file <t> --src <s>).
+2. Read logs/delegate/opencode-$PR.md: the finder's findings. Confirm or reject EACH one by running
+   something (a test, a script, a command). Reading code is not proof.
+3. Add your own findings the same way: each one needs a command you ran and its output.
+4. Decide whether runtime behavior changes. "none" only for a refactor you checked against the diff.
 
 Shell output redirection (>) is denied; read files with the read tool.
-Write the verdict to $OUT (relative to the worktree) with the edit tool, first lines exactly:
-Verdict: PASS | PASS+NOTES | FAIL
-Head: $HEAD
-Reviewer: $REVIEWER
-Fast lane: PASS (<n> passed, <n> files) | CI (ci + e2e green at this head)
-Behavior change: none | yes (<one line>)
-Then at most 5 findings, one line each: file:line and the risk. No other headings, no pasted
-logs, no text that repeats the lines above. A FAIL needs a concrete failure scenario in one or
-two lines. Keep the whole verdict under about 15 lines.
+Write ONLY this JSON to $OUT with the edit tool (no other text):
+{
+  "behaviorChange": "none" | "<one line>",
+  "witness": "<result, for example PASS (2 failed reverted), or why none is needed>",
+  "findings": [
+    { "source": "finder" | "own", "file": "src/x.ts", "line": 12, "claim": "<the risk, one line>",
+      "status": "confirmed" | "rejected", "blocks": true | false,
+      "command": "<the command you ran>", "output": "<the lines of its output that decide it>" }
+  ]
+}
+"blocks": true only for a confirmed bug that must not merge. Do not write a verdict: a script
+computes it from your findings.
 EOF
   status=0
   run "$W" "review $PR" "$(config "$OUT")" "$PROMPT" "$LOG" || status=$?
-  [ -f "$W/$OUT" ] || die "no verdict written (exit $status); see $LOG"
-  [ "$status" -eq 0 ] || echo "delegate: WARNING reviewer exited $status; the verdict may be partial" >&2
-  echo "verdict: $W/$OUT"; head -n 5 "$W/$OUT"
-  post_verdict "$PR" "$W/$OUT"
+  [[ -f "$W/$OUT" ]] || die "no review written (exit $status); see $LOG"
+  [[ "$status" -eq 0 ]] || echo "delegate: WARNING reviewer exited $status; the review may be partial" >&2
+  node "$ROOT/scripts/verdict.mjs" --review "$W/$OUT" --finder "$BOT" --head "$HEAD" \
+    --reviewer "$REVIEWER" --out "$VERDICT" > /dev/null \
+    || die "the review is not complete (see the lines above); nothing was posted. Run the review again."
+  echo "verdict: $VERDICT"; head -n 1 "$VERDICT"
+  post_verdict "$PR" "$VERDICT" "$HEAD"
   return "$status"
 }
 

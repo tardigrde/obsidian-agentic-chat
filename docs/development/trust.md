@@ -51,27 +51,35 @@ changes only tests, docs, or tooling skips the witness run.
 
 ## Agent review
 
-After `ci` and `e2e` are green, a reviewer posts one verdict comment
-(`npm run delegate -- review <pr> <worktree> "<focus>"`; see `@verify-pr`):
+After `ci` and `e2e` are green, run
+`npm run delegate -- review <pr> <worktree> "<focus>"` (see `@verify-pr`). One
+verdict per head (BRAIN-44 P3):
 
-```text
-Verdict: PASS | PASS+NOTES | FAIL
-Head: <sha>  Reviewer: <agent, not the author>
-Witness: <command>, before fix FAIL (assertion), after fix PASS (counts)
-Fast lane: PASS (X passed, Y files) | CI (ci + e2e green at this head)
-Behavior change: none | yes (<one line>)
-Notes: none | <max 5 bullets>
-```
+1. The finder (`OpenCode review`, CI, read-only, capped at 25 minutes) posts
+   candidate findings. The script waits for it and writes its state to
+   `logs/delegate/opencode-<pr>.md`.
+2. The verifier (deepseek-v4.1-flash, a separate local run) proves the witness
+   and confirms or rejects each finding by running something. It writes only
+   `logs/delegate/review-<pr>.json`: each finding with the command it ran and
+   that command's output.
+3. `scripts/verdict.mjs` refuses an unproven review or one that leaves a
+   finder finding unanswered (nothing is posted), and computes the verdict:
+   `FAIL` for a confirmed blocking finding or a finder that did not run (`failed`,
+   `skipped`, `pending`, `missing` are not "no findings"); `PASS+NOTES` for a
+   confirmed note; otherwise `PASS`. The model never types the verdict.
+4. The script posts it and re-runs the required `review` check, which fails
+   until the first verdict at the head is `PASS` or `PASS+NOTES`. The first
+   verdict at a head is final: a `FAIL` needs a fix and a new head. Each run
+   of the check records the verdict it saw as an annotation on its own check
+   run, which cannot be deleted; a later run keeps the first record, PASS or
+   FAIL, so deleting or editing the comment does not change it. A run records
+   a PASS only when it passes. An edited verdict comment with no record is
+   recorded as FAIL: the head is burned, and only a new head can pass. A PR
+   opened by a bot (Renovate, Dependabot) needs
+   no verdict. A push makes the verdict stale.
 
-The reviewer confirms or rejects each `OpenCode review` finding for the head.
-The state is the first line of `logs/delegate/opencode-<pr>.md`: only `pass`
-means the finder ran; `failed`, `skipped`, `pending`, or `missing` is not "no
-findings".
+`verify-witness` writes the witness block from a passing run
+(`--pr <number>` puts it in the PR body), so it is never typed.
 
-A push makes the verdict stale. The `review` check (`Review report`) never fails;
-it reports a verdict at the head, an open `FAIL`, and PR size. The owner reads the
-verdict and notes, then merges.
-
-One account: `Reviewer` is a name, so independence is a convention, not a check;
-review is advisory. CODEOWNERS names gate files. Required: `ci`, `e2e`,
-`witness`.
+One account: `Reviewer` is a name, so independence is a convention, not a check.
+CODEOWNERS names gate files. Required: `ci`, `e2e`, `witness`, `review`.

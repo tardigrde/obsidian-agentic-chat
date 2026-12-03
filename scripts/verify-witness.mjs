@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { appendHistory, buildRunResult, gitInfo } from "./lib/run-result.mjs";
+import { formatWitnessBlock, upsertWitnessBlock } from "./witness-from-pr.mjs";
 
 /**
  * Prove that a test is a witness: it must fail when the production change is
@@ -100,6 +101,7 @@ Options:
   --report-dir <dir>  Where to write summary.json and report.md.
   --dry-run           Check the patch and print the plan; do not run tests.
   --self-test         Prove the verifier itself in a temporary git repository.
+  --pr <number>       On PASS, write the witness block into that PR's body (gh).
   --help              Show this help.
 
 One of --test-file or --test is required unless --self-test is set.
@@ -116,6 +118,7 @@ function parseArgs(argv) {
     reportDir: null,
     dryRun: false,
     selfTest: false,
+    pr: null,
     help: false,
   };
 
@@ -148,6 +151,10 @@ function parseArgs(argv) {
         break;
       case "--self-test":
         options.selfTest = true;
+        break;
+      case "--pr":
+        options.pr = take();
+        if (!/^\d+$/.test(options.pr)) throw new Error("--pr needs a PR number.");
         break;
       case "--help":
       case "-h":
@@ -880,6 +887,18 @@ function selfTest() {
   }
 }
 
+function writePrBlock(pr, block) {
+  // NOSONAR:S4036 -- gh is the GitHub CLI the developer runs; pr is validated as digits.
+  const view = spawnSync("gh", ["pr", "view", pr, "--json", "body", "--jq", ".body"], { encoding: "utf8" }); // NOSONAR:S4036
+  if (view.status !== 0) throw new Error(`gh pr view ${pr} failed: ${view.stderr}`);
+  const edit = spawnSync("gh", ["pr", "edit", pr, "--body-file", "-"], { // NOSONAR:S4036 -- see above.
+    encoding: "utf8",
+    input: upsertWitnessBlock(view.stdout.replace(/\n$/, ""), block),
+  });
+  if (edit.status !== 0) throw new Error(`gh pr edit ${pr} failed: ${edit.stderr}`);
+  console.log(`  wrote the block to PR #${pr}`);
+}
+
 function main() {
   let options;
   try {
@@ -918,6 +937,12 @@ function main() {
     recordRun(result);
   }
   printResult(result);
+  if (result.verdict === "PASS" && options.testFile) {
+    // The block is generated from this run, never typed (BRAIN-44 R2).
+    const block = formatWitnessBlock({ testFile: options.testFile, sources: options.sources });
+    console.log(`  block:\n${block}`);
+    if (options.pr) writePrBlock(options.pr, block);
+  }
   if (result.verdict === "FAIL") {
     console.error("verify-witness: red output");
     console.error(tail(result.reverted.combined));

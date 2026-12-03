@@ -71,13 +71,15 @@ skills hold procedure, `scripts/` and CI hold gates.
 4. UI claims need a committed e2e assertion that fails without the change, plus
    one screenshot attached to the PR. A screenshot alone is not a verdict.
 5. Never commit secrets, vault plugin data, or generated sessions.
-6. A merge-ready PR has an agent review with evidence: a verdict comment from a
-   reviewer agent that did not write it, posted after CI is green. It is
-   advisory (the owner reads it); a green check is not a verdict.
+6. A merge-ready PR has one agent verdict at its head: `npm run delegate --
+   review` after CI is green, by a reviewer agent that did not write it. A
+   script writes the verdict from proven findings, and the required `review`
+   check fails until it is PASS. The first verdict at a head is final.
 7. Never merge a PR unless the user explicitly says "merge". Green checks are not
    permission.
 8. Never call a model from CI, and never present a scripted run as live. The
-   one exception is the advisory `OpenCode review` job: it is not a gate.
+   one exception is the `OpenCode review` finder job: its findings go to the
+   local verifier, which proves or rejects each one.
 9. 1.x is a contract ([docs/development/contract.md](docs/development/contract.md)).
    A rename or removal of a tool, slash command, command ID, settings key, or
    stored value needs a deprecation entry in `src/deprecations.ts`; a major

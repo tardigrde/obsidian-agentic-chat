@@ -13,21 +13,27 @@ export interface ReviewGateInput {
   labels?: string[];
   singleAccount?: boolean;
   ciGreen?: boolean;
+  /** A bot opened the PR (Renovate, Dependabot): no verdict needed. */
+  authorIsBot?: boolean;
+  recorded?: { verdict: string; reviewer: string } | null;
 }
 
 export interface ReviewGateResult {
   ok: boolean;
   errors: string[];
+  record: { verdict: string; reviewer: string } | null;
   verdict: string | null;
   reviewer: string | null;
   commentsAtHead: number;
+  /** Later verdicts at this head; the first one is final. */
+  ignoredAtHead: number;
   sizeNotes: string[];
 }
 
 export function isGeneratedFile(file: string): boolean;
 export function parseVerdict(
   body: string | null | undefined,
-): { verdict: string; head: string; reviewer: string } | null;
+): { verdict: string; head: string; reviewer: string; citesCi: boolean } | null;
 export function sizeNotes(input: { changedLines: number; changedFiles: number; labels?: string[] }): string[];
 export function formatReport(
   result: ReviewGateResult,
@@ -36,3 +42,6 @@ export function formatReport(
 export function reviewGate(input: ReviewGateInput): ReviewGateResult;
 export function readNumstat(base: string, head: string, cwd?: string): string;
 export function measureNumstat(output: string): { changedLines: number; changedFiles: number };
+export const RECORD_TITLE: string;
+export function recordLine(verdict: { verdict: string; reviewer: string | null }, headSha: string): string;
+export function firstRecorded(runs: Array<{ startedAt: string; messages?: string[] }>, headSha: string): { verdict: string; reviewer: string } | null;
