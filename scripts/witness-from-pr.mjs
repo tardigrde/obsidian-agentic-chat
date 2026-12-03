@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the decision and the witness output. */
-import { existsSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
@@ -226,13 +228,11 @@ export function witnessDecision({ body, labels = [], root = process.cwd(), chang
         reason: `this PR changes ${changedSources[0]} plus ${Math.max(0, changedSources.length - 1)} other source file(s), so it needs a witness block or the ${OPT_OUT_LABEL} label`,
       };
     }
-    return {
-      action: "skip",
-      reason:
-        changedSources.length > 0
-          ? `the ${OPT_OUT_LABEL} label claims no behavior change`
-          : "no source change and no witness block",
-    };
+    if (changedSources.length > 0) {
+      // The label is a claim. checkRefactor proves it, or the PR fails.
+      return { action: "refactor", reason: `the ${OPT_OUT_LABEL} label claims no behavior change` };
+    }
+    return { action: "skip", reason: "no source change and no witness block" };
   }
 
   const errors = validateWitnessSpec(spec, root, changedFiles);
@@ -273,6 +273,94 @@ export function checkRemoval({ base, spec, cwd = process.cwd() }) {
   return { verdict: results.every((result) => result.ok) ? "PASS" : "FAIL", results };
 }
 
+/**
+ * The only places a `no-behavior-change` PR may change. Anything else (build,
+ * CI, runner, or test config, package files, styles) can change what is
+ * built or which tests run, so neither route below would prove the label.
+ */
+function inLabelScope(file) {
+  return /^(?:src|test|docs)\//.test(file) || /^[^/]+\.md$/.test(file);
+}
+
+/** Test bookkeeping that a new test file must touch; it asserts nothing. */
+const TEST_BOOKKEEPING = new Set(["test/manifest.json"]);
+
+function gitLines(args, cwd) {
+  const result = spawnSync("git", args, { cwd, encoding: "buffer" }); // NOSONAR:S4036 -- git from PATH, as above.
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString("utf8")}`);
+  return result.stdout.toString("utf8").split("\0").filter(Boolean);
+}
+
+/** The production bundle of the tree at `dir`, hashed. Uses the dependencies installed in `modulesFrom`. */
+function productionBundleHash(dir, modulesFrom) {
+  if (!existsSync(path.join(dir, "node_modules"))) {
+    symlinkSync(path.join(modulesFrom, "node_modules"), path.join(dir, "node_modules"), "dir");
+  }
+  const outfile = path.join(dir, "witness-bundle.js");
+  const result = spawnSync(process.execPath, ["scripts/build.mjs", "production"], {
+    cwd: dir,
+    env: { ...process.env, AGENTIC_CHAT_OUTFILE: outfile },
+    encoding: "utf8",
+  });
+  if (result.status !== 0) throw new Error(`production build failed in ${dir}: ${result.stderr || result.stdout}`);
+  return createHash("sha256").update(readFileSync(outfile)).digest("hex");
+}
+
+/**
+ * Prove a `no-behavior-change` label. It holds when the PR changes no existing
+ * test (the required ci and e2e checks then run the old suite against the new
+ * code), or when the production bundle is byte-identical to the base. A
+ * refactor that edits old tests and changes the bundle needs a witness.
+ */
+export function checkRefactor({ base, cwd = process.cwd(), bundle }) {
+  const changed = gitLines(["diff", "--name-only", "-z", "--no-renames", `${base}...HEAD`], cwd);
+  const editedTests = gitLines(
+    ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=MD", `${base}...HEAD`, "--", "test"],
+    cwd,
+  ).filter((file) => !TEST_BOOKKEEPING.has(file));
+  const outside = changed.find((file) => !inLabelScope(file));
+  if (outside) {
+    return {
+      verdict: "FAIL",
+      route: "outside-scope",
+      reason: `this PR changes ${outside}, outside src/, test/, docs/, and Markdown; it can change what is built or which tests run, so the label is not proven; add a witness block`,
+    };
+  }
+  if (editedTests.length === 0) {
+    return {
+      verdict: "PASS",
+      route: "tests-unchanged",
+      reason: "no existing test changed, so the required ci and e2e checks run the old suite against the new code",
+    };
+  }
+  const hash = bundle ?? ((dir) => productionBundleHash(dir, cwd));
+  const scratch = mkdtempSync(path.join(os.tmpdir(), "witness-base-"));
+  const baseTree = path.join(scratch, "base");
+  try {
+    // The fork point, like the three-dot diff above: commits that landed on
+    // the base branch after the fork are not this PR's change.
+    const forkPoint = gitLines(["merge-base", base, "HEAD"], cwd)[0].trim();
+    gitLines(["worktree", "add", "--detach", baseTree, forkPoint], cwd);
+    const baseHash = hash(baseTree);
+    const headHash = hash(cwd);
+    if (baseHash === headHash) {
+      return {
+        verdict: "PASS",
+        route: "bundle-identical",
+        reason: "the production bundle is byte-identical to the base",
+      };
+    }
+    return {
+      verdict: "FAIL",
+      route: "bundle-changed",
+      reason: `this PR edits existing tests (${editedTests[0]}${editedTests.length > 1 ? ` and ${editedTests.length - 1} more` : ""}) and changes the production bundle, so the label is not proven; add a witness block`,
+    };
+  } finally {
+    spawnSync("git", ["worktree", "remove", "--force", baseTree], { cwd }); // NOSONAR:S4036 -- git from PATH, as above.
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function changedFiles(base, cwd) {
   // -z and --no-renames keep non-ASCII names unquoted and show a move out of
   // src/ as a deletion plus an addition.
@@ -306,7 +394,8 @@ function fail(message) {
       "absent: agentic-chat:old-command",
       "-->",
       "",
-      `A pure refactor that changes src/ can use the "${OPT_OUT_LABEL}" label instead.`,
+      `A pure refactor that changes src/ can use the "${OPT_OUT_LABEL}" label instead. CI proves it:`,
+      "no existing test may change, or the production bundle must be byte-identical.",
     ].join("\n"),
   );
   process.exitCode = 1;
@@ -335,6 +424,12 @@ function main() {
     changedFiles: files,
   });
 
+  if (decision.action === "refactor") {
+    const refactor = checkRefactor({ base, cwd });
+    console.log(`witness: ${OPT_OUT_LABEL} ${refactor.verdict} (${refactor.route}): ${refactor.reason}`);
+    process.exitCode = refactor.verdict === "PASS" ? 0 : 1;
+    return;
+  }
   if (decision.action === "skip") {
     console.log(`witness: skipped (${decision.reason})`);
     return;

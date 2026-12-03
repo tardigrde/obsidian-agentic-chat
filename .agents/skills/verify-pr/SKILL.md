@@ -36,8 +36,9 @@ lists the bug classes for this repo; check the diff against that list too.
 
 The PR number, the witness block in its body, and the source paths it changed.
 A source change with no witness is `FAIL: missing witness`. The only exception
-is the `no-behavior-change` label: confirm against the diff that it is a pure
-refactor; a behavior change with that label is `FAIL`.
+is the `no-behavior-change` label. The Witness job proves it (old tests
+unchanged, or an identical bundle); still read the diff, and a behavior change
+with that label is `FAIL`.
 
 ## Protocol
 
@@ -99,9 +100,8 @@ prose that repeats a line of the block. A note is one line: the risk and the
 `file:line`. Put long evidence in `logs/` and cite the path.
 
 Post it as one PR comment after `ci` and `e2e` are green. It is advisory: the
-owner reads it before "merge". `Behavior change: none` lets the delegate script
-set the `no-behavior-change` label; write it only for a pure refactor you
-checked. A push makes the verdict stale.
+owner reads it before "merge". A verdict never sets a label. A push makes the
+verdict stale.
 
 ## Stop conditions
 

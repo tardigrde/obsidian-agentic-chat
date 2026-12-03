@@ -1,0 +1,47 @@
+name: Obsidian canary
+
+# PR checks run the pinned Obsidian (scripts/lib/obsidian-version.mjs), so a
+# commit's result does not change when Obsidian ships a release. This nightly
+# run tries `latest`. Red here means: a new Obsidian release breaks us; fix it,
+# then move the pin. It is not a PR check.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  e2e-latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OBSIDIAN_VERSIONS: latest/latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 libxtst6 libxrandr2 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libdrm2 libsecret-1-0 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
+
+      - name: Full e2e suite on latest Obsidian (xvfb)
+        run: xvfb-run -a npm run verify -- app
+
+      - name: Upload e2e failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts-latest
+          path: logs/e2e-artifacts/
+          retention-days: 14

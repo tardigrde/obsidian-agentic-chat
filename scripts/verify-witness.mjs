@@ -46,6 +46,9 @@ const NON_ASSERTION_RED_MARKERS = [
   { label: "Cannot find module", pattern: /Cannot find module/ },
   { label: "Does not provide an export named", pattern: /Does not provide an export named/ },
   { label: "Failed to load url", pattern: /Failed to load url/ },
+  { label: "Failed to resolve import", pattern: /Failed to resolve import/ },
+  // Vitest ran no test at all (the file failed to load, or nothing matched).
+  { label: "no tests", pattern: /^\s*Tests\s+no tests\b/m },
   { label: "Transform failed", pattern: /Transform failed/ },
   { label: "Unexpected token", pattern: /Unexpected token/ },
   { label: "TSError", pattern: /TSError/ },
@@ -238,8 +241,14 @@ function nonAssertionRedMarker(output, { testChanged = true } = {}) {
 }
 
 function failedTestCount(output) {
+  // "Test Files  1 failed" counts files, not tests: a file that failed to load
+  // is not a failed assertion. Only test counts may prove one.
+  const testLines = output
+    .split("\n")
+    .filter((line) => !/^\s*Test Files\b/.test(line))
+    .join("\n");
   for (const pattern of FAILED_TEST_COUNT_PATTERNS) {
-    const match = pattern.exec(output);
+    const match = pattern.exec(testLines);
     if (match) return Number(match[1]);
   }
   return undefined;
@@ -672,6 +681,43 @@ function selfTest() {
       throw new Error(`self-test setup case gave the wrong reason: ${setup.reason}`);
     }
 
+    // Red run is a Vitest loader error: the import does not resolve, so no
+    // test runs. Vitest still prints "Test Files  1 failed", which a generic
+    // count pattern read as one failed test (#420 got PASS this way).
+    const loaderPath = path.join(repo, "test", "loader.test.mjs");
+    writeFileSync(
+      loaderPath,
+      [
+        'console.log(" FAIL  test/loader.test.ts [ test/loader.test.ts ]");',
+        'console.log("Error: Failed to resolve import \\"../src/missing\\" from \\"test/loader.test.ts\\". Does the file exist?");',
+        'console.log(" Test Files  1 failed (1)");',
+        'console.log("      Tests  no tests");',
+        "process.exitCode = 1;",
+        "",
+      ].join("\n"),
+    );
+    const loaderBase = commit("add a loader failure");
+    writeFileSync(loaderPath, 'console.log("Tests 1 passed (1)");\n');
+    commit("repair the loader failure");
+
+    const loader = verifyWitness(
+      {
+        base: loaderBase,
+        sources: ["test/loader.test.mjs"],
+        testCommand: {
+          display: `${process.execPath} test/loader.test.mjs`,
+          command: process.execPath,
+          args: [loaderPath],
+          shell: false,
+        },
+        reportDir: path.join(scratch, "loader-report"),
+      },
+      repo,
+    );
+    if (loader.verdict !== "FAIL") {
+      throw new Error("self-test loader case passed: an unresolved import with no tests was accepted as a witness");
+    }
+
     // Red run exits non-zero but never reports how many tests failed.
     const uncountedPath = path.join(repo, "test", "uncounted.test.mjs");
     writeFileSync(
@@ -825,6 +871,7 @@ function selfTest() {
     console.log("  syntax error: rejected a red run that never reached an assertion");
     console.log("  setup hook: rejected a red run that died before an assertion");
     console.log("  no count: rejected a red run without a failed test count");
+    console.log("  loader error: rejected a red run where the import did not resolve and no test ran");
     console.log("  product crash: accepted a TypeError red when the test is unchanged");
     console.log("  mixed red: accepted a changed test whose red logs a TypeError and fails an assertion");
     console.log("  deleted source: restored a deleted file on the red side");

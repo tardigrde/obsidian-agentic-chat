@@ -10,12 +10,19 @@ export interface WitnessSpec {
 export type WitnessDecision =
   | { action: "run"; spec: WitnessSpec }
   | { action: "removal"; spec: WitnessSpec }
+  | { action: "refactor"; reason: string }
   | { action: "skip"; reason: string }
   | { action: "fail"; reason: string; spec?: WitnessSpec };
 
 export interface RemovalResult {
   verdict: "PASS" | "FAIL";
   results: Array<{ check: string; ok: boolean; detail: string }>;
+}
+
+export interface RefactorResult {
+  verdict: "PASS" | "FAIL";
+  route: "tests-unchanged" | "bundle-identical" | "bundle-changed" | "outside-scope";
+  reason: string;
 }
 
 export function extractWitnessBlocks(body: string | null | undefined): string[];
@@ -29,3 +36,4 @@ export function witnessDecision(input: {
   changedFiles?: string[];
 }): WitnessDecision;
 export function checkRemoval(input: { base: string; spec: WitnessSpec; cwd?: string }): RemovalResult;
+export function checkRefactor(input: { base: string; cwd?: string; bundle?: (dir: string) => string }): RefactorResult;
