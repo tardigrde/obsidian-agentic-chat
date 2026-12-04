@@ -33,7 +33,7 @@ These load on every turn:
 | --- | --- |
 | `ask_user` | Inline clarification prompt; the answer steers the run. |
 | `subagent` | Delegates recon to the read-only Explorer; can check, continue, or stop it. Children cannot start subagents. |
-| `skill` | `action=read` returns a skill's instructions; `action=read_file` reads a file in its folder. Read-only. |
+| `skill` | `name` returns a skill's instructions; `name` with `path` reads a file in its folder. The old `action` argument (`read`, `read_file`) still works. Read-only. |
 | `artifact` | Inspect large tool outputs kept out of context: `action=list`, `search`, `read`, or `export`. Read-only. |
 | `web_search` / `fetch_url` / `download_file` | Opt-in web tools; see [Web, MCP, and observability](../features/web-mcp-observability.md). |
 | `current_time` | Local date, time, weekday, and time zone; the system prompt has no date. Read-only. |

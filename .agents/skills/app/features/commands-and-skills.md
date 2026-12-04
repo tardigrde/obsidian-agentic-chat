@@ -24,7 +24,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Local commands that never call the model.
 - Model-facing commands that inject a prompt or control the active turn.
 - Skills: built-in, plugin-provided, and bare `/skill-name` invocation.
-- Skill tool: `skill` (actions `read` and `read_file`, always loaded). There is
+- Skill tool: `skill` (a name reads the skill; a name and a `path` read a file in it; the old `action` argument still works; always loaded). There is
   no model-facing skill writer; skills are created in the New skill wizard.
 - The New skill wizard on the Advanced settings tab (Agent plugins).
 - Built-in skills served from code (no vault copy); a vault skill of the same name overrides.
