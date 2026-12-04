@@ -11,7 +11,6 @@ import {
 export interface LegacySecretMigrationFailure {
   readonly secretId: string;
   readonly value: string;
-  readonly error: unknown;
 }
 
 type TakeSecret = (
@@ -56,14 +55,6 @@ export function migrateLegacyPlaintextSecrets(stored: unknown, store: SecretStor
     if (state) migrateMcpRecord(state, id || "server", takeSecret);
   }
   return failures;
-}
-
-/**
- * The console line for failed migrations: secret ids only. The store's error
- * object is left out because a store may echo the value it refused (#493).
- */
-export function unmigratedSecretsLogLine(failures: readonly LegacySecretMigrationFailure[]): string {
-  return `Agentic chat: could not move legacy secrets to secure storage (${failures.map((f) => f.secretId).join(", ")})`;
 }
 
 /**
@@ -131,8 +122,10 @@ function takeSecretInto(
   record[secretIdKey] = defaultSecretId;
   try {
     keepSecret(store, defaultSecretId, secret);
-  } catch (error) {
-    failures.push({ secretId: defaultSecretId, value: secret, error });
+  } catch {
+    // The store's error is dropped: a store may echo the value it refused, and
+    // callers log failures (#493).
+    failures.push({ secretId: defaultSecretId, value: secret });
   }
 }
 
