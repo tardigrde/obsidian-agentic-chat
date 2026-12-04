@@ -73,6 +73,19 @@ describe("runtime mode", () => {
     expect("mode" in saved[0]).toBe(false);
   });
 
+  it("never saves a switch to YOLO: a settings save writes no mode, and the next start is Safe", async () => {
+    const { plugin, saved } = await loadedPlugin();
+    expect(plugin.setMode("yolo")).toBe(true);
+    saved.length = 0;
+
+    await plugin.saveSettings();
+
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every((data) => !("mode" in data))).toBe(true);
+    const restarted = await loadedPlugin(saved.at(-1));
+    expect(restarted.plugin.mode).toBe("safe");
+  });
+
   it("refreshes every open chat view and notifies listeners once on a mode change", async () => {
     const { plugin, refresh } = await loadedPlugin();
     const listener = vi.fn();
