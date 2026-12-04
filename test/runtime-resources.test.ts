@@ -133,6 +133,7 @@ describe("agent runtime resources", () => {
       const app = new FakeApp();
       await app.vault.create("a.md", "# A\n\n#secret plan");
       await app.vault.create("b.md", "# B\n\nnothing special");
+      await app.vault.create("paper.pdf", "pdf");
       (app as unknown as { metadataCache: unknown }).metadataCache = {
         getFileCache: (file: { path: string }) => cache(file.path),
       };
@@ -144,6 +145,11 @@ describe("agent runtime resources", () => {
       const isIgnored = await matcherFor(() => undefined);
       expect(isIgnored("a.md")).toBe(true);
       expect(isIgnored("b.md")).toBe(true);
+    });
+
+    it("leaves non-markdown files alone: they never have cache entries", async () => {
+      const isIgnored = await matcherFor(() => undefined);
+      expect(isIgnored("paper.pdf")).toBe(false);
     });
 
     it("keeps today's behavior for a note that does not exist, and for a ready cache", async () => {
