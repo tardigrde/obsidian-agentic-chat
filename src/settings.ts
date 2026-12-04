@@ -222,7 +222,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         items.push(...observabilityDefinitions(settings, this.host));
         break;
       case "notifications":
-        items.push(...notificationDefinitions());
+        items.push(...notificationDefinitions(settings, this.host));
         break;
       case "plugins":
         items.push(...pluginDefinitions(settings, this.host));

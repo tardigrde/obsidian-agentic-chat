@@ -20,7 +20,7 @@ export function row(
 }
 
 /**
- * A whole-number field with bounds the user can see. On commit (blur or Enter)
+ * A number field with bounds the user can see (whole numbers unless `decimals`). On commit (blur or Enter)
  * the value is clamped, saved, and written back into the field, and a short
  * note says why when the typed value changed. Obsidian's declarative number
  * control clamps only the stored value, so the field kept showing `-500`.
@@ -30,11 +30,14 @@ export function boundedNumberRow(options: {
   desc: string;
   min: number;
   max: number;
+  /** Allow fractions (money). Default: whole numbers only. */
+  decimals?: boolean;
   get: () => number;
   set: (value: number) => Promise<void>;
 }): SettingDefinitionRender {
-  const { min, max } = options;
-  const range = `${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}`;
+  const { min, max, decimals } = options;
+  const fmt = (value: number): string => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
+  const range = `${fmt(min)} to ${fmt(max)}`;
   return row(options.name, (setting) => {
     setting.setDesc(options.desc);
     const note = setting.descEl.createDiv({ cls: "agentic-chat-settings-note" });
@@ -42,19 +45,19 @@ export function boundedNumberRow(options: {
       text.inputEl.type = "number";
       text.inputEl.min = String(min);
       text.inputEl.max = String(max);
-      text.inputEl.step = "1";
+      text.inputEl.step = decimals ? "any" : "1";
       text.setValue(String(options.get()));
       text.inputEl.addEventListener("change", () => {
         const raw = text.getValue().trim();
         const parsed = Number(raw);
         if (raw === "" || !Number.isFinite(parsed)) {
           text.setValue(String(options.get()));
-          note.setText(`Enter a whole number from ${range}.`);
+          note.setText(`Enter ${decimals ? "a number" : "a whole number"} from ${range}.`);
           return;
         }
-        const next = Math.min(max, Math.max(min, Math.round(parsed)));
+        const next = Math.min(max, Math.max(min, decimals ? parsed : Math.round(parsed)));
         text.setValue(String(next));
-        const saved = next.toLocaleString("en-US");
+        const saved = fmt(next);
         if (next === parsed) note.setText("");
         else if (parsed < min || parsed > max) note.setText(`${raw} is outside ${range}. Saved ${saved}.`);
         else note.setText(`Whole numbers only. Saved ${saved}.`);

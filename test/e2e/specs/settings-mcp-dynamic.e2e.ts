@@ -123,7 +123,7 @@ describe("settings MCP dynamic rows", function () {
     this.timeout(60_000);
 
     await setSettingTextByPlaceholder("Server name", PACKAGE_NAME);
-    await setSettingTextByPlaceholder("https://mcp.example.com/mcp", url);
+    await setSettingTextByPlaceholder("MCP endpoint URL", url);
     await clickMcpAddButton("Add MCP server");
 
     await waitForSetting("Approval");

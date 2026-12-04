@@ -2,7 +2,7 @@ import { type SettingDefinitionItem } from "obsidian";
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL, listOpenRouterModels } from "./llm/models";
 import { createFetchFromWebFetcher, createProxiedFetcher } from "./mcp/fetcher";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
-import { apiKeyWarning, controlDef, headingRow, proxyUrlControlDef, row } from "./settings-definition-kit";
+import { apiKeyWarning, boundedNumberRow, controlDef, headingRow, proxyUrlControlDef, row } from "./settings-definition-kit";
 import {
   PROVIDERS,
   PROVIDER_LABELS,
@@ -12,6 +12,9 @@ import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
 import type { SettingsTabHost } from "./settings-tab-host";
 import { showErrorNotice } from "./ui/notifications";
+
+/** Far above any real model window (the largest today is about 10M), so a typo is caught. */
+const MAX_CONTEXT_WINDOW_TOKENS = 100_000_000;
 
 export interface OpenAICompatiblePreset {
   id: string;
@@ -104,17 +107,6 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
       },
       "OpenRouter with privacy routing, local Ollama, or any OpenAI-compatible gateway.",
     ),
-    headingRow("Network proxy"),
-    proxyUrlControlDef(
-      "network.proxyUrl",
-      "Optional HTTP proxy for plugin-owned network calls: OpenRouter/OpenAI-compatible chat, model browsing, web tools, and MCP unless MCP overrides it.",
-      settings.network,
-    ),
-    controlDef(
-      "No proxy",
-      { type: "text", key: "network.noProxy", placeholder: DEFAULT_PROXY_SETTINGS.noProxy },
-      "Comma-separated hosts/domains that bypass the plugin proxy.",
-    ),
   ];
 
   if (settings.provider === "openrouter") {
@@ -124,6 +116,20 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
   } else {
     items.push(...ollamaDefinitions());
   }
+  // The proxy is rarely needed: it comes last, after the provider's own settings.
+  items.push(
+      headingRow("Network proxy (advanced)"),
+      proxyUrlControlDef(
+        "network.proxyUrl",
+        "Optional HTTP proxy for plugin-owned network calls: OpenRouter/OpenAI-compatible chat, model browsing, web tools, and MCP unless MCP overrides it.",
+        settings.network,
+      ),
+      controlDef(
+        "No proxy",
+        { type: "text", key: "network.noProxy", placeholder: DEFAULT_PROXY_SETTINGS.noProxy },
+        "Comma-separated hosts/domains that bypass the plugin proxy.",
+      ),
+  );
   return items;
 }
 
@@ -280,23 +286,19 @@ export function openAICompatibleDefinitions(
       },
       "Model id exposed by the configured gateway.",
     ),
-    row("Context window (tokens)", (setting) => {
-      setting
-        .setDesc(
-          "Optional. 0 auto-detects from the OpenRouter catalog for the same model slug (best effort). " +
-            "Set the real value (e.g. 128000) if your gateway exposes a different window than " +
-            "OpenRouter; this drives the context bar and auto-compaction.",
-        )
-        .addText((text) =>
-          text
-            .setPlaceholder("0 = auto-detect")
-            .setValue(settings.openaiCompatibleContextWindow > 0 ? String(settings.openaiCompatibleContextWindow) : "")
-            .onChange(async (value) => {
-              const parsed = Number.parseInt(value, 10);
-              settings.openaiCompatibleContextWindow = Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 0;
-              await host.save();
-            }),
-        );
+    boundedNumberRow({
+      name: "Context window (tokens)",
+      desc:
+        "Optional. 0 auto-detects from the OpenRouter catalog for the same model slug (best effort). " +
+        "Set the real value (e.g. 128000) if your gateway exposes a different window than " +
+        "OpenRouter; this drives the context bar and auto-compaction.",
+      min: 0,
+      max: MAX_CONTEXT_WINDOW_TOKENS,
+      get: () => settings.openaiCompatibleContextWindow,
+      set: async (value) => {
+        settings.openaiCompatibleContextWindow = value;
+        await host.save();
+      },
     }),
   ];
 }

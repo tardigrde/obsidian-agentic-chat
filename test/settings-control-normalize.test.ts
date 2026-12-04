@@ -87,7 +87,7 @@ describe("setControlValue normalization (#286)", () => {
         "observability.payloadMode",
         "observability.authHeaderName",
         "web.searchProvider",
-        "notifications.costCapUsd",
+        "observability.sampleRate",
       ]),
     );
     expect(controls.length).toBeGreaterThan(25);
@@ -137,10 +137,12 @@ describe("setControlValue normalization (#286)", () => {
     expect(settings.provider).toBe("ollama");
   });
 
-  it("clamps numbers to the control range and keeps 0 as the cost-cap off value", async () => {
+  it("clamps numbers to the control range", async () => {
     const { tab, settings } = makeHarness();
-    await tab.setControlValue("notifications.costCapUsd", -3);
-    expect(settings.notifications.costCapUsd).toBe(0);
+    await tab.setControlValue("observability.sampleRate", -3);
+    expect(settings.observability.sampleRate).toBe(0);
+    await tab.setControlValue("observability.sampleRate", 250);
+    expect(settings.observability.sampleRate).toBe(100);
   });
 
   it("guards rows the current settings hide and keeps the live settings object", async () => {

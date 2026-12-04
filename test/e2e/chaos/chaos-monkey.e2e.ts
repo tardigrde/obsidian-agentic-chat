@@ -851,7 +851,7 @@ async function runMcpLifecycle(action: ChaosAction): Promise<void> {
   await setSettingToggle("Enable MCP", true);
   await waitForMcpAddRow();
   await setSettingTextByPlaceholder("Server name", "chaos-lifecycle");
-  await setSettingTextByPlaceholder("https://mcp.example.com/mcp", "http://127.0.0.1:9/mcp");
+  await setSettingTextByPlaceholder("MCP endpoint URL", "http://127.0.0.1:9/mcp");
   await clickMcpAddButton("Add MCP server");
   await browser.waitUntil(
     async () => (await browser.$$(".agentic-chat-mcp-server-header")).length > 0,
@@ -1037,7 +1037,7 @@ async function runMcp(): Promise<void> {
   await waitForMcpAddRow();
   result.mcp.rendered = true;
   await setSettingTextByPlaceholder("Server name", "chaos");
-  await setSettingTextByPlaceholder("https://mcp.example.com/mcp", endpoint);
+  await setSettingTextByPlaceholder("MCP endpoint URL", endpoint);
   await clickMcpAddButton("Add MCP server");
   const rows = await browser.execute(() => document.querySelectorAll(".agentic-chat-mcp-server-header").length);
   result.mcp.added = rows > 0;

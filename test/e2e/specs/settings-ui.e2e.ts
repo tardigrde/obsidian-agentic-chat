@@ -688,6 +688,32 @@ describe("agentic-chat settings UI", function () {
     expect(settings.ignoredGlobs).toBe("Private/\n*.secret.md");
   });
 
+  it("says so when a typed number is out of range, and clamps the field (SET-11)", async function () {
+    await selectSettingsTab("Advanced");
+    await setSettingText("Cost alert (USD)", "-5");
+    await browser.waitUntil(
+      async () => (await readSettingText("Cost alert (USD)")) === "0",
+      { timeout: 5_000, timeoutMsg: "the field kept the out-of-range value -5" },
+    );
+    const note = await browser.execute(() => {
+      const items = Array.from(document.querySelectorAll<HTMLElement>(".setting-item"));
+      const item = items.find((el) => el.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === "Cost alert (USD)");
+      const el = item?.querySelector<HTMLElement>(".agentic-chat-settings-note");
+      return { text: el?.innerText ?? "", shown: Boolean(el && el.getBoundingClientRect().height > 0) };
+    });
+    expect(note.text).toContain("-5 is outside 0 to 1,000,000");
+    expect(note.shown).toBe(true);
+  });
+
+  it("puts the network proxy group at the end of the Models tab", async function () {
+    await selectSettingsTab("Models");
+    const names = await browser.execute(() => {
+      const root = document.querySelector(".agentic-chat-settings-tabbody") ?? document;
+      return Array.from(root.querySelectorAll<HTMLElement>(".setting-item .setting-item-name")).map((el) => el.innerText.trim());
+    });
+    expect(names.slice(-3)).toEqual(["Network proxy (advanced)", "HTTP proxy", "No proxy"]);
+  });
+
   it("keeps a moved Advanced setting after close and reopen", async function () {
     await selectSettingsTab("Advanced");
     await setSettingText("Cost alert (USD)", "3.5");

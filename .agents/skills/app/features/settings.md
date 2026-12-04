@@ -16,6 +16,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SET-8 | The settings tab stays usable at phone width. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` |
 | SET-9 | A proxy password typed in a proxy URL moves to secret storage. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#moves a proxy password typed in the Advanced tab to secret storage (#471)`, `test/secret-store.test.ts#never writes credentials typed in the settings UI to data.json` |
 | SET-10 | The Safe or YOLO switch is not saved. It applies to every chat tab until you change it or restart Obsidian, and the plugin starts in Safe mode every time. | agreed 2026-12-04 | `test/plugin-mode-broadcast.test.ts#never saves a switch to YOLO: a settings save writes no mode, and the next start is Safe`, `test/plugin-mode-broadcast.test.ts#refreshes every open chat view and notifies listeners once on a mode change` |
+| SET-11 | A number typed in settings outside its allowed range is clamped, and a note beside the field says what was saved. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#says so when a typed number is out of range, and clamps the field (SET-11)`, `test/settings-bounded-number.test.ts#clamps a value above the max, saves it, rewrites the field and says why` |
 
 ## Sub-features
 
@@ -72,7 +73,7 @@ await closeAgenticChatSettings();
 | Plain settings blocks align with the card rows, without double-padding nested rows | `src/settings-definition-kit.ts#block` | `test/e2e/specs/settings-ui.e2e.ts#insets plain settings blocks from the card edge on every tab` | `covered` |
 | OpenRouter privacy toggles | `src/settings-tab-models.ts#openRouterDefinitions` | no committed check | `NONE` |
 | Ollama server URL and model | `src/settings-tab-models.ts#ollamaDefinitions` | no committed check | `NONE` |
-| Global network proxy | `src/settings-tab-models.ts#headingRow("Network proxy")` | no committed check | `NONE` |
+| Global network proxy | `src/settings-tab-models.ts#headingRow("Network proxy (advanced)")` | no committed check | `NONE` |
 | Proxy URL credentials move to secret storage; the field says they are stored | `src/settings-definition-kit.ts#proxyUrlControlDef` | `test/e2e/specs/settings-ui.e2e.ts#moves a proxy password typed in the Advanced tab to secret storage (#471)`; `test/secret-store.test.ts#proxy credentials in secret storage (#471)` | `covered` |
 | Mode is runtime-only and starts Safe; no settings row | `src/main.ts#setMode` | `test/plugin-mode-broadcast.test.ts#starts in Safe even when an old data.json stored a mode`; `test/e2e/specs/settings-ui.e2e.ts#has no Permission mode setting row and starts in Safe` | `covered` |
 | Agent: compaction toggle; retired sampling, timeout, retries, prompt rows | `src/settings-tab-agent.ts#agentDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#removes the turn, subagent, sampling, and prompt rows` | `covered` |
@@ -98,7 +99,7 @@ await closeAgenticChatSettings();
 | Settings at phone width | `src/settings.ts#sectionDefinition` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` | `covered` |
 | `getSettingDefinitions()` | `src/settings.ts#getSettingDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#agentic-chat settings UI` (three named pages render) | `covered` |
 | Models: Gateway preset | `src/settings-tab-models.ts#row("Gateway preset"` | no committed check | `NONE` |
-| Models: Context window (tokens) | `src/settings-tab-models.ts#row("Context window (tokens)"` | no committed check | `NONE` |
+| Models: Context window (tokens) | `src/settings-tab-models.ts#name: "Context window (tokens)"` | no committed check | `NONE` |
 | Ignored files: Ignored paths | `src/settings-tab-ignored-files.ts#row("Ignored paths"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder and ignored globs through the Advanced tab` | `covered` |
 | Retired settings keys drop on load (sampling, timeout, retries, prompt, thresholds, web limits, mode) | `src/settings-schema.ts#RETIRED_SETTING_KEYS` | `test/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` (unit only) | `partial` |
 
