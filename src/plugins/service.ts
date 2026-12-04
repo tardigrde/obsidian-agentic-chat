@@ -1,5 +1,5 @@
 import { reconcileMovedMcpServers } from "../mcp/server-state";
-import { Notice, type App } from "obsidian";
+import { type App } from "obsidian";
 import { type AgenticChatSettings } from "../settings-schema";
 import { normalizeMcpServerId } from "../mcp/settings";
 import type { FileTree } from "./import/archive";
@@ -31,6 +31,7 @@ import {
   recordPluginEnabledByDefault,
   recordPluginSource,
 } from "./plugin-settings-records";
+import { showNotice } from "../ui/notifications";
 
 export { FIRST_PARTY_PACKAGE_NAMES, USER_SKILLS_PACKAGE } from "./manifest";
 
@@ -147,7 +148,7 @@ export class PluginService {
     const unseen = pluginsWithoutEnabledRecord(plugins, enabled).filter((name) => !this.notifiedDefaultOff.has(name));
     for (const name of unseen) this.notifiedDefaultOff.add(name);
     const message = defaultOffPluginsNotice(unseen);
-    if (message) new Notice(message);
+    if (message) showNotice(message);
   }
 
   /** True when the last sweep kept an import backup for manual recovery. */
