@@ -317,8 +317,9 @@ export default class AgenticChatPlugin extends Plugin {
       // settingsForStorage never emits plaintext, so nothing leaks to data.json.
       try {
         await this.saveSettings();
-      } catch (error) {
-        console.warn("Agentic chat: could not save settings after secret migration failure", error);
+      } catch {
+        // The error is not logged: a store may echo the value it refused (#493).
+        console.warn("Agentic chat: could not save settings after secret migration failure");
       }
     }
     // Shown once: the save above rewrites data.json without the retired keys.
