@@ -18,10 +18,25 @@ describe("css token rule", () => {
     expect(reduced).toBeGreaterThan(-1);
     expect(lastAnimation).toBeGreaterThan(-1);
     expect(reduced).toBeGreaterThan(lastAnimation);
-    const block = styles.slice(reduced);
-    for (const selector of [".agentic-chat-dot.is-running", ".agentic-chat-dot.is-needs-you", ".agentic-chat-subagent.is-running .agentic-chat-subagent-status"]) {
-      expect(block).toContain(selector);
-    }
+  });
+
+  it("turns off every animated selector in the reduced-motion block, with the same selector (so the same specificity)", () => {
+    const css = styles.replace(/\/\*[\s\S]*?\*\//g, "");
+    const reduced = css.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    const animated = [...css.slice(0, reduced).matchAll(/([^{}]+)\{[^{}]*\banimation:\s*agentic-chat-[^;{}]*;[^{}]*\}/g)]
+      .flatMap((match) => match[1].split(","))
+      .map((selector) => selector.trim());
+    const afterMedia = css.slice(reduced);
+    const turnedOff = afterMedia.slice(afterMedia.indexOf("{") + 1, afterMedia.indexOf("{", afterMedia.indexOf("{") + 1)).split(",").map((selector) => selector.trim());
+    expect(animated).toEqual(
+      expect.arrayContaining([
+        ".agentic-chat-spinner",
+        ".agentic-chat-dot.is-running",
+        ".agentic-chat-dot.is-needs-you",
+        ".agentic-chat-subagent.is-running .agentic-chat-subagent-status",
+      ]),
+    );
+    for (const selector of animated) expect(turnedOff).toContain(selector);
   });
 
   it("fails on a raw hex colour, a px length, and an Obsidian variable in a component rule", () => {
