@@ -138,12 +138,13 @@ describe("multi-tab background approval (effort + notify+label)", function () {
     // The dot pulses slowly: slower than the running pulse (1.4 s).
     const pulse = await browser.execute(() => {
       const dot = document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[0]?.querySelector(".agentic-chat-dot.is-needs-you");
-      if (!dot) return { name: "", seconds: 0 };
+      if (!dot) return { name: "", seconds: 0, playState: "" };
       const style = getComputedStyle(dot);
-      return { name: style.animationName, seconds: parseFloat(style.animationDuration) };
+      return { name: style.animationName, seconds: parseFloat(style.animationDuration), playState: style.animationPlayState };
     });
     expect(pulse.name).toBe("agentic-chat-pulse");
-    expect(pulse.seconds).toBeGreaterThan(1.4);
+    expect(pulse.seconds).toBe(2.8);
+    expect(pulse.playState).toBe("running");
     expect(activeIndex).toBe(1);
 
     // Switching back shows the waiting card in tab one, below its activity line.

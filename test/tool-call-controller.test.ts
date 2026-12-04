@@ -658,7 +658,7 @@ describe("AgentToolCallController", () => {
     await vault.create("Notes/new.md", "created");
     await controller.afterToolCall({ toolCall: { id: "call-1" }, isError: false });
 
-    const fileManager = app.fileManager as { trashFile: (file: TFile) => Promise<void> };
+    const fileManager = app.fileManager as unknown as { trashFile: (file: TFile) => Promise<void> };
     const originalTrashFile = fileManager.trashFile;
     fileManager.trashFile = async () => {
       throw new Error("trash unavailable");
