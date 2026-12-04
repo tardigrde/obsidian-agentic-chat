@@ -10,7 +10,7 @@ import {
   ObsidianSecretStore,
   settingsForStorage,
 } from "../src/secrets/secret-store";
-import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "../src/secrets/legacy-plaintext";
+import { migrateLegacyPlaintextSecrets, unmigratedSecretsLogLine, withUnmigratedSecrets } from "../src/secrets/legacy-plaintext";
 import { clearMcpSecretSlots } from "../src/settings-mcp-edits";
 import { effectiveProxy, proxyConnectionUrl, splitProxyUserinfo } from "../src/network/proxy";
 import { AgenticChatSettingTab } from "../src/settings";
@@ -283,6 +283,20 @@ describe("legacy plaintext secret migration (#285)", () => {
     expect(settings.openrouterApiKey).toBe("legacy-key");
     // The save path still omits plaintext from data.json.
     expect(JSON.stringify(settingsForStorage(settings, new MemorySecretStore()))).not.toContain("legacy-key");
+  });
+
+  it("logs the secret id of a failed write, never the value a store error may echo (#493)", () => {
+    const echoing = {
+      getSecret: () => "",
+      setSecret: (_id: string, value: string) => {
+        throw new Error(`cannot store ${value}`);
+      },
+      deleteSecret: () => undefined,
+    };
+    const failures = migrateLegacyPlaintextSecrets({ openrouterApiKey: "legacy-key" }, echoing);
+    const line = unmigratedSecretsLogLine(failures);
+    expect(line).toContain("agentic-chat-openrouter-api-key");
+    expect(line).not.toContain("legacy-key");
   });
 
 });

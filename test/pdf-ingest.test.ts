@@ -250,7 +250,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
     const adapter = new MemoryAdapter();
     await adapter.write("Research/embeddings.pdf", latin1(PDF_FLATE));
     const { store, writes } = memoryArtifactStore();
-    const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, loadPdf);
+    const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false, loadPdf);
 
     const result = await tool.execute("call-1", {
       path: "Research/embeddings.pdf",
@@ -277,7 +277,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
     const adapter = new MemoryAdapter();
     await adapter.write("Research/source.txt", "not a pdf");
     const { store } = memoryArtifactStore();
-    const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, loadPdf);
+    const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false, loadPdf);
 
     await expect(tool.execute("call-1", { path: "Research/source.txt" })).rejects.toThrow(/Unsupported document format/);
   });
@@ -300,7 +300,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
       },
     };
     const { store } = memoryArtifactStore();
-    const [tool] = createDocumentTools({ vault: { adapter: sized } } as unknown as App, store, loadPdf);
+    const [tool] = createDocumentTools({ vault: { adapter: sized } } as unknown as App, store, () => false, loadPdf);
 
     await expect(tool.execute("call-1", { path: "Research/huge.pdf" })).rejects.toThrow(/too large to import/);
     expect(reads).toBe(0);
@@ -310,7 +310,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
     const adapter = new MemoryAdapter();
     await adapter.write("Research/embeddings.pdf", latin1(PDF_FLATE));
     const { store, writes } = memoryArtifactStore();
-    const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, loadPdf);
+    const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false, loadPdf);
     const controller = new AbortController();
     controller.abort();
 

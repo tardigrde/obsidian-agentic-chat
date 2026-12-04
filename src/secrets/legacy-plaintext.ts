@@ -59,6 +59,14 @@ export function migrateLegacyPlaintextSecrets(stored: unknown, store: SecretStor
 }
 
 /**
+ * The console line for failed migrations: secret ids only. The store's error
+ * object is left out because a store may echo the value it refused (#493).
+ */
+export function unmigratedSecretsLogLine(failures: readonly LegacySecretMigrationFailure[]): string {
+  return `Agentic chat: could not move legacy secrets to secure storage (${failures.map((f) => f.secretId).join(", ")})`;
+}
+
+/**
  * Read-through overlay for hydration: serves values the migration could not
  * write to the store, for this session only. Writes go to the underlying store.
  */

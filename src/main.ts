@@ -37,7 +37,7 @@ import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
 import { ChatView } from "./ui/chat-view";
 import { selectedLines, type LineRange } from "./ui/context-attachments";
 import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from "./secrets/secret-store";
-import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
+import { migrateLegacyPlaintextSecrets, unmigratedSecretsLogLine, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
 import { PluginService } from "./plugins/service";
 import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransition } from "./agent/modes";
 import { SettingsStore } from "./settings-store";
@@ -280,7 +280,7 @@ export default class AgenticChatPlugin extends Plugin {
     // the store refuses stays in memory for this session only.
     const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
     if (unmigrated.length > 0) {
-      console.warn("Agentic chat: could not move legacy secrets to secure storage", unmigrated.map((f) => f.error));
+      console.warn(unmigratedSecretsLogLine(unmigrated));
       new Notice("Could not move your API key to secure storage; it is kept in memory for this session");
     }
     // Read what THIS data.json still carries before mergeSettings drops it, so
