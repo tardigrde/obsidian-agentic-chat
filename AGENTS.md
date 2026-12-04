@@ -82,7 +82,15 @@ Brackets name the script or CI check that enforces a rule.
     green, the verdict is PASS or PASS+NOTES, and either:
     - the PR is low profile: no `src/` change, or a proven `no-behavior-change`
       label; or
+    - the PR is a small bug fix, a docs change, or a small chore (a fixed list,
+      no stats: the owner decided on 2026-12-04); or
     - the owner gave merge authority for this work in the conversation.
+
+    Every other PR waits for the owner's "merge". A change to a claim the
+    owner agreed always needs the owner's ok and the `claims-approved` label.
+    **Review comments (not enforced yet):** every comment from a bot reviewer
+    gets an answer before the merge (valid or not, and how it was fixed), and
+    its thread is resolved either way. No open review thread at merge.
 
 ## Testing
 
