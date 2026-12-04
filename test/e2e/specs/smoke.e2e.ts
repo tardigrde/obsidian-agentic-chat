@@ -321,8 +321,12 @@ describe("agentic-chat smoke", function () {
         (settings) => settings.openaiCompatibleBaseUrl === SMOKE_BASE_URL && settings.openaiCompatibleApiKey === SMOKE_KEY,
         "the Models tab did not save the base URL and key",
       );
-      // The key lives in secret storage, never in data.json.
-      expect(await readSecret(SMOKE_KEY_SECRET_ID)).toBe(SMOKE_KEY);
+      // The key lives in secret storage, never in data.json. The setting is in memory before the secret
+      // write finishes, so wait for the stored value instead of reading it once (CI failed this read: "" vs the key).
+      await browser.waitUntil(async () => (await readSecret(SMOKE_KEY_SECRET_ID)) === SMOKE_KEY, {
+        timeout: 5_000,
+        timeoutMsg: "the API key did not reach secret storage",
+      });
       expect(JSON.stringify(await readStoredData())).not.toContain(SMOKE_KEY);
 
       await closeAgenticChatSettings();
