@@ -1,4 +1,4 @@
-import { type App, type Component, MarkdownRenderer, Notice, setIcon } from "obsidian";
+import { type App, type Component, MarkdownRenderer, setIcon } from "obsidian";
 import {
   MAX_SOURCE_CHIPS,
   assistantImageSourcePath,
@@ -13,6 +13,7 @@ import {
 import type { ActivityLine, ReasoningEntry } from "./activity-line";
 import { acHook } from "./test-hooks";
 import type { AskUserDetails } from "../tools/ask-user-tool";
+import { showErrorNotice, showNotice } from "./notifications";
 
 export interface BubbleActions {
   /** Re-run the conversation's last user turn. */
@@ -370,9 +371,9 @@ export class AssistantBubble {
   private async copy(): Promise<void> {
     try {
       await navigator.clipboard.writeText(this.markdown);
-      new Notice("Response copied.");
+      showNotice("Response copied.");
     } catch {
-      new Notice("Could not copy to clipboard.");
+      showErrorNotice("Could not copy to clipboard.");
     }
   }
 }

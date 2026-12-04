@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
-import { type App, type Component, Notice } from "obsidian";
+import { type App, type Component } from "obsidian";
 import { errorMessage } from "../utils/errors";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
@@ -31,6 +31,7 @@ import { openSystemUrl } from "../platform/system-browser";
 import { isPinnedToBottom } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
+import { showErrorNotice } from "./notifications";
 
 /** Cap inline image thumbnails per user bubble so a turn can't flood the pane. */
 const MAX_USER_IMAGE_THUMBS = 8;
@@ -601,7 +602,7 @@ export class TranscriptView {
     try {
       await openSystemUrl(target);
     } catch (error) {
-      new Notice(`Could not open link: ${errorMessage(error)}`);
+      showErrorNotice(`Could not open link: ${errorMessage(error)}`);
     }
   }
 
