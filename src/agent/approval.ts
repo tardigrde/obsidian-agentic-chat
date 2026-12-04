@@ -1,4 +1,4 @@
-import { mcpToolPrefix } from "../mcp/tools";
+import { mcpToolPrefix } from "../mcp/tool-names";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 
 /** Per-tool gate: run freely, ask the user, or refuse outright. */
