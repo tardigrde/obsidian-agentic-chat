@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Platform, Setting } from "obsidian";
+import { App, Modal, Platform, Setting } from "obsidian";
 import type { PluginService } from "../plugins/service";
 import type { InstallResult } from "../plugins/import/install";
 import { extractArchive, looksGzip, looksZip, safeArchivePath, type FileTree } from "../plugins/import/archive";
@@ -6,6 +6,7 @@ import { reRootTree } from "../plugins/import/shared";
 import { stripSingleTopLevelDir } from "../plugins/import/url-source";
 import { sniffSource, type MarketplaceSourceEntry } from "../plugins/import/sniff";
 import { errorMessage } from "../utils/errors";
+import { showNotice } from "./notifications";
 
 /**
  * The Install plugin modal: install from a GitHub/archive URL, a vault folder
@@ -206,5 +207,5 @@ export function noticeInstallResult(result: InstallResult): void {
     `${result.mcpServers} MCP server${result.mcpServers === 1 ? "" : "s"}`,
     `${result.files} files`,
   ];
-  new Notice(`${parts.join(" · ")}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
+  showNotice(`${parts.join(" · ")}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
 }

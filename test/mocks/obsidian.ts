@@ -38,7 +38,10 @@ export class App {
 export class Notice {
   /** Every notice constructed in a test file, for counting and message assertions. */
   static readonly instances: Notice[] = [];
-  constructor(public message: string) {
+  constructor(
+    public message: string,
+    public timeout?: number,
+  ) {
     Notice.instances.push(this);
   }
   setMessage(message: string): this {
