@@ -1,4 +1,4 @@
-import { App, Modal, Notice, setIcon } from "obsidian";
+import { App, Modal, setIcon } from "obsidian";
 import type { SessionInfo } from "../session/session-manager";
 import { confirmWithModal } from "./confirm-modal";
 import {
@@ -10,6 +10,7 @@ import {
   sessionRenameDraft,
   sessionRows,
 } from "./session-list-state";
+import { showErrorNotice } from "./notifications";
 
 export { filterSessions } from "./session-list-state";
 
@@ -170,7 +171,7 @@ export class SessionListModal extends Modal {
       // row back so the list matches reality and tell the user it failed.
       this.sessions = restoreSessionAt(this.sessions, session, index);
       this.renderList();
-      new Notice("Failed to delete conversation.");
+      showErrorNotice("Failed to delete conversation.");
     }
   }
 
@@ -202,7 +203,7 @@ export class SessionListModal extends Modal {
           Object.assign(session, applySessionRename(session, next));
         } catch (error) {
           console.error("Agentic chat: failed to rename session", error);
-          new Notice("Failed to rename conversation.");
+          showErrorNotice("Failed to rename conversation.");
         }
       }
       this.renderList();

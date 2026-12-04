@@ -1,4 +1,5 @@
-import { Notice, TFile, TFolder, type App } from "obsidian";
+import { TFile, TFolder, type App } from "obsidian";
+import { showErrorNotice, showNotice } from "./notifications";
 
 /**
  * Open a vault path from the chat: a note opens, a folder is revealed in the
@@ -19,7 +20,7 @@ export function openVaultPath(app: App, target: string, newLeaf = false): void {
   }
   const file = entry instanceof TFile ? entry : resolveLink(app, linkpath);
   if (!file) {
-    new Notice(`Not found in the vault: ${linkpath}`);
+    showErrorNotice(`Not found in the vault: ${linkpath}`);
     return;
   }
   void app.workspace.openLinkText(`${file.path}${subpath}`, "", newLeaf);
@@ -46,5 +47,5 @@ function revealFolder(app: App, folder: TFolder): void {
   }).internalPlugins;
   const explorer = plugins?.getPluginById?.("file-explorer")?.instance;
   if (explorer?.revealInFolder) explorer.revealInFolder(folder);
-  else new Notice(`${folder.path} is a folder.`);
+  else showNotice(`${folder.path} is a folder.`);
 }

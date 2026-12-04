@@ -1,12 +1,4 @@
-import {
-  ButtonComponent,
-  Notice,
-  TFile,
-  TFolder,
-  ToggleComponent,
-  type SettingDefinitionItem,
-  type SettingDefinitionRender,
-} from "obsidian";
+import { ButtonComponent, TFile, TFolder, ToggleComponent, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import type { LoadedPlugin } from "./plugins/loader";
 import { block, headingRow, renderItemsInto, row } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
@@ -14,6 +6,7 @@ import { FolderSuggestModal } from "./ui/folder-suggest";
 import { InstallPluginModal, noticeInstallResult } from "./ui/install-plugin-modal";
 import { NewSkillModal } from "./ui/new-skill-modal";
 import type { SettingsTabHost } from "./settings-tab-host";
+import { showErrorNotice, showNotice } from "./ui/notifications";
 
 export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   const items: SettingDefinitionItem[] = [
@@ -187,8 +180,8 @@ export function pluginRowDefinition(
       .setDestructive()
       .onClick(async () => {
         const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);
-        if (existed) new Notice(`Removed agent plugin "${plugin.name}".`);
-        else new Notice(`Agent plugin "${plugin.name}" was already deleted on disk — settings cleaned.`);
+        if (existed) showNotice(`Removed agent plugin "${plugin.name}".`);
+        else showNotice(`Agent plugin "${plugin.name}" was already deleted on disk — settings cleaned.`);
         host.invalidatePluginLoad();
         await host.save();
         host.redraw();
@@ -244,7 +237,7 @@ export function openInstallModal(host: SettingsTabHost): void {
 export function openInVault(host: SettingsTabHost, path: string): void {
   const entry = host.app.vault.getAbstractFileByPath(path);
   if (!entry) {
-    new Notice(`Agentic Chat: ${path} no longer exists.`);
+    showErrorNotice(`Agentic Chat: ${path} no longer exists.`);
     return;
   }
   const vault = host.app.vault as unknown as { open?: (path: string) => Promise<void> };
