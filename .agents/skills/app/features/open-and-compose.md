@@ -2,19 +2,19 @@
 
 ## Claims
 
-Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+Plain promises to a user (agreed on the date in the Status column; `draft` until the owner agrees; see [README](./README.md#claims)).
 
 | ID | Claim | Status | Tests |
 |---|---|---|---|
-| OPEN-1 | Press Enter with text in the composer and the message sends while the agent is idle. | draft | `test/e2e/specs/composer-paths.e2e.ts#sends with Enter while the agent is idle` |
-| OPEN-2 | Press Shift+Enter to add a new line without sending the message. | draft | `test/e2e/specs/composer-paths.e2e.ts#inserts a newline with Shift+Enter without sending` |
-| OPEN-3 | Send selection to chat puts the selected editor lines in the composer and sends nothing. | draft | `test/e2e/specs/smoke.e2e.ts#puts selected editor lines into the composer and sends nothing` |
-| OPEN-4 | The active note goes to the model as a pointer, not as a full attachment. | draft | `test/e2e/specs/smoke.e2e.ts#shows no active-note chip for any note (the model gets a pointer, not a chip) (U7 #4)`, `test/context-builder.test.ts#points at the active note without sending its text, and attaches explicit notes in full (U7 #4)` |
-| OPEN-5 | An ignored (private) note is not attached or named to the model automatically. | draft | `test/e2e/specs/runtime-behavior.e2e.ts#does not auto-attach an ignored active note` |
-| OPEN-6 | Type `/sta` and the autocomplete menu opens above the input card, fully visible. | draft | `test/e2e/specs/smoke.e2e.ts#renders the /sta autocomplete menu above the input card, fully visible` |
-| OPEN-7 | Click the attach button and it adds `@` and opens the note picker. | draft | `test/e2e/specs/design-tokens.e2e.ts#opens the @ note picker from the attach button` |
-| OPEN-8 | Press Ctrl+W in the composer to delete the previous word and keep the chat pane open. | draft | `test/e2e/specs/chat-ui-u3.e2e.ts#U3 #7: Ctrl+W in the composer deletes the previous word and keeps the pane open` |
-| OPEN-9 | On a phone in the sidebar drawer, the composer stays above the keyboard. | draft | `test/e2e/specs/mobile-viewport.e2e.ts#lifts the composer above the keyboard in the sidebar drawer (U7 #1)` |
+| OPEN-1 | Press Enter with text in the composer and the message sends while the agent is idle. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#sends with Enter while the agent is idle` |
+| OPEN-2 | Press Shift+Enter to add a new line without sending the message. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#inserts a newline with Shift+Enter without sending` |
+| OPEN-3 | Send selection to chat puts the selected editor lines in the composer and sends nothing. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#puts selected editor lines into the composer and sends nothing` |
+| OPEN-4 | The active note goes to the model as a pointer, not as a full attachment. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#shows no active-note chip for any note (the model gets a pointer, not a chip) (U7 #4)`, `test/context-builder.test.ts#points at the active note without sending its text, and attaches explicit notes in full (U7 #4)` |
+| OPEN-5 | An ignored (private) note is not attached or named to the model automatically. | agreed 2026-12-04 | `test/e2e/specs/runtime-behavior.e2e.ts#does not auto-attach an ignored active note` |
+| OPEN-6 | Type `/sta` and the autocomplete menu opens above the input card, fully visible. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#renders the /sta autocomplete menu above the input card, fully visible` |
+| OPEN-7 | Click the attach button and it adds `@` and opens the note picker. | agreed 2026-12-04 | `test/e2e/specs/design-tokens.e2e.ts#opens the @ note picker from the attach button` |
+| OPEN-8 | Press Ctrl+W in the composer to delete the previous word and keep the chat pane open. | agreed 2026-12-04 | `test/e2e/specs/chat-ui-u3.e2e.ts#U3 #7: Ctrl+W in the composer deletes the previous word and keeps the pane open` |
+| OPEN-9 | On a phone in the sidebar drawer, the composer stays above the keyboard. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#lifts the composer above the keyboard in the sidebar drawer (U7 #1)` |
 
 ## Sub-features
 

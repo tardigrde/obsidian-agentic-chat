@@ -14,18 +14,22 @@ describe("writeFileAtomically under the crash lens", () => {
       files: { "folder/note.md": "old" },
       folders: ["folder"],
       write: (adapter) => writeFileAtomically(data(adapter), "folder/note.md", "new"),
-      check: async (adapter) => {
-        expect(["old", "new"]).toContain(await adapter.read("folder/note.md"));
+      check: async (adapter, _step, finished) => {
+        expect(finished ? ["new"] : ["old", "new"]).toContain(await adapter.read("folder/note.md"));
+        if (finished) expect(await adapter.exists("folder/note.md.tmp")).toBe(false);
       },
     });
     expect(steps).toBe(2); // write the temp file, rename it over the target
   });
 
-  it("leaves the same files when it runs twice", async () => {
-    const { once, twice } = await runOnceAndTwice({ "note.md": "old" }, (adapter) => writeFileAtomically(data(adapter), "note.md", "new"));
-    expect(twice).toEqual(once);
-    expect(once).toEqual({ "note.md": "new" });
-  });
+  for (const renameOverwrites of [true, false]) {
+    it(`leaves the same files when it runs twice (rename overwrites: ${renameOverwrites})`, async () => {
+      const write = (adapter: FakeAdapter) => writeFileAtomically(data(adapter), "note.md", "new");
+      const { once, twice } = await runOnceAndTwice({ "note.md": "old" }, write, { renameOverwrites });
+      expect(twice).toEqual(once);
+      expect(once).toEqual({ "note.md": "new" });
+    });
+  }
 
   it("keeps the new bytes in the temp file when a crash hits the remove-then-rename fallback", async () => {
     // Known gap (BRAIN-44 follow-up): on an adapter that refuses to rename over
@@ -39,8 +43,13 @@ describe("writeFileAtomically under the crash lens", () => {
       folders: ["folder"],
       options: { renameOverwrites: false },
       write: (adapter) => writeFileAtomically(data(adapter), "folder/note.md", "new"),
-      check: async (adapter) => {
+      check: async (adapter, _step, finished) => {
         const content = await adapter.read("folder/note.md").catch(() => null);
+        if (finished) {
+          expect(content).toBe("new");
+          expect(await adapter.exists("folder/note.md.tmp")).toBe(false);
+          return;
+        }
         if (content === null) {
           expect(await adapter.read("folder/note.md.tmp")).toBe("new");
           outcomes.add("only-in-temp");
