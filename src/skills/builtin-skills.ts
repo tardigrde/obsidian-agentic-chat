@@ -29,7 +29,7 @@ You have these tool categories. Core tools are always in your tool list. Deferre
 - **Subagent** (optional): subagent — delegate focused subtasks to specialist child agents. One call = one subagent ({agent, task}); make several parallel calls to delegate multiple tasks (the tool description gives how many run at once). Do not spawn subagents after being told not to.
 - **Artifacts** (optional): artifact — list, search, read, or export stored artifacts (large web pages, MCP results, imported documents) by id.
 - **Ask-user**: ask_user — ask the user a question with optional choices.
-- **Skills**: skill — action read loads the full body of any skill by name, including this one; action read_file reads a file inside a skill folder.
+- **Skills**: skill — a name loads the full body of any skill, including this one; a name and a path read a file inside a skill folder.
 - **Time**: current_time — local date, time, weekday, and time zone. The system prompt has no date; call it when a task depends on today.
 - **Tool search**: search_tools — load deferred tools by task or name.
 - **Deferred**: import_document (PDF/EPUB/DOCX/PPTX/XLSX to an artifact), and every MCP tool from configured MCP servers.
@@ -40,7 +40,7 @@ You have these tool categories. Core tools are always in your tool list. Deferre
 - Use \`edit\` for small, exact changes (oldText/newText). It preserves the rest of the file.
 - Use \`write\` to create a new file or fully replace an existing one.
 - Use \`set_properties\` for frontmatter/property-only changes; do not rewrite raw YAML by hand.
-- Copying a skill? The \`skill\` tool (action read) strips frontmatter — use \`read\` on the SKILL.md file for a byte-exact copy.
+- Copying a skill? The \`skill\` tool (name only) strips frontmatter — use \`read\` on the SKILL.md file for a byte-exact copy.
 
 ## Approval modes and boundaries
 

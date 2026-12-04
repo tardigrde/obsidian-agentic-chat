@@ -15,9 +15,10 @@ describe("skill tool: action read", () => {
   const skills = [SELF_KNOWLEDGE_SKILL, DEEP_RESEARCH_SKILL];
   const tool = createSkillTool(noApp, skills);
 
-  it("declares action as a schema enum, so a wrong action fails validation before execution", () => {
-    const action = (tool.parameters as unknown as { properties: Record<string, { enum?: string[] }> }).properties.action;
-    expect(action.enum).toEqual(["read", "read_file"]);
+  it("declares action as an optional schema enum, so a wrong action fails validation before execution", () => {
+    const schema = tool.parameters as unknown as { required?: string[]; properties: Record<string, { enum?: string[] }> };
+    expect(schema.properties.action?.enum).toEqual(["read", "read_file"]);
+    expect(schema.required).toEqual(["name"]);
   });
 
   it("returns the full skill content for a matching name", async () => {
@@ -141,5 +142,46 @@ describe("skill tool: a folder whose name starts with '(' (review of #429)", () 
     const skill = { name: "notes", description: "Notes.", content: "# Notes", filePath: "(Private)/skills/notes/SKILL.md" };
     const tool = createSkillTool(noApp, [skill], createPrivateMatcher("(Private)/"));
     await expect(tool.execute("call-1", { action: "read", name: "notes" })).rejects.toThrow(/is private/);
+  });
+});
+
+describe("skill tool: one read, with an optional path", () => {
+  const skillPath = ".agentic-plugins/notes/skills/notes";
+  const skill = { name: "notes", description: "Note helpers.", content: "# Notes body", filePath: `${skillPath}/SKILL.md` };
+
+  async function appWithFiles(): Promise<App> {
+    const app = new FakeApp();
+    await app.vault.createFolder(`${skillPath}/references`);
+    await app.vault.create(`${skillPath}/references/api.md`, "line one\nline two\nline three");
+    return app as unknown as App;
+  }
+
+  it("a name alone reads the skill's instructions, with no action", async () => {
+    const tool = createSkillTool(await appWithFiles(), [skill]);
+    expect(textOf(await tool.execute("c1", { name: "notes" }))).toContain("Notes body");
+  });
+
+  it("a name and a path read a file inside the skill folder, with no action", async () => {
+    const tool = createSkillTool(await appWithFiles(), [skill]);
+    const result = await tool.execute("c2", { name: "notes", path: "references/api.md", offset: 2, limit: 1 });
+    expect(textOf(result)).toContain("line two");
+    expect(textOf(result)).not.toContain("line three");
+  });
+
+  it("the old read_file action with a path still reads the file", async () => {
+    const tool = createSkillTool(await appWithFiles(), [skill]);
+    const result = await tool.execute("c3", { action: "read_file", name: "notes", path: "references/api.md" });
+    expect(textOf(result)).toContain("line one");
+  });
+
+  it("the old read action with a path now reads the file instead of ignoring the path", async () => {
+    const tool = createSkillTool(await appWithFiles(), [skill]);
+    const result = await tool.execute("c4", { action: "read", name: "notes", path: "references/api.md" });
+    expect(textOf(result)).toContain("line two");
+  });
+
+  it("a private file inside the skill folder stays unreadable through the merged call", async () => {
+    const tool = createSkillTool(await appWithFiles(), [skill], createPrivateMatcher(`${skillPath}/references`));
+    await expect(tool.execute("c5", { name: "notes", path: "references/api.md" })).rejects.toThrow(/is private/);
   });
 });
