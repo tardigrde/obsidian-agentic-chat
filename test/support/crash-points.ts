@@ -86,8 +86,11 @@ export interface CrashScenario {
   prepare?: (adapter: FakeAdapter) => Promise<void>;
   /** The write under test. It may throw: a crash rejects it. */
   write: (adapter: FakeAdapter) => Promise<unknown>;
-  /** After a restart: load and assert that the user's data is intact. */
-  check: (adapter: FakeAdapter, step: number) => Promise<void>;
+  /**
+   * After a restart: load and assert that the user's data is intact.
+   * `finished` is true on the run where the write completed: assert the new state there.
+   */
+  check: (adapter: FakeAdapter, step: number, finished: boolean) => Promise<void>;
   options?: CrashOptions;
 }
 
@@ -109,7 +112,7 @@ export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps
   const steps = counter.operations - before;
   if (steps === 0) throw new Error("the write did no file operation: nothing to crash");
   try {
-    await scenario.check(counter.restart(), steps + 1);
+    await scenario.check(counter.restart(), steps + 1, true);
   } catch (error) {
     throw new Error(`after the write finished (${steps} file operations): ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
@@ -123,7 +126,7 @@ export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps
     // A write that takes another path on this run would skip the crash: a test bug.
     if (!adapter.dead) throw new Error(`the write finished before file operation ${step} of ${steps}: it does not run the same steps each time`);
     try {
-      await scenario.check(adapter.restart(), step);
+      await scenario.check(adapter.restart(), step, false);
     } catch (error) {
       throw new Error(`after a crash at file operation ${step} of ${steps}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
@@ -138,12 +141,13 @@ export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps
 export async function runOnceAndTwice(
   files: Record<string, string>,
   write: (adapter: FakeAdapter) => Promise<unknown>,
+  options: CrashOptions = {},
 ): Promise<{ once: Record<string, string>; twice: Record<string, string> }> {
-  const once = new CrashingAdapter(new Map(Object.entries(files)), new Set(), 0);
+  const once = new CrashingAdapter(new Map(Object.entries(files)), new Set(), 0, options);
   await write(once);
   // A write that changes nothing would look safe to repeat: a test bug.
   if (once.operations === 0) throw new Error("the write did no file operation: nothing to compare");
-  const twice = new FakeAdapter(files);
+  const twice = new CrashingAdapter(new Map(Object.entries(files)), new Set(), 0, options);
   await write(twice);
   await write(twice);
   return { once: Object.fromEntries(once.files), twice: Object.fromEntries(twice.files) };

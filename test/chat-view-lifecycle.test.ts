@@ -26,6 +26,32 @@ describe("ChatView async lifecycle", () => {
     expect(sendPrompt).not.toHaveBeenCalled();
   });
 
+  it("cancels the queue when the draft text is cleared, and keeps it while text remains", () => {
+    vi.stubGlobal("InputEvent", class {});
+    const typing = { instanceOf: () => false } as unknown as UIEvent;
+    const make = () =>
+      chatViewHarness({
+        state: { queuedPromptArmed: true },
+        chromeOwner: { syncSendAvailability: vi.fn() },
+        composerOwner: { pendingChipPreview: "queued text" },
+        statusEl: { setText: vi.fn() },
+        renderChips: vi.fn(),
+        syncChrome: vi.fn(),
+      }) as unknown as {
+        tabs: { state: ChatTabWorkingState }[];
+        reconcileQueuedInput: (value: string, event: UIEvent) => void;
+      };
+
+    const edited = make();
+    edited.reconcileQueuedInput("queued text, edited", typing);
+    expect(edited.tabs[0].state.queuedPromptArmed).toBe(true);
+
+    const cleared = make();
+    cleared.reconcileQueuedInput("   ", typing);
+    expect(cleared.tabs[0].state.queuedPromptArmed).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
   it("propagates a failed delete so the history list can restore the row", async () => {
     const failure = new Error("delete failed");
     const view = chatViewHarness({

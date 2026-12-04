@@ -28,12 +28,13 @@ describe("session rewrite under the crash lens", () => {
           await sm.loadSession(sessionPath);
           await sm.rewriteMessages([user("first")]);
         },
-        check: async (adapter) => {
+        check: async (adapter, _step, finished) => {
           const sm = manager(adapter);
           await sm.loadSession(sessionPath);
           const texts = sm.buildSessionContext().messages.map((message) => JSON.stringify((message as { content: unknown }).content));
           const as = (...items: string[]) => items.map((text) => JSON.stringify([{ type: "text", text }]));
-          expect([as("first"), as("first", "second", "third")]).toContainEqual(texts);
+          // Mid-write: the old or the new transcript. Finished: the new one.
+          expect(finished ? [as("first")] : [as("first"), as("first", "second", "third")]).toContainEqual(texts);
         },
       });
       expect(steps).toBeGreaterThan(1);

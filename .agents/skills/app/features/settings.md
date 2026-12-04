@@ -2,19 +2,20 @@
 
 ## Claims
 
-Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+Plain promises to a user (agreed on the date in the Status column; `draft` until the owner agrees; see [README](./README.md#claims)).
 
 | ID | Claim | Status | Tests |
 |---|---|---|---|
-| SET-1 | Settings shows exactly three tabs: Models, Agent, and Advanced. | draft | `test/e2e/specs/settings-ui.e2e.ts#shows exactly three tabs and groups the advanced sections` |
-| SET-2 | An API key typed in settings is stored in Obsidian secret storage, not in data.json. | draft | `test/e2e/specs/settings-ui.e2e.ts#persists provider, API key, base URL, and model through the Models tab`, `test/e2e/specs/smoke.e2e.ts#keeps a settings change after close and reopen, with the key out of data.json` |
-| SET-3 | A stored secret shows as dots, never as its value. | draft | `test/e2e/specs/settings-ui.e2e.ts#shows a stored secret as dots instead of an empty field`, `test/settings-definitions.test.ts#shows dots when a value is stored, and never puts the value in the field` |
-| SET-4 | A setting change survives closing and reopening the settings window. | draft | `test/e2e/specs/settings-ui.e2e.ts#keeps one changed setting per tab after close and reopen` |
-| SET-5 | Each tool has its own approval row with its real default. | draft | `test/e2e/specs/settings-ui.e2e.ts#shows one approval row per tool with the real default label`, `test/settings-definitions.test.ts#keys every per-tool approval row by a real catalog tool and shows its real default` |
-| SET-6 | The plugin starts in Safe mode, and permission mode is not a saved setting. | draft | `test/e2e/specs/settings-ui.e2e.ts#has no Permission mode setting row and starts in Safe`, `test/plugin-mode-broadcast.test.ts#starts in Safe even when an old data.json stored a mode` |
-| SET-7 | An older data.json loads, keeps saved secrets, and moves plaintext secrets to secret storage. | draft | `test/e2e/specs/settings-migration.e2e.ts#loads existing data.json, heals legacy fields, and migrates plaintext secrets`, `test/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` |
-| SET-8 | The settings tab stays usable at phone width. | draft | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` |
-| SET-9 | A proxy password typed in a proxy URL moves to secret storage. | draft | `test/e2e/specs/settings-ui.e2e.ts#moves a proxy password typed in the Advanced tab to secret storage (#471)`, `test/secret-store.test.ts#never writes credentials typed in the settings UI to data.json` |
+| SET-1 | Settings shows exactly three tabs: Models, Agent, and Advanced. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#shows exactly three tabs and groups the advanced sections` |
+| SET-2 | An API key typed in settings is stored in Obsidian secret storage, not in data.json. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#persists provider, API key, base URL, and model through the Models tab`, `test/e2e/specs/smoke.e2e.ts#keeps a settings change after close and reopen, with the key out of data.json` |
+| SET-3 | A stored secret shows as dots, never as its value. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#shows a stored secret as dots instead of an empty field`, `test/settings-definitions.test.ts#shows dots when a value is stored, and never puts the value in the field` |
+| SET-4 | A setting change survives closing and reopening the settings window. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#keeps one changed setting per tab after close and reopen` |
+| SET-5 | Each tool has its own approval row with its real default. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#shows one approval row per tool with the real default label`, `test/settings-definitions.test.ts#keys every per-tool approval row by a real catalog tool and shows its real default` |
+| SET-6 | The plugin starts in Safe mode, and permission mode is not a saved setting. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#has no Permission mode setting row and starts in Safe`, `test/plugin-mode-broadcast.test.ts#starts in Safe even when an old data.json stored a mode` |
+| SET-7 | An older data.json loads, keeps saved secrets, and moves plaintext secrets to secret storage. | agreed 2026-12-04 | `test/e2e/specs/settings-migration.e2e.ts#loads existing data.json, heals legacy fields, and migrates plaintext secrets`, `test/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` |
+| SET-8 | The settings tab stays usable at phone width. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` |
+| SET-9 | A proxy password typed in a proxy URL moves to secret storage. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#moves a proxy password typed in the Advanced tab to secret storage (#471)`, `test/secret-store.test.ts#never writes credentials typed in the settings UI to data.json` |
+| SET-10 | The Safe or YOLO switch is not saved. It applies to every chat tab until you change it or restart Obsidian, and the plugin starts in Safe mode every time. | agreed 2026-12-04 | `test/plugin-mode-broadcast.test.ts#never saves a switch to YOLO: a settings save writes no mode, and the next start is Safe`, `test/plugin-mode-broadcast.test.ts#refreshes every open chat view and notifies listeners once on a mode change` |
 
 ## Sub-features
 
