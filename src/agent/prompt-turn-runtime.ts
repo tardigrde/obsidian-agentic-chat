@@ -1,3 +1,4 @@
+import { ledgerSpent } from "./spend-ledger";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
 import type { AgentConversation } from "./conversation";
@@ -122,6 +123,8 @@ export class AgentPromptTurnRuntime {
       provider: settings.provider,
       spendCapUsd: settings.notifications.costCapUsd,
       sessionCostUsd: this.options.getSessionCostUsd(),
+      totalCapUsd: settings.notifications.totalCapUsd,
+      totalSpentUsd: ledgerSpent(settings.spendLedger),
     });
   }
 }

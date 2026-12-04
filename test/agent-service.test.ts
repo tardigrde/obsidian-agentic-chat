@@ -1685,6 +1685,37 @@ describe("AgentService", () => {
     expect(service.getMessages().map((message) => message.role)).toEqual(["user", "assistant"]);
   });
 
+  it("counts spend across conversations and blocks every tab at the all-conversations cap", async () => {
+    const reply = () => scriptedCostStreamFn([{ content: [{ type: "text", text: "ok" }], stopReason: "stop", costTotal: 0.02 }]);
+    const tabA = makeService(reply());
+    const tabB = makeService(reply());
+    // Two tabs of one plugin share one settings object and one ledger.
+    const shared = tabA.settings;
+    shared.notifications = { enabled: true, costAlertUsd: 0, costCapUsd: 0, totalCapUsd: 0.03 };
+    shared.spendLedger = { days: {} };
+    tabB.settings.notifications = shared.notifications;
+    tabB.settings.spendLedger = shared.spendLedger;
+
+    await tabA.service.sendPrompt("one"); // 0.02 spent: under the cap
+    await tabB.service.sendPrompt("two"); // allowed: 0.02 < 0.03 at send time; 0.04 spent after it
+    expect(Object.values(shared.spendLedger.days).reduce((sum, usd) => sum + usd, 0)).toBeCloseTo(0.04, 6);
+
+    await tabA.service.sendPrompt("three"); // blocked by the total, though this conversation spent only 0.02
+    expect(tabA.service.getError()).toMatch(/across all conversations/i);
+    expect(tabA.service.getMessages().map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("keeps counting spend after a conversation is deleted", async () => {
+    const tab = makeService(scriptedCostStreamFn([{ content: [{ type: "text", text: "ok" }], stopReason: "stop", costTotal: 0.02 }]));
+    tab.settings.spendLedger = { days: {} };
+    tab.settings.notifications = { enabled: true, costAlertUsd: 0, costCapUsd: 0, totalCapUsd: 0.01 };
+    await tab.service.sendPrompt("one");
+    await tab.service.newSession(); // the old conversation's messages are gone from this tab
+    expect(tab.service.getSessionUsage().cost?.total ?? 0).toBe(0);
+    await tab.service.sendPrompt("two");
+    expect(tab.service.getError()).toMatch(/across all conversations/i);
+  });
+
   it("aborts an in-flight turn once the running turn crosses the spend cap", async () => {
     // Turn 1 is a tool call that already costs 0.02 (> the 0.01 cap); the loop
     // must abort after that turn instead of proceeding to a second turn.

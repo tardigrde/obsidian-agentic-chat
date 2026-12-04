@@ -33,6 +33,7 @@ import {
   proxySecretIdSetting,
 } from "./network/proxy";
 import { normalizeAllowedHosts } from "./tools/web-allowlist";
+import { emptySpendLedger, healSpendLedger, type SpendLedger } from "./agent/spend-ledger";
 import {
   DEFAULT_OBSERVABILITY_SETTINGS,
   healObservabilitySettings,
@@ -110,6 +111,8 @@ export interface AgenticChatSettings {
   ignoredGlobs: string;
   /** Background notification preferences (toasts for agent/context/cost signals). */
   notifications: NotificationSettings;
+  /** What every conversation has spent, in per-day buckets; the all-conversations cap reads it. */
+  spendLedger: SpendLedger;
   /** Auto-compaction: summarize old turns as the context window fills. */
   compaction: CompactionSettings;
   /** Optional plugin-owned HTTP proxy for request paths the plugin controls. */
@@ -163,6 +166,8 @@ export interface NotificationSettings {
   costAlertUsd: number;
   /** Hard cap: block new turns (and abort the running one) once session cost reaches this USD. 0 disables. */
   costCapUsd: number;
+  /** Hard cap on what all conversations together have spent (all time, see spend-ledger.ts). 0 disables. */
+  totalCapUsd: number;
 }
 
 export const THINKING_LEVELS: ThinkingLevel[] = THINKING_LEVEL_ORDER;
@@ -187,7 +192,8 @@ export const DEFAULT_SETTINGS: AgenticChatSettings = {
   approval: DEFAULT_APPROVAL_SETTINGS,
   plugins: DEFAULT_PLUGIN_SETTINGS,
   ignoredGlobs: "",
-  notifications: { enabled: true, costAlertUsd: 0, costCapUsd: 0 },
+  notifications: { enabled: true, costAlertUsd: 0, costCapUsd: 0, totalCapUsd: 0 },
+  spendLedger: emptySpendLedger(),
   compaction: { enabled: true },
   network: {
     ...DEFAULT_PROXY_SETTINGS,
@@ -213,6 +219,7 @@ export const DEFAULT_SETTINGS: AgenticChatSettings = {
 const SETTING_NUMBER_RANGES: Readonly<Record<string, readonly [number, number]>> = {
   "notifications.costAlertUsd": [0, Number.POSITIVE_INFINITY],
   "notifications.costCapUsd": [0, Number.POSITIVE_INFINITY],
+  "notifications.totalCapUsd": [0, Number.POSITIVE_INFINITY],
 };
 
 /** Version of a stored data.json; pre-versioning files are format 1. */
@@ -279,6 +286,7 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
     privacy: { ...DEFAULT_SETTINGS.privacy, ...(stored?.privacy ?? {}) },
     approval: keepUnknownKeys(stored?.approval, healApprovalSettings(stored?.approval), ["workingDirs"]),
     notifications: { ...DEFAULT_SETTINGS.notifications, ...stored?.notifications },
+    spendLedger: healSpendLedger(stored?.spendLedger),
     compaction: { ...DEFAULT_SETTINGS.compaction, ...stored?.compaction },
     network: keepUnknownKeys(stored?.network, healNetworkSettings(stored?.network)),
     web: {
