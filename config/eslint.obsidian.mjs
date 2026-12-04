@@ -54,6 +54,11 @@ export default defineConfig([
             { from: "lib", name: "caretRangeFromPoint" },
             { from: "package", package: "obsidian", name: "display" },
             { from: "file", name: "display" },
+            // obsidian 1.16 deprecates instanceOf() for plain instanceof, which then works across
+            // windows. minAppVersion is 1.13.0, where plain instanceof fails for popout-window
+            // elements, so keep instanceOf() until minAppVersion reaches 1.16 (a contract break).
+            { from: "package", package: "obsidian", name: "instanceOf" },
+            { from: "file", name: "instanceOf" },
           ],
         },
       ],
