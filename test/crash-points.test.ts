@@ -41,6 +41,19 @@ describe("crashAtEveryStep", () => {
     await expect(crashAtEveryStep(scenario)).rejects.toThrow(/after the write finished \(2 file operations\)/);
   });
 
+  it("catches a write that never replaces the file, when the check asserts the finished state", async () => {
+    const scenario = {
+      files: { "note.md": "old" },
+      write: async (adapter: FakeAdapter) => {
+        await adapter.write("note.md.tmp", "new"); // seeded bug: the rename never happens
+      },
+      check: async (adapter: FakeAdapter, _step: number, finished: boolean) => {
+        expect(finished ? ["new"] : ["old", "new"]).toContain(await adapter.read("note.md"));
+      },
+    };
+    await expect(crashAtEveryStep(scenario)).rejects.toThrow(/after the write finished/);
+  });
+
   it("refuses a write that does not run the same steps each time", async () => {
     let runs = 0;
     const scenario = {
