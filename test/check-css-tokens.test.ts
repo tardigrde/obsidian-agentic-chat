@@ -12,6 +12,18 @@ describe("css token rule", () => {
     expect(declarations(styles).length).toBeGreaterThan(500);
   });
 
+  it("puts the reduced-motion block after every animation rule, so it wins the cascade", () => {
+    const reduced = styles.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    const lastAnimation = styles.lastIndexOf("animation: agentic-chat-");
+    expect(reduced).toBeGreaterThan(-1);
+    expect(lastAnimation).toBeGreaterThan(-1);
+    expect(reduced).toBeGreaterThan(lastAnimation);
+    const block = styles.slice(reduced);
+    for (const selector of [".agentic-chat-dot.is-running", ".agentic-chat-dot.is-needs-you", ".agentic-chat-subagent.is-running .agentic-chat-subagent-status"]) {
+      expect(block).toContain(selector);
+    }
+  });
+
   it("fails on a raw hex colour, a px length, and an Obsidian variable in a component rule", () => {
     const errors = checkCssTokens(`
       .agentic-chat-x {

@@ -728,18 +728,6 @@ body.is-mobile,
   }
 }
 
-/* Users with OS-level reduced motion get no spinners, pulses, or pop-ins. */
-@media (prefers-reduced-motion: reduce) {
-  .agentic-chat-spinner,
-  .agentic-chat-dot.is-running,
-  .agentic-chat-subagent-status,
-  .agentic-chat-activity-chevron,
-  .agentic-chat-ctx-value {
-    animation: none;
-    transition: none;
-  }
-}
-
 /* --- Source chips under a finalized response: outline pills --- */
 
 .agentic-chat-sources {
@@ -1837,8 +1825,11 @@ body.is-mobile,
   animation: agentic-chat-pulse 1.4s ease-in-out infinite;
 }
 
+/* Needs you: orange, and a slow pulse (2.8 s) so it differs from running (1.4 s)
+   by motion as well as by color. Reduced motion keeps the color only. */
 .agentic-chat-dot.is-needs-you {
   background-color: var(--ac-status-needs-you);
+  animation: agentic-chat-pulse 2.8s ease-in-out infinite;
 }
 
 .agentic-chat-dot.is-error {
@@ -3000,4 +2991,20 @@ body.is-mobile,
   background: var(--ac-accent);
   color: var(--ac-text-on-accent);
   text-decoration: none;
+}
+
+/* Users with OS-level reduced motion get no spinners, pulses, or pop-ins.
+   Keep this block last: it must come after every animation rule and match
+   their specificity, or the later rule wins and the pulse stays on. */
+@media (prefers-reduced-motion: reduce) {
+  .agentic-chat-spinner,
+  .agentic-chat-dot.is-running,
+  .agentic-chat-dot.is-needs-you,
+  .agentic-chat-subagent-status,
+  .agentic-chat-subagent.is-running .agentic-chat-subagent-status,
+  .agentic-chat-activity-chevron,
+  .agentic-chat-ctx-value {
+    animation: none;
+    transition: none;
+  }
 }
