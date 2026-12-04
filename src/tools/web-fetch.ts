@@ -138,6 +138,9 @@ const MAX_REDIRECTS = 5;
 /**
  * Fetch a URL, following redirects manually and re-checking every hop's target.
  * Auto-following fetchers are best-effort; the initial URL is still gated.
+ * Obsidian's `requestUrl` (the production fetcher) has no redirect option and
+ * returns no final URL, so with it this loop never sees a 3xx and only the
+ * first URL is checked (#493). The limit is in docs/guide/security.md.
  */
 async function fetchFollowingRedirects(
   fetcher: WebFetcher,

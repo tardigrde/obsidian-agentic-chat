@@ -11,7 +11,6 @@ import {
 export interface LegacySecretMigrationFailure {
   readonly secretId: string;
   readonly value: string;
-  readonly error: unknown;
 }
 
 type TakeSecret = (
@@ -123,8 +122,10 @@ function takeSecretInto(
   record[secretIdKey] = defaultSecretId;
   try {
     keepSecret(store, defaultSecretId, secret);
-  } catch (error) {
-    failures.push({ secretId: defaultSecretId, value: secret, error });
+  } catch {
+    // The store's error is dropped: a store may echo the value it refused, and
+    // callers log failures (#493).
+    failures.push({ secretId: defaultSecretId, value: secret });
   }
 }
 

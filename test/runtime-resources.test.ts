@@ -128,6 +128,38 @@ describe("agent runtime resources", () => {
     expect(resources.ignoreMatcher("Notes/public.md")).toBe(false);
   });
 
+  describe("tag rules while the metadata cache is not ready (#493)", () => {
+    async function matcherFor(cache: (path: string) => unknown) {
+      const app = new FakeApp();
+      await app.vault.create("a.md", "# A\n\n#secret plan");
+      await app.vault.create("b.md", "# B\n\nnothing special");
+      await app.vault.create("paper.pdf", "pdf");
+      (app as unknown as { metadataCache: unknown }).metadataCache = {
+        getFileCache: (file: { path: string }) => cache(file.path),
+      };
+      const resources = await loadAgentRuntimeResources(app as unknown as App, settings({ ignoredGlobs: "#secret, status=draft" }), noopFetcher);
+      return resources.ignoreMatcher;
+    }
+
+    it("treats an existing note with no cache entry yet as private", async () => {
+      const isIgnored = await matcherFor(() => undefined);
+      expect(isIgnored("a.md")).toBe(true);
+      expect(isIgnored("b.md")).toBe(true);
+    });
+
+    it("leaves non-markdown files alone: they never have cache entries", async () => {
+      const isIgnored = await matcherFor(() => undefined);
+      expect(isIgnored("paper.pdf")).toBe(false);
+    });
+
+    it("keeps today's behavior for a note that does not exist, and for a ready cache", async () => {
+      const isIgnored = await matcherFor((path) => (path === "a.md" ? { tags: [{ tag: "#secret" }] } : {}));
+      expect(isIgnored("missing.md")).toBe(false);
+      expect(isIgnored("a.md")).toBe(true);
+      expect(isIgnored("b.md")).toBe(false);
+    });
+  });
+
   it("composes the system prompt from a loaded resource snapshot", async () => {
     const resources = await loadAgentRuntimeResources(
       await seededApp(),
