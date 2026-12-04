@@ -469,7 +469,7 @@ describe("agentic-chat settings UI", function () {
     await setSettingToggle("Enable MCP", true);
     await waitForMcpAddRow();
     await setSettingTextByPlaceholder("Server name", "docs");
-    await setSettingTextByPlaceholder("https://mcp.example.com/mcp", "https://docs.example.com/mcp");
+    await setSettingTextByPlaceholder("MCP endpoint URL", "https://docs.example.com/mcp");
     await clickMcpAddButton("Add MCP server");
     await waitForSetting("Approval");
     expect(await readSettingsBodyText()).toContain("A per-tool setting replaces it.");
