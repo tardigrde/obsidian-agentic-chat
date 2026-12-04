@@ -1,3 +1,4 @@
+import { mcpToolPrefix } from "../mcp/tools";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 
 /** Per-tool gate: run freely, ask the user, or refuse outright. */
@@ -75,7 +76,7 @@ export function healPerToolMap(raw: unknown): Record<string, ApprovalPolicy> {
 }
 
 export function clearMcpPerToolApprovals(approval: ApprovalSettings, serverId: string): Record<string, ApprovalPolicy> {
-  const prefix = `mcp__${serverId}__`;
+  const prefix = mcpToolPrefix(serverId);
   const removed: Record<string, ApprovalPolicy> = {};
   for (const key of Object.keys(approval.perTool)) {
     if (!key.startsWith(prefix)) continue;

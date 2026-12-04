@@ -51,7 +51,6 @@ export interface ToolApprovalRequest {
   toolName: string;
   label: string;
   args: unknown;
-  sessionLabel?: string;
   /** The gated call: the view records the decision on that call's step row. */
   toolCallId?: string;
 }

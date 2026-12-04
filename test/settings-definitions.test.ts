@@ -214,6 +214,16 @@ describe("declarative settings definitions", () => {
     expect(calls.saves).toBe(3);
   });
 
+  it("repaints through SettingTab.update() when a redrawing control changes (#426 item 11)", async () => {
+    const { tab } = makeHarness();
+    let updates = 0;
+    (tab as unknown as { update: () => void }).update = () => {
+      updates += 1;
+    };
+    await tab.setControlValue("approval.mutating", "allow");
+    expect(updates).toBe(1);
+  });
+
   it("rebuilds the MCP section when MCP is enabled", () => {
     const { tab } = makeHarness((next) => {
       next.mcp.enabled = true;

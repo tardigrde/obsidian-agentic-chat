@@ -161,8 +161,13 @@ export function mcpServerIdFromToolName(toolName: string): string | undefined {
   return rest.slice(0, index);
 }
 
+/** The prefix every local tool name of one server starts with: the one builder, shared with the approvals. */
+export function mcpToolPrefix(serverId: string): string {
+  return `${MCP_TOOL_PREFIX}${sanitizeToolPart(serverId)}__`;
+}
+
 export function localMcpToolName(serverId: string, remoteToolName: string): string {
-  return `${MCP_TOOL_PREFIX}${sanitizeToolPart(serverId)}__${sanitizeToolPart(remoteToolName)}`;
+  return `${mcpToolPrefix(serverId)}${sanitizeToolPart(remoteToolName)}`;
 }
 
 export function localMcpToolNames(serverId: string, remoteToolNames: readonly string[]): string[] {

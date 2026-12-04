@@ -56,7 +56,9 @@ export class Notice {
 export class Component {}
 export class ItemView extends Component {}
 export class Plugin extends Component {}
-export class PluginSettingTab {}
+export class PluginSettingTab {
+  update(): void {}
+}
 export class Setting {}
 export class Modal {
   constructor(public app?: unknown) {}
