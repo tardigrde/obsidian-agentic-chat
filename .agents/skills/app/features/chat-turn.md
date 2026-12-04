@@ -2,19 +2,20 @@
 
 ## Claims
 
-Plain promises to a user (draft until the owner agrees; see [README](./README.md#claims)).
+Plain promises to a user (agreed on the date in the Status column; `draft` until the owner agrees; see [README](./README.md#claims)).
 
 | ID | Claim | Status | Tests |
 |---|---|---|---|
-| TURN-1 | While a turn runs, Enter sends your text as steering for the active turn. | draft | `test/e2e/specs/composer-paths.e2e.ts#steers after a successful tool call while the agent is running` |
-| TURN-2 | During a turn, an empty draft shows Stop, and typing turns the same button into Queue. | draft | `test/e2e/specs/timeline-u4.e2e.ts#Stop/Queue: one round button (Stop on an empty draft, Queue with text); Escape stops`, `test/e2e/specs/composer-queue.e2e.ts#Stop on an empty draft, Queue once the user types; the chip sends the draft after the turn` |
-| TURN-3 | If you stop a turn and send the draft, the stopped answer never appears and the new turn replaces it. | draft | `test/e2e/specs/composer-paths.e2e.ts#stops, then sends the draft as a replacement turn` |
-| TURN-4 | A draft queued during a turn waits until that turn ends, and the edited text is the text sent. | draft | `test/e2e/specs/composer-paths.e2e.ts#holds the Queue action until the active turn ends` |
-| TURN-5 | A slash command typed during a turn is handled locally and never sent to the model. | draft | `test/e2e/specs/composer-queue.e2e.ts#runs a queued slash command as a command and never sends it to the model` |
-| TURN-6 | An `ask_user` question shows its choices; choosing one answers the question and removes the card. | draft | `test/ui/chat-ask-user.test.ts#shows the question and choices, and a choice answers and removes the card` |
-| TURN-7 | A running turn shows one spinner and no separate "Working…" line. | draft | `test/e2e/specs/chat-ui-u3.e2e.ts#U3 #5 #3 #4: one spinner per turn; thoughts in event order; a folder is never a note link`, `test/ui/chat-view-states.test.ts#streaming: no visible 'Working…' line or spinner; a hidden live-region line still announces the turn (U7 #2)` |
-| TURN-8 | Vault images show inline in a reply, and an attached image shows as a thumbnail that opens the image. | draft | `test/ui/chat-render.test.ts#renders vault image embeds in assistant markdown and leaves code untouched`, `test/ui/chat-render.test.ts#shows one openable thumbnail per attached image and does not echo the sent user turn` |
-| TURN-9 | An attached note chip clears from the composer when the message is sent. | draft | `test/e2e/specs/chaos-polish.e2e.ts#clears an attached chip when the message is sent` |
+| TURN-1 | While a turn runs, Enter sends your text as steering for the active turn. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#steers after a successful tool call while the agent is running` |
+| TURN-2 | During a turn, an empty draft shows Stop, and typing turns the same button into Queue. | agreed 2026-12-04 | `test/e2e/specs/timeline-u4.e2e.ts#Stop/Queue: one round button (Stop on an empty draft, Queue with text); Escape stops`, `test/e2e/specs/composer-queue.e2e.ts#Stop on an empty draft, Queue once the user types; the chip sends the draft after the turn` |
+| TURN-3 | If you press Stop and then send a new message, the new turn replaces the stopped one, and the stopped answer is not shown. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#stops, then sends the draft as a replacement turn` |
+| TURN-4 | A draft queued during a turn waits until that turn ends, and the edited text is the text sent. | agreed 2026-12-04 | `test/e2e/specs/composer-paths.e2e.ts#holds the Queue action until the active turn ends` |
+| TURN-5 | A slash command typed during a turn is handled locally and never sent to the model. | agreed 2026-12-04 | `test/e2e/specs/composer-queue.e2e.ts#runs a queued slash command as a command and never sends it to the model` |
+| TURN-6 | An `ask_user` question shows its choices; choosing one answers the question and removes the card. | agreed 2026-12-04 | `test/ui/chat-ask-user.test.ts#shows the question and choices, and a choice answers and removes the card` |
+| TURN-8 | Vault images show inline in a reply, and an attached image shows as a thumbnail that opens the image. | agreed 2026-12-04 | `test/ui/chat-render.test.ts#renders vault image embeds in assistant markdown and leaves code untouched`, `test/ui/chat-render.test.ts#shows one openable thumbnail per attached image and does not echo the sent user turn` |
+| TURN-9 | An attached note chip clears from the composer when the message is sent. | agreed 2026-12-04 | `test/e2e/specs/chaos-polish.e2e.ts#clears an attached chip when the message is sent` |
+| TURN-10 | Clear the text of a queued draft and the queue is cancelled. | agreed 2026-12-04 | `test/chat-view-lifecycle.test.ts#cancels the queue when the draft text is cleared, and keeps it while text remains` |
+| TURN-11 | A run ends when you press Stop, when the loop guard trips, or when the spend cap is reached. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn`, `test/agent-service.test.ts#loop guard soft-stops after 4 identical scripted tool batches and appends a plain-text message`, `test/agent-service.test.ts#aborts an in-flight turn once the running turn crosses the spend cap` |
 
 ## Sub-features
 
