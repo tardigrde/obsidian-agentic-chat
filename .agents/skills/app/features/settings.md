@@ -15,9 +15,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SET-7 | An older data.json loads, keeps saved secrets, and moves plaintext secrets to secret storage. | agreed 2026-12-04 | `test/e2e/specs/settings-migration.e2e.ts#loads existing data.json, heals legacy fields, and migrates plaintext secrets`, `test/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` |
 | SET-8 | The settings tab stays usable at phone width. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` |
 | SET-9 | A proxy password typed in a proxy URL moves to secret storage. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#moves a proxy password typed in the Advanced tab to secret storage (#471)`, `test/secret-store.test.ts#never writes credentials typed in the settings UI to data.json` |
-| SET-10 | The Safe or YOLO switch is not saved. It applies to every chat tab until you change it or restart Obsidian, and the plugin starts in Safe mode every time. | draft | NONE |
-
-NONE rows are new draft claims. A test comes first, then the claim is agreed (see NEXT.md, claims follow-ups).
+| SET-10 | The Safe or YOLO switch is not saved. It applies to every chat tab until you change it or restart Obsidian, and the plugin starts in Safe mode every time. | agreed 2026-12-04 | `test/plugin-mode-broadcast.test.ts#never saves a switch to YOLO: a settings save writes no mode, and the next start is Safe`, `test/plugin-mode-broadcast.test.ts#refreshes every open chat view and notifies listeners once on a mode change` |
 
 ## Sub-features
 
