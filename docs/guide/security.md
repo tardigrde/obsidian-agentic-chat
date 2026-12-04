@@ -44,8 +44,11 @@ fooled.
 ## Known limits
 
 - `fetch_url` and `download_file` refuse local and private addresses, by host
-  name. This does not stop DNS rebinding, and redirects via Obsidian's request
-  API are not checked again.
+  name. This does not stop DNS rebinding. Obsidian's request API follows
+  redirects itself, has no option to stop them, and does not report the final
+  URL, so the allowed hosts list and the private-address check apply to the
+  URL the agent asked for, not to where a redirect ends. Use the allowed hosts
+  list only with sites you trust not to redirect elsewhere.
 - `/undo` covers this conversation's vault changes since you opened it; a reload
   clears it. It does not undo recursive deletes, binary files, or downloads.
 - An agent package is data, not code, but its skill text reaches the model and
