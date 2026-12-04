@@ -490,12 +490,27 @@ export async function readAgenticChatSettings<T = Record<string, unknown>>(): Pr
   });
 }
 
-export async function readSecret(id: string): Promise<string> {
+async function readSecretOnce(id: string): Promise<string> {
   return await fromMainWindow(async () => {
     return await browser.executeObsidian(async ({ app }, secretId) => {
       return (app as unknown as { secretStorage?: { getSecret?: (id: string) => string | null | undefined } }).secretStorage?.getSecret?.(secretId) ?? "";
     }, id);
   });
+}
+
+/**
+ * The stored secret, or "" when nothing arrives within `timeoutMs`. A setting is in memory before its
+ * secret write finishes, so a single read right after a save can see an empty store (CI failed the smoke
+ * and observability specs this way). Every caller expects a non-empty value; waiting is the observation fix.
+ */
+export async function readSecret(id: string, timeoutMs = 5_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let value = await readSecretOnce(id);
+  while (!value && Date.now() < deadline) {
+    await browser.pause(100);
+    value = await readSecretOnce(id);
+  }
+  return value;
 }
 
 export async function readStoredData(): Promise<Record<string, unknown>> {
