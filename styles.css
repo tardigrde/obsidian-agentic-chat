@@ -732,6 +732,7 @@ body.is-mobile,
 @media (prefers-reduced-motion: reduce) {
   .agentic-chat-spinner,
   .agentic-chat-dot.is-running,
+  .agentic-chat-dot.is-needs-you,
   .agentic-chat-subagent-status,
   .agentic-chat-activity-chevron,
   .agentic-chat-ctx-value {
@@ -1837,8 +1838,11 @@ body.is-mobile,
   animation: agentic-chat-pulse 1.4s ease-in-out infinite;
 }
 
+/* Needs you: orange, and a slow pulse (2.8 s) so it differs from running (1.4 s)
+   by motion as well as by color. Reduced motion keeps the color only. */
 .agentic-chat-dot.is-needs-you {
   background-color: var(--ac-status-needs-you);
+  animation: agentic-chat-pulse 2.8s ease-in-out infinite;
 }
 
 .agentic-chat-dot.is-error {
