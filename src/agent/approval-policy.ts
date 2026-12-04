@@ -90,10 +90,11 @@ function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecisi
   }
   if (query.unknownAgentReason) return { policy: "deny", reason: query.unknownAgentReason };
   // Dispatch itself is delegation; the child's tool calls are gated where they
-  // run. The only exception is an explicit per-tool deny of `subagent`.
-  if (getPerToolApproval(query.approval, "subagent") === "deny") {
-    return { policy: "deny", reason: SUBAGENT_DENIED_REASON };
-  }
+  // run. The exceptions are the user's own per-tool choice for `subagent`: deny
+  // refuses, and ask prompts before the agent starts (#426 item 1).
+  const perTool = getPerToolApproval(query.approval, "subagent");
+  if (perTool === "deny") return { policy: "deny", reason: SUBAGENT_DENIED_REASON };
+  if (perTool === "ask") return { policy: "ask" };
   return { policy: "allow" };
 }
 
