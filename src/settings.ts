@@ -77,6 +77,8 @@ export class AgenticChatSettingTab extends PluginSettingTab {
       app,
       plugin,
       save: () => this.save(),
+      getControlValue: (key) => this.getControlValue(key),
+      setControlValue: (key, value) => this.setControlValue(key, value),
       redraw: () => this.redraw(),
       refresh: () => this.refresh(),
       ensurePluginsLoaded: () => this.ensurePluginsLoaded(),
@@ -245,6 +247,8 @@ export class AgenticChatSettingTab extends PluginSettingTab {
       app: this.app,
       plugin: this.plugin,
       save: () => this.save(),
+      getControlValue: (key) => this.getControlValue(key),
+      setControlValue: (key, value) => this.setControlValue(key, value),
       redraw: () => this.redraw(),
       ensurePluginsLoaded: () => this.ensurePluginsLoaded(),
       invalidatePluginLoad: () => {

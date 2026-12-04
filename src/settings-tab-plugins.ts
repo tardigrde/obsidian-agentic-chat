@@ -2,6 +2,7 @@ import { ButtonComponent, TFile, TFolder, ToggleComponent, type SettingDefinitio
 import type { LoadedPlugin } from "./plugins/loader";
 import { block, headingRow, renderItemsInto, row } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
+import { validatePluginsFolder } from "./settings-validation";
 import { FolderSuggestModal } from "./ui/folder-suggest";
 import { InstallPluginModal, noticeInstallResult } from "./ui/install-plugin-modal";
 import { NewSkillModal } from "./ui/new-skill-modal";
@@ -42,9 +43,16 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
       setting
         .setDesc("Vault folder scanned for agent plugin packages (plugin.json + skills/ + mcp.json).")
         .addText((text) => {
-          text.setPlaceholder("(none)").setValue(settings.plugins.folder).onChange((next) => {
-            void setPluginsFolder(settings, next.trim(), host);
-          });
+          const note = setting.descEl.createDiv({ cls: "agentic-chat-settings-note" });
+          text.setPlaceholder("(none)").setValue(settings.plugins.folder);
+          // Saving redraws the tab, so save on blur or Enter; the note shows while typing.
+          const check = (save: boolean): void => {
+            const result = validatePluginsFolder(text.getValue());
+            note.setText(result.ok ? "" : result.message);
+            if (result.ok && save) void setPluginsFolder(settings, text.getValue().trim(), host);
+          };
+          text.inputEl.addEventListener("input", () => check(false));
+          text.inputEl.addEventListener("change", () => check(true));
           text.inputEl.addClass("agentic-chat-folder-input");
         })
         .addButton((button) =>

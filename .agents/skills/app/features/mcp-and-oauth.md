@@ -93,8 +93,8 @@ await clickMcpAddButton("Add MCP server");
 | MCP tools are deferred; the prompt lists one line per server | `src/agent/tool-loading.ts#formatDeferredToolsOverlay` | `test/tool-loading.test.ts#formatDeferredToolsOverlay` (unit only) | `partial` |
 | Discover and call a remote MCP tool | `src/mcp/tools.ts#createMcpTools` | `test/e2e/live/mcp-live.e2e.ts#agentic-chat live MCP over HTTPS` (gated on `AGENTIC_CHAT_E2E_MCP_URL`) | `partial` |
 | Reject non-HTTPS MCP endpoints except loopback | `src/mcp/client.ts#normalizeMcpUrl` | `test/mcp-client.test.ts#makes multiple Last-Event-ID resume attempts when SSE redelivery is incremental` (unit only) | `partial` |
-| MCP server: Name | `src/settings-mcp-section.ts#row("Name"` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `partial` |
-| MCP server: Server id | `src/settings-mcp-section.ts#row("Server id"` | no committed check | `NONE` |
+| MCP server: Name | `src/settings-mcp-section.ts#name: "Name"` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `partial` |
+| MCP server: Server id | `src/settings-mcp-section.ts#name: "Server id"` | no committed check | `NONE` |
 | MCP server: HTTPS endpoint | `src/settings-mcp-section.ts#row("HTTPS endpoint"` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | MCP server: Tool approvals | `src/settings-mcp-section.ts#row("Tool approvals"` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` (heading render only) | `partial` |
 | MCP server: Authentication | `src/settings-mcp-section.ts#row("Authentication"` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |

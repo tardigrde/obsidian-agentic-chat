@@ -1,7 +1,8 @@
 import type { SettingDefinitionItem } from "obsidian";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import type { ObservabilityBackend, ObservabilityPayloadMode } from "./observability/settings";
-import { controlDef, proxyUrlControlDef, row, warning } from "./settings-definition-kit";
+import { controlDef, proxyUrlControlDef, validatedControlRow, validatedTextRow, warning } from "./settings-definition-kit";
+import { validateAllowedHosts, validateHttpEndpoint, validateNoProxy } from "./settings-validation";
 import type { AgenticChatSettings } from "./settings-schema";
 import { WEB_SEARCH_PROVIDER_LABELS, WEB_SEARCH_PROVIDERS } from "./tools/web-search";
 import { normalizeAllowedHosts } from "./tools/web-allowlist";
@@ -78,23 +79,19 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
   }
 
   items.push(
-    row("Allowed hosts", (setting) => {
-      setting
-        .setDesc(
-          "Optional comma-separated host suffixes for fetch_url and download_file. Empty allows any public host. " +
-            'Example: example.com, *.wikipedia.org — blocks other hosts with "Blocked by allowlist".',
-        )
-        .addText((text) =>
-          text
-            .setPlaceholder("example.com, *.wikipedia.org")
-            .setValue(settings.web.allowedHosts)
-            .onChange(async (value) => {
-              settings.web.allowedHosts = normalizeAllowedHosts(value);
-              await host.save();
-              // Update the field to the canonical (lower-cased, deduped) value so typos like `Example.COM` are visible immediately.
-              text.setValue(settings.web.allowedHosts);
-            }),
-        );
+    validatedTextRow({
+      name: "Allowed hosts",
+      get: () => settings.web.allowedHosts,
+      set: async (raw) => {
+        settings.web.allowedHosts = normalizeAllowedHosts(raw);
+        await host.save();
+      },
+      desc:
+        "Optional comma-separated host suffixes for fetch_url and download_file. Empty allows any public host. " +
+        'Example: example.com, *.wikipedia.org — blocks other hosts with "Blocked by allowlist".',
+      placeholder: "example.com, *.wikipedia.org",
+      validate: validateAllowedHosts,
+      canonical: normalizeAllowedHosts,
     }),
   );
   return items;
@@ -135,20 +132,17 @@ export function observabilityDefinitions(
       },
       "Langfuse configures OTLP headers for Langfuse ingestion; generic OTLP accepts a direct /v1/traces endpoint.",
     ),
-    controlDef(
-      settings.observability.backend === "langfuse" ? "Langfuse base URL" : "OTLP traces endpoint",
-      {
-        type: "text",
-        key: "observability.endpoint",
-        placeholder:
-          settings.observability.backend === "langfuse"
-            ? "https://langfuse.example.com"
-            : "https://otel.example.com/v1/traces",
-      },
-      settings.observability.backend === "langfuse"
-        ? "Corporate/self-hosted Langfuse base URL. The plugin posts to /api/public/otel/v1/traces."
-        : "Full OTLP HTTP/JSON traces endpoint, usually ending in /v1/traces.",
-    ),
+    validatedControlRow(host, {
+      name: settings.observability.backend === "langfuse" ? "Langfuse base URL" : "OTLP traces endpoint",
+      key: "observability.endpoint",
+      placeholder:
+        settings.observability.backend === "langfuse" ? "https://langfuse.example.com" : "https://otel.example.com/v1/traces",
+      desc:
+        settings.observability.backend === "langfuse"
+          ? "Corporate/self-hosted Langfuse base URL. The plugin posts to /api/public/otel/v1/traces."
+          : "Full OTLP HTTP/JSON traces endpoint, usually ending in /v1/traces.",
+      validate: validateHttpEndpoint,
+    }),
     controlDef(
       "Payload detail",
       {
@@ -170,15 +164,18 @@ export function observabilityDefinitions(
       "Percentage of agent turns to export.",
     ),
     proxyUrlControlDef(
+      host,
       "observability.proxyUrl",
       "Optional observability-only override. Leave empty to inherit the global network proxy from the Models tab.",
       settings.observability,
     ),
-    controlDef(
-      "No proxy",
-      { type: "text", key: "observability.noProxy", placeholder: DEFAULT_PROXY_SETTINGS.noProxy },
-      "Comma-separated hosts/domains that bypass the observability proxy.",
-    ),
+    validatedControlRow(host, {
+      name: "No proxy",
+      key: "observability.noProxy",
+      placeholder: DEFAULT_PROXY_SETTINGS.noProxy,
+      desc: "Comma-separated hosts/domains that bypass the observability proxy.",
+      validate: validateNoProxy,
+    }),
   );
 
   if (settings.observability.backend === "langfuse") {

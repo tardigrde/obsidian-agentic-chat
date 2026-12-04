@@ -706,6 +706,22 @@ describe("agentic-chat settings UI", function () {
     expect(await readSettingText("Cost alert (USD)")).toBe("3.5");
   });
 
+  it("rejects an ignore rule the matcher would drop, with a note, and keeps the saved rules", async function () {
+    await selectSettingsTab("Advanced");
+    const before = (await readStoredData()).ignoredGlobs;
+    await setSettingText("Ignored paths", `${"a".repeat(201)}/`);
+    const note = await browser.execute(() => {
+      const items = Array.from(document.querySelectorAll<HTMLElement>(".setting-item"));
+      const item = items.find((el) => el.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === "Ignored paths");
+      const el = item?.querySelector<HTMLElement>(".agentic-chat-settings-note");
+      return { text: el?.innerText ?? "", shown: Boolean(el && el.getBoundingClientRect().height > 0) };
+    });
+    expect(note.text).toContain("characters (the limit is 200)");
+    expect(note.shown).toBe(true);
+    // Nothing was saved: a rule that would be dropped must never look protected.
+    expect((await readStoredData()).ignoredGlobs).toBe(before);
+  });
+
   it("keeps one changed setting per tab after close and reopen", async function () {
     await closeAgenticChatSettings();
     await openAgenticChatSettings();

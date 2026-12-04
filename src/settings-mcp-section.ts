@@ -28,8 +28,11 @@ import {
   proxyUrlControlDef,
   row,
   secretInputDef,
+  validatedControlRow,
+  validatedTextRow,
   warning,
 } from "./settings-definition-kit";
+import { validateNoProxy, validateServerId, validateServerName, validateToolGlobs } from "./settings-validation";
 import {
   clearMcpSecretSlots,
   nextMcpServerId,
@@ -57,6 +60,8 @@ export interface McpSettingsHost {
   readonly app: App;
   readonly plugin: AgenticChatHost;
   save(): Promise<void>;
+  getControlValue(key: string): unknown;
+  setControlValue(key: string, value: unknown): Promise<void>;
   redraw(): void;
   ensurePluginsLoaded(): void;
   /** Drop the once-only plugin load guard so the next redraw reloads packages. */
@@ -196,17 +201,20 @@ export class McpSettingsSection {
         { visible: proxyVisible },
       ),
       proxyUrlControlDef(
+        this.host,
         "mcp.proxyUrl",
         "Optional MCP-only override. Leave empty to inherit the global network proxy from the Models tab.",
         settings.mcp,
         { visible: proxyVisible },
       ),
-      controlDef(
-        "No proxy",
-        { type: "text", key: "mcp.noProxy", placeholder: DEFAULT_PROXY_SETTINGS.noProxy },
-        "Comma-separated hosts/domains that bypass the MCP proxy.",
-        { visible: proxyVisible },
-      ),
+      validatedControlRow(this.host, {
+        name: "No proxy",
+        key: "mcp.noProxy",
+        placeholder: DEFAULT_PROXY_SETTINGS.noProxy,
+        desc: "Comma-separated hosts/domains that bypass the MCP proxy.",
+        validate: validateNoProxy,
+        extra: { visible: proxyVisible },
+      }),
     ];
   }
 
@@ -386,28 +394,27 @@ export class McpSettingsSection {
     const main = items.splice(0, items.length);
 
     items.push(
-      row("Name", (setting) => {
-        setting.setDesc("Shown in tool labels and approval prompts.").addText((text) =>
-          text
-            .setDisabled(pluginManaged)
-            .setValue(server.name)
-            .onChange(async (value) => {
-              server.name = value.trim() || server.id;
-              await this.host.save();
-            }),
-        );
+      validatedTextRow({
+        name: "Name",
+        desc: "Shown in tool labels and approval prompts.",
+        disabled: pluginManaged,
+        get: () => server.name,
+        validate: validateServerName,
+        set: async (raw) => {
+          server.name = raw.trim();
+          await this.host.save();
+        },
       }),
-      row("Server id", (setting) => {
-        setting.setDesc("Advanced. Used in local tool names: mcp__<id>__<tool>.").addText((text) =>
-          text
-            .setDisabled(pluginManaged)
-            .setValue(server.id)
-            .onChange(async (value) => {
-              const next = normalizeMcpServerId(value);
-              renameMcpServer(this.host.app, settings, server, nextMcpServerId(settings, next, server));
-              await this.host.save();
-            }),
-        );
+      validatedTextRow({
+        name: "Server id",
+        desc: "Advanced. Used in local tool names: mcp__<id>__<tool>.",
+        disabled: pluginManaged,
+        get: () => server.id,
+        validate: validateServerId,
+        set: async (raw) => {
+          renameMcpServer(this.host.app, settings, server, nextMcpServerId(settings, normalizeMcpServerId(raw), server));
+          await this.host.save();
+        },
       }),
       row("HTTPS endpoint", (setting) => {
         const endpointProblem = mcpEndpointProblem(server.url);
@@ -647,25 +654,24 @@ export class McpSettingsSection {
     desc: string,
     placeholder: string,
   ): SettingDefinitionRender {
-    return row(name, (setting) => {
-      setting.setDesc(desc).addTextArea((text) => {
-        text.inputEl.rows = 3;
-        text.inputEl.addClass("agentic-chat-system-prompt");
-        text
-          .setPlaceholder(placeholder)
-          .setValue((server[key] ?? []).join("\n"))
-          .onChange(async (value) => {
-            const patterns = healMcpToolGlobs(
-              value
-                .split(/\r?\n/)
-                .map((line) => line.normalize("NFC").trim())
-                .filter((line) => line.length > 0 && !line.startsWith("#")),
-            );
-            server[key] = patterns;
-            this.syncMcpServerToState(server);
-            await this.host.save();
-          });
-      });
+    return validatedTextRow({
+      name,
+      desc,
+      placeholder,
+      multiline: true,
+      cls: "agentic-chat-system-prompt",
+      get: () => (server[key] ?? []).join("\n"),
+      validate: validateToolGlobs,
+      set: async (raw) => {
+        server[key] = healMcpToolGlobs(
+          raw
+            .split(/\r?\n/)
+            .map((line) => line.normalize("NFC").trim())
+            .filter((line) => line.length > 0 && !line.startsWith("#")),
+        );
+        this.syncMcpServerToState(server);
+        await this.host.save();
+      },
     });
   }
 

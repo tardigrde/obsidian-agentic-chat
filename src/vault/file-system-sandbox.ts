@@ -44,13 +44,18 @@ export function createProtectedPathMatcher(configDir?: string): IgnoreMatcher {
   return createIgnoreMatcher([...PROTECTED_DENY_GLOBS, ...extraProtectedGlobs(configDir)]);
 }
 
+/** How many user globs fit beside the protected ones (the matcher keeps the first N). */
+export function maxUserDenyGlobs(configDir?: string): number {
+  const protectedCount = PROTECTED_DENY_GLOBS.length + extraProtectedGlobs(configDir).length;
+  return Math.max(0, 200 - protectedCount);
+}
+
 export function createFileSystemDenyMatcher(userGlobs: string, configDir?: string): IgnoreMatcher {
   const userPatterns = parseIgnorePatterns(userGlobs);
   const extraProtected = extraProtectedGlobs(configDir);
   // Cap user patterns before merging so protected globs are never dropped by the
   // 200-pattern limit in createIgnoreMatcher (adversarial-review finding).
-  const protectedCount = PROTECTED_DENY_GLOBS.length + extraProtected.length;
-  const maxUser = Math.max(0, 200 - protectedCount);
+  const maxUser = maxUserDenyGlobs(configDir);
   const cappedUser = userPatterns.slice(0, maxUser);
   const allPatterns = [...cappedUser, ...PROTECTED_DENY_GLOBS, ...extraProtected];
   return createIgnoreMatcher(allPatterns);

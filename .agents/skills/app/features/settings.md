@@ -82,7 +82,7 @@ await closeAgenticChatSettings();
 | Approval: working directories section removed | `src/settings-tab-agent.ts#approvalDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#removes the working-directory section and still saves approval controls` | `covered` |
 | Web: enable, provider, key, allowlist; results and fetch limits are fixed | `src/settings-tab-web.ts#webDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists web access settings through the Advanced tab` | `covered` |
 | Web: download_file saves a file; asks in Safe mode (U7 #10) | `src/tools/web-download.ts#createWebDownloadTool` | `test/web-download.test.ts#saves the bytes into the vault, creating the folder, and points at import_document` (unit only) | `partial` |
-| Web: allowed hosts | `src/settings-tab-web.ts#row("Allowed hosts"` | no committed check | `NONE` |
+| Web: allowed hosts | `src/settings-tab-web.ts#name: "Allowed hosts"` | no committed check | `NONE` |
 | MCP tools: enable and add a server | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | Observability with Langfuse | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists observability settings through the Advanced tab` | `covered` |
 | Observability: generic OTLP auth header | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-migration.e2e.ts#loads existing data.json, heals legacy fields, and migrates plaintext secrets` (migration only) | `partial` |
@@ -99,7 +99,7 @@ await closeAgenticChatSettings();
 | `getSettingDefinitions()` | `src/settings.ts#getSettingDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#agentic-chat settings UI` (three named pages render) | `covered` |
 | Models: Gateway preset | `src/settings-tab-models.ts#row("Gateway preset"` | no committed check | `NONE` |
 | Models: Context window (tokens) | `src/settings-tab-models.ts#row("Context window (tokens)"` | no committed check | `NONE` |
-| Ignored files: Ignored paths | `src/settings-tab-ignored-files.ts#row("Ignored paths"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder and ignored globs through the Advanced tab` | `covered` |
+| Ignored files: Ignored paths | `src/settings-tab-ignored-files.ts#name: "Ignored paths"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder and ignored globs through the Advanced tab` | `covered` |
 | Retired settings keys drop on load (sampling, timeout, retries, prompt, thresholds, web limits, mode) | `src/settings-schema.ts#RETIRED_SETTING_KEYS` | `test/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` (unit only) | `partial` |
 
 ## Gotchas

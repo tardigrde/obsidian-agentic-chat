@@ -2,7 +2,7 @@ import { type SettingDefinitionItem } from "obsidian";
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL, listOpenRouterModels } from "./llm/models";
 import { createFetchFromWebFetcher, createProxiedFetcher } from "./mcp/fetcher";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
-import { apiKeyWarning, controlDef, headingRow, proxyUrlControlDef, row } from "./settings-definition-kit";
+import { apiKeyWarning, controlDef, headingRow, proxyUrlControlDef, row, validatedControlRow } from "./settings-definition-kit";
 import {
   PROVIDERS,
   PROVIDER_LABELS,
@@ -11,6 +11,7 @@ import {
 import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
 import type { SettingsTabHost } from "./settings-tab-host";
+import { validateNoProxy, validateRequiredHttpUrl } from "./settings-validation";
 import { showErrorNotice } from "./ui/notifications";
 
 export interface OpenAICompatiblePreset {
@@ -106,15 +107,18 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
     ),
     headingRow("Network proxy"),
     proxyUrlControlDef(
+      host,
       "network.proxyUrl",
       "Optional HTTP proxy for plugin-owned network calls: OpenRouter/OpenAI-compatible chat, model browsing, web tools, and MCP unless MCP overrides it.",
       settings.network,
     ),
-    controlDef(
-      "No proxy",
-      { type: "text", key: "network.noProxy", placeholder: DEFAULT_PROXY_SETTINGS.noProxy },
-      "Comma-separated hosts/domains that bypass the plugin proxy.",
-    ),
+    validatedControlRow(host, {
+      name: "No proxy",
+      key: "network.noProxy",
+      placeholder: DEFAULT_PROXY_SETTINGS.noProxy,
+      desc: "Comma-separated hosts/domains that bypass the plugin proxy.",
+      validate: validateNoProxy,
+    }),
   ];
 
   if (settings.provider === "openrouter") {
@@ -122,7 +126,7 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
   } else if (settings.provider === "openai-compatible") {
     items.push(...openAICompatibleDefinitions(settings, host));
   } else {
-    items.push(...ollamaDefinitions());
+    items.push(...ollamaDefinitions(host));
   }
   return items;
 }
@@ -204,13 +208,15 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
   ];
 }
 
-export function ollamaDefinitions(): SettingDefinitionItem[] {
+export function ollamaDefinitions(host: SettingsTabHost): SettingDefinitionItem[] {
   return [
-    controlDef(
-      "Ollama server URL",
-      { type: "text", key: "ollamaBaseUrl", placeholder: DEFAULT_OLLAMA_BASE_URL },
-      "Base URL of your local Ollama server. The OpenAI-compatible endpoint is derived as <url>/v1.",
-    ),
+    validatedControlRow(host, {
+      name: "Ollama server URL",
+      key: "ollamaBaseUrl",
+      placeholder: DEFAULT_OLLAMA_BASE_URL,
+      desc: "Base URL of your local Ollama server. The OpenAI-compatible endpoint is derived as <url>/v1.",
+      validate: validateRequiredHttpUrl,
+    }),
     controlDef(
       "Model",
       { type: "text", key: "ollamaModel", placeholder: "llama3.1" },
@@ -246,17 +252,15 @@ export function openAICompatibleDefinitions(
           });
         });
     }),
-    controlDef(
-      "Base URL",
-      {
-        type: "text",
-        key: "openaiCompatibleBaseUrl",
-        // Neutral: the placeholder can be read as the field's name, so it must
-        // not look like a saved value (chaos A16).
-        placeholder: "https://gateway.example.com/v1",
-      },
-      "Base URL for an OpenAI chat-completions compatible gateway. Bare OpenWebUI roots are resolved to /api.",
-    ),
+    validatedControlRow(host, {
+      name: "Base URL",
+      key: "openaiCompatibleBaseUrl",
+      // Neutral: the placeholder can be read as the field's name, so it must
+      // not look like a saved value (chaos A16).
+      placeholder: "https://gateway.example.com/v1",
+      desc: "Base URL for an OpenAI chat-completions compatible gateway. Bare OpenWebUI roots are resolved to /api.",
+      validate: validateRequiredHttpUrl,
+    }),
     host.secretInputDef({
       name: "API key",
       desc: "Bearer token for the configured OpenAI-compatible gateway.",

@@ -12,6 +12,8 @@ export interface SettingsTabHost {
   readonly app: App;
   readonly plugin: AgenticChatHost;
   save(): Promise<void>;
+  getControlValue(key: string): unknown;
+  setControlValue(key: string, value: unknown): Promise<void>;
   redraw(): void;
   refresh(): void;
   ensurePluginsLoaded(): void;
