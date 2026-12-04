@@ -10,8 +10,20 @@ export type NotifyCategory = "agentFinished" | "contextWindow" | "cost" | "error
 /** Sink is injectable so tests can capture notifications without Obsidian. */
 export type NoticeSink = (message: string, timeoutMs?: number) => void;
 
+/**
+ * How long a toast stays when the caller gives no duration. Obsidian's own default
+ * is short for a long message; one value here keeps every toast readable. Pass 0
+ * for a toast that stays until it is hidden (OAuth steps, compaction).
+ */
+export const DEFAULT_NOTICE_MS = 6000;
+
+/** The one place that builds an Obsidian `Notice`; every toast in the plugin goes through it. */
+export function showNotice(message: string, timeoutMs: number = DEFAULT_NOTICE_MS): Notice {
+  return new Notice(message, timeoutMs);
+}
+
 const defaultSink: NoticeSink = (message, timeoutMs) => {
-  new Notice(message, timeoutMs);
+  showNotice(message, timeoutMs);
 };
 
 export class Notifier {

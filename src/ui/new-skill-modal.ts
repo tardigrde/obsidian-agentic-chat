@@ -1,9 +1,10 @@
-import { App, Modal, Notice, Setting } from "obsidian";
+import { App, Modal, Setting } from "obsidian";
 import type { PluginService } from "../plugins/service";
 import type { InstallResult } from "../plugins/import/install";
 import { slugifyPluginName } from "../plugins/manifest";
 import { confirmWithModal } from "./confirm-modal";
 import { errorMessage } from "../utils/errors";
+import { showNotice } from "./notifications";
 
 const SKILL_TEMPLATE = `# {{name}}
 
@@ -80,7 +81,7 @@ export class NewSkillModal extends Modal {
       button.setButtonText("Create skill").setCta().onClick(async () => {
         const name = (nameInput?.value ?? "").trim();
         if (!name) {
-          new Notice("Give the skill a name first.");
+          showNotice("Give the skill a name first.");
           return;
         }
         const description = (descriptionInput?.value ?? "").trim();
@@ -103,7 +104,7 @@ export class NewSkillModal extends Modal {
           this.onInstalled(result);
           this.close();
         } catch (error) {
-          new Notice(errorMessage(error));
+          showNotice(errorMessage(error));
         }
       });
     });

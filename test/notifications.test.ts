@@ -1,5 +1,45 @@
-import { describe, expect, it } from "vitest";
-import { highestUnnotifiedThreshold, Notifier } from "../src/ui/notifications";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { Notice } from "obsidian";
+import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_NOTICE_MS, highestUnnotifiedThreshold, Notifier, showNotice } from "../src/ui/notifications";
+
+describe("showNotice", () => {
+  beforeEach(() => {
+    (Notice as unknown as { instances: Notice[] }).instances.length = 0;
+  });
+
+  it("shows a notice for the one default duration, long enough to read", () => {
+    const notice = showNotice("hello");
+    expect(DEFAULT_NOTICE_MS).toBeGreaterThanOrEqual(5000);
+    expect((notice as unknown as { timeout?: number }).timeout).toBe(DEFAULT_NOTICE_MS);
+  });
+
+  it("keeps an explicit duration, including 0 (stays until hidden)", () => {
+    expect((showNotice("sticky", 0) as unknown as { timeout?: number }).timeout).toBe(0);
+    expect((showNotice("short", 1234) as unknown as { timeout?: number }).timeout).toBe(1234);
+  });
+
+  it("Notifier uses the default duration when the caller gives none", () => {
+    new Notifier(() => true).notify("info", "hi");
+    const [notice] = (Notice as unknown as { instances: Array<{ timeout?: number }> }).instances;
+    expect(notice?.timeout).toBe(DEFAULT_NOTICE_MS);
+  });
+
+  it("no source file builds a Notice directly: one helper owns the duration", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) return walk(full);
+        return full.endsWith(".ts") ? [full] : [];
+      });
+    const offenders = walk(path.resolve("src"))
+      .filter((file) => !file.endsWith(path.join("ui", "notifications.ts")))
+      .filter((file) => /new Notice\(/.test(readFileSync(file, "utf8")))
+      .map((file) => path.relative(process.cwd(), file));
+    expect(offenders).toEqual([]);
+  });
+});
 
 describe("Notifier", () => {
   it("suppresses non-error notifications when disabled", () => {

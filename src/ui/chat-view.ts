@@ -1,14 +1,5 @@
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
-import {
-  ItemView,
-  Notice,
-  Platform,
-  Scope,
-  TFile,
-  TFolder,
-  type WorkspaceLeaf,
-  setIcon,
-} from "obsidian";
+import { ItemView, Platform, Scope, TFile, TFolder, type WorkspaceLeaf, setIcon } from "obsidian";
 import { SubagentReportModal } from "./report-modal";
 import { keyboardOverlap } from "./keyboard-overlap";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
@@ -20,7 +11,7 @@ import type { ToolApprovalRequest, UserApprovalChoice } from "../agent/tool-call
 import { ApprovalCard } from "./approval-card";
 import { VIEW_TYPE_AGENT_CHAT } from "../constants";
 import { errorMessage } from "../utils/errors";
-import { Notifier } from "./notifications";
+import { Notifier, showNotice } from "./notifications";
 import { type AcItem, FOLDER_PREFIX } from "./autocomplete";
 import { AutocompleteMenu } from "./autocomplete-menu";
 import type { ComposerSubmitSource } from "./composer-input";
@@ -402,7 +393,7 @@ export class ChatView extends ItemView {
     await this.createSessionActivationCoordinator().initializeFreshTab(
       // A new tab is always a fresh session, never a continuation of tab 0's.
       () => tab.service.newSession(),
-      (error) => new Notice(`Agentic chat: ${errorMessage(error)}`),
+      (error) => showNotice(`Agentic chat: ${errorMessage(error)}`),
     );
   }
 
@@ -471,7 +462,7 @@ export class ChatView extends ItemView {
     this.registerEvent(this.app.workspace.on("file-open", () => this.syncActiveNote()));
     await this.createSessionActivationCoordinator().initializeActiveSession(
       () => this.service.initialize(),
-      (error) => new Notice(`Agentic chat: ${errorMessage(error)}`),
+      (error) => showNotice(`Agentic chat: ${errorMessage(error)}`),
     );
   }
 
@@ -540,7 +531,7 @@ export class ChatView extends ItemView {
     const selected = text.trim();
     if (!selected) return;
     if (sourcePath && this.service.isPathIgnored(sourcePath)) {
-      new Notice("That selection is in an ignored note, so Agentic Chat will not attach it.");
+      showNotice("That selection is in an ignored note, so Agentic Chat will not attach it.");
       return;
     }
     const attachment = createTextContextAttachment({ text: selected, sourcePath, lines });
@@ -979,7 +970,7 @@ export class ChatView extends ItemView {
     const levels = this.service.getActiveThinkingLevels();
     if (levels.length <= 1) {
       this.syncEffortKnob();
-      new Notice("Current model does not expose alternate reasoning effort levels.");
+      showNotice("Current model does not expose alternate reasoning effort levels.");
       return;
     }
     const current = this.service.getActiveThinkingLevel();
@@ -989,7 +980,7 @@ export class ChatView extends ItemView {
       await persistEffortLevel(this.slashCtx, next);
     } catch {
       // persistEffortLevel already rolled the knob back to the saved level.
-      new Notice("Could not save effort level.");
+      showNotice("Could not save effort level.");
     }
   }
 

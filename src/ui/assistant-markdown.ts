@@ -1,5 +1,5 @@
 import { noteDisplayPath } from "./activity-summary";
-import { type App, loadMermaid, Notice, setIcon, TFile } from "obsidian";
+import { type App, loadMermaid, setIcon, TFile } from "obsidian";
 import { openSystemUrl } from "../platform/system-browser";
 import type { AskUserDetails } from "../tools/ask-user-tool";
 import { errorMessage } from "../utils/errors";
@@ -11,6 +11,7 @@ import {
   stripImageQueryFragment,
 } from "./image-attachments";
 import { openVaultPath } from "./vault-open";
+import { showNotice } from "./notifications";
 
 export type RenderedChatLink =
   | { kind: "vault"; target: string }
@@ -90,7 +91,7 @@ export function installRenderedLinkHandlers(
     } else if (onOpenExternalLink) {
       onOpenExternalLink(link.target);
     } else {
-      openSystemUrl(link.target).catch((error: unknown) => new Notice(`Could not open link: ${errorMessage(error)}`));
+      openSystemUrl(link.target).catch((error: unknown) => showNotice(`Could not open link: ${errorMessage(error)}`));
     }
   });
 }

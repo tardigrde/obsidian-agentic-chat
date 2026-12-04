@@ -1,4 +1,4 @@
-import { Notice } from "obsidian";
+
 import { formatCompactionSummary } from "../../agent/compaction";
 import { EXPORT_FOLDER, exportFileName, hasExportableTurns, sessionToMarkdown } from "../../session/export";
 import { writeVaultFile } from "../../vault/storage";
@@ -6,6 +6,7 @@ import { errorMessage } from "../../utils/errors";
 import { SessionWorkflowController } from "../session-workflow-controller";
 import { SessionListModal } from "../session-list-modal";
 import type { SlashContext } from "./context";
+import { showNotice } from "../notifications";
 
 export function createSessionWorkflow(ctx: SlashContext): SessionWorkflowController {
   return new SessionWorkflowController({
@@ -43,7 +44,7 @@ export async function runCompact(ctx: SlashContext, instructions = ""): Promise<
   // A slash command never sends a user message, so neither bubble should leave
   // a pending local-render slot that would swallow the next user message_end.
   ctx.renderOutgoingUserMessage(display, [], undefined, false);
-  const pending = new Notice("Compacting conversation…", 0);
+  const pending = showNotice("Compacting conversation…", 0);
   let result;
   try {
     result = await ctx.service.compactNow(instructions);

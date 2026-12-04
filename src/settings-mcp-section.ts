@@ -50,6 +50,7 @@ import {
 import type { AgenticChatSettings, NetworkSettings } from "./settings-schema";
 import { confirmWithModal } from "./ui/confirm-modal";
 import { errorMessage } from "./utils/errors";
+import { showNotice } from "./ui/notifications";
 
 /** What the MCP section needs from the settings tab that hosts it. */
 export interface McpSettingsHost {
@@ -131,7 +132,7 @@ export class McpSettingsSection {
                 const url = this.pendingMcpServerUrl.trim();
                 const name = this.pendingMcpServerName.trim();
                 if (!name || !url) {
-                  new Notice("Agentic Chat MCP: enter a server name and an HTTPS (or loopback HTTP) endpoint.");
+                  showNotice("Agentic Chat MCP: enter a server name and an HTTPS (or loopback HTTP) endpoint.");
                   return;
                 }
                 try {
@@ -145,10 +146,10 @@ export class McpSettingsSection {
                   // The package is new; drop the once-only load guard so the next
                   // redraw picks it up from the vault.
                   this.host.invalidatePluginLoad();
-                  new Notice(`Agentic Chat MCP: created plugin package at ${result.rootPath}.`);
+                  showNotice(`Agentic Chat MCP: created plugin package at ${result.rootPath}.`);
                   this.host.redraw();
                 } catch (error) {
-                  new Notice(`Agentic Chat MCP: ${errorMessage(error)}`);
+                  showNotice(`Agentic Chat MCP: ${errorMessage(error)}`);
                 }
               }),
             );
@@ -253,7 +254,7 @@ export class McpSettingsSection {
           return button.onClick(async () => {
             const state = mcpTestButtonState(server);
             if (state.problem) {
-              new Notice(state.problem);
+              showNotice(state.problem);
               syncTestButton();
               return;
             }
@@ -274,7 +275,7 @@ export class McpSettingsSection {
               .setDisabled(Boolean(endpointProblem))
               .onClick(async () => {
                 if (endpointProblem) {
-                  new Notice(endpointProblem);
+                  showNotice(endpointProblem);
                   return;
                 }
                 await this.runMcpButtonAction(button, "Re-authenticate", "Authenticating...", () =>
@@ -306,9 +307,9 @@ export class McpSettingsSection {
                     const existed = await this.host.plugin.pluginService.removePackage(loadedPackage.name, loadedPackage.rootPath);
                     // The saved sign-in lives in secret storage, not in the package.
                     clearMcpSecretSlots(this.host.app, server);
-                    new Notice(existed ? `Removed ${server.name || server.id}.` : `${server.name || server.id} was already deleted on disk; settings cleaned.`);
+                    showNotice(existed ? `Removed ${server.name || server.id}.` : `${server.name || server.id} was already deleted on disk; settings cleaned.`);
                   } catch (error) {
-                    new Notice(`Agentic Chat MCP: could not remove ${server.name || server.id}: ${errorMessage(error)}`);
+                    showNotice(`Agentic Chat MCP: could not remove ${server.name || server.id}: ${errorMessage(error)}`);
                     return;
                   }
                   this.host.invalidatePluginLoad();
@@ -420,7 +421,7 @@ export class McpSettingsSection {
               .onChange(async (value) => {
                 const result = updateMcpServerEndpoint(this.host.app, settings, server, value);
                 await this.host.save();
-                if (result.clearedCredentials) new Notice(`${server.name}: cleared MCP credentials for the changed endpoint.`);
+                if (result.clearedCredentials) showNotice(`${server.name}: cleared MCP credentials for the changed endpoint.`);
                 if (result.shouldDisplay) this.host.redraw();
               }),
           );
@@ -708,12 +709,12 @@ export class McpSettingsSection {
     try {
       const result = await probeAndCache(server, this.adminDeps(server));
       const sample = formatMcpToolSample(result.toolNames);
-      new Notice(
+      showNotice(
         `${server.name}: refreshed ${result.toolCount} tool${result.toolCount === 1 ? "" : "s"}${sample}.`,
       );
       this.host.redraw();
     } catch (error) {
-      new Notice(`Agentic chat: ${errorMessage(error)}`);
+      showNotice(`Agentic chat: ${errorMessage(error)}`);
     } finally {
       button?.setDisabled(false);
     }
@@ -735,7 +736,7 @@ export class McpSettingsSection {
   private async testMcpServer(server: McpServerSettings): Promise<void> {
     const result = await probeAndCache(server, this.adminDeps(server));
     const sample = formatMcpToolSample(result.toolNames);
-    new Notice(
+    showNotice(
       `${server.name}: connected; discovered ${result.toolCount} tool${result.toolCount === 1 ? "" : "s"}${sample}.`,
     );
     this.host.redraw();
@@ -749,7 +750,7 @@ export class McpSettingsSection {
       endMcpOAuthProgress(server);
     }
     const sample = formatMcpToolSample(result.toolNames);
-    new Notice(
+    showNotice(
       `Authenticated ${server.name}; discovered ${result.toolCount} tool${
         result.toolCount === 1 ? "" : "s"
       }${sample}.`,
@@ -777,10 +778,10 @@ export class McpSettingsSection {
       // For OAuth-required (authType none/bearer/header but server advertises resource_metadata), the client already set
       // pendingOAuthChallenge on the server. Show a banner + redraw so Authenticate & test appears without manual dropdown.
       if (msg.includes("requires OAuth") || (error as { resourceUrl?: string })?.resourceUrl) {
-        new Notice(`Agentic Chat MCP: ${msg} — check the OAuth banner below.`);
+        showNotice(`Agentic Chat MCP: ${msg} — check the OAuth banner below.`);
         this.host.redraw();
       } else {
-        new Notice(`Agentic Chat MCP: ${msg}`);
+        showNotice(`Agentic Chat MCP: ${msg}`);
       }
     } finally {
       button.setButtonText(label);
@@ -809,7 +810,7 @@ function showMcpOAuthProgress(server: McpServerSettings, message: string): void 
     existing.setMessage(message);
     return;
   }
-  oauthProgressNotices.set(server.id, new Notice(message, 0));
+  oauthProgressNotices.set(server.id, showNotice(message, 0));
 }
 
 /**
@@ -819,7 +820,7 @@ function showMcpOAuthProgress(server: McpServerSettings, message: string): void 
  */
 function showMobileSignInButtons(server: McpServerSettings, url: string): void {
   oauthProgressNotices.get(server.id)?.hide();
-  const notice = new Notice("", 0);
+  const notice = showNotice("", 0);
   oauthProgressNotices.set(server.id, notice);
   oauthStickyNotices.add(server.id);
   const box = createFragment();
@@ -862,7 +863,7 @@ export function handleMcpOAuthProgress(server: McpServerSettings, event: McpOAut
           // The flow may have ended (browser refused at once) before the clipboard answered.
           if (oauthProgressNotices.has(server.id)) showMcpOAuthProgress(server, "Sign-in link copied. Use it if the browser does not open.");
         } else {
-          new Notice(`${server.name}: OAuth authorization URL: ${authorizationUrl}`, 0);
+          showNotice(`${server.name}: OAuth authorization URL: ${authorizationUrl}`, 0);
         }
       });
     }
@@ -888,9 +889,9 @@ function redirectUriRow(name: string, desc: string, uri: string, label: string):
       .addButton((button) =>
         button.setButtonText("Copy").onClick(async () => {
           if (await copyToClipboard(uri)) {
-            new Notice(`${label} copied.`);
+            showNotice(`${label} copied.`);
           } else {
-            new Notice(`${label}: ${uri}`);
+            showNotice(`${label}: ${uri}`);
           }
         }),
       );

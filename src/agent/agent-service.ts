@@ -1,5 +1,5 @@
 import type { ApprovalRecord } from "./approval-outcomes";
-import { TFile, Notice, type App, type EventRef } from "obsidian";
+import { TFile, type App, type EventRef } from "obsidian";
 import {
   type Agent,
   type AgentEvent,
@@ -74,6 +74,7 @@ import {
   summarizeAgentEvent,
   type AgentRuntimeDiagnostics,
 } from "./diagnostics";
+import { showNotice } from "../ui/notifications";
 export type { ToolApprovalRequest } from "./tool-call-controller";
 
 export type { SummarizeFn } from "./compaction-runtime";
@@ -953,7 +954,7 @@ export class AgentService {
     this.listeners.emitEvent({ type: "message_start", message });
     this.listeners.emitEvent({ type: "message_end", message });
     try {
-      new Notice(text);
+      showNotice(text);
     } catch {
       // Headless tests / no DOM — chat bubble above already carries the note.
     }
