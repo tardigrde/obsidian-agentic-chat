@@ -1,4 +1,4 @@
-import { Notice, type SettingDefinitionItem } from "obsidian";
+import { type SettingDefinitionItem } from "obsidian";
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL, listOpenRouterModels } from "./llm/models";
 import { createFetchFromWebFetcher, createProxiedFetcher } from "./mcp/fetcher";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
@@ -11,6 +11,7 @@ import {
 import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
 import type { SettingsTabHost } from "./settings-tab-host";
+import { showErrorNotice } from "./ui/notifications";
 
 export interface OpenAICompatiblePreset {
   id: string;
@@ -158,7 +159,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
         .addButton((button) =>
           button.setButtonText("Browse").onClick(async () => {
             if (!settings.openrouterApiKey) {
-              new Notice("Set your OpenRouter API key first.");
+              showErrorNotice("Set your OpenRouter API key first.");
               return;
             }
             button.setDisabled(true);
@@ -177,7 +178,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
                 host.refresh();
               }).open();
             } catch (error) {
-              new Notice(`Agentic chat: ${errorMessage(error)}`);
+              showErrorNotice(`Agentic chat: ${errorMessage(error)}`);
             } finally {
               button.setDisabled(false);
             }

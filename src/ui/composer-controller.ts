@@ -1,4 +1,4 @@
-import { Notice, TFile, TFolder, type App } from "obsidian";
+import { TFile, TFolder, type App } from "obsidian";
 import type { AgentService } from "../agent/agent-service";
 import { isInstructionFilePath } from "../agent/instructions";
 import {
@@ -30,6 +30,7 @@ import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
 import { autoGrow } from "./chat-layout";
+import { showNotice } from "./notifications";
 
 /** Minimal shape of Obsidian's internal (undocumented) drag manager. */
 interface ObsidianDragManager {
@@ -390,7 +391,7 @@ export class ChatComposer {
     const now = Date.now();
     if (now - this.lastNoImagesNoticeAt < NO_IMAGES_NOTICE_MS) return;
     this.lastNoImagesNoticeAt = now;
-    new Notice(message, NO_IMAGES_NOTICE_MS);
+    showNotice(message, NO_IMAGES_NOTICE_MS);
   }
 
   /**

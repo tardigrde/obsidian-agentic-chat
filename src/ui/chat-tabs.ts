@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import { Notice } from "obsidian";
+
 import type { AgentService } from "../agent/agent-service";
 import type { ToolApprovalRequest, UserApprovalChoice } from "../agent/tool-call-controller";
 import type { AskUserRequest } from "../tools/ask-user-tool";
@@ -10,6 +10,7 @@ import { tabStatus } from "./tab-status";
 import { errorMessage } from "../utils/errors";
 import { restoreUndeliveredText, UNDELIVERED_STEER_STATUS } from "./composer-input";
 import { messageText } from "./message-content";
+import { showErrorNotice } from "./notifications";
 
 /** One open conversation in the leaf: its own agent service + saved UI state. */
 export interface ChatTab {
@@ -215,7 +216,7 @@ export class ChatTabs {
     try {
       await tab.service.setTabLabel(label);
     } catch (error) {
-      new Notice(`Could not rename the tab: ${errorMessage(error)}`);
+      showErrorNotice(`Could not rename the tab: ${errorMessage(error)}`);
     }
     this.syncTabStrip();
   }
