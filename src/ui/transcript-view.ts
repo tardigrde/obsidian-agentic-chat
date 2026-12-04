@@ -31,7 +31,7 @@ import { openSystemUrl } from "../platform/system-browser";
 import { isPinnedToBottom } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
-import { showNotice } from "./notifications";
+import { showErrorNotice } from "./notifications";
 
 /** Cap inline image thumbnails per user bubble so a turn can't flood the pane. */
 const MAX_USER_IMAGE_THUMBS = 8;
@@ -602,7 +602,7 @@ export class TranscriptView {
     try {
       await openSystemUrl(target);
     } catch (error) {
-      showNotice(`Could not open link: ${errorMessage(error)}`);
+      showErrorNotice(`Could not open link: ${errorMessage(error)}`);
     }
   }
 

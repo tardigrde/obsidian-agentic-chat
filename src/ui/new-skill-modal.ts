@@ -4,7 +4,7 @@ import type { InstallResult } from "../plugins/import/install";
 import { slugifyPluginName } from "../plugins/manifest";
 import { confirmWithModal } from "./confirm-modal";
 import { errorMessage } from "../utils/errors";
-import { showNotice } from "./notifications";
+import { showErrorNotice } from "./notifications";
 
 const SKILL_TEMPLATE = `# {{name}}
 
@@ -81,7 +81,7 @@ export class NewSkillModal extends Modal {
       button.setButtonText("Create skill").setCta().onClick(async () => {
         const name = (nameInput?.value ?? "").trim();
         if (!name) {
-          showNotice("Give the skill a name first.");
+          showErrorNotice("Give the skill a name first.");
           return;
         }
         const description = (descriptionInput?.value ?? "").trim();
@@ -104,7 +104,7 @@ export class NewSkillModal extends Modal {
           this.onInstalled(result);
           this.close();
         } catch (error) {
-          showNotice(errorMessage(error));
+          showErrorNotice(errorMessage(error));
         }
       });
     });

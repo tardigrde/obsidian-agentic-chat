@@ -40,7 +40,7 @@ import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/
 import { PluginService } from "./plugins/service";
 import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransition } from "./agent/modes";
 import { SettingsStore } from "./settings-store";
-import { showNotice } from "./ui/notifications";
+import { showErrorNotice, showNotice } from "./ui/notifications";
 
 declare const __AGENTIC_CHAT_ENABLE_E2E_STREAM__: boolean;
 
@@ -101,7 +101,7 @@ export default class AgenticChatPlugin extends Plugin {
     this.registerView(VIEW_TYPE_AGENT_CHAT, (leaf) => new ChatView(leaf, this));
     this.registerObsidianProtocolHandler(MCP_OAUTH_OBSIDIAN_PROTOCOL_ACTION, (params) => {
       if (!this.mcpOAuthCallbacks.handleProtocolCallback(params)) {
-        showNotice("Agentic Chat MCP OAuth: no sign-in flow is waiting for this callback.");
+        showErrorNotice("Agentic Chat MCP OAuth: no sign-in flow is waiting for this callback.");
       }
     });
 
@@ -281,7 +281,7 @@ export default class AgenticChatPlugin extends Plugin {
     const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
     if (unmigrated.length > 0) {
       console.warn("Agentic chat: could not move legacy secrets to secure storage", unmigrated.map((f) => f.error));
-      showNotice("Could not move your API key to secure storage; it is kept in memory for this session");
+      showErrorNotice("Could not move your API key to secure storage; it is kept in memory for this session");
     }
     // Read what THIS data.json still carries before mergeSettings drops it, so
     // the user learns which retired settings changed behaviour on upgrade.
@@ -295,7 +295,7 @@ export default class AgenticChatPlugin extends Plugin {
       this.settings = structuredClone(DEFAULT_SETTINGS);
       this.settingsStore.replace(this.settings);
       this.settingsWritable = false;
-      showNotice(error.message);
+      showErrorNotice(error.message);
       console.warn(`Agentic chat: ${error.message}`);
       return;
     }

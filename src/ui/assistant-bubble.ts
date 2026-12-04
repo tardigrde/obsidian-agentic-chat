@@ -13,7 +13,7 @@ import {
 import type { ActivityLine, ReasoningEntry } from "./activity-line";
 import { acHook } from "./test-hooks";
 import type { AskUserDetails } from "../tools/ask-user-tool";
-import { showNotice } from "./notifications";
+import { showErrorNotice, showNotice } from "./notifications";
 
 export interface BubbleActions {
   /** Re-run the conversation's last user turn. */
@@ -373,7 +373,7 @@ export class AssistantBubble {
       await navigator.clipboard.writeText(this.markdown);
       showNotice("Response copied.");
     } catch {
-      showNotice("Could not copy to clipboard.");
+      showErrorNotice("Could not copy to clipboard.");
     }
   }
 }

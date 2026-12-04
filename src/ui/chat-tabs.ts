@@ -10,7 +10,7 @@ import { tabStatus } from "./tab-status";
 import { errorMessage } from "../utils/errors";
 import { restoreUndeliveredText, UNDELIVERED_STEER_STATUS } from "./composer-input";
 import { messageText } from "./message-content";
-import { showNotice } from "./notifications";
+import { showErrorNotice } from "./notifications";
 
 /** One open conversation in the leaf: its own agent service + saved UI state. */
 export interface ChatTab {
@@ -216,7 +216,7 @@ export class ChatTabs {
     try {
       await tab.service.setTabLabel(label);
     } catch (error) {
-      showNotice(`Could not rename the tab: ${errorMessage(error)}`);
+      showErrorNotice(`Could not rename the tab: ${errorMessage(error)}`);
     }
     this.syncTabStrip();
   }

@@ -11,7 +11,7 @@ import {
   stripImageQueryFragment,
 } from "./image-attachments";
 import { openVaultPath } from "./vault-open";
-import { showNotice } from "./notifications";
+import { showErrorNotice } from "./notifications";
 
 export type RenderedChatLink =
   | { kind: "vault"; target: string }
@@ -91,7 +91,7 @@ export function installRenderedLinkHandlers(
     } else if (onOpenExternalLink) {
       onOpenExternalLink(link.target);
     } else {
-      openSystemUrl(link.target).catch((error: unknown) => showNotice(`Could not open link: ${errorMessage(error)}`));
+      openSystemUrl(link.target).catch((error: unknown) => showErrorNotice(`Could not open link: ${errorMessage(error)}`));
     }
   });
 }

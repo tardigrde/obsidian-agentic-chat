@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { Notice } from "obsidian";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_NOTICE_MS, highestUnnotifiedThreshold, Notifier, showNotice } from "../src/ui/notifications";
+import { DEFAULT_NOTICE_MS, ERROR_NOTICE_MS, highestUnnotifiedThreshold, Notifier, showErrorNotice, showNotice } from "../src/ui/notifications";
 
 describe("showNotice", () => {
   beforeEach(() => {
@@ -20,10 +20,20 @@ describe("showNotice", () => {
     expect((showNotice("short", 1234) as unknown as { timeout?: number }).timeout).toBe(1234);
   });
 
-  it("Notifier uses the default duration when the caller gives none", () => {
-    new Notifier(() => true).notify("info", "hi");
-    const [notice] = (Notice as unknown as { instances: Array<{ timeout?: number }> }).instances;
-    expect(notice?.timeout).toBe(DEFAULT_NOTICE_MS);
+  it("shows an error for 10 s, longer than an info toast, unless the caller sets a duration", () => {
+    expect(ERROR_NOTICE_MS).toBe(10_000);
+    expect(ERROR_NOTICE_MS).toBeGreaterThan(DEFAULT_NOTICE_MS);
+    expect((showErrorNotice("boom") as unknown as { timeout?: number }).timeout).toBe(ERROR_NOTICE_MS);
+    expect((showErrorNotice("boom", 0) as unknown as { timeout?: number }).timeout).toBe(0);
+  });
+
+  it("Notifier uses the default duration for info and the error duration for errors", () => {
+    const notifier = new Notifier(() => true);
+    notifier.notify("info", "hi");
+    notifier.notify("error", "bad");
+    notifier.notify("error", "kept", 1500);
+    const timeouts = (Notice as unknown as { instances: Array<{ timeout?: number }> }).instances.map((n) => n.timeout);
+    expect(timeouts).toEqual([DEFAULT_NOTICE_MS, ERROR_NOTICE_MS, 1500]);
   });
 
   it("no source file builds a Notice directly: one helper owns the duration", () => {

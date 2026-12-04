@@ -6,7 +6,7 @@ import { FolderSuggestModal } from "./ui/folder-suggest";
 import { InstallPluginModal, noticeInstallResult } from "./ui/install-plugin-modal";
 import { NewSkillModal } from "./ui/new-skill-modal";
 import type { SettingsTabHost } from "./settings-tab-host";
-import { showNotice } from "./ui/notifications";
+import { showErrorNotice, showNotice } from "./ui/notifications";
 
 export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   const items: SettingDefinitionItem[] = [
@@ -237,7 +237,7 @@ export function openInstallModal(host: SettingsTabHost): void {
 export function openInVault(host: SettingsTabHost, path: string): void {
   const entry = host.app.vault.getAbstractFileByPath(path);
   if (!entry) {
-    showNotice(`Agentic Chat: ${path} no longer exists.`);
+    showErrorNotice(`Agentic Chat: ${path} no longer exists.`);
     return;
   }
   const vault = host.app.vault as unknown as { open?: (path: string) => Promise<void> };

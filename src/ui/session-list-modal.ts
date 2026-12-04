@@ -10,7 +10,7 @@ import {
   sessionRenameDraft,
   sessionRows,
 } from "./session-list-state";
-import { showNotice } from "./notifications";
+import { showErrorNotice } from "./notifications";
 
 export { filterSessions } from "./session-list-state";
 
@@ -171,7 +171,7 @@ export class SessionListModal extends Modal {
       // row back so the list matches reality and tell the user it failed.
       this.sessions = restoreSessionAt(this.sessions, session, index);
       this.renderList();
-      showNotice("Failed to delete conversation.");
+      showErrorNotice("Failed to delete conversation.");
     }
   }
 
@@ -203,7 +203,7 @@ export class SessionListModal extends Modal {
           Object.assign(session, applySessionRename(session, next));
         } catch (error) {
           console.error("Agentic chat: failed to rename session", error);
-          showNotice("Failed to rename conversation.");
+          showErrorNotice("Failed to rename conversation.");
         }
       }
       this.renderList();

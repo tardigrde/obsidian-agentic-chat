@@ -11,7 +11,7 @@ import {
 import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
 import type { SettingsTabHost } from "./settings-tab-host";
-import { showNotice } from "./ui/notifications";
+import { showErrorNotice } from "./ui/notifications";
 
 export interface OpenAICompatiblePreset {
   id: string;
@@ -159,7 +159,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
         .addButton((button) =>
           button.setButtonText("Browse").onClick(async () => {
             if (!settings.openrouterApiKey) {
-              showNotice("Set your OpenRouter API key first.");
+              showErrorNotice("Set your OpenRouter API key first.");
               return;
             }
             button.setDisabled(true);
@@ -178,7 +178,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
                 host.refresh();
               }).open();
             } catch (error) {
-              showNotice(`Agentic chat: ${errorMessage(error)}`);
+              showErrorNotice(`Agentic chat: ${errorMessage(error)}`);
             } finally {
               button.setDisabled(false);
             }

@@ -50,7 +50,7 @@ import {
 import type { AgenticChatSettings, NetworkSettings } from "./settings-schema";
 import { confirmWithModal } from "./ui/confirm-modal";
 import { errorMessage } from "./utils/errors";
-import { showNotice } from "./ui/notifications";
+import { showErrorNotice, showNotice } from "./ui/notifications";
 
 /** What the MCP section needs from the settings tab that hosts it. */
 export interface McpSettingsHost {
@@ -132,7 +132,7 @@ export class McpSettingsSection {
                 const url = this.pendingMcpServerUrl.trim();
                 const name = this.pendingMcpServerName.trim();
                 if (!name || !url) {
-                  showNotice("Agentic Chat MCP: enter a server name and an HTTPS (or loopback HTTP) endpoint.");
+                  showErrorNotice("Agentic Chat MCP: enter a server name and an HTTPS (or loopback HTTP) endpoint.");
                   return;
                 }
                 try {
@@ -149,7 +149,7 @@ export class McpSettingsSection {
                   showNotice(`Agentic Chat MCP: created plugin package at ${result.rootPath}.`);
                   this.host.redraw();
                 } catch (error) {
-                  showNotice(`Agentic Chat MCP: ${errorMessage(error)}`);
+                  showErrorNotice(`Agentic Chat MCP: ${errorMessage(error)}`);
                 }
               }),
             );
@@ -254,7 +254,7 @@ export class McpSettingsSection {
           return button.onClick(async () => {
             const state = mcpTestButtonState(server);
             if (state.problem) {
-              showNotice(state.problem);
+              showErrorNotice(state.problem);
               syncTestButton();
               return;
             }
@@ -275,7 +275,7 @@ export class McpSettingsSection {
               .setDisabled(Boolean(endpointProblem))
               .onClick(async () => {
                 if (endpointProblem) {
-                  showNotice(endpointProblem);
+                  showErrorNotice(endpointProblem);
                   return;
                 }
                 await this.runMcpButtonAction(button, "Re-authenticate", "Authenticating...", () =>
@@ -309,7 +309,7 @@ export class McpSettingsSection {
                     clearMcpSecretSlots(this.host.app, server);
                     showNotice(existed ? `Removed ${server.name || server.id}.` : `${server.name || server.id} was already deleted on disk; settings cleaned.`);
                   } catch (error) {
-                    showNotice(`Agentic Chat MCP: could not remove ${server.name || server.id}: ${errorMessage(error)}`);
+                    showErrorNotice(`Agentic Chat MCP: could not remove ${server.name || server.id}: ${errorMessage(error)}`);
                     return;
                   }
                   this.host.invalidatePluginLoad();
@@ -714,7 +714,7 @@ export class McpSettingsSection {
       );
       this.host.redraw();
     } catch (error) {
-      showNotice(`Agentic chat: ${errorMessage(error)}`);
+      showErrorNotice(`Agentic chat: ${errorMessage(error)}`);
     } finally {
       button?.setDisabled(false);
     }
@@ -778,10 +778,10 @@ export class McpSettingsSection {
       // For OAuth-required (authType none/bearer/header but server advertises resource_metadata), the client already set
       // pendingOAuthChallenge on the server. Show a banner + redraw so Authenticate & test appears without manual dropdown.
       if (msg.includes("requires OAuth") || (error as { resourceUrl?: string })?.resourceUrl) {
-        showNotice(`Agentic Chat MCP: ${msg} — check the OAuth banner below.`);
+        showErrorNotice(`Agentic Chat MCP: ${msg} — check the OAuth banner below.`);
         this.host.redraw();
       } else {
-        showNotice(`Agentic Chat MCP: ${msg}`);
+        showErrorNotice(`Agentic Chat MCP: ${msg}`);
       }
     } finally {
       button.setButtonText(label);

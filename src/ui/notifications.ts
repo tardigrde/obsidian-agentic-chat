@@ -17,9 +17,17 @@ export type NoticeSink = (message: string, timeoutMs?: number) => void;
  */
 export const DEFAULT_NOTICE_MS = 6000;
 
+/** How long an error or problem toast stays: the user needs time to read what went wrong. */
+export const ERROR_NOTICE_MS = 10_000;
+
 /** The one place that builds an Obsidian `Notice`; every toast in the plugin goes through it. */
 export function showNotice(message: string, timeoutMs: number = DEFAULT_NOTICE_MS): Notice {
   return new Notice(message, timeoutMs);
+}
+
+/** A toast for an error or a problem the user must act on; it stays longer than an info toast. */
+export function showErrorNotice(message: string, timeoutMs: number = ERROR_NOTICE_MS): Notice {
+  return showNotice(message, timeoutMs);
 }
 
 const defaultSink: NoticeSink = (message, timeoutMs) => {
@@ -35,7 +43,7 @@ export class Notifier {
   /** Emit a notification. Errors bypass the enabled toggle; others honor it. Returns whether it fired. */
   notify(category: NotifyCategory, message: string, timeoutMs?: number): boolean {
     if (category !== "error" && category !== "approval" && !this.isEnabled()) return false;
-    this.sink(message, timeoutMs);
+    this.sink(message, timeoutMs ?? (category === "error" ? ERROR_NOTICE_MS : DEFAULT_NOTICE_MS));
     return true;
   }
 }
