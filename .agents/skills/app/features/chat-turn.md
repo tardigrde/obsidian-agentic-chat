@@ -14,10 +14,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | TURN-6 | An `ask_user` question shows its choices; choosing one answers the question and removes the card. | agreed 2026-12-04 | `test/ui/chat-ask-user.test.ts#shows the question and choices, and a choice answers and removes the card` |
 | TURN-8 | Vault images show inline in a reply, and an attached image shows as a thumbnail that opens the image. | agreed 2026-12-04 | `test/ui/chat-render.test.ts#renders vault image embeds in assistant markdown and leaves code untouched`, `test/ui/chat-render.test.ts#shows one openable thumbnail per attached image and does not echo the sent user turn` |
 | TURN-9 | An attached note chip clears from the composer when the message is sent. | agreed 2026-12-04 | `test/e2e/specs/chaos-polish.e2e.ts#clears an attached chip when the message is sent` |
-| TURN-10 | Clear the text of a queued draft and the queue is cancelled. | draft | NONE |
-| TURN-11 | A run ends when you press Stop, when the loop guard trips, or when the spend cap is reached. | draft | NONE |
-
-NONE rows are new draft claims. A test comes first, then the claim is agreed (see NEXT.md, claims follow-ups).
+| TURN-10 | Clear the text of a queued draft and the queue is cancelled. | agreed 2026-12-04 | `test/chat-view-lifecycle.test.ts#cancels the queue when the draft text is cleared, and keeps it while text remains` |
+| TURN-11 | A run ends when you press Stop, when the loop guard trips, or when the spend cap is reached. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn`, `test/agent-service.test.ts#loop guard soft-stops after 4 identical scripted tool batches and appends a plain-text message`, `test/agent-service.test.ts#aborts an in-flight turn once the running turn crosses the spend cap` |
 
 ## Sub-features
 
