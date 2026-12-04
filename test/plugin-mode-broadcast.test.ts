@@ -75,12 +75,15 @@ describe("runtime mode", () => {
 
   it("never saves a switch to YOLO: a settings save writes no mode, and the next start is Safe", async () => {
     const { plugin, saved } = await loadedPlugin();
+    const before = saved.length;
     expect(plugin.setMode("yolo")).toBe(true);
-    saved.length = 0;
+    await Promise.resolve();
+    // The switch itself writes nothing with a mode in it.
+    expect(saved.slice(before).every((data) => !("mode" in data))).toBe(true);
 
     await plugin.saveSettings();
 
-    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.length).toBeGreaterThan(before);
     expect(saved.every((data) => !("mode" in data))).toBe(true);
     const restarted = await loadedPlugin(saved.at(-1));
     expect(restarted.plugin.mode).toBe("safe");
