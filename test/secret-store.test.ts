@@ -295,9 +295,10 @@ describe("legacy plaintext secret migration (#285)", () => {
     };
     const failures = migrateLegacyPlaintextSecrets({ openrouterApiKey: "legacy-key" }, echoing);
     expect(failures.map((failure) => failure.secretId)).toEqual(["agentic-chat-openrouter-api-key"]);
-    // Callers log failures; nothing but the in-memory value may carry the secret.
-    expect(JSON.stringify(failures.map(({ secretId }) => secretId))).not.toContain("legacy-key");
+    // `value` stays: the session overlay serves it from memory. The store's error
+    // does not, because a store may echo the value and callers log failures.
     expect(failures[0]).not.toHaveProperty("error");
+    expect(Object.keys(failures[0]).sort()).toEqual(["secretId", "value"]);
   });
 
 });
