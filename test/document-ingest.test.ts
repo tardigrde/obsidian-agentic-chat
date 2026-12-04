@@ -298,6 +298,20 @@ describe("document source ingestion", () => {
     expect(duplicate.metadata.id).toBe("artifact-1");
   });
 
+  it("refuses a private document and writes no artifact (#493)", async () => {
+    const adapter = new MemoryAdapter();
+    await adapter.write(
+      "Private/plan.epub",
+      binaryString(zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Secret plan.</p></body></html>" })),
+    );
+    const { store, writes } = memoryArtifactStore();
+    const tools = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, (path) => path.startsWith("Private/"));
+    const tool = tools.find((candidate) => candidate.name === "import_document");
+    if (!tool) throw new Error("import_document tool missing");
+    await expect(tool.execute("call-1", { path: "Private/plan.epub" })).rejects.toThrow(/private|blocked/i);
+    expect(writes).toHaveLength(0);
+  });
+
   it("imports EPUB through the generic document tool without returning full text inline", async () => {
     const adapter = new MemoryAdapter();
     await adapter.write(
@@ -305,7 +319,7 @@ describe("document source ingestion", () => {
       binaryString(zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Long source body for an EPUB.</p></body></html>" })),
     );
     const { store, writes } = memoryArtifactStore();
-    const tools = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store);
+    const tools = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false);
     const tool = tools.find((candidate) => candidate.name === "import_document");
     if (!tool) throw new Error("import_document tool missing");
 

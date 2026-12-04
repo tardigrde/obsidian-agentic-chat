@@ -285,6 +285,22 @@ describe("legacy plaintext secret migration (#285)", () => {
     expect(JSON.stringify(settingsForStorage(settings, new MemorySecretStore()))).not.toContain("legacy-key");
   });
 
+  it("keeps no store error on a failed write: a store may echo the refused value (#493)", () => {
+    const echoing = {
+      getSecret: () => "",
+      setSecret: (_id: string, value: string) => {
+        throw new Error(`cannot store ${value}`);
+      },
+      deleteSecret: () => undefined,
+    };
+    const failures = migrateLegacyPlaintextSecrets({ openrouterApiKey: "legacy-key" }, echoing);
+    expect(failures.map((failure) => failure.secretId)).toEqual(["agentic-chat-openrouter-api-key"]);
+    // `value` stays: the session overlay serves it from memory. The store's error
+    // does not, because a store may echo the value and callers log failures.
+    expect(failures[0]).not.toHaveProperty("error");
+    expect(Object.keys(failures[0]).sort()).toEqual(["secretId", "value"]);
+  });
+
 });
 
 describe("secret slot parity pin", () => {

@@ -18,10 +18,46 @@ describe("css token rule", () => {
     expect(reduced).toBeGreaterThan(-1);
     expect(lastAnimation).toBeGreaterThan(-1);
     expect(reduced).toBeGreaterThan(lastAnimation);
-    const block = styles.slice(reduced);
-    for (const selector of [".agentic-chat-dot.is-running", ".agentic-chat-dot.is-needs-you", ".agentic-chat-subagent.is-running .agentic-chat-subagent-status"]) {
-      expect(block).toContain(selector);
+  });
+
+  it("turns off every animated selector in the reduced-motion block, with the same selector (so the same specificity)", () => {
+    const css = styles.replace(/\/\*[\s\S]*?\*\//g, "");
+    const reducedStart = css.lastIndexOf("@media (prefers-reduced-motion: reduce)");
+    expect(reducedStart).toBeGreaterThan(-1);
+    const selectorsOf = (text: string): Array<{ selectors: string[]; body: string }> =>
+      [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+        selectors: match[1].split(",").map((selector) => selector.trim()),
+        body: match[2],
+      }));
+    // Every rule that starts an agentic-chat animation, by shorthand or longhand, with or without a final semicolon.
+    const animated = selectorsOf(css.slice(0, reducedStart))
+      .filter((rule) => /\banimation(?:-name)?\s*:\s*agentic-chat-/.test(rule.body))
+      .flatMap((rule) => rule.selectors);
+    // The reduced block, read to its closing brace, may hold several rules.
+    const open = css.indexOf("{", reducedStart);
+    let depth = 1;
+    let close = open + 1;
+    while (depth > 0 && close < css.length) {
+      if (css[close] === "{") depth += 1;
+      else if (css[close] === "}") depth -= 1;
+      close += 1;
     }
+    const turnedOff = selectorsOf(css.slice(open + 1, close - 1))
+      .filter((rule) => /\banimation\s*:\s*none/.test(rule.body) && /\btransition\s*:\s*none/.test(rule.body))
+      .flatMap((rule) => rule.selectors);
+    for (const selector of animated) expect(turnedOff).toContain(selector);
+    // The three transition-only selectors cannot be found by their animation, so pin the whole list: a removal fails here.
+    expect([...turnedOff].sort()).toEqual(
+      [
+        ".agentic-chat-spinner",
+        ".agentic-chat-dot.is-running",
+        ".agentic-chat-dot.is-needs-you",
+        ".agentic-chat-subagent-status",
+        ".agentic-chat-subagent.is-running .agentic-chat-subagent-status",
+        ".agentic-chat-activity-chevron",
+        ".agentic-chat-ctx-value",
+      ].sort(),
+    );
   });
 
   it("fails on a raw hex colour, a px length, and an Obsidian variable in a component rule", () => {

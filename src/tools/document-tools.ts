@@ -8,7 +8,8 @@ import {
   type DocumentImportWriteResult,
 } from "../retrieval/document-ingest";
 import { MAX_PDF_BYTES, MAX_PDF_BYTES_MOBILE, PdfArtifactDeduper, pdfTooLargeError, type PdfJsLike, type PdfJsLoader } from "../retrieval/pdf-ingest";
-import { normalizeVaultPath } from "../vault/path";
+import type { IgnoreMatcher } from "../vault/ignore";
+import { normalizeVisibleVaultPath } from "./vault/shared";
 import { toolResult } from "./result";
 
 const ImportDocumentParameters = Type.Object({
@@ -20,6 +21,8 @@ const ImportDocumentParameters = Type.Object({
 export function createDocumentTools(
   app: App,
   artifactStore: ToolArtifactStoreLike | undefined,
+  /** A private path is not importable: the artifact would hand its text to the model. */
+  isIgnored: IgnoreMatcher,
   // Obsidian's own pdf.js (U4 #10); tests pass pdfjs-dist.
   loadPdf: PdfJsLoader = () => loadPdfJs() as Promise<PdfJsLike>,
 ): AgentTool[] {
@@ -27,13 +30,14 @@ export function createDocumentTools(
   const pdfArtifacts = new PdfArtifactDeduper(loadPdf);
   const documentArtifacts = new DocumentArtifactDeduper();
   return [
-    createImportDocumentTool(app.vault.adapter, artifactStore, pdfArtifacts, documentArtifacts),
+    createImportDocumentTool(app.vault.adapter, artifactStore, isIgnored, pdfArtifacts, documentArtifacts),
   ];
 }
 
 function createImportDocumentTool(
   adapter: DataAdapter | undefined,
   artifactStore: ToolArtifactStoreLike,
+  isIgnored: IgnoreMatcher,
   pdfArtifacts: PdfArtifactDeduper,
   documentArtifacts: DocumentArtifactDeduper,
 ): AgentTool<typeof ImportDocumentParameters> {
@@ -46,7 +50,7 @@ function createImportDocumentTool(
     parameters: ImportDocumentParameters,
     execute: async (_id, params, signal) => {
       if (!adapter) throw new Error("Vault adapter is unavailable.");
-      const path = normalizeDocumentPath(String(params.path ?? ""));
+      const path = normalizeDocumentPath(isIgnored, String(params.path ?? ""));
       if (path.toLowerCase().endsWith(".pdf")) {
         const result = await importPdf(adapter, artifactStore, pdfArtifacts, path, params, signal);
         return toolResult(formatImportPdfResult(result), pdfImportDetails(path, result));
@@ -98,8 +102,8 @@ async function readPdfData(adapter: DataAdapter, path: string): Promise<ArrayBuf
   return typeof data === "string" ? Uint8Array.from(data, (char) => char.charCodeAt(0) & 0xff) : data;
 }
 
-function normalizeDocumentPath(value: string): string {
-  const path = normalizeVaultPath(value);
+function normalizeDocumentPath(isIgnored: IgnoreMatcher, value: string): string {
+  const path = normalizeVisibleVaultPath(isIgnored, value);
   if (!path) throw new Error("path is required.");
   const lower = path.toLowerCase();
   if (lower.endsWith(".pdf")) return path;
