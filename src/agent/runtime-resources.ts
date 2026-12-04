@@ -77,7 +77,10 @@ export async function loadAgentRuntimeResources(
     const file = findVaultFile(app, path);
     if (!file) return isUnindexablePath(path, settings.plugins.folder) ? "unknown" : null;
     const cache = (app as { metadataCache?: { getFileCache?: (file: TFile) => unknown } }).metadataCache?.getFileCache?.(file);
-    return noteMetadataFromCache(cache as Parameters<typeof noteMetadataFromCache>[0]);
+    // The cache has no entry yet (new note, or a vault still indexing): the
+    // tags are unknown, and the matcher is synchronous so it cannot read the
+    // file text. Fail closed until the cache catches up (#493).
+    return noteMetadataFromCache(cache as Parameters<typeof noteMetadataFromCache>[0]) ?? "unknown";
   });
   // One plugin catalog: the caller may pass the PluginService cache. Without
   // it, scan the folder here (the default for probes and minimal harnesses).
@@ -244,7 +247,7 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
     ...(artifactTool ? [artifactTool] : []),
     createCurrentTimeTool(options.now),
     // Deferred: listed in the system prompt, loaded by search_tools.
-    ...createDocumentTools(options.app, options.artifactStore),
+    ...createDocumentTools(options.app, options.artifactStore, options.resources.ignoreMatcher),
     ...options.resources.mcpTools,
   ];
   const { active, deferred } = partitionTools(all, loaded);

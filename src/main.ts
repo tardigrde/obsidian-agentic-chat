@@ -280,7 +280,7 @@ export default class AgenticChatPlugin extends Plugin {
     // the store refuses stays in memory for this session only.
     const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
     if (unmigrated.length > 0) {
-      console.warn("Agentic chat: could not move legacy secrets to secure storage", unmigrated.map((f) => f.error));
+      console.warn("Agentic chat: could not move legacy secrets to secure storage", unmigrated.map((f) => f.secretId));
       showErrorNotice("Could not move your API key to secure storage; it is kept in memory for this session");
     }
     // Read what THIS data.json still carries before mergeSettings drops it, so
@@ -317,8 +317,9 @@ export default class AgenticChatPlugin extends Plugin {
       // settingsForStorage never emits plaintext, so nothing leaks to data.json.
       try {
         await this.saveSettings();
-      } catch (error) {
-        console.warn("Agentic chat: could not save settings after secret migration failure", error);
+      } catch {
+        // The error is not logged: a store may echo the value it refused (#493).
+        console.warn("Agentic chat: could not save settings after secret migration failure");
       }
     }
     // Shown once: the save above rewrites data.json without the retired keys.
