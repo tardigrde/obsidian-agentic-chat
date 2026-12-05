@@ -51,3 +51,13 @@ Reproduce it with the smallest user action, and name the missing assertion,
 not the wrong line. Add the regression test first, so it fails on the commit
 that shipped the defect. Put `Found by: <layer>` in the fix PR body: `review`,
 `chaos`, `e2e`, `unit`, `eval`, `user`, `ci`, or `dogfood`.
+
+## Learning loop (BRAIN-44 P10)
+
+- A fix PR names the layer that found the defect: `Found by: <layer>` in the PR
+  template. `factory:stats` counts it. CI does not enforce it yet.
+- Once a month, run a `correct` pass: read the fix PRs of the month, group the
+  mistakes by class, and turn each repeated class into a check or a lens answer
+  (one PR).
+- Who merges is fixed by `AGENTS.md` rule 12 (static classes: a small bug fix,
+  a docs change, a small chore). There is no earned-autonomy score.
