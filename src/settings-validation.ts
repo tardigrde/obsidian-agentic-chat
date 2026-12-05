@@ -6,7 +6,7 @@
 // dropped ignore rule, an erased proxy) looked saved while it was not. A typo
 // must never silently widen access.
 
-import { MAX_MCP_TOOL_GLOB_LENGTH, MAX_MCP_TOOL_GLOB_PATTERNS } from "./mcp/tool-filter";
+import { isUsableToolGlob, MAX_MCP_TOOL_GLOB_LENGTH, MAX_MCP_TOOL_GLOB_PATTERNS } from "./mcp/tool-filter";
 import { normalizeMcpServerId } from "./mcp/settings";
 import { MAX_VAULT_IGNORE_LENGTH } from "./vault/ignore";
 import { compileGitignorePatternSource } from "./vault/glob-pattern";
@@ -22,7 +22,7 @@ const shown = (value: string): string => (value.length > 40 ? `${value.slice(0, 
 /** Allowed hosts: hosts or `*.domain` only. An empty field is fine (it allows any public host). */
 export function validateAllowedHosts(raw: string): Validation {
   for (const token of raw.split(/[,\s]+/).map((part) => part.trim()).filter(Boolean)) {
-    if (!/^[a-z0-9.*-]+$/i.test(token)) {
+    if (!/^(?:\*|(?:\*\.|\.)?[a-z0-9]+(?:-+[a-z0-9]+)*(?:\.[a-z0-9]+(?:-+[a-z0-9]+)*)*)$/i.test(token)) {
       return fail(`"${shown(token)}" is not a host name. Use example.com or *.example.com: no port, scheme or path. Not saved.`);
     }
   }
@@ -122,5 +122,7 @@ export function validateToolGlobs(raw: string): Validation {
   }
   const long = lines.find((line) => line.length > MAX_MCP_TOOL_GLOB_LENGTH);
   if (long) return fail(`The pattern "${shown(long)}" is longer than ${MAX_MCP_TOOL_GLOB_LENGTH} characters. Not saved.`);
+  const unusable = lines.find((line) => !isUsableToolGlob(line));
+  if (unusable) return fail(`The pattern "${shown(unusable)}" cannot be applied (too many ** parts). It would be ignored, so nothing is saved.`);
   return OK;
 }

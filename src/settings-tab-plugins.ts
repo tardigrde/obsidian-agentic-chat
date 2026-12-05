@@ -59,6 +59,11 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
           button.setButtonText("Browse").onClick(() => {
             new FolderSuggestModal(host.app, (folder) => {
               const path = folder.path === "/" ? "" : folder.path;
+              const result = validatePluginsFolder(path);
+              if (!result.ok) {
+                showErrorNotice(result.message);
+                return;
+              }
               void setPluginsFolder(settings, path, host);
             }).open();
           }),

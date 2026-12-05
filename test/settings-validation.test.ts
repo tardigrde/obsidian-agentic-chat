@@ -26,6 +26,12 @@ describe("settings validation: an invalid value is named, never kept silently", 
     expect(rejected(validateAllowedHosts("https://example.com"))).toBe(true);
     expect(validateAllowedHosts("example.com, *.wikipedia.org")).toEqual({ ok: true });
     expect(validateAllowedHosts("")).toEqual({ ok: true });
+    for (const bad of ["*.", "foo*bar", "example..com", "-a.com", "a-.com"]) {
+      expect(rejected(validateAllowedHosts(bad)), bad).toBe(true);
+    }
+    for (const good of ["*", ".example.com", "*.example.com", "my-host.example.com", "localhost"]) {
+      expect(validateAllowedHosts(good), good).toEqual({ ok: true });
+    }
   });
 
   it("Ignored paths: a rule the matcher drops is rejected at once (a private path must not look protected)", () => {
@@ -65,6 +71,7 @@ describe("settings validation: an invalid value is named, never kept silently", 
     expect(validateServerId("my_server")).toEqual({ ok: true });
     expect(rejected(validateToolGlobs("x".repeat(201)))).toBe(true);
     expect(rejected(validateToolGlobs(Array.from({ length: 101 }, (_, i) => `t${i}`).join("\n")))).toBe(true);
+    expect(rejected(validateToolGlobs("a/**/**/**/**/**/**/**/z"))).toBe(true);
     expect(validateToolGlobs("read_*\nwrite_*")).toEqual({ ok: true });
   });
 });
