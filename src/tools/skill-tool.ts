@@ -20,19 +20,23 @@ const SKILL_ACTIONS = ["read", "read_file"] as const;
 type SkillAction = (typeof SKILL_ACTIONS)[number];
 
 const SkillParameters = Type.Object({
-  action: Type.Unsafe<SkillAction>({
-    type: "string",
-    enum: [...SKILL_ACTIONS],
-    description: "read: a skill's instructions; read_file: a file inside the skill folder",
-  }),
   name: Type.String({ description: "exact skill name from the available_skills listing" }),
-  path: Type.Optional(Type.String({ description: "read_file: path relative to the skill folder, e.g. references/api.md" })),
-  offset: Type.Optional(Type.Number({ description: "read_file: start line, 1-based" })),
-  limit: Type.Optional(Type.Number({ description: "read_file: max lines" })),
+  path: Type.Optional(
+    Type.String({ description: "file inside the skill folder, e.g. references/api.md; omit to read the instructions" }),
+  ),
+  offset: Type.Optional(Type.Number({ description: "start line, 1-based (with path)" })),
+  limit: Type.Optional(Type.Number({ description: "max lines (with path)" })),
+  action: Type.Optional(
+    Type.Unsafe<SkillAction>({
+      type: "string",
+      enum: [...SKILL_ACTIONS],
+      description: "legacy; leave out",
+    }),
+  ),
 });
 
 interface SkillParams {
-  action: SkillAction;
+  action?: SkillAction;
   name: string;
   path?: string;
   offset?: number;
@@ -40,19 +44,20 @@ interface SkillParams {
 }
 
 /**
- * The `skill` tool: read-only access to skills. `read` returns a skill's
- * instructions on demand, so skill bodies stay out of the system prompt.
- * `read_file` reads a resource (references/scripts/assets) confined to the
- * skill root, with the vault `read` guardrails (size, pagination, truncation).
- * Binary assets return a path hint instead of base64.
+ * The `skill` tool: read-only access to skills. A call with a name returns the
+ * skill's instructions on demand, so skill bodies stay out of the system prompt.
+ * A call with a name and a `path` reads a resource (references/scripts/assets)
+ * confined to the skill root, with the vault `read` guardrails (size,
+ * pagination, truncation). Binary assets return a path hint instead of base64.
+ * The old `action` argument (`read`, `read_file`) is still accepted.
  */
 export function createSkillTool(app: App, skills: Skill[], isIgnored: PrivateMatcher = () => false): AgentTool<typeof SkillParameters, unknown> {
   return {
     name: SKILL_TOOL_NAME,
     label: "Skill",
     description:
-      "Read a skill. action read: the skill's instructions (body only; use the vault read tool on its SKILL.md for an exact copy). " +
-      "action read_file: a file inside the skill folder.",
+      "Read a skill: with a name, its instructions (body only; use the vault read tool on its SKILL.md for an exact copy); " +
+      "with a path too, a file inside the skill folder.",
     parameters: SkillParameters,
     execute: async (_id, rawParams) => {
       const params: SkillParams = rawParams;
@@ -64,9 +69,12 @@ export function createSkillTool(app: App, skills: Skill[], isIgnored: PrivateMat
       if (skill.filePath && isIgnored(skill.filePath)) {
         throw new Error(privatePathMessage(skill.filePath, isIgnored));
       }
-      if (normalizeAction(params.action) === "read") return readSkillBody(skill);
+      const action = params.action === undefined ? undefined : normalizeAction(params.action);
       const path = typeof params.path === "string" ? params.path.trim() : "";
-      if (!path) throw new Error('skill: path is required for action "read_file".');
+      if (!path) {
+        if (action === "read_file") throw new Error('skill: path is required for action "read_file".');
+        return readSkillBody(skill);
+      }
       const resolved = resolveSkillResourcePath(skill, path);
       if (isIgnored(resolved)) throw new Error(privatePathMessage(resolved, isIgnored));
       return readSkillFile(app, skill, { path, offset: params.offset, limit: params.limit });
