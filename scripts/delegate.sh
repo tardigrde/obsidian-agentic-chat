@@ -36,12 +36,20 @@ case "${1:-}" in
 esac
 
 ROOT=$(git rev-parse --show-toplevel)
-MAIN=$(git -C "$ROOT" worktree list --porcelain | sed -n 's/^worktree //p' | head -n 1)
+MAIN=$(git -C "$ROOT" worktree list --porcelain | sed -n '1s/^worktree //p')
 TREES="$(dirname "$MAIN")/$(basename "$MAIN")-worktrees"
 MODEL=${DELEGATE_MODEL:-opencode-go/deepseek-v4.1-flash}
 REVIEWER="opencode $(basename "$MODEL")"
 
 die() { echo "delegate: $*" >&2; exit 1; }
+# A review that fails after it started leaves a trace on the PR: the last 20 log lines.
+die_review() { # <message>
+  local tail_text=""
+  [[ -f "${LOG:-}" ]] && tail_text=$(tail -n 20 "$LOG" | node "$ROOT/scripts/redact-log.mjs")
+  printf 'Agent review did not finish: %s\n\n```\n%s\n```\n' "$1" "$tail_text" > "$W/logs/delegate/failure-$PR.md"
+  gh pr comment "$PR" --body-file "$W/logs/delegate/failure-$PR.md" > /dev/null 2>&1 || true
+  die "$1"
+}
 name_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad name: $1"; }
 tree() {
   name_ok "$1"
@@ -89,12 +97,19 @@ has_verdict() { # <pr> <short-head>
 }
 
 do_review() { # <pr> <worktree-name> <focus>
-  PR=$1; W=$(tree "$2"); mkdir -p "$W/logs/delegate"
+  PR=$1; tree "$2" > /dev/null  # the named worktree must exist; it is not touched
   PR_HEAD=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
   # Check out the PR head itself: the worktree needs no tracking branch.
   # A worktree with tracked changes refuses the checkout, so nothing is lost.
-  git -C "$W" fetch -q origin "pull/$PR/head" || die "cannot fetch the head of PR #$PR"
-  git -C "$W" checkout -q --detach "$PR_HEAD" || die "cannot check out ${PR_HEAD:0:7} in $W (local changes?)"
+  # The review runs in a temporary worktree, never in the author's worktree: its
+  # HEAD, branch, and local changes stay as they are.
+  git -C "$MAIN" fetch -q origin "pull/$PR/head" || die "cannot fetch the head of PR #$PR"
+  REVIEW_TREE=$(mktemp -d "${TMPDIR:-/tmp}/review-$PR.XXXXXX")
+  git -C "$MAIN" worktree add -q --detach "$REVIEW_TREE" "$PR_HEAD" || die "cannot check out ${PR_HEAD:0:7} in $REVIEW_TREE"
+  ln -s "$MAIN/node_modules" "$REVIEW_TREE/node_modules" 2>/dev/null || true
+  # Keep the logs: copy them back before the temporary worktree goes.
+  trap 'mkdir -p "$MAIN/logs/delegate"; cp -f "$W"/logs/delegate/* "$MAIN/logs/delegate/" 2>/dev/null; git -C "$MAIN" worktree remove --force "$REVIEW_TREE" >/dev/null 2>&1' EXIT
+  W=$REVIEW_TREE; mkdir -p "$W/logs/delegate"
   HEAD=$(git -C "$W" rev-parse HEAD)
   [ "$HEAD" = "$PR_HEAD" ] || die "worktree head ${HEAD:0:7} is not PR head ${PR_HEAD:0:7}"
   ci_green "$PR" || die "ci and e2e have not both passed at ${HEAD:0:7}; review after they are green"
@@ -145,11 +160,11 @@ computes it from your findings.
 EOF
   status=0
   run "$W" "review $PR" "$(config "$OUT")" "$PROMPT" "$LOG" || status=$?
-  [[ -f "$W/$OUT" ]] || die "no review written (exit $status); see $LOG"
+  [[ -f "$W/$OUT" ]] || die_review "no review written (exit $status); see logs/delegate/review-$PR.log in the main checkout"
   [[ "$status" -eq 0 ]] || echo "delegate: WARNING reviewer exited $status; the review may be partial" >&2
   node "$ROOT/scripts/verdict.mjs" --review "$W/$OUT" --finder "$BOT" --head "$HEAD" \
     --reviewer "$REVIEWER" --out "$VERDICT" > /dev/null \
-    || die "the review is not complete (see the lines above); nothing was posted. Run the review again."
+    || die_review "the review is not complete (see the lines above); nothing was posted. Run the review again."
   echo "verdict: $VERDICT"; head -n 1 "$VERDICT"
   post_verdict "$PR" "$VERDICT" "$HEAD"
   return "$status"

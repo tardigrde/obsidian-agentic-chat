@@ -16,10 +16,15 @@ export interface ReviewGateInput {
   /** A bot opened the PR (Renovate, Dependabot): no verdict needed. */
   authorIsBot?: boolean;
   recorded?: { verdict: string; reviewer: string } | null;
+  /** False when the diff has no path under `src/`: no verdict needed. */
+  touchesSrc?: boolean;
 }
 
 export interface ReviewGateResult {
   ok: boolean;
+  /** No verdict yet: waiting, not a defect. */
+  pending?: boolean;
+  noSrc?: boolean;
   errors: string[];
   record: { verdict: string; reviewer: string } | null;
   verdict: string | null;
@@ -45,3 +50,9 @@ export function measureNumstat(output: string): { changedLines: number; changedF
 export const RECORD_TITLE: string;
 export function recordLine(verdict: { verdict: string; reviewer: string | null }, headSha: string): string;
 export function firstRecorded(runs: Array<{ startedAt: string; messages?: string[] }>, headSha: string): { verdict: string; reviewer: string } | null;
+
+export function touchesSrcFiles(nameOnlyOutput: string): boolean;
+export function isRenovatePr(input: { ref?: string | null; sameRepo?: boolean; authorAssociation?: string | null }): boolean;
+export function readNameOnly(base: string, head: string, cwd?: string): string;
+export const STATUS_CONTEXT: string;
+export function statusFor(result: Partial<ReviewGateResult>): { state: "success" | "failure" | "pending"; description: string };
