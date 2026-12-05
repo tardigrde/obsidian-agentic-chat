@@ -1,6 +1,6 @@
 import type { SettingDefinitionItem } from "obsidian";
 import { type ApprovalPolicy, type ApprovalSettings, setPerToolApproval } from "./agent/approval";
-import { controlDef, headingRow, row } from "./settings-definition-kit";
+import { boundedNumberRow, controlDef, headingRow, row } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
 import { TOOL_CATALOG } from "./tools/tool-catalog";
 import type { SettingsTabHost } from "./settings-tab-host";
@@ -72,7 +72,7 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
       row(tool.label, (setting) => {
         const detail =
           tool.toolName === "subagent"
-            ? "dispatch never prompts; deny blocks it"
+            ? "dispatch is allowed; Ask shows an approval card first; Deny blocks it"
             : tool.toolName === "delete"
               ? "mutating; recursive delete always asks unless allowed"
               : tool.mutating
@@ -81,11 +81,8 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
         setting.setDesc(`${tool.toolName} · ${detail}`).addDropdown((dropdown) => {
           dropdown
             .addOption("default", tool.defaultLabel)
-            .addOption("allow", "Allow");
-          // Dispatch has no approval gate (the child never prompts), so an Ask
-          // option would silently behave like Allow. Only an explicit deny applies.
-          if (tool.toolName !== "subagent") dropdown.addOption("ask", "Ask");
-          dropdown
+            .addOption("allow", "Allow")
+            .addOption("ask", "Ask")
             .addOption("deny", "Deny")
             .setValue(settings.approval.perTool[tool.toolName] ?? "default")
             .onChange(async (value) => {
@@ -99,23 +96,44 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
   return items;
 }
 
-export function notificationDefinitions(): SettingDefinitionItem[] {
+/** Upper bound for the cost rows: far above any real budget, so a typo like 1e21 is caught. */
+const MAX_COST_USD = 1_000_000;
+
+export function notificationDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
+  const save = (): Promise<void> => host.save();
   return [
     controlDef(
       "Background notifications",
       { type: "toggle", key: "notifications.enabled" },
       "Show toasts for background signals (agent finished while you're elsewhere, context window filling, cost cap). Errors always show.",
     ),
-    controlDef(
-      "Cost alert (USD)",
-      { type: "number", key: "notifications.costAlertUsd", min: 0, step: "any" },
-      "Notify once when a conversation's cost crosses this amount. 0 disables.",
-    ),
-    controlDef(
-      "Hard spend cap (USD)",
-      { type: "number", key: "notifications.costCapUsd", min: 0, step: "any" },
-      "Block new turns — and stop a turn already running — once this conversation's cost reaches this amount. " +
-        "0 (or an empty field) turns the cap off. Applies only to models with known pricing.",
-    ),
+    boundedNumberRow({
+      name: "Cost alert (USD)",
+      emptyValue: 0,
+      desc: "Notify once when a conversation's cost crosses this amount. 0 disables.",
+      min: 0,
+      max: MAX_COST_USD,
+      decimals: true,
+      get: () => settings.notifications.costAlertUsd,
+      set: async (value) => {
+        settings.notifications.costAlertUsd = value;
+        await save();
+      },
+    }),
+    boundedNumberRow({
+      name: "Hard spend cap (USD)",
+      emptyValue: 0,
+      desc:
+        "Block new turns, and stop a turn already running, once this conversation's cost reaches this amount. " +
+        "0 turns the cap off. Applies only to models with known pricing.",
+      min: 0,
+      max: MAX_COST_USD,
+      decimals: true,
+      get: () => settings.notifications.costCapUsd,
+      set: async (value) => {
+        settings.notifications.costCapUsd = value;
+        await save();
+      },
+    }),
   ];
 }

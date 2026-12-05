@@ -5,7 +5,6 @@ import {
   MODES,
   resolveModePolicy,
   resolveModeTransition,
-  TOGGLE_MODES,
   validateModeTransition,
 } from "../src/agent/modes";
 import { type ApprovalSettings } from "../src/agent/approval";
@@ -18,7 +17,6 @@ describe("MODES", () => {
     expect(MODE_ORDER[0]).toBe("safe");
     expect(MODE_ORDER).toEqual(["safe", "yolo"]);
     expect(new Set(MODE_ORDER)).toEqual(new Set(Object.keys(MODES)));
-    expect(TOGGLE_MODES).toEqual(["safe", "yolo"]);
   });
 });
 

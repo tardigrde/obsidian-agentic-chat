@@ -51,7 +51,6 @@ export interface ToolApprovalRequest {
   toolName: string;
   label: string;
   args: unknown;
-  sessionLabel?: string;
   /** The gated call: the view records the decision on that call's step row. */
   toolCallId?: string;
 }
@@ -378,7 +377,7 @@ export class AgentToolCallController {
     signal?: AbortSignal,
   ): Promise<ToolGateDecision> {
     const settings = this.getSettings();
-    if (toolName === SUBAGENT_TOOL_NAME) return this.gateSubagentDispatch(settings, toolCallId, args);
+    if (toolName === SUBAGENT_TOOL_NAME) return this.gateSubagentDispatch(settings, toolCallId, args, signal);
     if (isMcpToolName(toolName)) return this.gateMcpToolCall(settings, toolCallId, toolName, args, signal);
     const decision = resolveToolPolicy({
       mode: this.getMode(),
@@ -476,6 +475,7 @@ export class AgentToolCallController {
     settings: AgenticChatSettings,
     toolCallId: string,
     args: unknown,
+    signal?: AbortSignal,
   ): Promise<ToolGateDecision> {
     // Unknown agents fail closed with a distinct audit: the dispatch never ran,
     // so it must not be logged as auto-approved (execute would throw unknown-agent).
@@ -494,6 +494,15 @@ export class AgentToolCallController {
       const reason = decision.reason ?? "Subagent dispatch is denied by your per-tool approval setting.";
       await this.auditApproval({ decision: "denied", toolCallId, toolName: SUBAGENT_TOOL_NAME, args, reason });
       return { block: true, reason };
+    }
+    if (decision.policy === "ask") {
+      const label = this.labelForTool(SUBAGENT_TOOL_NAME);
+      if (this.hasChatGrant(SUBAGENT_TOOL_NAME, args)) {
+        await this.auditApproval({ decision: "auto-approved", toolCallId, toolName: SUBAGENT_TOOL_NAME, label, args, reason: CHAT_GRANT_REASON });
+        return undefined;
+      }
+      const choice = await this.confirmWithAudit({ toolName: SUBAGENT_TOOL_NAME, label, args }, toolCallId, DECLINED_REASON, signal);
+      return this.decisionForChoice(choice, DECLINED_REASON);
     }
     await this.auditApproval({ decision: "auto-approved", toolCallId, toolName: SUBAGENT_TOOL_NAME, args });
     return undefined;

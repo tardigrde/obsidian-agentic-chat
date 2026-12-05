@@ -1,5 +1,5 @@
 import { THINKING_LEVEL_ORDER } from "../constants";
-import { type Model, type OpenAICompletionsCompat, type OpenRouterRouting } from "@earendil-works/pi-ai";
+import { type Model, type OpenRouterRouting } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { requestUrl } from "obsidian";
 import { resolveModelInfoSync, resolveModelPricingSync } from "./pricing-cache";
@@ -356,4 +356,3 @@ function isAbortError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
 }
 
-export type { OpenAICompletionsCompat };

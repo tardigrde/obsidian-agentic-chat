@@ -105,8 +105,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
 
   /** Re-evaluate definitions and repaint the open page. 1.13 replacement for display(). */
   private redraw(): void {
-    // The vitest Obsidian mock has no SettingTab.update(); guard keeps unit witnesses quiet.
-    if (typeof this.update === "function") this.update();
+    this.update();
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
@@ -224,7 +223,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         items.push(...observabilityDefinitions(settings, this.host));
         break;
       case "notifications":
-        items.push(...notificationDefinitions());
+        items.push(...notificationDefinitions(settings, this.host));
         break;
       case "plugins":
         items.push(...pluginDefinitions(settings, this.host));

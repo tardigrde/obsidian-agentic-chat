@@ -17,8 +17,6 @@ export const DEFAULT_MODE: AgentMode = "safe";
 /** Display order for menus and pickers (default first). */
 export const MODE_ORDER: AgentMode[] = ["safe", "yolo"];
 
-export const TOGGLE_MODES: AgentMode[] = ["safe", "yolo"];
-
 export interface ModeDefinition {
   id: AgentMode;
   label: string;

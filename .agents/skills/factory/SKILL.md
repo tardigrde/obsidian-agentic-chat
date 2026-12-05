@@ -21,7 +21,7 @@ Each PR follows `@ship-change`. The flow, step by step:
 | open and mark ready (a draft gets no `e2e` or OpenCode finder) | `gh pr create` with the template; then `gh pr ready <pr>` |
 | review after `ci` and `e2e`; waits for the finder | `npm run delegate -- review <pr> <name> "<focus>"` |
 | fix confirmed findings; review again at the new head | push, then review |
-| merge | AGENTS.md rule 12: the owner's "merge", or agent merge for a low-profile PR or with the owner's authority |
+| merge | AGENTS.md rule 12: the owner's "merge", or agent merge for a low-profile PR, a small bug fix, docs change or small chore, or with the owner's authority |
 | after a big change or 3+ merged PRs | **propose** `npm run verify -- explore --mode explore --live` |
 | clean up | `npm run worktree:cleanup -- --dry-run`, then `--apply` |
 

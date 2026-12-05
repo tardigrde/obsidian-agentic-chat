@@ -335,10 +335,9 @@ describe("agentic-chat settings UI", function () {
       expect(row?.value).toBe("default");
       expect(row?.label).toBe(`Default (${tool.mutating ? "ask" : "allow"})`);
     }
-    // Dispatch has no approval gate, so it must not offer an Ask that would
-    // silently behave like Allow. An explicit deny still blocks it.
+    // Dispatch offers Ask: it shows an approval card before the child starts.
     const subagentRow = rows.find((row) => row.name === "Dispatch subagent");
-    expect(subagentRow?.options).toEqual(["default", "allow", "deny"]);
+    expect(subagentRow?.options).toEqual(["default", "allow", "ask", "deny"]);
     if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
       await browser.execute((firstLabel) => {
         const row = Array.from(
@@ -469,7 +468,7 @@ describe("agentic-chat settings UI", function () {
     await setSettingToggle("Enable MCP", true);
     await waitForMcpAddRow();
     await setSettingTextByPlaceholder("Server name", "docs");
-    await setSettingTextByPlaceholder("https://mcp.example.com/mcp", "https://docs.example.com/mcp");
+    await setSettingTextByPlaceholder("MCP endpoint URL", "https://docs.example.com/mcp");
     await clickMcpAddButton("Add MCP server");
     await waitForSetting("Approval");
     expect(await readSettingsBodyText()).toContain("A per-tool setting replaces it.");
@@ -686,6 +685,32 @@ describe("agentic-chat settings UI", function () {
     const settings = await readAgenticChatSettings<SettingsSnapshot>();
     expect(settings.plugins.folder).toBe(".agentic-plugins-e2e");
     expect(settings.ignoredGlobs).toBe("Private/\n*.secret.md");
+  });
+
+  it("says so when a typed number is out of range, and clamps the field (SET-11)", async function () {
+    await selectSettingsTab("Advanced");
+    await setSettingText("Cost alert (USD)", "-5");
+    await browser.waitUntil(
+      async () => (await readSettingText("Cost alert (USD)")) === "0",
+      { timeout: 5_000, timeoutMsg: "the field kept the out-of-range value -5" },
+    );
+    const note = await browser.execute(() => {
+      const items = Array.from(document.querySelectorAll<HTMLElement>(".setting-item"));
+      const item = items.find((el) => el.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === "Cost alert (USD)");
+      const el = item?.querySelector<HTMLElement>(".agentic-chat-settings-note");
+      return { text: el?.innerText ?? "", shown: Boolean(el && el.getBoundingClientRect().height > 0) };
+    });
+    expect(note.text).toContain("-5 is outside 0 to 1,000,000");
+    expect(note.shown).toBe(true);
+  });
+
+  it("puts the network proxy group at the end of the Models tab", async function () {
+    await selectSettingsTab("Models");
+    const names = await browser.execute(() => {
+      const root = document.querySelector(".agentic-chat-settings-tabbody") ?? document;
+      return Array.from(root.querySelectorAll<HTMLElement>(".setting-item .setting-item-name")).map((el) => el.innerText.trim());
+    });
+    expect(names.slice(-3)).toEqual(["Network proxy (advanced)", "HTTP proxy", "No proxy"]);
   });
 
   it("keeps a moved Advanced setting after close and reopen", async function () {
