@@ -72,7 +72,7 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
       row(tool.label, (setting) => {
         const detail =
           tool.toolName === "subagent"
-            ? "dispatch never prompts; deny blocks it"
+            ? "dispatch is allowed; Ask shows an approval card first; Deny blocks it"
             : tool.toolName === "delete"
               ? "mutating; recursive delete always asks unless allowed"
               : tool.mutating
@@ -81,11 +81,8 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
         setting.setDesc(`${tool.toolName} · ${detail}`).addDropdown((dropdown) => {
           dropdown
             .addOption("default", tool.defaultLabel)
-            .addOption("allow", "Allow");
-          // Dispatch has no approval gate (the child never prompts), so an Ask
-          // option would silently behave like Allow. Only an explicit deny applies.
-          if (tool.toolName !== "subagent") dropdown.addOption("ask", "Ask");
-          dropdown
+            .addOption("allow", "Allow")
+            .addOption("ask", "Ask")
             .addOption("deny", "Deny")
             .setValue(settings.approval.perTool[tool.toolName] ?? "default")
             .onChange(async (value) => {

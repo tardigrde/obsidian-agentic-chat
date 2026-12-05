@@ -335,10 +335,9 @@ describe("agentic-chat settings UI", function () {
       expect(row?.value).toBe("default");
       expect(row?.label).toBe(`Default (${tool.mutating ? "ask" : "allow"})`);
     }
-    // Dispatch has no approval gate, so it must not offer an Ask that would
-    // silently behave like Allow. An explicit deny still blocks it.
+    // Dispatch offers Ask: it shows an approval card before the child starts.
     const subagentRow = rows.find((row) => row.name === "Dispatch subagent");
-    expect(subagentRow?.options).toEqual(["default", "allow", "deny"]);
+    expect(subagentRow?.options).toEqual(["default", "allow", "ask", "deny"]);
     if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
       await browser.execute((firstLabel) => {
         const row = Array.from(
