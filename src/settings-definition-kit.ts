@@ -32,6 +32,8 @@ export function boundedNumberRow(options: {
   max: number;
   /** Allow fractions (money). Default: whole numbers only. */
   decimals?: boolean;
+  /** What an empty field means (0 = off or auto). Without it, an empty field is refused. */
+  emptyValue?: number;
   get: () => number;
   set: (value: number) => Promise<void>;
 }): SettingDefinitionRender {
@@ -50,6 +52,12 @@ export function boundedNumberRow(options: {
       text.inputEl.addEventListener("change", () => {
         const raw = text.getValue().trim();
         const parsed = Number(raw);
+        if (raw === "" && options.emptyValue !== undefined) {
+          text.setValue(String(options.emptyValue));
+          note.setText("");
+          void options.set(options.emptyValue);
+          return;
+        }
         if (raw === "" || !Number.isFinite(parsed)) {
           text.setValue(String(options.get()));
           note.setText(`Enter ${decimals ? "a number" : "a whole number"} from ${range}.`);

@@ -288,6 +288,7 @@ export function openAICompatibleDefinitions(
     ),
     boundedNumberRow({
       name: "Context window (tokens)",
+      emptyValue: 0,
       desc:
         "Optional. 0 auto-detects from the OpenRouter catalog for the same model slug (best effort). " +
         "Set the real value (e.g. 128000) if your gateway exposes a different window than " +

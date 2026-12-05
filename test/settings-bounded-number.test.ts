@@ -5,7 +5,7 @@ import { modelsDefinitions } from "../src/settings-tab-models";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 
 /** A tiny stand-in for the Obsidian Setting: only what boundedNumberRow touches. */
-function mountRow(options: { min: number; max: number; decimals?: boolean; start: number }) {
+function mountRow(options: { min: number; max: number; decimals?: boolean; emptyValue?: number; start: number }) {
   const saved: number[] = [];
   const note = { text: "", setText(value: string) { this.text = value; } };
   const input = {
@@ -36,6 +36,7 @@ function mountRow(options: { min: number; max: number; decimals?: boolean; start
     min: options.min,
     max: options.max,
     decimals: options.decimals,
+    emptyValue: options.emptyValue,
     get: () => options.start,
     set: async (value) => { saved.push(value); },
   });
@@ -73,6 +74,20 @@ describe("boundedNumberRow (A7: a clamped number is never silent)", () => {
     expect(row.saved).toEqual([]);
     expect(row.input.value).toBe("4");
     expect(row.note.text).toBe("Enter a whole number from 0 to 10.");
+  });
+});
+
+describe("boundedNumberRow emptyValue (clearing a field turns the limit off)", () => {
+  it("saves 0 when the field is cleared, and still refuses an empty field without emptyValue", () => {
+    const off = mountRow({ min: 0, max: 100, start: 7, emptyValue: 0 });
+    off.type("");
+    expect(off.saved).toEqual([0]);
+    expect(off.input.value).toBe("0");
+    expect(off.note.text).toBe("");
+    const strict = mountRow({ min: 0, max: 100, start: 7 });
+    strict.type("");
+    expect(strict.saved).toEqual([]);
+    expect(strict.input.value).toBe("7");
   });
 });
 

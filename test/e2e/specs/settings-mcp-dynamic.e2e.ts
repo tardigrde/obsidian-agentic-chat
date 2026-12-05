@@ -149,6 +149,15 @@ describe("settings MCP dynamic rows", function () {
         state.knownTools?.some((tool) => tool.name === "echo"),
       );
     }, "Test connection did not cache the discovered MCP tool");
+    await browser.waitUntil(
+      async () =>
+        browser.execute(
+          () =>
+            document.querySelector(".agentic-chat-mcp-server-header")?.textContent?.includes("last test: connected") ??
+            false,
+        ),
+      { timeout: 10_000, timeoutMsg: "the server row did not show 'last test: connected' after Test connection" },
+    );
     await openMcpAdvancedFolds();
     await waitForSetting("Tool approvals");
 

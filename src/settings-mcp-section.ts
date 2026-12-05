@@ -66,7 +66,8 @@ export interface McpSettingsHost {
 /** The MCP tab section: global MCP toggles, the add-server form, and one block per server. */
 export class McpSettingsSection {
   /** Last test result per server id, shown in the row until the next test. Session only: never stored. */
-  private readonly mcpTestStatus = new Map<string, string>();
+  /** Last test per server, for the endpoint it ran against: an edited endpoint hides a stale result. */
+  private readonly mcpTestStatus = new Map<string, { url: string; text: string }>();
   private pendingMcpServerName = "";
   private pendingMcpServerUrl = "";
   /** Servers whose Advanced fold the user opened; it stays open across a redraw. */
@@ -234,7 +235,7 @@ export class McpSettingsSection {
           .setDesc(
             formatMcpServerSummary(server, endpointProblem) +
               (pluginManaged ? ` (managed by ${server.pluginRoot})` : "") +
-              (this.mcpTestStatus.has(server.id) ? ` · ${this.mcpTestStatus.get(server.id)}` : ""),
+              (this.mcpTestStatus.get(server.id)?.url === server.url ? ` · ${this.mcpTestStatus.get(server.id)?.text}` : ""),
           )
           .setClass("agentic-chat-mcp-server-header")
           .setClass("agentic-chat-setting-heading-wrap")
@@ -779,10 +780,12 @@ export class McpSettingsSection {
     button.setButtonText(busyLabel);
     try {
       await action();
-      this.mcpTestStatus.set(server.id, "last test: connected");
+      this.mcpTestStatus.set(server.id, { url: server.url, text: "last test: connected" });
+      this.host.redraw();
     } catch (error) {
       const msg = errorMessage(error);
-      this.mcpTestStatus.set(server.id, `last test failed: ${msg}`);
+      const short = msg.replace(/\s+/g, " ").slice(0, 120);
+      this.mcpTestStatus.set(server.id, { url: server.url, text: `last test failed: ${short}` });
       // For OAuth-required (authType none/bearer/header but server advertises resource_metadata), the client already set
       // pendingOAuthChallenge on the server. Show a banner + redraw so Authenticate & test appears without manual dropdown.
       if (msg.includes("requires OAuth") || (error as { resourceUrl?: string })?.resourceUrl) {
@@ -790,6 +793,7 @@ export class McpSettingsSection {
         this.host.redraw();
       } else {
         showErrorNotice(`Agentic Chat MCP: ${msg}`);
+        this.host.redraw();
       }
     } finally {
       button.setButtonText(label);
