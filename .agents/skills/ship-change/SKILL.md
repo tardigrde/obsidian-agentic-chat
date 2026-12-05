@@ -32,6 +32,25 @@ witness shown red first, the lanes `plan` prints with counts, an
 | Dependency or Obsidian upgrade | Baseline, bump, prove the resolved version (`npm ls`, lockfile), re-run behavior checks. |
 | Unknown correct behavior | Do not build to a guess. One recorded run with one falsifier (`@app`), then decide. |
 
+## Intake (the owner asks in plain words)
+
+The owner does not read code. Before any code:
+
+1. **Restate** the request in two or three plain sentences. Name what the user
+   will see change.
+2. **Write plain claims**: one sentence each, in the user's words ("I type -5
+   and the field shows 0 with a note"). Look at the matching claims in
+   `.agents/skills/app/features/` first; a new claim is `draft`.
+3. **Ask only about real ambiguity.** Never ask about code or tooling.
+4. **One "ok"** from the owner on the claims is the only touch before the PR.
+   The claims then become the acceptance tests.
+
+A GitHub issue made from `.github/ISSUE_TEMPLATE/request.md` carries the same
+parts. The label `agent-ready` means the owner approved its claims; the agent
+then works and opens a PR. After **two failed rounds** (a FAIL verdict or red
+CI that one fix did not clear) the agent stops, writes what it found, and asks.
+For UI work, show a throwaway HTML prototype of the change before building it.
+
 ## Feature loop
 
 1. Read the matching file in `.agents/skills/app/features/`.
