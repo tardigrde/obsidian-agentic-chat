@@ -39,6 +39,9 @@ The agent cannot read, list, search, or change a matching note. A tag or propert
 rule also covers notes in hidden folders, which Obsidian does not index. A
 private path is blocked before any approval card, and a folder listing counts the
 items it hides.
+The agent can read a hidden file or a file in a hidden folder when it knows the
+exact path, but it does not list hidden files. A rule in Ignored paths still
+hides it, and `.obsidian`, `.git` and `.trash` are never readable.
 A private active note shows a "🔒 private, not sent" chip. Two exceptions reach
 the model: the standing-instructions file (`AGENTS.md`, `CLAUDE.md`,
 `GEMINI.md`), sent every turn even if it matches a glob, and an image you attach
