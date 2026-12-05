@@ -73,7 +73,7 @@ describe("verdict", () => {
   });
 
   it("fails when the finder did not run at this head: that is not 'no findings'", () => {
-    for (const state of ["pending", "failed", "skipped", "missing", "unknown"]) {
+    for (const state of ["pending", "failed", "missing", "unknown"]) {
       const text = renderVerdict({ head: HEAD, reviewer: "r", finder: { state, count: 0 }, review: review([]) });
       expect(text, state).toMatch(/^Verdict: FAIL\n/);
       expect(text, state).toContain(`Finder: ${state}`);
@@ -88,5 +88,23 @@ describe("verdict", () => {
     expect(text).toContain("npx vitest run test/a.test.ts");
     expect(text).toContain("Tests 1 failed (1)");
     expect(text.split("\n").length).toBeLessThan(20);
+  });
+
+  it("writes the Patch line, and the gate reads it", () => {
+    const patch = "c".repeat(40);
+    const text = renderVerdict({ head: HEAD, patch, reviewer: "r", finder: parseFinder(finderPass), review: review([]) });
+    expect(text).toContain(`\nPatch: ${patch}\n`);
+    expect(parseVerdict(text)).toMatchObject({ patch });
+    expect(renderVerdict({ head: HEAD, reviewer: "r", finder: { state: "pass", count: 0, locations: [] }, review: review([]) })).not.toContain("Patch:");
+  });
+
+  it("a skipped finder (fork, draft, bot) does not make the verdict FAIL", () => {
+    const finder = parseFinder("OpenCode job: skipped\nThe job was skipped (draft, fork, or bot PR)");
+    expect(validateReview(review([]), finder)).toEqual([]);
+    const text = renderVerdict({ head: HEAD, reviewer: "r", finder, review: review([]) });
+    expect(text).toMatch(/^Verdict: PASS\n/);
+    expect(text).toContain("Finder: skipped");
+    const blocked = { source: "own", file: "src/a.ts", line: 3, claim: "bug", status: "confirmed", blocks: true, ...proven };
+    expect(renderVerdict({ head: HEAD, reviewer: "r", finder, review: review([blocked]) })).toMatch(/^Verdict: FAIL\n/);
   });
 });

@@ -96,22 +96,26 @@ function tagOf(finding) {
 }
 
 function finderLine(finder, confirmed) {
+  if (finder.state === "skipped") return "Finder: skipped (draft, fork, or bot PR). The reviewer's own findings decide.";
   if (finder.state !== "pass") return `Finder: ${finder.state} at this head. Its findings were not read, so the review is not complete.`;
   const fromFinder = confirmed.filter((finding) => finding.source === "finder").length;
   return `Finder: pass, ${finder.count} findings (${fromFinder} confirmed)`;
 }
 
 /** The verdict comment. Call only with a review that `validateReview` accepted. */
-export function renderVerdict({ head, reviewer, finder, review }) {
+export function renderVerdict({ head, patch, reviewer, finder, review }) {
   const confirmed = review.findings.filter((finding) => finding.status === "confirmed");
   const rejected = review.findings.length - confirmed.length;
-  const finderRan = finder.state === "pass";
+  // A skipped finder (draft, fork, or bot PR) is not a failure: the reviewer's own findings decide.
+  const finderRan = finder.state === "pass" || finder.state === "skipped";
   let verdict = "PASS";
   if (confirmed.length > 0) verdict = "PASS+NOTES";
   if (!finderRan || confirmed.some((finding) => finding.blocks === true)) verdict = "FAIL";
   const lines = [
     `Verdict: ${verdict}`,
     `Head: ${head}`,
+    // The diff key (git patch-id --stable): the gate reuses this verdict at any head with the same diff.
+    ...(patch ? [`Patch: ${patch}`] : []),
     `Reviewer: ${reviewer}`,
     // delegate.sh posts only after ci and e2e pass at this head; the gate checks it again.
     "Fast lane: CI (ci + e2e green at this head)",
@@ -134,7 +138,7 @@ function parseArgs(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index]?.replace(/^--/, "");
-    if (!["review", "finder", "head", "reviewer", "out"].includes(key ?? "")) throw new Error(`unknown option ${argv[index]}`);
+    if (!["review", "finder", "head", "patch", "reviewer", "out"].includes(key ?? "")) throw new Error(`unknown option ${argv[index]}`);
     options[key] = argv[index + 1];
   }
   for (const key of ["review", "finder", "head", "reviewer", "out"]) {
@@ -159,7 +163,7 @@ function main() {
     for (const error of errors) console.error(`  - ${error}`);
     process.exit(1);
   }
-  const text = renderVerdict({ head: options.head, reviewer: options.reviewer, finder, review });
+  const text = renderVerdict({ head: options.head, patch: options.patch, reviewer: options.reviewer, finder, review });
   writeFileSync(options.out, text);
   console.log(text);
 }

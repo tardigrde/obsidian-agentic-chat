@@ -73,13 +73,15 @@ export function parseVerdict(body) {
     field("Reviewer")
       ?.replace(/[^\w .@:/-]/g, "")
       .slice(0, 80) || null;
+  const patchField = field("Patch")?.replaceAll("`", "").trim() ?? "";
+  const patch = /^[0-9a-f]{40}$/.test(patchField) ? patchField : null;
   const fastLane = field("Fast lane") ?? "";
   const citesCi = !FAST_LANE_COUNT.test(fastLane) && FAST_LANE_CI.test(fastLane);
   const hasFastLane = FAST_LANE_COUNT.test(fastLane) || citesCi;
   if (!/^(?:PASS(?:\+NOTES)?|FAIL)$/.test(verdict ?? "")) return null;
   if (!/^[0-9a-f]{7,40}$/.test(head ?? "")) return null;
   if (!reviewer || !hasFastLane) return null;
-  return { verdict, head, reviewer, citesCi };
+  return { verdict, head, patch, reviewer, citesCi };
 }
 
 function isTrustedAuthor(comment) {
@@ -90,6 +92,16 @@ function isTrustedAuthor(comment) {
 
 function headMatches(reviewed, current) {
   return reviewed.length >= 7 && current.startsWith(reviewed);
+}
+
+/**
+ * A verdict applies at its head, or at any head whose diff has the same patch-id
+ * (`git patch-id --stable` of `base...head`). A branch update that does not change
+ * the diff keeps the verdict; a real fix changes the patch-id and needs a new one.
+ */
+function verdictApplies(parsed, headSha, patchId) {
+  if (headMatches(parsed.head, headSha)) return true;
+  return Boolean(patchId && parsed.patch && parsed.patch === patchId);
 }
 
 /** Size notes for the summary. They describe the PR; they never block it (D7). */
@@ -141,6 +153,7 @@ export function reviewGate({
   authorIsBot = false,
   recorded = null,
   touchesSrc = true,
+  patchId = null,
 }) {
   const errors = [];
   // No `src/` change: a model review cannot catch a shipped bug here; `ci` decides.
@@ -162,7 +175,7 @@ export function reviewGate({
   const candidates = comments
     .map((comment) => ({ ...comment, parsed: parseVerdict(comment.body) }))
     .filter((comment) => comment.parsed)
-    .filter((comment) => headMatches(comment.parsed.head, headSha))
+    .filter((comment) => verdictApplies(comment.parsed, headSha, patchId))
     .filter(isTrustedAuthor)
     .filter(
       (comment) =>
@@ -289,6 +302,18 @@ export function isRenovatePr({ ref, sameRepo, authorAssociation }) {
     TRUSTED_ASSOCIATIONS.has(String(authorAssociation ?? "").toUpperCase()) &&
     String(ref ?? "").startsWith("renovate/")
   );
+}
+
+/** `git patch-id --stable` of `git diff base...head`; empty when the diff is empty. */
+export function readPatchId(base, head, cwd = process.cwd()) {
+  const diff = execFileSync( // NOSONAR:S6350 -- base and head SHAs are validated by the caller.
+    "git", // NOSONAR:S4036 -- git is the repository tool, resolved from PATH in CI.
+    ["diff", `${base}...${head}`],
+    { cwd, encoding: "utf8", maxBuffer: 50 * 1024 * 1024 },
+  );
+  if (diff.trim() === "") return null;
+  const out = execFileSync("git", ["patch-id", "--stable"], { cwd, input: diff, encoding: "utf8" }); // NOSONAR:S4036 -- git from PATH.
+  return out.split(/\s+/)[0] || null;
 }
 
 /** Run `git diff --name-only -z base...head` in `cwd`. */
@@ -434,6 +459,7 @@ async function main() {
       }),
     recorded,
     touchesSrc: touchesSrcFiles(readNameOnly(base, head)),
+    patchId: readPatchId(base, head),
   });
   // Record what this run saw, so a later run cannot see a different first verdict.
   if (result.record && process.env.GITHUB_ACTIONS === "true") {

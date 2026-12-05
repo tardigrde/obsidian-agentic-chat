@@ -18,6 +18,8 @@ export interface ReviewGateInput {
   recorded?: { verdict: string; reviewer: string } | null;
   /** False when the diff has no path under `src/`: no verdict needed. */
   touchesSrc?: boolean;
+  /** `git patch-id --stable` of the PR diff: a verdict with the same `Patch:` still applies. */
+  patchId?: string | null;
 }
 
 export interface ReviewGateResult {
@@ -51,6 +53,7 @@ export const RECORD_TITLE: string;
 export function recordLine(verdict: { verdict: string; reviewer: string | null }, headSha: string): string;
 export function firstRecorded(runs: Array<{ startedAt: string; messages?: string[] }>, headSha: string): { verdict: string; reviewer: string } | null;
 
+export function readPatchId(base: string, head: string, cwd?: string): string | null;
 export function touchesSrcFiles(nameOnlyOutput: string): boolean;
 export function isRenovatePr(input: { ref?: string | null; sameRepo?: boolean; authorAssociation?: string | null }): boolean;
 export function readNameOnly(base: string, head: string, cwd?: string): string;

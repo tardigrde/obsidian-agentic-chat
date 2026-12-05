@@ -97,6 +97,45 @@ describe("check-review-gate: lanes and pending (M0)", () => {
   });
 });
 
+describe("check-review-gate: the verdict follows the diff (patch-id)", () => {
+  const PATCH = "a".repeat(40);
+  const OTHER = "b".repeat(40);
+  const OLD_HEAD = "fedcba0987654321fedcba0987654321fedcba09";
+  const withPatch = (head: string, patch: string, verdict = "PASS") =>
+    `${verdictBody(head, verdict)}\nPatch: ${patch}`;
+
+  it("reads the Patch line, and ignores a malformed one", () => {
+    expect(parseVerdict(withPatch(HEAD, PATCH))).toMatchObject({ patch: PATCH });
+    expect(parseVerdict(`${verdictBody()}\nPatch: nope`)).toMatchObject({ patch: null });
+  });
+
+  it("keeps a verdict at a new head when the diff is the same", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH))];
+    expect(gate({ comments, patchId: PATCH })).toMatchObject({ ok: true, verdict: "PASS" });
+  });
+
+  it("needs a new verdict when the diff changed", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH))];
+    const result = gate({ comments, patchId: OTHER });
+    expect(result).toMatchObject({ ok: false, pending: true });
+  });
+
+  it("does not use the patch key when the gate has no patch-id", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH))];
+    expect(gate({ comments, patchId: null })).toMatchObject({ ok: false });
+  });
+
+  it("keeps a FAIL at a new head with the same diff", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH, "FAIL"))];
+    expect(gate({ comments, patchId: PATCH })).toMatchObject({ ok: false, pending: false });
+  });
+
+  it("ignores a Patch line from an account that is not trusted", () => {
+    const comments = [comment("stranger", withPatch(OLD_HEAD, PATCH), "2026-11-06T12:00:00Z", { authorAssociation: "NONE" })];
+    expect(gate({ comments, patchId: PATCH })).toMatchObject({ ok: false, pending: true });
+  });
+});
+
 describe("check-review-gate", () => {
   it("accepts an independent PASS at the current head", () => {
     expect(gate()).toMatchObject({
