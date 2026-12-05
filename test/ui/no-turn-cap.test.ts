@@ -68,7 +68,7 @@ describe("no turn caps (U4)", () => {
         replayTextTurn("CHILD-REPORT should never be reached.", paid),
         replayTextTurn("PARENT-END should never be reached."),
       ],
-      settings: { notifications: { enabled: true, costAlertUsd: 0, costCapUsd: 0.005 } },
+      settings: { notifications: { enabled: true, costAlertUsd: 0, costCapUsd: 0.005, totalCapUsd: 0 } },
     });
     await seedNotes();
     await ui.send("delegate and spend");

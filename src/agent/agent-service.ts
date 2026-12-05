@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import type { Skill } from "../skills/skill-prompt";
 import { type ImageContent, type Usage, type UserMessage } from "@earendil-works/pi-ai";
+import { ledgerSpent, recordSpend as addToSpendLedger } from "./spend-ledger";
 import type { AgenticChatSettings } from "../settings-schema";
 import { activeModelId, apiKeyForProvider } from "../settings-schema";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -150,6 +151,7 @@ export class AgentService {
   private readonly parentConfiguration: AgentParentConfigurationRuntime;
   private readonly sessionState = new AgentSessionLocalState();
   private readonly listeners = new AgentServiceListeners();
+  private readonly persistSettings: AgentServiceOptions["saveSettings"];
   private readonly loopGuard = new AgentLoopGuard();
   private readonly recentEvents: string[] = [];
   private readonly queuedTexts: string[] = [];
@@ -174,6 +176,7 @@ export class AgentService {
   constructor(options: AgentServiceOptions) {
     this.app = options.app;
     this.getSettings = options.getSettings;
+    this.persistSettings = options.saveSettings;
     this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     const sessionManager = options.sessionManager;
     this.sessionManager = sessionManager;
@@ -243,6 +246,7 @@ export class AgentService {
       // while it runs, not only after the dispatch returns (U4 #9).
       recordUsage: (usage, dispatchId) => {
         this.sessionState.recordSubagentUsage(usage, dispatchId);
+        this.recordSpend(usage.cost?.total ?? 0);
         this.enforceSpendCap();
       },
       webFetch: this.webFetch,
@@ -893,6 +897,10 @@ export class AgentService {
       const report = parseSubagentReport(messageText(event.message));
       if (report) this.sessionState.settleSubagentUsage(report.childId);
     }
+    // Every assistant message counts once in the all-conversations ledger, as it ends.
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      this.recordSpend((event.message as { usage?: Usage }).usage?.cost?.total ?? 0);
+    }
     this.observability.handleAgentEvent(event);
     await handleAgentRuntimeEvent(event, {
       recordMessageEnd: (message) => this.sessionEvents.recordMessageEnd(message),
@@ -916,6 +924,12 @@ export class AgentService {
     });
   }
 
+  /** Add one model call's cost to the plugin-wide ledger (all tabs share it) and save it. */
+  private recordSpend(usd: number): void {
+    if (!addToSpendLedger(this.getSettings().spendLedger, usd)) return;
+    void Promise.resolve(this.persistSettings?.()).catch(() => undefined);
+  }
+
   /**
    * Hard spend cap: abort the in-flight run once this conversation's cost reaches
    * the cap, so a long tool-use turn can't blow past it. The pre-send check in
@@ -929,6 +943,8 @@ export class AgentService {
       isStreaming: (agent?.state.isStreaming ?? false) || childrenRunning,
       spendCapUsd: this.getSettings().notifications.costCapUsd,
       sessionCostUsd: this.getSessionUsage().cost?.total ?? 0,
+      totalCapUsd: this.getSettings().notifications.totalCapUsd,
+      totalSpentUsd: ledgerSpent(this.getSettings().spendLedger),
     });
     if (!reason) return;
     this.sessionState.setErrorMessage(reason);

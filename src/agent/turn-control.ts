@@ -7,12 +7,29 @@ export interface PromptRunPreflight {
   provider: ProviderId;
   spendCapUsd: number;
   sessionCostUsd: number;
+  /** Cap on everything every conversation has spent (0 = off) and the amount spent so far. */
+  totalCapUsd?: number;
+  totalSpentUsd?: number;
 }
 
 export interface SpendCapEnforcementInput {
   isStreaming: boolean;
   spendCapUsd: number;
   sessionCostUsd: number;
+  totalCapUsd?: number;
+  totalSpentUsd?: number;
+}
+
+/** The all-conversations cap is reached; the text tells the user how to raise it. */
+function totalCapReached(input: { totalCapUsd?: number; totalSpentUsd?: number }): boolean {
+  return (input.totalCapUsd ?? 0) > 0 && (input.totalSpentUsd ?? 0) >= (input.totalCapUsd ?? 0);
+}
+
+function totalCapMessage(input: { totalCapUsd?: number; totalSpentUsd?: number }): string {
+  return (
+    `Spend cap of $${(input.totalCapUsd ?? 0).toFixed(2)} reached across all conversations ` +
+    `($${(input.totalSpentUsd ?? 0).toFixed(2)} spent). Raise "Spend cap, all conversations" in settings to continue.`
+  );
 }
 
 export function promptRunBlockReason(input: PromptRunPreflight): string | undefined {
@@ -24,12 +41,14 @@ export function promptRunBlockReason(input: PromptRunPreflight): string | undefi
       "Raise it in settings or start a new conversation."
     );
   }
+  if (totalCapReached(input)) return totalCapMessage(input);
   return undefined;
 }
 
 export function spendCapAbortReason(input: SpendCapEnforcementInput): string | undefined {
-  if (input.spendCapUsd <= 0) return undefined;
   if (!input.isStreaming) return undefined;
+  if (totalCapReached(input)) return `${totalCapMessage(input)} Stopped this turn.`;
+  if (input.spendCapUsd <= 0) return undefined;
   if (input.sessionCostUsd < input.spendCapUsd) return undefined;
   return `Spend cap of $${input.spendCapUsd.toFixed(2)} reached — stopped this turn.`;
 }
