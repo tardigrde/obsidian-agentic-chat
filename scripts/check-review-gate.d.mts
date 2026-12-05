@@ -52,7 +52,7 @@ export function recordLine(verdict: { verdict: string; reviewer: string | null }
 export function firstRecorded(runs: Array<{ startedAt: string; messages?: string[] }>, headSha: string): { verdict: string; reviewer: string } | null;
 
 export function touchesSrcFiles(nameOnlyOutput: string): boolean;
-export function isRenovateBranch(ref: string | null | undefined): boolean;
+export function isRenovatePr(input: { ref?: string | null; sameRepo?: boolean; authorAssociation?: string | null }): boolean;
 export function readNameOnly(base: string, head: string, cwd?: string): string;
 export const STATUS_CONTEXT: string;
 export function statusFor(result: Partial<ReviewGateResult>): { state: "success" | "failure" | "pending"; description: string };

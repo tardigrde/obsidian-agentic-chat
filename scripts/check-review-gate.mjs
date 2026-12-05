@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
  * FAIL is cleared only by a new head (a fix). `scripts/verdict.mjs` writes the
  * verdict from the reviewer's proven findings; `npm run delegate -- review`
  * posts it and runs this check again. A PR opened by a bot (Renovate,
- * Dependabot; Renovate is found by its `renovate/` head branch) needs no verdict: CI
+ * Dependabot; Renovate: `renovate/` head branch, this repo, trusted account) needs no verdict: CI
  * decides. So does a PR with no change under `src/`. "No verdict yet" is `pending`: the
  * job sets the `review/verdict` commit status (pending, success, failure). The PR size is printed, never
  * enforced (#393 D7).
@@ -277,9 +277,18 @@ export function touchesSrcFiles(nameOnlyOutput) {
     .some((file) => file.startsWith(BUDGETED_PREFIX));
 }
 
-/** A Renovate PR is found by its head branch, not by the account that opened it. */
-export function isRenovateBranch(ref) {
-  return String(ref ?? "").startsWith("renovate/");
+/**
+ * A Renovate PR runs under a trusted account, so the account alone cannot tell it
+ * from a human PR. The head branch `renovate/` tells it apart, but anyone can pick
+ * a branch name: it counts only on a branch in this repository, opened by a trusted
+ * account. A fork PR named `renovate/x` still needs a verdict.
+ */
+export function isRenovatePr({ ref, sameRepo, authorAssociation }) {
+  return (
+    sameRepo === true &&
+    TRUSTED_ASSOCIATIONS.has(String(authorAssociation ?? "").toUpperCase()) &&
+    String(ref ?? "").startsWith("renovate/")
+  );
 }
 
 /** Run `git diff --name-only -z base...head` in `cwd`. */
@@ -418,7 +427,11 @@ async function main() {
     labels: (pull.labels ?? []).map((label) => label.name),
     singleAccount: process.env.REVIEW_GATE_SINGLE_ACCOUNT === "1",
     ciGreen,
-    authorIsBot: pull.user?.type === "Bot" || isRenovateBranch(pull.head.ref),
+    authorIsBot: pull.user?.type === "Bot" || isRenovatePr({
+        ref: pull.head.ref,
+        sameRepo: pull.head.repo?.full_name === repository,
+        authorAssociation: pull.author_association,
+      }),
     recorded,
     touchesSrc: touchesSrcFiles(readNameOnly(base, head)),
   });

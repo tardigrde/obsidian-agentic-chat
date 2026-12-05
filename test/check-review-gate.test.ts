@@ -8,7 +8,7 @@ import {
   firstRecorded,
   formatReport,
   isGeneratedFile,
-  isRenovateBranch,
+  isRenovatePr,
   parseVerdict,
   recordLine,
   reviewGate,
@@ -69,10 +69,15 @@ describe("check-review-gate: lanes and pending (M0)", () => {
     expect(touchesSrcFiles("")).toBe(false);
   });
 
-  it("treats a renovate/ head branch as a bot PR", () => {
-    expect(isRenovateBranch("renovate/vitest-4.x")).toBe(true);
-    expect(isRenovateBranch("wt/renovate-fix")).toBe(false);
-    expect(gate({ comments: [], authorIsBot: isRenovateBranch("renovate/x") })).toMatchObject({ ok: true });
+  it("treats a renovate/ branch as a bot PR only in this repo and from a trusted account", () => {
+    const base = { ref: "renovate/vitest-4.x", sameRepo: true, authorAssociation: "OWNER" };
+    expect(isRenovatePr(base)).toBe(true);
+    expect(isRenovatePr({ ...base, ref: "wt/renovate-fix" })).toBe(false);
+    // A fork or a stranger can name a branch `renovate/x`: it must still get a verdict.
+    expect(isRenovatePr({ ...base, sameRepo: false })).toBe(false);
+    expect(isRenovatePr({ ...base, authorAssociation: "NONE" })).toBe(false);
+    expect(isRenovatePr({ ...base, authorAssociation: "CONTRIBUTOR" })).toBe(false);
+    expect(gate({ comments: [], authorIsBot: isRenovatePr(base) })).toMatchObject({ ok: true });
   });
 
   it("reports pending, not failure, when no verdict exists yet", () => {
