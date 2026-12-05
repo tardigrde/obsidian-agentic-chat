@@ -12,7 +12,9 @@ import { pathToFileURL } from "node:url";
  * FAIL is cleared only by a new head (a fix). `scripts/verdict.mjs` writes the
  * verdict from the reviewer's proven findings; `npm run delegate -- review`
  * posts it and runs this check again. A PR opened by a bot (Renovate,
- * Dependabot) needs no verdict: CI decides. The PR size is printed, never
+ * Dependabot; Renovate is found by its `renovate/` head branch) needs no verdict: CI
+ * decides. So does a PR with no change under `src/`. "No verdict yet" is `pending`: the
+ * job sets the `review/verdict` commit status (pending, success, failure). The PR size is printed, never
  * enforced (#393 D7).
  *
  * A verdict is a comment that contains all of:
@@ -138,8 +140,24 @@ export function reviewGate({
   ciGreen = false,
   authorIsBot = false,
   recorded = null,
+  touchesSrc = true,
 }) {
   const errors = [];
+  // No `src/` change: a model review cannot catch a shipped bug here; `ci` decides.
+  if (!touchesSrc) {
+    return {
+      ok: true,
+      pending: false,
+      errors,
+      record: null,
+      noSrc: true,
+      sizeNotes: [],
+      verdict: null,
+      reviewer: null,
+      commentsAtHead: 0,
+      ignoredAtHead: 0,
+    };
+  }
   const normalizedAuthor = String(author ?? "").toLowerCase();
   const candidates = comments
     .map((comment) => ({ ...comment, parsed: parseVerdict(comment.body) }))
@@ -185,6 +203,8 @@ export function reviewGate({
   }
 
   const ok = errors.length === 0;
+  // "No verdict yet" is waiting, not a defect: it reports `pending`, not a failure.
+  const pending = !ok && !recorded && edited.length === 0 && !latest;
   // Record the first verdict: a FAIL, or a PASS this run accepted. An edit burns
   // the head (recorded as FAIL), so deleting the edited comment and posting a
   // new PASS cannot clear it; only a new head can.
@@ -196,6 +216,7 @@ export function reviewGate({
   }
   return {
     ok,
+    pending,
     errors,
     record,
     sizeNotes: sizeNotes({ changedLines, changedFiles, labels }),
@@ -246,6 +267,30 @@ export function measureNumstat(output) {
   return { changedLines, changedFiles };
 }
 
+/**
+ * True when the diff touches any path under `src/`, including a pure deletion
+ * or a rename out of `src/`. Reads `git diff --name-only -z -M` output.
+ */
+export function touchesSrcFiles(nameOnlyOutput) {
+  return String(nameOnlyOutput)
+    .split("\0")
+    .some((file) => file.startsWith(BUDGETED_PREFIX));
+}
+
+/** A Renovate PR is found by its head branch, not by the account that opened it. */
+export function isRenovateBranch(ref) {
+  return String(ref ?? "").startsWith("renovate/");
+}
+
+/** Run `git diff --name-only -z base...head` in `cwd`. */
+export function readNameOnly(base, head, cwd = process.cwd()) {
+  return execFileSync( // NOSONAR:S6350 -- base and head SHAs are validated by the caller.
+    "git", // NOSONAR:S4036 -- git is the repository tool, resolved from PATH in CI.
+    ["diff", "--name-only", "-z", "--no-renames", `${base}...${head}`],
+    { cwd, encoding: "utf8", maxBuffer: 20 * 1024 * 1024 },
+  );
+}
+
 /** Run `git diff --numstat -z base...head` in `cwd`. */
 export function readNumstat(base, head, cwd = process.cwd()) {
   return execFileSync( // NOSONAR:S6350 -- base and head SHAs are validated by the caller.
@@ -294,7 +339,7 @@ function normalizeComment(item) {
 /** The report lines. Pure, so tests can pin the wording. */
 export function formatReport(result, size) {
   const lines = [
-    `review: ${result.ok ? "pass" : "no passing verdict"}; src/ size ${size.changedFiles} files, ${size.changedLines} added lines`,
+    `review: ${result.noSrc ? "pass (no src/ change)" : result.ok ? "pass" : result.pending ? "pending" : "no passing verdict"}; src/ size ${size.changedFiles} files, ${size.changedLines} added lines`,
   ];
   if (result.verdict) lines.push(`  verdict: ${result.verdict} by ${result.reviewer}`);
   if (result.ignoredAtHead > 0) lines.push(`  note: ${result.ignoredAtHead} later verdict(s) at this head ignored: the first one is final`);
@@ -373,8 +418,9 @@ async function main() {
     labels: (pull.labels ?? []).map((label) => label.name),
     singleAccount: process.env.REVIEW_GATE_SINGLE_ACCOUNT === "1",
     ciGreen,
-    authorIsBot: pull.user?.type === "Bot",
+    authorIsBot: pull.user?.type === "Bot" || isRenovateBranch(pull.head.ref),
     recorded,
+    touchesSrc: touchesSrcFiles(readNameOnly(base, head)),
   });
   // Record what this run saw, so a later run cannot see a different first verdict.
   if (result.record && process.env.GITHUB_ACTIONS === "true") {
@@ -387,7 +433,38 @@ async function main() {
     const { appendFileSync } = await import("node:fs");
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Agent review\n\n${lines.map((line) => `- ${line.trim()}`).join("\n")}\n`);
   }
-  if (!result.ok) process.exitCode = 1;
+  await postStatus({ repository, head, token, result });
+  // `REVIEW_STATUS_GATE=1`: the ruleset requires the `review/verdict` status, so
+  // pending exits 0. Until then the job check stays the gate and pending is red.
+  const pendingIsOk = process.env.REVIEW_STATUS_GATE === "1";
+  if (!result.ok && !(result.pending && pendingIsOk)) process.exitCode = 1;
+}
+
+export const STATUS_CONTEXT = "review/verdict";
+
+/** The commit status: success, failure, or pending (a verdict is still to come). */
+export function statusFor(result) {
+  const state = result.ok ? "success" : result.pending ? "pending" : "failure";
+  const text = result.noSrc
+    ? "no src/ change: no review needed"
+    : result.ok
+      ? `verdict ${result.verdict ?? "none needed"}`
+      : (result.errors[0] ?? "no verdict");
+  return { state, description: text.slice(0, 140) };
+}
+
+async function postStatus({ repository, head, token, result }) {
+  if (process.env.GITHUB_ACTIONS !== "true") return;
+  const response = await fetch(`https://api.github.com/repos/${repository}/statuses/${head}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    body: JSON.stringify({ ...statusFor(result), context: STATUS_CONTEXT }),
+  });
+  if (!response.ok) throw new Error(`cannot set the ${STATUS_CONTEXT} status: ${response.status}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

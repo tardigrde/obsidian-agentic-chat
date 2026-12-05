@@ -8,10 +8,13 @@ import {
   firstRecorded,
   formatReport,
   isGeneratedFile,
+  isRenovateBranch,
   parseVerdict,
   recordLine,
   reviewGate,
   sizeNotes,
+  statusFor,
+  touchesSrcFiles,
 } from "../scripts/check-review-gate.mjs";
 
 const HEAD = "1234567890abcdef1234567890abcdef12345678";
@@ -51,6 +54,43 @@ function gate(overrides: Record<string, unknown> = {}) {
     ...overrides,
   });
 }
+
+describe("check-review-gate: lanes and pending (M0)", () => {
+  it("passes a PR with no src/ change, with no verdict", () => {
+    const result = gate({ comments: [], touchesSrc: false });
+    expect(result).toMatchObject({ ok: true, pending: false, noSrc: true });
+    expect(formatReport(result, { changedFiles: 0, changedLines: 0 })[0]).toContain("pass (no src/ change)");
+    expect(statusFor(result)).toMatchObject({ state: "success" });
+  });
+
+  it("detects a src/ change, including a pure deletion", () => {
+    expect(touchesSrcFiles("docs/a.md\0src/old.ts\0")).toBe(true);
+    expect(touchesSrcFiles("docs/a.md\0scripts/x.mjs\0")).toBe(false);
+    expect(touchesSrcFiles("")).toBe(false);
+  });
+
+  it("treats a renovate/ head branch as a bot PR", () => {
+    expect(isRenovateBranch("renovate/vitest-4.x")).toBe(true);
+    expect(isRenovateBranch("wt/renovate-fix")).toBe(false);
+    expect(gate({ comments: [], authorIsBot: isRenovateBranch("renovate/x") })).toMatchObject({ ok: true });
+  });
+
+  it("reports pending, not failure, when no verdict exists yet", () => {
+    const result = gate({ comments: [] });
+    expect(result).toMatchObject({ ok: false, pending: true });
+    expect(statusFor(result).state).toBe("pending");
+  });
+
+  it("reports failure for a FAIL verdict, and for an edited verdict", () => {
+    const failed = gate({ comments: [comment("reviewer", verdictBody(HEAD, "FAIL"))] });
+    expect(failed).toMatchObject({ ok: false, pending: false });
+    expect(statusFor(failed).state).toBe("failure");
+    const edited = gate({
+      comments: [comment("reviewer", verdictBody(), "2026-11-06T12:00:00Z", { updatedAt: "2026-11-06T13:00:00Z" })],
+    });
+    expect(edited).toMatchObject({ ok: false, pending: false });
+  });
+});
 
 describe("check-review-gate", () => {
   it("accepts an independent PASS at the current head", () => {
@@ -258,11 +298,11 @@ describe("check-review-gate", () => {
     expect(report).toContain("large PR: 1500 added lines");
   });
 
-  it("a missing verdict fails the check (BRAIN-44 P3)", () => {
+  it("a missing verdict does not pass, and is pending (BRAIN-44 P3)", () => {
     const result = gate({ comments: [] });
     expect(result.ok).toBe(false);
     const report = formatReport(result, { changedLines: 10, changedFiles: 1 });
-    expect(report[0]).toBe("review: no passing verdict; src/ size 1 files, 10 added lines");
+    expect(report[0]).toBe("review: pending; src/ size 1 files, 10 added lines");
     expect(report.join("\n")).toContain("no verdict at head");
   });
 

@@ -6,6 +6,8 @@ permissions:
   pull-requests: read
   # The report reads the ci and e2e check runs when a verdict cites CI.
   checks: read
+  # The `review/verdict` commit status: pending until a verdict exists.
+  statuses: write
 
 # One agent-review verdict per head (BRAIN-44 P3). Red until the first
 # verdict at the head is PASS or PASS+NOTES; a FAIL needs a new head. A
@@ -52,5 +54,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           REVIEW_GATE_SINGLE_ACCOUNT: "1"
+          # Set to "1" in the PR that makes `review/verdict` the required context.
+          REVIEW_STATUS_GATE: "0"
         working-directory: pr
         run: node ../trusted/scripts/check-review-gate.mjs
