@@ -704,6 +704,19 @@ describe("agentic-chat settings UI", function () {
     expect(note.shown).toBe(true);
   });
 
+  it("saves the spend cap for all conversations to data.json", async function () {
+    await selectSettingsTab("Advanced");
+    await setSettingText("Spend cap, all conversations (USD)", "12.5");
+    await browser.waitUntil(
+      async () => {
+        const stored = await readStoredData();
+        return (stored.notifications as { totalCapUsd?: number } | undefined)?.totalCapUsd === 12.5;
+      },
+      { timeout: 5_000, timeoutMsg: "Spend cap, all conversations was not saved to data.json" },
+    );
+    await setSettingText("Spend cap, all conversations (USD)", "0");
+  });
+
   it("puts the network proxy group at the end of the Models tab", async function () {
     await selectSettingsTab("Models");
     const names = await browser.execute(() => {
