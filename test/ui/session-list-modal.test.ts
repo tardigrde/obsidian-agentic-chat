@@ -157,6 +157,8 @@ describe("SessionListModal", () => {
     expect(titles()[0]).toBe("New name");
     expect(cb.load).not.toHaveBeenCalled();
     expect(document.querySelector(".modal-container")).not.toBeNull();
+    // A18: the inline input is gone once the rename is committed.
+    expect(document.querySelector(".agentic-chat-session-rename-input")).toBeNull();
   });
 
   it("ignores a blur while the rename input arms, then commits once on a later blur", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type ApprovalSettings, resolvePolicy } from "../src/agent/approval";
+import { type ApprovalSettings, clearMcpPerToolApprovals, resolvePolicy } from "../src/agent/approval";
+import { localMcpToolName } from "../src/mcp/tools";
 import { resolveModePolicy } from "../src/agent/modes";
 import { MUTATING_TOOLS } from "../src/tools/tool-contracts";
 
@@ -31,5 +32,15 @@ describe("resolvePolicy", () => {
   it("honors explicit per-tool overrides for either direction", () => {
     expect(resolvePolicy({ mutating: "ask", perTool: { write: "allow" } }, "write")).toBe("allow");
     expect(resolvePolicy({ mutating: "ask", perTool: { read: "deny" } }, "read")).toBe("deny");
+  });
+});
+
+describe("clearMcpPerToolApprovals (#426 item 3)", () => {
+  it("clears the approvals of a server whose id needs sanitizing, using the same prefix as the tool names", () => {
+    const tool = localMcpToolName("my.server", "write");
+    const settings: ApprovalSettings = { mutating: "ask", perTool: { [tool]: "allow", mcp__other__write: "deny" } };
+    const removed = clearMcpPerToolApprovals(settings, "my.server");
+    expect(removed).toEqual({ [tool]: "allow" });
+    expect(settings.perTool).toEqual({ mcp__other__write: "deny" });
   });
 });
