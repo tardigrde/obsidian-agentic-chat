@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { App, SettingDefinitionGroup, SettingDefinitionPage } from "obsidian";
 import { AgenticChatSettingTab } from "../src/settings";
 import { secretInputDef } from "../src/settings-definition-kit";
-import { perToolApprovalRows } from "../src/settings-tab-agent";
+import { approvalDefinitions, perToolApprovalRows } from "../src/settings-tab-agent";
+import type { SettingsTabHost } from "../src/settings-tab-host";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 import { SETTINGS_TABS } from "../src/settings-tabs";
 import { TOOL_CATALOG } from "../src/tools/tool-catalog";
@@ -176,6 +177,31 @@ describe("declarative settings definitions", () => {
     expect(rows.find((row) => row.toolName === "read")?.defaultLabel).toBe("Default (allow)");
     expect(rows.find((row) => row.toolName === "write")?.defaultLabel).toBe("Default (ask)");
     expect(rows.find((row) => row.toolName === "subagent")?.defaultLabel).toBe("Default (allow)");
+  });
+
+  it("offers Ask on the subagent row, because dispatch now shows an approval card", () => {
+    const options: string[] = [];
+    const dropdown = {
+      addOption(value: string) {
+        options.push(value);
+        return dropdown;
+      },
+      setValue: () => dropdown,
+      onChange: () => dropdown,
+    };
+    const setting = {
+      setDesc: () => setting,
+      addDropdown: (build: (d: typeof dropdown) => void) => {
+        build(dropdown);
+        return setting;
+      },
+    };
+    const label = perToolApprovalRows(DEFAULT_SETTINGS).find((row) => row.toolName === "subagent")?.label;
+    const def = approvalDefinitions(DEFAULT_SETTINGS, {} as SettingsTabHost).find(
+      (item) => (item as { name?: string }).name === label,
+    );
+    (def as unknown as { render: (s: unknown) => void }).render(setting);
+    expect(options).toEqual(["default", "allow", "ask", "deny"]);
   });
 
   it("says that a folder delete still asks when the Delete default is allow", () => {
