@@ -26,7 +26,7 @@ plugins, and MCP servers in one panel.
 
 | Symptom | Fix |
 | --- | --- |
-| `Spend cap of $X reached`, new turns blocked | Raise or disable **Hard spend cap (USD)** under **Notifications** (`0` disables it), then continue or start a new conversation. `/usage` shows spend, and the cap also stops the running turn at the limit. |
+| `Spend cap of $X reached`, new turns blocked | Raise or disable **Hard spend cap (USD)** or **Spend cap, all conversations (USD)** under **Notifications** (`0` disables them; the message names the cap that stopped you), then continue or start a new conversation. `/usage` shows spend, and the cap also stops the running turn at the limit. |
 | Cost alert toast | One notice when the conversation cost passes your **Cost alert** threshold (`0` disables it). It is informational. |
 | Old turns disappear | Auto-compaction summarizes them at 80% context fill. Reopen large outputs through artifact references, or run `/compact [instructions]`. |
 | Unknown context window disables compaction | The plugin could not match the model slug in the OpenRouter catalog. For **OpenAI-compatible**, set **Context window (tokens)** (`0` means auto-detect). |

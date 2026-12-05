@@ -135,5 +135,21 @@ export function notificationDefinitions(settings: AgenticChatSettings, host: Set
         await save();
       },
     }),
+    boundedNumberRow({
+      name: "Spend cap, all conversations (USD)",
+      emptyValue: 0,
+      desc:
+        "Block new turns, and stop a turn already running, once the total across all conversations reaches this amount. " +
+        "The total counts from the first turn after you update the plugin, and never resets. 0 turns the cap off. " +
+        "Applies only to models with known pricing.",
+      min: 0,
+      max: MAX_COST_USD,
+      decimals: true,
+      get: () => settings.notifications.totalCapUsd,
+      set: async (value) => {
+        settings.notifications.totalCapUsd = value;
+        await save();
+      },
+    }),
   ];
 }

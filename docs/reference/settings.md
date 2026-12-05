@@ -62,7 +62,7 @@ No endpoint is bundled or enabled by default; **Sample rate** (default 100) sets
 
 ### Notifications
 
-The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Hard spend cap (USD)** stops the running turn and blocks new turns at an amount. Both default to `0` (disabled).
+The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Hard spend cap (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled).
 
 ### Agent plugins
 
