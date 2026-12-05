@@ -9,9 +9,10 @@ import { McpHttpClient, type McpCallToolResult, type McpToolDefinition } from ".
 import { McpError, type McpErrorCategory } from "./errors";
 import type { McpAuthType, McpKnownToolSettings, McpServerSettings, McpSettings } from "./settings";
 import { filterMcpToolsByGlobs } from "./tool-filter";
-import { errorMessage } from "../utils/errors";
+import { MCP_TOOL_PREFIX, mcpToolPrefix, sanitizeToolPart } from "./tool-names";
 
-export const MCP_TOOL_PREFIX = "mcp__";
+export { MCP_TOOL_PREFIX, mcpToolPrefix };
+import { errorMessage } from "../utils/errors";
 
 export interface McpToolDetails {
   serverId: string;
@@ -162,7 +163,7 @@ export function mcpServerIdFromToolName(toolName: string): string | undefined {
 }
 
 export function localMcpToolName(serverId: string, remoteToolName: string): string {
-  return `${MCP_TOOL_PREFIX}${sanitizeToolPart(serverId)}__${sanitizeToolPart(remoteToolName)}`;
+  return `${mcpToolPrefix(serverId)}${sanitizeToolPart(remoteToolName)}`;
 }
 
 export function localMcpToolNames(serverId: string, remoteToolNames: readonly string[]): string[] {
@@ -428,15 +429,6 @@ function safeStringify(value: unknown): string {
   }
 }
 
-function sanitizeToolPart(input: string): string {
-  const sanitized = input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 48);
-  return sanitized || "tool";
-}
 
 function nextLocalToolName(serverId: string, remoteToolName: string, usedNames: Set<string>): string {
   const base = localMcpToolName(serverId, remoteToolName);

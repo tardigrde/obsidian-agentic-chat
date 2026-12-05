@@ -9,7 +9,7 @@ import { buildModelPillState } from "./chrome-state";
 import { formatCost, formatTokensCompact } from "./format";
 import { CONTEXT_RING_LENGTH } from "./chat-layout";
 import { contextLevel, contextPercent, formatContextBreakdown, lastPromptTokens } from "./context-bar";
-import { highestUnnotifiedThreshold, type Notifier } from "./notifications";
+import { ERROR_NOTICE_MS, highestUnnotifiedThreshold, type Notifier } from "./notifications";
 import type { TranscriptView } from "./transcript-view";
 
 /** What the round button does now; also the send button's `data-ac-state` test hook. */
@@ -188,7 +188,7 @@ export class ChatChrome {
       const crossed = highestUnnotifiedThreshold(fraction, CONTEXT_THRESHOLDS, state.notifiedContext);
       if (crossed !== null) {
         state.notifiedContext.add(crossed);
-        this.notifier.notify("contextWindow", `Context window ${Math.round(crossed * 100)}% full — consider /new soon.`);
+        this.notifier.notify("contextWindow", `Context window ${Math.round(crossed * 100)}% full — consider /new soon.`, ERROR_NOTICE_MS);
       }
     }
     const cap = this.deps.plugin.settings.notifications.costAlertUsd;
@@ -196,7 +196,7 @@ export class ChatChrome {
       const cost = service.getSessionUsage().cost?.total ?? 0;
       if (cost >= cap) {
         state.notifiedCost = true;
-        this.notifier.notify("cost", `This conversation has cost $${cost.toFixed(2)} (alert set at $${cap.toFixed(2)}).`);
+        this.notifier.notify("cost", `This conversation has cost $${cost.toFixed(2)} (alert set at $${cap.toFixed(2)}).`, ERROR_NOTICE_MS);
       }
     }
   }

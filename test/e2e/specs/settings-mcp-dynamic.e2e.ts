@@ -123,7 +123,7 @@ describe("settings MCP dynamic rows", function () {
     this.timeout(60_000);
 
     await setSettingTextByPlaceholder("Server name", PACKAGE_NAME);
-    await setSettingTextByPlaceholder("https://mcp.example.com/mcp", url);
+    await setSettingTextByPlaceholder("MCP endpoint URL", url);
     await clickMcpAddButton("Add MCP server");
 
     await waitForSetting("Approval");
@@ -149,6 +149,15 @@ describe("settings MCP dynamic rows", function () {
         state.knownTools?.some((tool) => tool.name === "echo"),
       );
     }, "Test connection did not cache the discovered MCP tool");
+    await browser.waitUntil(
+      async () =>
+        browser.execute(
+          () =>
+            document.querySelector(".agentic-chat-mcp-server-header")?.textContent?.includes("last test: connected") ??
+            false,
+        ),
+      { timeout: 10_000, timeoutMsg: "the server row did not show 'last test: connected' after Test connection" },
+    );
     await openMcpAdvancedFolds();
     await waitForSetting("Tool approvals");
 

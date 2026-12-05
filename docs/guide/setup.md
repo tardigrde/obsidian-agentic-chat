@@ -61,7 +61,7 @@ with the effort value in the composer's model pill (Alt+click cycles it) or
 
 ## Proxy settings
 
-On desktop, **Models > Network proxy > HTTP proxy** sends plugin-owned model,
+On desktop, **Models > Network proxy (advanced) > HTTP proxy** sends plugin-owned model,
 model-browsing, web, MCP, and observability requests through an HTTP proxy. Enter
 `http://host:port` with no trailing slash; only http is accepted.
 

@@ -65,6 +65,9 @@ export interface McpSettingsHost {
 
 /** The MCP tab section: global MCP toggles, the add-server form, and one block per server. */
 export class McpSettingsSection {
+  /** Last test result per server id, shown in the row until the next test. Session only: never stored. */
+  /** Last test per server, for the endpoint it ran against: an edited endpoint hides a stale result. */
+  private readonly mcpTestStatus = new Map<string, { url: string; text: string }>();
   private pendingMcpServerName = "";
   private pendingMcpServerUrl = "";
   /** Servers whose Advanced fold the user opened; it stays open across a redraw. */
@@ -121,7 +124,7 @@ export class McpSettingsSection {
             )
             .addText((text) =>
               text
-                .setPlaceholder("https://mcp.example.com/mcp")
+                .setPlaceholder("MCP endpoint URL")
                 .setValue(this.pendingMcpServerUrl)
                 .onChange((value) => {
                   this.pendingMcpServerUrl = value;
@@ -230,7 +233,9 @@ export class McpSettingsSection {
         setting
           .setName(server.name || server.id)
           .setDesc(
-            formatMcpServerSummary(server, endpointProblem) + (pluginManaged ? ` (managed by ${server.pluginRoot})` : ""),
+            formatMcpServerSummary(server, endpointProblem) +
+              (pluginManaged ? ` (managed by ${server.pluginRoot})` : "") +
+              (this.mcpTestStatus.get(server.id)?.url === server.url ? ` · ${this.mcpTestStatus.get(server.id)?.text}` : ""),
           )
           .setClass("agentic-chat-mcp-server-header")
           .setClass("agentic-chat-setting-heading-wrap")
@@ -262,6 +267,7 @@ export class McpSettingsSection {
               button,
               state.label,
               state.busyLabel,
+              server,
               () => (state.needsOAuthSignIn ? this.authenticateAndProbeMcpServer(server) : this.testMcpServer(server)),
             );
             syncTestButton();
@@ -278,7 +284,7 @@ export class McpSettingsSection {
                   showErrorNotice(endpointProblem);
                   return;
                 }
-                await this.runMcpButtonAction(button, "Re-authenticate", "Authenticating...", () =>
+                await this.runMcpButtonAction(button, "Re-authenticate", "Authenticating...", server, () =>
                   this.authenticateAndProbeMcpServer(server),
                 );
               }),
@@ -416,7 +422,7 @@ export class McpSettingsSection {
           .addText((text) =>
             text
               .setDisabled(pluginManaged)
-              .setPlaceholder("https://mcp.example.com/mcp")
+              .setPlaceholder("https://")
               .setValue(server.url)
               .onChange(async (value) => {
                 const result = updateMcpServerEndpoint(this.host.app, settings, server, value);
@@ -767,14 +773,19 @@ export class McpSettingsSection {
     button: ButtonComponent,
     label: string,
     busyLabel: string,
+    server: McpServerSettings,
     action: () => Promise<void>,
   ): Promise<void> {
     button.setDisabled(true);
     button.setButtonText(busyLabel);
     try {
       await action();
+      this.mcpTestStatus.set(server.id, { url: server.url, text: "last test: connected" });
+      this.host.redraw();
     } catch (error) {
       const msg = errorMessage(error);
+      const short = msg.replace(/\s+/g, " ").slice(0, 120);
+      this.mcpTestStatus.set(server.id, { url: server.url, text: `last test failed: ${short}` });
       // For OAuth-required (authType none/bearer/header but server advertises resource_metadata), the client already set
       // pendingOAuthChallenge on the server. Show a banner + redraw so Authenticate & test appears without manual dropdown.
       if (msg.includes("requires OAuth") || (error as { resourceUrl?: string })?.resourceUrl) {
@@ -782,6 +793,7 @@ export class McpSettingsSection {
         this.host.redraw();
       } else {
         showErrorNotice(`Agentic Chat MCP: ${msg}`);
+        this.host.redraw();
       }
     } finally {
       button.setButtonText(label);

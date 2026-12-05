@@ -29,8 +29,9 @@ disarm the injection gate.
   a query type.
 - Keep the UI inline and the private-path deny ahead of the card and checkpoint.
   Tests assert the choice.
-- The subagent `ask` auto-approval stays an open hack-list question, not a rule
-  here.
+- A subagent dispatch asks first when the user set the per-tool `subagent` row
+  to Ask (#426 item 1). Without that row, dispatch is delegation and the child's
+  own tool calls are gated where they run.
 
 ## Links
 

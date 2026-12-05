@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { App, SettingDefinitionGroup, SettingDefinitionPage } from "obsidian";
 import { AgenticChatSettingTab } from "../src/settings";
 import { secretInputDef } from "../src/settings-definition-kit";
-import { perToolApprovalRows } from "../src/settings-tab-agent";
+import { approvalDefinitions, perToolApprovalRows } from "../src/settings-tab-agent";
+import type { SettingsTabHost } from "../src/settings-tab-host";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 import { SETTINGS_TABS } from "../src/settings-tabs";
 import { TOOL_CATALOG } from "../src/tools/tool-catalog";
@@ -178,6 +179,31 @@ describe("declarative settings definitions", () => {
     expect(rows.find((row) => row.toolName === "subagent")?.defaultLabel).toBe("Default (allow)");
   });
 
+  it("offers Ask on the subagent row, because dispatch now shows an approval card", () => {
+    const options: string[] = [];
+    const dropdown = {
+      addOption(value: string) {
+        options.push(value);
+        return dropdown;
+      },
+      setValue: () => dropdown,
+      onChange: () => dropdown,
+    };
+    const setting = {
+      setDesc: () => setting,
+      addDropdown: (build: (d: typeof dropdown) => void) => {
+        build(dropdown);
+        return setting;
+      },
+    };
+    const label = perToolApprovalRows(DEFAULT_SETTINGS).find((row) => row.toolName === "subagent")?.label;
+    const def = approvalDefinitions(DEFAULT_SETTINGS, {} as SettingsTabHost).find(
+      (item) => (item as { name?: string }).name === label,
+    );
+    (def as unknown as { render: (s: unknown) => void }).render(setting);
+    expect(options).toEqual(["default", "allow", "ask", "deny"]);
+  });
+
   it("says that a folder delete still asks when the Delete default is allow", () => {
     const label = (mutating: "allow" | "ask") =>
       perToolApprovalRows({ ...DEFAULT_SETTINGS, approval: { mutating, perTool: {} } }).find(
@@ -212,6 +238,16 @@ describe("declarative settings definitions", () => {
     expect(settings.privacy.denyDataCollection).toBe(false);
     expect(settings.notifications.costCapUsd).toBe(9);
     expect(calls.saves).toBe(3);
+  });
+
+  it("repaints through SettingTab.update() when a redrawing control changes (#426 item 11)", async () => {
+    const { tab } = makeHarness();
+    let updates = 0;
+    (tab as unknown as { update: () => void }).update = () => {
+      updates += 1;
+    };
+    await tab.setControlValue("approval.mutating", "allow");
+    expect(updates).toBe(1);
   });
 
   it("rebuilds the MCP section when MCP is enabled", () => {

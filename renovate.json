@@ -7,6 +7,18 @@
   "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
+      "description": "Dev tools never reach the shipped bundle and CI proves them: one PR for all minor and patch bumps. A major stays alone.",
+      "groupName": "dev dependencies (minor and patch)",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "Workflow actions are small and CI proves them: one PR for all minor and patch bumps. A major stays alone.",
+      "groupName": "github actions (minor and patch)",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
       "description": "typescript stays on 5.x for typescript-eslint, madge and the comment-budget script; TS 7 is used through the typescript-7 alias (scripts/tsc7.mjs). A major bump fails npm install with peer conflicts (#457)",
       "matchPackageNames": ["typescript"],
       "matchUpdateTypes": ["major"],
