@@ -5,7 +5,10 @@ import {
   type SettingDefinitionItem,
   type SettingDefinitionRender,
   type SettingGroup,
+  type TextAreaComponent,
+  type TextComponent,
 } from "obsidian";
+import { type Validation, validateProxyUrl } from "./settings-validation";
 import { PROXY_URL_EXAMPLE } from "./network/proxy";
 
 /** Row builders shared by the settings tab and its section modules. */
@@ -76,20 +79,105 @@ export function boundedNumberRow(options: {
 }
 
 /**
+ * A text (or multi-line) field that checks every keystroke. A valid value is
+ * saved at once; an invalid one is NOT saved, the field keeps what was typed,
+ * and a note under it says why. The last valid value stays stored. On blur the
+ * field is rewritten to the canonical form when the value is valid.
+ * Why per keystroke: a typo must be named before the user has typed a lot.
+ */
+export function validatedTextRow(options: {
+  name: string;
+  desc: string;
+  placeholder?: string;
+  multiline?: boolean;
+  cls?: string;
+  get: () => string;
+  validate: (raw: string) => Validation;
+  /** Store a valid value. `canonical` is the cleaned form to show after blur. */
+  set: (raw: string) => Promise<void>;
+  canonical?: (raw: string) => string;
+  disabled?: boolean;
+  /** `change` (blur or Enter): for a value whose save redraws the tab, so typing keeps focus. */
+  commitOn?: "input" | "change";
+  extra?: Omit<SettingDefinitionRender, "name" | "render">;
+}): SettingDefinitionRender {
+  const saveOnInput = options.commitOn !== "change";
+  return row(options.name, (setting) => {
+    setting.setDesc(options.desc);
+    const note = setting.descEl.createDiv({ cls: "agentic-chat-settings-note" });
+    const wire = (text: TextComponent | TextAreaComponent): void => {
+      if (options.placeholder) text.setPlaceholder(options.placeholder);
+      if (options.cls) text.inputEl.addClass(options.cls);
+      text.setDisabled(Boolean(options.disabled));
+      text.setValue(options.get());
+      const check = (commit: boolean): void => {
+        const raw = text.getValue();
+        const result = options.validate(raw);
+        if (!result.ok) {
+          note.setText(result.message);
+          text.inputEl.setAttribute("aria-invalid", "true");
+          return;
+        }
+        note.setText("");
+        text.inputEl.removeAttribute("aria-invalid");
+        if (commit && options.canonical) text.setValue(options.canonical(raw));
+        if (commit || saveOnInput) void options.set(commit && options.canonical ? options.canonical(raw) : raw);
+      };
+      text.inputEl.addEventListener("input", () => check(false));
+      text.inputEl.addEventListener("change", () => check(true));
+    };
+    if (options.multiline) setting.addTextArea(wire);
+    else setting.addText(wire);
+  }, options.extra);
+}
+
+/** What a settings row needs to read and write a declarative control key. */
+export interface ControlHost {
+  getControlValue(key: string): unknown;
+  setControlValue(key: string, value: unknown): Promise<void>;
+}
+
+/** A validated text row bound to a control key (the same read and write path as a declarative control). */
+export function validatedControlRow(
+  host: ControlHost,
+  options: Omit<Parameters<typeof validatedTextRow>[0], "get" | "set"> & { key: string },
+): SettingDefinitionRender {
+  const { key, ...rest } = options;
+  return validatedTextRow({
+    ...rest,
+    get: () => {
+      const value = host.getControlValue(key);
+      return typeof value === "string" ? value : "";
+    },
+    set: (raw) => host.setControlValue(key, raw.trim()),
+  });
+}
+
+/**
  * The HTTP proxy URL row. Credentials typed into the URL (`user:pass@`) move to
  * Obsidian secret storage on save; the description says when some are stored,
  * like the secret fields do, because the field then shows the URL without them.
  */
 export function proxyUrlControlDef(
+  host: ControlHost,
   key: string,
   desc: string,
   proxy: { proxyCredentials?: string },
-  extra: Omit<SettingDefinitionControl, "name" | "desc" | "control"> = {},
-): SettingDefinitionControl {
+  extra: Omit<SettingDefinitionRender, "name" | "render"> = {},
+): SettingDefinitionRender {
   const status = proxy.proxyCredentials?.trim()
     ? " Proxy credentials are stored with Obsidian secret storage. Enter a URL with user:pass@ to replace them, or clear the URL to forget them."
     : " Credentials in the URL (user:pass@) are moved to Obsidian secret storage.";
-  return controlDef("HTTP proxy", { type: "text", key, placeholder: PROXY_URL_EXAMPLE }, `${desc}${status}`, extra);
+  return validatedControlRow(host, {
+    name: "HTTP proxy",
+    key,
+    desc: `${desc}${status}`,
+    placeholder: PROXY_URL_EXAMPLE,
+    validate: validateProxyUrl,
+    // Saving moves credentials and redraws the tab, so save on blur or Enter.
+    commitOn: "change",
+    extra,
+  });
 }
 
 export function headingRow(name: string): SettingDefinitionRender {

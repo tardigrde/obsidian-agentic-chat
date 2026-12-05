@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import type { App } from "obsidian";
+import { DEFAULT_SETTINGS } from "../src/settings-schema";
+import { ignoredFileDefinitions } from "../src/settings-tab-ignored-files";
+import { modelsDefinitions } from "../src/settings-tab-models";
+import { webDefinitions } from "../src/settings-tab-web";
+
+type Item = { name?: string; render?: (setting: unknown) => void };
+
+/** Renders one settings row into a minimal fake Setting and lets a test type into its field. */
+function mount(items: unknown[], name: string) {
+  const item = (items as Item[]).find((candidate) => candidate.name === name);
+  expect(item, `row ${name}`).toBeDefined();
+  expect(typeof item?.render, `${name} is a custom row that can show a note`).toBe("function");
+  const note = { text: "", setText(value: string) { this.text = value; } };
+  const listeners: Record<string, () => void> = {};
+  let onChange: ((value: string) => unknown) | undefined;
+  const input = {
+    value: "",
+    rows: 0,
+    addEventListener: (event: string, fn: () => void) => { listeners[event] = fn; },
+    addClass: () => undefined,
+    setAttribute: () => undefined,
+    removeAttribute: () => undefined,
+  };
+  const text = {
+    inputEl: input,
+    setPlaceholder: () => text,
+    setDisabled: () => text,
+    setValue: (value: string) => { input.value = value; return text; },
+    getValue: () => input.value,
+    onChange: (fn: (value: string) => unknown) => { onChange = fn; return text; },
+  };
+  const setting = {
+    descEl: { createDiv: () => note },
+    setDesc: () => setting,
+    addText: (build: (t: unknown) => void) => { build(text); return setting; },
+    addTextArea: (build: (t: unknown) => void) => { build(text); return setting; },
+    addButton: () => setting,
+  };
+  item?.render?.(setting);
+  return {
+    note,
+    type: (value: string) => {
+      input.value = value;
+      listeners.input?.();
+      void onChange?.(value);
+    },
+  };
+}
+
+function hostFor(settings: typeof DEFAULT_SETTINGS) {
+  const saves: number[] = [];
+  const host = {
+    app: { vault: { configDir: ".obsidian" } } as unknown as App,
+    plugin: { settings },
+    save: async () => { saves.push(1); },
+    getControlValue: () => "",
+    setControlValue: async () => undefined,
+    redraw: () => undefined,
+    secretInputDef: () => ({ name: "key" }),
+  };
+  return { host: host as never, saves };
+}
+
+describe("typed values that cannot be used are rejected with a note (not healed later)", () => {
+  it("Allowed hosts: a bad host never turns the allowlist into 'allow any host'", () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.web.enabled = true;
+    settings.web.allowedHosts = "example.com";
+    const { host } = hostFor(settings);
+    const row = mount(webDefinitions(settings, host), "Allowed hosts");
+    row.type("example.com:8080");
+    expect(row.note.text).toContain("is not a host name");
+    expect(settings.web.allowedHosts).toBe("example.com");
+  });
+
+  it("Ignored paths: a rule the matcher would drop is not saved, so nothing private looks protected", () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.ignoredGlobs = "Private/";
+    const { host } = hostFor(settings);
+    const row = mount(ignoredFileDefinitions(settings, host), "Ignored paths");
+    row.type(`${"a".repeat(201)}/`);
+    expect(row.note.text).toContain("the limit is 200");
+    expect(settings.ignoredGlobs).toBe("Private/");
+  });
+
+  it("HTTP proxy: the Models row is a custom row, so it can name an unsupported scheme", () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const { host } = hostFor(settings);
+    const items = modelsDefinitions(settings, host);
+    const row = mount(items, "HTTP proxy");
+    row.type("socks5://proxy:1080");
+    expect(row.note.text).toContain("Only http:// proxies are supported");
+  });
+});

@@ -1,26 +1,28 @@
 import type { SettingDefinitionItem } from "obsidian";
-import { row } from "./settings-definition-kit";
+import { validatedTextRow } from "./settings-definition-kit";
+import { validateIgnoreRules } from "./settings-validation";
 import type { AgenticChatSettings } from "./settings-schema";
 import type { SettingsTabHost } from "./settings-tab-host";
 
 export function ignoredFileDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   return [
-    row("Ignored paths", (setting) => {
-      setting
-        .setDesc(
-          "Private rules, separated by commas or new lines. A path glob or name (Private/, *.secret.md, private), " +
-            "a tag (#private, nested tags too), or a property (private=true; private= for any value). " +
-            "The agent cannot read, list, search, or change matching notes, and is told they are private. " +
-            "A private active note is never sent.",
-        )
-        .addTextArea((text) => {
-          text.inputEl.rows = 6;
-          text.inputEl.addClass("agentic-chat-system-prompt");
-          text.setPlaceholder("Private/, *.secret.md, #private, private=true").setValue(settings.ignoredGlobs).onChange(async (value) => {
-            settings.ignoredGlobs = value;
-            await host.save();
-          });
-        });
+    validatedTextRow({
+      name: "Ignored paths",
+      desc:
+        "Private rules, separated by commas or new lines. A path glob or name (Private/, *.secret.md, private), " +
+        "a tag (#private, nested tags too), or a property (private=true; private= for any value). " +
+        "The agent cannot read, list, search, or change matching notes, and is told they are private. " +
+        "A private active note is never sent.",
+      placeholder: "Private/, *.secret.md, #private, private=true",
+      multiline: true,
+      cls: "agentic-chat-system-prompt",
+      get: () => settings.ignoredGlobs,
+      // A rule the matcher would drop must not look saved: reject it at once.
+      validate: (raw) => validateIgnoreRules(raw, host.app.vault.configDir),
+      set: async (raw) => {
+        settings.ignoredGlobs = raw;
+        await host.save();
+      },
     }),
   ];
 }

@@ -57,6 +57,11 @@ function healToolGlobItem(item: unknown): string | null {
  * (fail-open for deny: a rejected deny glob never matches, so the intended
  * hidden tool stays visible — surface a warning in the UI; fail-closed for allow).
  */
+/** True when the matcher applies this pattern (it drops one that compiles to nothing). */
+export function isUsableToolGlob(pattern: string): boolean {
+  return toolGlobToRegExp(pattern) !== null;
+}
+
 function toolGlobToRegExp(pattern: string): RegExp | null {
   let body = pattern.normalize("NFC").trim();
   if (!body) return null;

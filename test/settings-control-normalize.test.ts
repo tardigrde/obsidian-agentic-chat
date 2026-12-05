@@ -82,7 +82,6 @@ describe("setControlValue normalization (#286)", () => {
       expect.arrayContaining([
         "provider",
         "approval.mutating",
-        "observability.proxyUrl",
         "observability.backend",
         "observability.payloadMode",
         "observability.authHeaderName",
@@ -90,7 +89,7 @@ describe("setControlValue normalization (#286)", () => {
         "observability.sampleRate",
       ]),
     );
-    expect(controls.length).toBeGreaterThan(25);
+    expect(controls.length).toBeGreaterThan(15);
   });
 
   for (const control of controls) {

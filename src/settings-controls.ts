@@ -7,14 +7,15 @@ import type { SettingControl } from "obsidian";
  * same enum lists the defaults and heal functions use, and slider/number bounds
  * are the ones the UI shows. Text is trimmed, unknown enum values, wrong types
  * and non-finite numbers return `current` unchanged, numbers are clamped.
- * Without a visible control (a hidden row), only a type guard applies.
+ * Without a visible control (a hidden row, or a row with its own validated input), only a type guard and a trim apply.
  */
 export function normalizeControlValue(
   control: SettingControl | undefined,
   value: unknown,
   current: unknown,
 ): unknown {
-  if (!control) return sameType(value, current) ? value : current;
+  // A row with its own validated input (settings-validation.ts) has no declarative control: keep the type guard and the trim.
+  if (!control) return sameType(value, current) ? (typeof value === "string" ? value.trim() : value) : current;
   switch (control.type) {
     case "toggle":
       return typeof value === "boolean" ? value : current;
