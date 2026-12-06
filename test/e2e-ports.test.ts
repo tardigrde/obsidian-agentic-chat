@@ -61,6 +61,6 @@ describe("driver port candidates", () => {
   });
 
   it("ignores a base that is not a usable port", () => {
-    for (const bad of ["", "abc", "80", "70000", "-5"]) expect(candidates?.({ E2E_DRIVER_PORT_BASE: bad })?.[0], bad).toBe(9515);
+    for (const bad of ["", "abc", "80", "70000", "-5", "9600abc", "9600.5"]) expect(candidates?.({ E2E_DRIVER_PORT_BASE: bad })?.[0], bad).toBe(9515);
   });
 });
