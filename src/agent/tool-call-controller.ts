@@ -25,6 +25,7 @@ import {
 import type { AgentRole } from "./subagents";
 import { findAgentRole } from "./subagents";
 import { UNDOABLE_TOOLS, captureUndo } from "./undo";
+import { precheckFor } from "../tools/precheck";
 import { normalizeVaultPath } from "../vault/path";
 import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
 
@@ -253,6 +254,12 @@ export class AgentToolCallController {
     if (refused) {
       await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: refused });
       return { block: true, reason: refused };
+    }
+    // The tool itself says the call cannot work (target exists, nothing to delete, no edit matches).
+    const impossible = await precheckFor(this.getTools(), context.toolCall.name)?.(context.args);
+    if (impossible) {
+      await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: impossible });
+      return { block: true, reason: impossible };
     }
     const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
     // Capture the inverse only for allowed mutating calls; a blocked call never

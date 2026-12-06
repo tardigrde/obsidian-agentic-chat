@@ -1,6 +1,7 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, beforeEach, describe, it } from "mocha";
 import { waitForComposerReady } from "../support/layout";
+import { expectUserSees } from "../support/visible";
 import {
   allowApproval,
   alwaysAllowApproval,
@@ -259,6 +260,19 @@ describe("agentic-chat deterministic approvals", function () {
     // A denied call never ran: the activity row does not count it as failed.
     const fail = await $$(".agentic-chat-activity-fail").map((el) => el.getText());
     expect(fail.join(" ")).not.toContain("failed");
+  });
+
+  it("a delete of a note that is not there shows no approval card, only the failure (precheck)", async function () {
+    await installScriptedTurns([
+      toolTurn("missing delete call", "e2e-missing-delete", "delete", { path: "E2E-Not-There.md" }),
+      textTurn("missing delete final", "That note was not there."),
+    ]);
+    await sendPrompt("scripted delete of a missing note");
+    await expect($('[data-ac="messages"]')).toHaveText(/That note was not there/);
+    await expectUserSees('[data-ac="messages"]');
+    // The card never showed: the user was not asked to approve a call that must fail.
+    expect(await $(PENDING_APPROVAL).isExisting()).toBe(false);
+    expect(await scriptedCallLabels()).toEqual(["missing delete call", "missing delete final"]);
   });
 
   it("captures # composer text into standing instructions through approval", async function () {
