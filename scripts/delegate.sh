@@ -127,15 +127,12 @@ do_review() { # <pr> <worktree-name> <focus>
   VERDICT="$W/logs/delegate/verdict-$PR.md"
   PROMPT="$W/logs/delegate/review-$PR.md"; LOG="$W/logs/delegate/review-$PR.log"
   rm -f "$W/$OUT" "$VERDICT"
-  # No finder runs any more: the verifier's own findings decide.
-  BOT="$W/logs/delegate/opencode-$PR.md"
-  printf 'OpenCode job: none\n' > "$BOT"
   node "$ROOT/scripts/review-prompt.mjs" "$PR" "$W" "$HEAD" "$OUT" "$3" > "$PROMPT"
   status=0
   run "$W" "review $PR" "$(config "$OUT")" "$PROMPT" "$LOG" || status=$?
   [[ -f "$W/$OUT" ]] || die_review "no review written (exit $status); see logs/delegate/review-$PR.log in the main checkout"
   [[ "$status" -eq 0 ]] || echo "delegate: WARNING reviewer exited $status; the review may be partial" >&2
-  node "$ROOT/scripts/verdict.mjs" --review "$W/$OUT" --finder "$BOT" --head "$HEAD" --patch "$PATCH" \
+  node "$ROOT/scripts/verdict.mjs" --review "$W/$OUT" --head "$HEAD" --patch "$PATCH" \
     --reviewer "$REVIEWER" --out "$VERDICT" > /dev/null \
     || die_review "the review is not complete (see the lines above); nothing was posted. Run the review again."
   echo "verdict: $VERDICT"; head -n 1 "$VERDICT"

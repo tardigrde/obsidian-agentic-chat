@@ -1,8 +1,3 @@
-export interface Finder {
-  state: string;
-  count: number;
-  locations?: string[];
-}
 export interface ReviewFinding {
   source?: string;
   file?: string;
@@ -18,6 +13,5 @@ export interface Review {
   witness?: string;
   findings: ReviewFinding[];
 }
-export function parseFinder(text: string | null | undefined): Finder;
-export function validateReview(review: unknown, finder: Finder): string[];
-export function renderVerdict(input: { head: string; patch?: string | null; reviewer: string; finder: Finder; review: Review }): string;
+export function validateReview(review: unknown): string[];
+export function renderVerdict(input: { head: string; patch?: string | null; reviewer: string; review: Review }): string;
