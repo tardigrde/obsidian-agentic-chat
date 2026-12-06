@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatUsd } from "../src/utils/format-usd";
-import { formatCost } from "../src/ui/format";
+import { formatCost, formatTurnMeta } from "../src/ui/format";
 import { promptRunBlockReason, spendCapAbortReason } from "../src/agent/turn-control";
 
 describe("formatUsd", () => {
@@ -34,5 +34,13 @@ describe("spend cap messages use it (a small cap must not read as $0.00 or $0.01
   it("all-conversations cap names both amounts", () => {
     const text = spendCapAbortReason({ isStreaming: true, spendCapUsd: 0, sessionCostUsd: 0, totalCapUsd: 0.005, totalSpentUsd: 0.0073 });
     expect(text).toContain("Spend cap of $0.0050 reached across all conversations ($0.0073 spent)");
+  });
+});
+
+describe("the per-answer meta line", () => {
+  it("writes a sub-cent cost with the same four digits as the cap messages", () => {
+    const usage = { totalTokens: 100, cost: { total: 0.0073 } } as never;
+    expect(formatTurnMeta({ usage })).toContain("$0.0073");
+    expect(formatTurnMeta({ usage })).not.toContain("$0.007 ");
   });
 });
