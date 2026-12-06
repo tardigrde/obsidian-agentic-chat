@@ -25,5 +25,5 @@ asks. Its token can push a branch and open a PR, nothing else.
 
 ## Check that it works
 
-Run the replay benchmark in the pod (`docs/development/measure.md`) and compare
-the share of fixed cases with the baseline posted on BRAIN-44 (2 of 11).
+Run `npm run verify -- check --no-app` in the pod and compare its counts with a
+run on the owner's machine.

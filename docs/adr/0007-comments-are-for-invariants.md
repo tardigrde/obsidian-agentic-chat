@@ -27,13 +27,8 @@ base-branch comparison needs no baseline file that conflicts between PRs.
 
 ## Consequences
 
-- Deleting or rewording a comment is free. Adding one warns.
+- Deleting or rewording a comment is free. A new comment must guard an invariant;
+  review checks it (the comment-budget warning was removed: it never blocked).
 - A comment that needs more than three lines is a signal to write an ADR.
 - Tools that scan source text must ignore comments. See `blankComments` in
   `scripts/lib/comments.mjs`.
-- The cleanup procedure and its gotchas are in `docs/development/comments.md`.
-
-## Links
-
-- `docs/development/comments.md`
-- `scripts/comment-budget.mjs`

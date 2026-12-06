@@ -2,7 +2,7 @@
 
 An ADR records a choice that is expensive to reverse or easy to break by
 accident. Comments are for local invariants; see
-[Code comments](../development/comments.md).
+[ADR 0007](./0007-comments-are-for-invariants.md).
 
 | # | Decision |
 |---|---|
