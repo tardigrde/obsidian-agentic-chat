@@ -258,6 +258,7 @@ jobs:
     needs: [ci, e2e, dogfood-scripted]
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
     steps:
       - name: Open, update, or close the main-red issue
