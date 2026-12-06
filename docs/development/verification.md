@@ -151,5 +151,4 @@ Live specs never run in CI. Draft PRs run `ci`, `witness`, and `review`; they
 skip `e2e`, `dogfood-scripted`, and the OpenCode finder. A
 newer push cancels running PR jobs (never on `main`). `ci`, `e2e`, and
 `dogfood-scripted` upload their `run-result.json`; `witness` writes one but does
-not upload it. Mutation testing is a weekly local run on five UI hot spots (`npm run mutation`,
-[mutation.md](mutation.md)); it prints a score and never gates. CI prints diff coverage for a PR in the `ci` summary (advisory).
+not upload it.

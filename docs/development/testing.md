@@ -87,5 +87,4 @@ No network (the offline guard throws on a non-loopback host), no fixed ports
 (`listen(0)`), no real waits (`withFakeClock`), one fake DOM (happy-dom), and one
 fake adapter (`test/support/fake-adapter.ts`). `test/ui/` runs the real view and
 `AgentService` with a scripted model. happy-dom has no layout engine, so sizes
-and scrolling stay in e2e. Coverage and mutation are advisory; `npm run mutation`
-runs weekly locally ([mutation.md](mutation.md)).
+and scrolling stay in e2e. Coverage is advisory.

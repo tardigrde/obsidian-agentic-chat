@@ -83,11 +83,6 @@ jobs:
             echo "No coverage summary generated." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # Advisory (#393 T18): how many changed src/ lines the unit suite runs. Never fails.
-      - name: Diff coverage
-        if: always() && github.event_name == 'pull_request'
-        run: node scripts/diff-coverage.mjs --base HEAD^1 --markdown | tee -a "$GITHUB_STEP_SUMMARY"
-
   # T2 in the shared CI image (ghcr.io/tardigrde/ci-image: Node, Electron
   # libraries, Xvfb; built in tardigrde/images, updated by Renovate). Headless
   # ozone lacks the accessibility tree `toHaveText` needs, so the jobs use Xvfb.

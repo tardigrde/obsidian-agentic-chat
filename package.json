@@ -27,7 +27,6 @@
     "build:e2e": "node scripts/build-e2e.mjs",
     "typecheck": "node scripts/tsc7.mjs -noEmit",
     "lint": "eslint .",
-    "lint:comments": "node scripts/comment-budget.mjs",
     "knip": "knip --no-progress",
     "lint:obsidian": "eslint -c config/eslint.obsidian.mjs --max-warnings 0 src",
     "test": "vitest run",
@@ -58,7 +57,6 @@
     "test:e2e:mobile": "node scripts/run-e2e-mobile.mjs",
     "test:e2e:matrix": "node scripts/run-e2e-matrix.mjs",
     "verify:mobile": "node scripts/verify-mobile-compat.mjs",
-    "mutation": "stryker run",
     "check:remote-mcp": "node --import tsx scripts/check-remote-mcp.ts"
   },
   "keywords": [
@@ -115,8 +113,6 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@stryker-mutator/core": "^10.1.1",
-    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.5",
     "@typescript-eslint/parser": "^8.72.2",

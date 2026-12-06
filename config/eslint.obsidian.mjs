@@ -7,8 +7,10 @@
  * info. Run via `npm run lint:obsidian`, which is part of `verify` and CI.
  *
  * This config also mirrors the rules behind the community-plugin review
- * warnings; see docs/development/community-review.md for the two behavior
- * recommendations that are intentional features, not lintable defects.
+ * warnings. Two review recommendations are intentional features, not lintable
+ * defects: the vault tools enumerate files through the vault API (the ignore
+ * list filters results; removing it removes the product), and Settings calls
+ * `navigator.clipboard.writeText()` only when the user presses a Copy control.
  */
 import path from "node:path";
 import tsparser from "@typescript-eslint/parser";

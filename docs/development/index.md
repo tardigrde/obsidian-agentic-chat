@@ -77,12 +77,11 @@ contract](./contract.md): what is a break, deprecation, the contract gate. [Meas
 the factory](./measure.md): factory stats, the replay benchmark, the learning loop. [Cloud
 agent](./cloud-agent.md): what the pod may and may not do. [Design
 lenses](./lenses.md): questions `plan` names for a diff. [Mobile
-testing](./mobile-testing.md), [Mutation testing](./mutation.md), [Community
-plugin review](./community-review.md).
+testing](./mobile-testing.md).
 
 ## Comments
 
-[Code comments](./comments.md): policy, cleanup, `npm run lint:comments`.
+Comment policy: [ADR 0007](../adr/0007-comments-are-for-invariants.md).
 Decisions live in [ADRs](../adr/).
 
 ## Live dogfood
