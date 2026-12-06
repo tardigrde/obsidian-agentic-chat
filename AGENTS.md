@@ -46,7 +46,8 @@ Brackets name the script or CI check that enforces a rule.
 
 1. **Witness.** Every behavior change has the smallest check that fails before
    and passes after; for a bug, run it before the fix. `npm run verify:witness`
-   writes the evidence block [Witness job, for `src/`]. A tooling or test
+   writes the evidence block; without one, CI computes it from the diff
+   [Witness job, for `src/`]. A tooling or test
    change has no CI witness run: show its red-first test run in the PR.
    `no-behavior-change` is only for a refactor the Witness job proves (old
    tests unchanged, or an identical production bundle).
