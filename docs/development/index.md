@@ -7,7 +7,8 @@ npm run dev
 
 ## Dogfood vault
 
-Use `~/MyTestVault` unless you need another vault. On a fresh clone, start with
+Use `~/MyTestVault` unless you need another vault. The scripts have no default
+vault: pass the path, or set `AGENTIC_CHAT_VAULT`. On a fresh clone, start with
 `dev:vault`. `install:local` copies an existing `main.js`, so run `npm run build`
 first.
 

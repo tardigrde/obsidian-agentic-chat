@@ -5,14 +5,14 @@ import process from "node:process";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import ObsidianLauncher from "obsidian-launcher";
-import { driverStartedOn, isPortFree } from "./e2e-ports";
+import { driverPortCandidates, driverStartedOn, isPortFree } from "./e2e-ports";
 import { parseObsidianVersions } from "wdio-obsidian-service";
 import { e2eObsidianVersions } from "./lib/obsidian-version.mjs";
 
 const cacheDir = path.resolve(".obsidian-cache");
 const wdioBin = path.resolve("node_modules/@wdio/cli/bin/wdio.js");
 const wdioConfig = process.env.WDIO_CONFIG?.trim() || "./wdio.conf.mts";
-const driverPorts = [9515, 9516, 9517, 9518, 9519, 9520];
+const driverPorts = driverPortCandidates();
 type DriverProcess = ChildProcessByStdio<null, Readable, Readable>;
 
 void main().catch((error: unknown) => {
