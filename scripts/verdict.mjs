@@ -20,7 +20,7 @@ const SOURCES = new Set(["finder", "own"]);
 const OUTPUT_CHARS = 200;
 const MAX_LISTED = 10;
 
-/** The state line and the `file:line` of each finding of a `delegate-opencode.mjs` file. */
+/** The state line and the `file:line` of each finding of the finder file (`OpenCode job: none` since the finder was removed). */
 export function parseFinder(text) {
   const lines = String(text ?? "").split(/\r?\n/);
   const state = /^OpenCode job:\s*(\w+)/.exec(lines[0] ?? "")?.[1] ?? "unknown";
@@ -96,6 +96,7 @@ function tagOf(finding) {
 }
 
 function finderLine(finder, confirmed) {
+  if (finder.state === "none") return "Finder: none. The reviewer's own findings decide.";
   if (finder.state === "skipped") return "Finder: skipped (draft, fork, or bot PR). The reviewer's own findings decide.";
   if (finder.state !== "pass") return `Finder: ${finder.state} at this head. Its findings were not read, so the review is not complete.`;
   const fromFinder = confirmed.filter((finding) => finding.source === "finder").length;
@@ -107,7 +108,7 @@ export function renderVerdict({ head, patch, reviewer, finder, review }) {
   const confirmed = review.findings.filter((finding) => finding.status === "confirmed");
   const rejected = review.findings.length - confirmed.length;
   // A skipped finder (draft, fork, or bot PR) is not a failure: the reviewer's own findings decide.
-  const finderRan = finder.state === "pass" || finder.state === "skipped";
+  const finderRan = ["pass", "skipped", "none"].includes(finder.state);
   let verdict = "PASS";
   if (confirmed.length > 0) verdict = "PASS+NOTES";
   if (!finderRan || confirmed.some((finding) => finding.blocks === true)) verdict = "FAIL";

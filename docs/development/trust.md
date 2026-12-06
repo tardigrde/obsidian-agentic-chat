@@ -47,19 +47,15 @@ After `ci` and `e2e` are green, run
 `npm run delegate -- review <pr> <worktree> "<focus>"` (see `@verify-pr`). One
 verdict per head (BRAIN-44 P3):
 
-1. The finder (`OpenCode review`, CI, read-only, capped at 25 minutes) posts
-   candidate findings. The script waits for it and writes its state to
-   `logs/delegate/opencode-<pr>.md`.
-2. The verifier (deepseek-v4.1-flash, a separate local run) proves the witness
-   and confirms or rejects each finding by running something. It writes only
-   `logs/delegate/review-<pr>.json`: each finding with the command it ran and
-   that command's output.
-3. `scripts/verdict.mjs` refuses an unproven review or one that leaves a
-   finder finding unanswered (nothing is posted), and computes the verdict:
-   `FAIL` for a confirmed blocking finding or a finder that did not run (`failed`,
-   `skipped`, `pending`, `missing` are not "no findings"); `PASS+NOTES` for a
-   confirmed note; otherwise `PASS`. The model never types the verdict.
-4. The script posts it and re-runs the required `review` check, which fails
+1. The verifier (deepseek-v4.1-flash; in CI the `agent-review` workflow after a
+   green `CI`, or a local run) proves the witness and reports each finding with
+   the command it ran and that command's output. It writes only
+   `logs/delegate/review-<pr>.json`. No finder runs: no other model reviews
+   the PR.
+2. `scripts/verdict.mjs` refuses an unproven review (nothing is posted) and
+   computes the verdict: `FAIL` for a confirmed blocking finding; `PASS+NOTES`
+   for a confirmed note; otherwise `PASS`. The model never types the verdict.
+3. The script posts it and re-runs the required `review` check, which fails
    until the first verdict at the head is `PASS` or `PASS+NOTES`. The first
    verdict at a head is final: a `FAIL` needs a fix and a new head. Each run
    of the check records the verdict it saw as an annotation on its own check

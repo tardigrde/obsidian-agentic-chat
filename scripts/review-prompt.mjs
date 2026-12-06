@@ -36,9 +36,9 @@ ${readPr}
 Focus: ${focus}
 1. Prove the witness: for a src/ change, the test must fail ON AN ASSERTION without the src change
    (node scripts/verify-witness.mjs --base origin/main --test-file <t> --src <s>).
-2. Read logs/delegate/opencode-${pr}.md: the finder's findings. Confirm or reject EACH one by running
-   something (a test, a script, a command). Reading code is not proof.
-3. Add your own findings the same way: each one needs a command you ran and its output.
+2. Read the diff for the bug classes of this repo. Every finding needs a command you ran and its output.
+   Reading code is not proof.
+3. Reject a suspicion you cannot reproduce; do not report it.
 4. Decide whether runtime behavior changes. "none" only for a refactor you checked against the diff.
 
 Shell output redirection (>) is denied; read files with the read tool.

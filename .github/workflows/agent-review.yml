@@ -17,6 +17,10 @@ name: Agent review
 # (`scripts/key-proxy.mjs`). `/proc/<pid>/environ` of another user is not readable.
 
 on:
+  # After CI finishes on a same-repo PR (not Renovate, not a fork); the job checks it is green.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -28,12 +32,19 @@ permissions:
   contents: read
 
 concurrency:
-  group: agent-review-${{ inputs.pr }}
+  group: agent-review-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   review:
-    if: github.actor == github.repository_owner
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       !startsWith(github.event.workflow_run.head_branch, 'renovate/') &&
+       !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
     runs-on: ubuntu-latest
     environment: agent-review
     # The finder wait (up to 1800 s) plus the verifier (up to 2400 s) must fit.
@@ -48,7 +59,7 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_PR: ${{ inputs.pr }}
+          INPUT_PR: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
         run: |
           set -euo pipefail
           number="$INPUT_PR"

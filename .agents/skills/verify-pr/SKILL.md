@@ -25,12 +25,7 @@ anything that starts Obsidian or calls a model: no `verify -- app`, e2e, dogfood
 for the real-app tier. When the witness is an e2e spec, cite the author's red and
 green runs from the PR body and the `e2e` job at this head; do not re-run it.
 
-The `OpenCode review` job posts advisory inline comments on each PR. Read them
-(the first line of `logs/delegate/opencode-<pr>.md` is the job state: only `pass`
-means the finder ran; any other state is not "no findings", so say so) and
-confirm or reject each one in your notes; they are not a verdict. Its prompt,
-[.github/opencode-review-prompt.md](../../../.github/opencode-review-prompt.md),
-lists the bug classes for this repo; check the diff against that list too.
+The repo's bug classes are in the review prompt (`scripts/review-prompt.mjs`); check the diff against them too.
 
 ## Inputs
 
@@ -80,7 +75,7 @@ A script computes the verdict from your findings; you do not write it.
 
 - `PASS`: no confirmed finding.
 - `PASS+NOTES`: a confirmed finding that does not block (`"blocks": false`).
-- `FAIL`: a confirmed blocking finding, or the finder did not run at the head.
+- `FAIL`: a confirmed blocking finding.
   Blocking: the witness passes without the fix, the red run never reached an
   assertion, the merge lane fails, the test is not a witness, or new global
   state has no isolation proof.
@@ -102,8 +97,7 @@ A script computes the verdict from your findings; you do not write it.
 ```
 
 Every finding, confirmed or rejected, needs a command and its output: reading
-code is not proof. Answer every finder finding at its own `file` and `line`,
-once per finding (two findings at one line need two answers); `blocks` is
+code is not proof. Give each finding its own `file` and `line`; `blocks` is
 `true` or `false`. The script refuses an incomplete review and posts
 nothing. A posted verdict is final for its head, and the gate fails an edited
 one; a verdict never sets a label.

@@ -79,12 +79,12 @@ describe("agent review: the gate accepts the CI reviewer", () => {
 });
 
 describe("review prompt (shared by the local and the CI reviewer)", () => {
-  it("names the head, the output file, the focus, and the finder file", () => {
+  it("names the head, the output file, and the focus", () => {
     const text = buildReviewPrompt({ pr: "7", work: "/w", head: "abc", out: "logs/delegate/review-7.json", focus: "the gate" });
     expect(text).toContain("Work in /w (head abc)");
     expect(text).toContain("gh pr view 7");
     expect(text).toContain("Focus: the gate");
-    expect(text).toContain("logs/delegate/opencode-7.md");
+    expect(text).not.toContain("opencode-7.md");
     expect(text).toContain("Write ONLY this JSON to logs/delegate/review-7.json");
   });
 

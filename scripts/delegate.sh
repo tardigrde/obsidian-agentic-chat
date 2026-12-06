@@ -127,13 +127,9 @@ do_review() { # <pr> <worktree-name> <focus>
   VERDICT="$W/logs/delegate/verdict-$PR.md"
   PROMPT="$W/logs/delegate/review-$PR.md"; LOG="$W/logs/delegate/review-$PR.log"
   rm -f "$W/$OUT" "$VERDICT"
-  # The reviewer may not call `gh`, so wait for the finder here and write its state and
-  # its findings for this head to one file (DELEGATE_OPENCODE_WAIT seconds, default 1800;
-  # the finder action itself stops at 25 minutes).
+  # No finder runs any more: the verifier's own findings decide.
   BOT="$W/logs/delegate/opencode-$PR.md"
-  (cd "$W" && DELEGATE_OPENCODE_WAIT=${DELEGATE_OPENCODE_WAIT:-1800} node "$ROOT/scripts/delegate-opencode.mjs" "$PR" "$BOT" --head "$HEAD") \
-    || echo "OpenCode job: unknown
-The finder step crashed. The findings were NOT read." > "$BOT"
+  printf 'OpenCode job: none\n' > "$BOT"
   node "$ROOT/scripts/review-prompt.mjs" "$PR" "$W" "$HEAD" "$OUT" "$3" > "$PROMPT"
   status=0
   run "$W" "review $PR" "$(config "$OUT")" "$PROMPT" "$LOG" || status=$?
