@@ -15,6 +15,7 @@ export function ignoredFileDefinitions(settings: AgenticChatSettings, host: Sett
         "A private active note is never sent.",
       placeholder: "Private/, *.secret.md, #private, private=true",
       multiline: true,
+      rows: 6,
       cls: "agentic-chat-system-prompt",
       get: () => settings.ignoredGlobs,
       // A rule the matcher would drop must not look saved: reject it at once.

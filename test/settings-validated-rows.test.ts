@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 import { ignoredFileDefinitions } from "../src/settings-tab-ignored-files";
+import { notificationDefinitions } from "../src/settings-tab-agent";
 import { modelsDefinitions } from "../src/settings-tab-models";
 import { webDefinitions } from "../src/settings-tab-web";
 
@@ -41,10 +42,15 @@ function mount(items: unknown[], name: string) {
   item?.render?.(setting);
   return {
     note,
+    input,
     type: (value: string) => {
       input.value = value;
       listeners.input?.();
       void onChange?.(value);
+    },
+    commit: (value: string) => {
+      input.value = value;
+      listeners.change?.();
     },
   };
 }
@@ -85,6 +91,13 @@ describe("typed values that cannot be used are rejected with a note (not healed 
     expect(settings.ignoredGlobs).toBe("Private/");
   });
 
+  it("Ignored paths keeps its 6-line field (1.0.2 had it; a 2-line box is hard to edit on a phone)", () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const { host } = hostFor(settings);
+    const row = mount(ignoredFileDefinitions(settings, host), "Ignored paths");
+    expect(row.input.rows).toBe(6);
+  });
+
   it("HTTP proxy: the Models row is a custom row, so it can name an unsupported scheme", () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     const { host } = hostFor(settings);
@@ -92,5 +105,14 @@ describe("typed values that cannot be used are rejected with a note (not healed 
     const row = mount(items, "HTTP proxy");
     row.type("socks5://proxy:1080");
     expect(row.note.text).toContain("Only http:// proxies are supported");
+  });
+
+  it("the spend cap rows each write their own setting (the all-conversations cap is not the per-conversation one)", async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const { host } = hostFor(settings);
+    mount(notificationDefinitions(settings, host), "Spend cap, all conversations (USD)").commit("12.5");
+    await Promise.resolve();
+    expect(settings.notifications.totalCapUsd).toBe(12.5);
+    expect(settings.notifications.costCapUsd).toBe(DEFAULT_SETTINGS.notifications.costCapUsd);
   });
 });

@@ -927,7 +927,8 @@ export class AgentService {
   /** Add one model call's cost to the plugin-wide ledger (all tabs share it) and save it. */
   private recordSpend(usd: number): void {
     if (!addToSpendLedger(this.getSettings().spendLedger, usd)) return;
-    void Promise.resolve(this.persistSettings?.()).catch(() => undefined);
+    // A failed save keeps the total in memory only; say so, once per failure, in the console.
+    void Promise.resolve(this.persistSettings?.()).catch(() => console.warn("Agentic Chat: could not save the spend ledger; the all-conversations total may reset after a restart."));
   }
 
   /**

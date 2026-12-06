@@ -62,7 +62,7 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
       setting
         .setDesc(
           "Override allow/ask/deny for individual tools ('Default' follows the rule above; read-only tools always run). " +
-          "Dispatch is allow/deny only, and a recursive delete always asks unless deletes are explicitly allowed.",
+          "A recursive delete always asks unless deletes are explicitly allowed.",
         )
         .setHeading();
     }),

@@ -90,6 +90,8 @@ export function validatedTextRow(options: {
   desc: string;
   placeholder?: string;
   multiline?: boolean;
+  /** Visible lines of a multiline field. */
+  rows?: number;
   cls?: string;
   get: () => string;
   validate: (raw: string) => Validation;
@@ -108,6 +110,7 @@ export function validatedTextRow(options: {
     const wire = (text: TextComponent | TextAreaComponent): void => {
       if (options.placeholder) text.setPlaceholder(options.placeholder);
       if (options.cls) text.inputEl.addClass(options.cls);
+      if (options.rows && "rows" in text.inputEl) text.inputEl.rows = options.rows;
       text.setDisabled(Boolean(options.disabled));
       text.setValue(options.get());
       const check = (commit: boolean): void => {

@@ -665,6 +665,7 @@ export class McpSettingsSection {
       desc,
       placeholder,
       multiline: true,
+      rows: 3,
       cls: "agentic-chat-system-prompt",
       get: () => (server[key] ?? []).join("\n"),
       validate: validateToolGlobs,

@@ -460,6 +460,17 @@ describe("AgentToolCallController", () => {
     expect(requests).toEqual([]);
   });
 
+  it.each(["ask", "deny"] as const)("lets status and stop through when the subagent policy is %s: they start nothing", async (policy) => {
+    const { controller, requests } = makeController({
+      settings: { mode: "safe", approval: { mutating: "allow", perTool: { subagent: policy } } },
+      confirmToolCall: async () => ({ approved: false, remember: false }),
+    });
+    for (const args of [{ action: "status" }, { action: "stop", id: "sa-1" }]) {
+      await expect(controller.beforeToolCall({ toolCall: { id: "call-1", name: "subagent" }, args })).resolves.toBeUndefined();
+    }
+    expect(requests).toEqual([]);
+  });
+
   it("blocks a dispatch when the subagent per-tool policy is deny", async () => {
     const approvals: ApprovalAuditInput[] = [];
     const { controller, requests } = makeController({

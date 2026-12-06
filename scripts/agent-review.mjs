@@ -71,6 +71,13 @@ export function fallbackLines(review) {
     .join("\n");
 }
 
+/** The first verdict the CI reviewer posted for this diff (patch id), or undefined. Rebases keep the patch id. */
+export function reusableVerdict(comments, patch) {
+  if (!patch) return undefined;
+  const line = new RegExp(`^Patch:\\s*${patch}\\s*$`, "m");
+  return comments.find((comment) => comment.user?.login === "github-actions[bot]" && line.test(comment.body ?? "") && /^Verdict:/m.test(comment.body ?? ""));
+}
+
 /** The commit status for a rendered verdict comment. */
 export function statusForVerdict(text) {
   const verdict = /^Verdict:\s*(PASS\+NOTES|PASS|FAIL)\s*$/m.exec(text)?.[1] ?? null;
@@ -175,8 +182,14 @@ async function main() {
   if (!touchesSrcFiles(readNameOnly(pull.base.sha, head, work))) return console.log("agent-review: no src/ change; the gate needs no verdict");
   const patch = readPatchId(pull.base.sha, head, work);
   const comments = await ghAll(`/repos/${repository}/issues/${pr}/comments`, token);
-  if (patch && comments.some((comment) => comment.user?.login === "github-actions[bot]" && new RegExp(`^Patch:\\s*${patch}\\s*$`, "m").test(comment.body ?? "") && /^Verdict:/m.test(comment.body ?? ""))) {
-    return console.log("agent-review: this diff already has a verdict; the first one is final");
+  const existing = reusableVerdict(comments, patch);
+  if (existing) {
+    // A rebase or "Update branch" keeps the diff, so the verdict stands. The gate may have run before CI was green:
+    // CI is done now, so give this head its status from the first verdict (the first one is final).
+    const runs = await api("GET", `/repos/${repository}/commits/${head}/check-runs?per_page=100`, token).then((data) => data.check_runs ?? []).catch(() => []);
+    const green = ["ci", "e2e", "witness"].every((name) => runs.some((run) => run.name === name && run.status === "completed" && run.conclusion === "success"));
+    if (green) await api("POST", `/repos/${repository}/statuses/${head}`, token, { ...statusForVerdict(existing.body), context: STATUS_CONTEXT });
+    return console.log(`agent-review: this diff already has a verdict; the first one is final${green ? "; status set for this head" : ""}`);
   }
 
   const logs = path.join(work, "logs/delegate");
