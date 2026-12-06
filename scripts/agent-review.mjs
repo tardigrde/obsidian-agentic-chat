@@ -19,7 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readNameOnly, readPatchId, touchesSrcFiles } from "./check-review-gate.mjs";
+import { isCiReviewer, parseVerdict, readNameOnly, readPatchId, touchesSrcFiles } from "./check-review-gate.mjs";
 import { delegatePermissions, gitGuardEnv } from "./delegate-config.mjs";
 import { buildReviewPrompt } from "./review-prompt.mjs";
 import { createRedactor } from "./redact-log.mjs";
@@ -75,7 +75,8 @@ export function fallbackLines(review) {
 export function reusableVerdict(comments, patch) {
   if (!patch) return undefined;
   const line = new RegExp(`^Patch:\\s*${patch}\\s*$`, "m");
-  return comments.find((comment) => comment.user?.login === "github-actions[bot]" && line.test(comment.body ?? "") && /^Verdict:/m.test(comment.body ?? ""));
+  // The gate's own trust test: github-actions[bot] and a `Reviewer: agent-review` line.
+  return comments.find((comment) => line.test(comment.body ?? "") && isCiReviewer({ author: comment.user?.login }, parseVerdict(comment.body)));
 }
 
 /** The commit status for a rendered verdict comment. */
@@ -187,7 +188,7 @@ async function main() {
     // A rebase or "Update branch" keeps the diff, so the verdict stands. The gate may have run before CI was green:
     // CI is done now, so give this head its status from the first verdict (the first one is final).
     const runs = await api("GET", `/repos/${repository}/commits/${head}/check-runs?per_page=100`, token).then((data) => data.check_runs ?? []).catch(() => []);
-    const green = ["ci", "e2e", "witness"].every((name) => runs.some((run) => run.name === name && run.status === "completed" && run.conclusion === "success"));
+    const green = ["ci", "e2e", "witness"].every((name) => runs.some((run) => run.app?.slug === "github-actions" && run.name === name && run.status === "completed" && run.conclusion === "success"));
     if (green) await api("POST", `/repos/${repository}/statuses/${head}`, token, { ...statusForVerdict(existing.body), context: STATUS_CONTEXT });
     return console.log(`agent-review: this diff already has a verdict; the first one is final${green ? "; status set for this head" : ""}`);
   }
