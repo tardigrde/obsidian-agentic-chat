@@ -3,7 +3,7 @@ import { TFile, TFolder, type App } from "obsidian";
 import { MUTATING_TOOLS } from "../src/tools/tool-contracts";
 import { createVaultTools } from "../src/tools/vault-tools";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { IgnoreMatcher } from "../src/vault/ignore";
+import { createIgnoreMatcher, type IgnoreMatcher } from "../src/vault/ignore";
 import { ReadMemo } from "../src/vault/read-memo";
 import { unwrapToolOutput } from "../src/tools/tool-output-wrapper";
 import { createPrivateMatcher } from "../src/vault/private-rules";
@@ -543,6 +543,12 @@ describe("set_properties", () => {
 });
 
 describe("read — dedup + size guardrail", () => {
+  it("read of an ignored FOLDER says it is private, like a private note (not 'is a folder, list it')", async () => {
+    const app = makeApp({ files: { "Notes/private/a.md": { content: "secret" } }, folders: ["Notes/private"] });
+    const read = createVaultTools(app, createIgnoreMatcher(["**/private/**"])).find((t) => t.name === "read")!;
+    await expect(run(read, { path: "Notes/private" })).rejects.toThrow(/is private/);
+  });
+
   it("returns an actionable error when the target is a folder, not a note", async () => {
     const app = makeApp({ files: { "Note.md": { content: "hello" } }, folders: ["Inbox"] });
     const read = createVaultTools(app).find((t) => t.name === "read")!;

@@ -543,7 +543,13 @@ function statusResult(registry: SubagentRegistry) {
 function stopResult(registry: SubagentRegistry, rawId: string | undefined) {
   const id = rawId?.trim() ?? "";
   if (!id) throw new Error('subagent: stop needs a child id: {action: "stop", id}.');
-  if (!registry.isRunning(id)) throw new Error(`subagent: no running child with id "${id}".`);
+  if (!registry.isRunning(id)) {
+    // A finished child is not an error: the goal ("it is not running") is already true.
+    if (registry.retainedIds().includes(id)) {
+      return toolResult(`Subagent ${id} already finished; nothing to stop. Continue it with {action: "continue", id, task}.`, snapshot([]));
+    }
+    throw new Error(`subagent: no subagent with id "${id}". Use {action: "status"} to list them.`);
+  }
   registry.abort(id);
   return toolResult(`Stopped subagent ${id}. Its stop notice arrives as a <subagent_report> message.`, snapshot([]));
 }
