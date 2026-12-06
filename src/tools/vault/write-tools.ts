@@ -76,10 +76,11 @@ export function createEditTool(
       if (typeof raw !== "string" || !Array.isArray(edits) || edits.length === 0) return null;
       try {
         normalizeMutablePath(isIgnored, pluginsFolder, raw);
-        const { file } = getVisibleVaultFile(app, isIgnored, raw);
+        const { path, file } = getVisibleVaultFile(app, isIgnored, raw);
         const result = applyExactEditsPartial(await app.vault.cachedRead(file), edits as Parameters<typeof applyExactEditsPartial>[1]);
         // Some edits may fail and others apply (partial apply stays); a call where none applies cannot work.
-        if (result.applied.length === 0) return formatEditFailures(result.failed);
+        // The reason names no file text (the edit result's "closest line" hints quote the note).
+        if (result.applied.length === 0) return `None of the ${edits.length} edit(s) match the current text of ${path}. Read the file again, then retry with text that is in it.`;
         return null;
       } catch (error) {
         return errorMessage(error);

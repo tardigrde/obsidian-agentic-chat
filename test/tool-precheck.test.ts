@@ -60,6 +60,9 @@ describe("tool precheck: a call that cannot work shows no approval card", () => 
       args: { path: "a.md", edits: [{ oldText: "missing", newText: "x" }] },
     });
     expect(none).toMatchObject({ block: true });
+    expect(none?.reason).toContain("None of the 1 edit(s) match the current text of a.md");
+    // The reason never quotes note text (no "closest line" hint reaches the audit log or the model unwrapped).
+    expect(none?.reason).not.toContain("hello world");
     expect(requests).toHaveLength(0);
     const some = await controller.beforeToolCall({
       toolCall: { id: "4", name: "edit" },
