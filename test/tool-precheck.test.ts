@@ -4,9 +4,11 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { AgentToolCallController, type ToolApprovalRequest } from "../src/agent/tool-call-controller";
 import { SubagentRegistry } from "../src/tools/subagent-tool";
 import { createVaultTools } from "../src/tools/vault-tools";
-import { precheckFor } from "../src/tools/precheck";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 import { FakeVault } from "./helpers/fake-vault";
+
+type Prechecked = AgentTool & { precheck?: (args: unknown) => Promise<string | null> | string | null };
+const precheckOf = (tools: AgentTool[], name: string) => (tools.find((tool) => tool.name === name) as Prechecked | undefined)?.precheck;
 
 async function setup() {
   const vault = new FakeVault() as FakeVault & { getFolderByPath: (path: string) => TFolder | null };
@@ -73,12 +75,13 @@ describe("tool precheck: a call that cannot work shows no approval card", () => 
     expect(ok).toBeUndefined();
     expect(requests).toHaveLength(1);
     // The precheck reads only: a.md is still where it was.
-    const rename = precheckFor(tools, "rename");
+    const rename = precheckOf(tools, "rename");
     expect(await rename?.({ path: "a.md", newPath: "c.md" })).toBeNull();
+    expect(tools.find((tool) => tool.name === "rename")).toBeDefined();
   });
 
   it("tools without a precheck are left alone", async () => {
     const { tools } = await setup();
-    expect(precheckFor(tools, "read")).toBeUndefined();
+    expect(precheckOf(tools, "read")).toBeUndefined();
   });
 });
