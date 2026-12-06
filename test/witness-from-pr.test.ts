@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   checkRefactor,
   checkRemoval,
+  computedTests,
+  proveComputed,
   extractWitnessBlock,
   extractWitnessBlocks,
   parseWitnessBlock,
@@ -150,6 +152,28 @@ describe("witness-from-pr", () => {
     expect(witnessDecision({ body, labels: [], root, changedFiles: ["src/a.ts"] })).toMatchObject({
       action: "fail",
     });
+  });
+
+  it("computes the witness from the diff when a test changed and there is no block", () => {
+    const decision = witnessDecision({ body: "none", labels: [], root, changedFiles: ["src/a.ts", "test/a.test.ts", "test/manifest.json"] });
+    expect(decision).toMatchObject({ action: "computed", tests: ["test/a.test.ts"], sources: ["src/a.ts"] });
+    // A test file that was deleted, a manifest, or a non-test file is not a candidate.
+    expect(computedTests(["test/gone.test.ts", "test/manifest.json", "test/helpers/x.ts", "test/a.test.ts"], root)).toEqual(["test/a.test.ts"]);
+  });
+
+  it("still fails when no test changed, and a block still wins over the computed witness", () => {
+    expect(witnessDecision({ body: "none", labels: [], root, changedFiles: ["src/a.ts"] })).toMatchObject({ action: "fail" });
+    const body = "<!-- witness\ntest: test/a.test.ts\nsrc: src/a.ts\n-->";
+    expect(witnessDecision({ body, labels: [], root, changedFiles: ["src/a.ts", "test/a.test.ts"] })).toMatchObject({ action: "run" });
+  });
+
+  it("falls back to one source file at a time, and fails when no combination is red", () => {
+    const calls: string[] = [];
+    const run = (test: string, sources: string[]) => { calls.push(`${test}:${sources.join("+")}`); return sources.length === 1 && sources[0] === "src/b.ts" ? 0 : 1; };
+    const found = proveComputed({ tests: ["test/a.test.ts"], sources: ["src/a.ts", "src/b.ts"], run });
+    expect(found).toMatchObject({ ok: true, test: "test/a.test.ts", sources: ["src/b.ts"] });
+    expect(calls).toEqual(["test/a.test.ts:src/a.ts+src/b.ts", "test/a.test.ts:src/a.ts", "test/a.test.ts:src/b.ts"]);
+    expect(proveComputed({ tests: ["test/a.test.ts"], sources: ["src/a.ts"], run: () => 1 })).toMatchObject({ ok: false });
   });
 
   it("requires a witness for a source change unless the PR opts out", () => {
