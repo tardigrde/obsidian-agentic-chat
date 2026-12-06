@@ -104,6 +104,9 @@ describe("U4-B composer bar: session cost and private chip", function () {
       }, usd);
     await setCap(0.01);
     try {
+      // A clean chat: an earlier test in this spec leaves its own error bubble behind.
+      await submitComposer("/new");
+      await waitForIdle();
       await installScriptedTurns([
         turn(
           "cap-batch",
@@ -124,7 +127,7 @@ describe("U4-B composer bar: session cost and private chip", function () {
       await expectUserSees('[data-ac="error"]');
       const seen = await browser.execute(() => ({
         panels: Array.from(document.querySelectorAll('[data-ac="error"]')).map((el) => (el as HTMLElement).innerText),
-        bubbleErrors: document.querySelectorAll('[data-ac="turn-error"]').length,
+        bubbleErrors: Array.from(document.querySelectorAll('[data-ac="turn-error"]')).map((el) => (el as HTMLElement).innerText),
         retryButtons: document.querySelectorAll(".agentic-chat-error-retry").length,
         failedSteps: document.querySelectorAll('[data-ac-state="error"]').length,
         text: document.body.innerText,
@@ -132,7 +135,7 @@ describe("U4-B composer bar: session cost and private chip", function () {
       // One message, in the cap's words; no raw abort text; no Retry button; no failed tool row.
       expect(seen.panels).toHaveLength(1);
       expect(seen.panels[0]).toContain("Spend cap of $0.01 reached");
-      expect(seen.bubbleErrors).toBe(0);
+      expect(seen.bubbleErrors).toEqual([]);
       expect(seen.retryButtons).toBe(0);
       expect(seen.failedSteps).toBe(0);
       expect(seen.text).not.toContain("throwIfAborted");

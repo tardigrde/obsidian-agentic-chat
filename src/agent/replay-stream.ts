@@ -86,6 +86,17 @@ export function createReplayStreamController(
 
   const streamFn: StreamFn = ((model, context, streamOptions) => {
     const stream = createAssistantMessageEventStream();
+    if (streamOptions?.signal?.aborted) {
+      // Like a real provider: a request whose signal is already aborted sends nothing and uses no scripted turn.
+      const aborted = createMissingReplayTurnMessage(model, callCount, now);
+      const cut: AssistantMessage = { ...aborted, content: [], stopReason: "aborted" };
+      delete (cut as { errorMessage?: string }).errorMessage;
+      queueMicrotask(() => {
+        stream.push({ type: "error", reason: "aborted", error: cut });
+        stream.end(cut);
+      });
+      return stream;
+    }
     const caller = getCurrentSystemPrompt(context.messages).startsWith(CHILD_PROMPT_OPENING) ? "child" : "parent";
     const picked = turns.findIndex((turn, index) => !used.has(index) && (turn.caller === undefined || turn.caller === caller));
     const callIndex = picked >= 0 ? picked : callCount;
