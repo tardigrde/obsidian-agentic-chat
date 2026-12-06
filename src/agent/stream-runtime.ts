@@ -16,10 +16,7 @@ import {
   DEFAULT_TEMPERATURE,
   type AgenticChatSettings,
 } from "../settings-schema";
-import {
-  createOpenAICompatibleRequester,
-  streamOpenAICompatibleViaRequestUrl,
-} from "../llm/openai-compatible-request";
+import { createModelFetch } from "../llm/openai-compatible-request";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
 import {
@@ -108,13 +105,11 @@ export type StreamSimpleFn = (
   context: TranscriptContext,
   options?: SimpleStreamOptions,
 ) => AssistantMessageEventStream;
-type OpenAICompatibleStreamFn = typeof streamOpenAICompatibleViaRequestUrl;
 
 export interface AgentStreamRuntimeOptions {
   getSettings: () => AgenticChatSettings;
   streamFn?: StreamFn;
   streamSimpleFn?: StreamSimpleFn;
-  openAICompatibleStreamFn?: OpenAICompatibleStreamFn;
 }
 
 /** Set by `scripts/build.mjs`: true only in the e2e build, never in a release. */
@@ -136,28 +131,26 @@ function resolveTemperature(base: number, override: unknown): number {
 
 /**
  * Builds the model stream function used by parent and child agents. This owns
- * request option shaping and the desktop OpenAI-compatible fallback; callers own
+ * request option shaping, the proxy, and retries; callers own
  * when to create or refresh the pi Agent.
  */
 export class AgentStreamRuntime {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly injectedStreamFn?: StreamFn;
   private readonly streamSimpleFn: StreamSimpleFn;
-  private readonly openAICompatibleStreamFn: OpenAICompatibleStreamFn;
 
   constructor(options: AgentStreamRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.injectedStreamFn = options.streamFn;
     this.streamSimpleFn =
       options.streamSimpleFn ?? ((model, context, streamOptions) => sharedAgentModels().streamSimple(model, context, streamOptions));
-    this.openAICompatibleStreamFn = options.openAICompatibleStreamFn ?? streamOpenAICompatibleViaRequestUrl;
   }
 
   buildStreamFn(): StreamFn {
     if (this.injectedStreamFn) return this.injectedStreamFn;
     return (model, context, options) => {
       const settings = this.getSettings();
-      const streamOptions = {
+      const streamOptions: SimpleStreamOptions = {
         ...options,
         temperature: resolveTemperature(DEFAULT_TEMPERATURE, evalTemperatureOverride()),
         ...(DEFAULT_MAX_TOKENS > 0 ? { maxTokens: DEFAULT_MAX_TOKENS } : {}),
@@ -165,24 +158,10 @@ export class AgentStreamRuntime {
         maxRetries: DEFAULT_MAX_NETWORK_RETRIES,
         headers: { "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE, ...(options?.headers) },
       };
-      const proxiedRequester = settings.network.proxyUrl
-        ? createOpenAICompatibleRequester(createProxiedFetcher(settings.network))
-        : undefined;
-      if (model.provider === "openai-compatible" && model.api === "openai-completions") {
-        return this.openAICompatibleStreamFn(
-          model as Model<"openai-completions">,
-          context,
-          streamOptions,
-          proxiedRequester,
-        );
-      }
-      if (model.provider === "openrouter" && model.api === "openai-completions" && proxiedRequester) {
-        return this.openAICompatibleStreamFn(
-          model as Model<"openai-completions">,
-          context,
-          streamOptions,
-          proxiedRequester,
-        );
+      // A configured proxy carries every remote model request (OpenRouter and
+      // self-hosted gateways); local Ollama stays direct.
+      if (settings.network.proxyUrl && model.provider !== "ollama") {
+        streamOptions.fetch = createModelFetch(createProxiedFetcher(settings.network));
       }
       return this.wrapStreamSimpleWithRetry(model, context, streamOptions, options?.signal);
     };

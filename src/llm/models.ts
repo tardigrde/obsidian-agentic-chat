@@ -169,11 +169,15 @@ function buildOpenAICompatibleModel(config: ModelConfig): Model<"openai-completi
     input: ["text", "image"],
     cost: { input: pricing.input, output: pricing.output, cacheRead: pricing.cacheRead, cacheWrite: pricing.cacheWrite },
     contextWindow,
-    maxTokens: DEFAULT_MAX_TOKENS,
+    // 0 = unknown: no max_tokens is sent, so the gateway keeps its own default.
+    maxTokens: 0,
     compat: {
       supportsReasoningEffort: false,
       supportsStore: false,
-      supportsUsageInStreaming: false,
+      supportsDeveloperRole: false,
+      supportsUsageInStreaming: true,
+      // Some gateways need the tools field on follow-up turns that replay tool calls.
+      requiresToolsWithToolHistory: true,
       maxTokensField: "max_tokens",
     },
   };
@@ -331,13 +335,16 @@ export async function listOpenAICompatibleModels(
 }
 
 function openAICompatibleModelsUrl(baseUrl: string): string {
-  const normalized = normalizeOpenAICompatibleApiBaseUrl(baseUrl);
-  if (/\/chat\/completions$/i.test(normalized)) return normalized.replace(/\/chat\/completions$/i, "/models");
-  return `${normalized}/models`;
+  return `${normalizeOpenAICompatibleApiBaseUrl(baseUrl)}/models`;
 }
 
+/**
+ * The API root requests are built on: trailing slashes and a pasted
+ * `/chat/completions` endpoint are removed, and a bare server root (OpenWebUI)
+ * gets `/api`.
+ */
 export function normalizeOpenAICompatibleApiBaseUrl(baseUrl: string): string {
-  const normalized = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL);
+  const normalized = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL).replace(/\/chat\/completions$/i, "");
   try {
     const url = new URL(normalized);
     if (url.pathname === "" || url.pathname === "/") {

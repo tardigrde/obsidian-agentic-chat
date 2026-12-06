@@ -346,7 +346,8 @@ describe("buildModel — OpenAI-compatible", () => {
     expect(model.reasoning).toBe(false);
     expect(model.cost.input).toBe(0);
     expect(model.compat?.openRouterRouting).toBeUndefined();
-    expect(model.compat?.supportsUsageInStreaming).toBe(false);
+    // Usage arrives in the stream's last chunk; the request asks for it.
+    expect(model.compat?.supportsUsageInStreaming).toBe(true);
   });
 
   it("normalizes a bare OpenWebUI root to its API base", () => {

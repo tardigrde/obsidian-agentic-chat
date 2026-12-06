@@ -5,17 +5,11 @@ import {
   getRetryAfterMsFromHeaders,
 } from "../src/agent/error-classifier";
 import { shouldRetryStreamError } from "../src/agent/stream-runtime";
-import {
-  errorRetryDecision,
-  responseRetryDecision,
-  type OpenAICompatibleResponse,
-} from "../src/llm/openai-compatible-request";
 
 interface StatusRow {
   name: string;
   status: number;
   body: string;
-  headers?: Record<string, string>;
   retry: boolean;
 }
 
@@ -24,13 +18,6 @@ const statusRows: StatusRow[] = [
   { name: "409", status: 409, body: "Conflict", retry: true },
   { name: "425", status: 425, body: "Too Early", retry: true },
   { name: "429", status: 429, body: "Too Many Requests", retry: true },
-  {
-    name: "429 with Retry-After",
-    status: 429,
-    body: "Too Many Requests",
-    headers: { "retry-after": "2" },
-    retry: true,
-  },
   { name: "500", status: 500, body: "Internal Server Error", retry: true },
   { name: "502", status: 502, body: "Bad Gateway", retry: true },
   { name: "503", status: 503, body: "Service Unavailable", retry: true },
@@ -38,59 +25,34 @@ const statusRows: StatusRow[] = [
   { name: "401", status: 401, body: "Unauthorized", retry: false },
 ];
 
-function responseFor(row: StatusRow): OpenAICompatibleResponse {
-  return {
-    status: row.status,
-    headers: row.headers,
-    text: row.body,
-    json: { error: { message: row.body } },
-  };
-}
-
 function streamRetry(error: unknown): boolean {
   return shouldRetryStreamError(classifyError(error), false, 0, 1);
 }
 
+// Messages in the shapes the model library reports a failed request
+// (`<status>: <json error>`, `<status> <text>`, `Connection error.: ...`).
 describe("retry policy table", () => {
-  it.each(statusRows)("$name: both engines agree", (row) => {
-    const request = responseRetryDecision(responseFor(row), 0, 1);
-    const stream = streamRetry(new Error(`HTTP ${row.status}: ${row.body}`));
-    expect(stream).toBe(row.retry);
-    expect(Boolean(request)).toBe(row.retry);
+  it.each(statusRows)("$name with a JSON error body", (row) => {
+    expect(streamRetry(new Error(`${row.status}: {"message":"${row.body}"}`))).toBe(row.retry);
   });
 
-  it("429 with Retry-After: both retry and the request engine honors the header", () => {
-    const headers = { "retry-after": "2" };
-    const decision = responseRetryDecision(
-      { status: 429, headers, text: "Too Many Requests", json: { error: { message: "Too Many Requests" } } },
-      0,
-      1,
-    );
-    const retryAfterMs = getRetryAfterMsFromHeaders(headers);
-    expect(decision).toBeDefined();
+  it.each(statusRows)("$name with a text body", (row) => {
+    expect(streamRetry(new Error(`${row.status} ${row.body}`))).toBe(row.retry);
+  });
+
+  it("Retry-After delays the retry by at least its value", () => {
+    const retryAfterMs = getRetryAfterMsFromHeaders({ "retry-after": "2" });
     expect(retryAfterMs).toBe(2000);
-    expect(backoffDelayMs(0, decision?.classified.retryAfterMs)).toBeGreaterThanOrEqual(2000);
-    expect(streamRetry(new Error("HTTP 429: Too Many Requests"))).toBe(true);
+    expect(backoffDelayMs(0, retryAfterMs)).toBeGreaterThanOrEqual(2000);
   });
 
-  it("network errors: both engines retry", () => {
-    const error = new Error("fetch failed");
-    const request = errorRetryDecision(error, 0, 1);
-    const stream = streamRetry(error);
-    expect(stream).toBe(true);
-    expect(request).toBeDefined();
+  it("a network error retries", () => {
+    expect(streamRetry(new Error("Connection error.: Network request failed: getaddrinfo ENOTFOUND llm.example"))).toBe(true);
+    expect(streamRetry(new Error("fetch failed"))).toBe(true);
   });
 
-  it("OpenAI SDK 429 message: both engines retry", () => {
-    const error = new Error("429 status code (no body)");
-    const request = responseRetryDecision(
-      { status: 429, text: "429 status code (no body)", json: { error: { message: "429 status code (no body)" } } },
-      0,
-      1,
-    );
-    const stream = streamRetry(error);
-    expect(stream).toBe(true);
-    expect(request).toBeDefined();
+  it("OpenAI SDK 429 message retries", () => {
+    expect(streamRetry(new Error("429 status code (no body)"))).toBe(true);
   });
 });
 
