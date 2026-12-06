@@ -9,9 +9,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const watchMode = takeFlag("--watch");
 const vaultArg = args.find((arg) => !arg.startsWith("-"));
-const vaultPath = path.resolve(
-  expandHome(vaultArg || process.env.AGENTIC_CHAT_VAULT || process.env.OBSIDIAN_VAULT || "~/MyTestVault"),
-);
+const vaultChoice = vaultArg || process.env.AGENTIC_CHAT_VAULT || process.env.OBSIDIAN_VAULT;
+if (!vaultChoice) {
+  console.error("No vault: pass a vault path, or set AGENTIC_CHAT_VAULT (see docs/development/index.md).");
+  process.exit(1);
+}
+const vaultPath = path.resolve(expandHome(vaultChoice));
 const pluginDir = path.join(vaultPath, ".obsidian", "plugins", "agentic-chat");
 
 async function main(): Promise<void> {

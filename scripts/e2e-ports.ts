@@ -25,3 +25,14 @@ export async function firstFreePort(candidates: readonly number[]): Promise<numb
 export function driverStartedOn(output: string, port: number): boolean {
   return new RegExp(`started successfully on port ${port}\\b`).test(output);
 }
+
+/**
+ * The chromedriver port candidates: six ports from `E2E_DRIVER_PORT_BASE`
+ * (default 9515). A busy machine, or a second run, sets another base.
+ */
+export function driverPortCandidates(env: NodeJS.ProcessEnv = process.env): number[] {
+  const raw = (env.E2E_DRIVER_PORT_BASE ?? "").trim();
+  const base = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  const first = Number.isInteger(base) && base >= 1024 && base <= 65_530 ? base : 9515;
+  return Array.from({ length: 6 }, (_, index) => first + index);
+}

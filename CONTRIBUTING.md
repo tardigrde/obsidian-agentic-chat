@@ -1,20 +1,49 @@
 # Contributing
 
 The full process is in [`AGENTS.md`](AGENTS.md) and
-[`docs/development/`](docs/development/index.md).
+[`docs/development/`](docs/development/index.md). This page is the short path
+for a first change.
 
 ## Setup
 
-Node 24+ and npm 11+ (see `engines` in `package.json`).
+You need git and Node 24 with npm 11 (`.nvmrc`; `engines` in `package.json`).
+`mise` or `nvm` will pick the version. Then:
 
 ```bash
-npm install
+npm ci
+npm run verify -- check --no-app   # the merge gate without Obsidian; takes about a minute
+```
+
+If that is green, your machine is ready. No Obsidian, vault, or key is needed
+for it.
+
+### Run the plugin in Obsidian
+
+The dev scripts have no default vault. Pass a vault path, or set
+`AGENTIC_CHAT_VAULT` once:
+
+```bash
 npm run dev:vault -- ~/MyTestVault   # esbuild watch; output goes into the vault's plugin folder
 npm run dogfood -- ~/MyTestVault     # also enables the plugin, opens the vault, tails sessions
 ```
 
 Install [`pjeby/hot-reload`](https://github.com/pjeby/hot-reload) in that vault
 for automatic reloads.
+
+### Real-app tests (Linux)
+
+`npm run verify -- app` runs the e2e specs in a real Obsidian. On Ubuntu 24.04 or
+Debian 13 and newer, install (older releases use the same names without `t64`):
+
+```bash
+sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 \
+  libxtst6 libxrandr2 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libdrm2 \
+  libsecret-1-0 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
+xvfb-run -a npm run verify -- app   # no display? xvfb-run gives it one
+```
+
+The chromedriver uses ports 9515 to 9520. If they are taken, set
+`E2E_DRIVER_PORT_BASE` to another port.
 
 ## Everyday commands
 
@@ -24,19 +53,33 @@ npm run typecheck
 npm run lint
 npm run build        # typecheck, production bundle, release and mobile checks
 npm run docs:dev     # VitePress docs site
+npm run factory:status   # open PRs: checks, review threads, who acts next
 ```
 
 ## Before you open a PR
 
 1. `npm run verify -- plan` prints the exact lanes your diff needs.
-2. Every change needs a **witness**: the smallest test that fails before your
-   change and passes after it. Paste both results in the PR.
-3. Run the lowest `verify` lane that can catch your risk. Report test counts,
-   not exit codes. Zero tests is a failure.
+2. Every change to `src/` needs a **witness**: the smallest test that fails
+   before your change and passes after it. Run `npm run verify:witness` to write
+   the evidence block.
+3. Run the lowest `verify` lane that can catch your risk. Zero tests or all
+   skipped is a failure. Do not paste test counts in the PR body; the review
+   verdict carries them.
 4. UI changes need a committed e2e assertion (`expectUserSees` for visibility).
 5. Never commit secrets, vault `data.json`, or session files.
 
-The PR template walks through each step. Details: [Testing](docs/development/testing.md),
+The PR template walks through each step.
+
+## Review
+
+A PR that changes `src/` gets a review verdict from an agent reviewer. The
+review finds real defects, so expect comments. Answer each review thread with one
+of: `Fixed in <sha>: <what changed>`, `Not a bug: <why>`, or
+`Partly fixed in <sha>: <what>; the rest is not worth it: <why>`, then resolve
+the thread. A PR with an open thread cannot merge. Only the owner starts the CI
+reviewer; a first-time contributor's PR is reviewed by the owner.
+
+Details: [Testing](docs/development/testing.md),
 [Verification](docs/development/verification.md) (e2e, mobile, live),
 [Evals](docs/development/evals.md), and [Trust](docs/development/trust.md).
 Repo layout: [Development guide](docs/development/index.md).

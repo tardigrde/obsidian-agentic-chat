@@ -51,3 +51,16 @@ describe("e2e driver port choice", () => {
     expect(startedOn?.("bind() failed: Address already in use (98)", 9612)).toBe(false);
   });
 });
+
+describe("driver port candidates", () => {
+  const candidates = (ports as { driverPortCandidates?: (env: NodeJS.ProcessEnv) => number[] }).driverPortCandidates;
+
+  it("starts at 9515 and moves with E2E_DRIVER_PORT_BASE", () => {
+    expect(candidates?.({})).toEqual([9515, 9516, 9517, 9518, 9519, 9520]);
+    expect(candidates?.({ E2E_DRIVER_PORT_BASE: "9600" })).toEqual([9600, 9601, 9602, 9603, 9604, 9605]);
+  });
+
+  it("ignores a base that is not a usable port", () => {
+    for (const bad of ["", "abc", "80", "70000", "-5", "9600abc", "9600.5"]) expect(candidates?.({ E2E_DRIVER_PORT_BASE: bad })?.[0], bad).toBe(9515);
+  });
+});
