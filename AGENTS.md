@@ -61,8 +61,8 @@ Brackets name the script or CI check that enforces a rule.
    correctness, cost, and time together; never weaken a check to move a number.
 6. **Never commit** secrets, vault plugin data (`data.json`, `sessions/`), or
    generated sessions [secret scan].
-7. **CI calls no model**, except the `OpenCode review` finder, whose findings
-   the local verifier proves or rejects. Never present a scripted run as live;
+7. **CI calls no model**, except the agent reviewer (`agent-review.yml`, key in
+   a protected Environment) and the `OpenCode review` finder. Never present a scripted run as live;
    each run result states its mode.
 8. **Every test file is in `test/manifest.json`** [test manifest].
 9. **Contract.** A rename or removal of a tool, slash command, command ID,

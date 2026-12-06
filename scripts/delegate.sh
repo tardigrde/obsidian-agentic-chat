@@ -134,37 +134,7 @@ do_review() { # <pr> <worktree-name> <focus>
   (cd "$W" && DELEGATE_OPENCODE_WAIT=${DELEGATE_OPENCODE_WAIT:-1800} node "$ROOT/scripts/delegate-opencode.mjs" "$PR" "$BOT" --head "$HEAD") \
     || echo "OpenCode job: unknown
 The finder step crashed. The findings were NOT read." > "$BOT"
-  cat > "$PROMPT" <<EOF
-You are the verifier. You did not write this change. Work in $W (head $HEAD).
-Read AGENTS.md and .agents/skills/verify-pr/SKILL.md first and follow verify-pr.
-Do not edit any repo file. Do not run live chaos, opencode, or any live model call.
-Do not start Obsidian: no e2e, \`verify -- app\`, dogfood, eval, or explore. Allowed:
-\`npm run verify -- check --no-app\`, \`npx vitest\`, \`node scripts/verify-witness.mjs\`, git, and reading files.
-ci and e2e already passed at this head; do not re-run the whole suite.
-
-Review PR #$PR (gh pr view $PR; git diff origin/main...HEAD).
-Focus: $3
-1. Prove the witness: for a src/ change, the test must fail ON AN ASSERTION without the src change
-   (node scripts/verify-witness.mjs --base origin/main --test-file <t> --src <s>).
-2. Read logs/delegate/opencode-$PR.md: the finder's findings. Confirm or reject EACH one by running
-   something (a test, a script, a command). Reading code is not proof.
-3. Add your own findings the same way: each one needs a command you ran and its output.
-4. Decide whether runtime behavior changes. "none" only for a refactor you checked against the diff.
-
-Shell output redirection (>) is denied; read files with the read tool.
-Write ONLY this JSON to $OUT with the edit tool (no other text):
-{
-  "behaviorChange": "none" | "<one line>",
-  "witness": "<result, for example PASS (2 failed reverted), or why none is needed>",
-  "findings": [
-    { "source": "finder" | "own", "file": "src/x.ts", "line": 12, "claim": "<the risk, one line>",
-      "status": "confirmed" | "rejected", "blocks": true | false,
-      "command": "<the command you ran>", "output": "<the lines of its output that decide it>" }
-  ]
-}
-"blocks": true only for a confirmed bug that must not merge. Do not write a verdict: a script
-computes it from your findings.
-EOF
+  node "$ROOT/scripts/review-prompt.mjs" "$PR" "$W" "$HEAD" "$OUT" "$3" > "$PROMPT"
   status=0
   run "$W" "review $PR" "$(config "$OUT")" "$PROMPT" "$LOG" || status=$?
   [[ -f "$W/$OUT" ]] || die_review "no review written (exit $status); see logs/delegate/review-$PR.log in the main checkout"

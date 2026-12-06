@@ -84,7 +84,21 @@ export function parseVerdict(body) {
   return { verdict, head, patch, reviewer, citesCi };
 }
 
+/**
+ * The CI reviewer (`agent-review.yml`, run from `main` in a protected Environment)
+ * posts its verdict as `github-actions[bot]`. Only that bot, with a reviewer name
+ * that starts with `agent-review`, counts as a bot author. A fork cannot post
+ * here: its token is read-only.
+ */
+export function isCiReviewer(comment, parsed) {
+  return (
+    String(comment.author ?? "").toLowerCase() === "github-actions[bot]" &&
+    String(parsed?.reviewer ?? "").startsWith("agent-review")
+  );
+}
+
 function isTrustedAuthor(comment) {
+  if (isCiReviewer(comment, comment.parsed)) return true;
   if (String(comment.authorType ?? "").toLowerCase() === "bot") return false;
   if (/\[bot\]$/i.test(String(comment.author ?? ""))) return false;
   return TRUSTED_ASSOCIATIONS.has(String(comment.authorAssociation ?? "").toUpperCase());
