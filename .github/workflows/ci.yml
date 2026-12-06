@@ -270,10 +270,13 @@ jobs:
           set -euo pipefail
           gh label create main-red --color B60205 --description "main is red: revert first" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label main-red --state open --json number --jq '.[0].number // empty')
+          # Act only for the newest main commit: a late run for an older one must not open or close.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head" != "$SHA" ]]; then echo "main moved on; a newer run acts"; exit 0; fi
           if [[ " $RESULTS " == *" failure "* ]]; then
             body="main is red at ${SHA:0:7}: $RUN_URL. Revert the change that broke it first, then fix it. Agents do not set auto-merge until this issue is closed."
             if [[ -n "$open" ]]; then gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
             else gh issue create --repo "$GITHUB_REPOSITORY" --label main-red --title "main is red" --body "$body"; fi
-          elif [[ -n "$open" && " $RESULTS " != *" cancelled "* ]]; then
+          elif [[ -n "$open" && " $RESULTS " != *" cancelled "* && " $RESULTS " != *" skipped "* ]]; then
             gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "main is green again at ${SHA:0:7}: $RUN_URL"
           fi

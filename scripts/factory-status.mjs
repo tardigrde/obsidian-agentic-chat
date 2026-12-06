@@ -21,7 +21,7 @@ export function checkState(rollup, name) {
   const states = entries.map((entry) => {
     const value = String(entry.conclusion ?? entry.state ?? entry.status ?? "").toUpperCase();
     if (["SUCCESS", "NEUTRAL", "SKIPPED"].includes(value)) return "pass";
-    if (["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(value)) return "fail";
+    if (["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"].includes(value)) return "fail";
     return "pending";
   });
   if (states.includes("fail")) return "fail";
