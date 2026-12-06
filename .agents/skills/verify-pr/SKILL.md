@@ -25,7 +25,7 @@ anything that starts Obsidian or calls a model: no `verify -- app`, e2e, dogfood
 for the real-app tier. When the witness is an e2e spec, cite the author's red and
 green runs from the PR body and the `e2e` job at this head; do not re-run it.
 
-The repo's bug classes are in the review prompt (`scripts/review-prompt.mjs`); check the diff against them too.
+The repo's bug classes are listed in the review prompt (`scripts/review-prompt.mjs`); check the diff against them too.
 
 ## Inputs
 

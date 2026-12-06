@@ -73,7 +73,7 @@ Brackets name the script or CI check that enforces a rule.
 10. **`no-behavior-change`** is only for a refactor that the Witness job proves
     (old tests unchanged, or an identical production bundle).
 11. **One review verdict per diff.** After CI is green, a reviewer agent that
-    did not write the PR gives the verdict (CI: `gh workflow run
+    did not write the PR gives the verdict (CI: starts after green CI, or `gh workflow run
     agent-review.yml -f pr=<n>`; local: `npm run delegate -- review`). A script
     writes it from proven findings, keyed to the diff; the first is final [review
     check]. A bot PR (Renovate) needs no verdict. At most 3 review rounds;

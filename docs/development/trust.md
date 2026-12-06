@@ -68,10 +68,10 @@ verdict per head (BRAIN-44 P3):
 
 ### The CI reviewer
 
-`.github/workflows/agent-review.yml` runs the same verifier in CI. The owner
-starts it by hand: `gh workflow run agent-review.yml -f pr=<number>`. (An
-automatic start after a green `CI` on an owner PR is added once the reviewer is
-proven on past PRs.) It posts the verdict comment
+`.github/workflows/agent-review.yml` runs the same verifier in CI. It starts
+by itself after a green `CI` on a same-repo PR (not Renovate, not a fork). The
+owner can start it by hand: `gh workflow run agent-review.yml -f pr=<number>`.
+It posts the verdict comment
 (`Reviewer: agent-review ...`, with `Patch:`), one inline thread per confirmed
 finding, and the `review/verdict` status. The gate trusts a verdict from
 `github-actions[bot]` only when the reviewer name starts with `agent-review`.

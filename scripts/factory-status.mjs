@@ -38,7 +38,7 @@ export function describePr(pr) {
   let next;
   if (pr.isDraft) next = "author: mark ready when the fast checks pass";
   else if (failed.length > 0) next = `author: fix ${failed.join(", ")}`;
-  else if (["pending", "missing"].includes(checks["review/verdict"]) && waiting.every((name) => name.startsWith("review"))) next = `reviewer: no verdict yet; owner runs: gh workflow run agent-review.yml -f pr=${pr.number}`;
+  else if (["pending", "missing"].includes(checks["review/verdict"]) && waiting.every((name) => name.startsWith("review"))) next = `reviewer: no verdict yet; it starts after green CI, or run: gh workflow run agent-review.yml -f pr=${pr.number}`;
   else if (waiting.length > 0) next = `CI: waiting for ${waiting.join(", ")}`;
   else if (threads > 0) next = `author: answer and resolve ${threads} review thread(s)`;
   else if (pr.autoMergeRequest) next = "GitHub: merges by itself (auto-merge on)";

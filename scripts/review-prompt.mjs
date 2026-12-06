@@ -38,7 +38,14 @@ Focus: ${focus}
    (node scripts/verify-witness.mjs --base origin/main --test-file <t> --src <s>).
 2. Read the diff for the bug classes of this repo. Every finding needs a command you ran and its output.
    Reading code is not proof.
-3. Reject a suspicion you cannot reproduce; do not report it.
+3. Reject a suspicion you cannot reproduce; do not report it. Look first at: agent loop correctness (tool calls,
+   approvals, steer queues, abort, streaming, token/cost counts); module-level mutable state shared by tabs or
+   instances; changed or removed persisted keys (data.json, session JSONL); a second calculation of a number that
+   already has one; secrets or vault content reaching a log, error, UI string or the wrong host; Node built-ins
+   (fs, path, http, child_process, Buffer) in src/ outside the mobile allowlist; Obsidian API misuse (innerHTML with
+   dynamic text, listeners or intervals not registered for cleanup, vault writes outside app.vault); tests that mock
+   the subject or cannot fail, a skip that is not flaky #issue, a test file missing from test/manifest.json; a gate
+   that passes without running its checks; committed data.json, sessions/ or .env. Ignore style and missing docs.
 4. Decide whether runtime behavior changes. "none" only for a refactor you checked against the diff.
 
 Shell output redirection (>) is denied; read files with the read tool.

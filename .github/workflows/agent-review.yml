@@ -4,10 +4,10 @@ name: Agent review
 # gate reads: a comment (`Reviewer: agent-review ...`), one inline thread per
 # confirmed finding, and the `review/verdict` status.
 #
-# Who can start it: the repository owner by hand (`workflow_dispatch`). The
-# automatic start (`workflow_run` after `CI` is green on an owner PR) is added in
-# the PR that proves this reviewer on past PRs (plan 12.4, PR4). Either way the
-# file runs from `main`, so a PR cannot change it, and the Environment
+# Who can start it: `workflow_run` after `CI` finishes on a same-repo PR (not
+# Renovate, not a fork; the job then waits for ci, e2e and witness and refuses
+# to review unless they are green), or the repository owner by hand
+# (`workflow_dispatch`). Either way the file runs from `main`, so a PR cannot change it, and the Environment
 # `agent-review` (branch `main` only) is the only place the key lives.
 #
 # The PR code is data: it is checked out next to the trusted scripts, copied to a
@@ -47,7 +47,7 @@ jobs:
        !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
     runs-on: ubuntu-latest
     environment: agent-review
-    # The finder wait (up to 1800 s) plus the verifier (up to 2400 s) must fit.
+    # The CI wait (up to 1500 s) plus the verifier (up to 2400 s) must fit.
     timeout-minutes: 100
     permissions:
       contents: read
@@ -94,7 +94,7 @@ jobs:
           sudo mkdir -p /home/agentrun/work
           sudo cp -a pr/. /home/agentrun/work/
           sudo chown -R agentrun:agentrun /home/agentrun/work
-          # The runner user writes the finder state and the PR text; the verifier writes its JSON.
+          # The runner user writes the PR text; the verifier writes its JSON.
           # The PR may commit logs/ as a symlink: drop it, then make the directory fresh.
           sudo rm -rf /home/agentrun/work/logs
           sudo install -d -m 1777 -o agentrun -g agentrun /home/agentrun/work/logs /home/agentrun/work/logs/delegate

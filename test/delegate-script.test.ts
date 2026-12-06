@@ -61,7 +61,7 @@ function runDelegate(f: ReturnType<typeof fixture>, args: string[]) {
   return spawnSync("bash", [path.join(SCRIPTS, "delegate.sh"), ...args], {
     cwd: f.main,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${f.bin}:${process.env.PATH}`, DELEGATE_OPENCODE_WAIT: "1" },
+    env: { ...process.env, PATH: `${f.bin}:${process.env.PATH}` },
   });
 }
 
