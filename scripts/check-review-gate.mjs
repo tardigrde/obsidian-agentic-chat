@@ -306,14 +306,21 @@ export function isRenovatePr({ ref, sameRepo, authorAssociation }) {
 
 /** `git patch-id --stable` of `git diff base...head`; empty when the diff is empty. */
 export function readPatchId(base, head, cwd = process.cwd()) {
-  const diff = execFileSync( // NOSONAR:S6350 -- base and head SHAs are validated by the caller.
-    "git", // NOSONAR:S4036 -- git is the repository tool, resolved from PATH in CI.
-    ["diff", `${base}...${head}`],
-    { cwd, encoding: "utf8", maxBuffer: 50 * 1024 * 1024 },
-  );
-  if (diff.trim() === "") return null;
-  const out = execFileSync("git", ["patch-id", "--stable"], { cwd, input: diff, encoding: "utf8" }); // NOSONAR:S4036 -- git from PATH.
-  return out.split(/\s+/)[0] || null;
+  try {
+    const diff = execFileSync( // NOSONAR:S6350 -- base and head SHAs are validated by the caller.
+      "git", // NOSONAR:S4036 -- git is the repository tool, resolved from PATH in CI.
+      ["diff", `${base}...${head}`],
+      { cwd, encoding: "utf8", maxBuffer: 50 * 1024 * 1024 },
+    );
+    if (diff.trim() === "") return null;
+    // --verbatim: the default strips whitespace, so an indentation-only change (YAML,
+    // shell, a template string) would keep the old verdict. It implies --stable.
+    const out = execFileSync("git", ["patch-id", "--verbatim"], { cwd, input: diff, encoding: "utf8" }); // NOSONAR:S4036 -- git from PATH.
+    return out.split(/\s+/)[0] || null;
+  } catch {
+    // No patch-id (a missing commit, a shallow clone): the verdict then matches the head only.
+    return null;
+  }
 }
 
 /** Run `git diff --name-only -z base...head` in `cwd`. */

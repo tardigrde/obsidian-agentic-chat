@@ -11,6 +11,7 @@ import {
   isRenovatePr,
   parseVerdict,
   pullAuthorIsBot,
+  readPatchId,
   recordLine,
   reviewGate,
   sizeNotes,
@@ -79,6 +80,31 @@ describe("check-review-gate: lanes and pending (M0)", () => {
     expect(isRenovatePr({ ...base, authorAssociation: "NONE" })).toBe(false);
     expect(isRenovatePr({ ...base, authorAssociation: "CONTRIBUTOR" })).toBe(false);
     expect(gate({ comments: [], authorIsBot: isRenovatePr(base) })).toMatchObject({ ok: true });
+  });
+
+  it("keys the verdict to the exact diff, whitespace included, and survives a missing commit", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "patch-id-"));
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=n", ...args], { cwd: dir, encoding: "utf8" }).trim();
+    try {
+      git("init", "-q", "-b", "main");
+      writeFileSync(path.join(dir, "f.yml"), "a:\n  b: 1\n");
+      git("add", ".");
+      git("commit", "-qm", "base");
+      const base = git("rev-parse", "HEAD");
+      const branch = (name: string, text: string) => {
+        git("checkout", "-q", "-b", name, base);
+        writeFileSync(path.join(dir, "f.yml"), text);
+        git("commit", "-qam", name);
+        return git("rev-parse", "HEAD");
+      };
+      const narrow = branch("narrow", "a:\n    b: 1\n");
+      const wide = branch("wide", "a:\n        b: 1\n");
+      expect(readPatchId(base, narrow, dir)).toMatch(/^[0-9a-f]{40}$/);
+      expect(readPatchId(base, narrow, dir)).not.toBe(readPatchId(base, wide, dir));
+      expect(readPatchId(base, "0".repeat(40), dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads the bot decision from the pull request API shape", () => {
