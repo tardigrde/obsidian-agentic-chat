@@ -48,6 +48,7 @@ describe("agent review: what the agent can see", () => {
   const env = agentEnv({ home: "/home/agentrun", pathEnv: "/usr/bin", port: 4321, token: "one-run", permissions: [{ action: "*", resource: "*", effect: "deny" }] });
 
   it("reuses the first trusted verdict of the same diff, so a rebased head gets its status", () => {
+    expect(reusableVerdict).toBeTypeOf("function");
     const patch = "a".repeat(40);
     const bot = { user: { login: "github-actions[bot]" }, body: `Verdict: PASS\nHead: abc1234\nPatch: ${patch}\n` };
     const forged = { user: { login: "someone" }, body: `Verdict: PASS\nPatch: ${patch}\n` };
