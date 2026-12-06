@@ -20,6 +20,7 @@ describe("factory status", () => {
     expect(describePr(pr({ isDraft: true })).next).toContain("mark ready");
     expect(describePr(pr({ statusCheckRollup: [run("ci", "FAILURE"), ...green.slice(1)] })).next).toBe("author: fix ci");
     expect(describePr(pr({ statusCheckRollup: [...green.slice(0, 4), status("review/verdict", "PENDING")] })).next).toContain("gh workflow run agent-review.yml -f pr=7");
+    expect(describePr(pr({ statusCheckRollup: green.slice(0, 3) })).next).toContain("gh workflow run agent-review.yml -f pr=7");
     expect(describePr(pr({ statusCheckRollup: [run("ci", null, "QUEUED"), ...green.slice(1)] })).next).toBe("CI: waiting for ci");
     expect(describePr(pr({ unresolvedThreads: 2 })).next).toBe("author: answer and resolve 2 review thread(s)");
     expect(describePr(pr()).next).toBe("author: merge, or set auto-merge");
