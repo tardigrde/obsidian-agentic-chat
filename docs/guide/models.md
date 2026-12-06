@@ -59,7 +59,7 @@ nothing migrates an existing level.
 ## What a session costs
 
 You pay your provider per token. `/usage` shows tokens and cost. The composer
-shows a next-request estimate and a context-fill bar; *Advanced → Notifications*
-has a one-time **Cost alert (USD)** and a **Hard spend cap (USD)**, both off at
+shows a next-request estimate and a context-fill bar; *Agent → Spend limits*
+has a one-time **Cost alert (USD)**, a **Spend cap per conversation (USD)**, and a **Spend cap, all conversations (USD)**, all off at
 `0`. Prices come from OpenRouter's public catalog, refreshed every three days.
 More: [Cost and context](./troubleshoot.md#cost-and-context).

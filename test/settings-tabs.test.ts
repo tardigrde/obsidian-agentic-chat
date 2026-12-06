@@ -8,19 +8,17 @@ describe("settings tab groups", () => {
 
   it("keeps the three core groups in the non-advanced tabs", () => {
     expect(SETTINGS_TABS.find((tab) => tab.id === "models")?.sections).toEqual(["models"]);
-    expect(SETTINGS_TABS.find((tab) => tab.id === "agent")?.sections).toEqual(["agent", "approval"]);
+    expect(SETTINGS_TABS.find((tab) => tab.id === "agent")?.sections).toEqual([
+      "ignored-files",
+      "approval",
+      "notifications",
+      "agent",
+    ]);
   });
 
-  it("groups MCP, web, observability, plugins, and notifications under Advanced", () => {
+  it("groups web, plugins, MCP, and observability under Advanced, in that order", () => {
     const advanced = SETTINGS_TABS.find((tab) => tab.id === "advanced");
-    expect(advanced?.sections).toEqual([
-      "web",
-      "mcp",
-      "observability",
-      "notifications",
-      "plugins",
-      "ignored-files",
-    ]);
+    expect(advanced?.sections).toEqual(["web", "plugins", "mcp", "observability"]);
   });
 
   it("maps every render section exactly once so no setting is dropped", () => {

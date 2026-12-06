@@ -18,7 +18,7 @@ still asks for recursive folder deletes, which cannot be undone; keep backups.
 
 ### How do I keep it out of private notes?
 
-Add globs to *Settings → Advanced → Ignored files*, for example `Private/`,
+Add globs to *Settings → Agent → Ignored files*, for example `Private/`,
 `*.secret.md`, or `**/diary/**`. Matching files are left out of lists and search,
 and direct access fails as private. Exceptions: the instructions file
 (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) is sent every turn, and images you attach

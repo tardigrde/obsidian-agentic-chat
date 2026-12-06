@@ -480,7 +480,7 @@ export function retiredSettingsNotices(stored: unknown): string[] {
       : [];
     const yours = dirs.length > 0 ? ` Your working directories were: ${dirs.join(", ")}.` : "";
     notices.push(
-      `Working directories were removed in this version.${yours} The agent can now read the whole vault without asking. To keep it out of a folder, add it to Settings → Advanced → Ignored files.`,
+      `Working directories were removed in this version.${yours} The agent can now read the whole vault without asking. To keep it out of a folder, add it to Settings → Agent → Ignored files.`,
     );
   }
   const mode = stored.mode;

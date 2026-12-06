@@ -1,14 +1,13 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, watch } from "node:fs";
 import { copyFile, mkdir, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { planInstall } from "./lib/install-plan.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const args = process.argv.slice(2);
-const watchMode = takeFlag("--watch");
-const vaultArg = args.find((arg) => !arg.startsWith("-"));
+const { watch: watchMode, build: buildFirst, vaultArg } = planInstall(process.argv.slice(2));
 const vaultChoice = vaultArg || process.env.AGENTIC_CHAT_VAULT || process.env.OBSIDIAN_VAULT;
 if (!vaultChoice) {
   console.error("No vault: pass a vault path, or set AGENTIC_CHAT_VAULT (see docs/development/index.md).");
@@ -19,6 +18,7 @@ const pluginDir = path.join(vaultPath, ".obsidian", "plugins", "agentic-chat");
 
 async function main(): Promise<void> {
   await assertVault(vaultPath);
+  if (buildFirst) buildBundle();
   await mkdir(pluginDir, { recursive: true });
   await copyStaticArtifacts();
   await writeFile(path.join(pluginDir, ".hotreload"), "agentic-chat\n", "utf8");
@@ -36,11 +36,11 @@ async function main(): Promise<void> {
   await runEsbuildWatch();
 }
 
-function takeFlag(flag: string): boolean {
-  const index = args.indexOf(flag);
-  if (index === -1) return false;
-  args.splice(index, 1);
-  return true;
+/** The production bundle, built into the repo's `main.js` that `copyMainJs` then copies. */
+function buildBundle(): void {
+  console.log("Building the production bundle (use --no-build to copy the existing main.js)...");
+  const result = spawnSync(process.execPath, ["scripts/build.mjs", "production"], { cwd: root, stdio: "inherit" });
+  if (result.status !== 0) throw new Error(`The build failed (exit ${result.status}); nothing was installed.`);
 }
 
 function expandHome(value: string): string {

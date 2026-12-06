@@ -9,12 +9,12 @@ npm run dev
 
 Use `~/MyTestVault` unless you need another vault. The scripts have no default
 vault: pass the path, or set `AGENTIC_CHAT_VAULT`. On a fresh clone, start with
-`dev:vault`. `install:local` copies an existing `main.js`, so run `npm run build`
-first.
+`dev:vault`. `install:local` builds the production bundle first, then copies it
+(`--no-build` copies the existing `main.js`).
 
 ```bash
 npm run dev:vault -- ~/MyTestVault       # build, install, and watch
-npm run install:local -- ~/MyTestVault   # copy an existing main.js
+npm run install:local -- ~/MyTestVault   # build, then copy
 npm run dogfood -- ~/MyTestVault
 ```
 

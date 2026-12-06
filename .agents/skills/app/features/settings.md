@@ -66,7 +66,7 @@ await closeAgenticChatSettings();
 | Settings tab opens | `src/main.ts#onload` | `test/e2e/specs/settings-ui.e2e.ts#agentic-chat settings UI` (opened by the helper via `app.setting`, not the nav) | `partial` |
 | Three tabs render and switch | `src/settings.ts#sectionDefinition` | `test/e2e/specs/settings-ui.e2e.ts#shows exactly three tabs and groups the advanced sections` | `covered` |
 | Advanced groups web, MCP, observability, notifications, plugins, ignore list | `src/settings.ts#sectionDefinition` | `test/e2e/specs/settings-ui.e2e.ts#agentic-chat settings UI` | `covered` |
-| A moved Advanced setting saves and survives close/reopen | `src/settings-tab-agent.ts#notificationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#keeps a moved Advanced setting after close and reopen` | `covered` |
+| A moved Advanced setting saves and survives close/reopen | `src/settings-tab-agent.ts#notificationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#keeps a moved setting (cost alert) after close and reopen` | `covered` |
 | Models: provider, API key, base URL, model | `src/settings-tab-models.ts#modelsDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists provider, API key, base URL, and model through the Models tab` | `covered` |
 | Secrets stay out of `data.json` | `src/settings-definition-kit.ts#secretInputDef` | `test/e2e/specs/settings-ui.e2e.ts#persists provider, API key, base URL, and model through the Models tab` | `covered` |
 | A stored secret shows dots in the field, never its value | `src/settings-definition-kit.ts#secretInputDef` | `test/e2e/specs/settings-ui.e2e.ts#shows a stored secret as dots instead of an empty field`; `test/settings-definitions.test.ts#shows dots when a value is stored, and never puts the value in the field` | `covered` |
@@ -87,12 +87,12 @@ await closeAgenticChatSettings();
 | MCP tools: enable and add a server | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | Observability with Langfuse | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists observability settings through the Advanced tab` | `covered` |
 | Observability: generic OTLP auth header | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-migration.e2e.ts#loads existing data.json, heals legacy fields, and migrates plaintext secrets` (migration only) | `partial` |
-| Notifications section | `src/settings-tab-agent.ts#notificationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#keeps a moved Advanced setting after close and reopen` | `covered` |
+| Notifications section | `src/settings-tab-agent.ts#notificationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#keeps a moved setting (cost alert) after close and reopen` | `covered` |
 | Agent plugins: Install plugin | `src/settings-tab-plugins.ts#pluginDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | Agent plugins: Import | `src/settings-tab-plugins.ts#row("Import"` | `test/e2e/specs/settings-ui.e2e.ts#installs a plugin package from an archive URL through the Install plugin modal` | `covered` |
 
 | Recover an interrupted plugin install | `src/plugins/service.ts#sweepImportStages` | `test/plugins-service.test.ts#restores a backup when the target is missing before sweeping` | `partial` |
-| Agent plugins: Plugins folder | `src/settings-tab-plugins.ts#row("Plugins folder"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder and ignored globs through the Advanced tab` | `covered` |
+| Agent plugins: Plugins folder | `src/settings-tab-plugins.ts#row("Plugins folder"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder (Advanced) and ignored globs (Agent)` | `covered` |
 | Agent plugins: plugin row toggle/open/remove | `src/settings-tab-plugins.ts#pluginRowDefinition` | `test/e2e/specs/settings-ui.e2e.ts#installs a plugin package from an archive URL through the Install plugin modal` (toggle stores true/false); `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` (row renders only) | `partial` |
 | Agent plugins: packages found without an enable record start off, one notice | `src/plugins/service.ts#notifyDefaultOff`; `src/plugins/loader.ts#loadPlugins` | `test/plugins-loader.test.ts#enables a plugin only when the enable map says true; a missing key is disabled`; `test/plugins-service.test.ts#notifies once per service instance for packages found without an enable record` (unit only) | `partial` |
 | Semantic retrieval section removed | `src/settings-tabs.ts#SETTINGS_SECTION_IDS` | `test/feature-cut-2026-11.test.ts#has no semantic retrieval settings section` (unit only) | `partial` |
@@ -100,7 +100,7 @@ await closeAgenticChatSettings();
 | `getSettingDefinitions()` | `src/settings.ts#getSettingDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#agentic-chat settings UI` (three named pages render) | `covered` |
 | Models: Gateway preset | `src/settings-tab-models.ts#row("Gateway preset"` | no committed check | `NONE` |
 | Models: Context window (tokens) | `src/settings-tab-models.ts#name: "Context window (tokens)"` | no committed check | `NONE` |
-| Ignored files: Ignored paths | `src/settings-tab-ignored-files.ts#name: "Ignored paths"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder and ignored globs through the Advanced tab` | `covered` |
+| Ignored files: Ignored paths | `src/settings-tab-ignored-files.ts#name: "Ignored paths"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder (Advanced) and ignored globs (Agent)` | `covered` |
 | Retired settings keys drop on load (sampling, timeout, retries, prompt, thresholds, web limits, mode) | `src/settings-schema.ts#RETIRED_SETTING_KEYS` | `test/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` (unit only) | `partial` |
 
 ## Gotchas

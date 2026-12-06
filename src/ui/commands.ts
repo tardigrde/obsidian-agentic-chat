@@ -77,7 +77,7 @@ export function slashInputTailAfterFirst(input: ParsedSlashInput): string {
 }
 
 const IGNORED_FILES_HINT =
-  "the agent can read the whole vault. To keep it out of a folder, add it to Settings → Advanced → Ignored files.";
+  "the agent can read the whole vault. To keep it out of a folder, add it to Settings → Agent → Ignored files.";
 const PLAN_HINT = "ask the agent for a plan in your message; approvals still guard every write.";
 const PROJECT_HINT = "projects are gone. Put project instructions in AGENTS.md.";
 const DIAG_HINT = "use /doctor.";

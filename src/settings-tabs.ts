@@ -33,17 +33,10 @@ export interface SettingsTabDefinition {
  */
 export const SETTINGS_TABS: readonly SettingsTabDefinition[] = [
   { id: "models", label: "Models", sections: ["models"] },
-  { id: "agent", label: "Agent", sections: ["agent", "approval"] },
+  { id: "agent", label: "Agent", sections: ["ignored-files", "approval", "notifications", "agent"] },
   {
     id: "advanced",
     label: "Advanced",
-    sections: [
-      "web",
-      "mcp",
-      "observability",
-      "notifications",
-      "plugins",
-      "ignored-files",
-    ],
+    sections: ["web", "plugins", "mcp", "observability"],
   },
 ];
