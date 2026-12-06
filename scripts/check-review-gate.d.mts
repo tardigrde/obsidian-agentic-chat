@@ -56,6 +56,7 @@ export function firstRecorded(runs: Array<{ startedAt: string; messages?: string
 export function readPatchId(base: string, head: string, cwd?: string): string | null;
 export function touchesSrcFiles(nameOnlyOutput: string): boolean;
 export function isRenovatePr(input: { ref?: string | null; sameRepo?: boolean; authorAssociation?: string | null }): boolean;
+export function pullAuthorIsBot(pull: unknown, repository: string): boolean;
 export function readNameOnly(base: string, head: string, cwd?: string): string;
 export const STATUS_CONTEXT: string;
 export function statusFor(result: Partial<ReviewGateResult>): { state: "success" | "failure" | "pending"; description: string };

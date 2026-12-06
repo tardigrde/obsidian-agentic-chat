@@ -396,6 +396,22 @@ async function recordedRuns(repository, head, token) {
   );
 }
 
+/**
+ * Reads the three PR API fields that decide "a bot opened this": the account type,
+ * the head repository, and the author association. Kept apart from `main` so a test
+ * can feed it the shape the API returns (a deleted fork has `head.repo: null`).
+ */
+export function pullAuthorIsBot(pull, repository) {
+  return (
+    pull?.user?.type === "Bot" ||
+    isRenovatePr({
+      ref: pull?.head?.ref,
+      sameRepo: pull?.head?.repo?.full_name === repository,
+      authorAssociation: pull?.author_association,
+    })
+  );
+}
+
 async function main() {
   const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
   const repository = process.env.GITHUB_REPOSITORY;
@@ -452,11 +468,7 @@ async function main() {
     labels: (pull.labels ?? []).map((label) => label.name),
     singleAccount: process.env.REVIEW_GATE_SINGLE_ACCOUNT === "1",
     ciGreen,
-    authorIsBot: pull.user?.type === "Bot" || isRenovatePr({
-        ref: pull.head.ref,
-        sameRepo: pull.head.repo?.full_name === repository,
-        authorAssociation: pull.author_association,
-      }),
+    authorIsBot: pullAuthorIsBot(pull, repository),
     recorded,
     touchesSrc: touchesSrcFiles(readNameOnly(base, head)),
     patchId: readPatchId(base, head),

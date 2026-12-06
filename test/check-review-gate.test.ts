@@ -10,6 +10,7 @@ import {
   isGeneratedFile,
   isRenovatePr,
   parseVerdict,
+  pullAuthorIsBot,
   recordLine,
   reviewGate,
   sizeNotes,
@@ -78,6 +79,24 @@ describe("check-review-gate: lanes and pending (M0)", () => {
     expect(isRenovatePr({ ...base, authorAssociation: "NONE" })).toBe(false);
     expect(isRenovatePr({ ...base, authorAssociation: "CONTRIBUTOR" })).toBe(false);
     expect(gate({ comments: [], authorIsBot: isRenovatePr(base) })).toMatchObject({ ok: true });
+  });
+
+  it("reads the bot decision from the pull request API shape", () => {
+    const repo = "tardigrde/obsidian-agentic-chat";
+    const renovate = {
+      user: { login: "tardigrde", type: "User" },
+      author_association: "OWNER",
+      head: { ref: "renovate/undici-8.x", repo: { full_name: repo } },
+    };
+    expect(pullAuthorIsBot(renovate, repo)).toBe(true);
+    // A fork: the head repo is another repository, or null when the fork was deleted.
+    expect(pullAuthorIsBot({ ...renovate, head: { ref: "renovate/x", repo: { full_name: "evil/fork" } } }, repo)).toBe(false);
+    expect(pullAuthorIsBot({ ...renovate, head: { ref: "renovate/x", repo: null } }, repo)).toBe(false);
+    // A stranger on a same-named branch of this repo cannot exist, but the field decides anyway.
+    expect(pullAuthorIsBot({ ...renovate, author_association: "NONE" }, repo)).toBe(false);
+    expect(pullAuthorIsBot({ ...renovate, head: { ref: "wt/x", repo: { full_name: repo } } }, repo)).toBe(false);
+    expect(pullAuthorIsBot({ ...renovate, user: { login: "dependabot[bot]", type: "Bot" }, head: { ref: "dependabot/npm/x" } }, repo)).toBe(true);
+    expect(pullAuthorIsBot({}, repo)).toBe(false);
   });
 
   it("reports pending, not failure, when no verdict exists yet", () => {

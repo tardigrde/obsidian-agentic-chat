@@ -24,5 +24,5 @@ logs/
 node_modules
 .obsidian-cache
 test/e2e/vault/.obsidian/
-# Local orchestration plan (/factory skill)
+# Local orchestration plan (the owner's local /factory skill)
 NEXT.md
