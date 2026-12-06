@@ -248,3 +248,32 @@ jobs:
             logs/eval-runs/
           retention-days: 14
           if-no-files-found: ignore
+
+  # Post-merge net (Factory v3, plan 4.5): when `main` goes red, one open issue
+  # with the label `main-red` says so, and an agent stops setting auto-merge until
+  # it is closed. The fix for a red `main` is a revert first, then the real fix.
+  # The issue closes when the next push to `main` is green.
+  main-red:
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ci, e2e, dogfood-scripted]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update, or close the main-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          gh label create main-red --color B60205 --description "main is red: revert first" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label main-red --state open --json number --jq '.[0].number // empty')
+          if [[ " $RESULTS " == *" failure "* ]]; then
+            body="main is red at ${SHA:0:7}: $RUN_URL. Revert the change that broke it first, then fix it. Agents do not set auto-merge until this issue is closed."
+            if [[ -n "$open" ]]; then gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else gh issue create --repo "$GITHUB_REPOSITORY" --label main-red --title "main is red" --body "$body"; fi
+          elif [[ -n "$open" && " $RESULTS " != *" cancelled "* ]]; then
+            gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "main is green again at ${SHA:0:7}: $RUN_URL"
+          fi

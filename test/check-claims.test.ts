@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guardViolations, parseClaims, testBlock } from "../scripts/claims.mjs";
+import { guardResult, guardViolations, parseClaims, testBlock } from "../scripts/claims.mjs";
 
 const table = (...rows: string[]) => ["# J", "", "## Claims", "", "| ID | Claim | Status | Tests |", "|---|---|---|---|", ...rows, "", "## Sub-features", ""].join("\n");
 const TEST_FILE = [
@@ -14,6 +14,15 @@ const TEST_FILE = [
 
 const agreed = "| SET-1 | An API key is never written to data.json. | agreed 2026-12-04 | `test/s.test.ts#keeps the key secret` |";
 const draft = "| SET-2 | A changed setting survives a reload. | draft | NONE |";
+
+function guardAll(baseRows: string[], headRows: string[], headTest = TEST_FILE) {
+  return guardResult({
+    baseClaims: parseClaims(table(...baseRows), "settings.md"),
+    headClaims: parseClaims(table(...headRows), "settings.md"),
+    readBase: (file: string) => (file === "test/s.test.ts" ? TEST_FILE : null),
+    readHead: (file: string) => (file === "test/s.test.ts" ? headTest : null),
+  });
+}
 
 function guard(baseRows: string[], headRows: string[], headTest = TEST_FILE) {
   return guardViolations({
@@ -62,9 +71,10 @@ describe("claims", () => {
     expect(guard([draft], [draft.replace("| draft | NONE |", "| agreed 2026-12-05 | `test/s.test.ts#other` |")])).toEqual(["claim SET-2 became agreed"]);
   });
 
-  it("flags a test cited by an agreed claim that is changed or gone, and ignores other tests", () => {
-    expect(guard([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBeDefined()"))).toEqual([
-      'test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, was changed',
+  it("blocks a test cited by an agreed claim that is gone, notes one that is edited, and ignores other tests", () => {
+    expect(guard([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBeDefined()"))).toEqual([]);
+    expect(guardAll([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBeDefined()")).notes).toEqual([
+      'test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, was edited: check that the claim still holds',
     ]);
     expect(guard([agreed], [agreed], TEST_FILE.replace("keeps the key secret", "renamed"))).toEqual([
       'test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, is gone',
@@ -92,10 +102,13 @@ describe("claims guard on a real repository", () => {
       git("commit", "-qm", "base");
       const base = git("rev-parse", "HEAD");
       expect(runGuard({ base, labels: [], cwd: root }).ok).toBe(true);
+      // An edited cited test passes with a note; a renamed one (gone) blocks.
       writeFileSync(path.join(root, "test/s.test.ts"), TEST_FILE.replace("toBe(1)", "toBe(2)"));
+      expect(runGuard({ base, labels: [], cwd: root })).toMatchObject({ ok: true, violations: [], notes: [expect.stringContaining("was edited")] });
+      writeFileSync(path.join(root, "test/s.test.ts"), TEST_FILE.replace("keeps the key secret", "renamed"));
       const blocked = runGuard({ base, labels: [], cwd: root });
       expect(blocked).toMatchObject({ ok: false, approved: false });
-      expect(blocked.violations).toEqual(['test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, was changed']);
+      expect(blocked.violations).toEqual(['test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, is gone']);
       expect(runGuard({ base, labels: ["claims-approved"], cwd: root })).toMatchObject({ ok: true, approved: true });
       // A base that git cannot read fails the guard instead of passing it.
       expect(() => runGuard({ base: "0".repeat(40), labels: [], cwd: root })).toThrow();

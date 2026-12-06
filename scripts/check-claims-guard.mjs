@@ -5,13 +5,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { APPROVAL_LABEL, guardViolations, parseClaims } from "./claims.mjs";
+import { APPROVAL_LABEL, guardResult, parseClaims } from "./claims.mjs";
 
 /**
  * The agreed-claims guard (BRAIN-44 P6), run by the Witness workflow from the
  * trusted base. It fails a PR that adds, edits, or removes an agreed claim, or
- * changes a test that an agreed claim cites, unless the PR has the
- * `claims-approved` label. The agent adds that label only after the owner's ok
+ * deletes or renames a test that an agreed claim cites, unless the PR has the
+ * `claims-approved` label. A cited test that is only edited passes and is listed
+ * as a note for the reviewer. The agent adds that label only after the owner's ok
  * in the conversation, and quotes the ok in the PR body.
  *
  *   BASE_SHA=<sha> PR_LABELS=a,b node scripts/check-claims-guard.mjs
@@ -54,14 +55,14 @@ export function runGuard({ base, labels, cwd = process.cwd() }) {
   const readBase = (file) => gitShow(base, file, cwd);
   const headRead = (file) => readHead(path.join(cwd, file));
   const headFiles = readdirSync(path.join(cwd, FEATURES_DIR));
-  const violations = guardViolations({
+  const { violations, notes } = guardResult({
     baseClaims: journeys(readBase, baseJourneyFiles(base, cwd)),
     headClaims: journeys(headRead, headFiles),
     readBase,
     readHead: headRead,
   });
   const approved = labels.includes(APPROVAL_LABEL);
-  return { violations, approved, ok: violations.length === 0 || approved };
+  return { violations, notes, approved, ok: violations.length === 0 || approved };
 }
 
 function main() {
@@ -69,8 +70,9 @@ function main() {
   if (!base) throw new Error("BASE_SHA is required");
   const labels = (process.env.PR_LABELS ?? "").split(",").map((label) => label.trim()).filter(Boolean);
   const result = runGuard({ base, labels });
+  for (const note of result.notes) console.log(`  note: ${note}`);
   if (result.violations.length === 0) {
-    console.log("claims guard: PASS (no agreed claim or cited test changed)");
+    console.log(`claims guard: PASS (no agreed claim changed, no cited test gone${result.notes.length > 0 ? `; ${result.notes.length} cited test(s) edited, see the notes` : ""})`);
     return;
   }
   for (const violation of result.violations) console.log(`  ${violation}`);

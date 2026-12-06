@@ -3,6 +3,11 @@
 Two numbers tell whether a factory change helped (BRAIN-44 P0). Write the
 expected result before the change, then compare.
 
+## Factory status
+
+`npm run factory:status` prints the open PRs: each required check, open review
+threads, auto-merge, and who must act next (author, CI, reviewer, GitHub).
+
 ## Factory stats
 
 ```bash

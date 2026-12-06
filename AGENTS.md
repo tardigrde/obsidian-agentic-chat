@@ -49,7 +49,8 @@ Brackets name the script or CI check that enforces a rule.
    writes the evidence block [Witness job, for `src/`]. A tooling or test
    change has no CI witness run: show its red-first test run in the PR.
 2. **Lowest lane that can fail.** Run what `npm run verify -- plan` prints. Cite
-   `logs/verify/<ts>/summary.json` and its per-tier counts line.
+   `logs/verify/<ts>/summary.json` and its counts line (not in the PR body: the
+   verdict carries them).
 3. **Counts, not exit codes.** Zero tests or all skipped is a failure. The only
    allowed skip is `it.skip("flaky #<open issue>: ...")` [skip rule]. Never
    retry a flaky test; fix the observation or the fixture.
@@ -71,11 +72,12 @@ Brackets name the script or CI check that enforces a rule.
    Details: [contract.md](docs/development/contract.md).
 10. **`no-behavior-change`** is only for a refactor that the Witness job proves
     (old tests unchanged, or an identical production bundle).
-11. **One review verdict per head.** After CI is green, a reviewer agent that
-    did not write the PR runs `npm run delegate -- review`. A script writes the
-    verdict from proven findings; the first verdict at a head is final [review
-    check]. A PR opened by a bot (Renovate) needs no verdict. At most 3 review
-    rounds per PR; after the third, fix what was confirmed and ask the owner.
+11. **One review verdict per diff.** After CI is green, a reviewer agent that
+    did not write the PR gives the verdict (CI: `gh workflow run
+    agent-review.yml -f pr=<n>`; local: `npm run delegate -- review`). A script
+    writes it from proven findings, keyed to the diff; the first is final [review
+    check]. A bot PR (Renovate) needs no verdict. At most 3 review rounds;
+    after the third, fix what was confirmed and ask the owner.
 12. **Merge.** Default: only after the owner writes "merge"; green checks are
     not permission. An agent may merge on its own when every required check is
     green, the verdict is PASS or PASS+NOTES, and either:

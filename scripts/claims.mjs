@@ -100,12 +100,16 @@ function balanced(line) {
 const rowKey = (claim) => JSON.stringify([claim.claim, claim.status, claim.testsCell]);
 
 /**
- * What a PR changes that the owner agreed to: an agreed claim added, edited, or
- * removed, and a test cited by an agreed claim at the base that changed or is
- * gone. `readBase` and `readHead` return a file's text or null.
+ * What a PR changes that the owner agreed to. Blocking (`violations`): an agreed
+ * claim added, edited, or removed, and a test cited by an agreed claim that is
+ * gone (deleted or renamed). A cited test that is only edited is a note for the
+ * reviewer (`notes`): a changed expected value or a fixture edit is normal, and
+ * the reviewer checks that the claim still holds (Factory v3 plan 4.7).
+ * `readBase` and `readHead` return a file's text or null.
  */
-export function guardViolations({ baseClaims, headClaims, readBase, readHead }) {
+export function guardResult({ baseClaims, headClaims, readBase, readHead }) {
   const violations = [];
+  const notes = [];
   const base = new Map(baseClaims.map((claim) => [claim.id, claim]));
   const head = new Map(headClaims.map((claim) => [claim.id, claim]));
   for (const claim of baseClaims.filter((claim) => claim.agreed)) {
@@ -126,7 +130,12 @@ export function guardViolations({ baseClaims, headClaims, readBase, readHead }) 
     const after = testBlock(readHead(ref.path) ?? "", ref.anchor);
     if (before === null) continue; // the base did not have it: nothing agreed to protect
     if (after === null) violations.push(`test "${ref.anchor}" (${ref.path}), cited by agreed claim ${id}, is gone`);
-    else if (after !== before) violations.push(`test "${ref.anchor}" (${ref.path}), cited by agreed claim ${id}, was changed`);
+    else if (after !== before) notes.push(`test "${ref.anchor}" (${ref.path}), cited by agreed claim ${id}, was edited: check that the claim still holds`);
   }
-  return violations;
+  return { violations, notes };
+}
+
+/** Only the blocking changes of `guardResult`. */
+export function guardViolations(input) {
+  return guardResult(input).violations;
 }
