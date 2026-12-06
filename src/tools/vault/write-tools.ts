@@ -4,6 +4,8 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { applyExactEditsPartial, type EditApplyResult } from "../../vault/edit";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { findVaultEntry } from "../../vault/path-lookup";
+import { errorMessage } from "../../utils/errors";
+import type { PrecheckableTool } from "../precheck";
 import type { ReadMemo } from "../../vault/read-memo";
 import { renameVaultEntry } from "../../vault/rename";
 import { ensureVaultParentFolder } from "../../vault/storage";
@@ -66,9 +68,23 @@ export function createEditTool(
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
   pluginsFolder?: string,
-): AgentTool<typeof EditParameters> {
+): PrecheckableTool<typeof EditParameters> {
   return {
     ...vaultToolDefinition("edit"),
+    precheck: async (args) => {
+      const { path: raw, edits } = (args ?? {}) as { path?: unknown; edits?: unknown };
+      if (typeof raw !== "string" || !Array.isArray(edits) || edits.length === 0) return null;
+      try {
+        normalizeMutablePath(isIgnored, pluginsFolder, raw);
+        const { file } = getVisibleVaultFile(app, isIgnored, raw);
+        const result = applyExactEditsPartial(await app.vault.cachedRead(file), edits as Parameters<typeof applyExactEditsPartial>[1]);
+        // Some edits may fail and others apply (partial apply stays); a call where none applies cannot work.
+        if (result.applied.length === 0) return formatEditFailures(result.failed);
+        return null;
+      } catch (error) {
+        return errorMessage(error);
+      }
+    },
     execute: async (_id, params) => {
       normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
@@ -145,17 +161,23 @@ export function createRenameTool(
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
   pluginsFolder?: string,
-): AgentTool<typeof RenameParameters> {
+): PrecheckableTool<typeof RenameParameters> {
+  /** The checks that need no write: the source is a visible file and the destination is free. */
+  const check = (params: { path: string; newPath: string }) => {
+    normalizeMutablePath(isIgnored, pluginsFolder, params.path);
+    const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
+    const newPath = normalizeMutablePath(isIgnored, pluginsFolder, params.newPath);
+    // Block both the source (invisible) and the destination (no smuggling into an ignored zone).
+    if (findVaultEntry(app, newPath)) {
+      throw new Error(`Something already exists at ${newPath}.`);
+    }
+    return { path, file, newPath };
+  };
   return {
     ...vaultToolDefinition("rename"),
+    precheck: (args) => refusal(() => check(args as { path: string; newPath: string })),
     execute: async (_id, params) => {
-      normalizeMutablePath(isIgnored, pluginsFolder, params.path);
-      const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
-      const newPath = normalizeMutablePath(isIgnored, pluginsFolder, params.newPath);
-      // Block both the source (invisible) and the destination (no smuggling into an ignored zone).
-      if (findVaultEntry(app, newPath)) {
-        throw new Error(`Something already exists at ${newPath}.`);
-      }
+      const { path, file, newPath } = check(params);
       await ensureVaultParentFolder(app, newPath);
       await renameVaultEntry(app, file, newPath);
       memo?.invalidate(path);
@@ -171,9 +193,22 @@ export function createDeleteTool(
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
   pluginsFolder?: string,
-): AgentTool<typeof DeleteParameters> {
+): PrecheckableTool<typeof DeleteParameters> {
   return {
     ...vaultToolDefinition("delete"),
+    precheck: async (args) => {
+      const raw = (args as { path?: unknown } | null)?.path;
+      if (typeof raw !== "string") return null;
+      try {
+        const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
+        if (app.vault.getAbstractFileByPath(path)) return null;
+        // A stale dot-folder is on disk but not in the index; the tool deletes it through the adapter.
+        if (await adapterPathExists(app.vault.adapter, path)) return null;
+        return `File or folder not found: ${path}`;
+      } catch (error) {
+        return errorMessage(error);
+      }
+    },
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const recursive = params.recursive === true;
@@ -267,4 +302,14 @@ async function deleteStaleEntry(
     staleTree: true,
     ...(disposition === "trash" ? {} : { bypassedTrash: true }),
   });
+}
+
+/** A precheck from a throwing check: the message when it throws, else null. */
+function refusal(check: () => unknown): string | null {
+  try {
+    check();
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
 }
