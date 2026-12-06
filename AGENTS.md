@@ -63,8 +63,8 @@ Brackets name the script or CI check that enforces a rule.
 6. **Never commit** secrets, vault plugin data (`data.json`, `sessions/`), or
    generated sessions [secret scan].
 7. **CI calls no model**, except the agent reviewer (`agent-review.yml`, key in
-   a protected Environment) and the `OpenCode review` finder. Never present a scripted run as live;
-   each run result states its mode.
+   a protected Environment) and the `OpenCode review` finder. Never present a
+   scripted run as live; each run result states its mode.
 8. **Every test file is in `test/manifest.json`** [test manifest].
 9. **Contract.** A rename or removal of a tool, slash command, command ID,
    settings key, or stored value needs an entry in `src/deprecations.ts`
@@ -112,10 +112,9 @@ npm run verify:witness -- --base origin/main --test-file <test> --src <src...>
 
 ## Environment
 
-- Node 24+ and npm 11+ (`engines`). npm 10 rejects the lockfile; do not "fix"
-  the lock with it.
+- Node 24+ and npm 11+ (`engines`). npm 10 rejects the lockfile; do not fix it.
 - Dev vault, hot reload, providers, and env vars:
-  [development guide](docs/development/index.md). Use `~/MyTestVault`
-  unless the user names another; scripts have no default, so pass it.
+  [development guide](docs/development/index.md). Scripts have no
+  default vault: pass `~/MyTestVault`.
 - One task, one branch, one worktree: `npm run worktree:new -- <name>`
   ([worktrees.md](docs/development/worktrees.md), `@worktree`).
