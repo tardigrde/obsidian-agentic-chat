@@ -32,8 +32,8 @@ for automatic reloads.
 
 ### Real-app tests (Linux)
 
-`npm run verify -- app` runs the e2e specs in a real Obsidian. On Debian or
-Ubuntu, install:
+`npm run verify -- app` runs the e2e specs in a real Obsidian. On Ubuntu 24.04 or
+Debian 13 and newer, install (older releases use the same names without `t64`):
 
 ```bash
 sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 \
