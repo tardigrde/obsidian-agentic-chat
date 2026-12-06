@@ -1,3 +1,4 @@
+import { deprecationsInUse, resetDeprecationsInUse } from "../src/deprecations";
 import { describe, expect, it } from "vitest";
 import { MemorySecretStore, settingsForStorage } from "../src/secrets/secret-store";
 import { DEFAULT_SETTINGS, mergeSettings } from "../src/settings-schema";
@@ -36,16 +37,30 @@ function write(root: Json, path: string[], value: unknown): void {
 const leaves = primitiveLeaves(DEFAULT_SETTINGS);
 
 describe("thinking level default", () => {
-  it("starts a fresh install at off and lets the provider decide", () => {
-    expect(DEFAULT_SETTINGS.thinkingLevel).toBe("off");
-    expect(mergeSettings({}).thinkingLevel).toBe("off");
-    expect(mergeSettings(null).thinkingLevel).toBe("off");
+  it("starts a fresh install at default: the request names no effort and the provider decides", () => {
+    expect(DEFAULT_SETTINGS.thinkingLevel).toBe("default");
+    expect(mergeSettings({}).thinkingLevel).toBe("default");
+    expect(mergeSettings(null).thinkingLevel).toBe("default");
   });
 
-  it("keeps a stored level, including low, and heals an unknown one to off", () => {
+  it("keeps a stored level, including low and off, and heals an unknown one to default", () => {
     expect(mergeSettings({ thinkingLevel: "low" }).thinkingLevel).toBe("low");
     expect(mergeSettings({ thinkingLevel: "high" }).thinkingLevel).toBe("high");
-    expect(mergeSettings({ thinkingLevel: "ultra" } as never).thinkingLevel).toBe("off");
+    expect(mergeSettings({ thinkingLevel: "off", provider: "openrouter" }).thinkingLevel).toBe("off");
+    expect(mergeSettings({ thinkingLevel: "ultra" } as never).thinkingLevel).toBe("default");
+  });
+
+  it("reads a pre-1.2 off on OpenAI-compatible or Ollama as default: it was the only choice and sent nothing", () => {
+    resetDeprecationsInUse();
+    expect(mergeSettings({ thinkingLevel: "off", provider: "openai-compatible" }).thinkingLevel).toBe("default");
+    expect(mergeSettings({ thinkingLevel: "off", provider: "ollama" }).thinkingLevel).toBe("default");
+    expect(deprecationsInUse().map((entry) => entry.id)).toContain("settings-thinking-off-default");
+  });
+
+  it("keeps an off chosen after the migration, and the migration runs once", () => {
+    const migrated = mergeSettings({ thinkingLevel: "off", provider: "openai-compatible" });
+    expect(migrated.thinkingDefaultMigrated).toBe(true);
+    expect(mergeSettings({ ...migrated, thinkingLevel: "off" }).thinkingLevel).toBe("off");
   });
 });
 

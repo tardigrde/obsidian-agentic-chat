@@ -1,0 +1,23 @@
+{
+  "data": [
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1017",
+      "name": "DeepSeek V4.1 Flash",
+      "context_length": 1048576,
+      "architecture": { "modality": "text+image->text", "input_modalities": ["text", "image"], "output_modalities": ["text"] },
+      "pricing": { "prompt": "0.00000002", "completion": "0.0000002", "input_cache_read": "0.000000001" },
+      "top_provider": { "context_length": 1048576, "max_completion_tokens": 384000, "is_moderated": false },
+      "supported_parameters": ["include_reasoning", "max_completion_tokens", "reasoning", "reasoning_effort", "tools"],
+      "reasoning": { "mandatory": false, "default_enabled": true, "supported_efforts": ["max", "high", "low", "none"], "default_effort": "high" }
+    },
+    {
+      "id": "openai/gpt-4o-mini",
+      "name": "GPT-4o mini",
+      "context_length": 128000,
+      "architecture": { "input_modalities": ["text", "image"], "output_modalities": ["text"] },
+      "pricing": { "prompt": "0.00000015", "completion": "0.0000006" },
+      "top_provider": { "context_length": 128000, "max_completion_tokens": 16384 },
+      "supported_parameters": ["max_tokens", "tools"]
+    }
+  ]
+}

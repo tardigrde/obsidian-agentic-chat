@@ -1,0 +1,264 @@
+import type { DataAdapter } from "obsidian";
+import type { WebFetcher } from "../tools/web-fetch";
+import { withTimeout } from "../utils/async";
+import { isRecord } from "../utils/records";
+import {
+  mergeCapabilities,
+  parseLiteLLMModelGroup,
+  parseLlamaCppProps,
+  parseLMStudioModels,
+  parseModelList,
+  parseOllamaShow,
+  type CapabilityAnswer,
+  type CapabilitySource,
+  type ModelCapabilities,
+} from "./capabilities";
+
+/**
+ * What the user's own gateway says about a model, probed in the background
+ * and cached per base URL and model ID. A read never waits: it returns what
+ * is cached (or nothing) and starts a probe when the entry is missing or old.
+ * Probes run when the model or base URL changes, or an entry expires; never
+ * once per turn.
+ */
+
+export type ProbedProvider = "openai-compatible" | "ollama";
+
+export interface CapabilityProbeEnv {
+  /** The fetcher for the user's gateway (the proxy when one is set). */
+  fetcher: () => WebFetcher;
+  apiKey: (provider: ProbedProvider) => string | undefined;
+  adapter?: DataAdapter;
+  /** Cache file path inside the plugin folder. */
+  path?: string;
+}
+
+interface Entry {
+  fetchedAt: number;
+  /** A source answered. A miss expires sooner than a hit. */
+  found: boolean;
+  capabilities: ModelCapabilities;
+}
+
+interface CacheFile {
+  version: number;
+  entries: Record<string, Entry>;
+}
+
+/** Bumped when {@link ModelCapabilities} changes shape; an older file is ignored. */
+const CACHE_VERSION = 1;
+export const HIT_TTL_MS = 24 * 60 * 60 * 1000;
+export const MISS_TTL_MS = 60 * 60 * 1000;
+export const PROBE_TIMEOUT_MS = 3000;
+
+let env: CapabilityProbeEnv | null = null;
+const entries = new Map<string, Entry>();
+const inFlight = new Map<string, Promise<void>>();
+const listeners = new Set<() => void>();
+/** Request fields a provider rejected for a model (memory only). */
+const rejected = new Map<string, Set<string>>();
+let loaded: Promise<void> | null = null;
+/** Bumped whenever a probe lands, so cached level lists know they are stale. */
+let generation = 0;
+
+export function capabilitiesGeneration(): number {
+  return generation;
+}
+
+export function configureCapabilityProbe(next: CapabilityProbeEnv): void {
+  env = next;
+  // What the last session learned is known now: let cached level lists and the UI catch up.
+  loaded = loadFile().then((count) => {
+    if (count > 0) changed();
+  });
+}
+
+function changed(): void {
+  generation += 1;
+  for (const listener of listeners) listener();
+}
+
+/** Repaint hook: called after a probe changes what is known. */
+export function onCapabilitiesChanged(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The cached answer for a model; starts a background probe when it is missing or expired. */
+export function gatewayCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string): ModelCapabilities | undefined {
+  if (!modelId.trim()) return undefined;
+  const key = cacheKey(provider, baseUrl, modelId);
+  const entry = entries.get(key);
+  if (!entry || isExpired(entry)) scheduleProbe(provider, baseUrl, modelId);
+  return entry?.capabilities;
+}
+
+/** Probe now and wait (tests). */
+export async function refreshCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string): Promise<ModelCapabilities | undefined> {
+  await probe(provider, baseUrl, modelId);
+  return entries.get(cacheKey(provider, baseUrl, modelId))?.capabilities;
+}
+
+function isExpired(entry: Entry): boolean {
+  return Date.now() - entry.fetchedAt > (entry.found ? HIT_TTL_MS : MISS_TTL_MS);
+}
+
+function cacheKey(provider: string, baseUrl: string, modelId: string): string {
+  return `${provider}|${baseUrl.replace(/\/+$/, "")}|${modelId}`;
+}
+
+function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: string): void {
+  if (!env) return;
+  void probe(provider, baseUrl, modelId);
+}
+
+function probe(provider: ProbedProvider, baseUrl: string, modelId: string): Promise<void> {
+  const key = cacheKey(provider, baseUrl, modelId);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const task = (async () => {
+    await loaded;
+    const fresh = entries.get(key);
+    if (fresh && !isExpired(fresh)) return;
+    const answers = env ? await probeSources(env, provider, baseUrl, modelId) : [];
+    const found = answers.some(({ answer }) => answer !== undefined && Object.keys(answer).length > 0);
+    // A probe that gets nothing (offline, gateway down) keeps the last good
+    // answer and asks again after the shorter miss interval.
+    const capabilities = found || !fresh?.found ? mergeCapabilities(answers) : fresh.capabilities;
+    entries.set(key, { fetchedAt: Date.now(), found, capabilities });
+    await writeFile();
+    changed();
+  })().finally(() => inFlight.delete(key));
+  inFlight.set(key, task);
+  return task;
+}
+
+type Answer = { source: CapabilitySource; answer: CapabilityAnswer | undefined };
+
+/**
+ * Ask every candidate path at once, 3 s each. Every path is on the base URL's
+ * own host, so the key never goes anywhere else. The first answer wins per
+ * field, in this order.
+ */
+async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvider, baseUrl: string, modelId: string): Promise<Answer[]> {
+  const fetcher = probeEnv.fetcher();
+  const key = probeEnv.apiKey(provider);
+  const headers: Record<string, string> = key ? { Authorization: `Bearer ${key}` } : {};
+  const getJson = (url: string, body?: object) => requestJson(fetcher, url, headers, body);
+  const base = baseUrl.replace(/\/+$/, "");
+  if (provider === "ollama") {
+    const show = await getJson(`${base}/api/show`, { model: modelId });
+    return [{ source: "Ollama /api/show", answer: parseOllamaShow(show) }];
+  }
+  const root = serverRoot(base);
+  const [group, list, lmStudio, props] = await Promise.all([
+    getJson(`${root}/model_group/info?model_group=${encodeURIComponent(modelId)}`),
+    getJson(`${base}/models`),
+    getJson(`${root}/api/v1/models`),
+    getJson(`${root}/props`),
+  ]);
+  return [
+    { source: "LiteLLM /model_group/info", answer: parseLiteLLMModelGroup(group, modelId) },
+    { source: "gateway /models", answer: parseModelList(list, modelId) },
+    { source: "LM Studio /api/v1/models", answer: parseLMStudioModels(lmStudio, modelId) },
+    { source: "llama.cpp /props", answer: parseLlamaCppProps(props) },
+  ];
+}
+
+/** The server root under an OpenAI-style API base: `/v1` and `/api` are stripped. */
+export function serverRoot(base: string): string {
+  return base.replace(/\/(v1|api)$/i, "");
+}
+
+async function requestJson(fetcher: WebFetcher, url: string, headers: Record<string, string>, body?: object): Promise<unknown> {
+  const controller = new AbortController();
+  try {
+    const response = await withTimeout(
+      fetcher(
+        {
+          url,
+          method: body ? "POST" : "GET",
+          headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
+          body: body ? JSON.stringify(body) : undefined,
+        },
+        controller.signal,
+      ),
+      PROBE_TIMEOUT_MS,
+    );
+    if (response.status < 200 || response.status >= 300) return undefined;
+    return JSON.parse(response.text) as unknown;
+  } catch {
+    controller.abort();
+    return undefined;
+  }
+}
+
+/** Remember that the provider rejected a request field for this model; later requests leave it out. */
+export function markRejectedField(provider: string, baseUrl: string, modelId: string, field: string): void {
+  const key = cacheKey(provider, baseUrl, modelId);
+  const fields = rejected.get(key) ?? new Set<string>();
+  fields.add(field);
+  rejected.set(key, fields);
+}
+
+export function rejectedFields(provider: string, baseUrl: string, modelId: string): ReadonlySet<string> {
+  return rejected.get(cacheKey(provider, baseUrl, modelId)) ?? new Set();
+}
+
+/** Load the saved answers; returns how many were added. */
+async function loadFile(): Promise<number> {
+  const adapter = env?.adapter;
+  const path = env?.path;
+  if (!adapter || !path) return 0;
+  let count = 0;
+  try {
+    if (!(await adapter.exists(path))) return 0;
+    const parsed: unknown = JSON.parse(await adapter.read(path));
+    if (!isRecord(parsed) || parsed.version !== CACHE_VERSION || !isRecord(parsed.entries)) return 0;
+    for (const [key, entry] of Object.entries(parsed.entries)) {
+      if (isEntry(entry) && !entries.has(key)) {
+        entries.set(key, entry);
+        count += 1;
+      }
+    }
+  } catch {
+    // A missing or broken file is a cold cache.
+  }
+  return count;
+}
+
+function isEntry(value: unknown): value is Entry {
+  return (
+    isRecord(value) &&
+    typeof value.fetchedAt === "number" &&
+    typeof value.found === "boolean" &&
+    isRecord(value.capabilities) &&
+    typeof value.capabilities.reasoning === "string" &&
+    isRecord(value.capabilities.sources)
+  );
+}
+
+async function writeFile(): Promise<void> {
+  const adapter = env?.adapter;
+  const path = env?.path;
+  if (!adapter || !path) return;
+  // Only answers go to disk: a miss (a half-typed base URL, a server that
+  // was down) is retried within the hour anyway and would only pile up.
+  const saved = [...entries].filter(([, entry]) => entry.found || Object.keys(entry.capabilities.sources).length > 0);
+  const file: CacheFile = { version: CACHE_VERSION, entries: Object.fromEntries(saved) };
+  try {
+    await adapter.write(path, JSON.stringify(file));
+  } catch {
+    // The cache is an optimization; the next start probes again.
+  }
+}
+
+/** Tests only: forget everything. */
+export function resetCapabilityStoreForTests(): void {
+  env = null;
+  loaded = null;
+  entries.clear();
+  inFlight.clear();
+  listeners.clear();
+  rejected.clear();
+}

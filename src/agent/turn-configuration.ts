@@ -1,8 +1,11 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
+import type { ThinkingChoice } from "../constants";
 import type { AgenticChatSettings } from "../settings-schema";
 import { activeModelConfig, activeModelId } from "../settings-schema";
-import { buildModel, supportedThinkingLevels, type ModelConfig } from "../llm/models";
+import { capabilitiesGeneration } from "../llm/capability-store";
+import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type ModelConfig } from "../llm/models";
+import type { ModelCapabilities } from "../llm/capabilities";
 import {
   normalizeModelOverride,
   resolveModelConfigForTurn,
@@ -12,7 +15,7 @@ import {
 
 export interface AgentTurnConfigurationOptions {
   getSettings: () => AgenticChatSettings;
-  resolveSupportedThinkingLevels?: (config: ModelConfig) => ThinkingLevel[];
+  resolveSupportedThinkingLevels?: (config: ModelConfig) => ThinkingChoice[];
 }
 
 /**
@@ -22,14 +25,14 @@ export interface AgentTurnConfigurationOptions {
  */
 export class AgentTurnConfiguration {
   private readonly getSettings: () => AgenticChatSettings;
-  private readonly resolveSupportedThinkingLevels: (config: ModelConfig) => ThinkingLevel[];
+  private readonly resolveSupportedThinkingLevels: (config: ModelConfig) => ThinkingChoice[];
   private modelOverride: string | null = null;
-  private cachedLevels: { modelId: string; levels: ThinkingLevel[] } | null = null;
+  private cachedLevels: { modelId: string; generation: number; levels: ThinkingChoice[] } | null = null;
 
   constructor(options: AgentTurnConfigurationOptions) {
     this.getSettings = options.getSettings;
     this.resolveSupportedThinkingLevels =
-      options.resolveSupportedThinkingLevels ?? ((config) => supportedThinkingLevels(buildModel(config)));
+      options.resolveSupportedThinkingLevels ?? thinkingChoices;
   }
 
   setModelOverride(modelId: string | null): void {
@@ -44,15 +47,29 @@ export class AgentTurnConfiguration {
     return this.getModelOverride() ?? activeModelId(this.getSettings());
   }
 
-  getActiveThinkingLevel(): ThinkingLevel {
-    return this.thinkingLevelForTurn(this.getSettings());
+  /** The choice the next message uses, clamped to what the active model offers. */
+  getActiveThinkingLevel(): ThinkingChoice {
+    return this.thinkingChoiceForTurn(this.getSettings());
   }
 
-  getActiveThinkingLevels(): ThinkingLevel[] {
+  /** The active choice as the knob shows it: `default (high)` when the provider says. */
+  getActiveThinkingLabel(): string {
+    const settings = this.getSettings();
+    return thinkingChoiceLabel(this.modelConfigForTurn(settings), this.thinkingChoiceForTurn(settings));
+  }
+
+  /** What is known about the active model, and which source said it (`/doctor`). */
+  getActiveModelCapabilities(): ModelCapabilities {
+    return modelCapabilities(this.modelConfigForTurn(this.getSettings()));
+  }
+
+  /** The choices the active model offers; recomputed when the model or a probe result changes. */
+  getActiveThinkingLevels(): ThinkingChoice[] {
     const modelId = this.getActiveModelId();
-    if (this.cachedLevels?.modelId === modelId) return this.cachedLevels.levels;
+    const generation = capabilitiesGeneration();
+    if (this.cachedLevels?.modelId === modelId && this.cachedLevels.generation === generation) return this.cachedLevels.levels;
     const levels = this.resolveSupportedThinkingLevels(this.modelConfigForTurn(this.getSettings()));
-    this.cachedLevels = { modelId, levels };
+    this.cachedLevels = { modelId, generation, levels };
     return levels;
   }
 
@@ -61,11 +78,16 @@ export class AgentTurnConfiguration {
   }
 
   buildModelForTurn(settings: AgenticChatSettings = this.getSettings()): Model<"openai-completions"> {
-    return buildModel(this.modelConfigForTurn(settings));
+    return buildModel(this.modelConfigForTurn(settings), this.thinkingChoiceForTurn(settings));
   }
 
-  thinkingLevelForTurn(settings: AgenticChatSettings = this.getSettings()): ThinkingLevel {
+  thinkingChoiceForTurn(settings: AgenticChatSettings = this.getSettings()): ThinkingChoice {
     return resolveThinkingLevelForTurn(settings.thinkingLevel, this.getActiveThinkingLevels());
+  }
+
+  /** The level the agent loop runs at; the model built for the same choice tells `default` from `off`. */
+  thinkingLevelForTurn(settings: AgenticChatSettings = this.getSettings()): ThinkingLevel {
+    return agentThinkingLevel(this.thinkingChoiceForTurn(settings));
   }
 
   consumeOverrides(): void {

@@ -15,6 +15,7 @@ import { VIEW_TYPE_AGENT_CHAT } from "./constants";
 import { AgenticChatSettingTab } from "./settings";
 import {
   type AgenticChatSettings,
+  apiKeyForProvider,
   DEFAULT_SETTINGS,
   mergeSettings,
   retiredSettingsNotices,
@@ -32,6 +33,9 @@ import {
 } from "./mcp/oauth";
 import { ObsidianSessionManager, SessionWriteRegistry } from "./session/session-manager";
 import { initPricingCache } from "./llm/pricing-cache";
+import { configureCapabilityProbe } from "./llm/capability-store";
+import { createProxiedFetcher } from "./mcp/fetcher";
+import { createObsidianFetcher } from "./tools/web-fetch";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
 import { ChatView } from "./ui/chat-view";
 import { selectedLines, type LineRange } from "./ui/context-attachments";
@@ -84,6 +88,13 @@ export default class AgenticChatPlugin extends Plugin {
       console.warn("Agentic chat: could not sweep interrupted plugin imports", error);
     }
     initPricingCache(this.app, this);
+    // Ask the user's own gateway what the model can do (levels, context), in the background.
+    configureCapabilityProbe({
+      fetcher: () => (this.settings.network.proxyUrl ? createProxiedFetcher(this.settings.network) : createObsidianFetcher()),
+      apiKey: (provider) => apiKeyForProvider(this.settings, provider),
+      adapter: this.app.vault.adapter,
+      path: `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/capabilities-cache.json`,
+    });
 
     // Materialize the user's empty skill collection on first load (only when
     // absent; never overwrites edits). Built-in skills are served from the

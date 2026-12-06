@@ -8,7 +8,8 @@ import {
   DEFAULT_COMPACTION_THRESHOLD_PERCENT,
   DEFAULT_REQUEST_TIMEOUT_MS,
 } from "../settings-schema";
-import { buildModel } from "../llm/models";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { resolveTurnModel } from "../llm/models";
 import { sharedAgentModels } from "../llm/providers";
 import type { SessionBinding } from "./session-actions";
 import { addUsage, emptyUsage, sumAssistantUsage } from "./usage";
@@ -372,10 +373,10 @@ export class AgentCompactionRuntime {
           message: `Nothing compacted. No API key is available for ${settings.provider}.`,
         };
       }
-      const model = buildModel(activeModelConfig(settings));
+      const turn = resolveTurnModel(activeModelConfig(settings), settings.thinkingLevel);
       return await generateSummaryWithStream(
         messages,
-        model,
+        turn.model,
         this.buildStreamFn(),
         COMPACTION_RESERVE_TOKENS,
         apiKey,
@@ -383,7 +384,7 @@ export class AgentCompactionRuntime {
         controller.signal,
         customInstructions,
         previousSummary,
-        settings.thinkingLevel,
+        turn.level,
       );
     } catch (error) {
       return {
@@ -501,7 +502,7 @@ async function generateSummaryWithStream(
   signal?: AbortSignal,
   customInstructions?: string,
   previousSummary?: string,
-  thinkingLevel?: AgenticChatSettings["thinkingLevel"],
+  thinkingLevel?: ThinkingLevel,
 ): Promise<SummaryResult> {
   const maxTokens = Math.min(
     Math.floor(0.8 * reserveTokens),

@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingChoice } from "../../constants";
 import { apiKeyForProvider, DEFAULT_REQUEST_TIMEOUT_MS } from "../../settings-schema";
 import { listOpenAICompatibleModels, listOpenRouterModels } from "../../llm/models";
 import { createFetchFromWebFetcher, createProxiedFetcher } from "../../mcp/fetcher";
@@ -82,7 +82,7 @@ export function showEffortList(ctx: SlashContext): void {
   const levels = ctx.service.getActiveThinkingLevels();
   if (levels.length <= 1) {
     ctx.renderInfoMessage("Effort", [
-      ["off", "The active model only exposes reasoning effort as off."],
+      ["off", "The active model does not reason, so there is no effort to choose."],
     ]);
     return;
   }
@@ -100,7 +100,7 @@ export function showEffortList(ctx: SlashContext): void {
 }
 
 /** Apply an effort level and remember it (persisted). */
-export async function chooseEffort(ctx: SlashContext, level: ThinkingLevel): Promise<void> {
+export async function chooseEffort(ctx: SlashContext, level: ThinkingChoice): Promise<void> {
   if (ctx.service.isStreaming()) {
     ctx.renderErrorMessage("Can't change effort while the agent is responding.");
     return;
@@ -122,7 +122,7 @@ export async function chooseEffort(ctx: SlashContext, level: ThinkingLevel): Pro
  * Persist the chosen effort level and repaint the knob. Rolls the setting
  * back if saving fails, so the UI never advertises a level that didn't stick.
  */
-export async function persistEffortLevel(ctx: SlashContext, level: ThinkingLevel): Promise<void> {
+export async function persistEffortLevel(ctx: SlashContext, level: ThinkingChoice): Promise<void> {
   const previous = ctx.plugin.settings.thinkingLevel;
   if (previous === level) return;
   try {

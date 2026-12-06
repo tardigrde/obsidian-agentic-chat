@@ -17,6 +17,7 @@ import {
   type AgenticChatSettings,
 } from "../settings-schema";
 import { createModelFetch } from "../llm/openai-compatible-request";
+import { markRejectedField, rejectedFields } from "../llm/capability-store";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
 import {
@@ -63,6 +64,24 @@ type StreamAttemptOutcome = StreamAttemptResult | StreamAttemptFailure;
 interface RetryPlan {
   classified: ClassifiedError;
   delay: number;
+}
+
+/** Optional request fields a provider may refuse; a 400 naming one retries without it. */
+const DROPPABLE_FIELDS = ["reasoning_effort", "stream_options"] as const;
+
+/** The droppable field a 400 names, when it is not dropped already. */
+export function rejectedFieldIn(classified: ClassifiedError, alreadyDropped: ReadonlySet<string>): string | undefined {
+  const status = classified.status ?? Number(/^\s*(\d{3})\b/.exec(classified.message)?.[1]);
+  if (status !== 400) return undefined;
+  return DROPPABLE_FIELDS.find((field) => classified.message.includes(field) && !alreadyDropped.has(field));
+}
+
+/** Leave out the fields this model refused before. */
+function withoutRejectedFields(payload: unknown, fields: ReadonlySet<string>): unknown {
+  if (fields.size === 0 || typeof payload !== "object" || payload === null) return payload;
+  const next = { ...(payload as Record<string, unknown>) };
+  for (const field of fields) delete next[field];
+  return next;
 }
 
 function eventType(event: unknown): string | undefined {
@@ -158,6 +177,12 @@ export class AgentStreamRuntime {
         maxRetries: DEFAULT_MAX_NETWORK_RETRIES,
         headers: { "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE, ...(options?.headers) },
       };
+      const onPayload = options?.onPayload;
+      streamOptions.onPayload = async (payload, payloadModel) =>
+        withoutRejectedFields(
+          (await onPayload?.(payload, payloadModel)) ?? payload,
+          rejectedFields(model.provider, model.baseUrl, model.id),
+        );
       // A configured proxy carries every remote model request (OpenRouter and
       // self-hosted gateways); local Ollama stays direct.
       if (settings.network.proxyUrl && model.provider !== "ollama") {
@@ -196,7 +221,7 @@ export class AgentStreamRuntime {
     let attempt = 0;
     for (;;) {
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);
-      const plan = this.planRetry(outcome, attempt, maxRetries, streamOptions, signal);
+      const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, signal);
       if (!plan) {
         this.finishAttempt(outer, outcome, model, signal);
         return;
@@ -242,6 +267,7 @@ export class AgentStreamRuntime {
   }
 
   private planRetry(
+    model: Model<Api>,
     outcome: StreamAttemptOutcome,
     attempt: number,
     maxRetries: number,
@@ -250,6 +276,14 @@ export class AgentStreamRuntime {
   ): RetryPlan | undefined {
     const classified = this.classifyOutcome(outcome);
     if (!classified) return undefined;
+    const field = outcome.hadContent || signal?.aborted || attempt >= maxRetries
+      ? undefined
+      : rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id));
+    if (field) {
+      // Retry at once without it, and leave it out for this model from now on.
+      markRejectedField(model.provider, model.baseUrl, model.id, field);
+      return { classified, delay: 0 };
+    }
     if (!shouldRetryStreamError(classified, outcome.hadContent, attempt, maxRetries, signal)) return undefined;
     const delay = backoffDelayMs(attempt, classified.retryAfterMs);
     if (this.exceedsMaxDelay(delay, streamOptions.maxRetryDelayMs)) return undefined;

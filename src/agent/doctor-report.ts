@@ -1,6 +1,7 @@
 import { formatUsd } from "../utils/format-usd";
 import type { LoadedPlugin } from "../plugins/loader";
 import type { ModelCatalogStatus } from "../llm/pricing-cache";
+import type { CapabilityField, ModelCapabilities } from "../llm/capabilities";
 import type { AgentRuntimeDiagnostics } from "./diagnostics";
 import { formatMcpDiagnosticRows } from "./diagnostics";
 
@@ -49,6 +50,8 @@ export interface DoctorInput {
   builtinSkillNames: readonly string[];
   /** Legacy paths this load used (src/deprecations.ts); the next major removes them. */
   deprecations?: ReadonlyArray<{ what: string; replacement?: string; removeIn: string }>;
+  /** What is known about the active model and who said it (gateway probe, catalog, settings). */
+  capabilities?: ModelCapabilities;
   now?: number;
 }
 
@@ -154,6 +157,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
         ["Undo available", d.state.canUndo ? "yes" : "no"],
       ],
     },
+    ...(input.capabilities ? [modelCapabilitySection(input.capabilities)] : []),
     {
       title: "Plugins",
       summary: `${okPlugins} loaded${failedPlugins.length > 0 ? `, ${failedPlugins.length} failed` : ""} · ${d.resources.skillCount} skills`,
@@ -182,6 +186,27 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   ];
 
   return { status, problems, essentials, notes, sections };
+}
+
+function modelCapabilitySection(caps: ModelCapabilities): DoctorSection {
+  const from = (field: CapabilityField): string => (caps.sources[field] ? ` · ${caps.sources[field]}` : "");
+  const unknown = "unknown";
+  const levels = caps.levels
+    ? caps.levels.join(", ") + (caps.canDisable ? " (can turn off)" : "") + (caps.defaultLevel ? `; default ${caps.defaultLevel}` : "")
+    : unknown;
+  const known = Object.keys(caps.sources).length;
+  return {
+    title: "Model capabilities",
+    summary: known === 0 ? "nothing known" : `${known} of 6 known`,
+    rows: [
+      ["Reasoning", caps.reasoning + from("reasoning")],
+      ["Effort levels", levels + from("levels")],
+      ["Context window", (caps.contextWindow?.toLocaleString("en-US") ?? unknown) + from("contextWindow")],
+      ["Max output", (caps.maxOutput?.toLocaleString("en-US") ?? unknown) + from("maxOutput")],
+      ["Images", (caps.image === undefined ? unknown : caps.image ? "yes" : "no") + from("image")],
+      ["Price", (caps.price ? `$${caps.price.input} in / $${caps.price.output} out per 1M` : unknown) + from("price")],
+    ],
+  };
 }
 
 /** The one-line status: `✅ All OK` or `⚠️ 2 problems`. */

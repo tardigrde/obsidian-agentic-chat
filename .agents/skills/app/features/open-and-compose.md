@@ -15,6 +15,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | OPEN-7 | Click the attach button and it adds `@` and opens the note picker. | agreed 2026-12-04 | `test/e2e/specs/design-tokens.e2e.ts#opens the @ note picker from the attach button` |
 | OPEN-8 | Press Ctrl+W in the composer to delete the previous word and keep the chat pane open. | agreed 2026-12-04 | `test/e2e/specs/chat-ui-u3.e2e.ts#U3 #7: Ctrl+W in the composer deletes the previous word and keeps the pane open` |
 | OPEN-9 | On a phone in the sidebar drawer, the composer stays above the keyboard. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#lifts the composer above the keyboard in the sidebar drawer (U7 #1)` |
+| OPEN-10 | The effort knob offers only what the active model supports: Default (the provider decides), Off when the model can turn reasoning off, then its levels. A new install starts on Default. | draft | `test/e2e/specs/smoke.e2e.ts#mounts the chat view with a reachable composer and its toolbar`, `test/reasoning-effort.test.ts` |
 
 ## Sub-features
 
@@ -78,6 +79,7 @@ await $(".agentic-chat-send").click();
 | Composer clear of the desktop status bar; 12 px gap on a phone | `src/ui/chat-layout.ts#"composer-card"` (styles: `body:not(.is-phone) .agentic-chat-view`) | `test/e2e/specs/design-tokens.e2e.ts#keeps the composer card clear of the status bar on desktop (U2)` | `covered` |
 | Attach button opens the @ picker | `src/ui/composer-controller.ts#openMentionPicker` | `test/e2e/specs/design-tokens.e2e.ts#opens the @ note picker from the attach button` | `covered` |
 | Per-answer meta (time · tokens · cost) | `src/ui/format.ts#formatTurnMeta` | `test/e2e/specs/design-tokens.e2e.ts#shows the per-answer meta in the turn actions and no global usage line` | `covered` |
+| Effort knob: Default, Off, and the model's levels; click cycles | `src/ui/chat-chrome.ts#syncEffortKnob`; `src/llm/models.ts#thinkingChoices` | `test/e2e/specs/smoke.e2e.ts#mounts the chat view with a reachable composer and its toolbar`; `test/reasoning-effort.test.ts` (choices from a recorded LiteLLM probe, body sent) | `covered` |
 | Context ring (% only, no click) | `src/ui/chat-chrome.ts#syncContextRing` | `test/e2e/specs/smoke.e2e.ts#mounts the chat view with a reachable composer and its toolbar` | `partial` |
 | Enter sends while idle | `src/ui/chat-view.ts#buildLayout` | `test/e2e/specs/composer-paths.e2e.ts#sends with Enter while the agent is idle` | `covered` |
 | Enter steers while the agent runs | `src/ui/composer-input.ts#resolveComposerAction` | `test/e2e/specs/composer-paths.e2e.ts#steers after a successful tool call while the agent is running` | `covered` |
@@ -94,7 +96,7 @@ await $(".agentic-chat-send").click();
 | Active note pointer, no chip (path, selection, open notes; text not sent) (U7 #4) | `src/ui/context-builder.ts#activeNotePointer` | `test/e2e/specs/smoke.e2e.ts#shows no active-note chip for any note (the model gets a pointer, not a chip) (U7 #4)` (chip absence; the pointer text is `test/context-builder.test.ts#points at the active note without sending its text, and attaches explicit notes in full (U7 #4)`) | `covered` |
 | Ignored active note stays out | `src/ui/active-note.ts#autoActiveNotePath` | `test/e2e/specs/runtime-behavior.e2e.ts#does not auto-attach an ignored active note` | `covered` |
 | Remove an attachment chip | `src/ui/chat-view.ts#renderChips` | `test/ui/context-chip-renderer.test.ts#wires remove callbacks to the matching chip` (unit only) | `partial` |
-| Image attachment guard: one notice per drop; image input from the OpenRouter catalog | `src/ui/composer-controller.ts#noticeNoImages`; `src/llm/models.ts#modelInput` | `test/ui/composer-drop.test.ts#U3 #8: repeated drops of an image on a text-only model show one notice, not one per drop`; `test/models.test.ts#U3 #8 / U4 #6: image input unless the catalog says text-only; unknown models allow images` (no real-app drop) | `partial` |
+| Image attachment guard: one notice per drop; image input from the OpenRouter catalog | `src/ui/composer-controller.ts#noticeNoImages`; `src/llm/models.ts#buildModel` | `test/ui/composer-drop.test.ts#U3 #8: repeated drops of an image on a text-only model show one notice, not one per drop`; `test/models.test.ts#U3 #8 / U4 #6: image input unless the catalog says text-only; unknown models allow images` (no real-app drop) | `partial` |
 
 ## Gotchas
 

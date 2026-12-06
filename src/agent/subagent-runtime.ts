@@ -5,7 +5,7 @@ import type { Usage } from "@earendil-works/pi-ai";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { activeModelConfig, apiKeyForProvider, DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
-import { buildModel, type ModelConfig } from "../llm/models";
+import { resolveTurnModel, type ModelConfig } from "../llm/models";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { createVaultTools } from "../tools/vault-tools";
 import { createSubagentTool, SubagentRegistry, type SubagentBackgroundHooks } from "../tools/subagent-tool";
@@ -102,12 +102,13 @@ export class AgentSubagentRuntime {
       (tool) => resolveModePolicy(this.getMode(), settings.approval, tool.name).policy !== "deny",
     );
     const tools = filterChildTools(childTools, profile.toolAllowlist ?? []);
+    const turn = resolveTurnModel(childModelConfig(settings, profile.model), settings.thinkingLevel);
     const child = new Agent({
       streamFn: this.buildStreamFn(),
       initialState: {
         systemPrompt: childSystemPrompt(profile.systemPrompt, this.getResources().instructionsOverlay),
-        model: buildModel(childModelConfig(settings, profile.model)),
-        thinkingLevel: settings.thinkingLevel,
+        model: turn.model,
+        thinkingLevel: turn.level,
         tools,
         messages: [],
       },

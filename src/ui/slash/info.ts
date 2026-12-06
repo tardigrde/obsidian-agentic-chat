@@ -38,6 +38,7 @@ export async function runDoctor(ctx: SlashContext): Promise<void> {
     hasApiKey: ctx.service.hasProviderKey(),
     builtinSkillNames: BUILTIN_SKILL_NAMES,
     deprecations: deprecationsInUse(),
+    capabilities: ctx.service.getActiveModelCapabilities(),
   };
   const report = buildDoctorReport(input);
   ctx.renderDoctorReport(report);

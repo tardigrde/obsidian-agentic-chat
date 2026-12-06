@@ -43,6 +43,12 @@ export const DEPRECATIONS = {
     "hint",
     "removed slash commands (/mode, /history, /status, ...) answer with a pointer to their replacement",
   ),
+  "settings-thinking-off-default": {
+    what: "a thinkingLevel of off saved before 1.2 with an OpenAI-compatible or Ollama provider reads as default (it was the only choice and sent nothing)",
+    kind: "migration",
+    since: "1.2.0",
+    removeIn: "2.0.0",
+  },
 } satisfies Record<string, Deprecation>;
 
 export type DeprecationId = keyof typeof DEPRECATIONS;

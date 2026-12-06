@@ -1,8 +1,9 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
+import type { ThinkingChoice } from "../constants";
 import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approval-outcomes";
 import type { App, DataAdapter, Plugin } from "obsidian";
-import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { collectArtifactIdsFromMessages } from "../artifacts/artifact-references";
 import type { ActionAuditEvent } from "../agent/action-audit-types";
 import type { FileCheckpoint } from "../agent/checkpoint-types";
@@ -69,7 +70,7 @@ export class SessionWriteRegistry {
 export interface SessionDefaults {
   provider: string;
   modelId: string;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: ThinkingChoice;
 }
 
 export interface SessionInfo {
@@ -316,7 +317,7 @@ export class ObsidianSessionManager {
     });
   }
 
-  async appendThinkingLevelChange(thinkingLevel: ThinkingLevel): Promise<string> {
+  async appendThinkingLevelChange(thinkingLevel: ThinkingChoice): Promise<string> {
     return this.appendEntry<ThinkingLevelChangeSessionEntry>({
       type: "thinking_level_change",
       id: createEntryId(this.entries),

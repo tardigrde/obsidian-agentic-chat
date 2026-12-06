@@ -1,0 +1,148 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  mergeCapabilities,
+  parseLiteLLMModelGroup,
+  parseLlamaCppProps,
+  parseLMStudioModels,
+  parseModelList,
+  parseOllamaShow,
+  readEffortList,
+} from "../src/llm/capabilities";
+
+function fixture(name: string): unknown {
+  return JSON.parse(readFileSync(`test/fixtures/capabilities/${name}`, "utf8")) as unknown;
+}
+
+describe("LiteLLM /model_group/info (recorded from a real 1.112.2 proxy)", () => {
+  const body = fixture("litellm-model-group-info.json");
+
+  it("reads levels, limits, image support, and prices for a reasoning alias", () => {
+    expect(parseLiteLLMModelGroup(body, "gpt-reasoner")).toEqual({
+      reasoning: "yes",
+      levels: ["minimal", "low", "medium", "high"],
+      canDisable: false,
+      contextWindow: 272_000,
+      maxOutput: 128_000,
+      image: true,
+      price: { input: 0.25, output: 2, cacheRead: 0.03, cacheWrite: 0 },
+    });
+  });
+
+  it("reads a Claude alias as reasoning with no level list (unknown levels)", () => {
+    const answer = parseLiteLLMModelGroup(body, "claude-alias");
+    expect(answer?.reasoning).toBe("yes");
+    expect(answer?.levels).toBeUndefined();
+    expect(answer?.contextWindow).toBe(200_000);
+  });
+
+  it("treats a model missing from LiteLLM's cost map (all null) as no data, not as no reasoning", () => {
+    expect(parseLiteLLMModelGroup(body, "my-custom")).toEqual({});
+  });
+
+  it("reads a known non-reasoning model as no", () => {
+    expect(parseLiteLLMModelGroup(body, "plain-chat")?.reasoning).toBe("no");
+  });
+
+  it("answers nothing for a model the gateway does not list", () => {
+    expect(parseLiteLLMModelGroup(body, "missing")).toBeUndefined();
+  });
+});
+
+describe("a /models list, parsed by shape", () => {
+  it("LiteLLM's plain list gives context and max output", () => {
+    expect(parseModelList(fixture("litellm-v1-models.json"), "gpt-reasoner")).toMatchObject({ contextWindow: 272_000, maxOutput: 128_000 });
+  });
+
+  it("the OpenRouter shape gives levels, off, the default level, and prices", () => {
+    expect(parseModelList(fixture("openrouter-models.json"), "deepseek/deepseek-v4.1-flash-1017")).toMatchObject({
+      reasoning: "yes",
+      levels: ["low", "high", "max"],
+      canDisable: true,
+      defaultLevel: "high",
+      contextWindow: 1_048_576,
+      maxOutput: 384_000,
+      image: true,
+      price: { input: 0.02, output: 0.2 },
+    });
+  });
+
+  it("the models.dev / Vercel shape gives levels from reasoning_options", () => {
+    const body = fixture("vercel-models.json");
+    expect(parseModelList(body, "anthropic/claude-fable-5")).toMatchObject({
+      reasoning: "yes",
+      levels: ["low", "medium", "high", "xhigh", "max"],
+      canDisable: false,
+      contextWindow: 1_000_000,
+      maxOutput: 128_000,
+    });
+    expect(parseModelList(body, "alibaba/qwen-3-32b")).toMatchObject({ levels: ["low", "medium", "high"], canDisable: true });
+  });
+});
+
+describe("local servers (shapes from their API docs)", () => {
+  it("Ollama /api/show gives thinking values, the default, and the context length", () => {
+    expect(parseOllamaShow(fixture("ollama-show.json"))).toEqual({
+      reasoning: "yes",
+      levels: ["low", "medium", "high"],
+      canDisable: false,
+      defaultLevel: "medium",
+      contextWindow: 40_960,
+      image: false,
+    });
+  });
+
+  it("LM Studio: on/off says it reasons and can turn off, with no levels; levels when listed", () => {
+    const body = fixture("lmstudio-models.json");
+    expect(parseLMStudioModels(body, "deepseek-r1")).toMatchObject({ reasoning: "yes", contextWindow: 131_072, image: false });
+    expect(parseLMStudioModels(body, "deepseek-r1")?.levels).toBeUndefined();
+    expect(parseLMStudioModels(body, "openai/gpt-oss-20b")).toMatchObject({ levels: ["low", "medium", "high"], defaultLevel: "medium" });
+  });
+
+  it("llama.cpp /props gives the template's levels and the context size", () => {
+    expect(parseLlamaCppProps(fixture("llamacpp-props.json"))).toEqual({
+      reasoning: "yes",
+      levels: ["low", "medium", "high"],
+      canDisable: true,
+      contextWindow: 8192,
+      image: false,
+    });
+  });
+
+  it("ignores a body that is not the server's shape", () => {
+    expect(parseLlamaCppProps({ data: [] })).toBeUndefined();
+    expect(parseOllamaShow("nope")).toBeUndefined();
+  });
+});
+
+describe("mergeCapabilities", () => {
+  it("takes each field from the first source that answers it, and records the source", () => {
+    const merged = mergeCapabilities([
+      { source: "settings", answer: { contextWindow: 32_000 } },
+      { source: "LiteLLM /model_group/info", answer: { reasoning: "yes", levels: ["low", "high"], contextWindow: 200_000 } },
+      { source: "OpenRouter catalog", answer: { reasoning: "no", maxOutput: 8000 } },
+    ]);
+    expect(merged).toMatchObject({ reasoning: "yes", levels: ["low", "high"], contextWindow: 32_000, maxOutput: 8000 });
+    expect(merged.sources).toEqual({
+      contextWindow: "settings",
+      reasoning: "LiteLLM /model_group/info",
+      levels: "LiteLLM /model_group/info",
+      maxOutput: "OpenRouter catalog",
+    });
+  });
+
+  it("keeps unknown and no apart: nothing answered stays unknown", () => {
+    expect(mergeCapabilities([{ source: "gateway /models", answer: {} }]).reasoning).toBe("unknown");
+  });
+});
+
+describe("readEffortList", () => {
+  it("orders levels on our ladder and reads none, off, and false as can-disable", () => {
+    expect(readEffortList(["max", "high", "low", "none"])).toMatchObject({ levels: ["low", "high", "max"], canDisable: true });
+    expect(readEffortList([false, "high"])).toMatchObject({ levels: ["high"], canDisable: true });
+  });
+
+  it("drops words it does not know", () => {
+    expect(readEffortList(["ultra", "medium"]).levels).toEqual(["medium"]);
+  });
+});

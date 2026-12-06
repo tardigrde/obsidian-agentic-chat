@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
+  agentThinkingLevel,
   buildModel,
-  clampThinkingLevel,
+  clampThinkingChoice,
   formatContextWindow,
   listOpenAICompatibleModels,
   listOpenRouterModels,
   ModelListError,
-  supportedThinkingLevels,
+  thinkingChoices,
   type ModelConfig,
 } from "../src/llm/models";
-import { clearPricingCacheForTests, seedPricingCacheForTests } from "../src/llm/pricing-cache";
+import { clearPricingCacheForTests, seedPricingCacheForTests, type CompactModelInfo } from "../src/llm/pricing-cache";
+
+function catalogRow(id: string, overrides: Partial<CompactModelInfo> = {}): CompactModelInfo {
+  return { id, n: id, c: 128_000, m: 16_384, pi: 0, po: 0, pr: 0, pw: 0, t: 1, re: 1, tlm: null, ...overrides };
+}
 
 const PRIVACY = { denyDataCollection: true, requireZDR: true, allowFallbacks: false };
 
@@ -96,83 +100,76 @@ describe("formatContextWindow", () => {
   });
 });
 
-describe("supportedThinkingLevels", () => {
-  it("offers only off for a non-reasoning model", () => {
-    const ollama = buildModel(config({ provider: "ollama" }));
-    expect(supportedThinkingLevels(ollama)).toEqual(["off"]);
+describe("thinkingChoices", () => {
+  it("offers only off for a model the catalog says does not reason", () => {
+    seedPricingCacheForTests({ "openai/gpt-4o-mini": catalogRow("openai/gpt-4o-mini", { re: 0 }) });
+    expect(thinkingChoices(config({ modelId: "openai/gpt-4o-mini" }))).toEqual(["off"]);
+    clearPricingCacheForTests();
   });
 
-  it("offers the full ladder for a reasoning model with no level map", () => {
-    expect(supportedThinkingLevels({ reasoning: true })).toEqual([
-      "off",
-      "minimal",
-      "low",
-      "medium",
-      "high",
-      "xhigh",
-      "max",
-    ]);
+  it("offers default, off, and the whole ladder on OpenRouter when the catalog lists no levels", () => {
+    clearPricingCacheForTests();
+    expect(thinkingChoices(config({}))).toEqual(["default", "off", "minimal", "low", "medium", "high", "xhigh", "max"]);
   });
 
-  it("drops levels the thinkingLevelMap marks null (unsupported)", () => {
-    const map: Partial<Record<ThinkingLevel, string | null>> = {
-      minimal: "low",
-      low: "low",
-      medium: "medium",
-      high: "high",
-      xhigh: null,
-    };
-    expect(supportedThinkingLevels({ reasoning: true, thinkingLevelMap: map })).toEqual([
-      "off",
-      "minimal",
-      "low",
-      "medium",
-      "high",
-    ]);
+  it("offers exactly the catalog's levels, including max, and off only where none is listed", () => {
+    seedPricingCacheForTests({
+      "deepseek/deepseek-v4.1-flash": catalogRow("deepseek/deepseek-v4.1-flash", { re: 1, tlm: { off: "none", low: "low", high: "high", max: "max" } as never }),
+    });
+    expect(thinkingChoices(config({ modelId: "deepseek/deepseek-v4.1-flash" }))).toEqual(["default", "off", "low", "high", "max"]);
+    clearPricingCacheForTests();
   });
 
-  it("keeps missing map entries (provider default applies)", () => {
-    const map: Partial<Record<ThinkingLevel, string | null>> = { xhigh: null };
-    const levels = supportedThinkingLevels({ reasoning: true, thinkingLevelMap: map });
-    expect(levels).not.toContain("xhigh");
-    expect(levels).toContain("high");
-    expect(levels[0]).toBe("off");
-  });
-
-  it("does NOT advertise xhigh when the map lacks an explicit xhigh key (opt-in)", () => {
-    // A map present without an xhigh entry: every other level's missing key
-    // means "provider default", but xhigh is opt-in, so it must stay unlisted —
-    // otherwise the UI would offer xhigh and clamp would pass it through.
-    const map: Partial<Record<ThinkingLevel, string | null>> = { high: "high" };
-    const levels = supportedThinkingLevels({ reasoning: true, thinkingLevelMap: map });
-    expect(levels).not.toContain("xhigh");
-    expect(levels).toContain("high");
-  });
-
-  it("advertises xhigh only when the map has an explicit xhigh entry", () => {
-    const map: Partial<Record<ThinkingLevel, string | null>> = { xhigh: "xhigh" };
-    expect(supportedThinkingLevels({ reasoning: true, thinkingLevelMap: map })).toContain("xhigh");
+  it("offers default and low/medium/high for an unknown gateway model, and no off", () => {
+    clearPricingCacheForTests();
+    expect(thinkingChoices(config({ provider: "openai-compatible", modelId: "my-custom" }))).toEqual(["default", "low", "medium", "high"]);
+    expect(thinkingChoices(config({ provider: "ollama", modelId: "qwen3" }))).toEqual(["default", "low", "medium", "high"]);
   });
 });
 
-describe("clampThinkingLevel", () => {
-  it("returns the requested level when supported", () => {
-    expect(clampThinkingLevel("high", ["off", "low", "high"])).toBe("high");
+describe("buildModel thinking map", () => {
+  it("default sends no effort: off maps to null, so no field names one", () => {
+    clearPricingCacheForTests();
+    const model = buildModel(config({ provider: "openai-compatible", modelId: "my-custom" }), "default");
+    expect(model.reasoning).toBe(true);
+    expect(model.thinkingLevelMap).toMatchObject({ off: null, low: "low", medium: "medium", high: "high", minimal: null, xhigh: null, max: null });
+    expect(model.compat?.supportsReasoningEffort).toBe(true);
   });
 
-  it("clamps downward to the nearest supported level", () => {
-    // xhigh unsupported → fall to high
-    expect(clampThinkingLevel("xhigh", ["off", "low", "high"])).toBe("high");
-    // medium unsupported → fall to low
-    expect(clampThinkingLevel("medium", ["off", "low", "high"])).toBe("low");
+  it("off sends the disable value only where the model can turn reasoning off", () => {
+    clearPricingCacheForTests();
+    expect(buildModel(config({}), "off").thinkingLevelMap?.off).toBe("none");
+    expect(buildModel(config({}), "default").thinkingLevelMap?.off).toBeNull();
+  });
+});
+
+describe("clampThinkingChoice", () => {
+  const offered = ["default", "off", "low", "high"] as const;
+
+  it("returns the choice when the model offers it", () => {
+    expect(clampThinkingChoice("high", [...offered])).toBe("high");
+    expect(clampThinkingChoice("off", [...offered])).toBe("off");
   });
 
-  it("falls back to off when nothing equal-or-lower is supported", () => {
-    expect(clampThinkingLevel("low", ["off", "high"])).toBe("off");
+  it("clamps a level down to the nearest offered level", () => {
+    expect(clampThinkingChoice("xhigh", [...offered])).toBe("high");
+    expect(clampThinkingChoice("medium", [...offered])).toBe("low");
   });
 
-  it("always resolves off for a non-reasoning model's supported set", () => {
-    expect(clampThinkingLevel("xhigh", ["off"])).toBe("off");
+  it("falls back to default when nothing at or below is offered, or off is not offered", () => {
+    expect(clampThinkingChoice("minimal", [...offered])).toBe("default");
+    expect(clampThinkingChoice("off", ["default", "low"])).toBe("default");
+  });
+
+  it("resolves off for a model that does not reason", () => {
+    expect(clampThinkingChoice("xhigh", ["off"])).toBe("off");
+    expect(clampThinkingChoice("default", ["off"])).toBe("off");
+  });
+
+  it("runs the agent loop at off for both default and off", () => {
+    expect(agentThinkingLevel("default")).toBe("off");
+    expect(agentThinkingLevel("off")).toBe("off");
+    expect(agentThinkingLevel("high")).toBe("high");
   });
 });
 
@@ -343,7 +340,6 @@ describe("buildModel — OpenAI-compatible", () => {
     );
     expect(model.provider).toBe("openai-compatible");
     expect(model.baseUrl).toBe("http://localhost:3000/api");
-    expect(model.reasoning).toBe(false);
     expect(model.cost.input).toBe(0);
     expect(model.compat?.openRouterRouting).toBeUndefined();
     // Usage arrives in the stream's last chunk; the request asks for it.
@@ -373,8 +369,8 @@ describe("buildModel — OpenAI-compatible", () => {
     );
 
     expect(model.contextWindow).toBe(0);
-    // An unknown window stays 0 (no guessed 128k) and keeps reasoning off.
-    expect(model.reasoning).toBe(false);
+    // An unknown window stays 0 (no guessed 128k); an unknown output cap sends none.
+    expect(model.maxTokens).toBe(0);
   });
 
   it("uses the explicit context-window override when set", () => {
