@@ -5,4 +5,5 @@ export function buildReviewPrompt(input: {
   out: string;
   focus: string;
   ciPrFile?: string | null;
+  rules?: string | null;
 }): string;

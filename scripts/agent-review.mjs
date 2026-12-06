@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { readNameOnly, readPatchId, touchesSrcFiles } from "./check-review-gate.mjs";
 import { delegatePermissions, gitGuardEnv } from "./delegate-config.mjs";
 import { render as renderFinder, waitForJob, findingsFor } from "./delegate-opencode.mjs";
@@ -29,6 +29,16 @@ import { parseFinder, renderVerdict, validateReview } from "./verdict.mjs";
 export const STATUS_CONTEXT = "review/verdict";
 export const REVIEWER_PREFIX = "agent-review";
 const MAX_INLINE = 20;
+const LOG_LIMIT = 200_000;
+
+/** What the bot says when the review did not finish. Fixed text only: the verifier's output is PR-controlled and the gate trusts this bot. */
+export const FAILURES = {
+  nothing: "the verifier wrote no review",
+  incomplete: "the verifier's review was incomplete or unproven",
+};
+export function failureComment(kind) {
+  return `Agent review did not finish: ${FAILURES[kind] ?? "an error"}. See the job log of the agent-review run; run it again after a fix.\n`;
+}
 const oneLine = (text, max) => {
   const flat = String(text ?? "").replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
@@ -51,6 +61,14 @@ export function inlineComments(review) {
         "Reply with `Fixed in <sha>: <what>`, `Not a bug: <why>`, or `Partly fixed in <sha>: <what>; the rest is not worth it: <why>`, then resolve this thread.",
       ].join("\n"),
     }));
+}
+
+/** The confirmed findings as list lines. Every line starts with "- ", so none can read as a `Verdict:` field. */
+export function fallbackLines(review) {
+  return (review?.findings ?? [])
+    .filter((finding) => finding?.status === "confirmed")
+    .map((finding) => `- \`${oneLine(finding.file, 80)}:${oneLine(finding.line, 8)}\` ${oneLine(finding.claim, 300)}`)
+    .join("\n");
 }
 
 /** The commit status for a rendered verdict comment. */
@@ -113,16 +131,24 @@ function runAgent({ user, work, env, prompt, model, title, timeoutSeconds, logFi
     const args = ["-n", "-u", user, "-H", "env", "-i", ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
       "opencode", "run", "--standalone", "--archived", "--title", title, "--model", model];
     const child = spawn("sudo", args, { cwd: work, stdio: ["pipe", "pipe", "pipe"], detached: true }); // NOSONAR:S4036 -- sudo from PATH on the runner.
+    // Only a bounded tail: the verifier runs PR code that can print without limit.
     let log = "";
-    const take = (chunk) => { log += chunk.toString(); };
+    const take = (chunk) => { log = (log + chunk.toString()).slice(-LOG_LIMIT); };
     child.stdout.on("data", take);
     child.stderr.on("data", take);
     const timer = setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ } }, timeoutSeconds * 1000);
-    child.on("close", (code) => {
+    let settled = false;
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       writeFileSync(logFile, redact(log));
-      resolve(code ?? 1);
-    });
+      resolve(code);
+    };
+    child.on("close", (code) => finish(code ?? 1));
+    child.on("error", () => finish(1));
+    // sudo or opencode can exit before it reads the prompt: that is a failed run, not a crash.
+    child.stdin.on("error", () => {});
     child.stdin.end(prompt);
   });
 }
@@ -181,11 +207,15 @@ async function main() {
     const inline = await ghAll(`/repos/${repository}/pulls/${pr}/comments`, token);
     findings = findingsFor(inline.map((comment) => ({ login: comment.user?.login, commit_id: comment.commit_id, path: comment.path, line: comment.line, original_line: comment.original_line, body: comment.body })), head);
   }
-  writeFileSync(path.join(logs, `opencode-${pr}.md`), renderFinder(state, findings, waited));
+  // Kept in memory: the verifier owns this directory and could replace the file.
+  const finderText = renderFinder(state, findings, waited);
+  writeFileSync(path.join(logs, `opencode-${pr}.md`), finderText);
+  const trusted = process.env.TRUSTED_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const rules = [readFileSync(path.join(trusted, "AGENTS.md"), "utf8"), readFileSync(path.join(trusted, ".agents/skills/verify-pr/SKILL.md"), "utf8")].join("\n\n---\n\n");
 
   const edit = out;
   const permissions = delegatePermissions({ mode: "review", main: work, edit });
-  const prompt = buildReviewPrompt({ pr, work, head, out, focus: "the whole PR", ciPrFile: prFile });
+  const prompt = buildReviewPrompt({ pr, work, head, out, focus: "the whole PR", ciPrFile: prFile, rules });
   const logFile = path.join(logs, `review-${pr}.log`);
   const code = await runAgent({
     user, work, prompt, model, title: `review ${pr}`, logFile,
@@ -193,11 +223,12 @@ async function main() {
     env: agentEnv({ home: `/home/${user}`, pathEnv: process.env.AGENT_PATH || process.env.PATH, port, token: proxyToken, permissions }),
   });
 
-  const fail = async (reason) => {
-    let tail = "";
-    try { tail = createRedactor().redact(readFileSync(logFile, "utf8").split("\n").slice(-20).join("\n")); } catch { /* no log */ }
-    await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: `Agent review did not finish: ${reason}\n\n\`\`\`\n${tail}\n\`\`\`\n` });
-    await api("POST", `/repos/${repository}/statuses/${head}`, token, { state: "error", context: STATUS_CONTEXT, description: oneLine(`agent review did not finish: ${reason}`, 140) });
+  const fail = async (kind) => {
+    // The log tail goes to the job log only. A PR can make the verifier print anything, and the
+    // gate trusts this bot's comments: never copy verifier output into a comment.
+    try { console.error(createRedactor().redact(readFileSync(logFile, "utf8").split("\n").slice(-20).join("\n"))); } catch { /* no log */ }
+    await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: failureComment(kind) });
+    await api("POST", `/repos/${repository}/statuses/${head}`, token, { state: "error", context: STATUS_CONTEXT, description: oneLine(`agent review did not finish: ${FAILURES[kind]}`, 140) });
     process.exitCode = 1;
   };
 
@@ -205,18 +236,30 @@ async function main() {
   try {
     review = JSON.parse(readFileSync(path.join(work, out), "utf8"));
   } catch {
-    return fail(`no review written (exit ${code})`);
+    console.error(`agent-review: no review file (exit ${code})`);
+    return fail("nothing");
   }
-  const errors = validateReview(review, parseFinder(readFileSync(path.join(logs, `opencode-${pr}.md`), "utf8")));
-  if (errors.length > 0) return fail(`the review is not complete: ${errors.slice(0, 3).join("; ")}`);
+  const finder = parseFinder(finderText);
+  const errors = validateReview(review, finder);
+  if (errors.length > 0) {
+    console.error(`agent-review: the review is not complete:\n${errors.slice(0, 5).join("\n")}`);
+    return fail("incomplete");
+  }
 
-  const verdict = renderVerdict({ head, patch, reviewer, finder: parseFinder(readFileSync(path.join(logs, `opencode-${pr}.md`), "utf8")), review });
+  const verdict = renderVerdict({ head, patch, reviewer, finder, review });
   await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: verdict });
+  // The status first: the gate must get its result even when the inline threads cannot be placed.
+  await api("POST", `/repos/${repository}/statuses/${head}`, token, { ...statusForVerdict(verdict), context: STATUS_CONTEXT });
   const threads = inlineComments(review);
   if (threads.length > 0) {
-    await api("POST", `/repos/${repository}/pulls/${pr}/reviews`, token, { commit_id: head, event: "COMMENT", body: "Agent review findings. Each thread needs one reply and a resolve (AGENTS.md).", comments: threads });
+    try {
+      await api("POST", `/repos/${repository}/pulls/${pr}/reviews`, token, { commit_id: head, event: "COMMENT", body: "Agent review findings. Each thread needs one reply and a resolve (AGENTS.md).", comments: threads });
+    } catch (error) {
+      // One line outside the diff makes GitHub refuse the whole review (422): list the findings instead.
+      console.error(`agent-review: inline threads refused: ${error.message}`);
+      await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: `Agent review findings (could not be placed inline):\n${fallbackLines(review)}\nReply to each with \`Fixed in <sha>\`, \`Not a bug\`, or \`Partly fixed\`.\n` });
+    }
   }
-  await api("POST", `/repos/${repository}/statuses/${head}`, token, { ...statusForVerdict(verdict), context: STATUS_CONTEXT });
   console.log(`agent-review: ${verdict.split("\n")[0]}; ${threads.length} inline thread(s)`);
 }
 

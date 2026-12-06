@@ -36,7 +36,8 @@ jobs:
     if: github.actor == github.repository_owner
     runs-on: ubuntu-latest
     environment: agent-review
-    timeout-minutes: 60
+    # The finder wait (up to 1800 s) plus the verifier (up to 2400 s) must fit.
+    timeout-minutes: 100
     permissions:
       contents: read
       pull-requests: write
