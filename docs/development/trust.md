@@ -9,7 +9,11 @@ and a **regression gate**.
 
 The rules are in [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/AGENTS.md#rules),
 the one rules list. This page explains how the witness and the review enforce
-rules 1, 10, and 11.
+rules 1 and 8 (rule 1 includes `no-behavior-change`).
+
+CI calls no model except the CI reviewer (`agent-review.yml`), whose key lives in a
+protected Environment behind a proxy (below). Every other CI job is deterministic. The
+test manifest check enforces that every test file is listed in `test/manifest.json`.
 
 ## The witness contract
 

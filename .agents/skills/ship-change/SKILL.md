@@ -89,4 +89,4 @@ implementation, or would be deleted right after it proved the fix.
 ## After the change
 
 A reviewer agent posts one verdict after CI is green (`@verify-pr`). Merge
-follows AGENTS.md rule 12.
+follows AGENTS.md rule 9.
