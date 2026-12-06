@@ -105,6 +105,15 @@ describe("check-review-gate: lanes and pending (M0)", () => {
       // An indentation-only change is a different diff: the old verdict must not apply to it.
       expect(readPatchId(base, narrow, dir)).not.toBe(readPatchId(base, wide, dir));
       expect(readPatchId(base, "0".repeat(40), dir)).toBeNull();
+      // Two different contents of one binary file are two different diffs.
+      const binary = (name: string, bytes: number[]) => {
+        git("checkout", "-q", "-B", name, base);
+        writeFileSync(path.join(dir, "x.bin"), Buffer.from(bytes));
+        git("add", "x.bin");
+        git("commit", "-qm", name);
+        return git("rev-parse", "HEAD");
+      };
+      expect(readPatchId(base, binary("bin1", [0, 1, 2, 3]), dir)).not.toBe(readPatchId(base, binary("bin2", [0, 9, 9, 9]), dir));
       // The same change on a base that moved the hunk (a line added far above) keeps its id:
       // line numbers and blob hashes are not part of it.
       const moved = commit("moved", base, withLine9("line9: 1", "top: 0\n"));

@@ -309,7 +309,8 @@ export function readPatchId(base, head, cwd = process.cwd()) {
   try {
     const diff = execFileSync( // NOSONAR:S6350 -- base and head SHAs are validated by the caller.
       "git", // NOSONAR:S4036 -- git is the repository tool, resolved from PATH in CI.
-      ["diff", `${base}...${head}`],
+      // --binary: without it a binary file is one "differ" line and two contents share an id.
+      ["diff", "--binary", `${base}...${head}`],
       { cwd, encoding: "utf8", maxBuffer: 50 * 1024 * 1024 },
     );
     if (diff.trim() === "") return null;

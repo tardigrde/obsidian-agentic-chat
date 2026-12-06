@@ -117,7 +117,7 @@ do_review() { # <pr> <worktree-name> <focus>
   # The diff key: a verdict stays valid at any head with the same diff (git patch-id).
   PR_BASE=$(gh pr view "$PR" --json baseRefOid -q .baseRefOid)
   git -C "$MAIN" fetch -q origin main || die "cannot fetch main"
-  PATCH=$( (git -C "$W" diff "$PR_BASE...$HEAD" | git patch-id --verbatim | cut -d' ' -f1) 2>/dev/null || true)
+  PATCH=$( (git -C "$W" diff --binary "$PR_BASE...$HEAD" | git patch-id --verbatim | cut -d' ' -f1) 2>/dev/null || true)
   [ "$HEAD" = "$PR_HEAD" ] || die "worktree head ${HEAD:0:7} is not PR head ${PR_HEAD:0:7}"
   ci_green "$PR" || die "ci and e2e have not both passed at ${HEAD:0:7}; review after they are green"
   if has_verdict "$PR" "${HEAD:0:7}"; then
