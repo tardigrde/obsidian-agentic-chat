@@ -24,6 +24,12 @@ is an assertion; green follows. It rejects a loader/parser/compiler error, a
 `TypeError` counts if the test file is identical at the base. Commit the source
 first; the report is `logs/witness/<ts>/report.md`.
 
+With no block in the PR body, CI computes it: the changed `test/**/*.test.ts` files are
+the candidates, every changed `src/` file is reverted at once, and when that dies in
+the loader (a new module) one source file at a time. The first assertion-level red
+that turns green is the witness. A PR with a `src/` change and no changed test fails
+with one line. The block below is the override, for a PR where the computed choice is wrong.
+
 CI runs one PR-body block against the PR's base commit, with the base's verifier
 scripts (the PR cannot replace its judge):
 

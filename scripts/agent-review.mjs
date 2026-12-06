@@ -23,7 +23,7 @@ import { readNameOnly, readPatchId, touchesSrcFiles } from "./check-review-gate.
 import { delegatePermissions, gitGuardEnv } from "./delegate-config.mjs";
 import { buildReviewPrompt } from "./review-prompt.mjs";
 import { createRedactor } from "./redact-log.mjs";
-import { parseFinder, renderVerdict, validateReview } from "./verdict.mjs";
+import { renderVerdict, validateReview } from "./verdict.mjs";
 
 export const STATUS_CONTEXT = "review/verdict";
 export const REVIEWER_PREFIX = "agent-review";
@@ -204,9 +204,6 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  // No finder runs any more: the verifier's own findings decide.
-  const finderText = "OpenCode job: none\n";
-  writeFileSync(path.join(logs, `opencode-${pr}.md`), finderText);
   const trusted = process.env.TRUSTED_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const rules = [readFileSync(path.join(trusted, "AGENTS.md"), "utf8"), readFileSync(path.join(trusted, ".agents/skills/verify-pr/SKILL.md"), "utf8")].join("\n\n---\n\n");
 
@@ -236,14 +233,13 @@ async function main() {
     console.error(`agent-review: no review file (exit ${code})`);
     return fail("nothing");
   }
-  const finder = parseFinder(finderText);
-  const errors = validateReview(review, finder);
+  const errors = validateReview(review);
   if (errors.length > 0) {
     console.error(`agent-review: the review is not complete:\n${errors.slice(0, 5).join("\n")}`);
     return fail("incomplete");
   }
 
-  const verdict = renderVerdict({ head, patch, reviewer, finder, review });
+  const verdict = renderVerdict({ head, patch, reviewer, review });
   await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: verdict });
   // The status first: the gate must get its result even when the inline threads cannot be placed.
   await api("POST", `/repos/${repository}/statuses/${head}`, token, { ...statusForVerdict(verdict), context: STATUS_CONTEXT });

@@ -10,6 +10,7 @@ export interface WitnessSpec {
 export type WitnessDecision =
   | { action: "run"; spec: WitnessSpec }
   | { action: "removal"; spec: WitnessSpec }
+  | { action: "computed"; tests: string[]; sources: string[] }
   | { action: "refactor"; reason: string }
   | { action: "skip"; reason: string }
   | { action: "fail"; reason: string; spec?: WitnessSpec };
@@ -39,3 +40,5 @@ export function witnessDecision(input: {
 }): WitnessDecision;
 export function checkRemoval(input: { base: string; spec: WitnessSpec; cwd?: string }): RemovalResult;
 export function checkRefactor(input: { base: string; cwd?: string; bundle?: (dir: string) => string }): RefactorResult;
+export function computedTests(changedFiles: string[], root?: string): string[];
+export function proveComputed(input: { tests: string[]; sources: string[]; run: (test: string, sources: string[]) => number }): { ok: boolean; test?: string; sources?: string[]; tried: string[] };

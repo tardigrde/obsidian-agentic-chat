@@ -216,6 +216,32 @@ function specSignature(spec) {
   });
 }
 
+/** Changed or added test files that still exist at the head: the candidates for a computed witness. */
+export function computedTests(changedFiles, root = process.cwd()) {
+  return changedFiles
+    .map((file) => String(file).replaceAll("\\", "/"))
+    .filter((file) => /^test\/[^/].*\.test\.ts$/.test(file) && !file.includes("..") && isRepoFile(root, file))
+    .slice(0, 8);
+}
+
+/**
+ * Run the verifier for a computed witness: every changed src/ file reverted at once;
+ * when that fails (a new module is gone, so the red run dies in the loader), retry one
+ * source file at a time. The first PASS is the witness. `run(testFile, sources)` returns
+ * the verifier's exit status.
+ */
+export function proveComputed({ tests, sources, run }) {
+  const tried = [];
+  for (const test of tests) {
+    const groups = [sources, ...(sources.length > 1 ? sources.slice(0, 10).map((source) => [source]) : [])];
+    for (const group of groups) {
+      tried.push(`${test} / ${group.length === sources.length ? "all src" : group[0]}`);
+      if (run(test, group) === 0) return { ok: true, test, sources: group, tried };
+    }
+  }
+  return { ok: false, tried };
+}
+
 export function witnessDecision({ body, labels = [], root = process.cwd(), changedFiles = [] }) {
   const normalizedLabels = labels.map((label) => label.trim().toLowerCase()).filter(Boolean);
   const requiresWitness = normalizedLabels.some((label) => BEHAVIOR_LABELS.has(label));
@@ -243,6 +269,10 @@ export function witnessDecision({ body, labels = [], root = process.cwd(), chang
       };
     }
     if (changedSources.length > 0 && !optedOut) {
+      // No block: compute the evidence from the diff (plan 4.8). The changed test files
+      // are the witness candidates; the changed src/ files are what gets reverted.
+      const tests = computedTests(changedFiles, root);
+      if (tests.length > 0) return { action: "computed", tests, sources: changedSources };
       return {
         action: "fail",
         reason: `this PR changes ${changedSources[0]} plus ${Math.max(0, changedSources.length - 1)} other source file(s), so it needs a witness block or the ${OPT_OUT_LABEL} label`,
@@ -465,6 +495,23 @@ function main() {
       console.log(`  ${result.ok ? "ok  " : "FAIL"} ${result.check} (${result.detail})`);
     }
     process.exitCode = removal.verdict === "PASS" ? 0 : 1;
+    return;
+  }
+
+  if (decision.action === "computed") {
+    const verifier = fileURLToPath(new URL("./verify-witness.mjs", import.meta.url));
+    const run = (testFile, sources) => {
+      console.log(`witness: computed from the diff: ${testFile} with ${sources.length === decision.sources.length ? "every changed src/ file" : sources[0]} reverted against ${base}`);
+      const reportDir = path.resolve("logs/witness/ci");
+      const result = spawnSync(process.execPath, [verifier, "--base", base, "--test-file", testFile, ...sources.flatMap((source) => ["--src", source]), "--report-dir", reportDir], { stdio: "inherit" });
+      return result.status ?? 1;
+    };
+    const proof = proveComputed({ tests: decision.tests, sources: decision.sources, run });
+    if (proof.ok) {
+      console.log(`witness: computed witness PASS (${proof.test}; reverted ${proof.sources.join(", ")})`);
+      return;
+    }
+    fail(`no test fails when the changed src/ files are reverted (tried ${proof.tried.length} combination(s)); add a test that fails without your change, or a witness block in the PR body`);
     return;
   }
 
