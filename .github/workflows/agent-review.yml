@@ -1,0 +1,138 @@
+name: Agent review
+
+# The CI reviewer (Factory v3, plan 4.4). It writes the verdict that the `review`
+# gate reads: a comment (`Reviewer: agent-review ...`), one inline thread per
+# confirmed finding, and the `review/verdict` status.
+#
+# Who can start it: the repository owner by hand (`workflow_dispatch`), or by
+# itself when `CI` finished green on a PR that the owner opened in this repository.
+# Both run this file from `main`, so a PR cannot change it, and the Environment
+# `agent-review` (branch `main` only) is the only place the key lives.
+#
+# The PR code is data: it is checked out next to the trusted scripts, copied to a
+# workspace of another unix user (`agentrun`), and the verifier runs there with no
+# GitHub token and no real model key. The key sits in a small proxy that runs as
+# a third user (`nobody`); the verifier gets the proxy URL and a one-run token
+# (`scripts/key-proxy.mjs`). `/proc/<pid>/environ` of another user is not readable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to review
+        required: true
+        type: string
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-review-${{ github.event.workflow_run.head_branch || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >
+      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.actor.login == github.repository_owner &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       !startsWith(github.event.workflow_run.head_branch, 'renovate/') &&
+       !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    runs-on: ubuntu-latest
+    environment: agent-review
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+      checks: read
+    steps:
+      - name: Which pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          INPUT_PR: ${{ inputs.pr }}
+          RUN_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+          number="${INPUT_PR:-$RUN_PR}"
+          [[ "$number" =~ ^[0-9]+$ ]] || { echo "no pull request for this run"; exit 1; }
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .head.sha)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the trusted scripts (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Check out the PR head (data only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Prepare the verifier's workspace
+        run: |
+          set -euo pipefail
+          sudo useradd -m -s /bin/bash agentrun
+          sudo mkdir -p /home/agentrun/work
+          sudo cp -a pr/. /home/agentrun/work/
+          sudo chown -R agentrun:agentrun /home/agentrun/work
+          # The runner user writes the finder state and the PR text; the verifier writes its JSON.
+          sudo -u agentrun mkdir -p /home/agentrun/work/logs/delegate
+          sudo chmod 1777 /home/agentrun/work/logs/delegate
+          git config --global --add safe.directory /home/agentrun/work
+          sudo -u agentrun -H env "PATH=$PATH" npm ci --ignore-scripts --prefix /home/agentrun/work
+          sudo env "PATH=$PATH" npm install --global --ignore-scripts "@opencode/cli@2.4.2"
+          opencode --version
+
+      - name: Start the key proxy (the only step that holds the key)
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          set -euo pipefail
+          token=$(openssl rand -hex 24)
+          echo "::add-mask::$token"
+          echo "PROXY_TOKEN=$token" >> "$GITHUB_ENV"
+          key="$OPENCODE_API_KEY"
+          unset OPENCODE_API_KEY
+          rm -f /tmp/key-proxy.port
+          printf '{"key":"%s","token":"%s"}\n' "$key" "$token" \
+            | setsid sudo -n -u nobody -H env "PATH=$PATH" node "$GITHUB_WORKSPACE/trusted/scripts/key-proxy.mjs" \
+                --port-file /tmp/key-proxy.port --ttl 3600 > /tmp/key-proxy.log 2>&1 &
+          for _ in $(seq 1 40); do
+            [[ -s /tmp/key-proxy.port ]] && break
+            sleep 0.5
+          done
+          [[ -s /tmp/key-proxy.port ]] || { cat /tmp/key-proxy.log; exit 1; }
+          echo "PROXY_PORT=$(cat /tmp/key-proxy.port)" >> "$GITHUB_ENV"
+
+      - name: Review (no key in this step)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+          WORK_DIR: /home/agentrun/work
+          AGENT_PATH: ${{ env.PATH }}
+        run: node trusted/scripts/agent-review.mjs
+
+      - name: Stop the key proxy
+        if: always()
+        run: sudo pkill -u nobody -f key-proxy.mjs || true

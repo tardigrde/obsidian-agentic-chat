@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+/* eslint-disable no-console -- CLI prints the prompt. */
+/**
+ * The verifier prompt, shared by the local reviewer (`scripts/delegate.sh review`)
+ * and the CI reviewer (`.github/workflows/agent-review.yml`), so the two cannot
+ * drift apart.
+ *
+ *   node scripts/review-prompt.mjs <pr> <work-dir> <head> <out-json> "<focus>" [--ci <pr-text-file>]
+ *
+ * `--ci`: the agent has no `gh` and no token. The PR text is in a file and the
+ * diff is read with git.
+ */
+import { pathToFileURL } from "node:url";
+
+export function buildReviewPrompt({ pr, work, head, out, focus, ciPrFile = null }) {
+  const readPr = ciPrFile
+    ? `Review PR #${pr}. Its title and description are in ${ciPrFile}. Read the diff with git diff origin/main...HEAD.`
+    : `Review PR #${pr} (gh pr view ${pr}; git diff origin/main...HEAD).`;
+  return `You are the verifier. You did not write this change. Work in ${work} (head ${head}).
+Read AGENTS.md and .agents/skills/verify-pr/SKILL.md first and follow verify-pr.
+Do not edit any repo file. Do not run live chaos, opencode, or any live model call.
+Do not start Obsidian: no e2e, \`verify -- app\`, dogfood, eval, or explore. Allowed:
+\`npm run verify -- check --no-app\`, \`npx vitest\`, \`node scripts/verify-witness.mjs\`, git, and reading files.
+ci and e2e already passed at this head; do not re-run the whole suite.
+
+${readPr}
+Focus: ${focus}
+1. Prove the witness: for a src/ change, the test must fail ON AN ASSERTION without the src change
+   (node scripts/verify-witness.mjs --base origin/main --test-file <t> --src <s>).
+2. Read logs/delegate/opencode-${pr}.md: the finder's findings. Confirm or reject EACH one by running
+   something (a test, a script, a command). Reading code is not proof.
+3. Add your own findings the same way: each one needs a command you ran and its output.
+4. Decide whether runtime behavior changes. "none" only for a refactor you checked against the diff.
+
+Shell output redirection (>) is denied; read files with the read tool.
+Write ONLY this JSON to ${out} with the edit tool (no other text):
+{
+  "behaviorChange": "none" | "<one line>",
+  "witness": "<result, for example PASS (2 failed reverted), or why none is needed>",
+  "findings": [
+    { "source": "finder" | "own", "file": "src/x.ts", "line": 12, "claim": "<the risk, one line>",
+      "status": "confirmed" | "rejected", "blocks": true | false,
+      "command": "<the command you ran>", "output": "<the lines of its output that decide it>" }
+  ]
+}
+"blocks": true only for a confirmed bug that must not merge. Do not write a verdict: a script
+computes it from your findings.
+`;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [pr, work, head, out, focus = "", flag, file] = process.argv.slice(2);
+  if (!pr || !work || !head || !out) {
+    console.error('usage: node scripts/review-prompt.mjs <pr> <work-dir> <head> <out-json> "<focus>" [--ci <pr-text-file>]');
+    process.exit(2);
+  }
+  process.stdout.write(buildReviewPrompt({ pr, work, head, out, focus, ciPrFile: flag === "--ci" ? file : null }));
+}

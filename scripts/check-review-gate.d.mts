@@ -1,6 +1,9 @@
 export interface ReviewComment {
   author: string;
   body: string;
+  authorType?: string;
+  authorAssociation?: string;
+  createdAt?: string;
   updatedAt?: string;
 }
 
@@ -60,3 +63,4 @@ export function pullAuthorIsBot(pull: unknown, repository: string): boolean;
 export function readNameOnly(base: string, head: string, cwd?: string): string;
 export const STATUS_CONTEXT: string;
 export function statusFor(result: Partial<ReviewGateResult>): { state: "success" | "failure" | "pending"; description: string };
+export function isCiReviewer(comment: { author?: string }, parsed: { reviewer?: string | null } | null | undefined): boolean;
