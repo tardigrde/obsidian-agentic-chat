@@ -250,7 +250,7 @@ export function formatTurnMeta(input: { usage?: Usage | null; elapsedMs?: number
   if (usage && usage.totalTokens > 0) {
     parts.push(`${formatTokensCompact(usage.totalTokens)} tokens`);
     const cost = usage.cost?.total;
-    if (typeof cost === "number" && cost > 0) parts.push(formatCost(cost));
+    if (typeof cost === "number" && cost > 0) parts.push(cost < 0.01 ? `$${cost.toFixed(3)}` : formatCost(cost));
   }
   return parts.join(" · ");
 }
