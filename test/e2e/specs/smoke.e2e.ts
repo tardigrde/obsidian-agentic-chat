@@ -150,15 +150,15 @@ describe("agentic-chat smoke", function () {
     const readEffort = async (): Promise<string> =>
       (await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="effort"]')?.innerText.trim() ?? "")).toLowerCase();
     await expectUserSees('[data-ac="effort"]');
+    // The scripted model is a reasoning model on OpenRouter, so a fresh vault
+    // reads `default…` (before this release it read `off`).
     const first = await readEffort();
-    expect(first).toMatch(KNOWN_CHOICE);
+    expect(first).toMatch(/^default( \(\w+\))?$/);
     await $('[data-ac="effort"]').click();
-    if (first.startsWith("default")) {
-      await browser.waitUntil(async () => (await readEffort()) === "off", {
-        timeout: 5_000,
-        timeoutMsg: `the knob did not move from ${first} to off`,
-      });
-    }
+    await browser.waitUntil(async () => (await readEffort()) === "off", {
+      timeout: 5_000,
+      timeoutMsg: `the knob did not move from ${first} to off`,
+    });
     expect(await readEffort()).toMatch(KNOWN_CHOICE);
   });
 
