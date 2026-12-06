@@ -33,6 +33,7 @@ const LOG_LIMIT = 200_000;
 
 /** What the bot says when the review did not finish. Fixed text only: the verifier's output is PR-controlled and the gate trusts this bot. */
 export const FAILURES = {
+  ci: "ci, e2e or witness is not green at this head",
   nothing: "the verifier wrote no review",
   incomplete: "the verifier's review was incomplete or unproven",
 };
@@ -188,6 +189,15 @@ async function main() {
   // The finder runs in its own workflow; wait for it, as the local reviewer does.
   const checks = () => api("GET", `/repos/${repository}/commits/${head}/check-runs?per_page=100`, token).then((data) =>
     (data.check_runs ?? []).map((run) => ({ name: run.name, bucket: run.status !== "completed" ? "pending" : run.conclusion === "success" ? "pass" : run.conclusion === "skipped" ? "skipping" : "fail" })));
+  // The prompt says ci and e2e passed: check it, do not assume it.
+  const notGreen = (await checks().catch(() => [])).filter((run) => ["ci", "e2e", "witness"].includes(run.name) && run.bucket !== "pass" && run.bucket !== "skipping");
+  if (notGreen.length > 0) {
+    console.error(`agent-review: CI is not green at this head: ${notGreen.map((run) => `${run.name} ${run.bucket}`).join(", ")}`);
+    await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: failureComment("ci") });
+    await api("POST", `/repos/${repository}/statuses/${head}`, token, { state: "error", context: STATUS_CONTEXT, description: oneLine(`agent review did not finish: ${FAILURES.ci}`, 140) });
+    process.exitCode = 1;
+    return;
+  }
   let state = "unknown";
   let waited = 0;
   try {

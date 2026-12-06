@@ -84,8 +84,9 @@ jobs:
           sudo cp -a pr/. /home/agentrun/work/
           sudo chown -R agentrun:agentrun /home/agentrun/work
           # The runner user writes the finder state and the PR text; the verifier writes its JSON.
-          sudo -u agentrun mkdir -p /home/agentrun/work/logs/delegate
-          sudo chmod 1777 /home/agentrun/work/logs/delegate
+          # The PR may commit logs/ as a symlink: drop it, then make the directory fresh.
+          sudo rm -rf /home/agentrun/work/logs
+          sudo install -d -m 1777 -o agentrun -g agentrun /home/agentrun/work/logs /home/agentrun/work/logs/delegate
           git config --global --add safe.directory /home/agentrun/work
           sudo -u agentrun -H env "PATH=$PATH" npm ci --ignore-scripts --prefix /home/agentrun/work
           sudo env "PATH=$PATH" npm install --global --ignore-scripts "@opencode/cli@2.4.2"
@@ -104,7 +105,7 @@ jobs:
           rm -f /tmp/key-proxy.port
           printf '{"key":"%s","token":"%s"}\n' "$key" "$token" \
             | setsid sudo -n -u nobody -H env "PATH=$PATH" node "$GITHUB_WORKSPACE/trusted/scripts/key-proxy.mjs" \
-                --port-file /tmp/key-proxy.port --ttl 3600 > /tmp/key-proxy.log 2>&1 &
+                --port-file /tmp/key-proxy.port --ttl 7200 > /tmp/key-proxy.log 2>&1 &
           for _ in $(seq 1 40); do
             [[ -s /tmp/key-proxy.port ]] && break
             sleep 0.5
