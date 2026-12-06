@@ -126,3 +126,13 @@ describe("typed values that cannot be used are rejected with a note (not healed 
     expect(row.input.rows).toBe(3);
   });
 });
+
+describe("Models tab headings", () => {
+  it('names the OpenRouter data-policy block "Provider data policy", not "Privacy" (that clashed with Ignored paths)', () => {
+    const settings = { ...DEFAULT_SETTINGS, provider: "openrouter" as const };
+    const { host } = hostFor(settings);
+    const names = (modelsDefinitions(settings, host) as Item[]).map((item) => item.name);
+    expect(names).toContain("Provider data policy");
+    expect(names).not.toContain("Privacy");
+  });
+});
