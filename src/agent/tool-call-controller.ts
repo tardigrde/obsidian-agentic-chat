@@ -477,6 +477,10 @@ export class AgentToolCallController {
     args: unknown,
     signal?: AbortSignal,
   ): Promise<ToolGateDecision> {
+    // `status` reads and `stop` ends a child: neither starts one, so no approval
+    // card, and a per-tool deny must never keep the model from stopping a child.
+    const action = (args as { action?: unknown } | null | undefined)?.action;
+    if (action === "status" || action === "stop") return undefined;
     // Unknown agents fail closed with a distinct audit: the dispatch never ran,
     // so it must not be logged as auto-approved (execute would throw unknown-agent).
     const unknown = normalizeTasks((args ?? {}) as Parameters<typeof normalizeTasks>[0], (id) => this.subagentRegistry.retainedAgent(id)).find((task) => !findAgentRole(this.getProfiles(), task.agent));

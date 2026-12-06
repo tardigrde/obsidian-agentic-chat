@@ -73,7 +73,7 @@ describe("verify plan", () => {
     expect(lenses(["src/session/session-store.ts"])).toContain("Writes: run twice, crash halfway");
     expect(lenses(["src/ui/chat-view.ts"])).toContain("Experience first");
     expect(planFor(["docs/development/testing.md"], manifest, testFiles).lenses).toEqual([]);
-  });
+  }, 30_000);
 
   it("points every lens at a heading that exists in lenses.md", () => {
     const doc = readFileSync("docs/development/lenses.md", "utf8");

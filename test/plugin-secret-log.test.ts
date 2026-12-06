@@ -33,11 +33,12 @@ describe("a legacy secret the store refuses (#493)", () => {
 
   it("never reaches the console, not even through the error of the save that follows", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     await pluginWithEchoingStore().loadSettings();
 
-    const logged = warn.mock.calls.flat().map((arg) => (arg instanceof Error ? `${arg.message}\n${arg.stack ?? ""}` : String(arg)));
+    const logged = [warn, error, log].flatMap((spy) => spy.mock.calls.flat()).map((arg) => (arg instanceof Error ? `${arg.message}\n${arg.stack ?? ""}` : String(arg)));
     expect(logged.length).toBeGreaterThan(0);
     expect(logged.join("\n")).not.toContain(LEGACY_KEY);
     expect(logged.join("\n")).toContain("agentic-chat-openrouter-api-key");
