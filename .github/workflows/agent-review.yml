@@ -4,9 +4,10 @@ name: Agent review
 # gate reads: a comment (`Reviewer: agent-review ...`), one inline thread per
 # confirmed finding, and the `review/verdict` status.
 #
-# Who can start it: the repository owner by hand (`workflow_dispatch`), or by
-# itself when `CI` finished green on a PR that the owner opened in this repository.
-# Both run this file from `main`, so a PR cannot change it, and the Environment
+# Who can start it: the repository owner by hand (`workflow_dispatch`). The
+# automatic start (`workflow_run` after `CI` is green on an owner PR) is added in
+# the PR that proves this reviewer on past PRs (plan 12.4, PR4). Either way the
+# file runs from `main`, so a PR cannot change it, and the Environment
 # `agent-review` (branch `main` only) is the only place the key lives.
 #
 # The PR code is data: it is checked out next to the trusted scripts, copied to a
@@ -22,28 +23,17 @@ on:
         description: Pull request number to review
         required: true
         type: string
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: agent-review-${{ github.event.workflow_run.head_branch || inputs.pr }}
+  group: agent-review-${{ inputs.pr }}
   cancel-in-progress: true
 
 jobs:
   review:
-    if: >
-      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.actor.login == github.repository_owner &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       !startsWith(github.event.workflow_run.head_branch, 'renovate/') &&
-       !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    if: github.actor == github.repository_owner
     runs-on: ubuntu-latest
     environment: agent-review
     timeout-minutes: 60
@@ -57,12 +47,10 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
           INPUT_PR: ${{ inputs.pr }}
-          RUN_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           set -euo pipefail
-          number="${INPUT_PR:-$RUN_PR}"
+          number="$INPUT_PR"
           [[ "$number" =~ ^[0-9]+$ ]] || { echo "no pull request for this run"; exit 1; }
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .head.sha)
           echo "number=$number" >> "$GITHUB_OUTPUT"

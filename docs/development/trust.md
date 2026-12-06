@@ -70,6 +70,31 @@ verdict per head (BRAIN-44 P3):
    opened by a bot (Renovate, Dependabot) needs
    no verdict. A push makes the verdict stale.
 
+### The CI reviewer
+
+`.github/workflows/agent-review.yml` runs the same verifier in CI. The owner
+starts it by hand: `gh workflow run agent-review.yml -f pr=<number>`. (An
+automatic start after a green `CI` on an owner PR is added once the reviewer is
+proven on past PRs.) It posts the verdict comment
+(`Reviewer: agent-review ...`, with `Patch:`), one inline thread per confirmed
+finding, and the `review/verdict` status. The gate trusts a verdict from
+`github-actions[bot]` only when the reviewer name starts with `agent-review`.
+Answer every thread (`Fixed in <sha>`, `Not a bug`, or `Partly fixed`) and
+resolve it; the ruleset needs no open thread.
+
+How the key stays out of reach of the PR's code:
+
+- The workflow file and every script run from `main`. The Environment
+  `agent-review` allows `main` only, so a branch cannot read the key.
+- The PR is data. It is copied to a workspace of the unix user `agentrun`. The
+  verifier runs as that user with no GitHub token and no model key.
+- The key lives in `scripts/key-proxy.mjs`, running as user `nobody`. The
+  verifier gets the proxy URL and a one-run token. The proxy forwards only
+  `POST /v1/chat/completions` and `POST /v1/responses`, stops after one hour,
+  and the token is useless after the job. `/proc/<pid>/environ` of another user
+  is not readable.
+- The spend cap of the key bounds the worst case.
+
 `verify-witness` writes the witness block from a passing run
 (`--pr <number>` puts it in the PR body), so it is never typed.
 
