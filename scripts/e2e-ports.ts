@@ -32,6 +32,6 @@ export function driverStartedOn(output: string, port: number): boolean {
  */
 export function driverPortCandidates(env: NodeJS.ProcessEnv = process.env): number[] {
   const base = Number.parseInt(env.E2E_DRIVER_PORT_BASE ?? "", 10);
-  const first = Number.isInteger(base) && base >= 1024 && base <= 65_000 ? base : 9515;
+  const first = Number.isInteger(base) && base >= 1024 && base <= 65_530 ? base : 9515;
   return Array.from({ length: 6 }, (_, index) => first + index);
 }
