@@ -46,7 +46,7 @@ interface CacheFile {
 }
 
 /** Bumped when {@link ModelCapabilities} changes shape; an older file is ignored. */
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 export const HIT_TTL_MS = 24 * 60 * 60 * 1000;
 export const MISS_TTL_MS = 60 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 3000;
@@ -56,7 +56,7 @@ export const PROBE_TIMEOUT_MS = 3000;
 // instance: what a gateway supports is a fact about the gateway, keyed by
 // provider, base URL and model, so tabs on other gateways or models never see
 // each other's entries. Each view removes its repaint listener on close.
-// Isolation proof: test/multi-instance-isolation.test.ts.
+// Isolation proof: test/reasoning-effort.test.ts ("capability store isolation").
 let env: CapabilityProbeEnv | null = null;
 const entries = new Map<string, Entry>();
 const inFlight = new Map<string, Promise<void>>();

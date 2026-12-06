@@ -17,6 +17,11 @@ export interface ModelCapabilities {
   canDisable?: boolean;
   /** The level the provider uses when the request names none. */
   defaultLevel?: ThinkingLevel;
+  /**
+   * The word the source lists for a level or for `off` ("High", "false"),
+   * when it is not our level name. The request sends this word.
+   */
+  values?: Partial<Record<ThinkingLevel, string>>;
   contextWindow?: number;
   maxOutput?: number;
   /** Input types beyond text the model accepts. */
@@ -66,6 +71,7 @@ export function mergeCapabilities(answers: Array<{ source: CapabilitySource; ans
       merged.levels = answer.levels;
       merged.canDisable = answer.canDisable;
       merged.defaultLevel = answer.defaultLevel;
+      if (answer.values) merged.values = answer.values;
       merged.sources.levels = source;
     }
     takeNumber(merged, answer, "contextWindow", source);
@@ -106,19 +112,26 @@ function takeNumber(
  */
 export function readEffortList(values: readonly unknown[], defaultValue?: unknown): CapabilityAnswer {
   const levels = new Set<ThinkingLevel>();
+  const listed: Partial<Record<ThinkingLevel, string>> = {};
   let canDisable = false;
   let toggleOnly = false;
   for (const value of values) {
     const word = String(value).toLowerCase();
-    if (DISABLE_WORDS.has(word)) canDisable = true;
-    else if (word === "on" || word === "true") toggleOnly = true;
-    else if (isEffortLevel(word)) levels.add(word);
+    if (DISABLE_WORDS.has(word)) {
+      canDisable = true;
+      if (listed.off === undefined && String(value) !== "none") listed.off = String(value);
+    } else if (word === "on" || word === "true") toggleOnly = true;
+    else if (isEffortLevel(word)) {
+      levels.add(word);
+      if (listed[word] === undefined && String(value) !== word) listed[word] = String(value);
+    }
   }
   const ordered = THINKING_LEVEL_ORDER.filter((level) => levels.has(level));
   const defaultWord = typeof defaultValue === "string" ? defaultValue.toLowerCase() : undefined;
   return {
     reasoning: ordered.length > 0 || toggleOnly ? "yes" : canDisable ? "no" : "unknown",
     ...(ordered.length > 0 ? { levels: ordered, canDisable } : {}),
+    ...(Object.keys(listed).length > 0 ? { values: listed } : {}),
     ...(defaultWord && isEffortLevel(defaultWord) && ordered.includes(defaultWord) ? { defaultLevel: defaultWord } : {}),
   };
 }

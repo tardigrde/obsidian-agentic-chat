@@ -142,6 +142,10 @@ describe("readEffortList", () => {
     expect(readEffortList([false, "high"])).toMatchObject({ levels: ["high"], canDisable: true });
   });
 
+  it("keeps the word a source lists for each level and for off, so requests send it as listed", () => {
+    expect(readEffortList(["Off", "low", "High"]).values).toEqual({ off: "Off", high: "High" });
+  });
+
   it("drops words it does not know", () => {
     expect(readEffortList(["ultra", "medium"]).levels).toEqual(["medium"]);
   });

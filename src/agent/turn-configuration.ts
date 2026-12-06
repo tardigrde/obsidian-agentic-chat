@@ -27,7 +27,7 @@ export class AgentTurnConfiguration {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly resolveSupportedThinkingLevels: (config: ModelConfig) => ThinkingChoice[];
   private modelOverride: string | null = null;
-  private cachedLevels: { modelId: string; generation: number; levels: ThinkingChoice[] } | null = null;
+  private cachedLevels: { key: string; generation: number; levels: ThinkingChoice[] } | null = null;
 
   constructor(options: AgentTurnConfigurationOptions) {
     this.getSettings = options.getSettings;
@@ -63,13 +63,17 @@ export class AgentTurnConfiguration {
     return modelCapabilities(this.modelConfigForTurn(this.getSettings()));
   }
 
-  /** The choices the active model offers; recomputed when the model or a probe result changes. */
+  /**
+   * The choices the active model offers; recomputed when the provider, its
+   * base URL, the model, or a probe result changes.
+   */
   getActiveThinkingLevels(): ThinkingChoice[] {
-    const modelId = this.getActiveModelId();
+    const config = this.modelConfigForTurn(this.getSettings());
+    const key = JSON.stringify([config.provider, config.modelId, config.ollamaBaseUrl, config.openaiCompatibleBaseUrl]);
     const generation = capabilitiesGeneration();
-    if (this.cachedLevels?.modelId === modelId && this.cachedLevels.generation === generation) return this.cachedLevels.levels;
-    const levels = this.resolveSupportedThinkingLevels(this.modelConfigForTurn(this.getSettings()));
-    this.cachedLevels = { modelId, generation, levels };
+    if (this.cachedLevels?.key === key && this.cachedLevels.generation === generation) return this.cachedLevels.levels;
+    const levels = this.resolveSupportedThinkingLevels(config);
+    this.cachedLevels = { key, generation, levels };
     return levels;
   }
 

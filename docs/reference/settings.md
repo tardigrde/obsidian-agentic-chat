@@ -10,7 +10,7 @@
 | OpenRouter model | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL | `http://localhost:11434` | No API key needed. |
 | Ollama model | `llama3.1` | The tag must support tools. |
-| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`; a bare gateway root resolves to `/api`. |
+| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve streaming `/chat/completions` (server-sent events, as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do); a bare gateway root resolves to `/api`. |
 | Context window (tokens), OpenAI-compatible only | `0` (auto-detect) | Asks the gateway first (LiteLLM `/model_group/info`, `/models`, LM Studio, llama.cpp), then matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
 | Deny prompt logging and training | on | OpenRouter only; providers that do not store or train on prompts. |
 | Require zero data retention | on | OpenRouter only; zero-retention endpoints. |

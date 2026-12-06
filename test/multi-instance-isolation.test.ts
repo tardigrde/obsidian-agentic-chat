@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
@@ -13,15 +12,6 @@ import { ReadMemo } from "../src/vault/read-memo";
 import type { WebFetcher } from "../src/tools/web-fetch";
 import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
 import { FakeApp } from "./helpers/fake-vault";
-import {
-  configureCapabilityProbe,
-  gatewayCapabilities,
-  markRejectedField,
-  onCapabilitiesChanged,
-  refreshCapabilities,
-  rejectedFields,
-  resetCapabilityStoreForTests,
-} from "../src/llm/capability-store";
 
 const PROFILE: AgentRole = {
   name: "researcher",
@@ -157,39 +147,5 @@ describe("multi-instance isolation", () => {
 
     stateA.clearSessionState();
     expect(stateA.buildParentTools(settings).map((tool) => tool.name)).not.toContain("import_document");
-  });
-});
-
-describe("capability store isolation (shared per plugin instance, keyed per gateway and model)", () => {
-  afterEach(() => resetCapabilityStoreForTests());
-
-  it("keeps answers and rejected fields apart for tabs on other gateways or models, and stops a closed view's repaint", async () => {
-    const levels = readFileSync("test/fixtures/capabilities/litellm-model-group-info.json", "utf8");
-    const fetcher: WebFetcher = async (request) =>
-      request.url.startsWith("https://a.example/model_group/info")
-        ? { status: 200, text: levels, headers: {} }
-        : { status: 404, text: "Not Found", headers: {} };
-    configureCapabilityProbe({ fetcher: () => fetcher, apiKey: () => undefined });
-    const tabA = vi.fn();
-    const tabB = vi.fn();
-    onCapabilitiesChanged(tabA);
-    const closeB = onCapabilitiesChanged(tabB);
-
-    await refreshCapabilities("openai-compatible", "https://a.example/v1", "gpt-reasoner");
-    await refreshCapabilities("openai-compatible", "https://b.example/v1", "gpt-reasoner");
-    expect(gatewayCapabilities("openai-compatible", "https://a.example/v1", "gpt-reasoner")?.levels).toEqual(["minimal", "low", "medium", "high"]);
-    expect(gatewayCapabilities("openai-compatible", "https://b.example/v1", "gpt-reasoner")?.levels).toBeUndefined();
-
-    markRejectedField("openai-compatible", "https://a.example/v1", "gpt-reasoner", "reasoning_effort");
-    expect(rejectedFields("openai-compatible", "https://a.example/v1", "gpt-reasoner").has("reasoning_effort")).toBe(true);
-    expect(rejectedFields("openai-compatible", "https://b.example/v1", "gpt-reasoner").size).toBe(0);
-    expect(rejectedFields("openai-compatible", "https://a.example/v1", "other").size).toBe(0);
-
-    closeB();
-    tabA.mockClear();
-    tabB.mockClear();
-    await refreshCapabilities("openai-compatible", "https://a.example/v1", "other");
-    expect(tabA).toHaveBeenCalled();
-    expect(tabB).not.toHaveBeenCalled();
   });
 });

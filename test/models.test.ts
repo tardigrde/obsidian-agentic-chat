@@ -136,6 +136,17 @@ describe("buildModel thinking map", () => {
     expect(model.compat?.supportsReasoningEffort).toBe(true);
   });
 
+  it("sends the word the catalog lists for a level, not our level name (OpenRouter \"High\")", () => {
+    seedPricingCacheForTests({
+      "vendor/mixed-case": catalogRow("vendor/mixed-case", { re: 1, tlm: { off: "disabled", low: "low", high: "High" } as never }),
+    });
+    const model = buildModel(config({ modelId: "vendor/mixed-case" }), "high");
+    expect(model.thinkingLevelMap).toMatchObject({ low: "low", high: "High", off: null });
+    // The disable word the source lists, not our "none".
+    expect(buildModel(config({ modelId: "vendor/mixed-case" }), "off").thinkingLevelMap?.off).toBe("disabled");
+    clearPricingCacheForTests();
+  });
+
   it("off sends the disable value only where the model can turn reasoning off", () => {
     clearPricingCacheForTests();
     expect(buildModel(config({}), "off").thinkingLevelMap?.off).toBe("none");

@@ -7,6 +7,7 @@ import {
   configureCapabilityProbe,
   gatewayCapabilities,
   HIT_TTL_MS,
+  markRejectedField,
   MISS_TTL_MS,
   onCapabilitiesChanged,
   refreshCapabilities,
@@ -245,5 +246,37 @@ describe("the capability probe", () => {
     expect(serverRoot("https://llm.example/v1")).toBe("https://llm.example");
     expect(serverRoot("http://localhost:3000/api")).toBe("http://localhost:3000");
     expect(serverRoot("https://llm.example/litellm")).toBe("https://llm.example/litellm");
+  });
+});
+
+describe("capability store isolation (shared per plugin instance, keyed per gateway and model)", () => {
+  it("keeps answers and rejected fields apart for tabs on other gateways or models, and stops a closed view's repaint", async () => {
+    const levels = readFileSync("test/fixtures/capabilities/litellm-model-group-info.json", "utf8");
+    const fetcher: WebFetcher = async (request) =>
+      request.url.startsWith("https://a.example/model_group/info")
+        ? { status: 200, text: levels, headers: {} }
+        : { status: 404, text: "Not Found", headers: {} };
+    configureCapabilityProbe({ fetcher: () => fetcher, apiKey: () => undefined });
+    const tabA = vi.fn();
+    const tabB = vi.fn();
+    onCapabilitiesChanged(tabA);
+    const closeB = onCapabilitiesChanged(tabB);
+
+    await refreshCapabilities("openai-compatible", "https://a.example/v1", "gpt-reasoner");
+    await refreshCapabilities("openai-compatible", "https://b.example/v1", "gpt-reasoner");
+    expect(gatewayCapabilities("openai-compatible", "https://a.example/v1", "gpt-reasoner")?.levels).toEqual(["minimal", "low", "medium", "high"]);
+    expect(gatewayCapabilities("openai-compatible", "https://b.example/v1", "gpt-reasoner")?.levels).toBeUndefined();
+
+    markRejectedField("openai-compatible", "https://a.example/v1", "gpt-reasoner", "reasoning_effort");
+    expect(rejectedFields("openai-compatible", "https://a.example/v1", "gpt-reasoner").has("reasoning_effort")).toBe(true);
+    expect(rejectedFields("openai-compatible", "https://b.example/v1", "gpt-reasoner").size).toBe(0);
+    expect(rejectedFields("openai-compatible", "https://a.example/v1", "other").size).toBe(0);
+
+    closeB();
+    tabA.mockClear();
+    tabB.mockClear();
+    await refreshCapabilities("openai-compatible", "https://a.example/v1", "other");
+    expect(tabA).toHaveBeenCalled();
+    expect(tabB).not.toHaveBeenCalled();
   });
 });

@@ -72,18 +72,22 @@ interface ThinkingSupport {
   levels: ThinkingLevel[];
   /** The request value that turns reasoning off; absent when the model cannot. */
   offValue?: string;
+  /** The word to send per level, as the source lists it. */
+  values: Partial<Record<ThinkingLevel, string>>;
   defaultLevel?: ThinkingLevel;
 }
 
 function thinkingSupport(provider: ProviderId, capabilities: ModelCapabilities): ThinkingSupport {
-  if (capabilities.reasoning === "no") return { reasoning: false, levels: [] };
+  if (capabilities.reasoning === "no") return { reasoning: false, levels: [], values: {} };
   const levels = capabilities.levels?.length ? capabilities.levels : unknownLevels(provider);
   // OpenRouter normalizes `none` for every model; elsewhere only a source that lists it.
   const canDisable = provider === "openrouter" || capabilities.canDisable === true;
+  const values = capabilities.values ?? {};
   return {
     reasoning: true,
     levels,
-    ...(canDisable ? { offValue: "none" } : {}),
+    values,
+    ...(canDisable ? { offValue: values.off ?? "none" } : {}),
     ...(capabilities.defaultLevel && levels.includes(capabilities.defaultLevel) ? { defaultLevel: capabilities.defaultLevel } : {}),
   };
 }
@@ -105,7 +109,7 @@ function unknownLevels(provider: ProviderId): ThinkingLevel[] {
 function thinkingLevelMap(support: ThinkingSupport, choice: ThinkingChoice): ThinkingLevelMap {
   const map: ThinkingLevelMap = { off: choice === "off" && support.offValue ? support.offValue : null };
   for (const level of THINKING_LEVEL_ORDER) {
-    if (level !== "off") map[level] = support.levels.includes(level) ? level : null;
+    if (level !== "off") map[level] = support.levels.includes(level) ? (support.values[level] ?? level) : null;
   }
   return map;
 }
@@ -198,7 +202,10 @@ function answersFrom(capabilities: ModelCapabilities): Array<{ source: Capabilit
   const reasoning = take(capabilities.sources.reasoning);
   if (reasoning) reasoning.reasoning = capabilities.reasoning;
   const levels = take(capabilities.sources.levels);
-  if (levels) Object.assign(levels, { levels: capabilities.levels, canDisable: capabilities.canDisable, defaultLevel: capabilities.defaultLevel });
+  if (levels) {
+    Object.assign(levels, { levels: capabilities.levels, canDisable: capabilities.canDisable, defaultLevel: capabilities.defaultLevel });
+    if (capabilities.values) levels.values = capabilities.values;
+  }
   const context = take(capabilities.sources.contextWindow);
   if (context) context.contextWindow = capabilities.contextWindow;
   const output = take(capabilities.sources.maxOutput);
@@ -210,12 +217,22 @@ function answersFrom(capabilities: ModelCapabilities): Array<{ source: Capabilit
   return [...bySource].map(([source, answer]) => ({ source, answer }));
 }
 
+/** The catalog's own wire words ("High", "none"), so OpenRouter gets them as before. */
+function catalogValues(map: CompactModelInfo["tlm"]): Partial<Record<ThinkingLevel, string>> {
+  const values: Partial<Record<ThinkingLevel, string>> = {};
+  for (const level of THINKING_LEVEL_ORDER) {
+    const word = map?.[level];
+    if (typeof word === "string" && word !== (level === "off" ? "none" : level)) values[level] = word;
+  }
+  return values;
+}
+
 function catalogAnswer(info: CompactModelInfo): CapabilityAnswer {
   const map = info.tlm;
   const levels = map ? THINKING_LEVEL_ORDER.filter((level) => level !== "off" && typeof map[level] === "string") : undefined;
   return {
     reasoning: info.re === 1 ? "yes" : "no",
-    ...(levels?.length ? { levels, canDisable: typeof map?.off === "string" } : {}),
+    ...(levels?.length ? { levels, canDisable: typeof map?.off === "string", values: catalogValues(map) } : {}),
     contextWindow: info.c,
     maxOutput: info.m,
     ...(info.im !== undefined ? { image: info.im === 1 } : {}),
