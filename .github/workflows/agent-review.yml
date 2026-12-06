@@ -89,8 +89,10 @@ jobs:
           sudo install -d -m 1777 -o agentrun -g agentrun /home/agentrun/work/logs /home/agentrun/work/logs/delegate
           git config --global --add safe.directory /home/agentrun/work
           sudo -u agentrun -H env "PATH=$PATH" npm ci --ignore-scripts --prefix /home/agentrun/work
-          # Trusted, pinned package from main (not PR code); its postinstall fetches the binary.
-          sudo env "PATH=$PATH" npm install --global "@opencode/cli@2.4.2"
+          # Pinned package from main (not PR code). Only its own postinstall runs (it fetches the
+          # binary); the scripts of its dependencies stay off.
+          sudo env "PATH=$PATH" npm install --global --ignore-scripts "@opencode/cli@2.4.2"
+          sudo env "PATH=$PATH" npm rebuild --global "@opencode/cli"
           opencode --version
 
       - name: Start the key proxy (the only step that holds the key)

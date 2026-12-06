@@ -113,8 +113,7 @@ npm run verify:witness -- --base origin/main --test-file <test> --src <src...>
 ## Environment
 
 - Node 24+ and npm 11+ (`engines`). npm 10 rejects the lockfile; do not fix it.
-- Dev vault, hot reload, providers, and env vars:
-  [development guide](docs/development/index.md). Scripts have no
-  default vault: pass `~/MyTestVault`.
+- Vault, hot reload, providers, env vars: [development guide](docs/development/index.md).
+  Scripts have no default vault: pass one (`~/MyTestVault`, or the one named).
 - One task, one branch, one worktree: `npm run worktree:new -- <name>`
   ([worktrees.md](docs/development/worktrees.md), `@worktree`).
