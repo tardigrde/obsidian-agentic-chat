@@ -33,6 +33,7 @@ import {
 } from "./service-readouts";
 import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
 import { normalizeSteeringText, spendCapAbortReason } from "./turn-control";
+import { CapStopGate } from "./cap-stop";
 import { AgentTurnConfiguration } from "./turn-configuration";
 import { AgentConversation } from "./conversation";
 import { AgentParentConfigurationRuntime } from "./parent-agent-configuration";
@@ -144,6 +145,7 @@ export class AgentService {
   private readonly compaction: AgentCompactionRuntime;
   private readonly conversationCompaction: AgentConversationCompaction;
   private readonly steering = new AgentSteeringQueue();
+  private readonly capStop = new CapStopGate();
   private readonly reports: SubagentReportDelivery;
   private readonly artifactStore?: ToolArtifactStoreLike;
   private readonly turns: AgentTurnConfiguration;
@@ -888,6 +890,11 @@ export class AgentService {
   private async handleAgentEvent(event: AgentEvent): Promise<void> {
     this.recordRecentEvent(event);
     if (event.type === "agent_start" || event.type === "agent_end") this.queuedTexts.length = 0;
+    if (event.type === "agent_start") this.capStop.reset();
+    if (event.type === "message_end") {
+      this.capStop.noteMessageEnd(event.message);
+      this.capStop.stripAbortError(event.message);
+    }
     // A dispatch's tool result now carries its children's usage (U4 #8).
     if (event.type === "message_end" && event.message.role === "toolResult") {
       this.sessionState.settleSubagentUsage((event.message as { toolCallId: string }).toolCallId);
@@ -932,7 +939,7 @@ export class AgentService {
   }
 
   /**
-   * Hard spend cap: abort the in-flight run once this conversation's cost reaches
+   * Spend cap per conversation: stop the in-flight run once this conversation's cost reaches
    * the cap, so a long tool-use turn can't blow past it. The pre-send check in
    * `runPrompt` stops new turns; this stops a turn already underway.
    */
@@ -948,9 +955,15 @@ export class AgentService {
       totalSpentUsd: ledgerSpent(this.getSettings().spendLedger),
     });
     if (!reason) return;
-    this.sessionState.setErrorMessage(reason);
-    if (agent?.state.isStreaming) this.steering.stop(agent);
+    // Children spend model tokens: they stop at once.
     if (childrenRunning) this.subagents.registry.abortAll("Stopped by the spend cap");
+    if (this.capStop.announceOnce()) this.sessionState.setErrorMessage(reason);
+    if (!agent?.state.isStreaming) return;
+    // Tools cost no model tokens: let the running tools of this reply finish and
+    // stop at the next model call. Their `toolResult` message ends call this again.
+    if (!this.capStop.canStopNow()) return;
+    this.capStop.markStopped();
+    this.steering.stop(agent);
   }
 
   /**

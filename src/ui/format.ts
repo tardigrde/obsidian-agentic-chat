@@ -1,3 +1,4 @@
+import { formatUsd } from "../utils/format-usd";
 import type { Usage } from "@earendil-works/pi-ai";
 
 /** Truncate to `max` characters, appending an ellipsis when cut. */
@@ -144,12 +145,7 @@ export function safeJson(value: unknown): string {
   }
 }
 
-export function formatCost(total: number): string {
-  // Cost is always a non-negative finite number; collapse anything else to zero
-  // so a stray NaN/negative never renders as "$NaN" or "$-0.0050".
-  if (!Number.isFinite(total) || total <= 0) return "$0.00";
-  return total < 0.01 ? `$${total.toFixed(4)}` : `$${total.toFixed(2)}`;
-}
+export const formatCost = formatUsd;
 
 /**
  * Prompt-cache hit ratio as a rounded percentage, or null when nothing was

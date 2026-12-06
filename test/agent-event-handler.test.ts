@@ -49,7 +49,17 @@ describe("handleAgentRuntimeEvent", () => {
 
     await handleAgentRuntimeEvent({ type: "message_end", message: assistantMessage() }, options(events));
 
-    expect(events).toEqual(["record-message:assistant", "enforce-cap", "emit:message_end"]);
+    // `notify` lets the cost alert see this model call's cost now, not only at turn end.
+    expect(events).toEqual(["record-message:assistant", "enforce-cap", "notify", "emit:message_end"]);
+  });
+
+  it("enforces the spend cap again when a tool result ends, so a cap reached earlier stops the turn after the last tool", async () => {
+    const events: string[] = [];
+    const toolResult = { role: "toolResult", toolCallId: "c1", content: [], timestamp: 3 } as unknown as AgentMessage;
+
+    await handleAgentRuntimeEvent({ type: "message_end", message: toolResult }, options(events));
+
+    expect(events).toEqual(["record-message:toolResult", "enforce-cap", "emit:message_end"]);
   });
 
   it("does not enforce the spend cap for user message_end events", async () => {
@@ -115,7 +125,7 @@ describe("handleAgentRuntimeEvent", () => {
       }),
     );
 
-    expect(events).toEqual(["audit", "error:audit failed", "record-message:assistant", "enforce-cap", "emit:message_end"]);
+    expect(events).toEqual(["audit", "error:audit failed", "record-message:assistant", "enforce-cap", "notify", "emit:message_end"]);
   });
 
   it("records audit events before tool spend-cap enforcement", async () => {

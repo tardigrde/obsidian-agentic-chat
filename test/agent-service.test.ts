@@ -80,8 +80,28 @@ function scriptedCostStreamFn(
   turns: Array<{ content: AssistantMessage["content"]; stopReason: "stop" | "toolUse"; costTotal: number }>,
 ): StreamFn {
   let turn = 0;
-  return ((model: Model<"openai-completions">) => {
+  return ((model: Model<"openai-completions">, _context: unknown, options?: { signal?: AbortSignal }) => {
     const stream = createAssistantMessageEventStream();
+    // Like a real request: a signal that is already aborted sends nothing, costs nothing, and
+    // ends as an aborted reply with the raw `throwIfAborted` text.
+    if (options?.signal?.aborted) {
+      const aborted = {
+        role: "assistant" as const,
+        content: [],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: "aborted" as const,
+        errorMessage: "Failed to execute 'throwIfAborted' on 'AbortSignal': signal is aborted without reason",
+        timestamp: Date.now(),
+      };
+      queueMicrotask(() => {
+        stream.push({ type: "error", reason: "aborted", error: aborted });
+        stream.end(aborted);
+      });
+      return stream;
+    }
     const spec = turns[Math.min(turn, turns.length - 1)];
     turn += 1;
     const message = {
@@ -1750,6 +1770,29 @@ describe("AgentService", () => {
     // enforceSpendCap path (the pre-send block uses different wording), so this
     // proves the cap fired mid-run and aborted the agent.
     expect(service.getError()).toMatch(/stopped this turn/i);
+  });
+
+  it("a cap reached after a reply with tool calls lets every tool finish, then stops before the next model call", async () => {
+    const calls = ["c1", "c2", "c3"].map((id) => ({ type: "toolCall" as const, id, name: "current_time", arguments: {} }));
+    const stream = scriptedCostStreamFn([
+      { content: calls, stopReason: "toolUse", costTotal: 0.02 },
+      { content: [{ type: "text", text: "must not run" }], stopReason: "stop", costTotal: 0.02 },
+    ]);
+    const { service, settings } = makeService(stream, async () => ({ approved: true, remember: false }));
+    settings.notifications.costCapUsd = 0.01;
+
+    await service.sendPrompt("go");
+
+    const messages = service.getMessages();
+    // Tools cost no model tokens: all three ran and every call has a result (none cut, none "Operation aborted").
+    const results = messages.filter((message) => message.role === "toolResult");
+    expect(results.map((message) => (message as { toolCallId: string }).toolCallId)).toEqual(["c1", "c2", "c3"]);
+    expect(results.some((message) => (message as { isError?: boolean }).isError)).toBe(false);
+    // The next model request was not made, and the cap message is the one error.
+    expect(JSON.stringify(messages)).not.toContain("must not run");
+    expect(service.getError()).toMatch(/Spend cap of \$0\.01 reached/);
+    // The cut request leaves no raw abort text behind (no `throwIfAborted`, nothing for a Retry button).
+    expect(messages.some((message) => Boolean((message as { errorMessage?: string }).errorMessage))).toBe(false);
   });
 
   it("records prompt run errors and consumes overrides for the attempted turn", async () => {

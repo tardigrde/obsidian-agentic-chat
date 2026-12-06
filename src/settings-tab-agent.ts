@@ -121,7 +121,7 @@ export function notificationDefinitions(settings: AgenticChatSettings, host: Set
       },
     }),
     boundedNumberRow({
-      name: "Hard spend cap (USD)",
+      name: "Spend cap per conversation (USD)",
       emptyValue: 0,
       desc:
         "Block new turns, and stop a turn already running, once this conversation's cost reaches this amount. " +

@@ -3,6 +3,7 @@ import { browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { configureScriptedPlugin, openChat, submitComposer, VIEW_TYPE_AGENT_CHAT, waitForIdle, waitForTranscript } from "../support/chat";
 import { expectNoOverlap, expectWithinWindow } from "../support/layout";
+import { expectUserSees } from "../support/visible";
 import { clearScriptedTurns, installScriptedTurns, releaseScriptedTurns, textTurn, type ScriptedTurn } from "../support/scripted-stream";
 
 /**
@@ -92,5 +93,52 @@ describe("U4-B composer bar: session cost and private chip", function () {
       return JSON.stringify(view.service.getMessages());
     }, VIEW_TYPE_AGENT_CHAT);
     expect(sent).not.toContain("DIARY-BODY");
+  });
+
+  it("a spend cap reached in a tool batch: the tools finish, and the user sees one message with no Retry", async function () {
+    const setCap = (usd: number) =>
+      browser.executeObsidian(async ({ app }, value) => {
+        const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings: { notifications: { costCapUsd: number } }; saveSettings: () => Promise<void> }> } }).plugins.plugins["agentic-chat"];
+        plugin.settings.notifications.costCapUsd = value;
+        await plugin.saveSettings();
+      }, usd);
+    await setCap(0.01);
+    try {
+      await installScriptedTurns([
+        turn(
+          "cap-batch",
+          [
+            { type: "toolCall", id: "cap-r1", name: "read", arguments: { path: NOTE } },
+            { type: "toolCall", id: "cap-r2", name: "read", arguments: { path: NOTE } },
+          ],
+          paid(0.02),
+        ),
+        textTurn("cap-must-not-run", "CAP-MUST-NOT-RUN", paid(0.001)),
+      ]);
+      await submitComposer("read the note twice");
+      await browser.waitUntil(
+        async () => (await browser.execute(() => document.querySelectorAll('[data-ac="error"]').length)) > 0,
+        { timeout: 10_000, timeoutMsg: "the spend cap message never showed" },
+      );
+      await waitForIdle();
+      await expectUserSees('[data-ac="error"]');
+      const seen = await browser.execute(() => ({
+        panels: Array.from(document.querySelectorAll('[data-ac="error"]')).map((el) => (el as HTMLElement).innerText),
+        bubbleErrors: document.querySelectorAll('[data-ac="turn-error"]').length,
+        retryButtons: document.querySelectorAll(".agentic-chat-error-retry").length,
+        failedSteps: document.querySelectorAll('[data-ac-state="error"]').length,
+        text: document.body.innerText,
+      }));
+      // One message, in the cap's words; no raw abort text; no Retry button; no failed tool row.
+      expect(seen.panels).toHaveLength(1);
+      expect(seen.panels[0]).toContain("Spend cap of $0.01 reached");
+      expect(seen.bubbleErrors).toBe(0);
+      expect(seen.retryButtons).toBe(0);
+      expect(seen.failedSteps).toBe(0);
+      expect(seen.text).not.toContain("throwIfAborted");
+      expect(seen.text).not.toContain("CAP-MUST-NOT-RUN");
+    } finally {
+      await setCap(0);
+    }
   });
 });
