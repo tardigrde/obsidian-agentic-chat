@@ -46,7 +46,7 @@ export function createKeyProxy({ key, token, upstream = DEFAULT_UPSTREAM, fetchI
     };
     try {
       if (!tokenMatches(req.headers.authorization, token)) return fail(401, "bad token");
-      const path = new URL(req.url ?? "/", "http://proxy").pathname;
+      const path = (req.url ?? "/").split("?")[0];
       const target = UPSTREAM_PATH.get(path);
       if (req.method !== "POST" || target === undefined) return fail(403, "path not allowed");
       const headers = {};
