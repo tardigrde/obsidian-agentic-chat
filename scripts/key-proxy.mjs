@@ -37,8 +37,8 @@ function tokenMatches(header, token) {
 /** @returns {http.Server} a server that is not listening yet. */
 export function createKeyProxy({ key, token, upstream = DEFAULT_UPSTREAM, fetchImpl = fetch }) {
   if (!key || !token) throw new Error("key and token are required");
-  // NOSONAR:S5332 -- loopback only (127.0.0.1); the call to the model API below is https.
-  return http.createServer(async (req, res) => {
+  // Loopback only (127.0.0.1); the call to the model API below is https.
+  return http.createServer(async (req, res) => { // NOSONAR:S5332 -- loopback listener, no TLS needed.
     const fail = (status, message) => {
       res.statusCode = status;
       res.setHeader("content-type", "application/json");
