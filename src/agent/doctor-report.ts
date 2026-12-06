@@ -1,3 +1,4 @@
+import { formatUsd } from "../utils/format-usd";
 import type { LoadedPlugin } from "../plugins/loader";
 import type { ModelCatalogStatus } from "../llm/pricing-cache";
 import type { AgentRuntimeDiagnostics } from "./diagnostics";
@@ -234,9 +235,4 @@ export function doctorDiagnosticsSummary(report: DoctorReport, input: DoctorInpu
     contextPercent: d.state.contextPercent,
     catalogAgeHours: input.catalog.fetchedAt > 0 ? Math.round((now - input.catalog.fetchedAt) / 3_600_000) : null,
   };
-}
-
-function formatUsd(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "$0.00";
-  return value < 0.01 ? `$${value.toFixed(4)}` : `$${value.toFixed(2)}`;
 }

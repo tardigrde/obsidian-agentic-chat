@@ -1,4 +1,5 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { formatUsd } from "../utils/format-usd";
 import { clampThinkingLevel, type ModelConfig, type ProviderId } from "../llm/models";
 
 export interface PromptRunPreflight {
@@ -27,8 +28,8 @@ function totalCapReached(input: { totalCapUsd?: number; totalSpentUsd?: number }
 
 function totalCapMessage(input: { totalCapUsd?: number; totalSpentUsd?: number }): string {
   return (
-    `Spend cap of $${(input.totalCapUsd ?? 0).toFixed(2)} reached across all conversations ` +
-    `($${(input.totalSpentUsd ?? 0).toFixed(2)} spent). Raise "Spend cap, all conversations" in settings to continue.`
+    `Spend cap of ${formatUsd(input.totalCapUsd ?? 0)} reached across all conversations ` +
+    `(${formatUsd(input.totalSpentUsd ?? 0)} spent). Raise "Spend cap, all conversations" in settings to continue.`
   );
 }
 
@@ -37,8 +38,8 @@ export function promptRunBlockReason(input: PromptRunPreflight): string | undefi
   if (!input.hasApiKey) return `Add a ${input.provider} API key in plugin settings before sending a prompt.`;
   if (input.spendCapUsd > 0 && input.sessionCostUsd >= input.spendCapUsd) {
     return (
-      `Spend cap of $${input.spendCapUsd.toFixed(2)} reached for this conversation. ` +
-      "Raise it in settings or start a new conversation."
+      `Spend cap of ${formatUsd(input.spendCapUsd)} reached for this conversation. ` +
+      'Raise "Spend cap per conversation" in settings or start a new conversation.'
     );
   }
   if (totalCapReached(input)) return totalCapMessage(input);
@@ -50,7 +51,7 @@ export function spendCapAbortReason(input: SpendCapEnforcementInput): string | u
   if (totalCapReached(input)) return `${totalCapMessage(input)} Stopped this turn.`;
   if (input.spendCapUsd <= 0) return undefined;
   if (input.sessionCostUsd < input.spendCapUsd) return undefined;
-  return `Spend cap of $${input.spendCapUsd.toFixed(2)} reached — stopped this turn.`;
+  return `Spend cap of ${formatUsd(input.spendCapUsd)} reached — stopped this turn.`;
 }
 
 export function normalizeSteeringText(text: string): string | null {

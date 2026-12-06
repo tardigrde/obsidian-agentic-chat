@@ -1,3 +1,4 @@
+import { formatUsd } from "../utils/format-usd";
 import type { App } from "obsidian";
 import type { AgentService } from "../agent/agent-service";
 import type { ContextReadout } from "../agent/readouts";
@@ -196,7 +197,7 @@ export class ChatChrome {
       const cost = service.getSessionUsage().cost?.total ?? 0;
       if (cost >= cap) {
         state.notifiedCost = true;
-        this.notifier.notify("cost", `This conversation has cost $${cost.toFixed(2)} (alert set at $${cap.toFixed(2)}).`, ERROR_NOTICE_MS);
+        this.notifier.notify("cost", `This conversation has cost ${formatUsd(cost)} (alert set at ${formatUsd(cap)}).`, ERROR_NOTICE_MS);
       }
     }
   }

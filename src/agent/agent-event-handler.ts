@@ -22,7 +22,14 @@ export async function handleAgentRuntimeEvent(event: AgentEvent, options: AgentE
   try {
     if (event.type === "message_end") {
       await options.recordMessageEnd(event.message);
-      if (event.message.role === "assistant") options.enforceSpendCap();
+      if (event.message.role === "assistant") {
+        options.enforceSpendCap();
+        // The cost is known now: let the cost alert see it after each model call, not only at turn end.
+        options.notifyChange();
+      }
+      // A tool result ends a tool call of the last reply: a cap reached earlier stops the turn
+      // here, after the last result and before the next model call.
+      if (event.message.role === "toolResult") options.enforceSpendCap();
     }
     // A subagent dispatch accrues cost during tool execution; check here too so
     // a costly fan-out aborts as soon as it finishes, not only at the next turn.

@@ -209,6 +209,11 @@ export class AgentStreamRuntime {
     maxRetries: number,
     outer: AssistantMessageEventStream,
   ): Promise<void> {
+    // A stop that came before the request (the spend cap stops a turn between model calls) sends nothing.
+    if (signal?.aborted) {
+      this.pushStreamError(outer, model, "aborted", "aborted");
+      return;
+    }
     let attempt = 0;
     for (;;) {
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);

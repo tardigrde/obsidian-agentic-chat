@@ -33,8 +33,8 @@ endpoint. Strict routing hides models with no zero-retention endpoint; see
 ### What does it cost?
 
 The plugin is free; you pay your provider per token. A typical eval task costs
-about $0.002 with the default model. `/usage` shows the total, and a **Hard spend
-cap (USD)** stops at a limit when the plugin knows the price. See
+about $0.002 with the default model. `/usage` shows the total, and a **Spend cap per
+conversation (USD)** stops at a limit when the plugin knows the price. See
 [What a session costs](./models.md#what-a-session-costs).
 
 ### Where are my conversations stored?
