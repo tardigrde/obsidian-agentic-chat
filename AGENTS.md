@@ -22,7 +22,6 @@ Product decisions belong to the owner.
 | skill | use for |
 |---|---|
 | `@ship-change` | one change end to end: bug, feature, refactor, upgrade |
-| `@factory` | a goal that spans several PRs |
 | `@verify-pr` | the agent review of a PR you did not write |
 | `@app` | real Obsidian runs: specs, recorded runs, dogfood, chaos explore, the feature map |
 | `@worktree` | one task per worktree, env-linked commands, safe cleanup |
@@ -88,9 +87,10 @@ Brackets name the script or CI check that enforces a rule.
 
     Every other PR waits for the owner's "merge". A change to a claim the
     owner agreed always needs the owner's ok and the `claims-approved` label.
-    **Review comments (not enforced yet):** every comment from a bot reviewer
-    gets an answer before the merge (valid or not, and how it was fixed), and
-    its thread is resolved either way. No open review thread at merge.
+    **Review threads.** Answer each CI-reviewer thread (`Fixed in <sha>: <what>`,
+    `Not a bug: <why>`, or `Partly fixed in <sha>: <what>; the rest is not worth
+    it: <why>`), then resolve it. No open thread at merge. Run a local advisory
+    review before you push; stop after 3 CI rounds.
 
 ## Testing
 

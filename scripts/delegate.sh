@@ -93,7 +93,10 @@ ci_green() { # <pr>
 # Exit 0 when a verdict for this head is already on the PR (the first one is final).
 has_verdict() { # <pr> <short-head>
   local pr=$1 head=$2
-  gh pr view "$pr" --json comments -q '.comments[].body' | grep -qE "^Head: \`?$head"
+  local bodies; bodies=$(gh pr view "$pr" --json comments -q '.comments[].body')
+  grep -qE "^Head: \`?$head" <<< "$bodies" && return 0
+  # A verdict at an older head with the same diff (patch-id) still counts.
+  [[ -n "${PATCH:-}" ]] && grep -qE "^Patch: \`?$PATCH" <<< "$bodies"
 }
 
 do_review() { # <pr> <worktree-name> <focus>
@@ -111,6 +114,10 @@ do_review() { # <pr> <worktree-name> <focus>
   trap 'mkdir -p "$MAIN/logs/delegate"; cp -f "$W"/logs/delegate/* "$MAIN/logs/delegate/" 2>/dev/null; git -C "$MAIN" worktree remove --force "$REVIEW_TREE" >/dev/null 2>&1' EXIT
   W=$REVIEW_TREE; mkdir -p "$W/logs/delegate"
   HEAD=$(git -C "$W" rev-parse HEAD)
+  # The diff key: a verdict stays valid at any head with the same diff (git patch-id).
+  PR_BASE=$(gh pr view "$PR" --json baseRefOid -q .baseRefOid)
+  git -C "$MAIN" fetch -q origin main || die "cannot fetch main"
+  PATCH=$( (git -C "$W" diff --binary "$PR_BASE...$HEAD" | git patch-id --verbatim | cut -d' ' -f1) 2>/dev/null || true)
   [ "$HEAD" = "$PR_HEAD" ] || die "worktree head ${HEAD:0:7} is not PR head ${PR_HEAD:0:7}"
   ci_green "$PR" || die "ci and e2e have not both passed at ${HEAD:0:7}; review after they are green"
   if has_verdict "$PR" "${HEAD:0:7}"; then
@@ -162,7 +169,7 @@ EOF
   run "$W" "review $PR" "$(config "$OUT")" "$PROMPT" "$LOG" || status=$?
   [[ -f "$W/$OUT" ]] || die_review "no review written (exit $status); see logs/delegate/review-$PR.log in the main checkout"
   [[ "$status" -eq 0 ]] || echo "delegate: WARNING reviewer exited $status; the review may be partial" >&2
-  node "$ROOT/scripts/verdict.mjs" --review "$W/$OUT" --finder "$BOT" --head "$HEAD" \
+  node "$ROOT/scripts/verdict.mjs" --review "$W/$OUT" --finder "$BOT" --head "$HEAD" --patch "$PATCH" \
     --reviewer "$REVIEWER" --out "$VERDICT" > /dev/null \
     || die_review "the review is not complete (see the lines above); nothing was posted. Run the review again."
   echo "verdict: $VERDICT"; head -n 1 "$VERDICT"

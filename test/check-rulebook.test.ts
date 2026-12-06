@@ -28,7 +28,6 @@ describe("rulebook", () => {
   it("states the merge rule only in AGENTS.md", () => {
     const others = [
       ".agents/skills/ship-change/SKILL.md",
-      ".agents/skills/factory/SKILL.md",
       ".agents/skills/verify-pr/SKILL.md",
       "docs/development/testing.md",
       "docs/development/trust.md",

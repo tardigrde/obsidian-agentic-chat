@@ -82,7 +82,6 @@ filed: a human reads the drafts.
 - Charters: `charters/` next to this file (`broad`, `settings`, `composer`,
   `notes-approvals`, `sessions`, `layout`), a path, or plain text.
 - Model lock: the plugin, explorer, and miner use `deepseek/deepseek-v4.1-flash`.
-  `--llm opencode` runs the explorer and miner on the flat-rate subscription.
 - Caps: steps, seconds, calls, tokens. Stop a run with
   `touch logs/chaos/<run>/CANCEL`.
 - `--replay <run>` repeats recorded decisions without explorer calls.

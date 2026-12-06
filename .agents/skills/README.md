@@ -7,7 +7,6 @@ and so do Codex and other harnesses that follow the same convention.
 All skills here are hand-written and reviewed with the code in this repository:
 
 - `ship-change/`
-- `factory/`
 - `verify-pr/`
 - `app/` (with the feature map in `app/features/` and explore charters in `app/charters/`)
 - `worktree/`

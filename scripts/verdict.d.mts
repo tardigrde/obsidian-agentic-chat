@@ -20,4 +20,4 @@ export interface Review {
 }
 export function parseFinder(text: string | null | undefined): Finder;
 export function validateReview(review: unknown, finder: Finder): string[];
-export function renderVerdict(input: { head: string; reviewer: string; finder: Finder; review: Review }): string;
+export function renderVerdict(input: { head: string; patch?: string | null; reviewer: string; finder: Finder; review: Review }): string;

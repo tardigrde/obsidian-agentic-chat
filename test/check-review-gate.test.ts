@@ -10,6 +10,8 @@ import {
   isGeneratedFile,
   isRenovatePr,
   parseVerdict,
+  pullAuthorIsBot,
+  readPatchId,
   recordLine,
   reviewGate,
   sizeNotes,
@@ -80,6 +82,66 @@ describe("check-review-gate: lanes and pending (M0)", () => {
     expect(gate({ comments: [], authorIsBot: isRenovatePr(base) })).toMatchObject({ ok: true });
   });
 
+  it("keys the verdict to the exact diff, whitespace included, and survives a missing commit", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "patch-id-"));
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=n", ...args], { cwd: dir, encoding: "utf8" }).trim();
+    const lines = Array.from({ length: 12 }, (_, index) => `line${index + 1}: 1`);
+    const withLine9 = (value: string, top = "") => `${top}${lines.map((line, index) => (index === 8 ? value : line)).join("\n")}\n`;
+    const commit = (branch: string, from: string, text: string) => {
+      git("checkout", "-q", "-B", branch, from);
+      writeFileSync(path.join(dir, "f.yml"), text);
+      git("commit", "-qam", branch);
+      return git("rev-parse", "HEAD");
+    };
+    try {
+      git("init", "-q", "-b", "main");
+      writeFileSync(path.join(dir, "f.yml"), withLine9("line9: 1"));
+      git("add", ".");
+      git("commit", "-qm", "base");
+      const base = git("rev-parse", "HEAD");
+      const narrow = commit("narrow", base, withLine9("  line9: 1"));
+      const wide = commit("wide", base, withLine9("      line9: 1"));
+      expect(readPatchId(base, narrow, dir)).toMatch(/^[0-9a-f]{40}$/);
+      // An indentation-only change is a different diff: the old verdict must not apply to it.
+      expect(readPatchId(base, narrow, dir)).not.toBe(readPatchId(base, wide, dir));
+      expect(readPatchId(base, "0".repeat(40), dir)).toBeNull();
+      // Two different contents of one binary file are two different diffs.
+      const binary = (name: string, bytes: number[]) => {
+        git("checkout", "-q", "-B", name, base);
+        writeFileSync(path.join(dir, "x.bin"), Buffer.from(bytes));
+        git("add", "x.bin");
+        git("commit", "-qm", name);
+        return git("rev-parse", "HEAD");
+      };
+      expect(readPatchId(base, binary("bin1", [0, 1, 2, 3]), dir)).not.toBe(readPatchId(base, binary("bin2", [0, 9, 9, 9]), dir));
+      // The same change on a base that moved the hunk (a line added far above) keeps its id:
+      // line numbers and blob hashes are not part of it.
+      const moved = commit("moved", base, withLine9("line9: 1", "top: 0\n"));
+      const rebased = commit("rebased", moved, withLine9("  line9: 1", "top: 0\n"));
+      expect(readPatchId(moved, rebased, dir)).toBe(readPatchId(base, narrow, dir));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the bot decision from the pull request API shape", () => {
+    const repo = "tardigrde/obsidian-agentic-chat";
+    const renovate = {
+      user: { login: "tardigrde", type: "User" },
+      author_association: "OWNER",
+      head: { ref: "renovate/undici-8.x", repo: { full_name: repo } },
+    };
+    expect(pullAuthorIsBot(renovate, repo)).toBe(true);
+    // A fork: the head repo is another repository, or null when the fork was deleted.
+    expect(pullAuthorIsBot({ ...renovate, head: { ref: "renovate/x", repo: { full_name: "evil/fork" } } }, repo)).toBe(false);
+    expect(pullAuthorIsBot({ ...renovate, head: { ref: "renovate/x", repo: null } }, repo)).toBe(false);
+    // A stranger on a same-named branch of this repo cannot exist, but the field decides anyway.
+    expect(pullAuthorIsBot({ ...renovate, author_association: "NONE" }, repo)).toBe(false);
+    expect(pullAuthorIsBot({ ...renovate, head: { ref: "wt/x", repo: { full_name: repo } } }, repo)).toBe(false);
+    expect(pullAuthorIsBot({ ...renovate, user: { login: "dependabot[bot]", type: "Bot" }, head: { ref: "dependabot/npm/x" } }, repo)).toBe(true);
+    expect(pullAuthorIsBot({}, repo)).toBe(false);
+  });
+
   it("reports pending, not failure, when no verdict exists yet", () => {
     const result = gate({ comments: [] });
     expect(result).toMatchObject({ ok: false, pending: true });
@@ -94,6 +156,45 @@ describe("check-review-gate: lanes and pending (M0)", () => {
       comments: [comment("reviewer", verdictBody(), "2026-11-06T12:00:00Z", { updatedAt: "2026-11-06T13:00:00Z" })],
     });
     expect(edited).toMatchObject({ ok: false, pending: false });
+  });
+});
+
+describe("check-review-gate: the verdict follows the diff (patch-id)", () => {
+  const PATCH = "a".repeat(40);
+  const OTHER = "b".repeat(40);
+  const OLD_HEAD = "fedcba0987654321fedcba0987654321fedcba09";
+  const withPatch = (head: string, patch: string, verdict = "PASS") =>
+    `${verdictBody(head, verdict)}\nPatch: ${patch}`;
+
+  it("reads the Patch line, and ignores a malformed one", () => {
+    expect(parseVerdict(withPatch(HEAD, PATCH))).toMatchObject({ patch: PATCH });
+    expect(parseVerdict(`${verdictBody()}\nPatch: nope`)).toMatchObject({ patch: null });
+  });
+
+  it("keeps a verdict at a new head when the diff is the same", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH))];
+    expect(gate({ comments, patchId: PATCH })).toMatchObject({ ok: true, verdict: "PASS" });
+  });
+
+  it("needs a new verdict when the diff changed", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH))];
+    const result = gate({ comments, patchId: OTHER });
+    expect(result).toMatchObject({ ok: false, pending: true });
+  });
+
+  it("does not use the patch key when the gate has no patch-id", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH))];
+    expect(gate({ comments, patchId: null })).toMatchObject({ ok: false });
+  });
+
+  it("keeps a FAIL at a new head with the same diff", () => {
+    const comments = [comment("reviewer", withPatch(OLD_HEAD, PATCH, "FAIL"))];
+    expect(gate({ comments, patchId: PATCH })).toMatchObject({ ok: false, pending: false });
+  });
+
+  it("ignores a Patch line from an account that is not trusted", () => {
+    const comments = [comment("stranger", withPatch(OLD_HEAD, PATCH), "2026-11-06T12:00:00Z", { authorAssociation: "NONE" })];
+    expect(gate({ comments, patchId: PATCH })).toMatchObject({ ok: false, pending: true });
   });
 });
 

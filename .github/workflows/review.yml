@@ -54,7 +54,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           REVIEW_GATE_SINGLE_ACCOUNT: "1"
-          # Set to "1" in the PR that makes `review/verdict` the required context.
-          REVIEW_STATUS_GATE: "0"
+          # `review/verdict` is a required status (ruleset 26689531): "no verdict yet"
+          # is pending on that status, so the job itself stays green.
+          REVIEW_STATUS_GATE: "1"
         working-directory: pr
         run: node ../trusted/scripts/check-review-gate.mjs

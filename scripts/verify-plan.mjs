@@ -25,7 +25,7 @@ export const LENSES = [
   { heading: "Model the domain", globs: ["src/agent/**", "src/ui/chat-tab-state.ts", "src/ui/chrome-state.ts"] },
   { heading: "Boundaries", globs: ["src/llm/**", "src/mcp/**", "src/tools/**", "src/network/**"] },
   { heading: "Experience first", globs: ["src/ui/**", "styles.css", "src/settings-tab*"] },
-  { heading: "Explain the number", globs: ["scripts/eval/**", "test/evals/**", "scripts/factory-stats.mjs", "scripts/replay.mjs"] },
+  { heading: "Explain the number", globs: ["scripts/eval/**", "test/evals/**", "scripts/factory-stats.mjs"] },
 ];
 const BIG_CHANGE_SRC_FILES = 15;
 
