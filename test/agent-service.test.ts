@@ -210,6 +210,7 @@ function makeService(
   app: App = minimalApp(),
   askUser?: AskUserHandler,
   observabilityFetch?: WebFetcher,
+  saveSettings?: () => Promise<void>,
 ): {
   service: AgentService;
   adapter: MemoryAdapter;
@@ -230,6 +231,7 @@ function makeService(
     askUser,
     streamFn,
     observabilityFetch,
+    saveSettings,
   });
   return { service, adapter, settings, sessionManager, setMode: (next) => { mode = next; } };
 }
@@ -1703,6 +1705,23 @@ describe("AgentService", () => {
     await tabA.service.sendPrompt("three"); // blocked by the total, though this conversation spent only 0.02
     expect(tabA.service.getError()).toMatch(/across all conversations/i);
     expect(tabA.service.getMessages().map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("says so in the console when the spend ledger cannot be saved (the total would reset after a restart)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const tab = makeService(
+      scriptedCostStreamFn([{ content: [{ type: "text", text: "ok" }], stopReason: "stop", costTotal: 0.02 }]),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => { throw new Error("disk full"); },
+    );
+    tab.settings.spendLedger = { days: {} };
+    await tab.service.sendPrompt("one");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warn.mock.calls.flat().join(" ")).toContain("could not save the spend ledger");
+    warn.mockRestore();
   });
 
   it("keeps counting spend after a conversation is deleted", async () => {

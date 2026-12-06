@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 import { ignoredFileDefinitions } from "../src/settings-tab-ignored-files";
+import { McpSettingsSection } from "../src/settings-mcp-section";
 import { notificationDefinitions } from "../src/settings-tab-agent";
 import { modelsDefinitions } from "../src/settings-tab-models";
 import { webDefinitions } from "../src/settings-tab-web";
@@ -114,5 +115,14 @@ describe("typed values that cannot be used are rejected with a note (not healed 
     await Promise.resolve();
     expect(settings.notifications.totalCapUsd).toBe(12.5);
     expect(settings.notifications.costCapUsd).toBe(DEFAULT_SETTINGS.notifications.costCapUsd);
+  });
+
+  it("MCP tool lists keep their 3-line field", () => {
+    const section = new McpSettingsSection({} as never) as unknown as {
+      toolGlobRow: (server: unknown, key: string, name: string, desc: string, placeholder: string) => unknown;
+    };
+    const server = { enabledTools: [], disabledTools: [] };
+    const row = mount([section.toolGlobRow(server, "enabledTools", "Enabled tools (allowlist)", "d", "p")], "Enabled tools (allowlist)");
+    expect(row.input.rows).toBe(3);
   });
 });
