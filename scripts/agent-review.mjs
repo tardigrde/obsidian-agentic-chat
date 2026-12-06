@@ -130,7 +130,7 @@ function runAgent({ user, work, env, prompt, model, title, timeoutSeconds, logFi
   const redact = createRedactor().redact;
   return new Promise((resolve) => {
     const args = ["-n", "-u", user, "-H", "env", "-i", ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
-      "opencode", "run", "--standalone", "--archived", "--title", title, "--model", model];
+      "timeout", "-s", "KILL", String(timeoutSeconds), "opencode", "run", "--standalone", "--archived", "--title", title, "--model", model];
     const child = spawn("sudo", args, { cwd: work, stdio: ["pipe", "pipe", "pipe"], detached: true }); // NOSONAR:S4036 -- sudo from PATH on the runner.
     // Only a bounded tail: the verifier runs PR code that can print without limit.
     let log = "";
@@ -176,7 +176,7 @@ async function main() {
   if (!touchesSrcFiles(readNameOnly(pull.base.sha, head, work))) return console.log("agent-review: no src/ change; the gate needs no verdict");
   const patch = readPatchId(pull.base.sha, head, work);
   const comments = await ghAll(`/repos/${repository}/issues/${pr}/comments`, token);
-  if (patch && comments.some((comment) => new RegExp(`^Patch:\\s*${patch}\\s*$`, "m").test(comment.body ?? "") && /^Verdict:/m.test(comment.body ?? ""))) {
+  if (patch && comments.some((comment) => comment.user?.login === "github-actions[bot]" && new RegExp(`^Patch:\\s*${patch}\\s*$`, "m").test(comment.body ?? "") && /^Verdict:/m.test(comment.body ?? ""))) {
     return console.log("agent-review: this diff already has a verdict; the first one is final");
   }
 
@@ -190,7 +190,8 @@ async function main() {
   const checks = () => api("GET", `/repos/${repository}/commits/${head}/check-runs?per_page=100`, token).then((data) =>
     (data.check_runs ?? []).map((run) => ({ name: run.name, bucket: run.status !== "completed" ? "pending" : run.conclusion === "success" ? "pass" : run.conclusion === "skipped" ? "skipping" : "fail" })));
   // The prompt says ci and e2e passed: check it, do not assume it.
-  const notGreen = (await checks().catch(() => [])).filter((run) => ["ci", "e2e", "witness"].includes(run.name) && run.bucket !== "pass" && run.bucket !== "skipping");
+  const seen = await checks().catch(() => []);
+  const notGreen = ["ci", "e2e", "witness"].filter((name) => !seen.some((run) => run.name === name && run.bucket === "pass")).map((name) => ({ name, bucket: "not green or not reported" }));
   if (notGreen.length > 0) {
     console.error(`agent-review: CI is not green at this head: ${notGreen.map((run) => `${run.name} ${run.bucket}`).join(", ")}`);
     await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: failureComment("ci") });
