@@ -42,19 +42,41 @@ or run Ollama. Details: [Privacy model](./privacy.md#openrouter-routing).
   `llama3.1`.
 - Small local models make more tool-call mistakes. Keep **Safe** on, so you
   review each edit.
-- The plugin assumes a 128k context window and you cannot change it. For a
-  smaller one, run `/compact`, or use **OpenAI-compatible** with **Context
+- The plugin reads the model's context length and reasoning support from
+  Ollama's `/api/show`, and assumes 128k when it cannot. For a smaller window
+  at runtime, run `/compact`, or use **OpenAI-compatible** with **Context
   window (tokens)**.
 
 ## Reasoning effort
 
-`/effort <level>` or the composer pill sets how much the model thinks; models
-without reasoning support ignore it. Levels: `off` (default; the provider
-decides, and `deepseek/deepseek-v4.1-flash` may apply its own `high` on some
-routes), `minimal`, `low` (what the evals measure), `medium`, `high`, `xhigh`,
-and `max` (`xhigh` and `max` only where offered; higher levels cost more tokens).
-A named level gives the same reasoning every time; a saved choice wins, and
-nothing migrates an existing level.
+`/effort <choice>` or the composer pill sets how much the model thinks. The
+pill offers only what the active model supports:
+
+- `default` (new installs): the request names no effort, so the provider
+  decides. The pill shows the provider's level when it is known, for example
+  `default (medium)`; `deepseek/deepseek-v4.1-flash` may apply `high` on some
+  routes.
+- `off`: turns reasoning off. Offered only when the model can (OpenRouter, and
+  gateways that list `none`).
+- `minimal`, `low` (what the evals measure), `medium`, `high`, `xhigh`, `max`:
+  only the levels the model accepts; higher levels cost more tokens.
+
+A model that does not reason shows `off` and no choices. A named level gives
+the same reasoning every time. A saved choice the model does not offer falls
+back to the nearest lower level, or `default`; the setting is kept.
+
+Where the levels come from: OpenRouter's catalog; for **OpenAI-compatible**
+and **Ollama**, the plugin asks your own server in the background (see
+[Privacy](./privacy.md#defaults)) and keeps the answer for a day. A LiteLLM
+proxy lists levels from `model_info` (`supports_reasoning`,
+`supported_reasoning_efforts`); an admin can set those for a custom model.
+Until an answer arrives, a reasoning model offers `low`, `medium`, `high`. If
+the server rejects `reasoning_effort`, the plugin retries once without it and
+stops sending it for that model until restart. `/doctor` → **Model
+capabilities** shows each value and which source gave it.
+
+Upgrading: a saved `off` on **OpenAI-compatible** or **Ollama** meant "send
+nothing" before 1.2, so it now reads as `default`, once.
 
 ## What a session costs
 

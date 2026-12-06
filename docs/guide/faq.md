@@ -77,5 +77,5 @@ press Enter while it works.
 | **Deferred tool** | Loaded on demand via `search_tools`: MCP tools and `import_document`. |
 | **Compaction** | Summarizing older turns (auto at 80%, or `/compact`). |
 | **Context window** | Tokens the model sees at once; the composer ring shows fill. |
-| **Effort** | Reasoning effort (`off` … `max`); more effort, more tokens. |
+| **Effort** | Reasoning effort (`default`, `off`, `minimal` … `max`); more effort, more tokens. |
 | **ZDR** | Zero data retention: OpenRouter uses only endpoints that store nothing. On by default. |
