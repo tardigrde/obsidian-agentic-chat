@@ -144,7 +144,7 @@ async function main() {
   if (pull.state !== "open") return console.log(`agent-review: PR #${pr} is not open; nothing to do`);
   if (pull.draft) return console.log(`agent-review: PR #${pr} is a draft; nothing to do`);
   if (pull.head.repo?.full_name !== repository) return console.log("agent-review: a fork PR; the owner reviews it by hand");
-  if (pull.head.sha !== head) return console.log(`agent-review: the PR head moved to ${pull.head.sha.slice(0, 7)}; a newer run reviews it`);
+  if (pull.head.sha !== head) return console.log("agent-review: the PR head moved; a newer run reviews it");
 
   if (!touchesSrcFiles(readNameOnly(pull.base.sha, head, work))) return console.log("agent-review: no src/ change; the gate needs no verdict");
   const patch = readPatchId(pull.base.sha, head, work);

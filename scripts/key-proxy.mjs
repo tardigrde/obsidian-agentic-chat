@@ -19,7 +19,12 @@ import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 export const DEFAULT_UPSTREAM = "https://opencode.ai/inference/go/openai/v1";
-export const ALLOWED_PATHS = new Set(["/v1/chat/completions", "/v1/responses"]);
+/** The two model calls: the request path, and the fixed upstream path it maps to. */
+const UPSTREAM_PATH = new Map([
+  ["/v1/chat/completions", "/chat/completions"],
+  ["/v1/responses", "/responses"],
+]);
+export const ALLOWED_PATHS = new Set(UPSTREAM_PATH.keys());
 const DROP_REQUEST = new Set(["host", "authorization", "content-length", "connection", "accept-encoding", "transfer-encoding"]);
 const DROP_RESPONSE = new Set(["content-encoding", "content-length", "transfer-encoding", "connection"]);
 
@@ -32,6 +37,7 @@ function tokenMatches(header, token) {
 /** @returns {http.Server} a server that is not listening yet. */
 export function createKeyProxy({ key, token, upstream = DEFAULT_UPSTREAM, fetchImpl = fetch }) {
   if (!key || !token) throw new Error("key and token are required");
+  // NOSONAR:S5332 -- loopback only (127.0.0.1); the call to the model API below is https.
   return http.createServer(async (req, res) => {
     const fail = (status, message) => {
       res.statusCode = status;
@@ -41,13 +47,14 @@ export function createKeyProxy({ key, token, upstream = DEFAULT_UPSTREAM, fetchI
     try {
       if (!tokenMatches(req.headers.authorization, token)) return fail(401, "bad token");
       const path = new URL(req.url ?? "/", "http://proxy").pathname;
-      if (req.method !== "POST" || !ALLOWED_PATHS.has(path)) return fail(403, "path not allowed");
+      const target = UPSTREAM_PATH.get(path);
+      if (req.method !== "POST" || target === undefined) return fail(403, "path not allowed");
       const headers = {};
       for (const [name, value] of Object.entries(req.headers)) {
         if (!DROP_REQUEST.has(name) && typeof value === "string") headers[name] = value;
       }
       headers.authorization = `Bearer ${key}`;
-      const response = await fetchImpl(`${upstream}${path.slice("/v1".length)}`, {
+      const response = await fetchImpl(`${upstream}${target}`, {
         method: "POST",
         headers,
         body: Readable.toWeb(req),
