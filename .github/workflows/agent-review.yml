@@ -117,8 +117,10 @@ jobs:
           key="$OPENCODE_API_KEY"
           unset OPENCODE_API_KEY
           rm -f /tmp/key-proxy.port
+          # The user `nobody` cannot enter the runner's home: give it its own readable copy.
+          sudo install -D -m 0755 "$GITHUB_WORKSPACE/trusted/scripts/key-proxy.mjs" /opt/key-proxy/key-proxy.mjs
           printf '{"key":"%s","token":"%s"}\n' "$key" "$token" \
-            | setsid sudo -n -u nobody -H env "PATH=$PATH" node "$GITHUB_WORKSPACE/trusted/scripts/key-proxy.mjs" \
+            | setsid sudo -n -u nobody -H env "PATH=$PATH" node /opt/key-proxy/key-proxy.mjs \
                 --port-file /tmp/key-proxy.port --ttl 7200 > /tmp/key-proxy.log 2>&1 &
           for _ in $(seq 1 40); do
             [[ -s /tmp/key-proxy.port ]] && break
