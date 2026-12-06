@@ -314,7 +314,8 @@ export function readPatchId(base, head, cwd = process.cwd()) {
     );
     if (diff.trim() === "") return null;
     // --verbatim: the default strips whitespace, so an indentation-only change (YAML,
-    // shell, a template string) would keep the old verdict. It implies --stable.
+    // shell, a template string) would keep the old verdict. Line numbers and blob
+    // hashes are still not part of the id, so a rebase that only moves the hunk keeps it.
     const out = execFileSync("git", ["patch-id", "--verbatim"], { cwd, input: diff, encoding: "utf8" }); // NOSONAR:S4036 -- git from PATH.
     return out.split(/\s+/)[0] || null;
   } catch {

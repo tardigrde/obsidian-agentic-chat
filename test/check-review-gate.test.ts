@@ -85,23 +85,31 @@ describe("check-review-gate: lanes and pending (M0)", () => {
   it("keys the verdict to the exact diff, whitespace included, and survives a missing commit", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "patch-id-"));
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=n", ...args], { cwd: dir, encoding: "utf8" }).trim();
+    const lines = Array.from({ length: 12 }, (_, index) => `line${index + 1}: 1`);
+    const withLine9 = (value: string, top = "") => `${top}${lines.map((line, index) => (index === 8 ? value : line)).join("\n")}\n`;
+    const commit = (branch: string, from: string, text: string) => {
+      git("checkout", "-q", "-B", branch, from);
+      writeFileSync(path.join(dir, "f.yml"), text);
+      git("commit", "-qam", branch);
+      return git("rev-parse", "HEAD");
+    };
     try {
       git("init", "-q", "-b", "main");
-      writeFileSync(path.join(dir, "f.yml"), "a:\n  b: 1\n");
+      writeFileSync(path.join(dir, "f.yml"), withLine9("line9: 1"));
       git("add", ".");
       git("commit", "-qm", "base");
       const base = git("rev-parse", "HEAD");
-      const branch = (name: string, text: string) => {
-        git("checkout", "-q", "-b", name, base);
-        writeFileSync(path.join(dir, "f.yml"), text);
-        git("commit", "-qam", name);
-        return git("rev-parse", "HEAD");
-      };
-      const narrow = branch("narrow", "a:\n    b: 1\n");
-      const wide = branch("wide", "a:\n        b: 1\n");
+      const narrow = commit("narrow", base, withLine9("  line9: 1"));
+      const wide = commit("wide", base, withLine9("      line9: 1"));
       expect(readPatchId(base, narrow, dir)).toMatch(/^[0-9a-f]{40}$/);
+      // An indentation-only change is a different diff: the old verdict must not apply to it.
       expect(readPatchId(base, narrow, dir)).not.toBe(readPatchId(base, wide, dir));
       expect(readPatchId(base, "0".repeat(40), dir)).toBeNull();
+      // The same change on a base that moved the hunk (a line added far above) keeps its id:
+      // line numbers and blob hashes are not part of it.
+      const moved = commit("moved", base, withLine9("line9: 1", "top: 0\n"));
+      const rebased = commit("rebased", moved, withLine9("  line9: 1", "top: 0\n"));
+      expect(readPatchId(moved, rebased, dir)).toBe(readPatchId(base, narrow, dir));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
