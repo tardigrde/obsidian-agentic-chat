@@ -1,6 +1,5 @@
 import { deprecated } from "./deprecations";
-import { THINKING_LEVEL_ORDER } from "./constants";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
 import {
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   DEFAULT_OLLAMA_BASE_URL,
@@ -98,8 +97,16 @@ export interface AgenticChatSettings {
    * disable auto-compaction.
    */
   openaiCompatibleContextWindow: number;
-  /** Reasoning effort for your messages, set via the composer knob or `/effort`. */
-  thinkingLevel: ThinkingLevel;
+  /**
+   * Reasoning effort for your messages, set via the composer knob or `/effort`.
+   * `default` sends nothing (the provider decides); `off` turns reasoning off.
+   */
+  thinkingLevel: ThinkingChoice;
+  /**
+   * Set once the pre-1.2 `off` was read: on OpenAI-compatible and Ollama it was
+   * the only choice offered, so it meant "send nothing" and became `default`.
+   */
+  thinkingDefaultMigrated: boolean;
   privacy: PrivacySettings;
   approval: ApprovalSettings;
   /** Agent Plugins packages loaded from a vault folder. */
@@ -170,7 +177,7 @@ export interface NotificationSettings {
   totalCapUsd: number;
 }
 
-export const THINKING_LEVELS: ThinkingLevel[] = THINKING_LEVEL_ORDER;
+export const THINKING_LEVELS: ThinkingChoice[] = THINKING_CHOICE_ORDER;
 
 export const DEFAULT_SETTINGS: AgenticChatSettings = {
   settingsVersion: CURRENT_SETTINGS_VERSION,
@@ -185,7 +192,8 @@ export const DEFAULT_SETTINGS: AgenticChatSettings = {
   openaiCompatibleApiKey: "",
   openaiCompatibleModel: "",
   openaiCompatibleContextWindow: 0,
-  thinkingLevel: "off",
+  thinkingLevel: "default",
+  thinkingDefaultMigrated: true,
   // Strongest privacy out of the box: zero data retention, no prompt
   // logging/training, and any fallback provider must also satisfy both.
   privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: true },
@@ -276,7 +284,8 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
     openaiCompatibleApiKey: "",
     // Heal enum-like fields so an unknown (or retired ask/plan/agent) value can't break the gate.
     provider: healProvider(stored?.provider),
-    thinkingLevel: healThinkingLevel(stored?.thinkingLevel),
+    thinkingLevel: healThinkingLevel(stored),
+    thinkingDefaultMigrated: true,
     openrouterApiKeySecretId: stringSetting(stored?.openrouterApiKeySecretId, OPENROUTER_API_KEY_SECRET_ID),
     openaiCompatibleApiKeySecretId: stringSetting(
       stored?.openaiCompatibleApiKeySecretId,
@@ -343,10 +352,16 @@ function stringSetting(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
-function healThinkingLevel(value: unknown): ThinkingLevel {
-  return typeof value === "string" && THINKING_LEVELS.includes(value as ThinkingLevel)
-    ? (value as ThinkingLevel)
-    : DEFAULT_SETTINGS.thinkingLevel;
+function healThinkingLevel(stored: Partial<AgenticChatSettings> | undefined): ThinkingChoice {
+  const value = stored?.thinkingLevel;
+  if (typeof value !== "string" || !THINKING_LEVELS.includes(value)) return DEFAULT_SETTINGS.thinkingLevel;
+  // Before 1.2 an OpenAI-compatible or Ollama model offered only `off`, which
+  // sent nothing. Reading it as `off` now would turn reasoning off for them.
+  if (value === "off" && stored?.thinkingDefaultMigrated !== true && (stored?.provider === "openai-compatible" || stored?.provider === "ollama")) {
+    deprecated("settings-thinking-off-default");
+    return "default";
+  }
+  return value;
 }
 
 /** Keep non-string proxy leaves away from the shared normalizers. */

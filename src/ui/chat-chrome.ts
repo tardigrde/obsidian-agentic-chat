@@ -283,8 +283,9 @@ export class ChatChrome {
     const level = service.getActiveThinkingLevel();
     const levels = service.getActiveThinkingLevels();
     const canChange = levels.length > 1;
+    const label = service.getActiveThinkingLabel();
     el.empty();
-    el.createSpan({ cls: "agentic-chat-effort-value", text: level });
+    el.createSpan({ cls: "agentic-chat-effort-value", text: label });
     el.toggleClass("is-unavailable", !canChange);
     el.setAttr("aria-disabled", canChange ? "false" : "true");
     // Position on the model's supported ladder (0..1) so the knob reads as a
@@ -292,10 +293,11 @@ export class ChatChrome {
     const index = Math.max(0, levels.indexOf(level));
     const step = levels.length > 1 ? index / (levels.length - 1) : 0;
     el.style.setProperty("--effort-step", String(step));
+    const meaning = level === "default" ? " (the request names no effort; the provider decides)" : "";
     const hint = canChange
-      ? `Reasoning effort for your messages: ${level}. Click to change. ` +
+      ? `Reasoning effort for your messages: ${label}${meaning}. Click to change. ` +
         "Switching effort re-processes the prompt once (a cache miss) — affects cost."
-      : "Reasoning effort is off. The active model does not expose alternate reasoning effort levels.";
+      : "Reasoning effort is off. The active model does not reason.";
     el.setAttr("title", hint);
     el.setAttr("aria-label", hint);
   }

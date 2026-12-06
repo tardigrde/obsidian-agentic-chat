@@ -65,6 +65,28 @@ function input(overrides: Partial<DoctorInput> = {}): DoctorInput {
 }
 
 describe("buildDoctorReport", () => {
+  it("shows what is known about the model and which source said it", () => {
+    const report = buildDoctorReport(input({
+      capabilities: {
+        reasoning: "yes",
+        levels: ["low", "medium", "high"],
+        canDisable: true,
+        contextWindow: 200_000,
+        sources: { reasoning: "LiteLLM /model_group/info", levels: "LiteLLM /model_group/info", contextWindow: "settings" },
+      },
+    }));
+    const section = report.sections.find((entry) => entry.title === "Model capabilities");
+    expect(section?.summary).toBe("3 of 6 known");
+    expect(section?.rows).toEqual([
+      ["Reasoning", "yes · LiteLLM /model_group/info"],
+      ["Effort levels", "low, medium, high (can turn off) · LiteLLM /model_group/info"],
+      ["Context window", "200,000 · settings"],
+      ["Max output", "unknown"],
+      ["Images", "unknown"],
+      ["Price", "unknown"],
+    ]);
+  });
+
   it("lists problems first, each with a fix: a failed plugin, a failing MCP server, a stale catalog", () => {
     const report = buildDoctorReport(input());
     expect(report.status).toBe("warn");

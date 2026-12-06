@@ -22,8 +22,8 @@ function passthroughAuth(name: string): ProviderAuth {
  * the provider that owns the model:
  * - `openrouter`: built-in provider, real SSE streaming via fetch.
  * - `ollama`: OpenAI-compatible endpoint, real SSE streaming via fetch.
- * - `openai-compatible`: self-hosted gateways, non-streaming via Obsidian's
- *   `requestUrl` to sidestep renderer CORS/proxy issues.
+ * - `openai-compatible`: self-hosted gateways, the same OpenAI client over
+ *   Obsidian's `requestUrl` (no renderer CORS problem; the answer arrives whole).
  *
  * Base URLs and API keys arrive per request (baked into the `Model` built by
  * `buildModel()` and passed via stream options), so the collection is static

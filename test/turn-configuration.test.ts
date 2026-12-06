@@ -60,6 +60,18 @@ describe("AgentTurnConfiguration", () => {
     expect(calls).toBe(2);
   });
 
+  it("recomputes the choices when the base URL changes under the same model id", () => {
+    let current = settings({ provider: "openai-compatible", openaiCompatibleModel: "same-model", openaiCompatibleBaseUrl: "https://a.example/v1" });
+    const turns = new AgentTurnConfiguration({
+      getSettings: () => current,
+      resolveSupportedThinkingLevels: (config: ModelConfig) =>
+        config.openaiCompatibleBaseUrl.includes("a.example") ? ["default", "low"] : ["default", "high"],
+    });
+    expect(turns.getActiveThinkingLevels()).toEqual(["default", "low"]);
+    current = settings({ provider: "openai-compatible", openaiCompatibleModel: "same-model", openaiCompatibleBaseUrl: "https://b.example/v1" });
+    expect(turns.getActiveThinkingLevels()).toEqual(["default", "high"]);
+  });
+
   it("consumes the one-shot model override", () => {
     const turns = new AgentTurnConfiguration({
       getSettings: () => settings(),

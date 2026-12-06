@@ -23,7 +23,7 @@ const SNAPSHOT = path.join("test", "fixtures", "contract", "1.x.json");
 /** Stored values a user picked; each must load unchanged. */
 const SETTING_VALUES: Record<string, readonly string[]> = {
   provider: ["openrouter", "ollama", "openai-compatible"],
-  thinkingLevel: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+  thinkingLevel: ["default", "off", "minimal", "low", "medium", "high", "xhigh", "max"],
   "approval.mutating": ["allow", "ask", "deny"],
   "web.searchProvider": ["tavily", "brave", "searxng"],
   "observability.backend": ["langfuse", "otlp"],

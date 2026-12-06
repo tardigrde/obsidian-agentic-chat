@@ -16,10 +16,8 @@ import {
   DEFAULT_TEMPERATURE,
   type AgenticChatSettings,
 } from "../settings-schema";
-import {
-  createOpenAICompatibleRequester,
-  streamOpenAICompatibleViaRequestUrl,
-} from "../llm/openai-compatible-request";
+import { createModelFetch } from "../llm/openai-compatible-request";
+import { markRejectedField, rejectedFields } from "../llm/capability-store";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
 import {
@@ -68,6 +66,24 @@ interface RetryPlan {
   delay: number;
 }
 
+/** Optional request fields a provider may refuse; a 400 naming one retries without it. */
+const DROPPABLE_FIELDS = ["reasoning_effort", "stream_options"] as const;
+
+/** The droppable field a 400 names, when it is not dropped already. */
+export function rejectedFieldIn(classified: ClassifiedError, alreadyDropped: ReadonlySet<string>): string | undefined {
+  const status = classified.status ?? Number(/^\s*(\d{3})\b/.exec(classified.message)?.[1]);
+  if (status !== 400) return undefined;
+  return DROPPABLE_FIELDS.find((field) => classified.message.includes(field) && !alreadyDropped.has(field));
+}
+
+/** Leave out the fields this model refused before. */
+function withoutRejectedFields(payload: unknown, fields: ReadonlySet<string>): unknown {
+  if (fields.size === 0 || typeof payload !== "object" || payload === null) return payload;
+  const next = { ...(payload as Record<string, unknown>) };
+  for (const field of fields) delete next[field];
+  return next;
+}
+
 function eventType(event: unknown): string | undefined {
   return (event as { type?: string }).type;
 }
@@ -108,13 +124,11 @@ export type StreamSimpleFn = (
   context: TranscriptContext,
   options?: SimpleStreamOptions,
 ) => AssistantMessageEventStream;
-type OpenAICompatibleStreamFn = typeof streamOpenAICompatibleViaRequestUrl;
 
 export interface AgentStreamRuntimeOptions {
   getSettings: () => AgenticChatSettings;
   streamFn?: StreamFn;
   streamSimpleFn?: StreamSimpleFn;
-  openAICompatibleStreamFn?: OpenAICompatibleStreamFn;
 }
 
 /** Set by `scripts/build.mjs`: true only in the e2e build, never in a release. */
@@ -136,28 +150,26 @@ function resolveTemperature(base: number, override: unknown): number {
 
 /**
  * Builds the model stream function used by parent and child agents. This owns
- * request option shaping and the desktop OpenAI-compatible fallback; callers own
+ * request option shaping, the proxy, and retries; callers own
  * when to create or refresh the pi Agent.
  */
 export class AgentStreamRuntime {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly injectedStreamFn?: StreamFn;
   private readonly streamSimpleFn: StreamSimpleFn;
-  private readonly openAICompatibleStreamFn: OpenAICompatibleStreamFn;
 
   constructor(options: AgentStreamRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.injectedStreamFn = options.streamFn;
     this.streamSimpleFn =
       options.streamSimpleFn ?? ((model, context, streamOptions) => sharedAgentModels().streamSimple(model, context, streamOptions));
-    this.openAICompatibleStreamFn = options.openAICompatibleStreamFn ?? streamOpenAICompatibleViaRequestUrl;
   }
 
   buildStreamFn(): StreamFn {
     if (this.injectedStreamFn) return this.injectedStreamFn;
     return (model, context, options) => {
       const settings = this.getSettings();
-      const streamOptions = {
+      const streamOptions: SimpleStreamOptions = {
         ...options,
         temperature: resolveTemperature(DEFAULT_TEMPERATURE, evalTemperatureOverride()),
         ...(DEFAULT_MAX_TOKENS > 0 ? { maxTokens: DEFAULT_MAX_TOKENS } : {}),
@@ -165,24 +177,16 @@ export class AgentStreamRuntime {
         maxRetries: DEFAULT_MAX_NETWORK_RETRIES,
         headers: { "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE, ...(options?.headers) },
       };
-      const proxiedRequester = settings.network.proxyUrl
-        ? createOpenAICompatibleRequester(createProxiedFetcher(settings.network))
-        : undefined;
-      if (model.provider === "openai-compatible" && model.api === "openai-completions") {
-        return this.openAICompatibleStreamFn(
-          model as Model<"openai-completions">,
-          context,
-          streamOptions,
-          proxiedRequester,
+      const onPayload = options?.onPayload;
+      streamOptions.onPayload = async (payload, payloadModel) =>
+        withoutRejectedFields(
+          (await onPayload?.(payload, payloadModel)) ?? payload,
+          rejectedFields(model.provider, model.baseUrl, model.id),
         );
-      }
-      if (model.provider === "openrouter" && model.api === "openai-completions" && proxiedRequester) {
-        return this.openAICompatibleStreamFn(
-          model as Model<"openai-completions">,
-          context,
-          streamOptions,
-          proxiedRequester,
-        );
+      // A configured proxy carries every remote model request (OpenRouter and
+      // self-hosted gateways); local Ollama stays direct.
+      if (settings.network.proxyUrl && model.provider !== "ollama") {
+        streamOptions.fetch = createModelFetch(createProxiedFetcher(settings.network));
       }
       return this.wrapStreamSimpleWithRetry(model, context, streamOptions, options?.signal);
     };
@@ -217,7 +221,7 @@ export class AgentStreamRuntime {
     let attempt = 0;
     for (;;) {
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);
-      const plan = this.planRetry(outcome, attempt, maxRetries, streamOptions, signal);
+      const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, signal);
       if (!plan) {
         this.finishAttempt(outer, outcome, model, signal);
         return;
@@ -263,6 +267,7 @@ export class AgentStreamRuntime {
   }
 
   private planRetry(
+    model: Model<Api>,
     outcome: StreamAttemptOutcome,
     attempt: number,
     maxRetries: number,
@@ -271,6 +276,14 @@ export class AgentStreamRuntime {
   ): RetryPlan | undefined {
     const classified = this.classifyOutcome(outcome);
     if (!classified) return undefined;
+    const field = outcome.hadContent || signal?.aborted || attempt >= maxRetries
+      ? undefined
+      : rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id));
+    if (field) {
+      // Retry at once without it, and leave it out for this model from now on.
+      markRejectedField(model.provider, model.baseUrl, model.id, field);
+      return { classified, delay: 0 };
+    }
     if (!shouldRetryStreamError(classified, outcome.hadContent, attempt, maxRetries, signal)) return undefined;
     const delay = backoffDelayMs(attempt, classified.retryAfterMs);
     if (this.exceedsMaxDelay(delay, streamOptions.maxRetryDelayMs)) return undefined;

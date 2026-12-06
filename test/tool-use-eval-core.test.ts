@@ -344,10 +344,10 @@ describe("tool-use eval core", () => {
 
     it("names the bad source and the allowed levels", () => {
       expect(() => resolveThinkingLevel({ cli: "none" })).toThrow(
-        /--thinking-level must be one of off, minimal, low, medium, high, xhigh, max; got "none"/,
+        /--thinking-level must be one of default, off, minimal, low, medium, high, xhigh, max; got "none"/,
       );
       expect(() => resolveThinkingLevel({ env: "ultra" })).toThrow(
-        /AGENTIC_CHAT_THINKING_LEVEL must be one of off, minimal, low, medium, high, xhigh, max; got "ultra"/,
+        /AGENTIC_CHAT_THINKING_LEVEL must be one of default, off, minimal, low, medium, high, xhigh, max; got "ultra"/,
       );
     });
 
@@ -1295,7 +1295,7 @@ describe("tool-use eval core", () => {
       const suitePath = await writeSuite(() => {});
       const fromCli = runRunner(["--suite", suitePath, "--dry-run", "--thinking-level", "none"]);
       expect(fromCli.status).toBe(1);
-      expect(fromCli.stderr).toContain("--thinking-level must be one of off, minimal, low, medium, high, xhigh");
+      expect(fromCli.stderr).toContain("--thinking-level must be one of default, off, minimal, low, medium, high, xhigh");
 
       const fromEnv = runRunner(["--suite", suitePath, "--dry-run"], {
         AGENTIC_CHAT_THINKING_LEVEL: "ultra",

@@ -1,4 +1,5 @@
-import type { AgentEvent, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingChoice } from "../constants";
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ObsidianSessionManager } from "../session/session-manager";
 import { redactValue } from "../privacy/redaction";
 import type { UndoEntry } from "./undo";
@@ -29,7 +30,7 @@ export type {
 export interface ActionAuditContext {
   provider?: string;
   modelId?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: ThinkingChoice;
   now?: () => number;
 }
 

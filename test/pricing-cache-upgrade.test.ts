@@ -102,7 +102,7 @@ describe("model catalog from an older release (U4 #6)", () => {
     await waitForCatalogFetchForTests();
     expect(requestUrl).toHaveBeenCalledTimes(2);
     const written = JSON.parse(adapter.files.get(FILE) ?? "{}") as { version?: number; models: Record<string, { im?: number }> };
-    expect(written.version).toBe(2);
+    expect(written.version).toBe(3);
     expect(written.models["deepseek/deepseek-v4-pro"]?.im).toBe(0);
     expect(modelCatalogStatus()).toMatchObject({ outdated: false, lastError: null, failedAttempts: 0 });
     // A known text-only model stays text-only.

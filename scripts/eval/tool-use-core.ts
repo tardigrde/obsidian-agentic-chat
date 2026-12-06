@@ -9,7 +9,7 @@
  * `tool-use-report.ts` (summary, report, baseline), `tool-use-compare.ts`.
  */
 
-import { THINKING_LEVEL_ORDER } from "../../src/constants";
+import { THINKING_CHOICE_ORDER } from "../../src/constants";
 import { MUTATING_TOOLS } from "../../src/tools/tool-contracts";
 import type { VaultSize } from "./vault-generator";
 
@@ -22,11 +22,11 @@ export type ToolUseModel = (typeof TOOL_USE_ALLOWED_MODELS)[number];
 /**
  * Reasoning levels an eval run may request. This mirrors the product's
  * `THINKING_LEVELS`; a unit test keeps the two lists equal. The default is
- * `low`, not `off`: with `off` this model gets no reasoning parameter and
- * OpenRouter then applies the provider default, which is `high`.
+ * `low`, not `default`: with `default` the request names no effort and
+ * OpenRouter applies the provider default, which is `high`.
  */
-export const TOOL_USE_THINKING_LEVELS = THINKING_LEVEL_ORDER;
-export type ToolUseThinkingLevel = (typeof THINKING_LEVEL_ORDER)[number];
+export const TOOL_USE_THINKING_LEVELS = THINKING_CHOICE_ORDER;
+export type ToolUseThinkingLevel = (typeof THINKING_CHOICE_ORDER)[number];
 export const DEFAULT_TOOL_USE_THINKING_LEVEL: ToolUseThinkingLevel = "low";
 export type ThinkingLevelSource = "cli" | "env" | "suite" | "default";
 

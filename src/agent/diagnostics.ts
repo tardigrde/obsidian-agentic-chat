@@ -1,7 +1,7 @@
+import type { ThinkingChoice } from "../constants";
 import type {
   AgentEvent,
   AgentTool,
-  ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import { activeModelId, type AgenticChatSettings } from "../settings-schema";
@@ -23,7 +23,7 @@ export interface AgentRuntimeDiagnostics {
   model: string;
   modelOverride: string | null;
   contextWindow: number | null;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: ThinkingChoice;
   mode: string;
   approval: {
     mutating: string;
@@ -67,7 +67,7 @@ export interface BuildRuntimeDiagnosticsOptions {
   resourcesReloadedAt: string | null;
   modelOverride: string | null;
   contextWindow: number | null;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: ThinkingChoice;
   isStreaming: boolean;
   canUndo: boolean;
   lastError: string | undefined;

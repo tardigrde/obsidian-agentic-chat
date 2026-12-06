@@ -18,6 +18,7 @@ import {
   waitForTranscript,
 } from "../support/chat";
 import { composerHitTest } from "../support/layout";
+import { expectUserSees } from "../support/visible";
 import { installScriptedTurns, releaseScriptedTurns, scriptedCallLabels, textTurn, toolTurn } from "../support/scripted-stream";
 import {
   closeAgenticChatSettings,
@@ -142,13 +143,23 @@ describe("agentic-chat smoke", function () {
     await expect($(".agentic-chat-plan-tracker")).not.toExist();
     await expect($(".agentic-chat-plan-badge")).not.toExist();
 
-    // The effort knob only offers levels the model supports.
-    const KNOWN_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"];
+    // The effort knob only offers choices the model supports. A new install
+    // starts on Default (the request names no effort) for a reasoning model;
+    // on OpenRouter the next choice is Off.
+    const KNOWN_CHOICE = /^(default( \((minimal|low|medium|high|xhigh|max)\))?|off|minimal|low|medium|high|xhigh|max)$/;
     const readEffort = async (): Promise<string> =>
       (await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="effort"]')?.innerText.trim() ?? "")).toLowerCase();
-    expect(KNOWN_LEVELS).toContain(await readEffort());
+    await expectUserSees('[data-ac="effort"]');
+    // The scripted model is a reasoning model on OpenRouter, so a fresh vault
+    // reads `default…` (before this release it read `off`).
+    const first = await readEffort();
+    expect(first).toMatch(/^default( \(\w+\))?$/);
     await $('[data-ac="effort"]').click();
-    expect(KNOWN_LEVELS).toContain(await readEffort());
+    await browser.waitUntil(async () => (await readEffort()) === "off", {
+      timeout: 5_000,
+      timeoutMsg: `the knob did not move from ${first} to off`,
+    });
+    expect(await readEffort()).toMatch(KNOWN_CHOICE);
   });
 
   it("routes /help, /init, and /compact locally without a model call", async function () {

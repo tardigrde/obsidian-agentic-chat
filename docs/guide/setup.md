@@ -54,9 +54,10 @@ Then paste the gateway bearer token and the model id that the gateway exposes.
 
 ## Thinking level
 
-Some models support adjustable reasoning effort. The default is `off`. Set it
-with the effort value in the composer's model pill (Alt+click cycles it) or
-`/effort [level]`; the choice persists. Levels and guidance:
+Some models support adjustable reasoning effort. The default is `default`: the
+request names no effort and the provider decides. Set it with the effort value
+in the composer's model pill (Alt+click cycles it) or `/effort [choice]`; the
+choice persists. Choices and guidance:
 [Choosing a model](./models.md#reasoning-effort).
 
 ## Proxy settings

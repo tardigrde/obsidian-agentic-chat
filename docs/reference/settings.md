@@ -10,15 +10,15 @@
 | OpenRouter model | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL | `http://localhost:11434` | No API key needed. |
 | Ollama model | `llama3.1` | The tag must support tools. |
-| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`; a bare gateway root resolves to `/api`. |
-| Context window (tokens), OpenAI-compatible only | `0` (auto-detect) | Matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
+| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve streaming `/chat/completions` (server-sent events, as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do); a bare gateway root resolves to `/api`. |
+| Context window (tokens), OpenAI-compatible only | `0` (auto-detect) | Asks the gateway first (LiteLLM `/model_group/info`, `/models`, LM Studio, llama.cpp), then matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
 | Deny prompt logging and training | on | OpenRouter only; providers that do not store or train on prompts. |
 | Require zero data retention | on | OpenRouter only; zero-retention endpoints. |
 | Allow provider fallbacks | on | OpenRouter only; another compliant provider. |
 | No proxy | local hosts | Hosts that skip the plugin proxy. |
 | HTTP proxy (desktop) | empty | `http://host:port`, no trailing slash, http only; covers model calls, browsing, web tools, MCP, and observability. MCP and observability have optional overrides. A `user:pass@` in the URL moves to Obsidian secret storage on save; the field then shows the URL without it. Clear the URL to forget the credentials. On mobile, use the device or VPN proxy. |
 
-Sampling is fixed: temperature `0.3`, no output-token cap, a `90s` request timeout, and two retries on rate limits and transient errors.
+Sampling is fixed: temperature `0.3`, the model's own output cap (none sent to an OpenAI-compatible gateway that does not report one), a `90s` request timeout, and two retries on rate limits and transient errors.
 
 Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
@@ -41,7 +41,7 @@ The master switch controls background toasts; errors always show. **Cost alert (
 
 ### Context window
 
-The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `off` sends no reasoning parameter.
+The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `default` sends no reasoning parameter; `off` turns reasoning off where the model can ([Reasoning effort](../guide/models.md#reasoning-effort)).
 
 | Setting | Default | Notes |
 | --- | --- | --- |

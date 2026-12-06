@@ -11,16 +11,23 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, type AgenticChatSettings } from "../src/settings-schema";
 import { buildModel } from "../src/llm/models";
 import { AgentStreamRuntime, type StreamSimpleFn } from "../src/agent/stream-runtime";
-import type { streamOpenAICompatibleViaRequestUrl } from "../src/llm/openai-compatible-request";
+import type { WebFetcher, WebHttpRequest } from "../src/tools/web-fetch";
+
+const proxied = vi.hoisted(() => ({ requests: [] as WebHttpRequest[] }));
+vi.mock("../src/mcp/fetcher", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/mcp/fetcher")>()),
+  // The proxy fetcher records the request and answers like a gateway.
+  createProxiedFetcher: (): WebFetcher => async (request) => {
+    proxied.requests.push(request);
+    const done = { id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] };
+    return { status: 200, text: `data: ${JSON.stringify(done)}\n\ndata: [DONE]\n\n`, headers: { "content-type": "text/event-stream" } };
+  },
+}));
 
 type CapturedCall = {
   model: Model<Api>;
   context: TranscriptContext;
   options?: SimpleStreamOptions;
-};
-type CompatibleRequester = Parameters<typeof streamOpenAICompatibleViaRequestUrl>[3];
-type CompatibleCapturedCall = CapturedCall & {
-  requester?: CompatibleRequester;
 };
 
 function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSettings {
@@ -152,59 +159,64 @@ describe("AgentStreamRuntime", () => {
     expect(calls[0].options).not.toHaveProperty("maxTokens");
   });
 
-  it("routes OpenAI-compatible chat completions through the Obsidian requestUrl fallback", () => {
-    const simpleCalls: CapturedCall[] = [];
-    const compatibleCalls: CompatibleCapturedCall[] = [];
+  it("routes every provider through one stream path; without a proxy the provider picks its own fetch", () => {
+    const calls: CapturedCall[] = [];
     const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
-      simpleCalls.push({ model, context, options });
+      calls.push({ model, context, options });
       return stream();
     };
-    const openAICompatibleStreamFn: typeof streamOpenAICompatibleViaRequestUrl = (model, context, options, requester) => {
-      compatibleCalls.push({ model, context, options, requester });
-      return stream();
-    };
-    const runtime = new AgentStreamRuntime({
-      getSettings: () => settings(),
-      streamSimpleFn,
-      openAICompatibleStreamFn,
-    });
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
     const context: TranscriptContext = normalizeContext({ messages: [] });
 
     void runtime.buildStreamFn()(openAICompatibleModel(), context, { apiKey: "test-key" });
+    void runtime.buildStreamFn()(openRouterModel(), context, { apiKey: "test-key" });
 
-    expect(simpleCalls).toHaveLength(0);
-    expect(compatibleCalls).toHaveLength(1);
-    expect(compatibleCalls[0].context).toBe(context);
-    expect(compatibleCalls[0].options).toMatchObject({ apiKey: "test-key", temperature: 0.3 });
-    expect(compatibleCalls[0].requester).toBeUndefined();
+    expect(calls.map((call) => call.model.provider)).toEqual(["openai-compatible", "openrouter"]);
+    expect(calls[0].context).toBe(context);
+    expect(calls[0].options).toMatchObject({ apiKey: "test-key", temperature: 0.3 });
+    expect(calls.every((call) => call.options?.fetch === undefined)).toBe(true);
   });
 
-  it("routes OpenRouter through the requestUrl fallback when a global proxy is configured", () => {
-    const simpleCalls: CapturedCall[] = [];
-    const compatibleCalls: CompatibleCapturedCall[] = [];
+  it("sends remote providers through the proxy, but keeps local Ollama direct", () => {
+    const calls: CapturedCall[] = [];
     const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
-      simpleCalls.push({ model, context, options });
-      return stream();
-    };
-    const openAICompatibleStreamFn: typeof streamOpenAICompatibleViaRequestUrl = (model, context, options, requester) => {
-      compatibleCalls.push({ model, context, options, requester });
+      calls.push({ model, context, options });
       return stream();
     };
     const runtime = new AgentStreamRuntime({
-      getSettings: () =>
-        settings({
-          network: { proxyUrl: "http://proxy.example:3128", noProxy: "localhost,127.0.0.1" },
-        }),
+      getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "localhost,127.0.0.1" } }),
       streamSimpleFn,
-      openAICompatibleStreamFn,
     });
     const context: TranscriptContext = normalizeContext({ messages: [] });
+    const ollama = buildModel({
+      provider: "ollama",
+      modelId: "qwen3",
+      privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true },
+      ollamaBaseUrl: "http://localhost:11434",
+      openaiCompatibleBaseUrl: "",
+    });
 
-    void runtime.buildStreamFn()(openRouterModel(), context, { apiKey: "test-key" });
+    for (const model of [openRouterModel(), openAICompatibleModel(), ollama]) {
+      void runtime.buildStreamFn()(model, context, { apiKey: "test-key" });
+    }
 
-    expect(simpleCalls).toHaveLength(0);
-    expect(compatibleCalls).toHaveLength(1);
-    expect(compatibleCalls[0].model.provider).toBe("openrouter");
-    expect(compatibleCalls[0].requester).toEqual(expect.any(Function));
+    expect(calls.map((call) => typeof call.options?.fetch)).toEqual(["function", "function", "undefined"]);
+  });
+
+  it("keeps the thinking level on OpenRouter behind a proxy", async () => {
+    proxied.requests.length = 0;
+    const runtime = new AgentStreamRuntime({
+      getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "" } }),
+    });
+    const model = { ...openRouterModel(), reasoning: true };
+
+    const result = await runtime.buildStreamFn()(model, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] }), {
+      apiKey: "test-key",
+      reasoning: "high",
+    });
+    const message = await result.result();
+
+    expect(JSON.parse(proxied.requests[0]?.body ?? "{}")).toMatchObject({ reasoning: { effort: "high" }, provider: { zdr: true } });
+    expect(message.errorMessage).toBeUndefined();
   });
 });

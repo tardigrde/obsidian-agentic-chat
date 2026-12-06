@@ -127,10 +127,10 @@ function buildThinkingLevelMap(
   const map: Partial<Record<ThinkingLevel, string | null>> = {};
   for (const effort of supportedEfforts) {
     if (typeof effort !== "string") continue;
-    const level = effort.toLowerCase() as ThinkingLevel;
-    if (["off", "minimal", "low", "medium", "high", "xhigh"].includes(level)) {
-      map[level] = effort;
-    }
+    const level = effort.toLowerCase();
+    // `none` turns reasoning off; it is what the `off` choice sends.
+    if (level === "none") map.off = effort;
+    else if (["minimal", "low", "medium", "high", "xhigh", "max"].includes(level)) map[level as ThinkingLevel] = effort;
   }
   if (Object.keys(map).length === 0) return null;
   return map as Record<ThinkingLevel, string | null>;

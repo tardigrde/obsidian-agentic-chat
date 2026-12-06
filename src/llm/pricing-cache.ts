@@ -19,7 +19,7 @@ export interface CompactModelInfo {
 }
 
 /** Bumped when CompactModelInfo gains a field; an older cache file is refetched. */
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 interface PricingCache {
   version?: number;
@@ -74,6 +74,19 @@ export function initPricingCache(app: App, plugin: Plugin): void {
   // Warm the in-memory cache and, when the file is missing or stale, kick off a
   // background network refresh so pricing is populated on a fresh install.
   void getCache();
+}
+
+/**
+ * The catalog row for a model: an exact ID, or for a gateway an unambiguous
+ * name suffix (`gpt-4o` → `openai/gpt-4o`), which is a guess (`exact: false`).
+ */
+export function findCatalogModel(
+  provider: "openrouter" | "ollama" | "openai-compatible",
+  modelId: string,
+): { info: CompactModelInfo; exact: boolean } | undefined {
+  const info = resolveModelInfoSync(provider, modelId);
+  if (!info) return undefined;
+  return { info, exact: info.id === modelId };
 }
 
 /** Resolve full model info synchronously from the in-memory cache. */

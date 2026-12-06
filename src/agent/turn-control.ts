@@ -1,6 +1,6 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingChoice } from "../constants";
 import { formatUsd } from "../utils/format-usd";
-import { clampThinkingLevel, type ModelConfig, type ProviderId } from "../llm/models";
+import { clampThinkingChoice, type ModelConfig, type ProviderId } from "../llm/models";
 
 export interface PromptRunPreflight {
   isStreaming: boolean;
@@ -74,8 +74,8 @@ export function resolveModelConfigForTurn(config: ModelConfig, modelOverride: st
 }
 
 export function resolveThinkingLevelForTurn(
-  defaultLevel: ThinkingLevel,
-  supportedLevels: ThinkingLevel[],
-): ThinkingLevel {
-  return clampThinkingLevel(defaultLevel, supportedLevels);
+  stored: ThinkingChoice,
+  offered: ThinkingChoice[],
+): ThinkingChoice {
+  return clampThinkingChoice(stored, offered);
 }

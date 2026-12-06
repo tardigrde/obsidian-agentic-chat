@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingChoice } from "../constants";
 import type { DiffStat } from "../vault/diff";
 import type { UndoEntry } from "./undo";
 
@@ -23,7 +23,7 @@ export interface ActionAuditTurnEvent extends ActionAuditEventBase {
   action: "agent_start" | "agent_end";
   provider?: string;
   modelId?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: ThinkingChoice;
 }
 
 export interface ActionAuditToolCallEvent extends ActionAuditEventBase {

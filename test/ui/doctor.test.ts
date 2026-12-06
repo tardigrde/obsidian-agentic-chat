@@ -30,6 +30,7 @@ describe("/doctor (U4 #17)", () => {
     const sections = Array.from(panel?.querySelectorAll<HTMLDetailsElement>("details.agentic-chat-doctor-section") ?? []);
     expect(sections.map((section) => section.querySelector("summary")?.textContent?.split(" · ")[0])).toEqual([
       "Session and cost",
+      "Model capabilities",
       "Plugins",
       "MCP",
       "Tools",

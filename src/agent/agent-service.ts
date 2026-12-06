@@ -5,9 +5,10 @@ import {
   type AgentEvent,
   type AgentMessage,
   type StreamFn,
-  type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import type { Skill } from "../skills/skill-prompt";
+import type { ThinkingChoice } from "../constants";
+import type { ModelCapabilities } from "../llm/capabilities";
 import { type ImageContent, type Usage, type UserMessage } from "@earendil-works/pi-ai";
 import { ledgerSpent, recordSpend as addToSpendLedger } from "./spend-ledger";
 import type { AgenticChatSettings } from "../settings-schema";
@@ -453,8 +454,18 @@ export class AgentService {
   }
 
   /** The thinking level the next prompt will actually use (clamped to the active model). */
-  getActiveThinkingLevel(): ThinkingLevel {
+  getActiveThinkingLevel(): ThinkingChoice {
     return this.turns.getActiveThinkingLevel();
+  }
+
+  /** The active choice as the effort knob shows it (`default (high)`). */
+  getActiveThinkingLabel(): string {
+    return this.turns.getActiveThinkingLabel();
+  }
+
+  /** What is known about the active model, with each field's source. */
+  getActiveModelCapabilities(): ModelCapabilities {
+    return this.turns.getActiveModelCapabilities();
   }
 
   /**
@@ -463,7 +474,7 @@ export class AgentService {
    * `xhigh`) the current model can't take. Cached by model id so repeated UI
    * interactions (opening the picker, cycling effort) don't rebuild the model.
    */
-  getActiveThinkingLevels(): ThinkingLevel[] {
+  getActiveThinkingLevels(): ThinkingChoice[] {
     return this.turns.getActiveThinkingLevels();
   }
 

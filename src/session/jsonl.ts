@@ -1,6 +1,7 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
-import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ThinkingChoice } from "../constants";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ActionAuditEvent } from "../agent/action-audit-types";
 import type { FileCheckpoint } from "../agent/checkpoint-types";
 
@@ -86,7 +87,7 @@ export interface ThinkingLevelChangeSessionEntry {
   id: string;
   parentId: string | null;
   timestamp: string;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: ThinkingChoice;
 }
 
 export interface SessionInfoEntry {
@@ -182,7 +183,7 @@ export type SessionEntry =
 export interface SessionContext {
   messages: AgentMessage[];
   model: { provider: string; modelId: string } | null;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: ThinkingChoice;
 }
 
 export function createSessionHeader(
@@ -277,7 +278,7 @@ export function buildSessionContext(entries: SessionEntry[], leafId?: string | n
   const byId = indexEntries(entries);
   const path = getEntryPath(entries, byId, leafId);
   let model: SessionContext["model"] = null;
-  let thinkingLevel: ThinkingLevel = "off";
+  let thinkingLevel: ThinkingChoice = "off";
   let summary: AgentMessage | undefined;
 
   for (const entry of path) {

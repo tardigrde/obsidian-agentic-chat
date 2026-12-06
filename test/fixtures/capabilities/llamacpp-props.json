@@ -1,0 +1,7 @@
+{
+  "default_generation_settings": { "params": { "n_predict": -1 }, "n_ctx": 8192 },
+  "total_slots": 1,
+  "model_path": "models/qwen3-8b.gguf",
+  "modalities": { "vision": false, "video": false, "audio": false },
+  "chat_template_caps": { "reasoning_effort_levels": ["low", "medium", "high"], "reasoning_effort_rejected": ["max"] }
+}
