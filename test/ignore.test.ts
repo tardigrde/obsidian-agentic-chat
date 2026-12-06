@@ -12,6 +12,23 @@ describe("parseIgnorePatterns", () => {
   });
 });
 
+describe("an ignored folder is hidden itself, not only what is inside it", () => {
+  it("**/private/** matches the folder path too (the agent must not see the folder as a plain folder)", () => {
+    const isIgnored = matcher("**/private/**");
+    expect(isIgnored("1 Notes/private/memories/a.md")).toBe(true);
+    expect(isIgnored("1 Notes/private")).toBe(true);
+    expect(isIgnored("1 Notes/privateer")).toBe(false);
+    expect(isIgnored("1 Notes")).toBe(false);
+  });
+
+  it("Private/** matches the folder itself, and a trailing slash on the folder path does not matter", () => {
+    const isIgnored = matcher("Private/**");
+    expect(isIgnored("Private")).toBe(true);
+    expect(isIgnored("Private/")).toBe(true);
+    expect(isIgnored("Privateer")).toBe(false);
+  });
+});
+
 describe("createIgnoreMatcher", () => {
   it("permits everything when there are no patterns", () => {
     const isIgnored = matcher();

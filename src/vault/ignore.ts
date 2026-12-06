@@ -35,6 +35,8 @@ export function parseIgnorePatterns(text: string): string[] {
  *   matches at any depth (by basename), like gitignore
  * - any match also covers the path's subtree, so a folder pattern hides the
  *   files inside it; a trailing `/` is therefore optional/documentary
+ * - a pattern for a folder's contents (`private/**`, `**\/private/**`) also hides
+ *   the folder itself: a path is tested as given and as a folder (`path/`)
  *
  * A pattern whose double-star segments exceed the shared glob cap
  * (`MAX_DOUBLE_STAR_SEGMENTS` in glob-pattern.ts) is skipped. A skipped **deny**
@@ -70,7 +72,7 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
     combined = null;
   }
   if (combined) {
-    return (path) => combined.test(canonicalizeVaultPathForIgnore(path));
+    return (path) => matchesAsPathOrFolder(combined, canonicalizeVaultPathForIgnore(path));
   }
   // Fallback: compile each source individually and test sequentially if combined is too large.
   const singles = sources.map((source) => {
@@ -83,8 +85,13 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
   if (singles.length === 0) return () => false;
   return (path) => {
     const normalized = canonicalizeVaultPathForIgnore(path);
-    return singles.some((re) => re.test(normalized));
+    return singles.some((re) => matchesAsPathOrFolder(re, normalized));
   };
+}
+
+/** A folder-contents pattern ends in `/**`: the folder itself must match too, not only its children. */
+function matchesAsPathOrFolder(re: RegExp, canonicalPath: string): boolean {
+  return re.test(canonicalPath) || (canonicalPath !== "" && re.test(`${canonicalPath}/`));
 }
 
 function canonicalizeVaultPathForIgnore(path: string): string {

@@ -488,9 +488,23 @@ describe("createSubagentTool (background, U5 #1)", () => {
     await h.tool.execute("s-1", { agent: "researcher", task: "watch the inbox" }, undefined);
     const status = await h.tool.execute("s-2", { action: "status" }, undefined);
     expect(firstText(status.content)).toContain("sa-1: researcher (running) — watch the inbox");
-    await expect(h.tool.execute("s-3", { action: "stop", id: "sa-9" }, undefined)).rejects.toThrow(/no running child with id "sa-9"/);
+    await expect(h.tool.execute("s-3", { action: "stop", id: "sa-9" }, undefined)).rejects.toThrow(/no subagent with id "sa-9"/);
     await h.tool.execute("s-4", { action: "stop", id: "sa-1" }, undefined);
     expect((await h.settled("s-1")).details.children[0].status).toBe("aborted");
+  });
+
+  it("stop on a child that already finished says so (not an error); an unknown id is still an error", async () => {
+    const h = harness({ createChildAgent: () => makeChild(hangingStreamFn()) });
+    await h.tool.execute("f-1", { agent: "researcher", task: "t" }, undefined);
+    await tick(50);
+    h.registry.abort("sa-1");
+    await h.settled("f-1");
+    // The goal "the child is not running" is already true: a plain answer, not a failure.
+    const stop = await h.tool.execute("f-2", { action: "stop", id: "sa-1" }, undefined);
+    expect(firstText(stop.content)).toMatch(/sa-1 already finished/);
+    await expect(h.tool.execute("f-3", { action: "stop", id: "sa-999" }, undefined)).rejects.toThrow(
+      /no subagent with id "sa-999"/,
+    );
   });
 
   it("review of #431: a status call carries no child details (no extra row, no usage counted twice)", async () => {
