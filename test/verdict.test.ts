@@ -62,6 +62,13 @@ describe("verdict", () => {
     expect(validateReview(review([], { behaviorChange: "" }), { state: "pass", count: 0 }).join("\n")).toMatch(/behaviorChange/);
   });
 
+  it("a repo with no finder passes on the verifier's own findings", () => {
+    expect(parseFinder("OpenCode job: none\n")).toEqual({ state: "none", count: 0, locations: [] });
+    const text = renderVerdict({ head: HEAD, reviewer: "agent-review x", finder: { state: "none", count: 0 }, review: review([]) });
+    expect(text).toMatch(/^Verdict: PASS\n/);
+    expect(text).toContain("Finder: none");
+  });
+
   it("computes the verdict from proven findings, not from the model's word", () => {
     const base = { head: HEAD, reviewer: "opencode deepseek-v4.1-flash", finder: { state: "pass", count: 0 } };
     expect(renderVerdict({ ...base, review: review([]) })).toMatch(/^Verdict: PASS\n/);

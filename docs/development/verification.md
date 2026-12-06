@@ -148,7 +148,7 @@ skips their steps; the jobs still report.
 the builds; a failing step stops it.
 
 Live specs never run in CI. Draft PRs run `ci`, `witness`, and `review`; they
-skip `e2e`, `dogfood-scripted`, and the OpenCode finder. A
+skip `e2e` and `dogfood-scripted`. A
 newer push cancels running PR jobs (never on `main`). `ci`, `e2e`, and
 `dogfood-scripted` upload their `run-result.json`; `witness` writes one but does
 not upload it.

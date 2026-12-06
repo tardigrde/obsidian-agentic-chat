@@ -5,7 +5,7 @@
  * This script and its helpers come from `main`; the PR code is only data in WORK_DIR.
  *
  *  1. check the PR (open, not a draft, same repo, head as asked);
- *  2. write the finder state and the PR text next to the code;
+ *  2. wait for ci, e2e and witness, then write the PR text next to the code;
  *  3. run the opencode verifier as another unix user, with a one-run token and the
  *     key proxy URL (it never holds the real key or the GitHub token);
  *  4. turn its JSON into the verdict (`verdict.mjs`), post the verdict comment, one
@@ -21,7 +21,6 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readNameOnly, readPatchId, touchesSrcFiles } from "./check-review-gate.mjs";
 import { delegatePermissions, gitGuardEnv } from "./delegate-config.mjs";
-import { render as renderFinder, waitForJob, findingsFor } from "./delegate-opencode.mjs";
 import { buildReviewPrompt } from "./review-prompt.mjs";
 import { createRedactor } from "./redact-log.mjs";
 import { parseFinder, renderVerdict, validateReview } from "./verdict.mjs";
@@ -186,12 +185,18 @@ async function main() {
   const prFile = `logs/delegate/pr-${pr}.md`;
   writeFileSync(path.join(work, prFile), `# ${pull.title}\n\n${pull.body ?? ""}\n`);
 
-  // The finder runs in its own workflow; wait for it, as the local reviewer does.
+  // The prompt says ci, e2e and witness passed: wait for them to finish, then check it.
   const checks = () => api("GET", `/repos/${repository}/commits/${head}/check-runs?per_page=100`, token).then((data) =>
     (data.check_runs ?? []).map((run) => ({ name: run.name, bucket: run.status !== "completed" ? "pending" : run.conclusion === "success" ? "pass" : run.conclusion === "skipped" ? "skipping" : "fail" })));
-  // The prompt says ci and e2e passed: check it, do not assume it.
-  const seen = await checks().catch(() => []);
-  const notGreen = ["ci", "e2e", "witness"].filter((name) => !seen.some((run) => run.name === name && run.bucket === "pass")).map((name) => ({ name, bucket: "not green or not reported" }));
+  const needed = ["ci", "e2e", "witness"];
+  let seen = [];
+  for (let waited = 0; ; waited += 30) {
+    seen = await checks().catch(() => []);
+    const pending = needed.some((name) => seen.some((run) => run.name === name && run.bucket === "pending")) || needed.some((name) => !seen.some((run) => run.name === name));
+    if (!pending || waited >= Number(process.env.CI_WAIT_SECONDS || 1500)) break;
+    await new Promise((resolve) => setTimeout(resolve, 30_000));
+  }
+  const notGreen = needed.filter((name) => !seen.some((run) => run.name === name && run.bucket === "pass")).map((name) => ({ name, bucket: "not green or not reported" }));
   if (notGreen.length > 0) {
     console.error(`agent-review: CI is not green at this head: ${notGreen.map((run) => `${run.name} ${run.bucket}`).join(", ")}`);
     await api("POST", `/repos/${repository}/issues/${pr}/comments`, token, { body: failureComment("ci") });
@@ -199,27 +204,8 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  let state = "unknown";
-  let waited = 0;
-  try {
-    const snapshot = { value: await checks() };
-    const result = await waitForJob(() => snapshot.value, {
-      waitSeconds: Number(process.env.REVIEW_FINDER_WAIT || 1800),
-      intervalSeconds: 20,
-      sleep: async (seconds) => { await new Promise((resolve) => setTimeout(resolve, seconds * 1000)); snapshot.value = await checks(); },
-    });
-    state = result.state;
-    waited = result.waited;
-  } catch (error) {
-    console.error(`agent-review: cannot read the finder state: ${error.message}`);
-  }
-  let findings = [];
-  if (state === "pass") {
-    const inline = await ghAll(`/repos/${repository}/pulls/${pr}/comments`, token);
-    findings = findingsFor(inline.map((comment) => ({ login: comment.user?.login, commit_id: comment.commit_id, path: comment.path, line: comment.line, original_line: comment.original_line, body: comment.body })), head);
-  }
-  // Kept in memory: the verifier owns this directory and could replace the file.
-  const finderText = renderFinder(state, findings, waited);
+  // No finder runs any more: the verifier's own findings decide.
+  const finderText = "OpenCode job: none\n";
   writeFileSync(path.join(logs, `opencode-${pr}.md`), finderText);
   const trusted = process.env.TRUSTED_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const rules = [readFileSync(path.join(trusted, "AGENTS.md"), "utf8"), readFileSync(path.join(trusted, ".agents/skills/verify-pr/SKILL.md"), "utf8")].join("\n\n---\n\n");
