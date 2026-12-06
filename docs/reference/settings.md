@@ -1,6 +1,6 @@
 # Settings reference
 
-**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Defaults below are plugin defaults.
+**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, and Spend limits. Defaults below are plugin defaults.
 
 ## Models
 
@@ -24,13 +24,9 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
 ## Agent
 
-The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `off` sends no reasoning parameter.
+### Ignored files
 
-| Setting | Default | Notes |
-| --- | --- | --- |
-| Auto-compaction | on | Starts at 80% context fill (fixed). The composer Safe/YOLO toggle is runtime-only and starts Safe at every launch. |
-
-The system prompt is built in; to change it, edit `AGENTS.md` at the vault root. See [Standing instructions](../features/agent-workflows.md#standing-instructions-agentsmd) for the rules and size limit.
+- **Ignored paths**: private rules, comma- or newline-separated: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). A matching note is private: the agent cannot read, list, search, or change it. See [Privacy](../guide/privacy.md#private-notes).
 
 ### Approval
 
@@ -38,6 +34,20 @@ The system prompt is built in; to change it, edit `AGENTS.md` at the vault root.
 | --- | --- | --- |
 | Before mutating tools | ask | Global allow, ask, or deny for vault-changing tools. |
 | Per-tool overrides | default | One row per built-in tool: allow, ask, or deny. A recursive delete always asks unless allowed per tool. **Default** shows what an unset tool follows: read-only allows, mutating follows the global policy. Deny wins, including over YOLO. |
+
+### Spend limits
+
+The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Hard spend cap (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled).
+
+### Context window
+
+The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `off` sends no reasoning parameter.
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Auto-compaction | on | Starts at 80% context fill (fixed). The composer Safe/YOLO toggle is runtime-only and starts Safe at every launch. |
+
+The system prompt is built in; to change it, edit `AGENTS.md` at the vault root. See [Standing instructions](../features/agent-workflows.md#standing-instructions-agentsmd) for the rules and size limit.
 
 ## Advanced
 
@@ -52,6 +62,10 @@ Off by default; no web tools are registered until you enable them.
 
 Search returns at most five results and fetch at most 10,000 characters per page by default; a tool call can ask for fewer or more.
 
+### Agent plugins
+
+Buttons: **Install plugin…** and **New skill…**, plus per-package enable toggles and spec status. See [Agent plugins](../features/agent-plugins.md).
+
 ### MCP
 
 Off by default. Servers live in agent plugin packages (`.agentic-plugins/`); see [MCP tools](../features/web-mcp-observability.md#mcp-tools) for add, auth, and per-server policy. An older settings-list server is not migrated; upgrade shows its name and URL to add it again.
@@ -60,18 +74,7 @@ Off by default. Servers live in agent plugin packages (`.agentic-plugins/`); see
 
 No endpoint is bundled or enabled by default; **Sample rate** (default 100) sets the percent of turns exported. See [Observability](../features/web-mcp-observability.md#observability).
 
-### Notifications
-
-The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Hard spend cap (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled).
-
-### Agent plugins
-
-Buttons: **Install plugin…** and **New skill…**, plus per-package enable toggles and spec status. See [Agent plugins](../features/agent-plugins.md).
-
 ### Subagents
 
 Ten subagents run at once in one turn; the rest queue. The limit is fixed, not a setting.
 
-### Ignored files
-
-- **Ignored paths**: private rules, comma- or newline-separated: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). A matching note is private: the agent cannot read, list, search, or change it. See [Privacy](../guide/privacy.md#private-notes).

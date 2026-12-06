@@ -57,8 +57,8 @@ The script copies `manifest.json`, `main.js`, and `styles.css` to
 Smoke checklist in Obsidian Mobile:
 
 - Enable **Agentic Chat** in Community plugins; open its sidebar/ribbon entry.
-- In settings, switch through Models, Agent, and Advanced, and open the Approval,
-  Web, MCP, Notifications, Plugins, and ignored-files sections.
+- In settings, switch through Models, Agent, and Advanced, and open the Ignored files,
+  Approval, Spend limits, Web, Plugins, and MCP sections.
 - Save a provider key and model, reopen settings, and confirm they persist.
 - Send a no-tool prompt through a real provider or local gateway. Run `/help`,
   `/doctor`, `/sessions`, and `/new`.

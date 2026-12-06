@@ -614,7 +614,7 @@ async function applyPersistedSettings(): Promise<void> {
     (settings) => (settings.network as { noProxy?: string } | undefined)?.noProxy === PERSISTED.noProxy,
     "no-proxy setting did not persist",
   );
-  await selectSettingsTab("Advanced");
+  await selectSettingsTab("Agent");
   await setSettingText("Cost alert (USD)", String(PERSISTED.costAlertUsd));
   await waitForAgenticChatSetting(
     (settings) => (settings.notifications as { costAlertUsd?: number } | undefined)?.costAlertUsd === PERSISTED.costAlertUsd,

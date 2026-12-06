@@ -30,7 +30,7 @@ model, relax the settings deliberately, or use Ollama.
 
 ## Private notes
 
-**Settings > Advanced > Ignored files > Ignored paths** takes rules separated by
+**Settings > Agent > Ignored files > Ignored paths** takes rules separated by
 commas or new lines: a path glob or name (`Private/`, `*.secret.md`,
 `**/diary/**`, `private`), a tag (`#private`, nested tags too, in frontmatter or
 inline), or a property (`private=true`, or `private=` for any value).

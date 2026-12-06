@@ -203,7 +203,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
           }),
         );
     }),
-    headingRow("Privacy"),
+    headingRow("Provider data policy"),
     controlDef(
       "Deny prompt logging and training",
       { type: "toggle", key: "privacy.denyDataCollection" },

@@ -44,7 +44,7 @@ const SECTION_HEADINGS: Record<SettingsSectionId, string> = {
   web: "Web access",
   mcp: "MCP tools",
   observability: "Observability export",
-  notifications: "Notifications",
+  notifications: "Spend limits",
   plugins: "Agent plugins",
   "ignored-files": "Ignored files",
 };

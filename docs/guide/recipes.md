@@ -117,4 +117,4 @@ Write the rules once, in `AGENTS.md` at the vault root. They apply to every turn
 `/usage` shows tokens and cost; `/compact [instructions]` summarizes older turns
 now. Delegate recon to `/agent explorer <task>`: the Explorer has its own
 context, so the main chat stays short. Set a spend cap in
-*Advanced → Notifications → Hard spend cap (USD)*.
+*Agent → Spend limits → Hard spend cap (USD)*.

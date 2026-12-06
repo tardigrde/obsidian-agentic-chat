@@ -196,28 +196,25 @@ describe("agentic-chat settings UI", function () {
     await selectSettingsTab("Models");
     expect(await readSettingsTabLabels()).toEqual(["Models", "Agent", "Advanced"]);
 
+    await selectSettingsTab("Agent");
+    const agentSections = await browser.execute(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-section")).map(
+        (section) => section.dataset.settingsSection,
+      ),
+    );
+    expect(agentSections).toEqual(["ignored-files", "approval", "notifications", "agent"]);
+    for (const heading of ["Ignored files", "Approval gates", "Spend limits", "Agent"]) {
+      await waitForSetting(heading);
+    }
+
     await selectSettingsTab("Advanced");
     const sections = await browser.execute(() =>
       Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-section")).map(
         (section) => section.dataset.settingsSection,
       ),
     );
-    expect(sections).toEqual([
-      "web",
-      "mcp",
-      "observability",
-      "notifications",
-      "plugins",
-      "ignored-files",
-    ]);
-    for (const heading of [
-      "Web access",
-      "MCP tools",
-      "Observability export",
-      "Notifications",
-      "Agent plugins",
-      "Ignored files",
-    ]) {
+    expect(sections).toEqual(["web", "plugins", "mcp", "observability"]);
+    for (const heading of ["Web access", "Agent plugins", "MCP tools", "Observability export"]) {
       await waitForSetting(heading);
     }
   });
@@ -677,9 +674,10 @@ describe("agentic-chat settings UI", function () {
     }
   });
 
-  it("persists plugin folder and ignored globs through the Advanced tab", async function () {
+  it("persists plugin folder (Advanced) and ignored globs (Agent)", async function () {
     await selectSettingsTab("Advanced");
     await setSettingText("Plugins folder", ".agentic-plugins-e2e");
+    await selectSettingsTab("Agent");
     await setSettingText("Ignored paths", "Private/\n*.secret.md");
 
     const settings = await readAgenticChatSettings<SettingsSnapshot>();
@@ -688,7 +686,7 @@ describe("agentic-chat settings UI", function () {
   });
 
   it("says so when a typed number is out of range, and clamps the field (SET-11)", async function () {
-    await selectSettingsTab("Advanced");
+    await selectSettingsTab("Agent");
     await setSettingText("Cost alert (USD)", "-5");
     await browser.waitUntil(
       async () => (await readSettingText("Cost alert (USD)")) === "0",
@@ -705,7 +703,7 @@ describe("agentic-chat settings UI", function () {
   });
 
   it("saves the spend cap for all conversations to data.json", async function () {
-    await selectSettingsTab("Advanced");
+    await selectSettingsTab("Agent");
     await setSettingText("Spend cap, all conversations (USD)", "12.5");
     await browser.waitUntil(
       async () => {
@@ -726,8 +724,8 @@ describe("agentic-chat settings UI", function () {
     expect(names.slice(-3)).toEqual(["Network proxy (advanced)", "HTTP proxy", "No proxy"]);
   });
 
-  it("keeps a moved Advanced setting after close and reopen", async function () {
-    await selectSettingsTab("Advanced");
+  it("keeps a moved setting (cost alert) after close and reopen", async function () {
+    await selectSettingsTab("Agent");
     await setSettingText("Cost alert (USD)", "3.5");
     await browser.waitUntil(
       async () => {
@@ -740,12 +738,12 @@ describe("agentic-chat settings UI", function () {
 
     await closeAgenticChatSettings();
     await openAgenticChatSettings();
-    await selectSettingsTab("Advanced");
+    await selectSettingsTab("Agent");
     expect(await readSettingText("Cost alert (USD)")).toBe("3.5");
   });
 
   it("rejects an ignore rule the matcher would drop, with a note, and keeps the saved rules", async function () {
-    await selectSettingsTab("Advanced");
+    await selectSettingsTab("Agent");
     const before = (await readStoredData()).ignoredGlobs;
     await setSettingText("Ignored paths", `${"a".repeat(201)}/`);
     const note = await browser.execute(() => {
@@ -769,9 +767,10 @@ describe("agentic-chat settings UI", function () {
 
     await selectSettingsTab("Agent");
     expect(await readSettingSelect("Before mutating tools")).toBe("deny");
+    expect(await readSettingText("Cost alert (USD)")).toBe("3.5");
 
     await selectSettingsTab("Advanced");
-    expect(await readSettingText("Cost alert (USD)")).toBe("3.5");
+    expect(await readSettingText("Plugins folder")).toBe(".agentic-plugins-e2e");
   });
 });
 

@@ -17,7 +17,7 @@ describe("retiredSettingsNotices", () => {
     expect(notices[0]).toContain("Inbox");
     expect(notices[0]).toContain("Working directories were removed in this version.");
     expect(notices[0]).toContain("The agent can now read the whole vault without asking.");
-    expect(notices[0]).toContain("Settings → Advanced → Ignored files");
+    expect(notices[0]).toContain("Settings → Agent → Ignored files");
   });
 
   it("still reports an empty or malformed workingDirs value without crashing", () => {
