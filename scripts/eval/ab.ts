@@ -142,6 +142,7 @@ interface AbCaseRow {
   medianMs?: number;
   passAllK?: number;
   passRate?: number;
+  overBudgetRuns?: number;
 }
 
 function rows(summary: unknown): Map<string, AbCaseRow> {
@@ -154,6 +155,7 @@ function rows(summary: unknown): Map<string, AbCaseRow> {
   return output;
 }
 
+const overBudget = (row?: AbCaseRow) => (row?.executed === undefined ? "-" : `${row.overBudgetRuns ?? 0}/${row.executed}`);
 const pass = (row?: AbCaseRow) => (row?.executed === undefined ? "-" : `${row.passed ?? 0}/${row.executed}`);
 const num = (value: number | undefined, format: (value: number) => string) => (value === undefined ? "-" : format(value));
 const pair = (left: string, right: string) => `${left} -> ${right}`;
@@ -167,8 +169,8 @@ export function formatAbTable(base: unknown, head: unknown): string {
   const after = rows(head);
   const ids = [...new Set([...before.keys(), ...after.keys()])];
   const lines = [
-    "| Case | Base pass | Head pass | Mean tool calls | Mean USD | Median s |",
-    "|---|---|---|---|---|---|",
+    "| Case | Base pass | Head pass | Mean tool calls | Mean USD | Median s | Over budget |",
+    "|---|---|---|---|---|---|---|",
   ];
   for (const id of ids) {
     const left = before.get(id);
@@ -182,6 +184,7 @@ export function formatAbTable(base: unknown, head: unknown): string {
         pair(num(left?.meanToolCalls, calls), num(right?.meanToolCalls, calls)),
         pair(num(left?.meanUsd, dollars), num(right?.meanUsd, dollars)),
         pair(num(left?.medianMs, secs), num(right?.medianMs, secs)),
+        pair(overBudget(left), overBudget(right)),
         "",
       ].join(" | ").trim(),
     );

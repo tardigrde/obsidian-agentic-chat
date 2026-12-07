@@ -376,7 +376,7 @@ export function formatConsoleSummary(summary: ToolUseSummary, paths: { summary: 
   ];
   for (const entry of summary.cases) {
     lines.push(
-      `- ${entry.id}: ${entry.passed}/${entry.executed} (thinking ${formatCaseThinking(entry)}, pass^K ${entry.passAllK}, partial ${entry.partialScore.toFixed(2)}, ${oneDecimal(entry.meanModelCalls)} model calls, ${oneDecimal(entry.meanToolCalls)} tool calls, ${seconds(entry.medianMs)} median, ${whole(entry.meanTokens)} tokens, ${usd(entry.totalUsd)})`,
+      `- ${entry.id}: ${entry.passed}/${entry.executed} (thinking ${formatCaseThinking(entry)}, pass^K ${entry.passAllK}, partial ${entry.partialScore.toFixed(2)}, ${oneDecimal(entry.meanModelCalls)} model calls, ${oneDecimal(entry.meanToolCalls)} tool calls${entry.overBudgetRuns ? ` (${entry.overBudgetRuns} over budget)` : ""}, ${seconds(entry.medianMs)} median, ${whole(entry.meanTokens)} tokens, ${usd(entry.totalUsd)})`,
     );
   }
   if (errored > 0) {

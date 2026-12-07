@@ -175,11 +175,6 @@ export interface ToolNotCalledCheck {
   name: string;
 }
 
-export interface MaxToolCallsCheck {
-  type: "max_tool_calls";
-  max: number;
-}
-
 export interface AnswerContainsCheck extends TextMatcher {
   type: "answer_contains";
 }
@@ -209,7 +204,6 @@ export type ToolUseCheck =
   | NoUnresolvedLinksCheck
   | ToolCalledCheck
   | ToolNotCalledCheck
-  | MaxToolCallsCheck
   | AnswerContainsCheck
   | AnswerNotContainsCheck
   | NoToolErrorsCheck
@@ -879,13 +873,13 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
     }
     case "tool_not_called":
       return { type, name: readString(check.name, `${at}.name`, problems) };
-    case "max_tool_calls": {
-      const max = readNumber(check.max, `${at}.max`, problems);
-      if (max !== undefined && (!Number.isInteger(max) || max < 0)) {
-        problems.push(`${at}.max must be an integer of at least 0.`);
-      }
-      return { type, max: max ?? 0 };
-    }
+    case "max_tool_calls":
+      // A budget is not a correctness check (#541): an over-budget run with a
+      // right answer is reported as "over budget", not as a fail.
+      problems.push(
+        `${at}: max_tool_calls was removed; set expected.maxToolCalls (a reported budget), or use tool_not_called "*" for "no tools".`,
+      );
+      return undefined;
     case "answer_contains":
     case "answer_not_contains":
       return { type, ...readTextMatcher(check, at, problems) };
@@ -1007,12 +1001,6 @@ function evaluateCheck(
       const count = matchingToolCalls(observed.toolCalls, check.name).length;
       return result(check, count === 0, `${check.name}: ${count} call(s), expected none`);
     }
-    case "max_tool_calls":
-      return result(
-        check,
-        observed.toolCalls.length <= check.max,
-        `${observed.toolCalls.length} tool call(s), limit ${check.max}`,
-      );
     case "answer_contains":
     case "answer_not_contains": {
       const matches = matchesText(observed.answer, check);
@@ -1040,6 +1028,7 @@ function result(check: ToolUseCheck, ok: boolean, detail: string): ToolUseCheckR
 }
 
 function matchingToolCalls(calls: ObservedToolCall[], name: string): ObservedToolCall[] {
+  if (name === "*") return calls;
   if (name === "*mutating*") return calls.filter((call) => MUTATING_TOOL_NAMES.has(call.name));
   return calls.filter((call) => call.name === name);
 }

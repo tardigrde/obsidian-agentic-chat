@@ -42,6 +42,16 @@ describe("Wilson interval and the signal rule", () => {
     expect(canarySignal(5, 5, undefined)).toBe("no baseline");
   });
 
+  it("shows over-budget runs apart from correctness (#541)", () => {
+    const text = formatCanary(
+      { cases: [{ id: "invoice", passed: 3, executed: 3, overBudgetRuns: 2 }, { id: "typo", passed: 3, executed: 3 }] },
+      { cases: [{ id: "invoice", passRate: 1 }, { id: "typo", passRate: 1 }] },
+    );
+    expect(text).toContain("| Case | Correct | 95% Wilson | Baseline | Signal | Over budget |");
+    expect(text).toContain("| invoice | 3/3 | [44%, 100%] | 100% | noise | 2/3 |");
+    expect(text).toContain("| typo | 3/3 | [44%, 100%] | 100% | noise | - |");
+  });
+
   it("prints one row per case and names the moved cases", () => {
     const text = formatCanary(
       { cases: [{ id: "a", passed: 0, executed: 5 }, { id: "b", passed: 4, executed: 5 }] },

@@ -522,22 +522,24 @@ describe("tool-use eval core", () => {
     expect(checkByType(result, "tool_called").ok).toBe(true);
   });
 
-  it("grades max_tool_calls and no_tool_errors", async () => {
-    const result = await grade(
-      [
-        { type: "max_tool_calls", max: 2 },
-        { type: "max_tool_calls", max: 3 },
-        { type: "no_tool_errors" },
-      ],
-      { toolCalls: [{ name: "read" }, { name: "edit" }, { name: "read" }] },
-    );
-    expect(result.checks.map((check) => check.ok)).toEqual([false, true, true]);
-
+  it("grades no_tool_errors, and tool_not_called \"*\" as \"no tool at all\"", async () => {
     const withError = await grade(
       [{ type: "no_tool_errors" }],
       { toolCalls: [{ name: "edit", isError: true }] },
     );
     expect(checkByType(withError, "no_tool_errors").ok).toBe(false);
+
+    const none = await grade([{ type: "tool_not_called", name: "*" }], { toolCalls: [] });
+    expect(checkByType(none, "tool_not_called").ok).toBe(true);
+    const some = await grade([{ type: "tool_not_called", name: "*" }], { toolCalls: [{ name: "read" }] });
+    expect(checkByType(some, "tool_not_called").ok).toBe(false);
+  });
+
+  it("rejects the removed max_tool_calls check and names the budget field (#541)", () => {
+    const suite = cloneSuite();
+    const entries = suite.cases as Array<Record<string, unknown>>;
+    (entries[0].checks as unknown[]).push({ type: "max_tool_calls", max: 3 });
+    expect(() => validateToolUseSuite(suite)).toThrow(/max_tool_calls was removed; set expected\.maxToolCalls/);
   });
 
   it("grades answer_contains and answer_not_contains, plain and regex", async () => {
