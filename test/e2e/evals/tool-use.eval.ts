@@ -336,7 +336,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       privacy: { allowFallbacks: boolean; denyDataCollection: boolean; requireZDR: boolean };
       web: { enabled: boolean };
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
-      plugins: { mcpState: Record<string, Record<string, unknown>> };
+      plugins: { enabled: Record<string, boolean>; mcpState: Record<string, Record<string, unknown>> };
     };
     settings.provider = "openrouter";
     settings.openrouterApiKey = config.apiKey;
@@ -383,6 +383,9 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       }
       settings.mcp.proxyUrl = "";
       settings.mcp.noProxy = "localhost,127.0.0.1,::1";
+      // A found package starts disabled since v1 (#447); without this the
+      // fixture server never loads and the MCP case fails on every model.
+      settings.plugins.enabled = { ...settings.plugins.enabled, "eval-fixture": true };
       settings.plugins.mcpState["plugin_eval_fixture_40fbcc244690"] = {
         ...server,
         enabled: true,
