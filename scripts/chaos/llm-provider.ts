@@ -39,8 +39,13 @@ const DEFAULTS: Record<ChaosLlmName, { baseUrl: string; model: string }> = {
 /** OpenCode Go asks clients to name themselves and keep one session id per run. */
 export const CHAOS_USER_AGENT = "agentic-chat-chaos/1.0";
 
-export function parseLlmName(value: string | undefined): ChaosLlmName {
-  const name = (value ?? "openrouter").trim().toLowerCase();
+/**
+ * The default is the local `opencode` CLI (flat-rate OpenCode Go). OpenRouter is
+ * the fallback only when the CLI is not installed. An explicit name always wins.
+ */
+export function parseLlmName(value: string | undefined, opencodeAvailable = true): ChaosLlmName {
+  const fallback: ChaosLlmName = opencodeAvailable ? "opencode" : "openrouter";
+  const name = (value?.trim() || fallback).toLowerCase();
   if (!(CHAOS_LLMS as readonly string[]).includes(name)) {
     throw new ChaosGuardError(`--llm must be one of ${CHAOS_LLMS.join(", ")}, got ${value}`);
   }

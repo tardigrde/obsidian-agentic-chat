@@ -8,8 +8,16 @@ import { ChaosGuardError, assertChaosModel } from "../scripts/chaos/monkey-core"
 const noAuth = path.join(os.tmpdir(), "missing-opencode-auth.json");
 
 describe("chaos LLM endpoint choice", () => {
-  it("defaults to OpenRouter with the shared key", () => {
-    const llm = resolveChaosLlm(parseLlmName(undefined), { AGENTIC_CHAT_API_KEY: "or-key" }, noAuth);
+  it("defaults to the opencode CLI, and to OpenRouter only when the CLI is missing", () => {
+    expect(parseLlmName(undefined)).toBe("opencode");
+    expect(parseLlmName("", true)).toBe("opencode");
+    expect(parseLlmName(undefined, false)).toBe("openrouter");
+    expect(parseLlmName("openrouter", true)).toBe("openrouter");
+    expect(parseLlmName("opencode", false)).toBe("opencode");
+  });
+
+  it("resolves OpenRouter with the shared key", () => {
+    const llm = resolveChaosLlm(parseLlmName("openrouter"), { AGENTIC_CHAT_API_KEY: "or-key" }, noAuth);
     expect(llm).toEqual({
       name: "openrouter",
       baseUrl: "https://openrouter.ai/api/v1",

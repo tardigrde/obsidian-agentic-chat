@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -173,7 +173,12 @@ function readKeyFile(): string | undefined {
 function parseOptions(): Options {
   const selection = selectMode(readArg("--mode"), readArg("--target"));
   const live = hasFlag("--live");
-  const llm = resolveChaosLlm(parseLlmName(readArg("--llm") ?? process.env.AGENTIC_CHAT_CHAOS_LLM));
+  // Same binary the explorer spawns (`OPENCODE_BIN`, else `opencode` on PATH).
+  const opencodeAvailable =
+    spawnSync(process.env.OPENCODE_BIN || "opencode", ["--version"], { stdio: "ignore", timeout: 15_000 }).status === 0;
+  const llm = resolveChaosLlm(
+    parseLlmName(readArg("--llm") ?? process.env.AGENTIC_CHAT_CHAOS_LLM, opencodeAvailable),
+  );
   const plugin = resolvePluginLlm(llm);
   const apiKey =
     llm.apiKey ?? (llm.backend === "http" && llm.name === "openrouter" ? readKeyFile() : undefined);

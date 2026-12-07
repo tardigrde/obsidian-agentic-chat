@@ -165,6 +165,13 @@ describe("explorer view and prompt", () => {
     expect(prompt).toContain("YOUR LAST REPLY WAS REJECTED: unknown action");
   });
 
+  it("tells the explorer to lead with the visible symptom and rank by user impact", () => {
+    const system = explorerSystemPrompt([], []);
+    expect(system).toMatch(/what the user sees/i);
+    expect(system).toMatch(/data loss/i);
+    expect(system).toMatch(/surface/i);
+  });
+
   it("lists scenarios and forbids protected settings in the system prompt", () => {
     const system = explorerSystemPrompt(["queue", "steer"], ["agentic-chat:open-chat"]);
     expect(system).toContain("Names: queue, steer");
