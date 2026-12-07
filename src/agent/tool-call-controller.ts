@@ -256,10 +256,12 @@ export class AgentToolCallController {
       return { block: true, reason: refused };
     }
     // The tool itself says the call cannot work (target exists, nothing to delete, no edit matches).
-    const impossible = await precheckFor(this.getTools(), context.toolCall.name)?.(context.args);
-    if (impossible) {
-      await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: impossible });
-      return { block: true, reason: impossible };
+    // A tool set to Deny answers with its policy, never with what exists in the vault.
+    // No approval record: like a bad path, it is the model's mistake, so the row counts it as failed
+    // and does not say "Blocked by your settings".
+    if (!this.isDeniedByPolicy(context.toolCall.name, context.args)) {
+      const impossible = await precheckFor(this.getTools(), context.toolCall.name)?.(context.args);
+      if (impossible) return { block: true, reason: impossible };
     }
     const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
     // Capture the inverse only for allowed mutating calls; a blocked call never
@@ -375,6 +377,13 @@ export class AgentToolCallController {
       if (path && this.isPathIgnored(path)) return path;
     }
     return null;
+  }
+
+  /** A vault tool whose approval setting is Deny. MCP and subagent calls have no precheck. */
+  private isDeniedByPolicy(toolName: string, args: unknown): boolean {
+    if (toolName === SUBAGENT_TOOL_NAME || isMcpToolName(toolName)) return false;
+    const { policy } = resolveToolPolicy({ mode: this.getMode(), approval: this.getSettings().approval, family: "vault", toolName, args });
+    return policy === "deny";
   }
 
   private async gateToolCall(

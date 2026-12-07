@@ -100,6 +100,19 @@ function applyResolvedEdits(content: string, edits: ResolvedEdit[]): string {
   return output + content.slice(cursor);
 }
 
+/**
+ * What went wrong with one edit, in words that quote no note text. Read from
+ * the failure message, so it stays next to the messages it reads.
+ */
+export function editFailureKind(error: string): string {
+  if (error.startsWith("oldText was not found")) return "text not found";
+  if (error.startsWith("oldText must match exactly once") || error.startsWith("oldText matches")) return "text matches more than once";
+  if (error.startsWith("Edit produced no change")) return "no change (oldText equals newText)";
+  if (error.startsWith("oldText must not be empty")) return "oldText is empty";
+  if (error.startsWith("Edits must not overlap")) return "overlapping edits";
+  return "cannot be applied";
+}
+
 export interface EditApplyFailure {
   edit: ExactEdit;
   error: string;
