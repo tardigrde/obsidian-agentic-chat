@@ -32,7 +32,7 @@ export interface AgentRuntimeDiagnostics {
   tools: string[];
   resources: {
     skillCount: number;
-    profileCount: number;
+    subagentCount: number;
     hasInstructionsOverlay: boolean;
     lastReloadAt: string | null;
     mcpServers: McpServerDiagnostic[];
@@ -101,7 +101,7 @@ export function buildRuntimeDiagnostics(options: BuildRuntimeDiagnosticsOptions)
     tools: options.tools.map((tool) => tool.name),
     resources: {
       skillCount: options.resources.skills.length,
-      profileCount: options.resources.profiles.length,
+      subagentCount: options.resources.subagents.length,
       hasInstructionsOverlay: options.resources.instructionsOverlay.trim().length > 0,
       lastReloadAt: options.resourcesReloadedAt,
       mcpServers: options.resources.mcpDiagnostics,

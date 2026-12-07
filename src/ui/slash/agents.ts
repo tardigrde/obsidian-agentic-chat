@@ -56,9 +56,9 @@ export async function runAgent(ctx: SlashContext, name: string | undefined, task
 
 /** `/agent` with no argument: a clickable picker that prefills the composer. */
 export function showAgentList(ctx: SlashContext): void {
-  const profiles = ctx.service.getProfiles();
+  const subagents = ctx.service.getSubagents();
   ctx.clearEmptyState();
-  if (profiles.length === 0) {
+  if (subagents.length === 0) {
     ctx.renderInfoMessage("Subagents", [
       ["(none)", "Enable built-in subagents or set a subagents folder in settings."],
     ]);
@@ -67,11 +67,11 @@ export function showAgentList(ctx: SlashContext): void {
   ctx.renderActionList(
     "Subagents",
     "Pick a subagent, then type its task.",
-    profiles.map((profile) => ({
-      label: profile.name,
-      detail: profile.description,
+    subagents.map((subagent) => ({
+      label: subagent.name,
+      detail: subagent.description,
       icon: "bot",
-      onClick: () => prefillComposer(ctx, `/agent ${profile.name} `),
+      onClick: () => prefillComposer(ctx, `/agent ${subagent.name} `),
     })),
   );
 }

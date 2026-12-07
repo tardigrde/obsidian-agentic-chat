@@ -105,7 +105,7 @@ describe("built-in tool contracts", () => {
 describe("tool catalog", () => {
   it("lists every tool the real parent build registers, with its real label", () => {
     const subagentTool = createSubagentTool({
-      getProfiles: () => [],
+      getSubagents: () => [],
       createChildAgent: () => {
         throw new Error("n/a");
       },
@@ -117,7 +117,7 @@ describe("tool catalog", () => {
       resources: {
         skills: [],
         plugins: [],
-        profiles: [],
+        subagents: [],
         instructionsOverlay: "",
         ignoreMatcher: () => false,
         mcpTools: [],

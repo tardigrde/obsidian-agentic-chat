@@ -5,7 +5,7 @@ import { createAssistantMessageEventStream, type Model } from "@earendil-works/p
 import { AgentRuntimeResourceState } from "../src/agent/runtime-resource-state";
 import { AgentSubagentRuntime } from "../src/agent/subagent-runtime";
 import type { AgentRuntimeResources } from "../src/agent/runtime-resources";
-import type { AgentRole } from "../src/agent/subagents";
+import type { Subagent } from "../src/agent/subagents";
 import type { AgentToolCallController } from "../src/agent/tool-call-controller";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
 import { ReadMemo } from "../src/vault/read-memo";
@@ -13,7 +13,7 @@ import type { WebFetcher } from "../src/tools/web-fetch";
 import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
 import { FakeApp } from "./helpers/fake-vault";
 
-const PROFILE: AgentRole = {
+const SUBAGENT: Subagent = {
   name: "researcher",
   description: "test researcher",
   systemPrompt: "research",
@@ -31,7 +31,7 @@ function resources(): AgentRuntimeResources {
   return {
     skills: [],
     plugins: [],
-    profiles: [PROFILE],
+    subagents: [SUBAGENT],
     instructionsOverlay: "",
     ignoreMatcher: () => false,
     mcpTools: [],

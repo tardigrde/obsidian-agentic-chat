@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import { AgentParentConfigurationRuntime } from "../src/agent/parent-agent-configuration";
-import type { AgentRole } from "../src/agent/subagents";
+import type { Subagent } from "../src/agent/subagents";
 import type { SessionInfo } from "../src/session/session-manager";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 
@@ -30,13 +30,13 @@ describe("AgentParentConfigurationRuntime", () => {
         thinkingLevelForTurn: () => "low",
       },
       runtimeResources: {
-        getProfiles: () => [
+        getSubagents: () => [
           {
             name: "researcher",
             description: "Research",
             systemPrompt: "Research",
             toolAllowlist: [],
-          } satisfies AgentRole,
+          } satisfies Subagent,
         ],
         prepareTurn: (_settings, modelId, suppliedSubagentTool) => ({
           systemPrompt: `system:${modelId}`,
@@ -85,7 +85,7 @@ describe("AgentParentConfigurationRuntime", () => {
         thinkingLevelForTurn: () => "off",
       },
       runtimeResources: {
-        getProfiles: () => [],
+        getSubagents: () => [],
         prepareTurn: () => ({ systemPrompt: "", tools: [] }),
         toolsForNextStep: () => undefined,
       },

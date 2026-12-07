@@ -21,8 +21,8 @@ import {
   type SubagentChildStatus,
   type SubagentRegistry,
 } from "../tools/subagent-tool";
-import type { AgentRole } from "./subagents";
-import { findAgentRole } from "./subagents";
+import type { Subagent } from "./subagents";
+import { findSubagent } from "./subagents";
 import { UNDOABLE_TOOLS, captureUndo } from "./undo";
 import { precheckFor } from "../tools/precheck";
 import { normalizeVaultPath } from "../vault/path";
@@ -120,7 +120,7 @@ interface ToolCallControllerOptions {
   getMode?: () => AgentMode;
   confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   getTools: () => AgentTool[];
-  getProfiles: () => AgentRole[];
+  getSubagents: () => Subagent[];
   onUndoApplied: () => void;
   /** Abort the live turn after a Stop decision, before sibling calls execute. */
   onStopRequested?: () => void;
@@ -143,7 +143,7 @@ export class AgentToolCallController {
   private readonly getMode: () => AgentMode;
   private readonly confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   private readonly getTools: () => AgentTool[];
-  private readonly getProfiles: () => AgentRole[];
+  private readonly getSubagents: () => Subagent[];
   private readonly onUndoApplied: () => void;
   private readonly onStopRequested?: () => void;
   private readonly recordApproval?: (input: ApprovalAuditInput) => Promise<void> | void;
@@ -175,7 +175,7 @@ export class AgentToolCallController {
     this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     this.confirmToolCall = options.confirmToolCall;
     this.getTools = options.getTools;
-    this.getProfiles = options.getProfiles;
+    this.getSubagents = options.getSubagents;
     this.onUndoApplied = options.onUndoApplied;
     this.onStopRequested = options.onStopRequested;
     this.recordApproval = options.recordApproval;
@@ -442,8 +442,8 @@ export class AgentToolCallController {
     if (action === "status" || action === "stop") return undefined;
     // Unknown agents fail closed with a distinct audit: the dispatch never ran,
     // so it must not be logged as auto-approved (execute would throw unknown-agent).
-    const unknown = normalizeTasks((args ?? {}) as Parameters<typeof normalizeTasks>[0], (id) => this.subagentRegistry.retainedAgent(id)).find((task) => !findAgentRole(this.getProfiles(), task.agent));
-    const available = this.getProfiles().map((candidate) => candidate.name).join(", ") || "(none)";
+    const unknown = normalizeTasks((args ?? {}) as Parameters<typeof normalizeTasks>[0], (id) => this.subagentRegistry.retainedAgent(id)).find((task) => !findSubagent(this.getSubagents(), task.agent));
+    const available = this.getSubagents().map((candidate) => candidate.name).join(", ") || "(none)";
     const unknownAgentReason = unknown
       ? `subagent: unknown agent "${unknown.agent.trim()}". Available: ${available}.`
       : undefined;

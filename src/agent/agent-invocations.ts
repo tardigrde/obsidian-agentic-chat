@@ -1,5 +1,5 @@
 import type { Skill } from "../skills/skill-prompt";
-import type { AgentRole } from "./subagents";
+import type { Subagent } from "./subagents";
 
 export function buildSubagentInvocation(name: string, task: string): string {
   return `Use the subagent tool to delegate this task to the "${name}" subagent: ${task}`;
@@ -38,10 +38,10 @@ export function buildInstructionCaptureInvocation(instruction: string): string {
 
 export function unknownAgentMessage(
   name: string,
-  profiles: Pick<AgentRole, "name">[],
+  subagents: Pick<Subagent, "name">[],
   skills: Pick<Skill, "name">[],
 ): string {
-  const available = profiles.map((item) => item.name);
+  const available = subagents.map((item) => item.name);
   const lower = name.trim().toLowerCase();
   const skill = skills.find(
     (item) => item.name.toLowerCase() === lower || item.name.toLowerCase().includes(lower),

@@ -21,7 +21,7 @@ function diagnostics(overrides: Partial<AgentRuntimeDiagnostics> = {}): AgentRun
     tools: ["read", "write", "vault_inspect"],
     resources: {
       skillCount: 3,
-      profileCount: 1,
+      subagentCount: 1,
       hasInstructionsOverlay: false,
       lastReloadAt: null,
       mcpServers: [

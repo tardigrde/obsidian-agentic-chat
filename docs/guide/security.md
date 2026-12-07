@@ -20,8 +20,9 @@ A denied tool is not sent to the model at all: the agent does not see it, and
 its system prompt names it as turned off by your settings, so it can tell you
 what to change. A change takes effect on the next message.
 
-**YOLO** approves most calls, but a per-tool **ask** or **deny**, and a recursive
-folder delete, still ask unless you allow that tool. The plugin returns to Safe
+**YOLO** approves most calls. Read-only mode and a per-tool **deny** still refuse,
+and a per-tool **ask** or a recursive folder delete still ask unless you allow
+that tool. The plugin returns to Safe
 on every start, and an **allow** policy skips the card. **Allow in this chat** on a
 card skips it for that tool until the chat ends or you switch to Safe; it never
 changes your settings, and a per-tool **deny** still wins.

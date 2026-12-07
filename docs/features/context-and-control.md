@@ -14,7 +14,7 @@ Read-only vault tools need no approval. Mutating tools use one policy, global or
 
 **Allow in this chat** on an approval card stops asking for that tool until the chat ends or you switch to Safe. It does not change settings. For a lasting rule, set the tool in **Agent > Approval gates > Per-tool overrides**.
 
-YOLO auto-approves most mutating tools until you switch back; a per-tool **Ask** or **Deny** still applies. A recursive folder delete still asks unless that tool is set to Allow.
+YOLO auto-approves most mutating tools until you switch back; read-only mode and a per-tool **Ask** or **Deny** still apply. A recursive folder delete still asks unless that tool is set to Allow.
 
 ## Compaction
 

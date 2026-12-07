@@ -288,13 +288,14 @@ describe("attachments after a send", () => {
     expect(view.tabs[0].state.steeredAttachments).toEqual([]);
   });
 
-  it("keeps the chips when the send does not happen", async () => {
+  it("keeps the text and the chips together when the send does not happen", async () => {
     await mount([], { settings: { openrouterApiKey: "" } });
     await attachNote();
     await ui.send("blocked");
     await ui.idle();
     expect(ui.calls()).toBe(0);
     expect(attachmentChips()).toHaveLength(1);
+    expect(composer().value).toBe("blocked");
   });
 
   it("keeps the chips when a local slash command runs", async () => {

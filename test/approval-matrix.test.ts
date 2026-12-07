@@ -13,7 +13,7 @@ import {
 } from "../src/agent/tool-call-controller";
 import { type ApprovalPolicy, type ApprovalSettings } from "../src/agent/approval";
 import { type AgentMode, resolveModePolicy } from "../src/agent/modes";
-import type { AgentRole } from "../src/agent/subagents";
+import type { Subagent } from "../src/agent/subagents";
 import { createMcpServerState } from "../src/mcp/settings";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../src/session/session-manager";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
@@ -66,7 +66,7 @@ const CELLS: Cell[] = [
   { name: "safe per-tool deny beats mutating allow", mode: "safe", mutating: "allow", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
   { name: "safe per-tool ask beats mutating allow", mode: "safe", mutating: "allow", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
 
-  { name: "yolo mutating deny → allow", mode: "yolo", mutating: "deny", tool: WRITE, expected: "allow" },
+  { name: "yolo keeps the global mutating deny (read-only mode)", mode: "yolo", mutating: "deny", tool: WRITE, expected: "deny" },
   { name: "yolo mutating ask → allow", mode: "yolo", mutating: "ask", tool: WRITE, expected: "allow" },
   { name: "yolo per-tool deny still wins", mode: "yolo", mutating: "allow", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
   { name: "yolo per-tool ask still wins", mode: "yolo", mutating: "allow", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
@@ -159,7 +159,7 @@ describe("approval matrix: end-to-end cross-checks through gateToolCall", () => 
     expect(confirmCalls.count).toBe(0);
   });
 
-  it("yolo + mutating deny auto-runs without a prompt", async () => {
+  it("yolo + global mutating deny still refuses the write without a prompt", async () => {
     const streamFn = scriptedStreamFn([
       { content: [{ type: "toolCall", id: "c1", name: "write", arguments: { path: "Other/x.md", content: "hi" } }], stopReason: "toolUse" },
       { content: [{ type: "text", text: "done" }], stopReason: "stop" },
@@ -169,11 +169,11 @@ describe("approval matrix: end-to-end cross-checks through gateToolCall", () => 
       approval: { mutating: "deny", perTool: {} },
     });
     await service.sendPrompt("write in yolo");
-    // yolo forces allow, so the user is never prompted.
+    // Read-only mode wins over YOLO: no prompt, and the write never runs
+    // (a denied tool is hidden from the model, so the call finds no tool).
     expect(confirmCalls.count).toBe(0);
-    // The tool ran (against the empty mock vault it errors, but it was not gated).
-    const ran = service.getMessages().some((m) => m.role === "toolResult");
-    expect(ran).toBe(true);
+    const result = service.getMessages().find((m) => m.role === "toolResult");
+    expect(JSON.stringify(result?.content)).toMatch(/Tool write not found|disabled by your approval settings/);
   });
 });
 
@@ -276,21 +276,21 @@ type GateCell = {
   args?: unknown;
   mcpServerApproval?: ApprovalPolicy;
   mcpStateApproval?: ApprovalPolicy;
-  profiles?: AgentRole[];
+  subagents?: Subagent[];
   expectedDecision: ApprovalAuditInput["decision"];
   expectedConfirmed: boolean;
   expectedBlocked: boolean;
   expectedReason?: string;
 };
 
-const EXPLORER: AgentRole = {
+const EXPLORER: Subagent = {
   name: "explorer",
   description: "Read-only explorer",
   systemPrompt: "",
   toolAllowlist: ["read", "search"],
 };
 
-const WRITER: AgentRole = {
+const WRITER: Subagent = {
   name: "writer",
   description: "Writes notes",
   systemPrompt: "",
@@ -304,7 +304,8 @@ const GATE_CELLS: GateCell[] = [
   { name: "safe per-tool allow wins", mode: "safe", approval: { mutating: "ask", perTool: { write: "allow" } }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
   { name: "safe per-tool deny wins", mode: "safe", approval: { mutating: "allow", perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
   { name: "safe per-tool ask confirms", mode: "safe", approval: { mutating: "allow", perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "yolo forces mutating allow", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "yolo forces mutating ask to allow", mode: "yolo", approval: { mutating: "ask", perTool: {} }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "yolo keeps the global mutating deny", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
   { name: "yolo keeps per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
   { name: "yolo keeps per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
 
@@ -339,13 +340,13 @@ const GATE_CELLS: GateCell[] = [
 
   // Subagent dispatch is not gated unless the user set the per-tool `subagent` row to Ask or Deny; the child tool calls are. An explicit
   // per-tool `subagent` deny and an unknown agent still fail closed.
-  { name: "subagent explorer dispatch auto-approves", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent dispatch ignores a mutating role allowlist", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, profiles: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent per-tool ask prompts before the agent starts", mode: "safe", approval: { mutating: "allow", perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "yolo keeps the subagent per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "subagent per-tool deny blocks", mode: "safe", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
-  { name: "yolo keeps the subagent per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, profiles: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
-  { name: "subagent unknown agent fails closed", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "missing", task: "write" }, profiles: [WRITER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "subagent: unknown agent \"missing\". Available: writer." },
+  { name: "subagent explorer dispatch auto-approves", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent dispatch ignores a mutating role allowlist", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, subagents: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent per-tool ask prompts before the agent starts", mode: "safe", approval: { mutating: "allow", perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "yolo keeps the subagent per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "subagent per-tool deny blocks", mode: "safe", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
+  { name: "yolo keeps the subagent per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
+  { name: "subagent unknown agent fails closed", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "missing", task: "write" }, subagents: [WRITER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "subagent: unknown agent \"missing\". Available: writer." },
 ];
 
 describe("tool-call controller policy table", () => {
@@ -380,7 +381,7 @@ describe("tool-call controller policy table", () => {
           return { approved: true, remember: false };
         },
         getTools: () => [{ name: cell.tool, label: cell.tool } as never],
-        getProfiles: () => cell.profiles ?? [],
+        getSubagents: () => cell.subagents ?? [],
         onUndoApplied: () => {},
         recordApproval: (input) => {
           approvals.push(input);

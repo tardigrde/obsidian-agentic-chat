@@ -15,7 +15,7 @@ const noopFetcher: WebFetcher = async () => ({ status: 200, text: "", headers: {
 
 function parentTools(): AgentTool[] {
   const subagentTool = createSubagentTool({
-    getProfiles: () => [],
+    getSubagents: () => [],
     createChildAgent: () => {
       throw new Error("n/a");
     },
@@ -27,7 +27,7 @@ function parentTools(): AgentTool[] {
     resources: {
       skills: [],
       plugins: [],
-      profiles: [],
+      subagents: [],
       instructionsOverlay: "",
       ignoreMatcher: () => false,
       mcpTools: [],

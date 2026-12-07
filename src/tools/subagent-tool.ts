@@ -1,7 +1,7 @@
 import { type Agent, type AgentEvent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { findAgentRole, type AgentRole } from "../agent/subagents";
+import { findSubagent, type Subagent } from "../agent/subagents";
 import { sumAssistantUsage } from "../agent/usage";
 import { redactText, redactValue } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
@@ -244,9 +244,9 @@ export function persistedSnapshot(statuses: SubagentChildStatus[]): SubagentDeta
 
 export interface SubagentToolDeps {
   /** The subagent roles available to dispatch right now. */
-  getProfiles: () => AgentRole[];
+  getSubagents: () => Subagent[];
   /** Build a ready-to-run child Agent for a role (tools/model/stream wired by the caller). */
-  createChildAgent: (profile: AgentRole) => Agent;
+  createChildAgent: (subagent: Subagent) => Agent;
   /**
    * Report a child's token usage for session cost accounting, once per child
    * model call, so the spend cap sees a running fan-out (U4 #9).
@@ -351,7 +351,7 @@ export function createSubagentTool(
       const continuing = action === "continue";
       let agent = params.agent?.trim();
       let retained: RetainedChild | undefined;
-      let profile: AgentRole | undefined;
+      let subagent: Subagent | undefined;
       if (continuing) {
         const id = params.id?.trim() ?? "";
         if (id && registry.isRunning(id)) {
@@ -367,10 +367,10 @@ export function createSubagentTool(
         if (!task) throw new Error('subagent: continue needs a follow-up task: {action: "continue", id, task}.');
       } else {
         if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
-        const profiles = deps.getProfiles();
-        profile = findAgentRole(profiles, agent);
-        if (!profile) {
-          const available = profiles.map((candidate) => candidate.name).join(", ") || "(none)";
+        const subagents = deps.getSubagents();
+        subagent = findSubagent(subagents, agent);
+        if (!subagent) {
+          const available = subagents.map((candidate) => candidate.name).join(", ") || "(none)";
           throw new Error(`subagent: unknown agent "${agent.trim()}". Available: ${available}.`);
         }
       }
@@ -384,7 +384,7 @@ export function createSubagentTool(
       }
 
       const childId = retained?.id ?? registry.nextChildId();
-      const child = retained?.child ?? deps.createChildAgent(profile as AgentRole);
+      const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);
       const status: SubagentChildStatus = { agent, task, status: "running", childId, stopId: childId };
       registry.markRunning(childId, status);
       runInBackground(deps, registry, { childId, agent, task, toolCallId, child, status }).catch((error: unknown) => {

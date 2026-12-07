@@ -9,7 +9,7 @@ import type { AskUserHandler } from "../tools/ask-user-tool";
 import type { ReadMemo } from "../vault/read-memo";
 import type { PrivateMatcher } from "../vault/private-rules";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
-import type { AgentRole } from "./subagents";
+import type { Subagent } from "./subagents";
 import type { PluginCatalog } from "../plugins/service";
 import {
   EMPTY_AGENT_RUNTIME_RESOURCES,
@@ -66,8 +66,8 @@ export class AgentRuntimeResourceState {
     return this.resources.skills;
   }
 
-  getProfiles(): AgentRole[] {
-    return this.resources.profiles;
+  getSubagents(): Subagent[] {
+    return this.resources.subagents;
   }
 
   /** Names of the deferred tools loaded in this session. */

@@ -4,7 +4,7 @@ import type { ApprovalAuditInput } from "../src/agent/action-audit-log";
 import type { ApprovalPolicy } from "../src/agent/approval";
 import { isToolDenied } from "../src/agent/approval-policy";
 import type { AgentMode } from "../src/agent/modes";
-import type { AgentRole } from "../src/agent/subagents";
+import type { Subagent } from "../src/agent/subagents";
 import { AgentToolCallController } from "../src/agent/tool-call-controller";
 import { createMcpServerState } from "../src/mcp/settings";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
@@ -26,7 +26,7 @@ import { noopArtifactStore } from "./support/fake-adapter";
  * listed tool would always be blocked.
  */
 
-const EXPLORER: AgentRole = { name: "explorer", description: "Read-only explorer", systemPrompt: "", toolAllowlist: ["read"] };
+const EXPLORER: Subagent = { name: "explorer", description: "Read-only explorer", systemPrompt: "", toolAllowlist: ["read"] };
 
 interface Setup {
   mode: AgentMode;
@@ -51,7 +51,8 @@ describe("isToolDenied", () => {
   const cases: Array<[string, string, Setup, boolean]> = [
     ["read is never denied by the mutating default", "read", { mode: "safe", mutating: "deny" }, false],
     ["write follows the mutating default in Safe", "write", { mode: "safe", mutating: "deny" }, true],
-    ["YOLO lifts the mutating default", "write", { mode: "yolo", mutating: "deny" }, false],
+    ["YOLO lifts a mutating Ask", "write", { mode: "yolo", mutating: "ask" }, false],
+    ["a global mutating Deny holds in YOLO", "write", { mode: "yolo", mutating: "deny" }, true],
     ["a per-tool deny wins in YOLO", "write", { mode: "yolo", mutating: "allow", perTool: "deny" }, true],
     ["a per-tool deny hides a read tool", "read", { mode: "safe", mutating: "allow", perTool: "deny" }, true],
     ["an MCP server set to Deny hides its tools", "mcp__docs__search", { mode: "safe", mutating: "allow", server: "deny" }, true],
@@ -69,9 +70,9 @@ describe("isToolDenied", () => {
 });
 
 const MCP_TOOL = { name: "mcp__docs__search", label: "search", description: "Search docs.", parameters: {}, execute: async () => ({ content: [], details: {} }) } as unknown as AgentTool;
-const RESOURCES = { ...EMPTY_AGENT_RUNTIME_RESOURCES, profiles: [EXPLORER], mcpTools: [MCP_TOOL] };
+const RESOURCES = { ...EMPTY_AGENT_RUNTIME_RESOURCES, subagents: [EXPLORER], mcpTools: [MCP_TOOL] };
 const SUBAGENT_TOOL = createSubagentTool({
-  getProfiles: () => [EXPLORER],
+  getSubagents: () => [EXPLORER],
   createChildAgent: () => {
     throw new Error("n/a");
   },
@@ -122,7 +123,7 @@ describe("the tool list and the gate agree on deny", () => {
           getMode: () => setup.mode,
           confirmToolCall: async () => ({ approved: true, remember: false }),
           getTools: () => [{ name: tool.name, label: tool.name } as never],
-          getProfiles: () => [EXPLORER],
+          getSubagents: () => [EXPLORER],
           onUndoApplied: () => {},
           recordApproval: (input) => {
             approvals.push(input);

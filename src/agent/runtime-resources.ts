@@ -28,9 +28,9 @@ import { findVaultFile } from "../vault/path-lookup";
 import type { ReadMemo } from "../vault/read-memo";
 import { formatInstructionsOverlay, loadVaultInstructions } from "./instructions";
 import {
-  type AgentRole,
-  formatAgentRolesForSystemPrompt,
-  loadAgentRoles,
+  type Subagent,
+  formatSubagentsForSystemPrompt,
+  loadSubagents,
 } from "./subagents";
 import { DEFAULT_SYSTEM_PROMPT, buildSystemPrompt } from "./system-prompt";
 import { isToolDenied } from "./approval-policy";
@@ -49,7 +49,7 @@ import {
 export interface AgentRuntimeResources {
   skills: Skill[];
   plugins: LoadedPlugin[];
-  profiles: AgentRole[];
+  subagents: Subagent[];
   instructionsOverlay: string;
   ignoreMatcher: IgnoreMatcher;
   mcpTools: AgentTool[];
@@ -59,7 +59,7 @@ export interface AgentRuntimeResources {
 export const EMPTY_AGENT_RUNTIME_RESOURCES: AgentRuntimeResources = {
   skills: [],
   plugins: [],
-  profiles: [],
+  subagents: [],
   instructionsOverlay: "",
   ignoreMatcher: () => false,
   mcpTools: [],
@@ -101,7 +101,7 @@ export async function loadAgentRuntimeResources(
       settings.plugins.enabled,
     );
   const skills = await loadRuntimeSkills(app, settings, plugins);
-  const profiles = loadAgentRoles();
+  const subagents = loadSubagents();
   // Standing instructions (AGENTS.md -> CLAUDE.md -> GEMINI.md at the vault root):
   // re-read every turn so agent/user edits land in the next system prompt. The
   // adapter guard keeps minimal test harnesses working.
@@ -139,7 +139,7 @@ export async function loadAgentRuntimeResources(
   return {
     skills,
     plugins,
-    profiles,
+    subagents,
     instructionsOverlay,
     ignoreMatcher,
     mcpTools: mcp.tools,
@@ -160,7 +160,7 @@ export function composeAgentSystemPrompt(
     selfAwarenessOverlay,
     resources.instructionsOverlay,
     // A denied subagent tool is hidden, so the roles section must not tell the model to use it.
-    deniedTools.includes(SUBAGENT_TOOL_NAME) ? "" : formatAgentRolesForSystemPrompt(resources.profiles),
+    deniedTools.includes(SUBAGENT_TOOL_NAME) ? "" : formatSubagentsForSystemPrompt(resources.subagents),
     pluginSkillTrustBoundary(resources.plugins, settings.plugins.folder),
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
     unavailableToolsNotice(settings, deniedTools),

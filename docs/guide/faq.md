@@ -66,7 +66,7 @@ press Enter while it works.
 | **Agent** | The model plus a loop that calls tools until done. |
 | **Tool call / step** | One action (`read`, `edit`, …); click the activity line for details. |
 | **Approval gate** | Allow / ask / deny policy for mutating tools. **Deny** wins. |
-| **Safe / YOLO** | Composer switch: Safe follows your policy; YOLO auto-approves mutating tools, except per-tool Ask/Deny and recursive deletes. |
+| **Safe / YOLO** | Composer switch: Safe follows your policy; YOLO auto-approves mutating tools, except read-only mode, per-tool Ask/Deny, and recursive deletes. |
 | **Steering** | A message sent while the agent works; it arrives after the current turn. |
 | **Standing instructions** | `AGENTS.md` (`CLAUDE.md` / `GEMINI.md`) at the vault root, in every turn. |
 | **Skill** | A `SKILL.md` with reusable instructions; the model sees only its name and description until invoked. |

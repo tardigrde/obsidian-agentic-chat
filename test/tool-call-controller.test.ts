@@ -10,7 +10,7 @@ import {
   type UserApprovalChoice,
 } from "../src/agent/tool-call-controller";
 import { SubagentRegistry } from "../src/tools/subagent-tool";
-import type { AgentRole } from "../src/agent/subagents";
+import type { Subagent } from "../src/agent/subagents";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
 import { createMcpServerState } from "../src/mcp/settings";
 import type { AgentMode } from "../src/agent/modes";
@@ -23,7 +23,7 @@ function makeController(
     settings?: TestSettings;
     confirmToolCall?: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
     tools?: AgentTool[];
-    profiles?: AgentRole[];
+    subagents?: Subagent[];
     app?: App;
     recordApproval?: (input: ApprovalAuditInput) => Promise<void> | void;
     recordCheckpoint?: (input: CheckpointAuditInput) => Promise<void> | void;
@@ -49,7 +49,7 @@ function makeController(
       return options.confirmToolCall ? options.confirmToolCall(request, signal) : { approved: true, remember: false };
     },
     getTools: () => options.tools ?? [{ name: "write", label: "Write file" } as AgentTool],
-    getProfiles: () => options.profiles ?? [],
+    getSubagents: () => options.subagents ?? [],
     onUndoApplied: () => {
       undoNotifications.count += 1;
     },
@@ -415,7 +415,7 @@ describe("AgentToolCallController", () => {
   it("auto-approves read-only subagent dispatches", async () => {
     const { controller, requests } = makeController({
       settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
-      profiles: [
+      subagents: [
         {
           // Arbitrary fixture name, not a built-in role.
           name: "researcher",
@@ -439,7 +439,7 @@ describe("AgentToolCallController", () => {
   it("does not gate a dispatch on a role's mutating allowlist; the child calls are gated", async () => {
     const { controller, requests } = makeController({
       settings: { mode: "safe", approval: { mutating: "deny", perTool: {} } },
-      profiles: [
+      subagents: [
         {
           // Arbitrary fixture name, not a built-in role.
           name: "editor",
@@ -475,7 +475,7 @@ describe("AgentToolCallController", () => {
     const approvals: ApprovalAuditInput[] = [];
     const { controller, requests } = makeController({
       settings: { mode: "safe", approval: { mutating: "allow", perTool: { subagent: "deny" } } },
-      profiles: [
+      subagents: [
         {
           name: "researcher",
           description: "Research",

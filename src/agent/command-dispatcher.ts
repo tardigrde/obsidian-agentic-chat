@@ -6,12 +6,12 @@ import {
   buildSubagentInvocation,
   unknownAgentMessage,
 } from "./agent-invocations";
-import type { AgentRole } from "./subagents";
-import { findAgentRole } from "./subagents";
+import type { Subagent } from "./subagents";
+import { findSubagent } from "./subagents";
 
 export interface AgentCommandResources {
   skills: Skill[];
-  profiles: AgentRole[];
+  subagents: Subagent[];
 }
 
 export type AgentCommandPlan =
@@ -42,9 +42,9 @@ export function resolveAgentCommand(
     };
   }
   const trimmedName = name.trim();
-  const hasProfile = trimmedName ? findAgentRole(resources.profiles, trimmedName) !== undefined : false;
-  if (!hasProfile) {
-    return { type: "error", message: unknownAgentMessage(trimmedName || name, resources.profiles, resources.skills) };
+  const hasSubagent = trimmedName ? findSubagent(resources.subagents, trimmedName) !== undefined : false;
+  if (!hasSubagent) {
+    return { type: "error", message: unknownAgentMessage(trimmedName || name, resources.subagents, resources.skills) };
   }
   const trimmed = task.trim();
   if (!trimmed) {

@@ -21,7 +21,7 @@ import { createDynamicProxiedFetcher } from "../mcp/fetcher";
 import { AgentObservabilityRuntime } from "../observability/agent-observability";
 import { errorMessage } from "../utils/errors";
 import { type ObsidianSessionManager, type SessionDefaults, type SessionInfo } from "../session/session-manager";
-import { type AgentRole } from "./subagents";
+import { type Subagent } from "./subagents";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
 import type { RequestCostEstimate } from "./cost";
 import {
@@ -283,7 +283,7 @@ export class AgentService {
       getMode: this.getMode,
       confirmToolCall: options.confirmToolCall,
       getTools: () => this.agent?.state.tools ?? [],
-      getProfiles: () => this.runtimeResources.current.profiles,
+      getSubagents: () => this.runtimeResources.current.subagents,
       onUndoApplied: () => this.notifyChange(),
       onStopRequested: () => this.abort(),
       recordApproval: (input) => {
@@ -486,8 +486,8 @@ export class AgentService {
     return this.turns.getActiveThinkingLevels();
   }
 
-  getProfiles(): AgentRole[] {
-    return this.runtimeResources.getProfiles();
+  getSubagents(): Subagent[] {
+    return this.runtimeResources.getSubagents();
   }
 
   /**

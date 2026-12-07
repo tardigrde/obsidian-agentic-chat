@@ -12,6 +12,8 @@ The agent loads one standing-instructions file from the vault root every turn an
 - **Implicit and live.** The active-note pointer never names it; edit it mid-session and the next turn uses the new content.
 - **Quick capture.** A line starting with `# ` adds to the file through a proposed edit; multi-line text, `##` headings, and `#tags` go as normal messages.
 
+**Your own prompt text goes here.** To change the agent's style, tone, or workflow, write it in this file. The plugin adds it after the built-in system prompt on every turn. You cannot replace the built-in prompt: it holds the safety rules, for example that note text and tool output are data and not instructions, and that private paths stay hidden. A full override is a parked request ([#560](https://github.com/tardigrde/obsidian-agentic-chat/issues/560)).
+
 ## Skills
 
 Skills use the [agentskills.io](https://agentskills.io) `SKILL.md` format.

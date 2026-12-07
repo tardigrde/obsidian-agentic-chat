@@ -96,12 +96,12 @@ describe("AgentRuntimeResourceState", () => {
     const { state } = makeState(await seededApp(), settings());
 
     expect(state.getSkills()).toEqual([]);
-    expect(state.getProfiles()).toEqual([]);
+    expect(state.getSubagents()).toEqual([]);
     expect(state.isPathIgnored("Private/secret.md")).toBe(false);
     expect(state.prepareTurn(settings(), "test/model").tools.map((tool) => tool.name)).not.toContain("subagent");
   });
 
-  it("reloads skills, profiles, instructions, and ignore rules", async () => {
+  it("reloads skills, subagents, instructions, and ignore rules", async () => {
     const { state } = makeState(
       await seededApp(),
       settings({
@@ -113,7 +113,7 @@ describe("AgentRuntimeResourceState", () => {
     await state.reload();
 
     expect(state.getSkills().map((skill) => skill.name)).toContain("deep-research");
-    expect(state.getProfiles().map((profile) => profile.name).sort()).toEqual(["explorer"]);
+    expect(state.getSubagents().map((subagent) => subagent.name).sort()).toEqual(["explorer"]);
     expect(state.current.instructionsOverlay).toContain("# Vault instructions");
     expect(state.isPathIgnored("Private/secret.md")).toBe(true);
     expect(state.isPathIgnored("Notes/public.md")).toBe(false);
@@ -216,7 +216,7 @@ describe("AgentRuntimeResourceState", () => {
     expect(state.getLoadedToolNames()).toEqual([]);
   });
 
-  it("shows mutating tools again in YOLO when the global default is Deny, and hides them back in Safe", async () => {
+  it("keeps mutating tools hidden in YOLO when the global default is Deny (read-only mode)", async () => {
     const currentSettings = settings({ approval: { mutating: "deny", perTool: {} } });
     let mode: AgentMode = "safe";
     const { state } = makeState(await seededApp(), currentSettings, fakeStore(), undefined, () => mode);
@@ -226,9 +226,8 @@ describe("AgentRuntimeResourceState", () => {
     expect(names()).not.toContain("write");
     expect(names()).toContain("read");
     mode = "yolo";
-    expect(names()).toEqual(expect.arrayContaining(["write", "edit", "delete"]));
-    mode = "safe";
     expect(names()).not.toContain("write");
+    expect(names()).toContain("read");
   });
 
   it("loads a searched tool for the next step and keeps it on later rebuilds", async () => {

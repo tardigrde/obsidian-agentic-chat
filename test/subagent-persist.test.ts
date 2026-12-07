@@ -56,7 +56,7 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "safe", approval: { mutating: "allow", perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getProfiles: () => [],
+      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: new SubagentRegistry(),
     });
@@ -84,7 +84,7 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "safe", approval: { mutating: "allow", perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getProfiles: () => [],
+      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: registry,
     });
@@ -106,7 +106,7 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "safe", approval: { mutating: "allow", perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getProfiles: () => [],
+      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: registry,
     });
@@ -121,7 +121,7 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "safe", approval: { mutating: "allow", perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getProfiles: () => [],
+      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: new SubagentRegistry(),
     });

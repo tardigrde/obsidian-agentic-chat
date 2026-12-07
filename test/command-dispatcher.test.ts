@@ -7,13 +7,13 @@ import {
   resolveInstructionCommand,
   resolveSkillCommand,
 } from "../src/agent/command-dispatcher";
-import type { AgentRole } from "../src/agent/subagents";
+import type { Subagent } from "../src/agent/subagents";
 
 function skill(name: string, content = "Do the thing."): Skill {
   return { name, description: name, content, filePath: `Skills/${name}.md` };
 }
 
-function profile(name: string): AgentRole {
+function subagent(name: string): Subagent {
   return {
     name,
     description: name,
@@ -55,7 +55,7 @@ describe("agent command plans", () => {
     const plan = resolveAgentCommand(
       {
         skills: [],
-        profiles: [profile("researcher")],
+        subagents: [subagent("researcher")],
       },
       "researcher",
       "  summarize the inbox  ",
@@ -70,7 +70,7 @@ describe("agent command plans", () => {
     const plan = resolveAgentCommand(
       {
         skills: [skill("deep-research")],
-        profiles: [profile("researcher")],
+        subagents: [subagent("researcher")],
       },
       "deep",
       "do research",
@@ -85,7 +85,7 @@ describe("agent command plans", () => {
     const plan = resolveAgentCommand(
       {
         skills: [],
-        profiles: [profile("researcher")],
+        subagents: [subagent("researcher")],
       },
       "researcher",
       "   ",

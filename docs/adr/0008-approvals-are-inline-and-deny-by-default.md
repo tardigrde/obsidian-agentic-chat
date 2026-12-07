@@ -11,8 +11,8 @@ Approval is an inline card in its own turn, not a modal; once it settles, the
 activity-line step row is the durable record. Stop, abort, or a closed tab
 settles a pending card as stopped.
 
-One resolver owns every ladder: YOLO turns a mutating default into `allow`, but
-an explicit per-tool `deny` wins. `create_skill` asks by default; an explicit
+One resolver owns every ladder: YOLO turns a mutating `ask` into `allow`, but
+the global `deny` (read-only mode) and an explicit per-tool `deny` win. `create_skill` asks by default; an explicit
 per-tool `allow` still applies, but an allow is never remembered silently. A
 private path is denied before a card or a checkpoint.
 
