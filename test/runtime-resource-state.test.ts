@@ -4,6 +4,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { App, DataAdapter } from "obsidian";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
 import { AgentRuntimeResourceState } from "../src/agent/runtime-resource-state";
+import type { AgentMode } from "../src/agent/modes";
 import { ReadMemo } from "../src/vault/read-memo";
 import type { WebFetcher } from "../src/tools/web-fetch";
 import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
@@ -74,6 +75,7 @@ function makeState(
   currentSettings: AgenticChatSettings,
   store?: ToolArtifactStoreLike,
   now?: () => Date,
+  getMode?: () => AgentMode,
 ): {
   state: AgentRuntimeResourceState;
 } {
@@ -84,6 +86,7 @@ function makeState(
     webFetch: noopFetcher,
     artifactStore: store,
     now,
+    getMode,
   });
   return { state };
 }
@@ -95,7 +98,7 @@ describe("AgentRuntimeResourceState", () => {
     expect(state.getSkills()).toEqual([]);
     expect(state.getProfiles()).toEqual([]);
     expect(state.isPathIgnored("Private/secret.md")).toBe(false);
-    expect(state.buildParentTools(settings()).map((tool) => tool.name)).not.toContain("subagent");
+    expect(state.prepareTurn(settings(), "test/model").tools.map((tool) => tool.name)).not.toContain("subagent");
   });
 
   it("reloads skills, profiles, instructions, and ignore rules", async () => {
@@ -142,7 +145,7 @@ describe("AgentRuntimeResourceState", () => {
     const subagentTool = { name: "subagent", label: "Subagent" } as AgentTool;
 
     const toolNames = state
-      .buildParentTools(settings({ web: { enabled: true } }), subagentTool)
+      .prepareTurn(settings({ web: { enabled: true } }), "test/model", subagentTool).tools
       .map((tool) => tool.name);
 
     expect(toolNames).toEqual(expect.arrayContaining(["read", "vault_inspect", "write", "web_search", "fetch_url", "subagent"]));
@@ -162,7 +165,7 @@ describe("AgentRuntimeResourceState", () => {
     expect(prompt).not.toMatch(/Today is/);
     expect(prompt).not.toContain("- current_time:");
 
-    const tools = state.buildParentTools(currentSettings);
+    const tools = state.prepareTurn(currentSettings, "test/model").tools;
     const clock = tools.find((tool) => tool.name === "current_time");
     expect(clock).toBeDefined();
     const result = await clock?.execute("call-1", {} as never);
@@ -177,18 +180,51 @@ describe("AgentRuntimeResourceState", () => {
     expect(before).toContain("## Deferred tools");
     expect(before).toContain("- import_document:");
 
-    const search = state.buildParentTools(currentSettings).find((tool) => tool.name === "search_tools");
+    const search = state.prepareTurn(currentSettings, "test/model").tools.find((tool) => tool.name === "search_tools");
     await search?.execute("call-1", { query: "import document" } as never);
 
     expect(state.getLoadedToolNames()).toEqual(["import_document"]);
     expect(state.composeSystemPrompt(currentSettings, "test/model")).toBe(before);
   });
 
+  it("hides a denied deferred tool from the prompt catalog, search_tools, and a direct call (#541)", async () => {
+    const currentSettings = settings({ approval: { mutating: "ask", perTool: { import_document: "deny" } } });
+    const { state } = makeState(await seededApp(), currentSettings, fakeStore());
+    await state.reload();
+    const turn = state.prepareTurn(currentSettings, "test/model");
+    expect(turn.systemPrompt).not.toContain("- import_document:");
+    expect(turn.systemPrompt).toContain("The user's approval settings deny import_document");
+
+    const search = turn.tools.find((tool) => tool.name === "search_tools");
+    const result = await search?.execute("call-1", { query: "import document" } as never);
+    expect(result?.details).toMatchObject({ loaded: [] });
+
+    // A direct call to the hidden name does not load it either.
+    const failed = { role: "toolResult", toolCallId: "c2", toolName: "import_document", isError: true, content: [], timestamp: 0 } as never;
+    expect(state.toolsForNextStep(turn.tools, [failed])).toBeUndefined();
+    expect(state.getLoadedToolNames()).toEqual([]);
+  });
+
+  it("shows mutating tools again in YOLO when the global default is Deny, and hides them back in Safe", async () => {
+    const currentSettings = settings({ approval: { mutating: "deny", perTool: {} } });
+    let mode: AgentMode = "safe";
+    const { state } = makeState(await seededApp(), currentSettings, fakeStore(), undefined, () => mode);
+    await state.reload();
+    const names = () => state.prepareTurn(currentSettings, "test/model").tools.map((tool) => tool.name);
+
+    expect(names()).not.toContain("write");
+    expect(names()).toContain("read");
+    mode = "yolo";
+    expect(names()).toEqual(expect.arrayContaining(["write", "edit", "delete"]));
+    mode = "safe";
+    expect(names()).not.toContain("write");
+  });
+
   it("loads a searched tool for the next step and keeps it on later rebuilds", async () => {
     const currentSettings = settings();
     const { state } = makeState(await seededApp(), currentSettings, fakeStore());
     await state.reload();
-    const first = state.buildParentTools(currentSettings);
+    const first = state.prepareTurn(currentSettings, "test/model").tools;
     expect(first.map((tool) => tool.name)).not.toContain("import_document");
 
     const search = first.find((tool) => tool.name === "search_tools");
@@ -200,17 +236,17 @@ describe("AgentRuntimeResourceState", () => {
     // Nothing new to load: no change for the step after.
     expect(state.toolsForNextStep(next ?? [], [])).toBeUndefined();
     // A refresh before the next prompt keeps the loaded tool.
-    expect(state.buildParentTools(currentSettings).map((tool) => tool.name)).toContain("import_document");
+    expect(state.prepareTurn(currentSettings, "test/model").tools.map((tool) => tool.name)).toContain("import_document");
     // A different session starts without it.
     state.clearSessionState([]);
-    expect(state.buildParentTools(currentSettings).map((tool) => tool.name)).not.toContain("import_document");
+    expect(state.prepareTurn(currentSettings, "test/model").tools.map((tool) => tool.name)).not.toContain("import_document");
   });
 
   it("loads a deferred tool after a direct call failed because it was not loaded", async () => {
     const currentSettings = settings();
     const { state } = makeState(await seededApp(), currentSettings, fakeStore());
     await state.reload();
-    const first = state.buildParentTools(currentSettings);
+    const first = state.prepareTurn(currentSettings, "test/model").tools;
 
     const next = state.toolsForNextStep(first, [
       {
@@ -253,6 +289,6 @@ describe("AgentRuntimeResourceState", () => {
       },
     ] as never);
 
-    expect(state.buildParentTools(currentSettings).map((tool) => tool.name)).toContain("import_document");
+    expect(state.prepareTurn(currentSettings, "test/model").tools.map((tool) => tool.name)).toContain("import_document");
   });
 });

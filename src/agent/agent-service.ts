@@ -224,6 +224,7 @@ export class AgentService {
       saveSettings: options.saveSettings,
       artifactStore: options.artifactStore,
       plugins: options.pluginService,
+      getMode: this.getMode,
     });
     // An install or a vault edit under the plugins folder invalidates the
     // catalog; rebuild the runtime so the next turn gets the new MCP tools

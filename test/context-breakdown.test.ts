@@ -111,7 +111,7 @@ describe("context breakdown", () => {
     // Two MCP tools, as a connected server would give them.
     const internals = state as unknown as { resources: { mcpTools: AgentTool[] } };
     internals.resources = { ...internals.resources, mcpTools: [tool("mcp__notion__search"), tool("mcp__notion__fetch")] };
-    const active = state.buildParentTools(DEFAULT_SETTINGS);
+    const active = state.prepareTurn(DEFAULT_SETTINGS, "test/model").tools;
     const allDeferred = (state as unknown as { lastBuild: { all: AgentTool[] } }).lastBuild.all.filter((t) => isDeferredToolName(t.name));
     // The fixture has non-MCP deferred tools too; they must not count.
     expect(allDeferred.some((t) => !t.name.startsWith("mcp__"))).toBe(true);

@@ -13,7 +13,8 @@ import { createWebTools } from "../tools/web-tools";
 import type { WebFetcher } from "../tools/web-fetch";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import { ReadMemo } from "../vault/read-memo";
-import { type AgentMode, DEFAULT_MODE, resolveModePolicy } from "./modes";
+import { type AgentMode, DEFAULT_MODE } from "./modes";
+import { isToolDenied } from "./approval-policy";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { CHILD_PROMPT_OPENING, type AgentRole } from "./subagents";
 import type { AfterToolCallContext, AgentToolCallController, BeforeToolCallContext } from "./tool-call-controller";
@@ -98,9 +99,7 @@ export class AgentSubagentRuntime {
       ...createVaultTools(this.app, isPrivate, new ReadMemo(), settings.plugins.folder),
       ...createWebTools(settings.web, this.webFetch, this.artifactStore),
       ...(artifactTool ? [artifactTool] : []),
-    ].filter(
-      (tool) => resolveModePolicy(this.getMode(), settings.approval, tool.name).policy !== "deny",
-    );
+    ].filter((tool) => !isToolDenied(tool.name, this.getMode(), settings));
     const tools = filterChildTools(childTools, profile.toolAllowlist ?? []);
     const turn = resolveTurnModel(childModelConfig(settings, profile.model), settings.thinkingLevel);
     const child = new Agent({

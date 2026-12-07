@@ -28,7 +28,7 @@ async function loadedState(): Promise<AgentRuntimeResourceState> {
 
 describe("tool consolidation (card 1)", () => {
   it("sends the merged tools and search_tools, and none of the old names", async () => {
-    const names = (await loadedState()).buildParentTools(DEFAULT_SETTINGS).map((tool) => tool.name);
+    const names = (await loadedState()).prepareTurn(DEFAULT_SETTINGS, "test/model").tools.map((tool) => tool.name);
 
     expect(names).toEqual(expect.arrayContaining(["vault_inspect", "skill", "artifact", "current_time", "search_tools"]));
     for (const gone of [

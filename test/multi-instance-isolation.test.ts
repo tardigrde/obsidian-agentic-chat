@@ -138,14 +138,14 @@ describe("multi-instance isolation", () => {
     await stateA.reload();
     await stateB.reload();
 
-    const searchA = stateA.buildParentTools(settings).find((tool) => tool.name === "search_tools");
+    const searchA = stateA.prepareTurn(settings, "test/model").tools.find((tool) => tool.name === "search_tools");
     expect(searchA).toBeDefined();
     await searchA!.execute("search-a", { query: "import document" });
 
-    expect(stateA.buildParentTools(settings).map((tool) => tool.name)).toContain("import_document");
-    expect(stateB.buildParentTools(settings).map((tool) => tool.name)).not.toContain("import_document");
+    expect(stateA.prepareTurn(settings, "test/model").tools.map((tool) => tool.name)).toContain("import_document");
+    expect(stateB.prepareTurn(settings, "test/model").tools.map((tool) => tool.name)).not.toContain("import_document");
 
     stateA.clearSessionState();
-    expect(stateA.buildParentTools(settings).map((tool) => tool.name)).not.toContain("import_document");
+    expect(stateA.prepareTurn(settings, "test/model").tools.map((tool) => tool.name)).not.toContain("import_document");
   });
 });

@@ -32,6 +32,9 @@ import {
   loadAgentRoles,
 } from "./subagents";
 import { DEFAULT_SYSTEM_PROMPT, buildSystemPrompt } from "./system-prompt";
+import { isToolDenied } from "./approval-policy";
+import type { AgentMode } from "./modes";
+import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
 import {
   LoadedToolSet,
   createSearchToolsTool,
@@ -143,6 +146,8 @@ export function composeAgentSystemPrompt(
   selfAwarenessOverlay: string,
   /** The deferred tool catalog (loaded or not); listed so `search_tools` can find them. */
   deferredTools: readonly AgentTool[] = [],
+  /** Tools the user's approval settings deny; they are not in the tool list. */
+  deniedTools: readonly string[] = [],
 ): string {
   const overlays = [
     selfAwarenessOverlay,
@@ -150,22 +155,34 @@ export function composeAgentSystemPrompt(
     formatAgentRolesForSystemPrompt(resources.profiles),
     pluginSkillTrustBoundary(resources.plugins, settings.plugins.folder),
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
-    webToolsOffNotice(settings),
+    unavailableToolsNotice(settings, deniedTools),
   ];
   return buildSystemPrompt(DEFAULT_SYSTEM_PROMPT, resources.skills, overlays);
 }
 
 /**
  * The model could not tell "web tools are off" from "web tools were cut" and
- * invented a "tool budget" (the PDF chat, 2026-11-22). When web access is off,
- * say so, and say how to turn it on.
+ * invented a "tool budget" (the PDF chat, 2026-11-22). A denied tool is hidden
+ * the same way (#541). Say which tools do not exist and how to get them back.
  */
-export function webToolsOffNotice(settings: AgenticChatSettings): string {
-  if (settings.web.enabled) return "";
-  return (
-    "Web access is off, so fetch_url, web_search and download_file do not exist (not cut, not deferred). " +
-    "If the user needs the web, say so and tell them to turn on Settings > Advanced > Web access."
-  );
+export function unavailableToolsNotice(settings: AgenticChatSettings, deniedTools: readonly string[] = []): string {
+  const lines: string[] = [];
+  if (!settings.web.enabled) {
+    lines.push(
+      "Web access is off, so fetch_url, web_search and download_file do not exist (not cut, not deferred). " +
+        "If the user needs the web, say so and tell them to turn on Settings > Advanced > Web access.",
+    );
+  }
+  const builtin = deniedTools.filter((name) => !name.startsWith(MCP_TOOL_PREFIX));
+  const mcp = deniedTools.length - builtin.length;
+  const named = [...builtin, ...(mcp > 0 ? [`${mcp} MCP tool(s)`] : [])];
+  if (named.length > 0) {
+    lines.push(
+      `The user's approval settings deny ${named.join(", ")}, so they are not in your tools. ` +
+        "If a task needs one, say so and tell the user to change it under Settings > Agent > Approval gates.",
+    );
+  }
+  return lines.join("\n\n");
 }
 
 /**
@@ -207,6 +224,8 @@ function pluginSkillTrustBoundary(plugins: LoadedPlugin[], folder?: string): str
 export interface BuildAgentParentToolsOptions {
   app: App;
   settings: AgenticChatSettings;
+  /** Safe or YOLO: with the settings it decides which tools are denied, and so hidden. */
+  mode: AgentMode;
   resources: AgentRuntimeResources;
   readMemo: ReadMemo;
   webFetch: WebFetcher;
@@ -228,12 +247,14 @@ export interface AgentParentTools {
   deferred: AgentTool[];
   /** Every tool, active and deferred, so a later turn can load more without a rebuild. */
   all: AgentTool[];
+  /** Names of the tools the approval settings deny; they are in none of the lists above. */
+  denied: string[];
 }
 
 export function buildAgentParentTools(options: BuildAgentParentToolsOptions): AgentParentTools {
   const loaded = options.loadedTools ?? new LoadedToolSet();
   const artifactTool = createArtifactTool(options.artifactStore);
-  const all = [
+  const built = [
     ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo, options.settings.plugins.folder),
     ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, {
       app: options.app,
@@ -250,12 +271,16 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
     ...createDocumentTools(options.app, options.artifactStore, options.resources.ignoreMatcher),
     ...options.resources.mcpTools,
   ];
+  // A denied tool never runs, so it is not sent: no tokens for it, no wasted
+  // step (#541). The gate uses the same rule and stays as the backstop.
+  const denied = built.filter((tool) => isToolDenied(tool.name, options.mode, options.settings)).map((tool) => tool.name);
+  const all = denied.length === 0 ? built : built.filter((tool) => !denied.includes(tool.name));
   const { active, deferred } = partitionTools(all, loaded);
   const searchTool = createSearchToolsTool({
     getDeferredTools: () => partitionTools(all, loaded).deferred,
     loaded,
   });
-  return { active: [...active, searchTool], deferred, all: [...all, searchTool] };
+  return { active: [...active, searchTool], deferred, all: [...all, searchTool], denied };
 }
 
 async function loadRuntimeSkills(

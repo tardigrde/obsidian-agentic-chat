@@ -192,6 +192,7 @@ describe("agent runtime resources", () => {
     on.web.enabled = true;
     const resources = await loadAgentRuntimeResources(await seededApp(), on);
     const tools = buildAgentParentTools({
+      mode: "safe",
       app: (await seededApp()),
       settings: on,
       resources,
@@ -244,6 +245,7 @@ describe("agent runtime resources", () => {
     };
     const subagentTool = { name: "subagent", label: "Subagent" } as AgentTool;
     const { active, deferred } = buildAgentParentTools({
+      mode: "safe",
       app: { vault: {}, workspace: {} } as unknown as App,
       settings: settings({ web: { enabled: true } }),
       resources,
@@ -305,6 +307,7 @@ describe("agent runtime resources", () => {
     const loadedTools = new LoadedToolSet();
     const build = () =>
       buildAgentParentTools({
+        mode: "safe",
         app: { vault: {}, workspace: {} } as unknown as App,
         settings: settings({ mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" } }),
         resources,

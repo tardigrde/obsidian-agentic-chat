@@ -697,24 +697,28 @@ describe("AgentService", () => {
   });
 
   it("yolo mode auto-approves mutating tools, but an explicit per-tool deny still wins", async () => {
-    const streamFn = scriptedStreamFn([
+    const scripted = scriptedStreamFn([
       { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "note.md", content: "hi" } }], stopReason: "toolUse" },
       { content: [{ type: "text", text: "Understood, write is off-limits." }], stopReason: "stop" },
     ]);
-    // YOLO forces mutating→allow, but the per-tool deny on `write` must override it,
-    // and never prompt the user even though confirmToolCall would say yes.
+    const sentTools: string[][] = [];
+    const streamFn = ((model, context, options) => {
+      sentTools.push(getCurrentTools(context.messages).map((tool) => tool.name));
+      return scripted(model, context, options);
+    }) as StreamFn;
+    // YOLO forces mutating→allow, but the per-tool deny on `write` must override it:
+    // the tool is not sent (#541), and a stray call never runs or prompts.
     const { service, settings, setMode } = makeService(streamFn, async () => ({ approved: true, remember: false }));
     setMode("yolo");
     settings.approval = { mutating: "allow", perTool: { write: "deny" } };
     await service.sendPrompt("Create note.md");
 
+    expect(sentTools[0]).not.toContain("write");
+    expect(sentTools[0]).toContain("edit");
     const toolResult = service.getMessages().find((message) => message.role === "toolResult") as
-      | { role: "toolResult"; isError: boolean; content: Array<{ type: string; text?: string }> }
+      | { role: "toolResult"; isError: boolean }
       | undefined;
     expect(toolResult?.isError).toBe(true);
-    const resultText = (toolResult?.content ?? []).map((block) => block.text ?? "").join("");
-    expect(resultText).toMatch(/disabled by your approval settings|declined/i);
-    // The model received the denial and produced a follow-up turn.
     expect(service.getMessages().filter((message) => message.role === "assistant")).toHaveLength(2);
   });
 

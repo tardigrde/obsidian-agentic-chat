@@ -21,6 +21,7 @@ function parentTools(): AgentTool[] {
     },
   }) as unknown as AgentTool;
   const { active } = buildAgentParentTools({
+    mode: "safe",
     app: { vault: {}, workspace: {} } as unknown as App,
     settings: { ...DEFAULT_SETTINGS, web: { ...DEFAULT_SETTINGS.web, enabled: true } },
     resources: {

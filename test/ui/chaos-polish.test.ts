@@ -112,8 +112,18 @@ describe("denied and stopped calls", () => {
   });
 
   it("does not count a call a per-tool Deny blocked as failed, and says why", async () => {
-    await mount([write, replayTextTurn("ok")], { settings: { approval: { mutating: "ask", perTool: { write: "deny" } } as never } });
-    await ui.send("create a note");
+    // Deny set while a turn runs: the tool was in that turn's list, so the gate
+    // blocks the call. Later turns do not list it at all (#541).
+    const held = holds();
+    await mount([{ ...write, hold: true }, replayTextTurn("ok")], {
+      settings: { approval: { mutating: "ask", perTool: {} } as never },
+      waitForRelease: held.wait,
+    });
+    const sent = ui.send("create a note");
+    await settle();
+    ui.settings.approval.perTool = { write: "deny" };
+    await held.release();
+    await sent;
     await ui.idle();
     expect(ui.$('[data-ac="step-approval"]')?.textContent).toBe("Blocked by your settings");
     expect(failedText()).toBe("");

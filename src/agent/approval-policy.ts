@@ -1,3 +1,6 @@
+import type { AgenticChatSettings } from "../settings-schema";
+import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
+import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
 import { resolveModePolicy, type AgentMode } from "./modes";
 
@@ -52,6 +55,45 @@ export function resolveToolPolicy(query: ApprovalPolicyQuery): ApprovalPolicyDec
     case "subagent":
       return resolveSubagentPolicy(query);
   }
+}
+
+/** The settings a policy reads: the approval rows and the MCP server approvals. */
+export type PolicySettings = Pick<AgenticChatSettings, "approval" | "plugins">;
+
+/** What only a call knows: its arguments and, for a dispatch, an unknown agent. */
+export interface ToolCallFacts {
+  args?: unknown;
+  unknownAgentReason?: string;
+}
+
+/**
+ * The policy for a tool by name. The family and the MCP server approval come
+ * from the name and settings, so the gate and the tool list ask one question.
+ */
+export function resolveNamedToolPolicy(
+  toolName: string,
+  mode: AgentMode,
+  settings: PolicySettings,
+  call: ToolCallFacts = {},
+): ApprovalPolicyDecision {
+  const base = { mode, approval: settings.approval };
+  if (toolName === SUBAGENT_TOOL_NAME) {
+    return resolveToolPolicy({ ...base, family: "subagent", unknownAgentReason: call.unknownAgentReason });
+  }
+  if (isMcpToolName(toolName)) {
+    const serverId = mcpServerIdFromToolName(toolName);
+    const serverApproval = serverId ? settings.plugins.mcpState[serverId]?.approval : undefined;
+    return resolveToolPolicy({ ...base, family: "mcp", toolName, serverApproval });
+  }
+  return resolveToolPolicy({ ...base, family: "vault", toolName, args: call.args });
+}
+
+/**
+ * True when every call of the tool is denied, whatever its arguments. A denied
+ * tool is not sent to the model (#541); the gate stays as the backstop.
+ */
+export function isToolDenied(toolName: string, mode: AgentMode, settings: PolicySettings): boolean {
+  return resolveNamedToolPolicy(toolName, mode, settings).policy === "deny";
 }
 
 function resolveVaultPolicy(query: VaultPolicyQuery): ApprovalPolicyDecision {

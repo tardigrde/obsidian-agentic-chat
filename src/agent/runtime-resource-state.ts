@@ -20,6 +20,7 @@ import {
   type AgentRuntimeResources,
 } from "./runtime-resources";
 import { LoadedToolSet, isDeferredToolName, partitionTools } from "./tool-loading";
+import { DEFAULT_MODE, type AgentMode } from "./modes";
 
 export interface AgentRuntimeResourceStateOptions {
   app: App;
@@ -33,6 +34,14 @@ export interface AgentRuntimeResourceStateOptions {
   plugins?: PluginCatalog;
   /** Clock for `current_time`; tests inject a fixed one. */
   now?: () => Date;
+  /** Safe or YOLO; with the approval settings it decides which tools are hidden. */
+  getMode?: () => AgentMode;
+}
+
+/** What one turn sends: the system prompt and the tools, from one build. */
+export interface PreparedTurn {
+  systemPrompt: string;
+  tools: AgentTool[];
 }
 
 export class AgentRuntimeResourceState {
@@ -99,14 +108,29 @@ export class AgentRuntimeResourceState {
     return this.resources;
   }
 
+  /**
+   * The system prompt and tools of the next turn, from one build. The mode
+   * cannot change while a turn streams, so a build at turn start is enough.
+   */
+  prepareTurn(settings: AgenticChatSettings, activeModelId: string, subagentTool?: AgentTool): PreparedTurn {
+    this.lastBuild = this.build(settings, subagentTool);
+    return { systemPrompt: this.promptFor(settings, activeModelId, this.lastBuild), tools: this.lastBuild.active };
+  }
+
+  /** The system prompt the next turn would send (readouts; it builds fresh, so a settings edit shows at once). */
   composeSystemPrompt(settings: AgenticChatSettings, activeModelId: string): string {
+    return this.promptFor(settings, activeModelId, this.build(settings));
+  }
+
+  private promptFor(settings: AgenticChatSettings, activeModelId: string, build: AgentParentTools): string {
     return composeAgentSystemPrompt(
       settings,
       this.resources,
       this.selfAwarenessOverlay(activeModelId),
       // The whole deferred catalog, loaded or not: the prompt must not change
       // when search_tools loads a tool, or every load would break the prompt cache.
-      this.build(settings).all.filter((tool) => isDeferredToolName(tool.name)),
+      build.all.filter((tool) => isDeferredToolName(tool.name)),
+      build.denied,
     );
   }
 
@@ -120,11 +144,6 @@ export class AgentRuntimeResourceState {
       skills: this.resources.skills.length > 0 ? formatSkillsForSystemPrompt(this.resources.skills) : "",
       deferredNotLoaded: deferred.filter((tool) => !active.has(tool.name)).length,
     };
-  }
-
-  buildParentTools(settings: AgenticChatSettings, subagentTool?: AgentTool): AgentTool[] {
-    this.lastBuild = this.build(settings, subagentTool);
-    return this.lastBuild.active;
   }
 
   /**
@@ -151,6 +170,7 @@ export class AgentRuntimeResourceState {
     return buildAgentParentTools({
       app: this.options.app,
       settings,
+      mode: this.options.getMode?.() ?? DEFAULT_MODE,
       resources: this.resources,
       readMemo: this.options.readMemo,
       webFetch: this.options.webFetch,

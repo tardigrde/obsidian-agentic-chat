@@ -12,9 +12,8 @@ import {
   restoreFileCheckpoint,
   type FileCheckpoint,
 } from "./file-checkpoints";
-import { type ApprovalPolicy } from "./approval";
-import { resolveToolPolicy } from "./approval-policy";
-import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
+import { resolveNamedToolPolicy } from "./approval-policy";
+import { isMcpToolName } from "../mcp/tools";
 import {
   persistedSnapshot,
   SUBAGENT_TOOL_NAME,
@@ -394,90 +393,35 @@ export class AgentToolCallController {
   ): Promise<ToolGateDecision> {
     const settings = this.getSettings();
     if (toolName === SUBAGENT_TOOL_NAME) return this.gateSubagentDispatch(settings, toolCallId, args, signal);
-    if (isMcpToolName(toolName)) return this.gateMcpToolCall(settings, toolCallId, toolName, args, signal);
-    const decision = resolveToolPolicy({
-      mode: this.getMode(),
-      approval: settings.approval,
-      family: "vault",
-      toolName,
-      args,
-    });
-    const { reason } = decision;
-    const effectivePolicy = decision.policy;
-    const label = this.labelForTool(toolName);
-    if (effectivePolicy === "allow") {
-      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args });
-      return undefined;
-    }
-    if (effectivePolicy === "deny") {
-      const denial = reason ?? `The "${toolName}" tool is disabled by your approval settings.`;
-      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
-      return { block: true, reason: denial };
-    }
-    if (effectivePolicy === "ask" && this.hasChatGrant(toolName, args)) {
-      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: CHAT_GRANT_REASON });
-      return undefined;
-    }
-    if (effectivePolicy === "ask" && isSubagentToolCall(toolCallId)) {
-      const denial = subagentApprovalDeniedReason(toolName);
-      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
-      return { block: true, reason: denial };
-    }
-    const choice = await this.confirmWithAudit(
-      { toolName, label, args },
-      toolCallId,
-      DECLINED_REASON,
-      signal,
-    );
-    return this.decisionForChoice(choice, DECLINED_REASON);
-  }
-
-  private async gateMcpToolCall(
-    settings: AgenticChatSettings,
-    toolCallId: string,
-    toolName: string,
-    args: unknown,
-    signal?: AbortSignal,
-  ): Promise<ToolGateDecision> {
-    const decision = resolveToolPolicy({
-      mode: this.getMode(),
-      approval: settings.approval,
-      family: "mcp",
-      toolName,
-      serverApproval: this.resolveMcpServerApproval(settings, toolName),
-    });
+    // Vault and MCP tools: one ladder, the same one the tool list filters by.
+    const mcp = isMcpToolName(toolName);
+    const decision = resolveNamedToolPolicy(toolName, this.getMode(), settings, { args });
+    const declined = mcp ? DECLINED_MCP_REASON : DECLINED_REASON;
     const label = this.labelForTool(toolName);
     if (decision.policy === "allow") {
       await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args });
       return undefined;
     }
     if (decision.policy === "deny") {
-      const reason = decision.reason ?? `The "${toolName}" MCP tool is disabled by your MCP approval settings.`;
-      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason });
-      return { block: true, reason };
+      const denial =
+        decision.reason ??
+        (mcp
+          ? `The "${toolName}" MCP tool is disabled by your MCP approval settings.`
+          : `The "${toolName}" tool is disabled by your approval settings.`);
+      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
+      return { block: true, reason: denial };
     }
-    if (decision.policy === "ask" && this.hasChatGrant(toolName, args)) {
+    if (this.hasChatGrant(toolName, args)) {
       await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: CHAT_GRANT_REASON });
       return undefined;
     }
-    if (decision.policy === "ask" && isSubagentToolCall(toolCallId)) {
-      const reason = subagentApprovalDeniedReason(toolName);
-      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason });
-      return { block: true, reason };
+    if (isSubagentToolCall(toolCallId)) {
+      const denial = subagentApprovalDeniedReason(toolName);
+      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
+      return { block: true, reason: denial };
     }
-    const choice = await this.confirmWithAudit(
-      { toolName, label, args },
-      toolCallId,
-      DECLINED_MCP_REASON,
-      signal,
-    );
-    return this.decisionForChoice(choice, DECLINED_MCP_REASON);
-  }
-
-  private resolveMcpServerApproval(settings: AgenticChatSettings, toolName: string): ApprovalPolicy | undefined {
-    const serverId = mcpServerIdFromToolName(toolName);
-    if (!serverId) return undefined;
-    return settings.plugins.mcpState[serverId]?.approval;
+    const choice = await this.confirmWithAudit({ toolName, label, args }, toolCallId, declined, signal);
+    return this.decisionForChoice(choice, declined);
   }
 
   /**
@@ -504,12 +448,7 @@ export class AgentToolCallController {
     const unknownAgentReason = unknown
       ? `subagent: unknown agent "${unknown.agent.trim()}". Available: ${available}.`
       : undefined;
-    const decision = resolveToolPolicy({
-      mode: this.getMode(),
-      approval: settings.approval,
-      family: "subagent",
-      unknownAgentReason,
-    });
+    const decision = resolveNamedToolPolicy(SUBAGENT_TOOL_NAME, this.getMode(), settings, { unknownAgentReason });
     if (decision.policy === "deny") {
       const reason = decision.reason ?? "Subagent dispatch is denied by your per-tool approval setting.";
       await this.auditApproval({ decision: "denied", toolCallId, toolName: SUBAGENT_TOOL_NAME, args, reason });
