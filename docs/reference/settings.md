@@ -1,6 +1,6 @@
 # Settings reference
 
-**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, and Spend limits. Defaults below are plugin defaults.
+**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, Spend limits, and Context window. Defaults below are plugin defaults.
 
 ## Models
 
@@ -26,7 +26,7 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
 ### Ignored files
 
-- **Ignored paths**: private rules, comma- or newline-separated: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). A matching note is private: the agent cannot read, list, search, or change it. See [Privacy](../guide/privacy.md#private-notes).
+- **Ignored paths**: private rules, comma- or newline-separated: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). A matching note is private: the agent cannot read, list, search, or change it. A rule for a folder's contents (`private/*`, `**/private/**`) also hides the folder itself. See [Privacy](../guide/privacy.md#private-notes).
 
 ### Approval
 
@@ -37,15 +37,17 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
 ### Spend limits
 
-The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Spend cap per conversation (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled).
+The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Spend cap per conversation (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled). A cap stop lets the tools the agent already started finish and stops at the next model call, so a note change can still land after the limit is reached.
 
 ### Context window
-
-The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `default` sends no reasoning parameter; `off` turns reasoning off where the model can ([Reasoning effort](../guide/models.md#reasoning-effort)).
 
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Auto-compaction | on | Starts at 80% context fill (fixed). The composer Safe/YOLO toggle is runtime-only and starts Safe at every launch. |
+
+### Thinking level and system prompt
+
+The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `default` sends no reasoning parameter; `off` turns reasoning off where the model can ([Reasoning effort](../guide/models.md#reasoning-effort)).
 
 The system prompt is built in; to change it, edit `AGENTS.md` at the vault root. See [Standing instructions](../features/agent-workflows.md#standing-instructions-agentsmd) for the rules and size limit.
 

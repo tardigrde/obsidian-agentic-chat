@@ -1,6 +1,6 @@
 import { assertDeletableTree } from "../../vault/delete-guard";
 import { type App, TAbstractFile, TFile, TFolder } from "obsidian";
-import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { applyExactEditsPartial, editFailureKind, type EditApplyResult } from "../../vault/edit";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { findVaultEntry } from "../../vault/path-lookup";

@@ -14,7 +14,7 @@ egress. Every tool call renders inline, and mutating calls need approval.
   server what the model supports (reasoning levels, context window, output
   cap). It reads `/model_group/info`, `/models`, `/api/v1/models` and `/props`
   (OpenAI-compatible) or `/api/show` (Ollama) on the base URL's host only,
-  with your key, at most once a day per model, and caches the answer in the
+  with your key, at most once a day per model (a lookup that finds nothing is tried again after an hour), and caches the answer in the
   plugin folder (`capabilities-cache.json`). It has no vault content.
 - Web access, MCP, and observability export are off by default. Ollama keeps
   prompts, notes, and tool results on your device if its server is local.
@@ -41,7 +41,7 @@ commas or new lines: a path glob or name (`Private/`, `*.secret.md`,
 `**/diary/**`, `private`), a tag (`#private`, nested tags too, in frontmatter or
 inline), or a property (`private=true`, or `private=` for any value).
 
-The agent cannot read, list, search, or change a matching note. A tag or property
+The agent cannot read, list, search, or change a matching note. A rule for a folder's contents (`private/*`, `**/private/**`) also hides the folder itself. A tag or property
 rule also covers notes in hidden folders, which Obsidian does not index. A
 private path is blocked before any approval card, and a folder listing counts the
 items it hides.

@@ -546,7 +546,7 @@ function stopResult(registry: SubagentRegistry, rawId: string | undefined) {
   if (!registry.isRunning(id)) {
     // A finished child is not an error: the goal ("it is not running") is already true.
     if (registry.retainedIds().includes(id)) {
-      return toolResult(`Subagent ${id} already finished; nothing to stop. Continue it with {action: "continue", id, task}.`, snapshot([]));
+      return toolResult(`Subagent ${id} already finished; nothing to stop.`, snapshot([]));
     }
     throw new Error(`subagent: no subagent with id "${id}". Use {action: "status"} to list them.`);
   }

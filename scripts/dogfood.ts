@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { installAfterBuildArgs } from "./lib/install-plan.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -38,7 +39,7 @@ async function main(): Promise<void> {
 
   if (once) {
     await run("npm", ["run", "build"]);
-    await run(process.execPath, ["--import", "tsx", "scripts/install-local.ts", vaultPath]);
+    await run(process.execPath, installAfterBuildArgs(vaultPath));
     await openVault();
     return;
   }
