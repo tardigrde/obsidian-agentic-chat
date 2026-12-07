@@ -118,8 +118,11 @@ describe("run wall-time cap (probe)", () => {
     vi.stubEnv("PATH", `${dir}${path.delimiter}${process.env.PATH ?? ""}`);
     try {
       const release = holdSleepInhibit("chaos", () => true, "sleep:idle:handle-lid-switch");
-      await vi.waitFor(() => expect(existsSync(out)).toBe(true), { timeout: 5_000 });
-      expect(readFileSync(out, "utf8").trim()).toBe("--what=sleep:idle:handle-lid-switch --why=chaos cat");
+      // The shell creates the file before echo writes it: wait for the content.
+      await vi.waitFor(
+        () => expect(existsSync(out) ? readFileSync(out, "utf8").trim() : "").toBe("--what=sleep:idle:handle-lid-switch --why=chaos cat"),
+        { timeout: 5_000 },
+      );
       release();
     } finally {
       vi.unstubAllEnvs();
