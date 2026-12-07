@@ -26,8 +26,8 @@ export const VaultInspectParameters = Type.Object({
   includeSelection: Type.Optional(Type.Boolean({ description: "include selected text" })),
   caseSensitive: Type.Optional(Type.Boolean({ description: "case-sensitive" })),
   regex: Type.Optional(Type.Boolean({ description: "treat query as regex" })),
-  maxResults: Type.Optional(Type.Number({ description: "max filename matches" })),
-  maxMatches: Type.Optional(Type.Number({ description: "max content matches" })),
+  maxResults: Type.Optional(Type.Number({ description: "max filename matches (default 100)" })),
+  maxMatches: Type.Optional(Type.Number({ description: "max content matches (default 100)" })),
 });
 
 export const WriteParameters = Type.Object({
