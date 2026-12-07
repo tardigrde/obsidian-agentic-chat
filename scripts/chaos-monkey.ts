@@ -24,6 +24,7 @@ import {
   type ChaosPlan,
 } from "./chaos/monkey-core";
 import { BUILTIN_CHARTERS } from "./chaos/explorer-core";
+import { inhibitSleepCommand } from "./chaos/inhibit-sleep";
 import { mineRun } from "./chaos/mine";
 import { parseLlmName, resolveChaosLlm, resolvePluginLlm, type ChaosLlmName } from "./chaos/llm-provider";
 import {
@@ -530,6 +531,18 @@ async function main(): Promise<void> {
   }
   const envFile = path.resolve(".env");
   if (existsSync(envFile)) applyEnvFile(envFile);
+
+  // Keep the laptop awake for the whole run: start again under systemd-inhibit.
+  const inhibit = inhibitSleepCommand(
+    [process.execPath, ...process.execArgv, ...process.argv.slice(1)],
+    process.env,
+    process.platform,
+    spawnSync("systemd-inhibit", ["--version"], { stdio: "ignore" }).status === 0,
+  );
+  if (inhibit) {
+    const child = spawnSync(inhibit.command, inhibit.args, { stdio: "inherit", env: inhibit.env });
+    process.exit(child.status ?? 1);
+  }
 
   const options = parseOptions();
   const ffmpegPath = requireBinary(

@@ -92,6 +92,9 @@ filed: a human reads the drafts.
 - Parallel runs: build once, start each run a few seconds after the last, and
   pass a separate `--out logs/chaos/<name>` to each. A run keeps its own temp
   vault and X display.
+- A run keeps the laptop awake: on Linux it starts itself again under
+  `systemd-inhibit` (sleep, idle, lid switch). Set
+  `AGENTIC_CHAT_CHAOS_NO_INHIBIT=1` to turn it off.
 - `failure-paths` cannot test a bad key, offline, a rate limit, or a model
   error yet: the explorer may not change the provider, and the driver has no
   broken endpoint to offer.
