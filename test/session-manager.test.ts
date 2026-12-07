@@ -321,3 +321,64 @@ describe("session header plugin version", () => {
     expect(header(adapter, path)).toMatchObject({ pluginVersion: "9.8.7" });
   });
 });
+
+describe("a transcript rewrite keeps every entry that is not transcript", () => {
+  const NOT_TRANSCRIPT = ["file_checkpoint", "diagnostics", "plan_tracker", "future_entry"];
+
+  async function sessionWithSideEntries(): Promise<{ sm: ObsidianSessionManager; adapter: MemoryAdapter; path: string }> {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("first"));
+    await sm.appendFileCheckpoint({
+      version: 1,
+      id: "cp-1",
+      toolCallId: "call-1",
+      toolName: "write",
+      createdAt: "2026-12-07T10:00:00.000Z",
+      entries: [{ kind: "content", path: "Notes/A.md", before: "the text before the edit" }],
+    });
+    await sm.appendDiagnostics({ code: "doctor-ok", count: 1 });
+    await sm.appendMessage(userMessage("second"));
+    // A legacy entry and one a newer version wrote: 1.x keeps data it does not understand.
+    const lines = (adapter.files.get(info.path) ?? "").trimEnd().split("\n");
+    const leaf = (JSON.parse(lines.at(-1) ?? "{}") as { id: string }).id;
+    lines.push(JSON.stringify({ type: "plan_tracker", id: "pt-1", parentId: leaf, timestamp: "2026-12-07T10:01:00.000Z", state: { steps: 2 } }));
+    lines.push(JSON.stringify({ type: "future_entry", id: "fe-1", parentId: "pt-1", timestamp: "2026-12-07T10:02:00.000Z", payload: { keep: "me" } }));
+    adapter.files.set(info.path, `${lines.join("\n")}\n`);
+    await sm.loadSession(info.path);
+    return { sm, adapter, path: info.path };
+  }
+
+  function sideEntries(adapter: MemoryAdapter, path: string): Array<Record<string, unknown>> {
+    return parseSessionEntries(adapter.files.get(path) ?? "")
+      .filter((entry) => NOT_TRANSCRIPT.includes(entry.type))
+      .map((entry) => {
+        const { id: _id, parentId: _parentId, ...rest } = entry as unknown as Record<string, unknown>;
+        return rest;
+      });
+  }
+
+  it("a rewind keeps the file checkpoint body, diagnostics, a legacy entry, and an unknown entry, once each", async () => {
+    const { sm, adapter, path } = await sessionWithSideEntries();
+    const before = sideEntries(adapter, path);
+    expect(before.map((entry) => entry.type)).toEqual(NOT_TRANSCRIPT);
+
+    await sm.rewriteMessages([userMessage("first")]);
+    await sm.rewriteMessages([userMessage("first")]);
+
+    expect(sideEntries(adapter, path)).toEqual(before);
+    expect(adapter.files.get(path)).toContain("the text before the edit");
+    expect(sm.buildSessionContext().messages).toHaveLength(1);
+  });
+
+  it("a compaction keeps them too", async () => {
+    const { sm, adapter, path } = await sessionWithSideEntries();
+    const before = sideEntries(adapter, path);
+    const summary = userMessage("<conversation-summary>first and second</conversation-summary>");
+
+    await sm.rewriteMessages([summary, userMessage("second")]);
+
+    expect(sideEntries(adapter, path)).toEqual(before);
+    expect(sm.buildSessionContext().messages).toHaveLength(2);
+  });
+});
