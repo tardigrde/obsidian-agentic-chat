@@ -54,21 +54,25 @@ export function validateCorpus(entries, readSource) {
     if (typeof entry.id !== "string" || !ID.test(entry.id)) errors.push(`${where}: id must look like AREA-short-name`);
     else if (seen.has(entry.id)) errors.push(`${where}: duplicate id`);
     else seen.add(entry.id);
-    for (const key of ["bug", "path", "old", "new"]) {
-      if (typeof entry[key] !== "string") errors.push(`${where}: "${key}" must be a string`);
-    }
-    if (typeof entry.claim !== "string") errors.push(`${where}: "claim" must name a claim id or NONE`);
-    if (typeof entry.path !== "string" || typeof entry.old !== "string") continue;
-    if (!entry.path.startsWith("src/")) errors.push(`${where}: path must be under src/`);
-    if (entry.old === entry.new) errors.push(`${where}: old and new are the same`);
-    const text = readSource(entry.path);
-    if (text === null) {
-      errors.push(`${where}: ${entry.path} does not exist`);
-      continue;
-    }
-    const count = text.split(entry.old).length - 1;
-    if (count !== 1) errors.push(`${where}: anchor matches ${count} times in ${entry.path} (must be 1)`);
+    errors.push(...entryErrors(entry, readSource).map((problem) => `${where}: ${problem}`));
   }
+  return errors;
+}
+
+/** Shape and anchor problems of one entry. */
+function entryErrors(entry, readSource) {
+  const errors = [];
+  for (const key of ["bug", "path", "old", "new"]) {
+    if (typeof entry[key] !== "string") errors.push(`"${key}" must be a string`);
+  }
+  if (typeof entry.claim !== "string") errors.push(`"claim" must name a claim id or NONE`);
+  if (typeof entry.path !== "string" || typeof entry.old !== "string") return errors;
+  if (!entry.path.startsWith("src/")) errors.push("path must be under src/");
+  if (entry.old === entry.new) errors.push("old and new are the same");
+  const text = readSource(entry.path);
+  if (text === null) return [...errors, `${entry.path} does not exist`];
+  const count = text.split(entry.old).length - 1;
+  if (count !== 1) errors.push(`anchor matches ${count} times in ${entry.path} (must be 1)`);
   return errors;
 }
 
@@ -120,8 +124,13 @@ export function summaryLine(results) {
   return `sabotage: ${caught} caught, ${count("survived")} survived, ${count("broken")} broken; catch rate ${rate}%`;
 }
 
+/** Every git call of the runner. */
+function gitRun(args, cwd) {
+  return spawnSync("git", args, { cwd, encoding: "utf8" }); // NOSONAR:S4036 -- git is the repository tool, resolved from PATH like the other scripts.
+}
+
 function git(args, cwd) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const result = gitRun(args, cwd);
   if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.trim()}`);
   return result.stdout;
 }
@@ -165,7 +174,7 @@ export function fixCommits(logOutput) {
       const [sha, ...subject] = line.split(" ");
       return { sha, subject: subject.join(" ") };
     })
-    .filter((commit) => /^fix(\(|:|!)/.test(commit.subject))
+    .filter((commit) => /^fix[(:!]/.test(commit.subject))
     .reverse();
 }
 
@@ -179,24 +188,24 @@ function runHistory(root, range) {
       const patch = git(["show", "--format=", commit.sha, "--", "src/"], root);
       const patchFile = path.join(dir, ".sabotage-history.patch");
       writeFileSync(patchFile, patch);
-      const check = spawnSync("git", ["apply", "-R", "--check", patchFile], { cwd: dir, encoding: "utf8" });
+      const check = gitRun(["apply", "-R", "--check", patchFile], dir);
       let outcome = "stale";
       let failing = [];
       if (check.status === 0) {
-        spawnSync("git", ["apply", "-R", patchFile], { cwd: dir });
+        gitRun(["apply", "-R", patchFile], dir);
         try {
           const report = runSuite(dir);
           outcome = classify(report);
           failing = failingTests(report).slice(0, 5);
         } finally {
-          spawnSync("git", ["apply", patchFile], { cwd: dir });
+          gitRun(["apply", patchFile], dir);
         }
       }
       results.push({ id: commit.sha, subject: commit.subject, outcome, failing });
       console.log(`[${index + 1}/${commits.length}] ${outcome.padEnd(8)} ${commit.sha} ${commit.subject}`);
     }
   } finally {
-    spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: root });
+    gitRun(["worktree", "remove", "--force", dir], root);
   }
   return results;
 }
@@ -220,43 +229,23 @@ function readArg(args, flag) {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const root = process.cwd();
-  const read = (file) => (existsSync(path.join(root, file)) ? readFileSync(path.join(root, file), "utf8") : null);
-  let entries = loadCorpus();
-  const errors = validateCorpus(entries, read);
-  if (errors.length > 0) {
-    console.error(`sabotage corpus is stale or invalid:\n  ${errors.join("\n  ")}`);
-    process.exit(1);
-  }
-  const history = readArg(args, "--history");
-  if (history) {
-    const results = runHistory(root, history);
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const logDir = path.join(root, "logs", "sabotage", `history-${stamp}`);
-    mkdirSync(logDir, { recursive: true });
-    const line = `${summaryLine(results)}; ${results.filter((result) => result.outcome === "stale").length} stale`;
-    writeFileSync(path.join(logDir, "result.json"), `${JSON.stringify({ range: history, line, results }, null, 2)}\n`);
-    console.log(`\nhistory ${history}: ${line}\nreport: ${path.relative(root, logDir)}/result.json`);
-    return;
-  }
-  const only = readArg(args, "--only");
-  if (only) {
-    const ids = new Set(only.split(","));
-    entries = entries.filter((entry) => ids.has(entry.id));
-  }
-  const base = readArg(args, "--diff");
-  if (base) entries = selectForPaths(entries, git(["diff", "--name-only", `${base}...HEAD`], root).split("\n").filter(Boolean));
-  const baseline = existsSync(BASELINE_FILE) ? JSON.parse(readFileSync(BASELINE_FILE, "utf8")) : { caught: [] };
-  if (entries.length === 0) {
-    console.log("sabotage: no corpus entry touches this diff");
-    return;
-  }
-
+function stampedLogDir(root, prefix = "") {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const logDir = path.join(root, "logs", "sabotage", stamp);
+  const logDir = path.join(root, "logs", "sabotage", `${prefix}${stamp}`);
   mkdirSync(logDir, { recursive: true });
+  return logDir;
+}
+
+function historyMain(root, range) {
+  const results = runHistory(root, range);
+  const logDir = stampedLogDir(root, "history-");
+  const line = `${summaryLine(results)}; ${results.filter((result) => result.outcome === "stale").length} stale`;
+  writeFileSync(path.join(logDir, "result.json"), `${JSON.stringify({ range, line, results }, null, 2)}\n`);
+  console.log(`\nhistory ${range}: ${line}\nreport: ${path.relative(root, logDir)}/result.json`);
+}
+
+/** Apply each entry in one scratch copy, after a green control run. */
+function runEntries(root, entries) {
   const dir = scratchCopy(root);
   const results = [];
   try {
@@ -277,9 +266,57 @@ async function main() {
       console.log(`[${index + 1}/${entries.length}] ${result.outcome.padEnd(8)} ${entry.id} (${result.seconds}s)`);
     }
   } finally {
-    spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: root });
+    gitRun(["worktree", "remove", "--force", dir], root);
   }
+  return results;
+}
 
+function selectEntries(args, entries, root) {
+  let selected = entries;
+  const only = readArg(args, "--only");
+  if (only) {
+    const ids = new Set(only.split(","));
+    selected = selected.filter((entry) => ids.has(entry.id));
+  }
+  const base = readArg(args, "--diff");
+  if (base) selected = selectForPaths(selected, git(["diff", "--name-only", `${base}...HEAD`], root).split("\n").filter(Boolean));
+  return selected;
+}
+
+function writeBaseline(baseline, results) {
+  const caught = new Set(baseline.caught ?? []);
+  for (const result of results) {
+    if (result.outcome === "caught") caught.add(result.id);
+    else caught.delete(result.id);
+  }
+  writeFileSync(BASELINE_FILE, `${JSON.stringify({ caught: [...caught].sort((a, b) => a.localeCompare(b)) }, null, 2)}\n`);
+  console.log(`baseline updated: ${caught.size} caught`);
+}
+
+/** Exit code: 1 when the corpus is invalid or a caught entry now survives. */
+function main() {
+  const args = process.argv.slice(2);
+  const root = process.cwd();
+  const read = (file) => (existsSync(path.join(root, file)) ? readFileSync(path.join(root, file), "utf8") : null);
+  const corpus = loadCorpus();
+  const errors = validateCorpus(corpus, read);
+  if (errors.length > 0) {
+    console.error(`sabotage corpus is stale or invalid:\n  ${errors.join("\n  ")}`);
+    return 1;
+  }
+  const history = readArg(args, "--history");
+  if (history) {
+    historyMain(root, history);
+    return 0;
+  }
+  const entries = selectEntries(args, corpus, root);
+  if (entries.length === 0) {
+    console.log("sabotage: no corpus entry touches this diff");
+    return 0;
+  }
+  const baseline = existsSync(BASELINE_FILE) ? JSON.parse(readFileSync(BASELINE_FILE, "utf8")) : { caught: [] };
+  const logDir = stampedLogDir(root);
+  const results = runEntries(root, entries);
   const { dropped, newlyCaught } = compareBaseline(results, baseline);
   const line = summaryLine(results);
   writeFileSync(path.join(logDir, "result.json"), `${JSON.stringify({ line, dropped, newlyCaught, results }, null, 2)}\n`);
@@ -290,25 +327,17 @@ async function main() {
   }
   console.log(`report: ${path.relative(root, logDir)}/result.json`);
   if (args.includes("--update-baseline")) {
-    const caught = new Set(baseline.caught ?? []);
-    for (const result of results) {
-      if (result.outcome === "caught") caught.add(result.id);
-      else caught.delete(result.id);
-    }
-    writeFileSync(BASELINE_FILE, `${JSON.stringify({ caught: [...caught].sort() }, null, 2)}\n`);
-    console.log(`baseline updated: ${caught.size} caught`);
-    return;
+    writeBaseline(baseline, results);
+    return 0;
   }
   if (newlyCaught.length > 0) console.log(`newly caught (run --update-baseline to keep them): ${newlyCaught.join(", ")}`);
   if (dropped.length > 0) {
     console.error(`FAIL: the baseline caught these, and now they survive: ${dropped.join(", ")}`);
-    process.exit(1);
+    return 1;
   }
+  return 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  main().catch((error) => {
-    console.error(error);
-    process.exit(1);
-  });
+  process.exitCode = main();
 }
