@@ -618,6 +618,26 @@ describe("subagent: no turn cap, continue, live usage (U4)", () => {
     await expect(h.tool.execute("call-3", { action: "continue", id: "sa-9", task: "x" }, undefined)).rejects.toThrow(/no child with id "sa-9"/);
   });
 
+  it("continuing a finished child counts against the running limit", async () => {
+    const children = [scriptedChild([replayTextTurn("First answer.", { usage: COST })]), makeChild(hangingStreamFn())];
+    const h = harness({ createChildAgent: () => children.shift()!, maxParallel: () => 1 });
+    await h.run("call-1", { agent: "researcher", task: "first task" });
+    await h.tool.execute("call-2", { agent: "researcher", task: "long task" }, undefined);
+    await expect(h.tool.execute("call-3", { action: "continue", id: "sa-1", task: "more" }, undefined)).rejects.toThrow(
+      /at most 1 subagents run at once in this chat, and 1 are running/,
+    );
+    h.registry.abortAll();
+  });
+
+  it("a continued child that writes no new text reports no output, not its previous answer", async () => {
+    const child = scriptedChild([replayTextTurn("First answer.", { usage: COST }), replayTextTurn("", { usage: COST })]);
+    const h = harness({ createChildAgent: () => child });
+    await h.run("call-1", { agent: "researcher", task: "first task" });
+    const second = await h.run("call-2", { action: "continue", id: "sa-1", task: "and the follow-up?" });
+    expect(second.child.summary).toBe("(no output)");
+    expect(second.report.text).not.toContain("First answer.");
+  });
+
   it("U5 #14: records the notes a child read, for the parent's source pills", async () => {
     const turns = [
       replayToolCallTurn("r1", "read", { path: "Inbox/A.md" }, { usage: COST }),

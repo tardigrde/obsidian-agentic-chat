@@ -220,3 +220,25 @@ describe("B3d — regression: md roster table with mailto links", () => {
     expect(result).not.toContain("[EMAIL]");
   });
 });
+
+describe("edit boundaries: one character decides", () => {
+  it("an oldText that matches twice with overlap ('aa' in 'aaa') is ambiguous and rejected", () => {
+    expect(() => applyExactEdits("aaa", [{ oldText: "aa", newText: "b" }])).toThrow(/match exactly once/);
+    const partial = applyExactEditsPartial("aaa", [{ oldText: "aa", newText: "b" }]);
+    expect(partial.content).toBe("aaa");
+    expect(partial.failed[0]?.error).toMatch(/match exactly once/);
+  });
+
+  it("edits that share one character are rejected; edits that only touch are applied", () => {
+    // "abc": "ab" ends at 2, "bc" starts at 1 -> one shared character.
+    expect(() => applyExactEdits("abc", [{ oldText: "ab", newText: "X" }, { oldText: "bc", newText: "Y" }])).toThrow(/overlap/);
+    expect(applyExactEdits("abcd", [{ oldText: "ab", newText: "X" }, { oldText: "cd", newText: "Y" }])).toBe("XY");
+
+    const shared = applyExactEditsPartial("abc", [{ oldText: "ab", newText: "X" }, { oldText: "bc", newText: "Y" }]);
+    expect(shared.content).toBe("Xc");
+    expect(shared.failed.map((failure) => failure.error)).toEqual(["Edits must not overlap."]);
+    const touching = applyExactEditsPartial("abcd", [{ oldText: "ab", newText: "X" }, { oldText: "cd", newText: "Y" }]);
+    expect(touching.content).toBe("XY");
+    expect(touching.failed).toEqual([]);
+  });
+});

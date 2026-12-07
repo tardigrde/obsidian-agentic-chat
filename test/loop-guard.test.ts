@@ -200,6 +200,18 @@ describe("AgentLoopGuard", () => {
     expect(guard.noticeText).toMatch(/denied|approv/i);
   });
 
+  it("gives no approval hint when only some results of the repeated batch are errors", () => {
+    const mixed = context(
+      [toolCallBlock("read", { path: "A" }, "c1"), toolCallBlock("write", { path: "B" }, "c2")],
+      [toolResult("c1", "read", "content"), { ...toolResult("c2", "write", "denied"), isError: true }],
+    );
+    const guard = new AgentLoopGuard({ maxIdenticalBatches: 2 });
+    guard.finishTurn(mixed);
+    expect(stops(guard, mixed)).toBe(true);
+    expect(guard.noticeText).toMatch(/Loop guard/);
+    expect(guard.noticeText).not.toMatch(/All results were errors|approv/i);
+  });
+
   it("error flag breaks the streak (same text, ok then err)", () => {
     const guard = new AgentLoopGuard({ maxIdenticalBatches: 2 });
     const ok = context([toolCallBlock("read", { path: "A" })], [toolResult("c1", "read", "same")]);

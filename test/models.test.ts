@@ -73,6 +73,22 @@ describe("buildModel — OpenRouter", () => {
     }
   });
 
+  it("an openai-compatible bare id takes the price of exactly that model, never of a longer id that contains it", () => {
+    const base = { c: 1000, m: 100, pr: 0, pw: 0, t: 1 as const, re: 0 as const, tlm: null, im: 1 as const };
+    const mini = { id: "openai/gpt-4o-mini", n: "mini", ...base, pi: 0.15, po: 0.6 };
+    const full = { id: "openai/gpt-4o", n: "full", ...base, pi: 2.5, po: 10 };
+    const compat = (modelId: string) => buildModel(config({ provider: "openai-compatible", modelId }));
+    try {
+      seedPricingCacheForTests({ [mini.id]: mini } as Parameters<typeof seedPricingCacheForTests>[0]);
+      expect(compat("gpt-4o").cost.input).toBe(0);
+      seedPricingCacheForTests({ [mini.id]: mini, [full.id]: full } as Parameters<typeof seedPricingCacheForTests>[0]);
+      expect(compat("gpt-4o").cost.input).toBe(2.5);
+      expect(compat("gpt-4o-mini").cost.input).toBe(0.15);
+    } finally {
+      clearPricingCacheForTests();
+    }
+  });
+
   it("synthesizes a model for ids missing from the catalog", () => {
     const model = buildModel(config({ modelId: "made-up/model" }));
     expect(model.baseUrl).toContain("openrouter.ai/api/v1");
