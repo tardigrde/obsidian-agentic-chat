@@ -1,3 +1,5 @@
+import { load } from "js-yaml";
+
 /**
  * Minimal Obsidian API mock, substituted for the real `obsidian` package via
  * a vitest resolve alias. Only what the non-UI modules touch at runtime.
@@ -12,6 +14,7 @@ export class TAbstractFile {
 export class TFile extends TAbstractFile {
   extension = "md";
   basename = "";
+  stat: { ctime: number; mtime: number; size: number } = { ctime: 0, mtime: 0, size: 0 };
 }
 
 export class TFolder extends TAbstractFile {
@@ -139,20 +142,7 @@ export async function requestUrl(request: RequestUrlParam): Promise<{
   return { status: response.status, text: response.text, json, headers: response.headers };
 }
 
-/** Tiny YAML frontmatter parser: enough for `key: value` and `key: "value"` lines. */
-export function parseYaml(input: string): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
-  for (const line of input.split(/\r?\n/)) {
-    // js-yaml (Obsidian's real parser) rejects tab indentation; mirror that so
-    // the frontmatter error path is reachable in tests.
-    if (line.includes("\t")) throw new Error("found character that cannot start any token");
-    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line.trim());
-    if (!match) continue;
-    let value: string = match[2];
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    data[match[1]] = value;
-  }
-  return data;
+/** Obsidian parses YAML with js-yaml; the same parser here (checked in both hosts: test/support/vault-semantics.ts). */
+export function parseYaml(input: string): unknown {
+  return load(input);
 }
