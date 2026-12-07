@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fail, recorded, text, tool } from "./support/fake-gateway";
 import { runWireTurn } from "./helpers/wire-turn";
+import { DEFAULT_SETTINGS } from "../src/settings-schema";
 
 /**
  * Provider contract (plan B2): one user turn through the production provider
@@ -127,6 +128,26 @@ describe("provider contract: other providers", () => {
     expect(request?.headers["x-title"]).toBeTruthy();
     expect(request?.body?.provider).toMatchObject({ data_collection: "deny" });
     expect(run.answer.text).toBe("routed");
+  });
+});
+
+describe("provider contract: OpenRouter with a network proxy set", () => {
+  it("goes through the request-url path, asks for one JSON answer, and keeps the routing and the tokens", async () => {
+    // openrouter.ai in noProxy: the request takes the requestUrl fallback (the CONNECT tunnel is test/mcp-fetcher.test.ts).
+    const run = await runWireTurn({
+      turns: [text("via the proxy path", { usage: { prompt_tokens: 700, completion_tokens: 70 } })],
+      settings: {
+        provider: "openrouter",
+        openrouterApiKey: "or-key",
+        network: { ...DEFAULT_SETTINGS.network, proxyUrl: "http://127.0.0.1:3128", noProxy: "openrouter.ai" },
+      },
+    });
+    const [request] = run.gateway.chatRequests;
+    expect(request?.url).toMatch(/^https:\/\/openrouter\.ai\/api\/v1\/chat\/completions/);
+    expect(request?.body?.stream).toBe(false);
+    expect(request?.body?.provider).toMatchObject({ data_collection: "deny" });
+    expect(run.answer.text).toBe("via the proxy path");
+    expect(run.usage.input).toBe(700);
   });
 });
 
