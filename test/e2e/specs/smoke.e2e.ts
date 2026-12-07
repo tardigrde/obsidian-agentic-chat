@@ -203,8 +203,14 @@ describe("agentic-chat smoke", function () {
       textTurn("compact second", "Second answer."),
       textTurn("compact summary", "The earlier turn in short."),
     ]);
-    for (const prompt of ["alpha question ", "bravo question "]) {
+    // Wait for each answer, not only for idle: idle can pass before the turn
+    // starts, and then the next send is lost (CI run 47735277071).
+    for (const [prompt, answer] of [
+      ["alpha question ", "First answer."],
+      ["bravo question ", "Second answer."],
+    ] as const) {
       await submitComposer(prompt.repeat(60).trim());
+      await waitForTranscript(answer);
       await waitForIdle();
     }
     await submitComposer("/compact");
