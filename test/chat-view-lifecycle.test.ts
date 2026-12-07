@@ -213,11 +213,13 @@ describe("ChatView async lifecycle", () => {
     let sessionToken = "session-a";
     const sendPrompt = vi.fn(async () => {});
     const reportSessionChanged = vi.fn();
+    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0 };
     const view = chatViewHarness({
       app: {},
       activeNotePath: null,
       closed: false,
       activeTabIndex: 0,
+      inputEl,
       clearEmptyState: vi.fn(),
       renderOutgoingUserMessage: vi.fn(),
       showServiceError: vi.fn(),
@@ -243,6 +245,8 @@ describe("ChatView async lifecycle", () => {
 
     expect(sendPrompt).not.toHaveBeenCalled();
     expect(reportSessionChanged).toHaveBeenCalledTimes(1);
+    // The send did not happen, so its text is back in the composer.
+    expect(inputEl.value).toBe("stale prompt");
   });
 
   it("sends the first prompt when a fresh service creates its session during initialization", async () => {
@@ -260,7 +264,7 @@ describe("ChatView async lifecycle", () => {
       initialized = true;
       sessionToken = "sessions/new:1";
     });
-    const sendPrompt = vi.fn(async (prompt: string, _images: unknown[], expectedSessionToken?: string) => {
+    const sendPrompt = vi.fn(async (prompt: string, _images: unknown[], expectedSessionToken?: string, onAccepted?: () => void) => {
       // Mirrors AgentService.sendPrompt: the service initializes before the
       // prompt turn compares the expected token.
       if (!initialized) await initialize();
@@ -268,13 +272,17 @@ describe("ChatView async lifecycle", () => {
         reportSessionChanged();
         return;
       }
+      onAccepted?.();
       delivered.push(prompt);
     });
+    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0 };
     const view = chatViewHarness({
       app: {},
       activeNotePath: null,
       closed: false,
       activeTabIndex: 0,
+      inputEl,
+      renderChips: vi.fn(),
       clearEmptyState: vi.fn(),
       renderOutgoingUserMessage: vi.fn(),
       showServiceError: vi.fn(),
@@ -298,17 +306,20 @@ describe("ChatView async lifecycle", () => {
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toContain("first prompt");
     expect(reportSessionChanged).not.toHaveBeenCalled();
+    expect(inputEl.value).toBe("");
   });
 
   it("does not deliver steering prepared for a different session", async () => {
     let sessionToken = "session-a";
     const steerPrompt = vi.fn(async () => {});
     const reportSessionChanged = vi.fn();
+    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0 };
     const view = chatViewHarness({
       app: {},
       activeNotePath: null,
       closed: false,
       activeTabIndex: 0,
+      inputEl,
       clearEmptyState: vi.fn(),
       showServiceError: vi.fn(),
       statusEl: { setText: vi.fn() },
@@ -338,14 +349,17 @@ describe("ChatView async lifecycle", () => {
 
     expect(steerPrompt).not.toHaveBeenCalled();
     expect(reportSessionChanged).toHaveBeenCalledTimes(1);
+    expect(inputEl.value).toBe("stale steering");
   });
 
   it("does not touch active tab service after the view closes during send", async () => {
+    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0 };
     const view = chatViewHarness({
       app: {},
       activeNotePath: null,
       closed: false,
       activeTabIndex: 0,
+      inputEl,
       clearEmptyState: vi.fn(),
       renderOutgoingUserMessage: vi.fn(),
       showServiceError: vi.fn(),
