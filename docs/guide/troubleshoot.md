@@ -35,7 +35,9 @@ plugins, and MCP servers in one panel.
 
 If edited skill files are not picked up, restart Obsidian to rebuild the vault
 index; dot-folders created outside Obsidian can be stale. A vault skill overrides
-a built-in skill with the same name (`/doctor` notes it).
+a built-in skill with the same name (`/doctor` notes it). To hide the built-in skills,
+turn off the `builtins` package in **Advanced > Agent plugins**. If the `skill`
+tool is set to Deny, the agent gets no skill list.
 
 Also see the [FAQ](./faq.md). If these steps do not help, run `/doctor` and
 include its output in the report.

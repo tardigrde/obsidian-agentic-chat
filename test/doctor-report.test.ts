@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentRuntimeDiagnostics } from "../src/agent/diagnostics";
 import { buildDoctorReport, doctorDiagnosticsSummary, doctorStatusLine, type DoctorInput } from "../src/agent/doctor-report";
 import type { LoadedPlugin } from "../src/plugins/loader";
+import { withBuiltinPackage } from "../src/plugins/builtin-package";
 
 /** U4 #17: `/doctor` as one object; problems first; a redacted summary for the session. */
 
@@ -116,6 +117,14 @@ describe("buildDoctorReport", () => {
     expect(report.essentials).toContainEqual(["Cost", "$0.01 (subagents $0.0040)"]);
     // U5 #4: the thinking level moved here from the removed `/status`.
     expect(report.essentials).toContainEqual(["Thinking", "off"]);
+  });
+
+  it("names a leftover builtins folder, and does not call the built-in row an override (#498)", () => {
+    const leftover = plugin("builtins", "ok", ["self-knowledge"]);
+    const report = buildDoctorReport(input({ plugins: withBuiltinPackage([leftover], {}) }));
+    expect(report.notes).toEqual([
+      `ℹ️ The folder ${leftover.rootPath} is a leftover from an old version and is ignored. You can delete it.`,
+    ]);
   });
 
   it("notes a vault skill that overrides a built-in, and folds names into sections with counts on top", () => {

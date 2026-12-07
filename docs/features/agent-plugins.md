@@ -21,7 +21,7 @@ A plugin with only `mcp.json` is valid (MCP-only is allowed), and so is one with
 
 `my-skills` is your personal package. The plugin creates it when absent, never overwrites it, and restores it on restart if deleted.
 
-> Built-in skills ship in the plugin code, are not copied to the vault, and match the installed version.
+> Built-in skills ship in the plugin code, are not copied to the vault, and match the installed version. They show in the list as the `builtins` package; turn it off to hide them from the agent. A `builtins` folder in the vault is a leftover from a version before 1.0.0: the plugin ignores it, and you can delete it.
 
 ## Creating plugins
 

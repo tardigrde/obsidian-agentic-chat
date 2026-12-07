@@ -35,6 +35,8 @@ export interface LoadedPlugin {
   description?: string;
   /** Per-plugin enable toggle from settings; disabled plugins are not loaded into the runtime. */
   enabled: boolean;
+  /** The built-in skills row: served from code, no vault folder (see builtin-package). */
+  builtin?: true;
   /** Fatal manifest violation; when set nothing from the plugin is usable. */
   manifestProblem: string | null;
   /** Skills discovered from `skills/<name>/SKILL.md`. */

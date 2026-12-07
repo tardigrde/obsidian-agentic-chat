@@ -78,13 +78,13 @@ describe("one plugin catalog", () => {
     });
     try {
       await state.reload();
-      expect(state.current.plugins).toEqual([]);
+      expect(state.current.plugins.filter((plugin) => !plugin.builtin)).toEqual([]);
 
       // The install path ends with invalidate(); no other reload call follows.
       await service.scaffoldSkill({ name: "late", description: "Arrives late", body: "# late" });
 
       await waitFor(() => state.current.plugins.some((plugin) => plugin.name === "late"));
-      expect(state.current.plugins.map((plugin) => plugin.name)).toEqual(["late"]);
+      expect(state.current.plugins.map((plugin) => plugin.name)).toEqual(["late", "builtins"]);
       expect(state.getSkills().map((skill) => skill.name)).toContain("late");
     } finally {
       unsubscribe();

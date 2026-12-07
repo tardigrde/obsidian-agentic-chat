@@ -30,6 +30,7 @@ import {
   waitForSetting,
 } from "../support/settings-ui";
 import { TOOL_CATALOG } from "../../../src/tools/tool-catalog";
+import { expectUserSees } from "../support/visible";
 
 interface SettingsSnapshot {
   provider: string;
@@ -504,6 +505,28 @@ describe("agentic-chat settings UI", function () {
       const storedState = storedPlugins.mcpState?.["plugin_docs_docs_889dfa93cd1a"] ?? {};
       expect("authHeaderValue" in storedState).toBe(false);
     }
+  });
+
+  it("shows the built-in skills as a builtins plugin row that turns them off (#498)", async function () {
+    await selectSettingsTab("Advanced");
+    await expectUserSees('[data-ac-plugin="builtins"]');
+    const row = await browser.execute(() => {
+      const el = document.querySelector<HTMLElement>('[data-ac-plugin="builtins"]');
+      return { text: el?.innerText ?? "", buttons: Array.from(el?.querySelectorAll("button") ?? []).map((b) => b.innerText.trim()) };
+    });
+    expect(row.text).toContain("Ships with the plugin");
+    // Served from code: no folder to open or remove.
+    expect(row.buttons).toEqual([]);
+    await setPluginToggle("builtins", false);
+    await waitForAgenticChatSetting(
+      (settings) => (settings as unknown as SettingsSnapshot).plugins.enabled?.builtins === false,
+      "turning the builtins row off was not saved",
+    );
+    await setPluginToggle("builtins", true);
+    await waitForAgenticChatSetting(
+      (settings) => (settings as unknown as SettingsSnapshot).plugins.enabled?.builtins === true,
+      "turning the builtins row back on was not saved",
+    );
   });
 
   it("installs a plugin package from an archive URL through the Install plugin modal", async function () {

@@ -15,6 +15,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | CMD-7 | A skill cannot read a file outside its own folder. | agreed 2026-12-04 | `test/skill-tool.test.ts#refuses a path that escapes the skill folder` |
 | CMD-8 | Creating a skill with an existing name asks before it replaces the package. | agreed 2026-12-04 | `test/e2e/specs/overwrite-confirm.e2e.ts#shows the overwrite confirm modal` |
 | CMD-9 | Built-in skills work with no file in the vault. | agreed 2026-12-04 | `test/builtin-skills.test.ts#ships every built-in skill as a built-in file, not a vault path`, `test/plugins-service-import.test.ts#the plugin never writes a builtins package to the vault` |
+| CMD-11 | Settings > Advanced > Agent plugins shows the built-in skills as a `builtins` row; turning it off removes them from the agent. | agreed 2026-12-07 | `test/e2e/specs/settings-ui.e2e.ts#shows the built-in skills as a builtins plugin row that turns them off (#498)`, `test/runtime-resources.test.ts#turning the builtins package off removes the built-in skills and keeps plugin skills` |
+| CMD-12 | With the `skill` tool set to Deny, the agent gets no skill list. | agreed 2026-12-07 | `test/runtime-resources.test.ts#drops the skill list from the prompt when the skill tool is denied (#498)` |
 | CMD-10 | `/compact` rewrites the chat history, so the inference provider cache is lost. | agreed 2026-12-04 | `test/session-jsonl.test.ts#builds [summary, ...kept, ...later] from the latest compaction entry` |
 
 ## Sub-features
