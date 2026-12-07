@@ -381,8 +381,7 @@ export class AgentToolCallController {
   /** A vault tool whose approval setting is Deny. MCP and subagent calls have no precheck. */
   private isDeniedByPolicy(toolName: string, args: unknown): boolean {
     if (toolName === SUBAGENT_TOOL_NAME || isMcpToolName(toolName)) return false;
-    const { policy } = resolveToolPolicy({ mode: this.getMode(), approval: this.getSettings().approval, family: "vault", toolName, args });
-    return policy === "deny";
+    return resolveNamedToolPolicy(toolName, this.getMode(), this.getSettings(), { args }).policy === "deny";
   }
 
   private async gateToolCall(
