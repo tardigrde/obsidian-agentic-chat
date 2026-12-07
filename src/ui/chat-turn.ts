@@ -243,6 +243,7 @@ export class ChatTurn {
     const service = tab.service;
     const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
     this.deps.clearEmptyState();
+    let accepted = false;
     try {
       const prepared = await this.preparePromptSend(tab, staged, text);
       if (!prepared) return;
@@ -250,6 +251,7 @@ export class ChatTurn {
       tab.state.lastSentDisplay = text;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
+        accepted = true;
         if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
@@ -266,8 +268,23 @@ export class ChatTurn {
     } catch (error) {
       if (!this.deps.isLiveTab(tab)) return;
       throw error;
+    } finally {
+      if (!accepted) this.restoreUnsentText(tab, text);
     }
     this.deps.showServiceError();
+  }
+
+  /**
+   * A send that did not start (no key, spend cap, session changed) keeps its
+   * chips, so it keeps its text too: the next send must not carry the chips
+   * without the words they were attached to.
+   */
+  private restoreUnsentText(tab: ChatTab, text: string): void {
+    if (!this.deps.isLiveTab(tab)) return;
+    const input = this.deps.inputEl();
+    if (input.value.trim() !== "") return;
+    input.value = text;
+    autoGrow(input);
   }
 
   /** Re-run the conversation's last user turn (inline "Ask again" action). */
