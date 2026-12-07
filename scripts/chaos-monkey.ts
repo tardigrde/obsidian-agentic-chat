@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -24,7 +24,7 @@ import {
   type ChaosPlan,
 } from "./chaos/monkey-core";
 import { BUILTIN_CHARTERS } from "./chaos/explorer-core";
-import { inhibitSleepCommand } from "./chaos/inhibit-sleep";
+import { holdSleepInhibit } from "./eval/run-loop";
 import { mineRun } from "./chaos/mine";
 import { parseLlmName, resolveChaosLlm, resolvePluginLlm, type ChaosLlmName } from "./chaos/llm-provider";
 import {
@@ -174,12 +174,7 @@ function readKeyFile(): string | undefined {
 function parseOptions(): Options {
   const selection = selectMode(readArg("--mode"), readArg("--target"));
   const live = hasFlag("--live");
-  // Same binary the explorer spawns (`OPENCODE_BIN`, else `opencode` on PATH).
-  const opencodeAvailable =
-    spawnSync(process.env.OPENCODE_BIN || "opencode", ["--version"], { stdio: "ignore", timeout: 15_000 }).status === 0;
-  const llm = resolveChaosLlm(
-    parseLlmName(readArg("--llm") ?? process.env.AGENTIC_CHAT_CHAOS_LLM, opencodeAvailable),
-  );
+  const llm = resolveChaosLlm(parseLlmName(readArg("--llm") ?? process.env.AGENTIC_CHAT_CHAOS_LLM));
   const plugin = resolvePluginLlm(llm);
   const apiKey =
     llm.apiKey ?? (llm.backend === "http" && llm.name === "openrouter" ? readKeyFile() : undefined);
@@ -532,16 +527,10 @@ async function main(): Promise<void> {
   const envFile = path.resolve(".env");
   if (existsSync(envFile)) applyEnvFile(envFile);
 
-  // Keep the laptop awake for the whole run: start again under systemd-inhibit.
-  const inhibit = inhibitSleepCommand(
-    [process.execPath, ...process.execArgv, ...process.argv.slice(1)],
-    process.env,
-    process.platform,
-    spawnSync("systemd-inhibit", ["--version"], { stdio: "ignore" }).status === 0,
-  );
-  if (inhibit) {
-    const child = spawnSync(inhibit.command, inhibit.args, { stdio: "inherit", env: inhibit.env });
-    process.exit(child.status ?? 1);
+  // Keep the laptop awake, lid closed too. The holder ends when this process
+  // ends, even on SIGKILL; if the system refuses the lock, the run goes on.
+  if (process.env.AGENTIC_CHAT_CHAOS_NO_INHIBIT !== "1") {
+    holdSleepInhibit("A chaos explore run is in progress", undefined, "sleep:idle:handle-lid-switch");
   }
 
   const options = parseOptions();

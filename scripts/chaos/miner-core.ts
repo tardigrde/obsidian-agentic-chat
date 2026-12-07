@@ -7,7 +7,7 @@
  * person approves each draft before it becomes a GitHub issue.
  */
 
-import { extractJsonObject } from "./explorer-core";
+import { SEVERITY_SCALE, extractJsonObject } from "./explorer-core";
 
 export type MinerSeverity = "S1" | "S2" | "S3" | "S4";
 export type MinerKind = "bug" | "ux" | "perf" | "harness" | "noise";
@@ -192,6 +192,7 @@ Separate real product problems from noise:
 - "perf": it was slow or wasted tokens without need.
 - "harness": the test driver or explorer caused the problem (stale ref, wrong action, explorer misunderstanding). Not a product bug.
 - "noise": not a problem.
+Severity, by user impact: ${SEVERITY_SCALE}
 Be strict: a surprise from the explorer is a lead, not proof. The explorer sees only a text list of elements the driver found, not pixels; "X never appeared" with no error and no transcript evidence may be a driver selector gap, so mark it "harness" or give it low confidence unless other evidence confirms it. Use the transcript and errors as evidence. Merge duplicates into one finding. If an open issue already covers it, set duplicate_of to its number.
 
 Reply with ONE JSON object only:

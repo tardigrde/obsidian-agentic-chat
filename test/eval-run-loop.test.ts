@@ -100,6 +100,12 @@ describe("run wall-time cap (probe)", () => {
     expect(Date.now() - started).toBeLessThan(15_000);
   }, 20_000);
 
+  it("builds holder args that also block the lid switch when asked", async () => {
+    const { sleepInhibitArgs } = await import("../scripts/eval/run-loop");
+    expect(sleepInhibitArgs("x")).toEqual(["--what=sleep:idle", "--why=x", "cat"]);
+    expect(sleepInhibitArgs("x", "sleep:idle:handle-lid-switch")).toEqual(["--what=sleep:idle:handle-lid-switch", "--why=x", "cat"]);
+  });
+
   it("holds no inhibitor without the binary", async () => {
     const { holdSleepInhibit } = await import("../scripts/eval/run-loop");
     expect(() => holdSleepInhibit("x", () => false)()).not.toThrow();

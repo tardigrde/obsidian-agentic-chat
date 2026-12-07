@@ -96,16 +96,26 @@ function systemdInhibitExists(): boolean {
   return (process.env.PATH ?? "").split(path.delimiter).some((dir) => dir && existsSync(path.join(dir, "systemd-inhibit")));
 }
 
+/** `systemd-inhibit` args for a holder that lives as long as its stdin is open. */
+export function sleepInhibitArgs(why: string, what = "sleep:idle"): string[] {
+  return [`--what=${what}`, `--why=${why}`, "cat"];
+}
+
 /**
  * Hold a sleep inhibitor for the life of this process: `systemd-inhibit ... cat`
  * reads our stdin, so it exits when we end it or when we die. Returns a release
- * function; a no-op without the binary.
+ * function; a no-op without the binary. `what` adds locks such as
+ * `handle-lid-switch`; if the system refuses one, the holder just exits.
  */
-export function holdSleepInhibit(why: string, hasBinary: () => boolean = systemdInhibitExists): () => void {
+export function holdSleepInhibit(
+  why: string,
+  hasBinary: () => boolean = systemdInhibitExists,
+  what?: string,
+): () => void {
   if (!hasBinary()) return () => undefined;
   let holder: ChildProcess | undefined;
   try {
-    holder = spawn("systemd-inhibit", ["--what=sleep:idle", `--why=${why}`, "cat"], { stdio: ["pipe", "ignore", "ignore"] }); // NOSONAR:S4036 -- systemd-inhibit and cat are fixed system tools, found on PATH like git in the other scripts.
+    holder = spawn("systemd-inhibit", sleepInhibitArgs(why, what), { stdio: ["pipe", "ignore", "ignore"] }); // NOSONAR:S4036 -- systemd-inhibit and cat are fixed system tools, found on PATH like git in the other scripts.
     holder.on("error", () => undefined);
     holder.unref();
   } catch {

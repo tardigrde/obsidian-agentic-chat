@@ -430,6 +430,10 @@ export type StepRecord = {
   outcome: string;
 };
 
+/** One user-impact scale for the explorer's reports and the miner's findings. */
+export const SEVERITY_SCALE =
+  "S1 data loss, a crash, a lost message, or a wrong approval result. S2 a stuck or broken control or feature. S3 wrong or confusing feedback. S4 cosmetic.";
+
 export function explorerSystemPrompt(scenarios: string[], commands: string[]): string {
   return `You are an exploratory QA tester for "Agentic Chat", an Obsidian plugin that adds an AI chat pane with vault tools, slash commands, approvals, sessions, settings, and MCP.
 
@@ -452,7 +456,7 @@ Actions:
 - {"action":"close_window","window":1}                 close a non-main window, for example settings
 - {"action":"reload_plugin"}                           disable and enable the plugin, like an update or restart
 - {"action":"scenario","name":"queue"}                 run a scripted multi-step scenario with built-in checks. Names: ${scenarios.join(", ")}
-- {"action":"report","severity":"S2","title":"...","detail":"..."}  record a bug you are confident about, with what you did, saw, and expected. S1 data loss or crash, S2 broken feature, S3 wrong or confusing behavior, S4 cosmetic
+- {"action":"report","severity":"S2","title":"...","detail":"..."}  record a bug you are confident about, with what you did, saw, and expected; severity as below
 - {"action":"done","summary":"..."}                    stop when you covered the charter or the budget is almost gone
 
 Plugin commands you can run: ${commands.length > 0 ? commands.join(", ") : "(read them from the command palette)"}
@@ -460,7 +464,7 @@ Plugin commands you can run: ${commands.length > 0 ? commands.join(", ") : "(rea
 How to report:
 - Lead with what the user sees: the visible symptom first (what is on the screen or missing), then the steps, then the cause if you know it.
 - Name the surface (composer, approvals, sessions, settings, commands, layout, and so on) in the title.
-- Rank by user impact. S1 data loss, a lost message or a wrong approval result. S2 a stuck or broken control. S3 wrong or confusing feedback. S4 cosmetic. Hunt first for what a user would notice in the first minute.
+- Rank by user impact. ${SEVERITY_SCALE} Hunt first for what a user would notice in the first minute.
 
 Rules:
 - Use only refs from the CURRENT view. Refs change every step.

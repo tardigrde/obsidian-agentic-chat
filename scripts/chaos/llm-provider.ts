@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,10 +7,11 @@ import { ChaosGuardError } from "./monkey-core";
 /**
  * Where live chaos runs send model calls.
  *
- * - `openrouter` (default): OpenRouter with `AGENTIC_CHAT_API_KEY`.
+ * - `openrouter`: OpenRouter with `AGENTIC_CHAT_API_KEY`. The default when the
+ *   `opencode` CLI is missing.
  * - `opencode-go`: the OpenCode Go subscription with `OPENCODE_GO_API_KEY`, or
  *   the `opencode-go` key opencode stores in its `auth.json`.
- * - `opencode`: the local `opencode run` CLI. The explorer and miner use it;
+ * - `opencode` (default): the local `opencode run` CLI. The explorer and miner use it;
  *   the plugin under test still needs an OpenAI-compatible endpoint.
  */
 
@@ -40,12 +42,25 @@ const DEFAULTS: Record<ChaosLlmName, { baseUrl: string; model: string }> = {
 export const CHAOS_USER_AGENT = "agentic-chat-chaos/1.0";
 
 /**
- * The default is the local `opencode` CLI (flat-rate OpenCode Go). OpenRouter is
- * the fallback only when the CLI is not installed. An explicit name always wins.
+ * True when the `opencode` CLI the explorer spawns (`OPENCODE_BIN`, else
+ * `opencode` on PATH) answers `--version`.
  */
-export function parseLlmName(value: string | undefined, opencodeAvailable = true): ChaosLlmName {
-  const fallback: ChaosLlmName = opencodeAvailable ? "opencode" : "openrouter";
-  const name = (value?.trim() || fallback).toLowerCase();
+export function opencodeCliAvailable(): boolean {
+  const bin = process.env.OPENCODE_BIN || "opencode";
+  return spawnSync(bin, ["--version"], { stdio: "ignore", timeout: 15_000 }).status === 0; // NOSONAR:S4036 -- the developer's own opencode CLI, found on PATH like git in the other scripts.
+}
+
+/**
+ * The default is the local `opencode` CLI (flat-rate OpenCode Go). OpenRouter is
+ * the fallback only when the CLI is not installed. An explicit name always wins,
+ * and then the CLI is not probed.
+ */
+export function parseLlmName(
+  value: string | undefined,
+  opencodeAvailable: () => boolean = opencodeCliAvailable,
+): ChaosLlmName {
+  const explicit = value?.trim();
+  const name = (explicit || (opencodeAvailable() ? "opencode" : "openrouter")).toLowerCase();
   if (!(CHAOS_LLMS as readonly string[]).includes(name)) {
     throw new ChaosGuardError(`--llm must be one of ${CHAOS_LLMS.join(", ")}, got ${value}`);
   }

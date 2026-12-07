@@ -9,11 +9,22 @@ const noAuth = path.join(os.tmpdir(), "missing-opencode-auth.json");
 
 describe("chaos LLM endpoint choice", () => {
   it("defaults to the opencode CLI, and to OpenRouter only when the CLI is missing", () => {
-    expect(parseLlmName(undefined)).toBe("opencode");
-    expect(parseLlmName("", true)).toBe("opencode");
-    expect(parseLlmName(undefined, false)).toBe("openrouter");
-    expect(parseLlmName("openrouter", true)).toBe("openrouter");
-    expect(parseLlmName("opencode", false)).toBe("opencode");
+    const probe = (available: boolean) => () => available;
+    expect(parseLlmName(undefined, probe(true))).toBe("opencode");
+    expect(parseLlmName("", probe(true))).toBe("opencode");
+    expect(parseLlmName(undefined, probe(false))).toBe("openrouter");
+    expect(parseLlmName("  ", probe(false))).toBe("openrouter");
+  });
+
+  it("probes for the CLI only when no name is given", () => {
+    let probes = 0;
+    const probe = () => {
+      probes += 1;
+      return false;
+    };
+    expect(parseLlmName("openrouter", probe)).toBe("openrouter");
+    expect(parseLlmName("opencode", probe)).toBe("opencode");
+    expect(probes).toBe(0);
   });
 
   it("resolves OpenRouter with the shared key", () => {
