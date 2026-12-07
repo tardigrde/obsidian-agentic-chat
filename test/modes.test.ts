@@ -28,8 +28,8 @@ describe("resolveModePolicy", () => {
     expect(resolveModePolicy("safe", { mutating: "ask", perTool: {} }, "read").policy).toBe("allow");
   });
 
-  it("yolo mode forces mutating tools to allow even when settings deny them", () => {
-    expect(resolveModePolicy("yolo", { mutating: "deny", perTool: {} }, "write").policy).toBe("allow");
+  it("yolo turns a mutating ask into allow but keeps the global deny (read-only mode)", () => {
+    expect(resolveModePolicy("yolo", { mutating: "deny", perTool: {} }, "write").policy).toBe("deny");
     expect(resolveModePolicy("yolo", { mutating: "ask", perTool: {} }, "edit").policy).toBe("allow");
   });
 

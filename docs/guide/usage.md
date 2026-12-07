@@ -38,8 +38,8 @@ See [Choosing a model](./models.md).
 ## Safe and YOLO modes
 
 **YOLO** auto-approves most mutating tools until you switch back to **Safe**,
-which follows your approval settings. A per-tool **Ask** or **Deny** still
-applies in YOLO, and a recursive folder delete still asks unless the delete tool
+which follows your approval settings. Read-only mode (**Deny** before mutating
+tools) and a per-tool **Ask** or **Deny** still apply in YOLO, and a recursive folder delete still asks unless the delete tool
 is set to Allow.
 
 ## Sessions and long chats

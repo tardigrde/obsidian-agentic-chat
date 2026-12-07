@@ -5,10 +5,11 @@ import { type ApprovalPolicy, type ApprovalSettings, resolvePolicy } from "./app
  * Distinct from skills (reusable capabilities).
  *
  * - `safe`  — honor the configured approval policy (per-tool overrides + `approval.mutating`).
- * - `yolo`  — session master auto-approve: force `mutating: "allow"`, but an explicit
- *             per-tool `"ask"` or `"deny"` still wins.
+ * - `yolo`  — session master auto-approve: a mutating `"ask"` becomes `"allow"`.
+ *             A global `"deny"` (read-only mode) and an explicit per-tool
+ *             `"ask"` or `"deny"` still win.
  *
- * Precedence: slider (yolo) > per-tool override > settings default.
+ * Precedence: per-tool override > global deny > slider (yolo) > settings default.
  */
 export type AgentMode = "safe" | "yolo";
 
@@ -36,7 +37,7 @@ export const MODES: Record<AgentMode, ModeDefinition> = {
     id: "yolo",
     label: "YOLO",
     icon: "zap",
-    description: "Auto-approve every mutating tool for this session (a per-tool Ask or Deny, and the recursive folder delete check, still apply).",
+    description: "Auto-approve mutating tools for this session (read-only mode, a per-tool Ask or Deny, and the recursive folder delete check still apply).",
   },
 };
 
@@ -47,18 +48,19 @@ export interface ModeDecision {
 }
 
 /**
- * Resolve how a tool call is gated under a mode. **YOLO** forces the mutating
- * default to `allow` (per-tool overrides still apply, so a per-tool `deny` wins).
- * **Safe** defers entirely to the configured approval policy.
+ * Resolve how a tool call is gated under a mode. **YOLO** turns a mutating
+ * `ask` into `allow`; a global `deny` (read-only mode) and per-tool overrides
+ * still apply. **Safe** defers entirely to the configured approval policy.
  */
 export function resolveModePolicy(
   mode: AgentMode,
   approval: ApprovalSettings,
   toolName: string,
 ): ModeDecision {
-  // YOLO is a session master switch: force the mutating default to allow, but let an
-  // explicit per-tool override (e.g. a deliberate "deny") still take precedence.
-  const effective: ApprovalSettings = mode === "yolo" ? { ...approval, mutating: "allow" } : approval;
+  // YOLO skips the questions, not the user's read-only choice: only a mutating
+  // "ask" becomes "allow". Per-tool overrides still take precedence.
+  const effective: ApprovalSettings =
+    mode === "yolo" && approval.mutating === "ask" ? { ...approval, mutating: "allow" } : approval;
   return { policy: resolvePolicy(effective, toolName) };
 }
 

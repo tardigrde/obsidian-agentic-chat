@@ -169,10 +169,11 @@ describe("approval matrix: end-to-end cross-checks through gateToolCall", () => 
       approval: { mutating: "deny", perTool: {} },
     });
     await service.sendPrompt("write in yolo");
-    // Read-only mode wins over YOLO: no prompt, and the write is refused.
+    // Read-only mode wins over YOLO: no prompt, and the write never runs
+    // (a denied tool is hidden from the model, so the call finds no tool).
     expect(confirmCalls.count).toBe(0);
     const result = service.getMessages().find((m) => m.role === "toolResult");
-    expect(JSON.stringify(result?.content)).toContain("disabled by your approval settings");
+    expect(JSON.stringify(result?.content)).toMatch(/Tool write not found|disabled by your approval settings/);
   });
 });
 
