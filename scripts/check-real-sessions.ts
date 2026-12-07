@@ -11,6 +11,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -29,7 +30,14 @@ async function main(): Promise<number> {
     console.error("usage: npm run check:real-sessions -- <vault path>");
     return 2;
   }
-  const dir = path.join(vault, ".obsidian", "plugins", "agentic-chat", "sessions"); // NOSONAR:S8707 -- local dev CLI: the developer names their own vault; read-only, prints counts only.
+  // A vault of the developer's own: inside their home folder, never a path built from other input.
+  const home = path.resolve(homedir());
+  const root = path.resolve(vault);
+  if (!root.startsWith(`${home}${path.sep}`)) {
+    console.error("check:real-sessions: the vault must be inside your home folder");
+    return 2;
+  }
+  const dir = path.join(root, ".obsidian", "plugins", "agentic-chat", "sessions");
   const files = readdirSync(dir).filter((file) => file.endsWith(".jsonl")).sort();
   let failed = 0;
   const totals: Record<string, number> = {};
