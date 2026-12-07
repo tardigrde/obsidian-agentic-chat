@@ -8,7 +8,17 @@ import type { AgentRole } from "../src/agent/subagents";
 import { AgentToolCallController } from "../src/agent/tool-call-controller";
 import { createMcpServerState } from "../src/mcp/settings";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
-import { SubagentRegistry } from "../src/tools/subagent-tool";
+import { createSubagentTool, SubagentRegistry } from "../src/tools/subagent-tool";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import {
+  buildAgentParentTools,
+  composeAgentSystemPrompt,
+  EMPTY_AGENT_RUNTIME_RESOURCES,
+  unavailableToolsNotice,
+} from "../src/agent/runtime-resources";
+import { isDeferredToolName } from "../src/agent/tool-loading";
+import { ReadMemo } from "../src/vault/read-memo";
+import { noopArtifactStore } from "./support/fake-adapter";
 
 /**
  * A denied tool is hidden from the model (#541). The tool list and the
@@ -98,6 +108,52 @@ describe("the tool list and the gate agree on deny", () => {
         const gateDenied = approvals.some((approval) => approval.decision === "denied");
         expect({ setup, denied: isToolDenied(tool.name, setup.mode, settings) }).toEqual({ setup, denied: gateDenied });
       }
+    });
+  }
+});
+
+describe("the system prompt names only tools the model has", () => {
+  const subagentTool = createSubagentTool({
+    getProfiles: () => [],
+    createChildAgent: () => {
+      throw new Error("n/a");
+    },
+  }) as unknown as AgentTool;
+  const build = (settings: AgenticChatSettings) =>
+    buildAgentParentTools({
+      mode: "safe",
+      app: { vault: {}, workspace: {} } as unknown as App,
+      settings,
+      resources: EMPTY_AGENT_RUNTIME_RESOURCES,
+      readMemo: new ReadMemo(),
+      webFetch: async () => ({ status: 200, text: "", headers: {} }),
+      artifactStore: noopArtifactStore,
+      askUser: async () => "answer",
+      subagentTool,
+    });
+  const webOn: AgenticChatSettings = { ...DEFAULT_SETTINGS, web: { ...DEFAULT_SETTINGS.web, enabled: true } };
+  const everyTool = build(webOn).all.map((tool) => tool.name);
+
+  /** Tool names the prompt mentions as code: `name`, or a snake_case name. */
+  function namedTools(prompt: string): string[] {
+    return everyTool.filter((name) => prompt.includes(`\`${name}\``) || (name.includes("_") && new RegExp(`\\b${name}\\b`).test(prompt)));
+  }
+
+  for (const denied of everyTool.filter((name) => name !== "search_tools")) {
+    it(`does not name ${denied} once it is denied`, () => {
+      const settings: AgenticChatSettings = { ...webOn, approval: { mutating: "ask", perTool: { [denied]: "deny" } } };
+      const tools = build(settings);
+      const prompt = composeAgentSystemPrompt(
+        settings,
+        EMPTY_AGENT_RUNTIME_RESOURCES,
+        "",
+        tools.all.filter((tool) => isDeferredToolName(tool.name)),
+        tools.denied,
+      );
+      expect(tools.denied).toEqual([denied]);
+      // The notice that says which tools are off is the one place a denied name belongs.
+      const rest = prompt.replace(unavailableToolsNotice(settings, tools.denied), "");
+      expect(namedTools(rest)).not.toContain(denied);
     });
   }
 });

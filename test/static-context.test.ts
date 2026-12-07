@@ -12,14 +12,17 @@ import { runAgentReplay } from "./helpers/agent-replay";
  * system prompt and tool list a provider gets.
  */
 
-/** Budgets with about 10% headroom over the 2026-11-18 numbers (1,675 tokens, 4,294 chars). */
+/**
+ * Tool budget: about 10% headroom over the 2026-11-18 number (1,675 tokens).
+ * Prompt budget: about 5% over 4,295 chars (2026-12-07, after #541 moved the
+ * per-tool advice into the tool descriptions). Tool advice goes in a description.
+ */
 const MAX_TOOL_SCHEMA_TOKENS = 1850;
-const MAX_SYSTEM_PROMPT_CHARS = 4800;
+const MAX_SYSTEM_PROMPT_CHARS = 4500;
 
 const PROMPT_PHRASES = [
   "Context hygiene",
   "Do not re-read",
-  "offset/limit",
   "treat it as a denied action",
   // Pinned again after #396 deleted their old prose tests.
   "ignore-listed",
@@ -69,6 +72,8 @@ describe("static context of the default request", () => {
     for (const name of BUILTIN_TOOL_NAMES) tool(tools, name);
     expect(JSON.stringify(tool(tools, "edit").parameters)).toContain("exactly once");
     expect(tool(tools, "write").description).toContain("frontmatter");
+    // Moved from the system prompt (#541): the advice leaves with the tool.
+    expect(tool(tools, "read").description).toContain("offset/limit");
   });
 
   it("keeps the whole tool surface and the system prompt inside their budgets", async () => {

@@ -85,7 +85,8 @@ export type VaultToolDefinition<Name extends BuiltinToolName = BuiltinToolName> 
     : never;
 
 const VAULT_TOOL_DESCRIPTIONS: Record<BuiltinToolName, string> = {
-  read: "Read a vault file. For large files, use startLine/endLine or offset/limit ranges.",
+  read:
+    "Read a vault file. Large file: search it first (vault_inspect, path = the file), then read a range (startLine/endLine or offset/limit).",
   vault_inspect:
     "Read-only vault inspection: list folders, search names/content, inspect the active note, map links, read frontmatter. " +
     "Ignored paths stay hidden.",
@@ -93,7 +94,7 @@ const VAULT_TOOL_DESCRIPTIONS: Record<BuiltinToolName, string> = {
     "Create or overwrite a vault file; parent folders are auto-created. " +
     "For frontmatter-only changes, prefer set_properties.",
   edit:
-    "Apply exact text replacements to a vault file. Each oldText must match exactly once.",
+    "Small exact text replacements in a vault file; read it first. Each oldText must match exactly once.",
   rename: "Rename or move a vault file; wikilinks and backlinks update automatically.",
   delete:
     "Move a vault file or folder to trash. recursive:true empties folders, only on plain request.",

@@ -62,8 +62,10 @@ describe("tool schema token ceiling", () => {
     expect(estimateToolDefinitionTokens(tools)).toBe(estimateTextTokens(JSON.stringify(modelVisible)));
   });
 
-  it("keeps the default vault surface under 1000 tokens (eval max_tool_schema_tokens is 1200)", () => {
+  it("keeps the default vault surface under 1030 tokens", () => {
+    // 998 before #541, 1017 after: the read and edit advice moved here from the
+    // system prompt (-140 tokens there), so a denied tool takes its advice with it.
     const tokens = estimateToolDefinitionTokens(createVaultTools({} as App) as AgentTool[]);
-    expect(tokens).toBeLessThan(1000);
+    expect(tokens).toBeLessThan(1030);
   });
 });
