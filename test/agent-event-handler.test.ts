@@ -162,4 +162,10 @@ describe("handleAgentRuntimeEvent", () => {
 
     expect(events).toEqual(["emit:agent_start", "notify"]);
   });
+
+  it("checks the spend cap at the start of each model call, so a lost tool result cannot skip it", async () => {
+    const events: string[] = [];
+    await handleAgentRuntimeEvent({ type: "turn_start" } as AgentEvent, options(events));
+    expect(events).toContain("enforce-cap");
+  });
 });

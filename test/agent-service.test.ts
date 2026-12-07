@@ -257,7 +257,7 @@ function makeService(
 }
 
 function minimalApp(): App {
-  return { vault: { on: () => ({}), offref: () => {} }, workspace: {} } as unknown as App;
+  return { vault: { on: () => ({}), offref: () => {}, getAbstractFileByPath: () => null, getAllLoadedFiles: () => [] }, workspace: {} } as unknown as App;
 }
 
 function vaultBackedApp(): { app: App; vault: FakeVault } {
@@ -1667,7 +1667,7 @@ describe("AgentService", () => {
     await next;
   });
 
-  it("blocks new turns once the hard spend cap is reached", async () => {
+  it("blocks new turns once the spend cap per conversation is reached", async () => {
     const costStream: StreamFn = ((model: Model<"openai-completions">) => {
       const stream = createAssistantMessageEventStream();
       const message = {
@@ -1792,6 +1792,27 @@ describe("AgentService", () => {
     expect(JSON.stringify(messages)).not.toContain("must not run");
     expect(service.getError()).toMatch(/Spend cap of \$0\.01 reached/);
     // The cut request leaves no raw abort text behind (no `throwIfAborted`, nothing for a Retry button).
+    expect(messages.some((message) => Boolean((message as { errorMessage?: string }).errorMessage))).toBe(false);
+  });
+
+  it("the all-conversations cap also lets every started tool finish, then stops before the next model call", async () => {
+    const calls = ["c1", "c2", "c3"].map((id) => ({ type: "toolCall" as const, id, name: "current_time", arguments: {} }));
+    const stream = scriptedCostStreamFn([
+      { content: calls, stopReason: "toolUse", costTotal: 0.02 },
+      { content: [{ type: "text", text: "must not run" }], stopReason: "stop", costTotal: 0.02 },
+    ]);
+    const { service, settings } = makeService(stream, async () => ({ approved: true, remember: false }));
+    settings.spendLedger = { days: {} };
+    settings.notifications = { enabled: true, costAlertUsd: 0, costCapUsd: 0, totalCapUsd: 0.01 };
+
+    await service.sendPrompt("go");
+
+    const messages = service.getMessages();
+    const results = messages.filter((message) => message.role === "toolResult");
+    expect(results.map((message) => (message as { toolCallId: string }).toolCallId)).toEqual(["c1", "c2", "c3"]);
+    expect(results.some((message) => (message as { isError?: boolean }).isError)).toBe(false);
+    expect(JSON.stringify(messages)).not.toContain("must not run");
+    expect(service.getError()).toMatch(/across all conversations/i);
     expect(messages.some((message) => Boolean((message as { errorMessage?: string }).errorMessage))).toBe(false);
   });
 

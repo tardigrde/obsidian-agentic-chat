@@ -238,7 +238,7 @@ export function formatTokensCompact(value: number): string {
 }
 
 /**
- * The per-answer meta under a turn: `6s · 4.1k tokens · $0.004`. Time shows
+ * The per-answer meta under a turn: `6s · 4.1k tokens · $0.0040`. Time shows
  * only when it was measured live; cost only when the provider reported one.
  */
 export function formatTurnMeta(input: { usage?: Usage | null; elapsedMs?: number }): string {
@@ -250,7 +250,7 @@ export function formatTurnMeta(input: { usage?: Usage | null; elapsedMs?: number
   if (usage && usage.totalTokens > 0) {
     parts.push(`${formatTokensCompact(usage.totalTokens)} tokens`);
     const cost = usage.cost?.total;
-    if (typeof cost === "number" && cost > 0) parts.push(cost < 0.01 ? `$${cost.toFixed(3)}` : formatCost(cost));
+    if (typeof cost === "number" && cost > 0) parts.push(formatCost(cost));
   }
   return parts.join(" · ");
 }

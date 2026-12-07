@@ -105,6 +105,21 @@ describe("AgentStreamRuntime", () => {
     inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
   });
 
+  it("sends nothing when the signal is already aborted (the spend cap stops a turn between model calls)", async () => {
+    const calls: CapturedCall[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
+      calls.push({ model, context, options });
+      return stream();
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const events = [];
+    for await (const event of await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", signal: AbortSignal.abort() })) {
+      events.push(event);
+    }
+    expect(calls).toHaveLength(0);
+    expect(events.at(-1)).toMatchObject({ type: "error", reason: "aborted" });
+  });
+
   it("returns an injected stream function unchanged", () => {
     const injected: StreamFn = () => stream();
     const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamFn: injected });

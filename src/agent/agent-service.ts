@@ -902,6 +902,7 @@ export class AgentService {
     this.recordRecentEvent(event);
     if (event.type === "agent_start" || event.type === "agent_end") this.queuedTexts.length = 0;
     if (event.type === "agent_start") this.capStop.reset();
+    if (event.type === "turn_start") this.capStop.noteTurnStart();
     if (event.type === "message_end") {
       this.capStop.noteMessageEnd(event.message);
       this.capStop.stripAbortError(event.message);
