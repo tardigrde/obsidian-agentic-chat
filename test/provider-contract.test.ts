@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { fail, text, tool } from "./support/fake-gateway";
+import { runWireTurn } from "./helpers/wire-turn";
+
+/**
+ * Provider contract (plan B2): one user turn through the production provider
+ * path against a fake gateway at the wire. Each case is a real gateway shape;
+ * the assertion is what the user gets (the answer, the error, the tokens) and
+ * what was sent.
+ */
+describe("provider contract: OpenAI-compatible gateway", () => {
+  it("answers, sends the key, and records the tokens (one JSON answer: usage always arrives)", async () => {
+    const run = await runWireTurn({ turns: [text("Hello from the wire.", { usage: { prompt_tokens: 1200, completion_tokens: 80 } })] });
+    expect(run.answer).toEqual({ text: "Hello from the wire.", stopReason: "stop" });
+    expect(run.usage.input).toBe(1200);
+    expect(run.usage.output).toBe(80);
+    const [request] = run.gateway.chatRequests;
+    expect(request?.path).toBe("/v1/chat/completions");
+    expect(request?.headers.authorization).toBe("Bearer test-key");
+    expect(request?.body?.stream).toBe(false);
+    expect(request?.body).not.toHaveProperty("stream_options");
+  });
+});
+
+describe("provider contract: gateway quirks (1.2.0 review L1-L9)", () => {
+  it("L1: a base URL that is the bare /chat/completions endpoint keeps working after the upgrade", async () => {
+    const run = await runWireTurn({
+      turns: [text("ok")],
+      settings: { openaiCompatibleBaseUrl: "http://127.0.0.1:4010/chat/completions" },
+    });
+    expect(run.gateway.chatRequests.map((request) => request.path)).toEqual(["/chat/completions"]);
+    expect(run.answer.text).toBe("ok");
+  });
+
+  it("L2: a gateway that rejects stream_options still reports the tokens, so the spend cap sees the turn", async () => {
+    const run = await runWireTurn({
+      turns: [text("ok", { usage: { prompt_tokens: 500, completion_tokens: 50 } })],
+      gateway: { rejectField: "stream_options" },
+    });
+    expect(run.answer.text).toBe("ok");
+    expect(run.usage.input).toBe(500);
+    expect(run.usage.output).toBe(50);
+  });
+
+  it("L2: a gateway that streams anyway (ignores stream: false) is still read", async () => {
+    // No usage arrives here; what an unknown cost does to the spend cap is SC-1 (track A).
+    const run = await runWireTurn({ turns: [text("ok", { quirks: { alwaysStream: true } })] });
+    expect(run.gateway.chatRequests[0]?.body?.stream).toBe(false);
+    expect(run.answer.text).toBe("ok");
+    expect(run.answer.errorMessage).toBeUndefined();
+  });
+
+  it("L4: a stream without finish_reason is a normal answer, not an error", async () => {
+    const run = await runWireTurn({ turns: [text("ok", { quirks: { noFinishReason: true } })] });
+    expect(run.answer.errorMessage).toBeUndefined();
+    expect(run.answer.text).toBe("ok");
+  });
+
+  it("L5: a JSON answer whose content is an array of parts shows the text, not [object Object]", async () => {
+    const run = await runWireTurn({ turns: [text("Parts are text.", { quirks: { jsonOnly: true, contentArray: true } })] });
+    expect(run.answer.text).toBe("Parts are text.");
+  });
+
+  it("L5: a JSON tool call whose arguments are an object runs with those arguments", async () => {
+    const run = await runWireTurn({
+      turns: [tool("current_time", { timezone: "UTC" }, { quirks: { jsonOnly: true, objectArguments: true } }), text("done")],
+    });
+    const call = run.messages
+      .flatMap((message) => (message.role === "assistant" ? (message.content as Array<{ type: string; arguments?: unknown }>) : []))
+      .find((block) => block.type === "toolCall");
+    expect(call?.arguments).toEqual({ timezone: "UTC" });
+    expect(run.answer.text).toBe("done");
+  });
+
+  it("L6: a 200 answer whose choice has no message is an error the user sees, not a silent empty answer", async () => {
+    const run = await runWireTurn({ turns: [text("never shown", { quirks: { jsonOnly: true, noMessage: true } })] });
+    expect(run.answer.text).toBe("");
+    expect(run.answer.errorMessage).toMatch(/message/i);
+  });
+
+  it("L9: a model id that is an Object.prototype key has a finite cost", async () => {
+    const run = await runWireTurn({ turns: [text("ok")], settings: { openaiCompatibleModel: "constructor" } });
+    expect(run.answer.text).toBe("ok");
+    expect(Number.isFinite(run.usage.cost.total)).toBe(true);
+  });
+
+  it("a 401 is shown to the user and not retried", async () => {
+    const run = await runWireTurn({ turns: [fail(401, JSON.stringify({ error: { message: "Invalid API key" } }))] });
+    expect(run.gateway.chatRequests).toHaveLength(1);
+    expect(run.answer.errorMessage).toMatch(/Invalid API key|401/);
+  });
+
+  it("a 503 before any content is retried once and the second answer is shown", async () => {
+    const run = await runWireTurn({ turns: [fail(503, JSON.stringify({ error: { message: "busy" } })), text("second try")] });
+    expect(run.gateway.chatRequests).toHaveLength(2);
+    expect(run.answer.text).toBe("second try");
+  });
+});
+
+describe("provider contract: other providers", () => {
+  it("Ollama: the base URL gets /v1 and the turn works without a key", async () => {
+    const run = await runWireTurn({
+      turns: [text("local answer")],
+      settings: { provider: "ollama", ollamaBaseUrl: "http://127.0.0.1:11434", ollamaModel: "llama3.1" },
+    });
+    expect(run.gateway.chatRequests.map((request) => request.path)).toEqual(["/v1/chat/completions"]);
+    expect(run.answer.text).toBe("local answer");
+  });
+
+  it("OpenRouter: sends the app headers and the privacy routing on the real request", async () => {
+    const run = await runWireTurn({ turns: [text("routed")], settings: { provider: "openrouter", openrouterApiKey: "or-key" } });
+    const [request] = run.gateway.chatRequests;
+    expect(request?.url).toMatch(/^https:\/\/openrouter\.ai\/api\/v1\/chat\/completions/);
+    expect(request?.headers.authorization).toBe("Bearer or-key");
+    expect(request?.headers["x-title"]).toBeTruthy();
+    expect(request?.body?.provider).toMatchObject({ data_collection: "deny" });
+    expect(run.answer.text).toBe("routed");
+  });
+});

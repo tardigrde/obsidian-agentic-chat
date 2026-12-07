@@ -55,7 +55,7 @@ describe("verify lanes", () => {
     }
     // The release bundle boots first (no scripted hook), then the smoke runs
     // on the e2e bundle, which has the scripted-turn hook it needs.
-    expect(full.slice(-3)).toEqual(["production boot", "e2e bundle", "smoke e2e"]);
+    expect(full.slice(-4)).toEqual(["production boot", "production wire", "e2e bundle", "smoke e2e"]);
     expect(full.indexOf("production bundle")).toBeLessThan(full.indexOf("production boot"));
     const ci = labels(build("check", ["--no-app", "--coverage"]));
     expect(ci).not.toContain("smoke e2e");
@@ -70,7 +70,7 @@ describe("verify lanes", () => {
     expect(labels(build("app", ["--mobile"]))).toEqual(["e2e bundle", "mobile mobile-viewport.e2e.ts"]);
     expect(labels(build("app", ["--mobile", "--reuse-bundle"]))).toEqual(["mobile mobile-viewport.e2e.ts"]);
     const prod = build("app", ["--prod"]);
-    expect(labels(prod)).toEqual(["production bundle", "production boot"]);
+    expect(labels(prod)).toEqual(["production bundle", "production boot", "production wire"]);
     expect(prod[1].args).toEqual(expect.arrayContaining(["--spec", "test/e2e/specs/smoke.e2e.ts", "--mochaOpts.grep"]));
     expect(build("app", ["--dogfood"])[1].args).toEqual(
       expect.arrayContaining(["scripts/run-agentic-evals.ts", "--fail-on-skip", "--run-scripted"]),

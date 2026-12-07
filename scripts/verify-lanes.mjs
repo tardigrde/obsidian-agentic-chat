@@ -126,6 +126,14 @@ function productionBootStep() {
   return e2eStep("production boot", [SMOKE_SPEC], { extraArgs: ["--mochaOpts.grep", PRODUCTION_BOOT_TEST] });
 }
 
+export const WIRE_SPEC = "test/e2e/specs/wire.e2e.ts";
+/** Wire tests tagged for the release bundle: a real turn over the real request path, against a fake gateway. */
+export const RELEASE_BUNDLE_TAG = "(release bundle)";
+
+function productionWireStep() {
+  return e2eStep("production wire", [WIRE_SPEC], { extraArgs: ["--mochaOpts.grep", RELEASE_BUNDLE_TAG] });
+}
+
 function mobileStep(label, spec) {
   return step(label, NODE, ["scripts/run-e2e-mobile.mjs", "--spec", spec], {
     expectTests: true,
@@ -222,7 +230,7 @@ export const lanes = {
       ...staticSteps(),
       step("witness self-test", NODE, ["scripts/verify-witness.mjs", "--self-test"], { tier: "T1", join: true }),
       ...buildSteps(),
-      ...(noApp ? [] : [productionBootStep(), step("e2e bundle", NODE, ["scripts/build-e2e.mjs"]), e2eStep("smoke e2e", [SMOKE_SPEC])]),
+      ...(noApp ? [] : [productionBootStep(), productionWireStep(), step("e2e bundle", NODE, ["scripts/build-e2e.mjs"]), e2eStep("smoke e2e", [SMOKE_SPEC])]),
     ];
   },
 
@@ -256,7 +264,7 @@ export const lanes = {
       return [...bundle, scriptedDogfoodStep()];
     }
     if (prod) {
-      return [step("production bundle", NODE, ["scripts/build.mjs", "production"]), productionBootStep()];
+      return [step("production bundle", NODE, ["scripts/build.mjs", "production"]), productionBootStep(), productionWireStep()];
     }
     if (mobile) {
       const targets = specs.length > 0 ? specs : [MOBILE_SPEC];
@@ -344,7 +352,7 @@ Lanes: ${LANE_NAMES.join(", ")}
   check [--no-app] [--coverage]
                     Merge gate: secret scan, typecheck, lints, feature map, test
                     manifest, doc commands, skip rule, unit, witness self-test,
-                    production build, production boot, e2e smoke. --no-app drops the app steps
+                    production build, production boot, production wire, e2e smoke. --no-app drops the app steps
                     (no display); CI runs \`check --no-app --coverage\` plus the app job.
   change <file...|pattern>
                     One or more unit files, or a -t name pattern.

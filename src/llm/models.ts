@@ -294,6 +294,8 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
       // Some gateways need the tools field on follow-up turns that replay tool calls.
       requiresToolsWithToolHistory: true,
       maxTokensField: "max_tokens",
+      // Some proxies never send finish_reason; derive stop/toolUse as 1.1 did instead of failing the turn.
+      supportsFinishReason: false,
     },
   };
 }
@@ -456,10 +458,13 @@ function openAICompatibleModelsUrl(baseUrl: string): string {
 /**
  * The API root requests are built on: trailing slashes and a pasted
  * `/chat/completions` endpoint are removed, and a bare server root (OpenWebUI)
- * gets `/api`.
+ * gets `/api`. A pasted endpoint names its own root, even an empty one
+ * (`https://host/chat/completions`): 1.1 sent it as is, so it keeps working.
  */
 export function normalizeOpenAICompatibleApiBaseUrl(baseUrl: string): string {
-  const normalized = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL).replace(/\/chat\/completions$/i, "");
+  const base = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL);
+  const normalized = base.replace(/\/chat\/completions$/i, "");
+  if (normalized !== base) return normalized;
   try {
     const url = new URL(normalized);
     if (url.pathname === "" || url.pathname === "/") {
