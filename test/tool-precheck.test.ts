@@ -99,7 +99,7 @@ describe("tool precheck: papercuts", () => {
     const { controller, requests } = await setup();
     const refused = await controller.beforeToolCall({ toolCall: { id: "10", name: "delete" }, args: { path: "full" } });
     expect(refused).toMatchObject({ block: true });
-    expect(refused?.reason).toContain("Folder not empty: full (1 items)");
+    expect(refused?.reason).toContain("Folder not empty: full (1 item)");
     expect(requests).toHaveLength(0);
     const ok = await controller.beforeToolCall({ toolCall: { id: "11", name: "delete" }, args: { path: "full", recursive: true } });
     expect(ok).toBeUndefined();

@@ -321,7 +321,7 @@ async function deleteStaleEntry(
 
 /** The one text for a delete the tool refuses; the precheck and `execute` both use it. */
 function folderNotEmpty(path: string, items: number): string {
-  return `Folder not empty: ${path} (${items} items). Use recursive:true or delete the contents first.`;
+  return `Folder not empty: ${path} (${items} ${items === 1 ? "item" : "items"}). Use recursive:true or delete the contents first.`;
 }
 
 /** The one text for a write onto a folder; the precheck and `execute` both use it. */

@@ -60,8 +60,8 @@ await closeAgenticChatSettings();
   `.checkbox-container`.
 - Poll the persisted plugin settings after a change. Saves are async.
 - Assert secret values through `readSecret()`, never through `data.json`.
-- Moved rows live under **Advanced**. Select that tab once, then use
-  `waitForSetting` for the section heading or row name.
+- Rows live on the **Agent** or **Advanced** tab (see the section order above).
+  Select the tab once, then use `waitForSetting` for the section heading or row name.
 
 ## Proof
 

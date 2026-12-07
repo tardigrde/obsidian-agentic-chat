@@ -10,7 +10,7 @@
 | OpenRouter model | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL | `http://localhost:11434` | No API key needed. |
 | Ollama model | `llama3.1` | The tag must support tools. |
-| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve streaming `/chat/completions` (server-sent events, as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do); a bare gateway root resolves to `/api`. |
+| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`, streamed as server-sent events (as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do) or as one JSON answer; a bare gateway root resolves to `/api`. |
 | Context window (tokens), OpenAI-compatible only | `0` (auto-detect) | Asks the gateway first (LiteLLM `/model_group/info`, `/models`, LM Studio, llama.cpp), then matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
 | Deny prompt logging and training | on | OpenRouter only; providers that do not store or train on prompts. |
 | Require zero data retention | on | OpenRouter only; zero-retention endpoints. |
@@ -37,7 +37,7 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
 ### Spend limits
 
-The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Spend cap per conversation (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled). A cap stop lets the tools the agent already started finish and stops at the next model call, so a note change can still land after the limit is reached.
+The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Spend cap per conversation (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled). A cap stop lets the tools the agent already started finish and stops at the next model call, so the last note change can still be applied after the limit is reached.
 
 ### Context window
 

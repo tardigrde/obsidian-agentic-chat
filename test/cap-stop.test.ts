@@ -22,6 +22,7 @@ describe("CapStopGate", () => {
     gate.noteMessageEnd(assistant(["a", "b"]));
     gate.noteMessageEnd(result("a"));
     expect(gate.canStopNow()).toBe(false);
+    expect(typeof gate.noteTurnStart).toBe("function");
     gate.noteTurnStart();
     expect(gate.canStopNow()).toBe(true);
   });

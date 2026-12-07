@@ -244,7 +244,10 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-/** Writes run one after another, so an older snapshot never lands after a newer one. */
+/**
+ * Writes run one after another, so an older snapshot never lands after a newer one.
+ * Owner: this module, like the maps above (one per plugin realm). Reset by the test reset below.
+ */
 let writeQueue: Promise<void> = Promise.resolve();
 
 function writeFile(): Promise<void> {
@@ -272,6 +275,7 @@ export function resetCapabilityStoreForTests(): void {
   env = null;
   loaded = null;
   entries.clear();
+  writeQueue = Promise.resolve();
   inFlight.clear();
   listeners.clear();
   rejected.clear();
