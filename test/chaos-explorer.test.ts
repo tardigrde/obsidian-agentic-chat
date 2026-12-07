@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILTIN_CHARTERS,
+  SEVERITY_SCALE,
   actionRef,
   extractJsonObject,
   explorerSystemPrompt,
@@ -17,6 +18,7 @@ import {
   type UiElement,
 } from "../scripts/chaos/explorer-core";
 import { parseChatResponse } from "../scripts/chaos/explorer-llm";
+import { minerSystemPrompt } from "../scripts/chaos/miner-core";
 import {
   CHAOS_MODEL,
   ChaosGuardError,
@@ -163,6 +165,21 @@ describe("explorer view and prompt", () => {
     expect(prompt).toContain("settings done");
     expect(prompt).toContain("#2 click Send -> clicked");
     expect(prompt).toContain("YOUR LAST REPLY WAS REJECTED: unknown action");
+  });
+
+  it("tells the explorer to lead with the visible symptom and rank by user impact", () => {
+    const system = explorerSystemPrompt([], []);
+    expect(system).toMatch(/what the user sees/i);
+    expect(system).toMatch(/data loss/i);
+    expect(system).toMatch(/surface/i);
+  });
+
+  it("gives the explorer and the miner one severity scale", () => {
+    expect(SEVERITY_SCALE).toMatch(/S1 .*data loss/);
+    expect(explorerSystemPrompt([], [])).toContain(SEVERITY_SCALE);
+    expect(minerSystemPrompt()).toContain(SEVERITY_SCALE);
+    // One definition only: the old inline scale on the report action is gone.
+    expect(explorerSystemPrompt([], []).split("S4 cosmetic").length).toBe(2);
   });
 
   it("lists scenarios and forbids protected settings in the system prompt", () => {

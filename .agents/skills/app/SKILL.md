@@ -79,8 +79,26 @@ Obsidian window, acts (click, type, command, prompt, resize, reload), and a mine
 writes `findings.md` and issue drafts under `logs/chaos/<run>/`. Nothing is
 filed: a human reads the drafts.
 
-- Charters: `charters/` next to this file (`broad`, `settings`, `composer`,
-  `notes-approvals`, `sessions`, `layout`), a path, or plain text.
+- Charters: `charters/` next to this file, a path, or plain text. One per
+  journey or risk: `composer`, `notes-approvals`, `sessions`, `settings`,
+  `commands-skills`, `subagents-context`, `mcp`, `layout`, `mobile`,
+  `failure-paths`. `broad` is a shallow pass over every surface, for a quick
+  look before a release; run the focused charters for depth.
+- The explorer prompt tells every charter to lead with what the user sees and
+  to rank findings by user impact (`explorerSystemPrompt`).
+- The explorer and miner use the `opencode` CLI by default (`--llm opencode`);
+  OpenRouter is the fallback when the CLI is missing (`--llm openrouter`).
+  The plugin under test stays on OpenRouter and needs `AGENTIC_CHAT_API_KEY`.
+- Parallel runs: build once, start each run a few seconds after the last, and
+  pass a separate `--out logs/chaos/<name>` to each. A run keeps its own temp
+  vault and X display.
+- A run keeps the laptop awake: on Linux it holds a `systemd-inhibit` lock
+  (sleep, idle, lid switch) that ends with the run. If the system refuses the
+  lock, the run goes on. Set `AGENTIC_CHAT_CHAOS_NO_INHIBIT=1` to turn it off.
+- The explorer and the miner share one severity scale (`SEVERITY_SCALE`).
+- `failure-paths` cannot test a bad key, offline, a rate limit, or a model
+  error yet: the explorer may not change the provider, and the driver has no
+  broken endpoint to offer.
 - Model lock: the plugin, explorer, and miner use `deepseek/deepseek-v4.1-flash`.
 - Caps: steps, seconds, calls, tokens. Stop a run with
   `touch logs/chaos/<run>/CANCEL`.

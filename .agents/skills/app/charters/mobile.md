@@ -1,0 +1,3 @@
+Test the phone-like layout. Use a narrow, tall window (390 by 844, then 360 by 640) and keep it for most of the run. Use only what a touch user can do: tap, long press, scroll, the on-screen keyboard shortcuts you can see. No hover.
+
+Open the chat, send a message, scroll a long answer with a table and a code block, open the slash menu, the @-mention list, the approval card, session tabs, session history, and every settings tab. Check that no button is cut off or too small to tap, nothing scrolls sideways, the composer stays visible, and every modal can be closed. Rotate to a wide window and back, and check that the layout recovers. Report what the user sees first.

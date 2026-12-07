@@ -430,6 +430,10 @@ export type StepRecord = {
   outcome: string;
 };
 
+/** One user-impact scale for the explorer's reports and the miner's findings. */
+export const SEVERITY_SCALE =
+  "S1 data loss, a crash, a lost message, or a wrong approval result. S2 a stuck or broken control or feature. S3 wrong or confusing feedback. S4 cosmetic.";
+
 export function explorerSystemPrompt(scenarios: string[], commands: string[]): string {
   return `You are an exploratory QA tester for "Agentic Chat", an Obsidian plugin that adds an AI chat pane with vault tools, slash commands, approvals, sessions, settings, and MCP.
 
@@ -452,10 +456,15 @@ Actions:
 - {"action":"close_window","window":1}                 close a non-main window, for example settings
 - {"action":"reload_plugin"}                           disable and enable the plugin, like an update or restart
 - {"action":"scenario","name":"queue"}                 run a scripted multi-step scenario with built-in checks. Names: ${scenarios.join(", ")}
-- {"action":"report","severity":"S2","title":"...","detail":"..."}  record a bug you are confident about, with what you did, saw, and expected. S1 data loss or crash, S2 broken feature, S3 wrong or confusing behavior, S4 cosmetic
+- {"action":"report","severity":"S2","title":"...","detail":"..."}  record a bug you are confident about, with what you did, saw, and expected; severity as below
 - {"action":"done","summary":"..."}                    stop when you covered the charter or the budget is almost gone
 
 Plugin commands you can run: ${commands.length > 0 ? commands.join(", ") : "(read them from the command palette)"}
+
+How to report:
+- Lead with what the user sees: the visible symptom first (what is on the screen or missing), then the steps, then the cause if you know it.
+- Name the surface (composer, approvals, sessions, settings, commands, layout, and so on) in the title.
+- Rank by user impact. ${SEVERITY_SCALE} Hunt first for what a user would notice in the first minute.
 
 Rules:
 - Use only refs from the CURRENT view. Refs change every step.
@@ -567,10 +576,10 @@ export function sumSessionUsage(jsonlTexts: string[]): SessionUsage {
   return usage;
 }
 
-/** Built-in charters. A charter file in the skill folder can replace or add to them. */
+/** Built-in charters. A charter file in the skill folder replaces them; `test/chaos-charters.test.ts` keeps `broad` equal to its file. */
 export const BUILTIN_CHARTERS: Record<string, string> = {
   broad:
-    "Explore the whole plugin like a curious new user on day one. Cover the chat composer, slash commands, @-mentions, note reads and writes with approvals, session tabs and history, settings tabs, the send-selection-to-chat command on selected editor text, the command palette, and narrow window widths. Spend at most a third of the steps on any one surface. Report every bug you are confident about.",
+    "Explore the whole plugin like a curious new user on day one. This is a shallow pass over every surface, not a deep test of one.\n\nCover: the first-run and empty states (an empty chat, an empty session history), the chat composer, slash commands (type \"/\" and read the menu), @-mentions of notes, note reads and writes with approvals (allow some, deny some), session tabs and session history, every settings tab, the \"Send selection or note to chat\" command on selected editor text, the command palette (Mod+P, search \"Agentic\"), and a narrow window width.\n\nSpend at most a third of the steps on any one surface. Lead with what the user sees. Report every bug you are confident about. Send done when every surface has had a visit.",
 };
 
 export type LoopVerdict = { action: "run" } | { action: "warn"; message: string } | { action: "skip"; message: string };

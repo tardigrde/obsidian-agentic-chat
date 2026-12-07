@@ -24,6 +24,7 @@ import {
   type ChaosPlan,
 } from "./chaos/monkey-core";
 import { BUILTIN_CHARTERS } from "./chaos/explorer-core";
+import { holdSleepInhibit } from "./eval/run-loop";
 import { mineRun } from "./chaos/mine";
 import { parseLlmName, resolveChaosLlm, resolvePluginLlm, type ChaosLlmName } from "./chaos/llm-provider";
 import {
@@ -525,6 +526,12 @@ async function main(): Promise<void> {
   }
   const envFile = path.resolve(".env");
   if (existsSync(envFile)) applyEnvFile(envFile);
+
+  // Keep the laptop awake, lid closed too. The holder ends when this process
+  // ends, even on SIGKILL; if the system refuses the lock, the run goes on.
+  if (process.env.AGENTIC_CHAT_CHAOS_NO_INHIBIT !== "1") {
+    holdSleepInhibit("A chaos explore run is in progress", undefined, "sleep:idle:handle-lid-switch");
+  }
 
   const options = parseOptions();
   const ffmpegPath = requireBinary(
