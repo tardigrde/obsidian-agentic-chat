@@ -186,6 +186,33 @@ jobs:
       - name: All shards passed
         run: test "${{ needs.e2e-shard.result }}" = success
 
+  # Trust gate (owner 2026-12-07): each realistic bug in test/sabotage/*.json
+  # whose file this PR changes is applied, and the unit suite must still fail
+  # on every bug the baseline caught. The full corpus runs in `verify --
+  # sabotage` (release). Not a required check until the owner adds it.
+  sabotage:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The base branch, for `git diff <base>...HEAD`.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Sabotage (corpus entries this diff touches)
+        run: npm run verify -- sabotage --diff "origin/${{ github.base_ref }}" # NOSONAR:S6505 -- runs the project verify script, not a package install.
+
   # T2: the scripted dogfood eval in its own job, so its red names itself on
   # the PR page instead of hiding inside `e2e` (it caught the #391 production
   # import crash). Not a required check until the owner adds it.

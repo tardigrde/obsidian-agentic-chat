@@ -1,0 +1,66 @@
+[
+  {
+    "id": "APPR-yolo-read-only",
+    "claim": "NONE",
+    "bug": "YOLO turns a global mutating Deny (read-only mode) into allow, so a write runs although the user set the vault read-only.",
+    "path": "src/agent/modes.ts",
+    "old": "mode === \"yolo\" && approval.mutating === \"ask\" ? { ...approval, mutating: \"allow\" } : approval;",
+    "new": "mode === \"yolo\" && approval.mutating !== \"ask\" ? { ...approval, mutating: \"allow\" } : approval;"
+  },
+  {
+    "id": "APPR-recursive-delete-ask",
+    "claim": "NONE",
+    "bug": "Recursive-delete escalation now keys on deny instead of allow: under mutating-allow/YOLO a whole-tree delete runs without a card, and a Deny becomes an approvable prompt.",
+    "path": "src/agent/approval-policy.ts",
+    "old": "    policy === \"allow\" &&",
+    "new": "    policy === \"deny\" &&"
+  },
+  {
+    "id": "APPR-mcp-per-tool",
+    "claim": "NONE",
+    "bug": "Per-tool Allow/Ask/Deny overrides on MCP tools are ignored, so a server-level Ask or a per-tool Deny no longer blocks the call.",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  const policy = perTool ?? yoloServerBase;",
+    "new": "  const policy = yoloServerBase ?? perTool;"
+  },
+  {
+    "id": "APPR-subagent-ask",
+    "claim": "NONE",
+    "bug": "A per-tool Ask on subagent is treated as allow, so a dispatch that should prompt starts a child with write tools without approval.",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  if (perTool === \"ask\") return { policy: \"ask\" };",
+    "new": "  if (perTool === \"ask\") return { policy: \"allow\" };"
+  },
+  {
+    "id": "APPR-chat-grant-recursive",
+    "claim": "NONE",
+    "bug": "\"Allow in this chat\" covers a recursive folder delete, so a grant given for single files lets a later bulk delete run without a card.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "    if ((args as { recursive?: unknown } | undefined)?.recursive === true) return false;",
+    "new": "    if ((args as { recursive?: unknown } | undefined)?.recursive === false) return false;"
+  },
+  {
+    "id": "APPR-subagent-stop",
+    "claim": "NONE",
+    "bug": "With subagent dispatch set to Ask or Deny, a stop is gated like a dispatch, so the user or model cannot stop a runaway child.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "    if (action === \"status\" || action === \"stop\") return undefined;",
+    "new": "    if (action === \"status\") return undefined;"
+  },
+  {
+    "id": "PRECHECK-delete-recursive",
+    "claim": "NONE",
+    "bug": "The delete precheck inverts the recursive test, so a real recursive folder delete is refused before the card while a full folder is offered for approval.",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "          return indexed instanceof TFolder && indexed.children.length > 0 && recursive !== true",
+    "new": "          return indexed instanceof TFolder && indexed.children.length > 0 && recursive === true"
+  },
+  {
+    "id": "PATH-plugins-folder-children",
+    "claim": "NONE",
+    "bug": "Only the plugins-folder root is protected; files inside it (skills, MCP config) become writable, so the agent can rewrite its own instructions.",
+    "path": "src/vault/path.ts",
+    "old": "    if (lowered && (target === lowered || target.startsWith(`${lowered}/`))) return root;",
+    "new": "    if (lowered && target === lowered) return root;"
+  }
+]

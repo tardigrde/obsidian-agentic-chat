@@ -38,7 +38,7 @@ function exploreTimeoutMs(args) {
   return (Number.isFinite(seconds) && seconds > 0 ? seconds : EXPLORE_DEFAULT_SECONDS) * 1000 + EXPLORE_POST_RUN_MS;
 }
 
-export const LANE_NAMES = ["plan", "check", "change", "app", "live", "eval", "explore", "release"];
+export const LANE_NAMES = ["plan", "check", "change", "app", "live", "eval", "explore", "sabotage", "release"];
 
 /**
  * Lanes that were removed in #393 (T08), with the command that replaces each.
@@ -329,6 +329,10 @@ export const lanes = {
     }),
   ],
 
+  // The trust measure: realistic bugs from test/sabotage/*.json, one at a time
+  // (scripts/sabotage.mjs). A bug the baseline caught must stay caught.
+  sabotage: (args) => [step("sabotage", NODE, ["scripts/sabotage.mjs", ...args], { tier: "T1", timeoutMs: 6 * 60 * 60 * 1000 })],
+
   release: (args) => {
     if (args.length > 0) throw new Error(`verify release takes no arguments, got: ${args.join(" ")}`);
     return [
@@ -369,6 +373,10 @@ Lanes: ${LANE_NAMES.join(", ")}
   explore [--mode explore|smoke] [--live] [--charter c]
                     Chaos explore in a throwaway vault (smoke: a dry run, the
                     default). Leads, not proof.
+  sabotage [--only id,id] [--diff <base>] [--update-baseline] [--history <range>]
+                    Apply each realistic bug in test/sabotage/*.json and run the
+                    unit suite: the catch rate. A bug the baseline caught must stay caught.
+                    --history: reverse each fix commit in the range instead (tracked, no gate).
   release           check --no-app, full app suite, mobile specs, scripted dogfood.
 
 Examples:

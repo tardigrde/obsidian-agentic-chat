@@ -1,0 +1,82 @@
+[
+  {
+    "id": "MONEY-cap-exact",
+    "claim": "TURN-11",
+    "bug": "cap not hit at exactly the cap (conversation)",
+    "path": "src/agent/turn-control.ts",
+    "old": "if (input.spendCapUsd > 0 && input.sessionCostUsd >= input.spendCapUsd) {",
+    "new": "if (input.spendCapUsd > 0 && input.sessionCostUsd > input.spendCapUsd) {"
+  },
+  {
+    "id": "MONEY-cap-below-one-dollar",
+    "claim": "TURN-11",
+    "bug": "a cap below $1 is ignored",
+    "path": "src/agent/turn-control.ts",
+    "old": "if (input.spendCapUsd > 0 && input.sessionCostUsd >= input.spendCapUsd) {",
+    "new": "if (input.spendCapUsd >= 1 && input.sessionCostUsd >= input.spendCapUsd) {"
+  },
+  {
+    "id": "MONEY-cap-mid-turn-double",
+    "claim": "TURN-11",
+    "bug": "mid-turn stop never fires",
+    "path": "src/agent/turn-control.ts",
+    "old": "if (input.sessionCostUsd < input.spendCapUsd) return undefined;",
+    "new": "if (input.sessionCostUsd < input.spendCapUsd * 2) return undefined;"
+  },
+  {
+    "id": "MONEY-session-drops-child-usage",
+    "claim": "NONE",
+    "bug": "subagent spend missing from the conversation total",
+    "path": "src/agent/session-usage.ts",
+    "old": "  addUsage(total, sumSubagentResultUsage(messages).usage);\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-report-usage-ignored",
+    "claim": "NONE",
+    "bug": "a background child's reported usage is not counted",
+    "path": "src/agent/session-usage.ts",
+    "old": "    if (message.role === \"user\") {",
+    "new": "    if (message.role === \"user\" && false) {"
+  },
+  {
+    "id": "MONEY-child-cost-nan",
+    "claim": "NONE",
+    "bug": "a stored non-number child cost becomes NaN and defeats the cap",
+    "path": "src/agent/session-usage.ts",
+    "old": "const cost = Number.isFinite(childUsage.costUsd) ? (childUsage.costUsd as number) : 0;",
+    "new": "const cost = typeof childUsage.costUsd === \"number\" ? (childUsage.costUsd as number) : 0;"
+  },
+  {
+    "id": "MONEY-child-output-as-input",
+    "claim": "NONE",
+    "bug": "child output tokens counted as input",
+    "path": "src/agent/session-usage.ts",
+    "old": "      output: childUsage.output ?? 0,",
+    "new": "      output: childUsage.input ?? 0,"
+  },
+  {
+    "id": "MONEY-total-cap-boundary",
+    "claim": "NONE",
+    "bug": "At exactly the all-conversations spend cap, the pre-send check no longer blocks, so the user can start another paid prompt past the cap.",
+    "path": "src/agent/turn-control.ts",
+    "old": "  return (input.totalCapUsd ?? 0) > 0 && (input.totalSpentUsd ?? 0) >= (input.totalCapUsd ?? 0);",
+    "new": "  return (input.totalCapUsd ?? 0) > 0 && (input.totalSpentUsd ?? 0) > (input.totalCapUsd ?? 0);"
+  },
+  {
+    "id": "MONEY-ledger-overwrite",
+    "claim": "NONE",
+    "bug": "Each day's ledger bucket is replaced by the latest model call instead of accumulated, so all-time spend is undercounted and the cap stops firing.",
+    "path": "src/agent/spend-ledger.ts",
+    "old": "  ledger.days[key] = (ledger.days[key] ?? 0) + usd;",
+    "new": "  ledger.days[key] = usd;"
+  },
+  {
+    "id": "MONEY-stopped-child-cost",
+    "claim": "NONE",
+    "bug": "Usage carried by an aborted or failed child's report is ignored, so the conversation total drops money already spent and the per-conversation cap undercounts.",
+    "path": "src/agent/session-usage.ts",
+    "old": "      if (report?.usage) addUsage(usage, subagentDetailsUsage({ kind: \"subagent\", children: [{ usage: report.usage }] }) ?? emptyUsage());",
+    "new": "      if (report?.usage && report.status === \"done\") addUsage(usage, subagentDetailsUsage({ kind: \"subagent\", children: [{ usage: report.usage }] }) ?? emptyUsage());"
+  }
+]

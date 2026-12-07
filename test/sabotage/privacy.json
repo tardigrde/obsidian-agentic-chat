@@ -1,0 +1,58 @@
+[
+  {
+    "id": "PRIVATE-cache-not-ready",
+    "claim": "SUB-8",
+    "bug": "private-by-tag note readable while metadata is unknown",
+    "path": "src/vault/private-rules.ts",
+    "old": "return metadata === \"unknown\" || (metadata !== null",
+    "new": "return (metadata !== \"unknown\" && metadata !== null"
+  },
+  {
+    "id": "PRIVATE-nested-tag",
+    "claim": "SUB-8",
+    "bug": "#private/sub is not private",
+    "path": "src/vault/private-rules.ts",
+    "old": "return tag === rule || tag.startsWith(`${rule}/`);",
+    "new": "return tag === rule;"
+  },
+  {
+    "id": "PRIVATE-unknown-fail-open",
+    "claim": "NONE",
+    "bug": "A note whose tags cannot be read (hidden folder) no longer counts as private, so a #private-tagged note becomes readable.",
+    "path": "src/vault/private-rules.ts",
+    "old": "        return metadata === \"unknown\" || (metadata !== null && metadataIsPrivate(metadata, rules));",
+    "new": "        return metadata !== null && metadata !== \"unknown\" && metadataIsPrivate(metadata, rules);"
+  },
+  {
+    "id": "READ-active-note-private",
+    "claim": "NONE",
+    "bug": "The active-note check is inverted: a normal active note is refused while an ignored active note's content and selection are read.",
+    "path": "src/tools/vault/read-tools.ts",
+    "old": "  if (file?.extension !== \"md\" || isIgnored(file.path)) throw new Error(\"No active Markdown note.\");",
+    "new": "  if (file?.extension !== \"md\" || !isIgnored(file.path)) throw new Error(\"No active Markdown note.\");"
+  },
+  {
+    "id": "SEARCH-content-private",
+    "claim": "NONE",
+    "bug": "Content search no longer drops ignored files, so a vault-wide search reads private notes and sends their text to the model.",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "    .filter((file) => TEXT_EXTENSIONS.has(file.extension.toLowerCase()))\n    .filter((file) => !isIgnored(file.path))",
+    "new": "    .filter((file) => TEXT_EXTENSIONS.has(file.extension.toLowerCase()))"
+  },
+  {
+    "id": "PRIVACY-property-array-every",
+    "claim": "NONE",
+    "bug": "A private property rule matches only when every entry of a frontmatter list equals the rule, so a note with [public, draft] stays readable and searchable (private leak).",
+    "path": "src/vault/private-rules.ts",
+    "old": "  if (Array.isArray(value)) return value.some((entry) => valueMatches(entry, rule));",
+    "new": "  if (Array.isArray(value)) return value.every((entry) => valueMatches(entry, rule));"
+  },
+  {
+    "id": "CONTEXT-dedupe-later-section",
+    "claim": "NONE",
+    "bug": "Only the first context section counts as already held, so the second and later attachments are re-sent in full every turn, inflating context cost.",
+    "path": "src/ui/context-builder.ts",
+    "old": "const SECTION_STARTS = [`${CONTEXT_OPENING}\\n\\n`, SECTION_SEPARATOR];",
+    "new": "const SECTION_STARTS = [`${CONTEXT_OPENING}\\n\\n`];"
+  }
+]

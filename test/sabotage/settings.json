@@ -1,0 +1,42 @@
+[
+  {
+    "id": "SETTINGS-thinking-off-kept",
+    "claim": "NONE",
+    "bug": "An upgrade from a pre-1.2 OpenAI-compatible or Ollama setup keeps the old 'off' thinking level instead of default, silently disabling reasoning.",
+    "path": "src/settings-schema.ts",
+    "old": "  if (value === \"off\" && stored?.thinkingDefaultMigrated !== true && (stored?.provider === \"openai-compatible\" || stored?.provider === \"ollama\")) {",
+    "new": "  if (value === \"off\" && stored?.thinkingDefaultMigrated === true && (stored?.provider === \"openai-compatible\" || stored?.provider === \"ollama\")) {"
+  },
+  {
+    "id": "SETTINGS-notice-leaks-url-query",
+    "claim": "NONE",
+    "bug": "An MCP server URL's query string, often an API token, is shown in the one-time upgrade notice instead of being stripped.",
+    "path": "src/settings-schema.ts",
+    "old": "    url.username = \"\";\n    url.password = \"\";\n    url.search = \"\";\n    url.hash = \"\";",
+    "new": "    url.username = \"\";\n    url.password = \"\";\n    url.hash = \"\";"
+  },
+  {
+    "id": "SETTINGS-apikey-wrong-provider",
+    "claim": "NONE",
+    "bug": "With the OpenAI-compatible provider selected, the plugin sends the OpenRouter API key to that endpoint, exposing the key to a third party.",
+    "path": "src/settings-schema.ts",
+    "old": "  if (provider === \"openai-compatible\") return settings.openaiCompatibleApiKey.trim() || undefined;",
+    "new": "  if (provider === \"openai-compatible\") return settings.openrouterApiKey.trim() || undefined;"
+  },
+  {
+    "id": "SETTINGS-save-queue-poisoned",
+    "claim": "NONE",
+    "bug": "After one failed settings save, every later save rejects without writing, so the user's changes are lost until the plugin reloads.",
+    "path": "src/settings-store.ts",
+    "old": "    this.writes = run.then(\n      () => undefined,\n      () => undefined,\n    );",
+    "new": "    this.writes = run;"
+  },
+  {
+    "id": "SETTINGS-rename-drops-deny",
+    "claim": "NONE",
+    "bug": "Renaming an MCP server drops its non-ask per-tool policies (allow and deny), so a previously denied tool becomes askable and can be approved.",
+    "path": "src/settings-mcp-edits.ts",
+    "old": "    if (policy) setPerToolApproval(settings.approval, nextLocalName, policy);",
+    "new": "    if (policy === \"ask\") setPerToolApproval(settings.approval, nextLocalName, policy);"
+  }
+]

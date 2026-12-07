@@ -1,0 +1,26 @@
+[
+  {
+    "id": "PLUGINS-token-replayed-on-url-change",
+    "claim": "NONE",
+    "bug": "When a plugin package moves its MCP endpoint, the old OAuth access and refresh tokens and cached tools are reused for the new host, sending a private token to a different server.",
+    "path": "src/plugins/loader.ts",
+    "old": "    const urlChanged = Boolean(state.lastUrl && state.lastUrl !== server.url);",
+    "new": "    const urlChanged = Boolean(state.lastUrl && state.lastUrl === server.url);"
+  },
+  {
+    "id": "PLUGINS-legacy-skills-prefix-match",
+    "claim": "NONE",
+    "bug": "A legacy skills folder name is matched as a string prefix, so SKILL.md files in a sibling folder such as 'skills-archive' are imported and exposed to the agent.",
+    "path": "src/plugins/import/migrate-legacy-skills.ts",
+    "old": "  return folder === \"\" || path === folder || path.startsWith(`${folder}/`);",
+    "new": "  return folder === \"\" || path === folder || path.startsWith(folder);"
+  },
+  {
+    "id": "PLUGINS-reenables-disabled-package",
+    "claim": "NONE",
+    "bug": "A package the user explicitly disabled is silently re-enabled when it is re-installed or updated, so its skills and tools run without consent.",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "  if (Object.prototype.hasOwnProperty.call(settings.plugins.enabled, name)) return false;",
+    "new": "  if (settings.plugins.enabled[name]) return false;"
+  }
+]

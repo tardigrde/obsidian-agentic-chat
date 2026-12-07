@@ -22,7 +22,7 @@ npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what i
 | T3 live | live specs (`test/e2e/live/`, `test/live/`), evals (canary, core, regression) | local only, needs a key | canary ≤ 3 min with `--parallel 2`; core ≤ 7 min |
 | T4 exploration | chaos explore, recorded runs (`app --record`) | local, on request | per run |
 
-## The eight lanes
+## The lanes
 
 | Lane | Use |
 |---|---|
@@ -34,6 +34,7 @@ npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what i
 | `live [spec...]` | real model or MCP calls; local only |
 | `eval [args]` | `--canary`, `--suite core\|regression`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
 | `explore [--mode explore --live\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
+| `sabotage [--only ids] [--diff <base>] [--update-baseline] [--history <range>]` | the catch rate of realistic bugs; see [sabotage.md](sabotage.md) |
 | `release` | `check --no-app`, full app suite, mobile specs, scripted dogfood |
 
 `npm run check:cycles` uses madge with an empty allowlist: any import cycle in
@@ -63,7 +64,7 @@ and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
 | dependency or Obsidian upgrade | `check` + `app` (+ eval if the model path changed) |
 | big change (new tool, UI entry point, prompt rewrite, 3+ merged PRs) | the above, then **propose** `explore` |
 | eval case or baseline | `eval:ab --case <ids>`, then `eval --suite core --runs 3 --write-baseline` |
-| release | `release` + `eval --suite core` + a real-device mobile smoke (manual) |
+| release | `release` + `sabotage` (+ `--history`) + `eval --suite core` + a real-device mobile smoke (manual) |
 
 No display? Run `check --no-app` and let CI run the app jobs. On a desktop, run
 headed lanes on a nested display: `npm run nested -- npm run verify -- app smoke`.

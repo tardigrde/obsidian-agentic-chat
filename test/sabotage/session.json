@@ -1,0 +1,90 @@
+[
+  {
+    "id": "SESSION-first-compaction-wins",
+    "claim": "NONE",
+    "bug": "after a second /compact, the model gets the history the first summary already covered",
+    "path": "src/session/jsonl.ts",
+    "old": "    if (path[index]?.type === \"compaction\") latestCompaction = index;",
+    "new": "    if (path[index]?.type === \"compaction\" && latestCompaction < 0) latestCompaction = index;"
+  },
+  {
+    "id": "SESSION-missing-kept-entry-resends-all",
+    "claim": "NONE",
+    "bug": "a compaction whose kept entry is gone resends the whole old history",
+    "path": "src/session/jsonl.ts",
+    "old": "const start = keptIndex >= 0 ? keptIndex : latestCompaction;",
+    "new": "const start = keptIndex >= 0 ? keptIndex : 0;"
+  },
+  {
+    "id": "SESSION-model-change-overridden",
+    "claim": "NONE",
+    "bug": "a /model change is overridden by the model of an older assistant message on reload",
+    "path": "src/session/jsonl.ts",
+    "old": "    if (entry.type === \"model_change\") model = { provider: entry.provider, modelId: entry.modelId };",
+    "new": "    if (entry.type === \"model_change\" && !model) model = { provider: entry.provider, modelId: entry.modelId };"
+  },
+  {
+    "id": "COMPACT-any-summary",
+    "claim": "NONE",
+    "bug": "A manual /compact is skipped as already summarized whenever the slice contains an earlier summary, so later turns are never folded and the session keeps hitting the context limit.",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    if (plan.summarize.every(isSummaryMessage)) {",
+    "new": "    if (plan.summarize.some(isSummaryMessage)) {"
+  },
+  {
+    "id": "COMPACT-no-await",
+    "claim": "NONE",
+    "bug": "Compaction reports success before the summary is persisted, so a reload or session switch right after can lose the summary while the live transcript already dropped the old turns.",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    await this.session.commitCompaction(newMessages, messages.length - plan.keep.length, binding);",
+    "new": "    this.session.commitCompaction(newMessages, messages.length - plan.keep.length, binding);"
+  },
+  {
+    "id": "COMPACT-equal-nogain",
+    "claim": "NONE",
+    "bug": "A summary exactly as large as the turns it replaces is committed, replacing detailed history with no context gain.",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    if (afterTokens >= beforeTokens) {",
+    "new": "    if (afterTokens > beforeTokens) {"
+  },
+  {
+    "id": "SESSION-corrupt-line-stops-read",
+    "claim": "NONE",
+    "bug": "One unparseable JSONL line makes the loader drop every later message, so reopening a chat silently loses the rest of the conversation.",
+    "path": "src/session/jsonl.ts",
+    "old": "    } catch {\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n    }",
+    "new": "    } catch {\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n      break;\n    }"
+  },
+  {
+    "id": "SESSION-torn-file-accepted",
+    "claim": "NONE",
+    "bug": "A torn or truncated session file is returned as-is instead of being restored from the .bak copy, so the last rewrite is lost.",
+    "path": "src/session/session-manager.ts",
+    "old": "      content = await this.adapter.read(path);\n      if (hasSessionHeader(content)) {",
+    "new": "      content = await this.adapter.read(path);\n      if (content.trim()) {"
+  },
+  {
+    "id": "SESSION-checkpoint-slims-first",
+    "claim": "NONE",
+    "bug": "The first file checkpoint for a path is slimmed too, so after a reload /undo no longer has the original body to restore.",
+    "path": "src/session/session-manager.ts",
+    "old": "    if (fullCheckpointPaths.has(entry.path) && entry.before !== undefined && entry.before !== null) {",
+    "new": "    if (!fullCheckpointPaths.has(entry.path) && entry.before !== undefined && entry.before !== null) {"
+  },
+  {
+    "id": "SESSION-delete-clears-other-chat",
+    "claim": "NONE",
+    "bug": "Deleting an inactive conversation clears the open transcript instead, so the active chat appears empty and sending fails until reload.",
+    "path": "src/session/session-manager.ts",
+    "old": "    await removeIfExists(this.adapter, `${sessionPath}${SESSION_BACKUP_SUFFIX}`);\n    if (this.sessionFile === sessionPath) {",
+    "new": "    await removeIfExists(this.adapter, `${sessionPath}${SESSION_BACKUP_SUFFIX}`);\n    if (this.sessionFile !== sessionPath) {"
+  },
+  {
+    "id": "SESSION-model-change-not-recorded",
+    "claim": "NONE",
+    "bug": "Changing only the model id no longer appends a model_change entry, so a resumed conversation keeps using the old model and its pricing.",
+    "path": "src/session/session-manager.ts",
+    "old": "    if (context.model?.provider !== defaults.provider || context.model.modelId !== defaults.modelId) {",
+    "new": "    if (context.model?.provider !== defaults.provider || context.model.modelId === defaults.modelId) {"
+  }
+]

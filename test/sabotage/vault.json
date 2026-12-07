@@ -1,0 +1,58 @@
+[
+  {
+    "id": "EDIT-overlapping-repeat-match",
+    "claim": "NONE",
+    "bug": "'aa' in 'aaa' counts as one match",
+    "path": "src/vault/edit.ts",
+    "old": "if (content.includes(edit.oldText, start + 1)) {",
+    "new": "if (content.includes(edit.oldText, start + edit.oldText.length)) {"
+  },
+  {
+    "id": "EDIT-batch-overlap-by-one",
+    "claim": "NONE",
+    "bug": "touching edits rejected? (< to <=) in batch path",
+    "path": "src/vault/edit.ts",
+    "old": "    if (candidate.start < lastEnd) {",
+    "new": "    if (candidate.start < lastEnd - 1) {"
+  },
+  {
+    "id": "EDIT-overlap-by-one",
+    "claim": "NONE",
+    "bug": "overlapping edits by 1 char allowed",
+    "path": "src/vault/edit.ts",
+    "old": "if (previous && current && current.start < previous.end) {",
+    "new": "if (previous && current && current.start < previous.end - 1) {"
+  },
+  {
+    "id": "UNDO-failed-call",
+    "claim": "NONE",
+    "bug": "A failed mutating call still pushes its undo entry, so /undo can revert a file to a stale pre-call image and discard a manual edit.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "      if (!context.isError) this.undoStack.push(entry);",
+    "new": "      this.undoStack.push(entry);"
+  },
+  {
+    "id": "DELETE-default-recursive",
+    "claim": "NONE",
+    "bug": "A delete call without recursive is treated as recursive, so deleting a folder name wipes the whole tree instead of refusing.",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      const recursive = params.recursive === true;",
+    "new": "      const recursive = params.recursive !== false;"
+  },
+  {
+    "id": "DELETE-guard-private",
+    "claim": "NONE",
+    "bug": "The recursive-delete guard refuses only paths that are both ignored and in the plugins folder, so a recursive delete can take private notes.",
+    "path": "src/vault/delete-guard.ts",
+    "old": "    if (isIgnored(path) || pluginsFolderHit(path, pluginsFolder)) {",
+    "new": "    if (isIgnored(path) && pluginsFolderHit(path, pluginsFolder)) {"
+  },
+  {
+    "id": "TRASH-permanent-label",
+    "claim": "NONE",
+    "bug": "When Obsidian deletes permanently, the tool reports \"Moved to trash\", so the user looks in the trash for a file that is gone for good.",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "  if (!(await stillOnDisk(adapter, path))) return permanent ? \"removed\" : \"trash\";",
+    "new": "  if (!(await stillOnDisk(adapter, path))) return permanent ? \"trash\" : \"removed\";"
+  }
+]
