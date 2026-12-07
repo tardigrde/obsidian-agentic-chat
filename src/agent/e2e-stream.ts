@@ -66,3 +66,14 @@ export function createWindowE2EStreamFn(options: E2EStreamOptions): StreamFn | u
   };
   return streamFn;
 }
+
+/**
+ * The e2e wiring of one chat service: the scripted stream, when a spec queued
+ * turns, and whether the loop guard is off. Only a scripted run turns it off
+ * (a script may repeat a tool batch on purpose); a live eval keeps it, like a
+ * user build (#541: without it a live eval ran 141 identical searches).
+ */
+export function e2eAgentWiring(options: E2EStreamOptions): { streamFn: StreamFn | undefined; loopGuardDisabled: boolean } {
+  const streamFn = createWindowE2EStreamFn(options);
+  return { streamFn, loopGuardDisabled: streamFn !== undefined };
+}
