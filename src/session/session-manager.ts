@@ -480,14 +480,16 @@ export class ObsidianSessionManager {
       }
     }
 
-    // Carry the audit trail across the rewrite. Audit entries are not
-    // transcript, so a rewind or compaction must not delete them; they keep
-    // their original timestamps and land after the rewritten messages. Entries
-    // inside the preserved prefix are already present.
-    const preservedAuditIds = new Set(rebuilt.filter((entry) => entry.type === "action_audit").map((entry) => entry.id));
+    // Carry every entry that is not transcript across the rewrite: the audit
+    // trail, file checkpoints (the text before an edit), diagnostics, legacy
+    // entries, and types a newer version wrote (1.x keeps data it does not
+    // understand). A rewind or compaction must not delete them; they keep
+    // their content and timestamps and land after the rewritten messages.
+    // Entries inside the preserved prefix are already present.
+    const preservedIds = new Set(rebuilt.map((entry) => entry.id));
     for (const entry of this.entries) {
-      if (entry.type !== "action_audit" || preservedAuditIds.has(entry.id)) continue;
-      push({ ...entry, id: createEntryId(rebuilt), parentId });
+      if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
+      push({ ...(entry as Exclude<SessionEntry, SessionHeaderEntry>), id: createEntryId(rebuilt), parentId });
     }
     // Re-append session metadata after the rewritten transcript. Assistant
     // messages also carry provider/model ids, so trailing metadata preserves the
@@ -851,6 +853,21 @@ function isSessionBackupPath(path: string): boolean {
 function isSessionFilePath(path: string): boolean {
   return sessionFileName(path).endsWith(".jsonl") && !isSessionTempPath(path);
 }
+
+/**
+ * The entry types a transcript rewrite builds again: the header, the messages,
+ * the compaction record, and the session metadata it re-appends. Every other
+ * entry is carried over as it is.
+ */
+const REBUILT_ENTRY_TYPES: ReadonlySet<string> = new Set([
+  "session",
+  "message",
+  "compaction",
+  "model_change",
+  "thinking_level_change",
+  "session_info",
+  "tab_label",
+]);
 
 function isCompactionSummary(message: AgentMessage | undefined): boolean {
   if (!message || message.role !== "user") return false;
