@@ -34,7 +34,7 @@ npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what i
 | `live [spec...]` | real model or MCP calls; local only |
 | `eval [args]` | `--canary`, `--suite core\|regression`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
 | `explore [--mode explore --live\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
-| `sabotage [--only ids] [--diff <base>] [--update-baseline] [--history <range>]` | the catch rate of realistic bugs; see [sabotage.md](sabotage.md) |
+| `sabotage [--only ids] [--diff <base>]` | catch rate of seeded bugs ([sabotage.md](sabotage.md)) |
 | `release` | `check --no-app`, full app suite, mobile specs, scripted dogfood |
 
 `npm run check:cycles` uses madge with an empty allowlist: any import cycle in
