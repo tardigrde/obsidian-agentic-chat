@@ -4,7 +4,7 @@ import type { ApprovalAuditInput } from "../src/agent/action-audit-log";
 import type { ApprovalPolicy } from "../src/agent/approval";
 import { isToolDenied } from "../src/agent/approval-policy";
 import type { AgentMode } from "../src/agent/modes";
-import type { AgentRole } from "../src/agent/subagents";
+import type { Subagent } from "../src/agent/subagents";
 import { AgentToolCallController } from "../src/agent/tool-call-controller";
 import { createMcpServerState } from "../src/mcp/settings";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
@@ -26,7 +26,7 @@ import { noopArtifactStore } from "./support/fake-adapter";
  * listed tool would always be blocked.
  */
 
-const EXPLORER: AgentRole = { name: "explorer", description: "Read-only explorer", systemPrompt: "", toolAllowlist: ["read"] };
+const EXPLORER: Subagent = { name: "explorer", description: "Read-only explorer", systemPrompt: "", toolAllowlist: ["read"] };
 
 interface Setup {
   mode: AgentMode;
@@ -70,9 +70,9 @@ describe("isToolDenied", () => {
 });
 
 const MCP_TOOL = { name: "mcp__docs__search", label: "search", description: "Search docs.", parameters: {}, execute: async () => ({ content: [], details: {} }) } as unknown as AgentTool;
-const RESOURCES = { ...EMPTY_AGENT_RUNTIME_RESOURCES, profiles: [EXPLORER], mcpTools: [MCP_TOOL] };
+const RESOURCES = { ...EMPTY_AGENT_RUNTIME_RESOURCES, subagents: [EXPLORER], mcpTools: [MCP_TOOL] };
 const SUBAGENT_TOOL = createSubagentTool({
-  getProfiles: () => [EXPLORER],
+  getSubagents: () => [EXPLORER],
   createChildAgent: () => {
     throw new Error("n/a");
   },
@@ -123,7 +123,7 @@ describe("the tool list and the gate agree on deny", () => {
           getMode: () => setup.mode,
           confirmToolCall: async () => ({ approved: true, remember: false }),
           getTools: () => [{ name: tool.name, label: tool.name } as never],
-          getProfiles: () => [EXPLORER],
+          getSubagents: () => [EXPLORER],
           onUndoApplied: () => {},
           recordApproval: (input) => {
             approvals.push(input);

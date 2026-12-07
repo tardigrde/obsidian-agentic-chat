@@ -106,7 +106,7 @@ function mcpFetcher(): WebFetcher {
 }
 
 describe("agent runtime resources", () => {
-  it("loads plugin skills, built-ins, profiles, instructions, and ignore rules", async () => {
+  it("loads plugin skills, built-ins, subagents, instructions, and ignore rules", async () => {
     const resources = await loadAgentRuntimeResources(
       await seededApp(),
       settings({
@@ -121,7 +121,7 @@ describe("agent runtime resources", () => {
     expect(resources.skills.find((skill) => skill.name === "deep-research")?.filePath).toBe(
       ".agentic-plugins/tools/skills/deep-research/SKILL.md",
     );
-    expect(resources.profiles.map((profile) => profile.name).sort()).toEqual(["explorer"]);
+    expect(resources.subagents.map((subagent) => subagent.name).sort()).toEqual(["explorer"]);
     expect(resources.instructionsOverlay).toContain("## Project instructions");
     expect(resources.instructionsOverlay).toContain("# Vault instructions");
     expect(resources.ignoreMatcher("Private/secret.md")).toBe(true);
@@ -287,7 +287,7 @@ describe("agent runtime resources", () => {
     const resources: AgentRuntimeResources = {
       skills: [],
       plugins: [],
-      profiles: [],
+      subagents: [],
       instructionsOverlay: "",
       ignoreMatcher: () => false,
       mcpTools: [],

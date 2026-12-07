@@ -18,7 +18,7 @@ const commandNames = (): string[] => SLASH_COMMANDS.map((command) => command.nam
 /** The full parent tool list (active and deferred): web on, ask_user, and subagent present. */
 function parentToolNames(): string[] {
   const subagentTool = createSubagentTool({
-    getProfiles: () => [],
+    getSubagents: () => [],
     createChildAgent: () => {
       throw new Error("n/a");
     },

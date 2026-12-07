@@ -753,7 +753,7 @@ describe("AgentService", () => {
     expect(confirmCalls).toBe(0);
   });
 
-  it("dispatches a subagent, folds child usage into the session, and exposes profiles", async () => {
+  it("dispatches a subagent, folds child usage into the session, and exposes subagents", async () => {
     const streamFn = scriptedStreamFn([
       // Parent turn 1: ask to dispatch the explorer subagent (S8 single role).
       { content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "summarize the inbox" } }], stopReason: "toolUse" },
@@ -768,7 +768,7 @@ describe("AgentService", () => {
     await vi.waitFor(() => expect(service.getMessages().some((message) => message.role === "user" && JSON.stringify(message.content).includes("<subagent_report"))).toBe(true));
     await vi.waitFor(() => expect(service.isStreaming()).toBe(false));
 
-    expect(service.getProfiles().map((profile) => profile.name)).toContain("explorer");
+    expect(service.getSubagents().map((subagent) => subagent.name)).toContain("explorer");
     const toolResult = service.getMessages().find((message) => message.role === "toolResult") as
       | { role: "toolResult"; isError: boolean; content: Array<{ type: string; text?: string }> }
       | undefined;

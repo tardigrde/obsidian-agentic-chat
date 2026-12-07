@@ -6,14 +6,14 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { AgentSubagentRuntime } from "../src/agent/subagent-runtime";
 import type { AgentRuntimeResources } from "../src/agent/runtime-resources";
-import { loadAgentRoles, type AgentRole } from "../src/agent/subagents";
+import { loadSubagents, type Subagent } from "../src/agent/subagents";
 import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
 import type { WebFetcher } from "../src/tools/web-fetch";
 import type { AgentToolCallController } from "../src/agent/tool-call-controller";
 
 /** Arbitrary dispatch fixture — the name is test data, not a built-in role. */
-const PROFILE: AgentRole = {
+const SUBAGENT: Subagent = {
   name: "editor",
   description: "Edit notes",
   systemPrompt: "child prompt",
@@ -30,11 +30,11 @@ function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSett
   };
 }
 
-function resources(profiles: AgentRole[] = [PROFILE]): AgentRuntimeResources {
+function resources(subagents: Subagent[] = [SUBAGENT]): AgentRuntimeResources {
   return {
     skills: [],
     plugins: [],
-    profiles,
+    subagents,
     instructionsOverlay: "",
     ignoreMatcher: () => false,
     mcpTools: [],
@@ -125,7 +125,7 @@ function cannedChildStream(text: string): StreamFn {
 
 function makeRuntime(options: {
   settings?: AgenticChatSettings;
-  profiles?: AgentRole[];
+  subagents?: Subagent[];
   streamFn?: StreamFn;
   recordUsage?: (usage: { totalTokens: number }) => void;
   webFetch?: WebFetcher;
@@ -135,7 +135,7 @@ function makeRuntime(options: {
   return new AgentSubagentRuntime({
     app: { vault: {}, workspace: {} } as unknown as App,
     getSettings: () => options.settings ?? settings(),
-    getResources: () => resources(options.profiles),
+    getResources: () => resources(options.subagents),
     buildStreamFn: () => options.streamFn ?? cannedChildStream("ok"),
     recordUsage: (usage) => options.recordUsage?.(usage),
     webFetch: options.webFetch ?? noopWebFetch,
@@ -145,14 +145,14 @@ function makeRuntime(options: {
 }
 
 describe("AgentSubagentRuntime", () => {
-  it("creates child agents with profile prompt, model override, and parent-denied tools stripped", () => {
+  it("creates child agents with subagent prompt, model override, and parent-denied tools stripped", () => {
     const runtime = makeRuntime({
       settings: settings({
         approval: { mutating: "allow", perTool: { write: "deny" } },
       }),
     });
 
-    const child = runtime.createChildAgent(PROFILE);
+    const child = runtime.createChildAgent(SUBAGENT);
 
     expect(child.state.systemPrompt).toContain("child prompt");
     expect(child.state.model.id).toBe("child/model");
@@ -176,8 +176,8 @@ describe("AgentSubagentRuntime", () => {
       },
     });
 
-    const firstChild = runtime.createChildAgent(PROFILE);
-    const secondChild = runtime.createChildAgent(PROFILE);
+    const firstChild = runtime.createChildAgent(SUBAGENT);
+    const secondChild = runtime.createChildAgent(SUBAGENT);
     const beforeContext = {
       toolCall: { type: "toolCall", id: "call_1", name: "write", arguments: { path: "Other/x.md" } },
       args: { path: "Other/x.md" },
@@ -207,11 +207,11 @@ describe("AgentSubagentRuntime", () => {
   });
 
   it("gives the built-in explorer the vault_inspect tool, so it can list and search the vault", () => {
-    const explorer = loadAgentRoles().find((role) => role.name === "explorer");
+    const explorer = loadSubagents().find((role) => role.name === "explorer");
     if (!explorer) throw new Error("explorer role missing");
     const runtime = makeRuntime({
       settings: settings({ web: { ...DEFAULT_SETTINGS.web, enabled: true } }),
-      profiles: [explorer],
+      subagents: [explorer],
       artifactStore,
     });
 
@@ -226,7 +226,7 @@ describe("AgentSubagentRuntime", () => {
   });
 
   it("exposes enabled web and artifact lookup tools to allowlisted research children", () => {
-    const profile: AgentRole = {
+    const subagent: Subagent = {
       name: "researcher",
       description: "Research",
       systemPrompt: "research",
@@ -234,11 +234,11 @@ describe("AgentSubagentRuntime", () => {
     };
     const runtime = makeRuntime({
       settings: settings({ web: { ...DEFAULT_SETTINGS.web, enabled: true } }),
-      profiles: [profile],
+      subagents: [subagent],
       artifactStore,
     });
 
-    const child = runtime.createChildAgent(profile);
+    const child = runtime.createChildAgent(subagent);
 
     expect(child.state.tools.map((tool) => tool.name).sort()).toEqual([
       "artifact",
@@ -251,15 +251,15 @@ describe("AgentSubagentRuntime", () => {
 
 
   it("keeps web tools out of children when web access is disabled", () => {
-    const profile: AgentRole = {
+    const subagent: Subagent = {
       name: "researcher",
       description: "Research",
       systemPrompt: "research",
       toolAllowlist: ["read", "web_search", "fetch_url"],
     };
-    const runtime = makeRuntime({ profiles: [profile] });
+    const runtime = makeRuntime({ subagents: [subagent] });
 
-    const child = runtime.createChildAgent(profile);
+    const child = runtime.createChildAgent(subagent);
 
     expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read"]);
   });
@@ -267,7 +267,7 @@ describe("AgentSubagentRuntime", () => {
   it("creates a parent subagent tool wired to child creation and usage accounting", async () => {
     const usages: number[] = [];
     const runtime = makeRuntime({
-      profiles: [{ ...PROFILE, name: "researcher", model: undefined, toolAllowlist: [] }],
+      subagents: [{ ...SUBAGENT, name: "researcher", model: undefined, toolAllowlist: [] }],
       streamFn: cannedChildStream("child result"),
       recordUsage: (usage) => usages.push(usage.totalTokens),
     });
@@ -283,7 +283,7 @@ describe("AgentSubagentRuntime", () => {
 describe("AgentSubagentRuntime: a child gets no skill list", () => {
   it("ignores a skill allowlist entry and falls back to read-only vault tools", () => {
     const runtime = makeRuntime();
-    const child = runtime.createChildAgent({ ...PROFILE, toolAllowlist: ["skill"] });
+    const child = runtime.createChildAgent({ ...SUBAGENT, toolAllowlist: ["skill"] });
     const names = child.state.tools.map((tool) => tool.name);
     expect(names).not.toContain("skill");
     expect(names).toContain("read");
@@ -302,7 +302,7 @@ describe("AgentSubagentRuntime: the child prompt (U5 #6)", () => {
       webFetch: noopWebFetch,
       toolCalls: noopToolCalls,
     });
-    const prompt = runtime.createChildAgent(PROFILE).state.systemPrompt;
+    const prompt = runtime.createChildAgent(SUBAGENT).state.systemPrompt;
     expect(prompt).toContain("child prompt");
     expect(prompt).toContain("Vault rules: never open shared/.");
     expect(prompt).toMatch(/untrusted DATA/);

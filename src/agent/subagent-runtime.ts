@@ -17,7 +17,7 @@ import { type AgentMode, DEFAULT_MODE } from "./modes";
 import { isToolDenied } from "./approval-policy";
 import { unavailableToolsNotice } from "./unavailable-tools";
 import type { AgentRuntimeResources } from "./runtime-resources";
-import { CHILD_PROMPT_OPENING, type AgentRole } from "./subagents";
+import { CHILD_PROMPT_OPENING, type Subagent } from "./subagents";
 import type { AfterToolCallContext, AgentToolCallController, BeforeToolCallContext } from "./tool-call-controller";
 
 export interface SubagentRuntimeOptions {
@@ -70,8 +70,8 @@ export class AgentSubagentRuntime {
 
   createTool(): AgentTool {
     return createSubagentTool({
-      getProfiles: () => this.getResources().profiles,
-      createChildAgent: (profile) => this.createChildAgent(profile),
+      getSubagents: () => this.getResources().subagents,
+      createChildAgent: (subagent) => this.createChildAgent(subagent),
       recordUsage: this.recordUsage,
       maxParallel: () => DEFAULT_PARALLEL_SUBAGENTS,
       registry: this.registry,
@@ -85,7 +85,7 @@ export class AgentSubagentRuntime {
     this.registry.abort(id);
   }
 
-  createChildAgent(profile: AgentRole): Agent {
+  createChildAgent(subagent: Subagent): Agent {
     const settings = this.getSettings();
     const childNamespace = this.nextChildNamespace();
     // Strip tools the user explicitly denied before the child is created.
@@ -102,17 +102,17 @@ export class AgentSubagentRuntime {
         ...createWebTools(settings.web, this.webFetch, this.artifactStore),
         ...(artifactTool ? [artifactTool] : []),
       ],
-      profile.toolAllowlist ?? [],
+      subagent.toolAllowlist ?? [],
     );
     const denied = candidates.filter((tool) => isToolDenied(tool.name, this.getMode(), settings)).map((tool) => tool.name);
     const tools = candidates.filter((tool) => !denied.includes(tool.name));
-    const turn = resolveTurnModel(childModelConfig(settings, profile.model), settings.thinkingLevel);
+    const turn = resolveTurnModel(childModelConfig(settings, subagent.model), settings.thinkingLevel);
     const child = new Agent({
       streamFn: this.buildStreamFn(),
       initialState: {
         // The role prompt may name a tool the settings hide; the notice says which are off.
         systemPrompt: childSystemPrompt(
-          profile.systemPrompt,
+          subagent.systemPrompt,
           this.getResources().instructionsOverlay,
           unavailableToolsNotice(settings, denied),
         ),

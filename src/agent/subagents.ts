@@ -4,7 +4,7 @@
  * not a switchable persona. The child's toolAllowlist is advisory;
  * parent approval/mode still governs.
  */
-export interface AgentRole {
+export interface Subagent {
   /** Unique dispatch name. */
   name: string;
   /** One-line summary shown to the model (in the system prompt) and in the UI. */
@@ -31,7 +31,7 @@ const EXPLORER_PROMPT = `You are an explorer subagent inside Obsidian. You inves
 - You cannot change the vault. Do not propose running other tools.`;
 
 /** Single built-in role: read-only recon. */
-export const BUILTIN_AGENT_ROLES: AgentRole[] = [
+export const BUILTIN_SUBAGENTS: Subagent[] = [
   {
     name: "explorer",
     description: "Read-only explorer: recon a focused question across the vault (and the web when asked) and report sourced findings.",
@@ -42,29 +42,29 @@ export const BUILTIN_AGENT_ROLES: AgentRole[] = [
 
 // Freeze the built-in roster so a caller mutating a returned role cannot
 // escalate the singleton for the rest of the session.
-for (const role of BUILTIN_AGENT_ROLES) {
+for (const role of BUILTIN_SUBAGENTS) {
   Object.freeze(role.toolAllowlist);
   Object.freeze(role);
 }
-Object.freeze(BUILTIN_AGENT_ROLES);
+Object.freeze(BUILTIN_SUBAGENTS);
 
 /** Normalize a dispatch name for lookup: trim + case-insensitive (models capitalize). */
 export function normalizeAgentName(name: string): string {
   return name.trim().toLowerCase();
 }
 
-export function findAgentRole(roles: Pick<AgentRole, "name">[], name: string): AgentRole | undefined {
+export function findSubagent(roles: Pick<Subagent, "name">[], name: string): Subagent | undefined {
   const wanted = normalizeAgentName(name);
-  return (roles as AgentRole[]).find((candidate) => candidate.name.trim().toLowerCase() === wanted);
+  return (roles as Subagent[]).find((candidate) => candidate.name.trim().toLowerCase() === wanted);
 }
 
 /**
  * Load the available subagent roles. Currently the built-in roster only;
- * custom roles are not supported — extend BUILTIN_AGENT_ROLES in code.
+ * custom roles are not supported — extend BUILTIN_SUBAGENTS in code.
  * Returns deep clones so callers cannot mutate the frozen singleton.
  */
-export function loadAgentRoles(): AgentRole[] {
-  return BUILTIN_AGENT_ROLES.map((role) => ({ ...role, toolAllowlist: [...role.toolAllowlist] }));
+export function loadSubagents(): Subagent[] {
+  return BUILTIN_SUBAGENTS.map((role) => ({ ...role, toolAllowlist: [...role.toolAllowlist] }));
 }
 
 /** Strip newlines/control chars and cap length so role text cannot inject prompt structure. */
@@ -72,7 +72,7 @@ function sanitizeRoleText(value: string, maxLength: number): string {
   return value.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLength);
 }
 
-export function formatAgentRolesForSystemPrompt(roles: AgentRole[]): string {
+export function formatSubagentsForSystemPrompt(roles: Subagent[]): string {
   if (roles.length === 0) return "";
   const lines = roles.map(
     (role) => `- **${sanitizeRoleText(role.name, 64)}**: ${sanitizeRoleText(role.description, 200)}`,

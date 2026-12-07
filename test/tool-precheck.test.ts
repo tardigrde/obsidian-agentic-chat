@@ -34,7 +34,7 @@ async function setup(perTool: Record<string, "allow" | "ask" | "deny"> = {}) {
       return { approved: true, remember: false };
     },
     getTools: () => tools,
-    getProfiles: () => [],
+    getSubagents: () => [],
     onUndoApplied: () => undefined,
     subagentRegistry: new SubagentRegistry(),
   });
