@@ -20,7 +20,7 @@ plugins, and MCP servers in one panel.
 | --- | --- |
 | The agent says a note is private, or cannot find it | The note matches an ignore rule. Check **Agent > Ignored files**. |
 | Every write asks for approval | Safe mode asks before each write. Approve it, set a per-tool policy under **Agent > Approval gates**, or toggle Safe/YOLO. YOLO still honors per-tool **ask**/**deny**, and a recursive delete still asks. The mode resets to Safe on start. |
-| A denied tool stays blocked | A per-tool **deny** overrides everything, including YOLO. Change it under **Agent > Approval gates > Per-tool overrides**. |
+| A denied tool stays blocked, or the agent says it does not have a tool | A per-tool **deny** overrides everything, including YOLO, and a denied tool is hidden from the agent. Change it under **Agent > Approval gates > Per-tool overrides**; it is back on the next message. |
 
 ## Cost and context
 
