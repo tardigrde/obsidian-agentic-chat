@@ -13,13 +13,27 @@ export async function sendPrompt(text: string): Promise<void> {
   }, text);
 }
 
+/**
+ * True while a turn of any chat tab is starting or running. It reads the agent
+ * service, not the Stop button: in a live eval the Stop check passed between
+ * two model calls and the run was graded on half a turn (#541).
+ */
+export async function anyTurnInFlight(): Promise<boolean> {
+  return await browser.executeObsidian(({ app }) =>
+    app.workspace.getLeavesOfType("agentic-chat-chat-view").some((leaf) => {
+      const view = leaf.view as unknown as { tabs?: Array<{ service: { isTurnInFlight: () => boolean } }> };
+      return (view.tabs ?? []).some((tab) => tab.service.isTurnInFlight());
+    }),
+  );
+}
+
 export async function waitForTurnEnd(timeoutMs: number): Promise<void> {
   await browser.waitUntil(
     async () => {
-      const stopVisible = await $('[data-ac="stop"]').isDisplayed().catch(() => false);
+      const running = await anyTurnInFlight();
       const approvalOpen = await $('[data-ac="approval"]:not(.is-resolved)').isExisting().catch(() => false);
       const askUserOpen = await $('[data-ac="ask-user"]').isExisting().catch(() => false);
-      return !stopVisible && !approvalOpen && !askUserOpen;
+      return !running && !approvalOpen && !askUserOpen;
     },
     { timeout: timeoutMs, timeoutMsg: "turn did not finish" },
   );

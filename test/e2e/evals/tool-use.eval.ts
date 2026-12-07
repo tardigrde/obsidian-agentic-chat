@@ -13,7 +13,7 @@ import {
 } from "../../../scripts/eval/tool-use-plan";
 import { driveRuns } from "../../../scripts/eval/run-loop";
 import type { McpServerSettings } from "../../../src/mcp/settings";
-import { sendPrompt } from "../dogfood/dogfood-helpers";
+import { anyTurnInFlight, sendPrompt } from "../dogfood/dogfood-helpers";
 
 /**
  * Executes the plan that `scripts/run-tool-use-evals.ts` wrote: one fresh
@@ -627,9 +627,8 @@ async function listSessionPaths(): Promise<string[]> {
 async function waitForTurnOrAskUser(timeoutMs: number): Promise<void> {
   await browser.waitUntil(
     async () => {
-      const stopVisible = await $('[data-ac="stop"]').isDisplayed().catch(() => false);
       const askUserOpen = await $('[data-ac="ask-user"]').isExisting().catch(() => false);
-      return askUserOpen || !stopVisible;
+      return askUserOpen || !(await anyTurnInFlight());
     },
     { timeout: timeoutMs, timeoutMsg: "turn did not finish" },
   );
