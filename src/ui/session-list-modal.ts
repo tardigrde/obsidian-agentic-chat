@@ -147,13 +147,23 @@ export class SessionListModal extends Modal {
     });
   }
 
+  /** True while a delete confirm is open: a second tap must not stack another one. */
+  private confirmingDelete = false;
+
   private async confirmDelete(session: SessionInfo, title: string): Promise<void> {
-    const confirmed = await confirmWithModal(this.app, {
-      title: "Delete conversation?",
-      message: `"${title}" moves to the vault trash. If the trash fails, it is deleted for good.`,
-      confirmText: "Delete",
-      destructive: true,
-    });
+    if (this.confirmingDelete) return;
+    this.confirmingDelete = true;
+    let confirmed: boolean;
+    try {
+      confirmed = await confirmWithModal(this.app, {
+        title: "Delete conversation?",
+        message: `"${title}" moves to the vault trash. If the trash fails, it is deleted for good.`,
+        confirmText: "Delete",
+        destructive: true,
+      });
+    } finally {
+      this.confirmingDelete = false;
+    }
     const index = this.sessions.findIndex((entry) => entry.path === session.path);
     if (!confirmed || index < 0) return;
     // Optimistically drop the row first: keeps the list responsive.
