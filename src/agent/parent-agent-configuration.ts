@@ -14,7 +14,7 @@ export interface AgentParentConfigurationOptions {
   turns: Pick<AgentTurnConfiguration, "buildModelForTurn" | "getActiveModelId" | "thinkingLevelForTurn">;
   runtimeResources: Pick<
     AgentRuntimeResourceState,
-    "buildParentTools" | "composeSystemPrompt" | "getProfiles" | "toolsForNextStep"
+    "prepareTurn" | "getProfiles" | "toolsForNextStep"
   >;
   subagents: Pick<AgentSubagentRuntime, "createTool">;
   toolCalls: Pick<
@@ -40,15 +40,13 @@ export class AgentParentConfigurationRuntime {
       this.options.runtimeResources.getProfiles().length > 0
         ? this.options.subagents.createTool()
         : undefined;
+    const turn = this.options.runtimeResources.prepareTurn(settings, this.options.turns.getActiveModelId(), subagentTool);
     return {
       streamFn: this.options.streams.buildStreamFn(),
-      systemPrompt: this.options.runtimeResources.composeSystemPrompt(
-        settings,
-        this.options.turns.getActiveModelId(),
-      ),
+      systemPrompt: turn.systemPrompt,
       model,
       thinkingLevel: this.options.turns.thinkingLevelForTurn(settings),
-      tools: this.options.runtimeResources.buildParentTools(settings, subagentTool),
+      tools: turn.tools,
       getApiKey: (provider) => apiKeyForProvider(this.options.getSettings(), provider),
       beforeToolCall: (context, signal) => this.options.toolCalls.beforeToolCall(context, signal),
       afterToolCall: (context) => this.options.toolCalls.afterToolCall(context),

@@ -46,7 +46,7 @@ async function writeSuite(evalCase: Record<string, unknown>): Promise<string> {
 function webCase(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: "web.easy.article",
-    prompt: "Read {{fixture}}/article and report the published date.",
+    turns: [{ say: "Read {{fixture}}/article and report the published date.", checks: [] }],
     seed: { files: {} },
     checks: [{ type: "answer_contains", text: "2026-01-05" }],
     ...overrides,
@@ -56,7 +56,7 @@ function webCase(overrides: Record<string, unknown> = {}): Record<string, unknow
 function makeCase(overrides: Partial<ToolUseCase> = {}): ToolUseCase {
   return {
     id: "web.easy.article",
-    prompt: "Read {{fixture}}/article and report the published date.",
+    turns: [{ say: "Read {{fixture}}/article and report the published date.", checks: [] }],
     seed: { files: {}, binaryFiles: {} },
     checks: [],
     ...overrides,
@@ -66,15 +66,15 @@ function makeCase(overrides: Partial<ToolUseCase> = {}): ToolUseCase {
 describe("fixture helpers", () => {
   it("replaces every placeholder with the base URL", () => {
     const [expanded] = expandFixturePlaceholders(
-      [makeCase({ prompt: "Compare {{fixture}}/article with {{fixture}}/article-v2." })],
+      [makeCase({ turns: [{ say: "Compare {{fixture}}/article with {{fixture}}/article-v2.", checks: [] }] })],
       "http://localhost:4321",
     );
 
-    expect(expanded.prompt).toBe("Compare http://localhost:4321/article with http://localhost:4321/article-v2.");
+    expect(expanded.turns[0].say).toBe("Compare http://localhost:4321/article with http://localhost:4321/article-v2.");
   });
 
   it("returns a case without a placeholder unchanged", () => {
-    const original = makeCase({ prompt: "Answer from the vault only." });
+    const original = makeCase({ turns: [{ say: "Answer from the vault only.", checks: [] }] });
 
     const [expanded] = expandFixturePlaceholders([original], "http://localhost:4321");
 
@@ -82,7 +82,7 @@ describe("fixture helpers", () => {
   });
 
   it("refuses a placeholder prompt when no base URL is available", () => {
-    const evalCase = makeCase({ id: "web.hard.missing", prompt: "Fetch {{fixture}}/article." });
+    const evalCase = makeCase({ id: "web.hard.missing", turns: [{ say: "Fetch {{fixture}}/article.", checks: [] }] });
 
     expect(() => expandFixturePlaceholders([evalCase], undefined)).toThrow(
       /Case web\.hard\.missing uses \{\{fixture\}\} in its prompt, but no fixture server base URL is available\./,
@@ -91,9 +91,9 @@ describe("fixture helpers", () => {
 
   it("detects a placeholder prompt and an opted-in web setting", () => {
     expect(needsFixture([makeCase()])).toBe(true);
-    expect(needsFixture([makeCase({ prompt: "plain", settings: { "web.enabled": true } })])).toBe(true);
-    expect(needsFixture([makeCase({ prompt: "plain", settings: { "web.enabled": false } })])).toBe(false);
-    expect(needsFixture([makeCase({ prompt: "plain", settings: { ignoredGlobs: "" } })])).toBe(false);
+    expect(needsFixture([makeCase({ turns: [{ say: "plain", checks: [] }], settings: { "web.enabled": true } })])).toBe(true);
+    expect(needsFixture([makeCase({ turns: [{ say: "plain", checks: [] }], settings: { "web.enabled": false } })])).toBe(false);
+    expect(needsFixture([makeCase({ turns: [{ say: "plain", checks: [] }], settings: { ignoredGlobs: "" } })])).toBe(false);
     expect(needsFixture([])).toBe(false);
   });
 });
@@ -110,7 +110,7 @@ describe("fixture wiring in the tool-use runner", () => {
 
   it("marks a case that enables web access as needing the fixture server", async () => {
     const suitePath = await writeSuite(
-      webCase({ prompt: "Fetch the article I saved and report its published date.", settings: { "web.enabled": true } }),
+      webCase({ turns: [{ say: "Fetch the article I saved and report its published date.", checks: [] }], settings: { "web.enabled": true } }),
     );
 
     const result = runDryRun(suitePath);
@@ -122,7 +122,7 @@ describe("fixture wiring in the tool-use runner", () => {
   it("marks a case that enables MCP as needing the fake MCP server", async () => {
     const suitePath = await writeSuite({
       id: "tools.easy.mcp",
-      prompt: "Find the ticket tool and read ticket T-42.",
+      turns: [{ say: "Find the ticket tool and read ticket T-42.", checks: [] }],
       seed: { files: {} },
       settings: { "mcp.enabled": true },
       checks: [{ type: "answer_contains", text: "T-42" }],

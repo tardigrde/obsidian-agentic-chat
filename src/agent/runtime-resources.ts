@@ -32,9 +32,14 @@ import {
   loadAgentRoles,
 } from "./subagents";
 import { DEFAULT_SYSTEM_PROMPT, buildSystemPrompt } from "./system-prompt";
+import { isToolDenied } from "./approval-policy";
+import type { AgentMode } from "./modes";
+import { unavailableToolsNotice } from "./unavailable-tools";
+import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import {
   LoadedToolSet,
   createSearchToolsTool,
+  SEARCH_TOOLS_TOOL_NAME,
   formatDeferredToolsOverlay,
   partitionTools,
 } from "./tool-loading";
@@ -143,29 +148,19 @@ export function composeAgentSystemPrompt(
   selfAwarenessOverlay: string,
   /** The deferred tool catalog (loaded or not); listed so `search_tools` can find them. */
   deferredTools: readonly AgentTool[] = [],
+  /** Tools the user's approval settings deny; they are not in the tool list. */
+  deniedTools: readonly string[] = [],
 ): string {
   const overlays = [
     selfAwarenessOverlay,
     resources.instructionsOverlay,
-    formatAgentRolesForSystemPrompt(resources.profiles),
+    // A denied subagent tool is hidden, so the roles section must not tell the model to use it.
+    deniedTools.includes(SUBAGENT_TOOL_NAME) ? "" : formatAgentRolesForSystemPrompt(resources.profiles),
     pluginSkillTrustBoundary(resources.plugins, settings.plugins.folder),
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
-    webToolsOffNotice(settings),
+    unavailableToolsNotice(settings, deniedTools),
   ];
   return buildSystemPrompt(DEFAULT_SYSTEM_PROMPT, resources.skills, overlays);
-}
-
-/**
- * The model could not tell "web tools are off" from "web tools were cut" and
- * invented a "tool budget" (the PDF chat, 2026-11-22). When web access is off,
- * say so, and say how to turn it on.
- */
-export function webToolsOffNotice(settings: AgenticChatSettings): string {
-  if (settings.web.enabled) return "";
-  return (
-    "Web access is off, so fetch_url, web_search and download_file do not exist (not cut, not deferred). " +
-    "If the user needs the web, say so and tell them to turn on Settings > Advanced > Web access."
-  );
 }
 
 /**
@@ -207,6 +202,8 @@ function pluginSkillTrustBoundary(plugins: LoadedPlugin[], folder?: string): str
 export interface BuildAgentParentToolsOptions {
   app: App;
   settings: AgenticChatSettings;
+  /** Safe or YOLO: with the settings it decides which tools are denied, and so hidden. */
+  mode: AgentMode;
   resources: AgentRuntimeResources;
   readMemo: ReadMemo;
   webFetch: WebFetcher;
@@ -228,12 +225,14 @@ export interface AgentParentTools {
   deferred: AgentTool[];
   /** Every tool, active and deferred, so a later turn can load more without a rebuild. */
   all: AgentTool[];
+  /** Names of the tools the approval settings deny; they are in none of the lists above. */
+  denied: string[];
 }
 
 export function buildAgentParentTools(options: BuildAgentParentToolsOptions): AgentParentTools {
   const loaded = options.loadedTools ?? new LoadedToolSet();
   const artifactTool = createArtifactTool(options.artifactStore);
-  const all = [
+  const built = [
     ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo, options.settings.plugins.folder),
     ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, {
       app: options.app,
@@ -250,12 +249,25 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
     ...createDocumentTools(options.app, options.artifactStore, options.resources.ignoreMatcher),
     ...options.resources.mcpTools,
   ];
-  const { active, deferred } = partitionTools(all, loaded);
+  // A denied tool never runs, so it is not sent: no tokens for it, no wasted
+  // step (#541). The gate uses the same rule; it still catches a call made
+  // with a tool list from before a settings change. A call to a hidden name
+  // (for example from old history) fails as "not found" before the gate.
+  const isDenied = (name: string) => isToolDenied(name, options.mode, options.settings);
+  const denied = built.filter((tool) => isDenied(tool.name)).map((tool) => tool.name);
+  const allowed = denied.length === 0 ? built : built.filter((tool) => !denied.includes(tool.name));
+  if (isDenied(SEARCH_TOOLS_TOOL_NAME)) {
+    // No loader: a deferred tool that is not loaded yet cannot be reached, so
+    // it is neither listed in the prompt catalog nor sent.
+    const { active } = partitionTools(allowed, loaded);
+    return { active, deferred: [], all: active, denied: [...denied, SEARCH_TOOLS_TOOL_NAME] };
+  }
+  const { active, deferred } = partitionTools(allowed, loaded);
   const searchTool = createSearchToolsTool({
-    getDeferredTools: () => partitionTools(all, loaded).deferred,
+    getDeferredTools: () => partitionTools(allowed, loaded).deferred,
     loaded,
   });
-  return { active: [...active, searchTool], deferred, all: [...all, searchTool] };
+  return { active: [...active, searchTool], deferred, all: [...allowed, searchTool], denied };
 }
 
 async function loadRuntimeSkills(

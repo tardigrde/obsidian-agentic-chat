@@ -129,12 +129,16 @@ export function explainRun(runDir: string, select: { caseId?: string; run?: numb
   const summaryPath = path.join(runDir, "summary.json");
   const summary = readJsonIfExists<RunSummary>(summaryPath);
   if (!summary) throw new Error(`no summary.json in ${runDir}`);
-  const plan = readJsonIfExists<{ cases?: Array<{ id: string; prompt?: string }> }>(path.join(runDir, "plan.json"));
+  const plan = readJsonIfExists<{ cases?: Array<{ id: string; prompt?: string; turns?: Array<{ say: string }> }> }>(
+    path.join(runDir, "plan.json"),
+  );
   const picked = pickRun(summary.cases ?? [], select);
   if (!picked) throw new Error(`${notFound(select)} not found in ${summaryPath}`);
 
   const { entry, run } = picked;
-  const prompt = plan?.cases?.find((evalCase) => evalCase.id === entry.id)?.prompt ?? "(no plan.json)";
+  const planned = plan?.cases?.find((evalCase) => evalCase.id === entry.id);
+  // Older plans hold `prompt`; a plan since #541 holds the turns.
+  const prompt = planned?.turns?.map((turn) => turn.say).join("\n\n(next turn) ") ?? planned?.prompt ?? "(no plan.json)";
   const base = path.join(runDir, "results", entry.id, String(run.run));
   const record = readJsonIfExists<RunRecordFile>(`${base}.json`);
   const calls = readCalls(base, record);

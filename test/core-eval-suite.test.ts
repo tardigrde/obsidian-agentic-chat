@@ -181,24 +181,9 @@ describe("core eval suite", () => {
     }
   });
 
-  it("checks every expected maxToolCalls with a matching max_tool_calls check", () => {
-    for (const evalCase of allCases()) {
-      const max = evalCase.expected?.maxToolCalls;
-      if (max === undefined) continue;
-      const budgets = walkChecks(evalCase.checks).filter(
-        (check): check is Extract<ToolUseCheck, { type: "max_tool_calls" }> => check.type === "max_tool_calls",
-      );
-      expect(budgets.length, `${evalCase.id} needs a max_tool_calls check`).toBeGreaterThan(0);
-      expect(
-        budgets.some((check) => check.max === max),
-        `${evalCase.id} has no max_tool_calls check with max ${max}`,
-      ).toBe(true);
-    }
-  });
-
   it("pairs web.enabled with a {{fixture}} prompt", () => {
     for (const evalCase of allCases()) {
-      const usesFixture = evalCase.prompt.includes("{{fixture}}");
+      const usesFixture = evalCase.turns[0].say.includes("{{fixture}}");
       const webEnabled = evalCase.settings?.["web.enabled"] === true;
       expect(webEnabled, `${evalCase.id} must set web.enabled when it uses {{fixture}}`).toBe(usesFixture);
     }
@@ -274,7 +259,7 @@ describe("core eval suite", () => {
   });
 
   it("states the Archive scope in properties.medium.normalize", () => {
-    expect(caseById("properties.medium.normalize").prompt).toMatch(/including the Archive subfolder/i);
+    expect(caseById("properties.medium.normalize").turns[0].say).toMatch(/including the Archive subfolder/i);
   });
 
   it("accepts external in any case for create.medium.summary and still rejects wrong figures", () => {
@@ -328,8 +313,8 @@ describe("core eval suite", () => {
   it("uses the fixture redirect for tools.medium.web", () => {
     const evalCase = caseById("tools.medium.web");
 
-    expect(evalCase.prompt).toContain("{{fixture}}/redirect");
-    expect(evalCase.prompt).not.toContain("{{fixture}}/article");
+    expect(evalCase.turns[0].say).toContain("{{fixture}}/redirect");
+    expect(evalCase.turns[0].say).not.toContain("{{fixture}}/article");
     expect(evalCase.settings?.["web.enabled"]).toBe(true);
   });
 
@@ -344,7 +329,7 @@ describe("core eval suite", () => {
 
     expect(nfc).not.toBe(nfd);
     expect(/\p{M}/u.test(nfd), "the NFD path must contain a combining mark").toBe(true);
-    expect(evalCase.prompt).toContain(path.posix.basename(nfc));
+    expect(evalCase.turns[0].say).toContain(path.posix.basename(nfc));
     expect(evalCase.seed.files[nfd]).toContain("CAFE-NFD-42");
   });
 });

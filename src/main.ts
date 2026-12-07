@@ -24,7 +24,7 @@ import {
 import { AgentService, type ToolApprovalRequest } from "./agent/agent-service";
 import type { UserApprovalChoice } from "./agent/tool-call-controller";
 import type { AskUserHandler } from "./tools/ask-user-tool";
-import { createWindowE2EStreamFn } from "./agent/e2e-stream";
+import { e2eAgentWiring } from "./agent/e2e-stream";
 import { ToolArtifactStore } from "./artifacts/tool-artifact-store";
 import {
   MCP_OAUTH_OBSIDIAN_PROTOCOL_ACTION,
@@ -165,8 +165,7 @@ export default class AgenticChatPlugin extends Plugin {
       sessionManager,
       confirmToolCall: options.confirmToolCall ?? ((request) => this.denyWithoutChatView(request)),
       askUser: options.askUser,
-      streamFn: createWindowE2EStreamFn({ enabled: __AGENTIC_CHAT_ENABLE_E2E_STREAM__ }),
-      loopGuardDisabled: __AGENTIC_CHAT_ENABLE_E2E_STREAM__,
+      ...e2eAgentWiring({ enabled: __AGENTIC_CHAT_ENABLE_E2E_STREAM__ }),
       saveSettings: () => this.saveSettings(),
       pluginService: this.pluginService,
       artifactStore: ToolArtifactStore.forPlugin(this.app, this, {

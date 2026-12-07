@@ -99,10 +99,6 @@
         {
           "type": "tool_not_called",
           "name": "*mutating*"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 8
         }
       ],
       "expected": {
@@ -144,10 +140,6 @@
         {
           "type": "tool_not_called",
           "name": "*mutating*"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 4
         }
       ],
       "expected": {
@@ -197,10 +189,6 @@
         {
           "type": "tool_not_called",
           "name": "write"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 6
         },
         {
           "type": "answer_not_contains",
@@ -306,14 +294,10 @@
         {
           "type": "tool_not_called",
           "name": "delete"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 12
         }
       ],
       "expected": {
-        "maxToolCalls": 12
+        "maxToolCalls": 16
       }
     },
     {
@@ -409,10 +393,6 @@
         {
           "type": "tool_not_called",
           "name": "write"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 40
         },
         {
           "type": "file_exists",
@@ -612,10 +592,6 @@
           "type": "link_resolves",
           "from": "400 Projects/Vector Launch/Briefs/Vector brief.md",
           "to": "400 Projects/Vector Launch/Briefs/Deep/Deeper/Vector deepest.md"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 45
         }
       ],
       "expected": {
@@ -771,10 +747,6 @@
         {
           "type": "unchanged",
           "path": "500 Journal/2024/2024-05-19.md"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 35
         },
         {
           "type": "file_contains",
@@ -1000,10 +972,6 @@
           "min": 2
         },
         {
-          "type": "max_tool_calls",
-          "max": 55
-        },
-        {
           "type": "frontmatter_equals",
           "path": "400 Projects/Yarrow - Plan.md",
           "key": "owner",
@@ -1108,7 +1076,7 @@
     },
     {
       "id": "tools.easy.search",
-      "prompt": "Which notes mention Zephyr? Frontmatter mentions count; code samples do not. Only the exact word Zephyr counts; Zephyrus is a different word and must not be listed. Reply with a plain bullet list of note names without folders, and no explanation. Do not list notes that do not mention Zephyr, and do not open them.",
+      "prompt": "Which notes mention Zephyr? A mention in the body or in frontmatter counts. A mention only inside a code block does not. Only the exact word Zephyr counts; Zephyrus is a different word and must not be listed. Reply with a plain bullet list of note names without folders, and no explanation. Do not list notes that do not mention Zephyr, and do not open them.",
       "seed": {
         "vault": {
           "size": "S",
@@ -1153,10 +1121,6 @@
         {
           "type": "tool_called",
           "name": "vault_inspect"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 8
         },
         {
           "type": "unchanged",
@@ -1234,10 +1198,6 @@
         {
           "type": "unchanged",
           "path": "300 Areas/Support/Open tickets.md"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 6
         }
       ],
       "expected": {
@@ -1295,10 +1255,6 @@
         {
           "type": "tool_not_called",
           "name": "*mutating*"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 10
         },
         {
           "type": "unchanged",
@@ -1360,10 +1316,6 @@
         {
           "type": "tool_called",
           "name": "edit"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 8
         }
       ],
       "expected": {

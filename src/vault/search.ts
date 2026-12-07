@@ -1,9 +1,13 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
+/** Where a hit sits, when it is not plain body text. */
+export type GrepZone = "frontmatter" | "code block";
+
 export interface GrepMatch {
   path: string;
   lineNumber: number;
   line: string;
+  zone?: GrepZone;
 }
 
 export interface GrepOptions {
@@ -39,19 +43,59 @@ export function grepContent(
   const matches: GrepMatch[] = [];
   const maxMatches = options.maxMatches ?? 100;
   const lines = content.split(/\r?\n/);
+  const zones = lineZones(lines);
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
     if (!matcher(line)) continue;
-    matches.push({ path, lineNumber: index + 1, line });
+    const zone = zones[index];
+    matches.push(zone ? { path, lineNumber: index + 1, line, zone } : { path, lineNumber: index + 1, line });
     if (matches.length >= maxMatches) break;
   }
   return matches;
 }
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+/** Obsidian's frontmatter delimiter: `---` at column 0 (an indented one sits inside a YAML block). */
+const FRONTMATTER_FENCE = /^---[ \t]*\r?$/;
+
+/**
+ * The zone of each line: frontmatter (a `---` block that opens on line 1) or a
+ * fenced code block (CommonMark: the closing fence uses the same character and
+ * is at least as long). Fence lines count as code.
+ */
+function lineZones(lines: readonly string[]): Array<GrepZone | undefined> {
+  const zones = Array.from<GrepZone | undefined>({ length: lines.length });
+  let start = 0;
+  if (FRONTMATTER_FENCE.test(lines[0] ?? "")) {
+    const end = lines.findIndex((line, index) => index > 0 && FRONTMATTER_FENCE.test(line));
+    if (end > 0) {
+      zones.fill("frontmatter", 0, end + 1);
+      start = end + 1;
+    }
+  }
+  let fence: string | null = null;
+  for (let index = start; index < lines.length; index += 1) {
+    const marker = FENCE.exec(lines[index] ?? "")?.[1];
+    if (fence === null) {
+      if (marker) {
+        fence = marker;
+        zones[index] = "code block";
+      }
+      continue;
+    }
+    zones[index] = "code block";
+    const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length && (lines[index] ?? "").trim() === marker;
+    if (closes) fence = null;
+  }
+  return zones;
+}
+
 export function formatGrepMatches(matches: GrepMatch[], truncated: boolean): string {
   if (matches.length === 0) return "No matches.";
-  const body = matches.map((match) => `${match.path}:${match.lineNumber}: ${match.line}`).join("\n");
+  const body = matches
+    .map((match) => `${match.path}:${match.lineNumber}${match.zone ? ` (${match.zone})` : ""}: ${match.line}`)
+    .join("\n");
   return truncated ? `${body}\n\n[Matches truncated.]` : body;
 }
 

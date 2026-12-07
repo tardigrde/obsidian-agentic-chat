@@ -34,6 +34,7 @@ import {
   needsMcpFixture,
   needsFixture,
   parseRunRecord,
+  plannedTurnCount,
   planRuns,
   shardPlan,
   selectCases,
@@ -502,7 +503,8 @@ async function runShards(
   shards: ToolUsePlan[],
   options: { outDir: string; planPath: string; vaultPath: string; resultsDir: string; apiKey: string; turnTimeoutMs: number },
 ): Promise<number> {
-  const timeoutFor = (plan: ToolUsePlan) => Math.max(MIN_SPEC_TIMEOUT_MS, plan.runs.length * options.turnTimeoutMs + SPEC_OVERHEAD_MS);
+  const timeoutFor = (plan: ToolUsePlan) =>
+    Math.max(MIN_SPEC_TIMEOUT_MS, plannedTurnCount(plan) * options.turnTimeoutMs + SPEC_OVERHEAD_MS);
   if (shards.length === 1) {
     return runSpec({ ...options, timeoutMs: timeoutFor(shards[0]), build: true });
   }

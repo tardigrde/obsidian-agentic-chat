@@ -111,6 +111,7 @@ describe("tool catalog", () => {
       },
     }) as unknown as AgentTool;
     const { all } = buildAgentParentTools({
+      mode: "safe",
       app: { vault: {}, workspace: {} } as unknown as App,
       settings: { ...DEFAULT_SETTINGS, web: { ...DEFAULT_SETTINGS.web, enabled: true } },
       resources: {

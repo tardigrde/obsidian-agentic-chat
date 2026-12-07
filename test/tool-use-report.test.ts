@@ -16,7 +16,7 @@ const PRICES = { input: 1e-6, output: 2e-6, cacheRead: 0 };
 
 const CASE: ToolUseCase = {
   id: "case.one",
-  prompt: "Say done and keep a.md.",
+  turns: [{ say: "Say done and keep a.md.", checks: [] }],
   seed: { files: { "a.md": "A" }, binaryFiles: {} },
   checks: [
     { type: "answer_contains", text: "done" },

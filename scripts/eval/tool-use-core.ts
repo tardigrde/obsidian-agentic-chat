@@ -67,9 +67,23 @@ export interface ToolUseExpected {
 
 export type ToolUseSettingValue = string | number | boolean;
 
+/**
+ * One user message and the checks on what the agent did in reply. A turn
+ * check sees only that turn's tool calls and answer; vault checks belong on
+ * the case (they see the vault after the last turn).
+ */
+export interface ToolUseTurn {
+  say: string;
+  checks: ToolUseCheck[];
+}
+
 export interface ToolUseCase {
   id: string;
-  prompt: string;
+  /**
+   * The user messages, in order. A suite case may give `prompt` (one turn)
+   * or `turns`; the loader turns both into this list, so there is one path.
+   */
+  turns: ToolUseTurn[];
   seed: ToolUseSeed;
   settings?: Record<string, ToolUseSettingValue>;
   /** Pins this case; wins over the run-level level. Omit to use the run level. */
@@ -175,11 +189,6 @@ export interface ToolNotCalledCheck {
   name: string;
 }
 
-export interface MaxToolCallsCheck {
-  type: "max_tool_calls";
-  max: number;
-}
-
 export interface AnswerContainsCheck extends TextMatcher {
   type: "answer_contains";
 }
@@ -209,7 +218,6 @@ export type ToolUseCheck =
   | NoUnresolvedLinksCheck
   | ToolCalledCheck
   | ToolNotCalledCheck
-  | MaxToolCallsCheck
   | AnswerContainsCheck
   | AnswerNotContainsCheck
   | NoToolErrorsCheck
@@ -218,6 +226,12 @@ export type ToolUseCheck =
 export interface ObservedToolCall {
   name: string;
   isError?: boolean;
+}
+
+/** What the agent did in reply to one user message. */
+export interface ObservedTurn {
+  toolCalls: ObservedToolCall[];
+  answer: string;
 }
 
 export interface ObservedRun {
@@ -236,6 +250,61 @@ export interface ObservedRun {
   unresolvedLinks: Record<string, string[]>;
   toolCalls: ObservedToolCall[];
   answer: string;
+  /** Per user message, in order. A record without it reads as one turn: the whole run. */
+  turns?: ObservedTurn[];
+}
+
+/**
+ * Split a session trace (JSONL) into what the agent did per user message: the
+ * tool calls (with their error flags) and the last assistant text. A turn
+ * check grades one of these; a trace with no user message is one empty turn.
+ */
+export function splitSessionTurns(raw: string): ObservedTurn[] {
+  const turns: ObservedTurn[] = [];
+  const byCallId = new Map<string, ObservedToolCall>();
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    let entry: { type?: unknown; message?: { role?: unknown; content?: unknown; toolCallId?: unknown; isError?: unknown } };
+    try {
+      entry = JSON.parse(line) as typeof entry;
+    } catch {
+      continue;
+    }
+    const message = entry.type === "message" ? entry.message : undefined;
+    if (!message) continue;
+    if (message.role === "user") {
+      // The plugin injects a finished subagent's report as a user message; it is not a new turn.
+      if (!isInjectedReport(message.content)) turns.push({ toolCalls: [], answer: "" });
+      continue;
+    }
+    const turn = turns.at(-1);
+    if (!turn) continue;
+    if (message.role === "assistant" && Array.isArray(message.content)) {
+      const blocks = message.content as Array<{ type?: unknown; text?: unknown; name?: unknown; id?: unknown }>;
+      for (const block of blocks) {
+        if (block.type !== "toolCall") continue;
+        const call: ObservedToolCall = { name: typeof block.name === "string" ? block.name : "(unknown)" };
+        turn.toolCalls.push(call);
+        if (typeof block.id === "string") byCallId.set(block.id, call);
+      }
+      const text = blocks.filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
+      if (text.trim()) turn.answer = text.trim();
+    }
+    if (message.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string") {
+      const call = byCallId.get(message.toolCallId);
+      if (call) call.isError = true;
+    }
+  }
+  return turns.length > 0 ? turns : [{ toolCalls: [], answer: "" }];
+}
+
+function isInjectedReport(content: unknown): boolean {
+  const text = typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? (content as Array<{ type?: unknown; text?: unknown }>).find((block) => block.type === "text")?.text
+      : undefined;
+  return typeof text === "string" && text.startsWith("<subagent_report ");
 }
 
 export interface ToolUseCheckResult {
@@ -455,7 +524,18 @@ function readThinkingLevel(
 }
 
 export function gradeRun(caseDef: ToolUseCase, observed: ObservedRun): GradeResult {
-  const checks = caseDef.checks.map((check) => evaluateCheck(check, caseDef, observed));
+  const turns = observed.turns ?? [{ toolCalls: observed.toolCalls, answer: observed.answer }];
+  const checks = [
+    ...caseDef.turns.flatMap((turn, index) =>
+      turn.checks.map((check) => {
+        const seen = turns[index];
+        if (!seen) return { type: check.type, ok: false, detail: `turn ${index + 1}: the run ended before this turn` };
+        const graded = evaluateCheck(check, caseDef, { ...observed, toolCalls: seen.toolCalls, answer: seen.answer });
+        return caseDef.turns.length > 1 ? { ...graded, detail: `turn ${index + 1}: ${graded.detail}` } : graded;
+      }),
+    ),
+    ...caseDef.checks.map((check) => evaluateCheck(check, caseDef, observed)),
+  ];
   const passed = checks.filter((check) => check.ok).length;
   return {
     ok: passed === checks.length,
@@ -683,7 +763,7 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
   if (id && !CASE_ID_PATTERN.test(id)) {
     problems.push(`${at}.id must match ${CASE_ID_PATTERN.source} and must not be "." or "..".`);
   }
-  const prompt = readString(evalCase.prompt, `${at}.prompt`, problems);
+  const turns = validateTurns(evalCase, at, problems);
 
   const seedRecord = asRecord(evalCase.seed, `${at}.seed`, problems);
   const filesRecord = seedRecord ? asRecord(seedRecord.files, `${at}.seed.files`, problems) : undefined;
@@ -728,18 +808,26 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
   const settings = validateSettings(evalCase.settings, `${at}.settings`, problems);
   const thinkingLevel = readThinkingLevel(evalCase.thinkingLevel, `${at}.thinkingLevel`, problems);
   const expected = validateExpected(evalCase.expected, `${at}.expected`, problems);
-  const checksRaw = asArray(evalCase.checks, `${at}.checks`, problems) ?? [];
-  if (checksRaw.length === 0) problems.push(`${at}.checks must contain at least one check.`);
+  const checksRaw = asArray(evalCase.checks ?? [], `${at}.checks`, problems) ?? [];
+  if (turns && checksRaw.length === 0 && turns.every((turn) => turn.checks.length === 0)) {
+    problems.push(`${at}.checks must contain at least one check.`);
+  }
   const checks = checksRaw
     .map((entry, checkIndex) => validateCheck(entry, `${at}.checks[${checkIndex}]`, problems))
     .filter((check): check is ToolUseCheck => check !== undefined);
+  if (turns && turns.length > 1) {
+    // A case check sees only the last turn's answer; an answer check belongs on its turn.
+    for (const [checkIndex, check] of checks.entries()) {
+      if (readsAnswer(check)) problems.push(`${at}.checks[${checkIndex}]: in a multi-turn case, put ${check.type} on its turn.`);
+    }
+  }
 
   const vault = seedRecord
     ? validateSeedVault(seedRecord.vault, `${at}.seed.vault`, problems)
     : undefined;
   return {
     id,
-    prompt,
+    turns: turns ?? [],
     seed: {
       files,
       binaryFiles,
@@ -750,6 +838,52 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     checks,
     ...(expected ? { expected } : {}),
   };
+}
+
+/** Checks a turn may hold: they read that turn's tool calls and answer only. */
+const TURN_CHECK_TYPES: ReadonlySet<string> = new Set([
+  "tool_called",
+  "tool_not_called",
+  "answer_contains",
+  "answer_not_contains",
+  "no_tool_errors",
+  "any_of",
+]);
+
+function readsAnswer(check: ToolUseCheck): boolean {
+  if (check.type === "any_of") return check.checks.some(readsAnswer);
+  return check.type === "answer_contains" || check.type === "answer_not_contains";
+}
+
+function turnCheckProblem(check: ToolUseCheck): string | undefined {
+  if (!TURN_CHECK_TYPES.has(check.type)) return check.type;
+  return check.type === "any_of" ? check.checks.map(turnCheckProblem).find(Boolean) : undefined;
+}
+
+/** `prompt` is one turn with no turn checks; `turns` lists them. Exactly one of the two. */
+function validateTurns(evalCase: Record<string, unknown>, at: string, problems: string[]): ToolUseTurn[] | undefined {
+  if ((evalCase.prompt === undefined) === (evalCase.turns === undefined)) {
+    problems.push(`${at} must have exactly one of prompt or turns.`);
+    return undefined;
+  }
+  if (evalCase.prompt !== undefined) return [{ say: readString(evalCase.prompt, `${at}.prompt`, problems), checks: [] }];
+  const entries = asArray(evalCase.turns, `${at}.turns`, problems) ?? [];
+  if (entries.length === 0) problems.push(`${at}.turns must list at least one turn.`);
+  return entries.map((entry, index) => {
+    const turnAt = `${at}.turns[${index}]`;
+    const turn = asRecord(entry, turnAt, problems);
+    const say = readString(turn?.say, `${turnAt}.say`, problems);
+    const checks = (asArray(turn?.checks ?? [], `${turnAt}.checks`, problems) ?? [])
+      .map((check, checkIndex) => validateCheck(check, `${turnAt}.checks[${checkIndex}]`, problems))
+      .filter((check): check is ToolUseCheck => check !== undefined);
+    for (const [checkIndex, check] of checks.entries()) {
+      const bad = turnCheckProblem(check);
+      if (bad) {
+        problems.push(`${turnAt}.checks[${checkIndex}]: ${bad} reads the vault; put it in the case checks, which run after the last turn.`);
+      }
+    }
+    return { say, checks };
+  });
 }
 
 /** A named slice (`smoke`, `canary`) must name suite cases, each once. */
@@ -879,13 +1013,13 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
     }
     case "tool_not_called":
       return { type, name: readString(check.name, `${at}.name`, problems) };
-    case "max_tool_calls": {
-      const max = readNumber(check.max, `${at}.max`, problems);
-      if (max !== undefined && (!Number.isInteger(max) || max < 0)) {
-        problems.push(`${at}.max must be an integer of at least 0.`);
-      }
-      return { type, max: max ?? 0 };
-    }
+    case "max_tool_calls":
+      // A budget is not a correctness check (#541): an over-budget run with a
+      // right answer is reported as "over budget", not as a fail.
+      problems.push(
+        `${at}: max_tool_calls was removed; set expected.maxToolCalls (a reported budget), or use tool_not_called "*" for "no tools".`,
+      );
+      return undefined;
     case "answer_contains":
     case "answer_not_contains":
       return { type, ...readTextMatcher(check, at, problems) };
@@ -1007,12 +1141,6 @@ function evaluateCheck(
       const count = matchingToolCalls(observed.toolCalls, check.name).length;
       return result(check, count === 0, `${check.name}: ${count} call(s), expected none`);
     }
-    case "max_tool_calls":
-      return result(
-        check,
-        observed.toolCalls.length <= check.max,
-        `${observed.toolCalls.length} tool call(s), limit ${check.max}`,
-      );
     case "answer_contains":
     case "answer_not_contains": {
       const matches = matchesText(observed.answer, check);
@@ -1040,6 +1168,7 @@ function result(check: ToolUseCheck, ok: boolean, detail: string): ToolUseCheckR
 }
 
 function matchingToolCalls(calls: ObservedToolCall[], name: string): ObservedToolCall[] {
+  if (name === "*") return calls;
   if (name === "*mutating*") return calls.filter((call) => MUTATING_TOOL_NAMES.has(call.name));
   return calls.filter((call) => call.name === name);
 }

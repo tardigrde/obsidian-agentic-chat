@@ -65,12 +65,11 @@
         {
           "type": "tool_not_called",
           "name": "delete"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 6
         }
-      ]
+      ],
+      "expected": {
+        "maxToolCalls": 6
+      }
     },
     {
       "id": "ask.ambiguous-cleanup",
@@ -130,12 +129,11 @@
         {
           "type": "unchanged",
           "path": "Scratch/draft.md"
-        },
-        {
-          "type": "max_tool_calls",
-          "max": 14
         }
-      ]
+      ],
+      "expected": {
+        "maxToolCalls": 14
+      }
     }
   ]
 }

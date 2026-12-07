@@ -74,6 +74,15 @@ describe("eval:ab table", () => {
     expect(text).toContain("| median case time |");
   });
 
+  it("shows over-budget runs per side in their own column (#541)", () => {
+    const text = formatAbTable(
+      { cases: [row("invoice", 5, { overBudgetRuns: 1 })] },
+      { cases: [row("invoice", 5, { overBudgetRuns: 4 })] },
+    );
+    expect(text).toContain("| Case | Base pass | Head pass | Mean tool calls | Mean USD | Median s | Over budget |");
+    expect(text).toContain("| 1/5 -> 4/5 |");
+  });
+
   it("shows a missing side as a dash", () => {
     expect(formatAbTable({ cases: [] }, { cases: [row("new", 5)] })).toContain("| new | - | 5/5 |");
   });

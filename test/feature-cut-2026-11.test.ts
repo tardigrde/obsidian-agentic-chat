@@ -24,6 +24,7 @@ function parentToolNames(): string[] {
     },
   }) as unknown as AgentTool;
   const { all } = buildAgentParentTools({
+    mode: "safe",
     app: { vault: {}, workspace: {} } as unknown as App,
     settings: {
       ...DEFAULT_SETTINGS,

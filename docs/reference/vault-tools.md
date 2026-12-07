@@ -9,7 +9,7 @@ Paths that match an **Ignored paths** rule stay out of listings and search resul
 | Tool | What it does |
 | --- | --- |
 | `read` | Read a note, bounded by `startLine` and `endLine`, or by a start line `offset` and a line `limit`. |
-| `vault_inspect` | Actions: `list` (a folder), `search` (file names and contents), `active_note`, `local_graph` (link neighborhood), `properties` (YAML frontmatter). |
+| `vault_inspect` | Actions: `list` (a folder), `search` (file names and contents; a hit in frontmatter or a fenced code block is marked `(frontmatter)` or `(code block)`), `active_note`, `local_graph` (link neighborhood), `properties` (YAML frontmatter). |
 
 Read-only tools need no approval; an explicit per-tool ask or deny still applies.
 

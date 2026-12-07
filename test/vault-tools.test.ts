@@ -265,7 +265,7 @@ describe("vault_inspect", () => {
       path: "Projects",
     });
 
-    expect(text).toContain("File name matches (1):\nProjects/Needle.md");
+    expect(text).toContain("File name matches (1, all shown):\nProjects/Needle.md");
     expect(text).toContain("Projects/Other.md:1: second needle");
     expect(text).not.toContain("Private");
     expect(details).toMatchObject({
@@ -338,6 +338,19 @@ describe("vault_inspect", () => {
 });
 
 describe("search", () => {
+  // A live run repeated one search 9 times: it read "Content matches (10)" as
+  // a cap of 10 and wanted more (#541). The header says whether it is complete.
+  it("says whether the matches are complete, and how to get the rest", async () => {
+    const app = makeApp({
+      files: { "a.md": { content: "needle\nneedle\nneedle" }, "needle-1.md": { content: "" }, "needle-2.md": { content: "" } },
+    });
+    const full = (await run(getTool(app, "search"), { query: "needle" })).text;
+    expect(full).toContain("Content matches (3, all shown):");
+    const cut = (await run(getTool(app, "search"), { query: "needle", maxMatches: 2, maxResults: 1 })).text;
+    expect(cut).toContain("File name matches (2, first 1 shown; raise maxResults for more):");
+    expect(cut).toContain("Content matches (first 2 shown; more exist: raise maxMatches or narrow the query):");
+  });
+
   it("searches file names and contents through one default tool while hiding ignored paths", async () => {
     const app = makeApp({
       files: {
@@ -352,8 +365,8 @@ describe("search", () => {
       path: "Projects",
     });
 
-    expect(text).toContain("File name matches (1):\nProjects/Needle.md");
-    expect(text).toContain("Content matches (2):");
+    expect(text).toContain("File name matches (1, all shown):\nProjects/Needle.md");
+    expect(text).toContain("Content matches (2, all shown):");
     expect(text).toContain("Projects/Needle.md:1: first needle");
     expect(text).toContain("Projects/Other.md:1: second needle");
     expect(text).not.toContain("Private");

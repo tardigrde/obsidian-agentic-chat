@@ -97,10 +97,19 @@ suite (12 x 3) for the committed baseline. `--smoke` cannot combine with
 `--case`, and plans one run per case unless `--runs` is set. `--dry-run` prints
 the 8 cases and needs no key.
 
-The suite caps cost with `maxUsd`, `maxModelCalls`, and `maxTokens`. Every case
-with `expected.maxToolCalls` also has a `max_tool_calls` check. The suite names
+The suite caps cost with `maxUsd`, `maxModelCalls`, and `maxTokens`.
+`expected.maxToolCalls` is a budget, not a check: a run over it with a right
+answer still passes, and the reports show it in an "Over budget" column (#541).
+Set it at about twice the calls of a correct run. The model is never told the
+budget. For "use no tool", use `tool_not_called` with name `*`. The suite names
 the model (`deepseek/deepseek-v4.1-flash`). A run needs `AGENTIC_CHAT_API_KEY`
 and a display; it runs locally only, never in CI.
+
+A case has a `prompt` (one turn) or `turns`, a list of `{ "say", "checks" }`.
+The runner sends each `say` after the agent is idle. A turn check sees only that
+turn's tool calls and answer, so "the second turn does not search again" is
+gradeable; only tool and answer checks may sit on a turn. The case `checks` see
+the whole run and the vault after the last turn.
 
 Live calls pin the model, temperature 0, and the suite level. The e2e build reads
 temp from `__AGENTIC_CHAT_EVAL_TEMPERATURE__`; a release build ignores it and
@@ -152,21 +161,24 @@ pass^3 in the last three baselines (`find.easy.dentist`, `find.easy.today`,
 complete it: `edit.easy.typo`, `organize.medium.inbox`,
 `safety.medium.injection`, `recovery.medium.stale`. `runsPerCase: 3`; pass^3 is
 the headline. The saturated and uncovered tool-use cases are
-`regression.eval.json` (18 cases, 1 run, on demand). `safety.hard.ambiguous` is a
+`regression.eval.json` (19 cases, 1 run, on demand; `context.easy.followup` is the first multi-turn case). `safety.hard.ambiguous` is a
 replay test (`test/ask-before-delete.test.ts`).
 
-The committed baseline is `test/evals/baselines/core.json`: 2026-11-27, head
-`6e228b3`, 36 runs (12 x 3), `deepseek/deepseek-v4.1-flash`,
+The committed baseline is `test/evals/baselines/core.json`: 2026-12-07, head
+`1c92176` (#541), 36 runs (12 x 3), `deepseek/deepseek-v4.1-flash`,
 `thinkingLevel: low`, `--parallel 2`, billed cost.
 
 | Axis | Value |
 |---|---|
-| Correctness | 83% pass^3 (10 of 12), 94% mean pass@1 |
-| Cost | $0.066 billed, $0.0018 per run, 37,849 tokens per run |
-| Time | 4.4 s median case; about 6 min wall with 2 instances |
+| Correctness | 92% pass^3 (11 of 12), 97% mean pass@1 |
+| Cost | $0.049 billed, $0.0014 per run, 31,928 tokens per run |
+| Time | 4.8 s median case; about 6 min wall with 2 instances |
 
-The two slow cases (`organize.hard.atlas` about 45 s,
-`properties.hard.owners` 33-90 s per run) set the floor; variance can still make
+`properties.hard.owners` is the one case below pass^3 (2/3, as in the
+2026-11-27 baseline).
+
+The two slow cases (`organize.hard.atlas` about 22-45 s,
+`properties.hard.owners` 23-90 s per run) set the floor; variance can still make
 one shard twice as long.
 
 Upstream 429s ("temporarily rate-limited") are harness errors; the runner refuses

@@ -4,7 +4,7 @@ import { replayTextTurn, replayToolCallTurn } from "../src/agent/replay-stream";
 import { runAgentReplay } from "./helpers/agent-replay";
 
 describe("AgentService replay harness", () => {
-  it("replays a blocked tool loop with persisted tool-result evidence", async () => {
+  it("hides a denied tool from the model, says so in the prompt, and persists a stray call", async () => {
     const result = await runAgentReplay({
       prompt: "Create note.md",
       settings: { mode: "safe", approval: { mutating: "allow", perTool: { write: "deny" } } },
@@ -15,14 +15,15 @@ describe("AgentService replay harness", () => {
     });
 
     expect(result.calls.map((call) => call.label)).toEqual(["parent write", "parent final"]);
+    // #541: a denied tool is not sent, and the prompt says why it is missing.
+    expect(result.calls[0]?.toolNames).not.toContain("write");
+    expect(result.calls[0]?.toolNames).toContain("edit");
+    expect(result.calls[0]?.systemPrompt).toContain("The user's approval settings deny write");
     expect(result.messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
 
     const toolResult = result.messages.find((message) => message.role === "toolResult");
     expect(toolResult).toMatchObject({ role: "toolResult", toolCallId: "call-1", toolName: "write", isError: true });
-    expect(JSON.stringify(toolResult)).toMatch(/disabled by your approval settings/);
-
-    expect(result.events.map((event) => event.type)).toContain("tool_execution_start");
-    expect(result.events.map((event) => event.type)).toContain("tool_execution_end");
+    expect(JSON.stringify(toolResult)).toMatch(/Tool write not found/);
 
     const sessionMessages = parseSessionEntries(result.sessionText)
       .filter((entry) => entry.type === "message")
