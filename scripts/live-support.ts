@@ -333,6 +333,14 @@ export async function readTimeline(outDir: string): Promise<TimelineEntry[]> {
   }
 }
 
+/**
+ * `-ss` goes before `-i`: ffmpeg then jumps near the time and decodes a short
+ * piece. After `-i` it decodes the whole video up to the time, for every frame.
+ */
+export function frameArgs(mp4: string, seconds: number | string, target: string): string[] {
+  return ["-y", "-loglevel", "error", "-ss", String(seconds), "-i", mp4, "-frames:v", "1", "-q:v", "2", target];
+}
+
 export async function extractFrames(
   binary: string,
   mp4: string,
@@ -349,7 +357,7 @@ export async function extractFrames(
     const target = path.join(shotsDir, name);
     await run( // NOSONAR:S9382 -- run ffmpeg one frame at a time; parallel seeks contend for CPU.
       binary,
-      ["-y", "-loglevel", "error", "-i", mp4, "-ss", String(entry.t), "-frames:v", "1", "-q:v", "2", target],
+      frameArgs(mp4, entry.t, target),
       { allowFailure: true, quiet: true },
     );
     if (existsSync(target)) files.push(path.join("shots", name));
