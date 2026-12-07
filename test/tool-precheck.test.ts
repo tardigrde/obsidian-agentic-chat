@@ -78,14 +78,29 @@ describe("tool precheck: a call that cannot work shows no approval card", () => 
   });
 
   it("a call that can work still asks, and a prechecked tool never changes the vault", async () => {
-    const { controller, requests, tools } = await setup();
+    const { controller, requests, tools, vault } = await setup();
+    const snapshot = () =>
+      vault
+        .getAllLoadedFiles()
+        .map((entry) => `${entry.path}=${entry instanceof TFile ? vault.contentOf(entry.path) : "/"}`)
+        .sort();
+    const before = snapshot();
     const ok = await controller.beforeToolCall({ toolCall: { id: "5", name: "rename" }, args: { path: "a.md", newPath: "c.md" } });
     expect(ok).toBeUndefined();
     expect(requests).toHaveLength(1);
-    // The precheck reads only: a.md is still where it was.
-    const rename = precheckOf(tools, "rename");
-    expect(await rename?.({ path: "a.md", newPath: "c.md" })).toBeNull();
-    expect(tools.find((tool) => tool.name === "rename")).toBeDefined();
+    // Every precheck that passes reads only: the vault is the same before the approval card.
+    const workingCalls: Array<[string, unknown]> = [
+      ["write", { path: "new.md", content: "x" }],
+      ["edit", { path: "a.md", edits: [{ oldText: "hello", newText: "bye" }] }],
+      ["rename", { path: "a.md", newPath: "c.md" }],
+      ["delete", { path: "b.md" }],
+    ];
+    const withPrecheck = tools.filter((tool) => precheckOf(tools, tool.name)).map((tool) => tool.name).sort();
+    expect(withPrecheck).toEqual(workingCalls.map(([name]) => name).sort());
+    for (const [name, args] of workingCalls) {
+      expect(await precheckOf(tools, name)?.(args), name).toBeNull();
+      expect(snapshot(), name).toEqual(before);
+    }
   });
 
   it("tools without a precheck are left alone", async () => {

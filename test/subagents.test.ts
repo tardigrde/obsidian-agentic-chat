@@ -449,6 +449,23 @@ describe("createSubagentTool (background, U5 #1)", () => {
     expect(child).toMatchObject({ status: "done", summary: "real answer" });
   });
 
+  it("keeps a child's complete, billed answer when the spend cap stops it while that answer is billed (SC-3)", async () => {
+    let capHit = false;
+    const h = harness({
+      createChildAgent: () => makeChild(childStreamFn("complete answer")),
+      // The final message's usage crosses the cap: the cap stops every child at that moment.
+      recordUsage: () => {
+        if (capHit) return;
+        capHit = true;
+        h.registry.abortAll("Stopped by the spend cap");
+      },
+    });
+    const { child, report } = await h.run("call-race", { agent: "researcher", task: "quick" });
+    expect(capHit).toBe(true);
+    expect(child).toMatchObject({ status: "done", summary: "complete answer" });
+    expect(report.text).toContain("complete answer");
+  });
+
   it("reports per-child duration and token/cost usage once a child settles", async () => {
     const h = harness({ createChildAgent: () => makeChild(childStreamFn("measured")) });
     const { child } = await h.run("call-u", { agent: "researcher", task: "t" });
@@ -548,13 +565,16 @@ describe("createSubagentTool (background, U5 #1)", () => {
     h.registry.abortAll();
   });
 
-  it("a cleared session stops its children and gets no report from them", async () => {
-    const h = harness({ createChildAgent: () => makeChild(hangingStreamFn()) });
+  it("a cleared session stops its children and gets no report or bill from them", async () => {
+    const billed: unknown[] = [];
+    const h = harness({ createChildAgent: () => makeChild(hangingStreamFn()), recordUsage: (usage) => billed.push(usage) });
     await h.tool.execute("x-1", { agent: "researcher", task: "long" }, undefined);
     await tick();
     h.registry.clear();
     await tick(50);
     expect(h.reports).toHaveLength(0);
+    // The stopped child's last message arrives after the clear: it must not charge the new conversation.
+    expect(billed).toEqual([]);
     expect(h.registry.isRunning("sa-1")).toBe(false);
     expect(h.registry.retainedCount).toBe(0);
   });

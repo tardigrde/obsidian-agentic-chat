@@ -7,6 +7,7 @@ import { reconcileMovedMcpServers } from "../src/mcp/server-state";
 import { mergeSettings } from "../src/settings-schema";
 import { retiredCommandHint } from "../src/ui/commands";
 import { captureUndo } from "../src/agent/undo";
+import { SubagentRegistry } from "../src/tools/subagent-tool";
 import { AgentToolCallController } from "../src/agent/tool-call-controller";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 
@@ -79,22 +80,40 @@ describe("mutating vault tools", () => {
 });
 
 describe("a delete the tool would refuse", () => {
-  it("is blocked before any approval card", async () => {
+  function controllerWith(privatePath: (path: string) => boolean) {
     const { app } = vaultApp();
-    let asked = 0;
+    const asked: string[] = [];
     const controller = new AgentToolCallController({
       app,
       getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "ask", perTool: {} } }),
       getMode: () => "safe",
-      isPathIgnored: (path: string) => path.endsWith("secret.md"),
-      requestApproval: () => Promise.resolve(void asked++ as never),
+      isPathIgnored: privatePath,
+      getTools: () => createVaultTools(app, privatePath),
+      getSubagents: () => [],
+      onUndoApplied: () => undefined,
+      recordApproval: () => undefined,
+      subagentRegistry: new SubagentRegistry(),
+      confirmToolCall: async (request: { toolName: string }) => {
+        asked.push(request.toolName);
+        return { approved: false, remember: false };
+      },
     } as never);
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "1", name: "delete" },
-      args: { path: "Notes", recursive: true },
-    } as never);
+    const deleteNotes = () =>
+      controller.beforeToolCall({ toolCall: { id: "1", name: "delete" }, args: { path: "Notes", recursive: true } } as never);
+    return { asked, deleteNotes };
+  }
+
+  it("is blocked before any approval card", async () => {
+    const { asked, deleteNotes } = controllerWith((path) => path.endsWith("secret.md"));
+    const decision = await deleteNotes();
     expect(decision).toMatchObject({ block: true, reason: expect.stringContaining("holds private or protected content") });
-    expect(asked).toBe(0);
+    expect(asked).toEqual([]);
+  });
+
+  it("the same delete without private content shows the approval card (the spy is wired)", async () => {
+    const { asked, deleteNotes } = controllerWith(() => false);
+    await deleteNotes();
+    expect(asked).toEqual(["delete"]);
   });
 });
 
