@@ -86,5 +86,13 @@
     "path": "src/session/session-manager.ts",
     "old": "    if (context.model?.provider !== defaults.provider || context.model.modelId !== defaults.modelId) {",
     "new": "    if (context.model?.provider !== defaults.provider || context.model.modelId === defaults.modelId) {"
+  },
+  {
+    "id": "COMPACT-cut-after-tool-call",
+    "claim": "NONE",
+    "bug": "Compaction may cut at any non-assistant message, so a kept tool result can lose its tool call to the summary and the next model request is invalid.",
+    "path": "src/agent/compaction.ts",
+    "old": "(message.role === \"user\" ? [index] : [])",
+    "new": "(message.role !== \"assistant\" ? [index] : [])"
   }
 ]

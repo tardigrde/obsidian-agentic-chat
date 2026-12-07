@@ -46,5 +46,21 @@
     "path": "src/tools/subagent-tool.ts",
     "old": "    ...(status.usage ? { usage: status.usage } : {}),",
     "new": "    ...(status.usage ? {} : {}),"
+  },
+  {
+    "id": "SUBAGENT-cleared-session-bills",
+    "claim": "NONE",
+    "bug": "A child from a cleared conversation still reports its usage, so the new conversation is billed for work it never asked for.",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "if (callUsage && registry.generation === generation) deps.recordUsage",
+    "new": "if (callUsage) deps.recordUsage"
+  },
+  {
+    "id": "SUBAGENT-cap-drops-final-answer",
+    "claim": "NONE",
+    "bug": "A spend-cap stop that lands while a child's final answer is billed settles the child as aborted, so the user loses a complete, paid answer (SC-3).",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "      if (isFinalAnswer(event.message)) registry.deleteActiveStop(stopId);\n",
+    "new": ""
   }
 ]
