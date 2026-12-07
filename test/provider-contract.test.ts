@@ -90,6 +90,18 @@ describe("provider contract: gateway quirks (1.2.0 review L1-L9)", () => {
     expect(run.answer.errorMessage).toMatch(/Invalid API key|401/);
   });
 
+  it("a 429 with Retry-After is retried and the second answer is shown", async () => {
+    const run = await runWireTurn({ turns: [fail(429, JSON.stringify({ error: { message: "rate limited" } }), { "retry-after": "0" }), text("after the limit")] });
+    expect(run.gateway.chatRequests).toHaveLength(2);
+    expect(run.answer.text).toBe("after the limit");
+  });
+
+  it("a 200 error body (no choices) is shown, not an empty answer, and not retried", async () => {
+    const run = await runWireTurn({ turns: [{ kind: "raw", status: 200, contentType: "application/json", body: JSON.stringify({ error: { message: "quota exceeded" } }) }] });
+    expect(run.gateway.chatRequests).toHaveLength(1);
+    expect(run.answer.errorMessage).toMatch(/quota exceeded/);
+  });
+
   it("a 503 before any content is retried once and the second answer is shown", async () => {
     const run = await runWireTurn({ turns: [fail(503, JSON.stringify({ error: { message: "busy" } })), text("second try")] });
     expect(run.gateway.chatRequests).toHaveLength(2);
