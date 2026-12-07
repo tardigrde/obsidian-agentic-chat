@@ -1,0 +1,50 @@
+[
+  {
+    "id": "SUBAGENT-continue-over-limit",
+    "claim": "SUB-5",
+    "bug": "continue starts an 11th child",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "if (registry.runningCount >= max) {",
+    "new": "if (!continuing && registry.runningCount >= max) {"
+  },
+  {
+    "id": "SUBAGENT-limit-off-by-one",
+    "claim": "SUB-5",
+    "bug": "11 children run",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "if (registry.runningCount >= max) {",
+    "new": "if (registry.runningCount > max) {"
+  },
+  {
+    "id": "SUBAGENT-mcp-ask-shows-card",
+    "claim": "SUB-3",
+    "bug": "a child's MCP call that asks shows a card",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "if (isSubagentToolCall(toolCallId)) {\n      const denial = subagentApprovalDeniedReason",
+    "new": "if (isSubagentToolCall(toolCallId) && !mcp) {\n      const denial = subagentApprovalDeniedReason"
+  },
+  {
+    "id": "SUBAGENT-stale-private-matcher",
+    "claim": "NONE",
+    "bug": "A retained child captures the ignore matcher at creation, so a note added to Ignored paths mid-session can still be read when the child is continued (private data sent).",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "    const isPrivate: PrivateMatcher = Object.assign((path: string) => this.getResources().ignoreMatcher(path), {\n      isProtected: (path: string) => (this.getResources().ignoreMatcher as PrivateMatcher).isProtected?.(path) ?? false,\n    });",
+    "new": "    const ignoreMatcher = this.getResources().ignoreMatcher;\n    const isPrivate: PrivateMatcher = Object.assign((path: string) => ignoreMatcher(path), {\n      isProtected: (path: string) => (ignoreMatcher as PrivateMatcher).isProtected?.(path) ?? false,\n    });"
+  },
+  {
+    "id": "SUBAGENT-full-history-report",
+    "claim": "NONE",
+    "bug": "A continued child whose follow-up writes no text reports the previous run's answer as the new result, so the parent and user see stale work.",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "    const report = lastAssistantText(child.state.messages.slice(firstMessage)) || \"(no output)\";",
+    "new": "    const report = lastAssistantText(child.state.messages) || \"(no output)\";"
+  },
+  {
+    "id": "SUBAGENT-persist-drop-usage",
+    "claim": "NONE",
+    "bug": "A child's token and cost usage is not saved on reload, so the session total and spend cap undercount subagent spend.",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "    ...(status.usage ? { usage: status.usage } : {}),",
+    "new": "    ...(status.usage ? {} : {}),"
+  }
+]

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "LOOP-any-error-hint",
+    "claim": "NONE",
+    "bug": "A repeated batch with any failed result is described as 'all results were errors', so the user gets wrong approval advice for a token-burn loop.",
+    "path": "src/agent/loop-guard.ts",
+    "old": "          context.toolResults.length > 0 && context.toolResults.every((result) => result.isError === true);",
+    "new": "          context.toolResults.length > 0 && context.toolResults.some((result) => result.isError === true);"
+  }
+]

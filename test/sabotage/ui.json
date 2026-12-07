@@ -1,0 +1,122 @@
+[
+  {
+    "id": "UI-approval-focus-steal",
+    "claim": "NONE",
+    "bug": "A new approval card takes focus even while the user is typing in the composer, so their next Enter allows a vault change they did not review.",
+    "path": "src/ui/approval-card.ts",
+    "old": "    if (this.settled || composerHasText) return;",
+    "new": "    if (this.settled) return;"
+  },
+  {
+    "id": "UI-approval-blocked-grant",
+    "claim": "NONE",
+    "bug": "On a card for a path the tool refuses, \"Allow in this chat\" stays enabled and saves a chat-wide grant for that tool, so later calls to allowed paths skip the approval card.",
+    "path": "src/ui/approval-card.ts",
+    "old": "    allow.disabled = always.disabled = this.blocked;",
+    "new": "    allow.disabled = this.blocked;"
+  },
+  {
+    "id": "UI-transcript-approval-reorder",
+    "claim": "NONE",
+    "bug": "A call id that is recorded a second time keeps its old place in the approval map, so the 200-record cap can evict it and a replayed step row loses its \"Allowed by you\" or \"Denied by you\" line.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "  private rememberApprovalOutcome(id: string, outcome: ApprovalRecord): void {\n    this.approvalOutcomes.delete(id);",
+    "new": "  private rememberApprovalOutcome(id: string, outcome: ApprovalRecord): void {"
+  },
+  {
+    "id": "UI-transcript-source-bubble",
+    "claim": "NONE",
+    "bug": "A turn with several assistant texts puts the cited source chips under its first text instead of the final answer, so the user reads the sources against the wrong paragraph.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    const answer = [...this.turnBubbles].reverse().find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);",
+    "new": "    const answer = [...this.turnBubbles].find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);"
+  },
+  {
+    "id": "UI-transcript-scroll-downgrade",
+    "claim": "NONE",
+    "bug": "A later plain scroll request turns a pending forced scroll into a follow, so a new approval card is not scrolled into view when the user has scrolled up.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    else if (!alreadyScheduled) this.scheduledScroll = \"follow\";",
+    "new": "    else this.scheduledScroll = \"follow\";"
+  },
+  {
+    "id": "UI-tabs-add-keeps-edit",
+    "claim": "NONE",
+    "bug": "Opening a new tab during an edit keeps the edit index, so the first message in the new tab rewinds and rewrites a turn of the previous conversation.",
+    "path": "src/ui/chat-tabs.ts",
+    "old": "    if (this.tabs.length >= MAX_TABS) return;\n    this.deps.endEditing();\n    this.parkDraft();",
+    "new": "    if (this.tabs.length >= MAX_TABS) return;\n    this.parkDraft();"
+  },
+  {
+    "id": "UI-tabs-flush-other-tab",
+    "claim": "NONE",
+    "bug": "A change event from any background tab flushes the active tab's queued draft, so a held prompt is sent before its turn ends or into the wrong conversation.",
+    "path": "src/ui/chat-tabs.ts",
+    "old": "    if (tab === this.activeTab) void this.deps.flushQueuedPromptIfReady();",
+    "new": "    void this.deps.flushQueuedPromptIfReady();"
+  },
+  {
+    "id": "UI-turn-restore-inverted",
+    "claim": "NONE",
+    "bug": "A send that fails (no key, spend cap, session swap) no longer restores the prompt, so the user's message is lost, and a newly typed draft is overwritten.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (input.value.trim() !== \"\") return;",
+    "new": "    if (input.value.trim() === \"\") return;"
+  },
+  {
+    "id": "UI-turn-flush-while-streaming",
+    "claim": "NONE",
+    "bug": "A queued prompt flushes on any service change, including during the running turn, so the held draft is sent at once instead of after the turn.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (!state.queuedPromptArmed || service.isStreaming()) return;",
+    "new": "    if (!state.queuedPromptArmed) return;"
+  },
+  {
+    "id": "UI-composer-chip-remove-inverted",
+    "claim": "NONE",
+    "bug": "Clicking the x on one context chip removes every other attachment and keeps the one the user meant to drop, so the next prompt carries the wrong vault context.",
+    "path": "src/ui/composer-controller.ts",
+    "old": "          state.attachments = state.attachments.filter((a) => contextAttachmentKey(a) !== key);",
+    "new": "          state.attachments = state.attachments.filter((a) => contextAttachmentKey(a) === key);"
+  },
+  {
+    "id": "UI-autocomplete-mention-split",
+    "claim": "NONE",
+    "bug": "A mention that has both a heading and a block reference is split at the later delimiter, so the suggestion and the attachment name the wrong note or section.",
+    "path": "src/ui/autocomplete.ts",
+    "old": "  else delimiter = Math.min(hash, caret);",
+    "new": "  else delimiter = Math.max(hash, caret);"
+  },
+  {
+    "id": "UI-commands-retired-order",
+    "claim": "NONE",
+    "bug": "A removed command such as /todo shows \"Unknown command\" instead of its replacement hint, so users get no guidance for the command they remember.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "      return this.showRetiredCommandHint(word) || this.showUnknownCommandHint(word);",
+    "new": "      return this.showUnknownCommandHint(word) || this.showRetiredCommandHint(word);"
+  },
+  {
+    "id": "UI-actions-skill-prefix",
+    "claim": "NONE",
+    "bug": "A bare slash word matches the first skill whose name merely starts with it, so a typo such as /plan runs a different skill, and a lone slash runs an arbitrary skill that can change the vault.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "      const skill = this.deps.service().getSkills().find((item) => item.name.toLowerCase() === word.toLowerCase());",
+    "new": "      const skill = this.deps.service().getSkills().find((item) => item.name.toLowerCase().startsWith(word.toLowerCase()));"
+  },
+  {
+    "id": "UI-sessions-clear-name",
+    "claim": "NONE",
+    "bug": "Submitting an empty rename no longer clears a custom conversation name, so a wrong title cannot be removed.",
+    "path": "src/ui/session-list-state.ts",
+    "old": "  const hadCustomName = !!session.name?.trim();\n  const current = sessionRenameDraft(session);\n  const next = rawName.trim();\n  const changed = next !== current;\n  const clearsCustomName = next.length === 0 && hadCustomName;\n  return changed && (next.length > 0 || clearsCustomName) ? next : null;",
+    "new": "  const current = sessionRenameDraft(session);\n  const next = rawName.trim();\n  const changed = next !== current;\n  return changed && next.length > 0 ? next : null;"
+  },
+  {
+    "id": "UI-context-pointer-first",
+    "claim": "NONE",
+    "bug": "The active-note dedupe reads the first pointer the model held, not the latest, so going A to B to A suppresses the pointer and the model keeps treating B as the active note.",
+    "path": "src/ui/context-builder.ts",
+    "old": "  const start = sentText.lastIndexOf(marker);",
+    "new": "  const start = sentText.indexOf(marker);"
+  }
+]

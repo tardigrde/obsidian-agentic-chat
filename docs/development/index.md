@@ -64,7 +64,7 @@ npm run docs:preview
 
 ## Testing
 
-Start with [Testing](./testing.md): tiers, eight lanes, rules. The first command
+Start with [Testing](./testing.md): tiers, lanes, rules. The first command
 for any change is:
 
 ```bash

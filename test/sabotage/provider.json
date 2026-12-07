@@ -1,0 +1,26 @@
+[
+  {
+    "id": "MODEL-price-substring",
+    "claim": "NONE",
+    "bug": "A bare model slug matches any catalog id that merely contains it (gpt-4o inside gpt-4o-mini), so the plugin uses another model's price and context window.",
+    "path": "src/llm/pricing-cache.ts",
+    "old": "    const matches = Object.keys(cache.models).filter((key) => key.slice(key.lastIndexOf(\"/\") + 1) === modelId);",
+    "new": "    const matches = Object.keys(cache.models).filter((key) => key.includes(modelId));"
+  },
+  {
+    "id": "STREAM-retry-after-content",
+    "claim": "NONE",
+    "bug": "A transient stream failure after partial output is retried, so the user sees duplicated text and pays for the replayed request.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "  return !hadContent && !signal?.aborted && shouldRetryError(classified, attempt, maxRetries);",
+    "new": "  return !signal?.aborted && shouldRetryError(classified, attempt, maxRetries);"
+  },
+  {
+    "id": "RETRY-statuscode",
+    "claim": "NONE",
+    "bug": "Errors that carry their HTTP status only as statusCode (some SDKs) are classified from text as permanent, so a 429 or 503 is not retried.",
+    "path": "src/agent/error-classifier.ts",
+    "old": "  const raw = (error as { status?: unknown; statusCode?: unknown }).status ??\n    (error as { statusCode?: unknown }).statusCode;",
+    "new": "  const raw = (error as { status?: unknown; statusCode?: unknown }).status;"
+  }
+]

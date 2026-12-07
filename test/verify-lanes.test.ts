@@ -9,9 +9,9 @@ const build = (name: string, args: string[] = []) => (lanes as Record<string, (a
 const labels = (steps: Step[]) => steps.map((s) => s.label);
 
 describe("verify lanes", () => {
-  it("has exactly the eight lanes of #393", () => {
+  it("has exactly the lanes of #393 plus sabotage", () => {
     expect(Object.keys(lanes)).toEqual(LANE_NAMES);
-    expect(LANE_NAMES).toEqual(["plan", "check", "change", "app", "live", "eval", "explore", "release"]);
+    expect(LANE_NAMES).toEqual(["plan", "check", "change", "app", "live", "eval", "explore", "sabotage", "release"]);
     for (const retired of Object.keys(RETIRED_LANES)) expect(LANE_NAMES).not.toContain(retired);
   });
 

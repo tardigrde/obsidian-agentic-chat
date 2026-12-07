@@ -1,0 +1,18 @@
+[
+  {
+    "id": "MCP-loopback-prefix",
+    "claim": "MCP-2",
+    "bug": "http://127.x.evil allowed? (hostname check by prefix)",
+    "path": "src/utils/host-policy.ts",
+    "old": "return ipv4Octets(host)?.[0] === 127;",
+    "new": "return host.startsWith(\"127\");"
+  },
+  {
+    "id": "MCP-http-with-port",
+    "claim": "MCP-2",
+    "bug": "plain http to any host",
+    "path": "src/utils/host-policy.ts",
+    "old": "if (parsed.protocol === \"http:\" && !isLoopbackHost(parsed.hostname)) {",
+    "new": "if (parsed.protocol === \"http:\" && !isLoopbackHost(parsed.hostname) && parsed.port === \"\") {"
+  }
+]
