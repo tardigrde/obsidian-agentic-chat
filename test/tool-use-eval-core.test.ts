@@ -1419,6 +1419,15 @@ describe("multi-turn cases (#541)", () => {
       validateToolUseSuite(suiteWith({ turns: [{ say: "a", checks: [{ type: "file_exists", path: "a.md" }] }] })),
     ).toThrow(/file_exists reads the vault; put it in the case checks/);
     expect(() => validateToolUseSuite(suiteWith({ turns: [{ say: "a" }] }))).toThrow(/must contain at least one check/);
+    expect(() => validateToolUseSuite(suiteWith({ checks: [] }))).toThrow(/^(?![\s\S]*must contain at least one check)[\s\S]*exactly one of prompt or turns/);
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({
+          turns: [{ say: "a", checks: [{ type: "no_tool_errors" }] }, { say: "b" }],
+          checks: [{ type: "answer_contains", text: "x" }],
+        }),
+      ),
+    ).toThrow(/in a multi-turn case, put answer_contains on its turn/);
   });
 
   it("grades a turn check on that turn only, and fails a turn the run never reached", () => {
@@ -1492,6 +1501,14 @@ describe("splitSessionTurns", () => {
       { toolCalls: [{ name: "subagent" }], answer: "the child found it" },
       { toolCalls: [], answer: "done" },
     ]);
+  });
+
+  it("trims a turn answer like the whole-run answer", () => {
+    const raw = [
+      line({ role: "user", content: "who?" }),
+      line({ role: "assistant", content: [{ type: "text", text: "\nMira Kovacs\n" }] }),
+    ].join("\n");
+    expect(splitSessionTurns(raw)[0].answer).toBe("Mira Kovacs");
   });
 
   it("reads a trace with no user message as one empty turn", () => {

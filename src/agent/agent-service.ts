@@ -409,6 +409,11 @@ export class AgentService {
     return this.promptTurns.isInFlight() || this.isStreaming();
   }
 
+  /** True while a background subagent of this tab still runs; its report starts a turn later. */
+  hasRunningSubagents(): boolean {
+    return this.subagents.registry.runningCount > 0;
+  }
+
   /** Stop one subagent dispatched by this service; other services are untouched. */
   abortSubagentChild(id: string): void {
     this.subagents.abortChild(id);

@@ -8,6 +8,7 @@ import {
   fixturePlanFields,
   needsMcpFixture,
   parseRunRecord,
+  plannedTurnCount,
   planRuns,
   selectCases,
   shardPlan,
@@ -188,6 +189,22 @@ describe("tool-use run records", () => {
     expect(parseRunRecord({ ...record, error: "turn did not finish" }, "r.json").error).toBe("turn did not finish");
     const skipped = parseRunRecord({ ...record, observed: emptyObservation(), skippedBudget: "maxUsd" }, "r.json");
     expect(skipped.skippedBudget).toBe("maxUsd");
+  });
+
+  it("keeps each turn in its place when one turn entry is broken", () => {
+    const turns = [{ toolCalls: [{ name: "vault_inspect" }], answer: "a" }, null, { toolCalls: [], answer: "c" }];
+    expect(parseRunRecord({ ...record, observed: { ...record.observed, turns } }, "r.json").observed.turns).toEqual([
+      { toolCalls: [{ name: "vault_inspect", isError: false }], answer: "a" },
+      { toolCalls: [], answer: "" },
+      { toolCalls: [], answer: "c" },
+    ]);
+  });
+
+  it("gives a multi-turn run a turn timeout per turn", () => {
+    const one = { id: "one", turns: [{ say: "a", checks: [] }] };
+    const two = { id: "two", turns: [{ say: "a", checks: [] }, { say: "b", checks: [] }] };
+    const plan = { cases: [one, two], runs: [{ caseId: "one", run: 1 }, { caseId: "two", run: 1 }, { caseId: "two", run: 2 }] };
+    expect(plannedTurnCount(plan as never)).toBe(5);
   });
 
   it("rejects a record that does not name its run or has no observation", () => {

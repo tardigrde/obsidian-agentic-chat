@@ -14,15 +14,18 @@ export async function sendPrompt(text: string): Promise<void> {
 }
 
 /**
- * True while a turn of any chat tab is starting or running. It reads the agent
+ * True while a turn of any chat tab is starting or running, or a background
+ * subagent still runs (its report starts a turn later). It reads the agent
  * service, not the Stop button: in a live eval the Stop check passed between
  * two model calls and the run was graded on half a turn (#541).
  */
 export async function anyTurnInFlight(): Promise<boolean> {
   return await browser.executeObsidian(({ app }) =>
     app.workspace.getLeavesOfType("agentic-chat-chat-view").some((leaf) => {
-      const view = leaf.view as unknown as { tabs?: Array<{ service: { isTurnInFlight: () => boolean } }> };
-      return (view.tabs ?? []).some((tab) => tab.service.isTurnInFlight());
+      const view = leaf.view as unknown as {
+        tabs?: Array<{ service: { isTurnInFlight: () => boolean; hasRunningSubagents: () => boolean } }>;
+      };
+      return (view.tabs ?? []).some((tab) => tab.service.isTurnInFlight() || tab.service.hasRunningSubagents());
     }),
   );
 }

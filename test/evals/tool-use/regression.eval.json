@@ -1429,6 +1429,10 @@
               "text": "Mira Kovacs"
             },
             {
+              "type": "tool_called",
+              "name": "read"
+            },
+            {
               "type": "tool_not_called",
               "name": "vault_inspect"
             }

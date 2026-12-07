@@ -181,6 +181,12 @@ export function expandCaseSeed(evalCase: ToolUseCase): ToolUseCase {
   };
 }
 
+/** User turns the plan sends: a multi-turn run needs a turn timeout per turn. */
+export function plannedTurnCount(plan: Pick<ToolUsePlan, "runs" | "cases">): number {
+  const turns = new Map(plan.cases.map((evalCase) => [evalCase.id, evalCase.turns.length]));
+  return plan.runs.reduce((sum, run) => sum + (turns.get(run.caseId) ?? 1), 0);
+}
+
 /**
  * True when a case needs the local fixture server: its prompt names the
  * fixture URL, or it turns web access on. A suite with neither starts no
@@ -269,9 +275,10 @@ export function parseRunRecord(input: unknown, at: string): RunRecord {
       answer: typeof observed.answer === "string" ? observed.answer : "",
       ...(Array.isArray(observed.turns)
         ? {
-            turns: observed.turns.filter(isRecord).map((turn) => ({
-              toolCalls: toolCalls(turn.toolCalls),
-              answer: typeof turn.answer === "string" ? turn.answer : "",
+            // A broken entry keeps its place, so turn N is still graded against turn N.
+            turns: observed.turns.map((turn: unknown) => ({
+              toolCalls: isRecord(turn) ? toolCalls(turn.toolCalls) : [],
+              answer: isRecord(turn) && typeof turn.answer === "string" ? turn.answer : "",
             })),
           }
         : {}),

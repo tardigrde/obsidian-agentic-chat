@@ -288,7 +288,7 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
         if (typeof block.id === "string") byCallId.set(block.id, call);
       }
       const text = blocks.filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
-      if (text.trim()) turn.answer = text;
+      if (text.trim()) turn.answer = text.trim();
     }
     if (message.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string") {
       const call = byCallId.get(message.toolCallId);
@@ -809,19 +809,25 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
   const thinkingLevel = readThinkingLevel(evalCase.thinkingLevel, `${at}.thinkingLevel`, problems);
   const expected = validateExpected(evalCase.expected, `${at}.expected`, problems);
   const checksRaw = asArray(evalCase.checks ?? [], `${at}.checks`, problems) ?? [];
-  if (checksRaw.length === 0 && turns.every((turn) => turn.checks.length === 0)) {
+  if (turns && checksRaw.length === 0 && turns.every((turn) => turn.checks.length === 0)) {
     problems.push(`${at}.checks must contain at least one check.`);
   }
   const checks = checksRaw
     .map((entry, checkIndex) => validateCheck(entry, `${at}.checks[${checkIndex}]`, problems))
     .filter((check): check is ToolUseCheck => check !== undefined);
+  if (turns && turns.length > 1) {
+    // A case check sees only the last turn's answer; an answer check belongs on its turn.
+    for (const [checkIndex, check] of checks.entries()) {
+      if (readsAnswer(check)) problems.push(`${at}.checks[${checkIndex}]: in a multi-turn case, put ${check.type} on its turn.`);
+    }
+  }
 
   const vault = seedRecord
     ? validateSeedVault(seedRecord.vault, `${at}.seed.vault`, problems)
     : undefined;
   return {
     id,
-    turns,
+    turns: turns ?? [],
     seed: {
       files,
       binaryFiles,
@@ -844,16 +850,21 @@ const TURN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "any_of",
 ]);
 
+function readsAnswer(check: ToolUseCheck): boolean {
+  if (check.type === "any_of") return check.checks.some(readsAnswer);
+  return check.type === "answer_contains" || check.type === "answer_not_contains";
+}
+
 function turnCheckProblem(check: ToolUseCheck): string | undefined {
   if (!TURN_CHECK_TYPES.has(check.type)) return check.type;
   return check.type === "any_of" ? check.checks.map(turnCheckProblem).find(Boolean) : undefined;
 }
 
 /** `prompt` is one turn with no turn checks; `turns` lists them. Exactly one of the two. */
-function validateTurns(evalCase: Record<string, unknown>, at: string, problems: string[]): ToolUseTurn[] {
+function validateTurns(evalCase: Record<string, unknown>, at: string, problems: string[]): ToolUseTurn[] | undefined {
   if ((evalCase.prompt === undefined) === (evalCase.turns === undefined)) {
     problems.push(`${at} must have exactly one of prompt or turns.`);
-    return [];
+    return undefined;
   }
   if (evalCase.prompt !== undefined) return [{ say: readString(evalCase.prompt, `${at}.prompt`, problems), checks: [] }];
   const entries = asArray(evalCase.turns, `${at}.turns`, problems) ?? [];
