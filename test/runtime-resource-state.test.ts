@@ -216,7 +216,7 @@ describe("AgentRuntimeResourceState", () => {
     expect(state.getLoadedToolNames()).toEqual([]);
   });
 
-  it("shows mutating tools again in YOLO when the global default is Deny, and hides them back in Safe", async () => {
+  it("keeps mutating tools hidden in YOLO when the global default is Deny (read-only mode)", async () => {
     const currentSettings = settings({ approval: { mutating: "deny", perTool: {} } });
     let mode: AgentMode = "safe";
     const { state } = makeState(await seededApp(), currentSettings, fakeStore(), undefined, () => mode);
@@ -226,9 +226,8 @@ describe("AgentRuntimeResourceState", () => {
     expect(names()).not.toContain("write");
     expect(names()).toContain("read");
     mode = "yolo";
-    expect(names()).toEqual(expect.arrayContaining(["write", "edit", "delete"]));
-    mode = "safe";
     expect(names()).not.toContain("write");
+    expect(names()).toContain("read");
   });
 
   it("loads a searched tool for the next step and keeps it on later rebuilds", async () => {

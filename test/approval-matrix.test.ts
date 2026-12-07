@@ -66,7 +66,7 @@ const CELLS: Cell[] = [
   { name: "safe per-tool deny beats mutating allow", mode: "safe", mutating: "allow", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
   { name: "safe per-tool ask beats mutating allow", mode: "safe", mutating: "allow", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
 
-  { name: "yolo mutating deny → allow", mode: "yolo", mutating: "deny", tool: WRITE, expected: "allow" },
+  { name: "yolo keeps the global mutating deny (read-only mode)", mode: "yolo", mutating: "deny", tool: WRITE, expected: "deny" },
   { name: "yolo mutating ask → allow", mode: "yolo", mutating: "ask", tool: WRITE, expected: "allow" },
   { name: "yolo per-tool deny still wins", mode: "yolo", mutating: "allow", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
   { name: "yolo per-tool ask still wins", mode: "yolo", mutating: "allow", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
@@ -159,7 +159,7 @@ describe("approval matrix: end-to-end cross-checks through gateToolCall", () => 
     expect(confirmCalls.count).toBe(0);
   });
 
-  it("yolo + mutating deny auto-runs without a prompt", async () => {
+  it("yolo + global mutating deny still refuses the write without a prompt", async () => {
     const streamFn = scriptedStreamFn([
       { content: [{ type: "toolCall", id: "c1", name: "write", arguments: { path: "Other/x.md", content: "hi" } }], stopReason: "toolUse" },
       { content: [{ type: "text", text: "done" }], stopReason: "stop" },
@@ -169,11 +169,10 @@ describe("approval matrix: end-to-end cross-checks through gateToolCall", () => 
       approval: { mutating: "deny", perTool: {} },
     });
     await service.sendPrompt("write in yolo");
-    // yolo forces allow, so the user is never prompted.
+    // Read-only mode wins over YOLO: no prompt, and the write is refused.
     expect(confirmCalls.count).toBe(0);
-    // The tool ran (against the empty mock vault it errors, but it was not gated).
-    const ran = service.getMessages().some((m) => m.role === "toolResult");
-    expect(ran).toBe(true);
+    const result = service.getMessages().find((m) => m.role === "toolResult");
+    expect(JSON.stringify(result?.content)).toContain("disabled by your approval settings");
   });
 });
 
@@ -304,7 +303,8 @@ const GATE_CELLS: GateCell[] = [
   { name: "safe per-tool allow wins", mode: "safe", approval: { mutating: "ask", perTool: { write: "allow" } }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
   { name: "safe per-tool deny wins", mode: "safe", approval: { mutating: "allow", perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
   { name: "safe per-tool ask confirms", mode: "safe", approval: { mutating: "allow", perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "yolo forces mutating allow", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "yolo forces mutating ask to allow", mode: "yolo", approval: { mutating: "ask", perTool: {} }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "yolo keeps the global mutating deny", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
   { name: "yolo keeps per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
   { name: "yolo keeps per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
 

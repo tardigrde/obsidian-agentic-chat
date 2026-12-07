@@ -51,7 +51,8 @@ describe("isToolDenied", () => {
   const cases: Array<[string, string, Setup, boolean]> = [
     ["read is never denied by the mutating default", "read", { mode: "safe", mutating: "deny" }, false],
     ["write follows the mutating default in Safe", "write", { mode: "safe", mutating: "deny" }, true],
-    ["YOLO lifts the mutating default", "write", { mode: "yolo", mutating: "deny" }, false],
+    ["YOLO lifts a mutating Ask", "write", { mode: "yolo", mutating: "ask" }, false],
+    ["a global mutating Deny holds in YOLO", "write", { mode: "yolo", mutating: "deny" }, true],
     ["a per-tool deny wins in YOLO", "write", { mode: "yolo", mutating: "allow", perTool: "deny" }, true],
     ["a per-tool deny hides a read tool", "read", { mode: "safe", mutating: "allow", perTool: "deny" }, true],
     ["an MCP server set to Deny hides its tools", "mcp__docs__search", { mode: "safe", mutating: "allow", server: "deny" }, true],
