@@ -29,14 +29,15 @@ async function main(): Promise<number> {
     console.error("usage: npm run check:real-sessions -- <vault path>");
     return 2;
   }
-  const dir = path.join(vault, ".obsidian", "plugins", "agentic-chat", "sessions");
+  const dir = path.join(vault, ".obsidian", "plugins", "agentic-chat", "sessions"); // NOSONAR:S8707 -- local dev CLI: the developer names their own vault; read-only, prints counts only.
   const files = readdirSync(dir).filter((file) => file.endsWith(".jsonl")).sort();
   let failed = 0;
   const totals: Record<string, number> = {};
   for (const [index, file] of files.entries()) {
     const label = `session ${index + 1}/${files.length}`;
     try {
-      const report = await checkSessionSurvivesWrite(readFileSync(path.join(dir, file), "utf8"));
+      // One session at a time on purpose: a vault can hold many MB of sessions.
+      const report = await checkSessionSurvivesWrite(readFileSync(path.join(dir, file), "utf8")); // NOSONAR:S9382 -- sequential by design (memory).
       for (const [type, count] of Object.entries(report.types)) totals[type] = (totals[type] ?? 0) + count;
       if (report.lost.length > 0 || !report.transcriptKept) {
         failed += 1;

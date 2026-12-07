@@ -48,7 +48,7 @@ const MARKERS = ["conversation-summary"];
 
 function replaceText(value) {
   for (const tag of MARKERS) {
-    const match = new RegExp(`<${tag}>([\\s\\S]*)</${tag}>`).exec(value);
+    const match = new RegExp(String.raw`<${tag}>([\s\S]*)</${tag}>`).exec(value);
     if (match) return `<${tag}>text-${match[1].length}</${tag}>`;
   }
   return `text-${value.length}`;
