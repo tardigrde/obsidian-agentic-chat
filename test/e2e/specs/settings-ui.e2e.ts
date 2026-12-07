@@ -759,6 +759,28 @@ describe("agentic-chat settings UI", function () {
   });
 
   it("keeps one changed setting per tab after close and reopen", async function () {
+    // Set the values here, so the test also passes alone (--grep) and not only after the tests above.
+    await selectSettingsTab("Models");
+    await setSettingSelect("Model provider", "openai-compatible");
+    await waitForSetting("Base URL");
+    await setSettingText("Base URL", "https://llm.example/api");
+    await selectSettingsTab("Agent");
+    await setSettingSelect("Before mutating tools", "deny");
+    await setSettingText("Cost alert (USD)", "3.5");
+    await selectSettingsTab("Advanced");
+    await setSettingText("Plugins folder", ".agentic-plugins-e2e");
+    await waitForAgenticChatSetting((settings) => {
+      const snapshot = settings as unknown as SettingsSnapshot & {
+        notifications: { costAlertUsd: number };
+        plugins: { folder: string };
+      };
+      return (
+        snapshot.openaiCompatibleBaseUrl === "https://llm.example/api" &&
+        snapshot.approval.mutating === "deny" &&
+        snapshot.notifications.costAlertUsd === 3.5 &&
+        snapshot.plugins.folder === ".agentic-plugins-e2e"
+      );
+    }, "the four changed settings were not saved");
     await closeAgenticChatSettings();
     await openAgenticChatSettings();
 

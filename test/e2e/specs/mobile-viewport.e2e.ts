@@ -187,6 +187,15 @@ async function seedMobileState(): Promise<void> {
   }, MOBILE_WRITE_PATH);
 }
 
+/** The settings sections on the open tab, top to bottom. */
+async function settingsSectionsInOrder(): Promise<string[]> {
+  return await browser.execute(() =>
+    Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-section"))
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .map((section) => section.dataset.settingsSection ?? ""),
+  );
+}
+
 async function assertFits(rootSelector: string, label: string): Promise<void> {
   const result = await browser.execute((selector) => {
     const root = document.querySelector<HTMLElement>(selector);
@@ -456,7 +465,13 @@ describe("agentic-chat mobile viewport", function () {
     await selectSettingsTab("Agent");
     await waitForSetting("Per-tool overrides");
     await assertFits(".agentic-chat-settings-tabbody", "Agent settings body");
+    // The order a phone user scrolls through: what the agent may touch first, then what it may spend.
+    expect(await settingsSectionsInOrder()).toEqual(["ignored-files", "approval", "notifications", "agent"]);
+    for (const heading of ["Ignored files", "Approval gates", "Spend limits", "Agent"]) {
+      await waitForSetting(heading);
+    }
     await selectSettingsTab("Advanced");
+    expect(await settingsSectionsInOrder()).toEqual(["web", "plugins", "mcp", "observability"]);
     await waitForSetting("Plugins folder");
     // The seeded agent plugin must render an installed-plugin row so the
     // narrow-viewport row layout (title + controls) is actually exercised.

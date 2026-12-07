@@ -1,7 +1,7 @@
 import { assertDeletableTree } from "../../vault/delete-guard";
 import { type App, TAbstractFile, TFile, TFolder } from "obsidian";
-import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import { applyExactEditsPartial, type EditApplyResult } from "../../vault/edit";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { applyExactEditsPartial, editFailureKind, type EditApplyResult } from "../../vault/edit";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { findVaultEntry } from "../../vault/path-lookup";
 import { errorMessage } from "../../utils/errors";
@@ -39,15 +39,22 @@ export function createWriteTool(
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
   pluginsFolder?: string,
-): AgentTool<typeof WriteParameters> {
+): PrecheckableTool<typeof WriteParameters> {
   return {
     ...vaultToolDefinition("write"),
+    precheck: (args) =>
+      refusal(() => {
+        const raw = (args as { path?: unknown } | null)?.path;
+        if (typeof raw !== "string") return;
+        const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
+        if (findVaultEntry(app, path) instanceof TFolder) throw new TypeError(folderInTheWay(path));
+      }),
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       await ensureVaultParentFolder(app, path);
       const existing = findVaultEntry(app, path);
       if (existing instanceof TFolder) {
-        throw new TypeError(`Cannot write file because a folder exists at ${path}.`);
+        throw new TypeError(folderInTheWay(path));
       }
       if (existing instanceof TFile) {
         await app.vault.process(existing, () => params.content);
@@ -73,14 +80,19 @@ export function createEditTool(
     ...vaultToolDefinition("edit"),
     precheck: async (args) => {
       const { path: raw, edits } = (args ?? {}) as { path?: unknown; edits?: unknown };
-      if (typeof raw !== "string" || !Array.isArray(edits) || edits.length === 0) return null;
+      if (typeof raw !== "string" || !Array.isArray(edits)) return null;
+      // The tool refuses an empty list itself; say so before a card.
+      if (edits.length === 0) return "At least one edit is required.";
       try {
         normalizeMutablePath(isIgnored, pluginsFolder, raw);
         const { path, file } = getVisibleVaultFile(app, isIgnored, raw);
         const result = applyExactEditsPartial(await app.vault.cachedRead(file), edits as Parameters<typeof applyExactEditsPartial>[1]);
         // Some edits may fail and others apply (partial apply stays); a call where none applies cannot work.
         // The reason names no file text (the edit result's "closest line" hints quote the note).
-        if (result.applied.length === 0) return `None of the ${edits.length} edit(s) match the current text of ${path}. Read the file again, then retry with text that is in it.`;
+        if (result.applied.length === 0) {
+          const kinds = [...new Set(result.failed.map((failure) => editFailureKind(failure.error)))].join("; ");
+          return `None of the ${edits.length} edit(s) can be applied to ${path}: ${kinds}. Read the file again, then retry with text that is in it exactly once.`;
+        }
         return null;
       } catch (error) {
         return errorMessage(error);
@@ -198,13 +210,21 @@ export function createDeleteTool(
   return {
     ...vaultToolDefinition("delete"),
     precheck: async (args) => {
-      const raw = (args as { path?: unknown } | null)?.path;
+      const { path: raw, recursive } = (args ?? {}) as { path?: unknown; recursive?: unknown };
       if (typeof raw !== "string") return null;
       try {
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
-        if (app.vault.getAbstractFileByPath(path)) return null;
+        const indexed = app.vault.getAbstractFileByPath(path);
+        if (indexed) {
+          return indexed instanceof TFolder && indexed.children.length > 0 && recursive !== true
+            ? folderNotEmpty(path, indexed.children.length)
+            : null;
+        }
         // A stale dot-folder is on disk but not in the index; the tool deletes it through the adapter.
-        if (await adapterPathExists(app.vault.adapter, path)) return null;
+        if (await adapterPathExists(app.vault.adapter, path)) {
+          const target = await inspectAdapterTarget(app.vault.adapter, path);
+          return target.isFolder && target.childCount > 0 && recursive !== true ? folderNotEmpty(path, target.childCount) : null;
+        }
         return `File or folder not found: ${path}`;
       } catch (error) {
         return errorMessage(error);
@@ -236,9 +256,7 @@ async function deleteIndexedEntry(
   }
   if (!(entry instanceof TFolder)) return null;
   if (entry.children.length > 0 && !recursive) {
-    throw new Error(
-      `Folder not empty: ${path} (${entry.children.length} items). Use recursive:true or delete the contents first.`,
-    );
+    throw new Error(folderNotEmpty(path, entry.children.length));
   }
   if (entry.children.length === 0) {
     const disposition = await trashVaultEntry(app, entry);
@@ -281,9 +299,7 @@ async function deleteStaleEntry(
   const target = await inspectAdapterTarget(adapter, path);
   if (target.isFolder) {
     if (target.childCount > 0 && !recursive) {
-      throw new Error(
-        `Folder not empty: ${path} (${target.childCount} items). Use recursive:true or delete the contents first.`,
-      );
+      throw new Error(folderNotEmpty(path, target.childCount));
     }
     const disposition = await trashAdapterFolder(app, path, recursive);
     memo?.invalidate(path);
@@ -303,6 +319,16 @@ async function deleteStaleEntry(
     staleTree: true,
     ...(disposition === "trash" ? {} : { bypassedTrash: true }),
   });
+}
+
+/** The one text for a delete the tool refuses; the precheck and `execute` both use it. */
+function folderNotEmpty(path: string, items: number): string {
+  return `Folder not empty: ${path} (${items} ${items === 1 ? "item" : "items"}). Use recursive:true or delete the contents first.`;
+}
+
+/** The one text for a write onto a folder; the precheck and `execute` both use it. */
+function folderInTheWay(path: string): string {
+  return `Cannot write file because a folder exists at ${path}.`;
 }
 
 /** A precheck from a throwing check: the message when it throws, else null. */

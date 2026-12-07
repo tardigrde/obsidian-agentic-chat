@@ -57,7 +57,7 @@ pill offers only what the active model supports:
   `default (medium)`; `deepseek/deepseek-v4.1-flash` may apply `high` on some
   routes.
 - `off`: turns reasoning off. Offered only when the model can (OpenRouter, and
-  gateways that list `none`).
+  gateways that list `none` or on/off).
 - `minimal`, `low` (what the evals measure), `medium`, `high`, `xhigh`, `max`:
   only the levels the model accepts; higher levels cost more tokens.
 

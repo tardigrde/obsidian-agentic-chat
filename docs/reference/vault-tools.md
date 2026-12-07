@@ -23,7 +23,7 @@ Read-only tools need no approval; an explicit per-tool ask or deny still applies
 | `rename` | Rename or move a note; inbound wikilinks and backlinks are preserved. |
 | `delete` | Move a note or folder to trash. A non-empty folder needs `recursive:true`, which asks even in YOLO unless deletes are allowed per tool. If the system trash does nothing, the vault `.trash` is used; if that fails, the file is removed permanently and the result says "bypassed trash". |
 
-Mutating tools follow the approval policy. `/undo` reverts an edit, write, rename, single-file delete, or empty-folder delete; it cannot revert a recursive non-empty-folder delete or a binary file delete, and it says so.
+Mutating tools follow the approval policy. A call that cannot work (the delete target is not there or is a non-empty folder without `recursive:true`, a rename onto an existing file, a write onto a folder, an edit that applies nothing) shows no approval card. The step row shows the reason and counts as failed, and the model reads the same reason. If a tool is set to Deny, you see the denial, not the reason the call could not work. `/undo` reverts an edit, write, rename, single-file delete, or empty-folder delete; it cannot revert a recursive non-empty-folder delete or a binary file delete, and it says so.
 
 ## Other tools you will see as steps
 

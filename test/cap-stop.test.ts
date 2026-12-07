@@ -17,6 +17,16 @@ describe("CapStopGate", () => {
     expect(gate.canStopNow()).toBe(true);
   });
 
+  it("a tool result that never came cannot block the stop at the next model call", () => {
+    const gate = new CapStopGate();
+    gate.noteMessageEnd(assistant(["a", "b"]));
+    gate.noteMessageEnd(result("a"));
+    expect(gate.canStopNow()).toBe(false);
+    expect(typeof gate.noteTurnStart).toBe("function");
+    gate.noteTurnStart();
+    expect(gate.canStopNow()).toBe(true);
+  });
+
   it("a reply with no tool calls can be stopped at once", () => {
     const gate = new CapStopGate();
     gate.noteMessageEnd(assistant([]));

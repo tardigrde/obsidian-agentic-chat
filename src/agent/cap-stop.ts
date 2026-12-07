@@ -28,6 +28,11 @@ export class CapStopGate {
     }
   }
 
+  /** A new model call starts: no result of the last reply can still come, so none may block a stop. */
+  noteTurnStart(): void {
+    this.pending.clear();
+  }
+
   /** True when no tool call of the last reply waits for a result: an abort now cuts nothing. */
   canStopNow(): boolean {
     return this.pending.size === 0;

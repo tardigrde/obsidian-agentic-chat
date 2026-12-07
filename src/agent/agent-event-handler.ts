@@ -34,6 +34,8 @@ export async function handleAgentRuntimeEvent(event: AgentEvent, options: AgentE
     // A subagent dispatch accrues cost during tool execution; check here too so
     // a costly fan-out aborts as soon as it finishes, not only at the next turn.
     if (event.type === "tool_execution_end") options.enforceSpendCap();
+    // The start of each model call is the last point to stop a turn whose cap was reached while tools ran.
+    if (event.type === "turn_start") options.enforceSpendCap();
     if (event.type === "agent_end") {
       await options.recordAgentEnd(event.messages);
     }

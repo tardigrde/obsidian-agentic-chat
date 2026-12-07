@@ -24,11 +24,14 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
   home; no settings were deleted in the cut.
 - Models: provider, global network proxy, OpenRouter privacy toggles, Ollama
   fields, OpenAI-compatible gateway fields, API keys.
-- Agent: compaction and approval gates, per-tool overrides. Sampling, timeout,
-  retries, system prompt, and the permission-mode row were removed; those are
-  fixed defaults or runtime state now.
-- Advanced: web access, MCP, observability, notifications, agent plugins,
-  ignored files. The subagents section was removed with its fixed limit.
+- Agent: what the agent may touch and spend, in this order: ignored files,
+  approval gates and per-tool overrides, spend limits (cost alert, spend cap
+  per conversation, spend cap for all conversations, background notifications),
+  context window (auto-compaction). Sampling, timeout, retries, system prompt,
+  and the permission-mode row were removed; those are fixed defaults or runtime
+  state now.
+- Advanced: web access, agent plugins, MCP, observability. The subagents
+  section was removed with its fixed limit.
 - The plugin stores secrets in Obsidian secret storage, not in `data.json`.
 
 ## How to get to it (user view)
@@ -38,8 +41,9 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - The plugin does not add its own "open settings" command. Obsidian's Settings
   command opens the settings window. Then select the Agentic Chat tab.
 - On Obsidian 1.13 and later, the tab opens in a popout window.
-- Advanced renders its sections on one page in this order: web access, MCP,
-  observability, notifications, agent plugins, ignored files.
+- Advanced renders its sections on one page in this order: web access, agent
+  plugins, MCP, observability. Agent renders: ignored files, approval gates,
+  spend limits, context window.
 
 ## Driving it with the probe harness
 
@@ -56,8 +60,8 @@ await closeAgenticChatSettings();
   `.checkbox-container`.
 - Poll the persisted plugin settings after a change. Saves are async.
 - Assert secret values through `readSecret()`, never through `data.json`.
-- Moved rows live under **Advanced**. Select that tab once, then use
-  `waitForSetting` for the section heading or row name.
+- Rows live on the **Agent** or **Advanced** tab (see the section order above).
+  Select the tab once, then use `waitForSetting` for the section heading or row name.
 
 ## Proof
 
@@ -87,7 +91,7 @@ await closeAgenticChatSettings();
 | MCP tools: enable and add a server | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | Observability with Langfuse | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists observability settings through the Advanced tab` | `covered` |
 | Observability: generic OTLP auth header | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-migration.e2e.ts#loads existing data.json, heals legacy fields, and migrates plaintext secrets` (migration only) | `partial` |
-| Notifications section | `src/settings-tab-agent.ts#notificationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#keeps a moved setting (cost alert) after close and reopen` | `covered` |
+| Spend limits section | `src/settings-tab-agent.ts#notificationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#keeps a moved setting (cost alert) after close and reopen` | `covered` |
 | Agent plugins: Install plugin | `src/settings-tab-plugins.ts#pluginDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | Agent plugins: Import | `src/settings-tab-plugins.ts#row("Import"` | `test/e2e/specs/settings-ui.e2e.ts#installs a plugin package from an archive URL through the Install plugin modal` | `covered` |
 

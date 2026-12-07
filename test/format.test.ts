@@ -9,6 +9,7 @@ import {
   formatCost,
   formatDetailedUsage,
   formatElapsed,
+  formatTurnMeta,
   safeJson,
   shortModelLabel,
   truncateText,
@@ -123,6 +124,14 @@ describe("safeJson", () => {
   });
   it("returns {} for nullish", () => {
     expect(safeJson(undefined)).toBe("{}");
+  });
+});
+
+describe("formatTurnMeta", () => {
+  const usage = (total: number) => ({ totalTokens: 4100, cost: { total } }) as unknown as Usage;
+  it("writes the cost the same way as the session chip, the caps and /doctor", () => {
+    expect(formatTurnMeta({ usage: usage(0.004), elapsedMs: 6000 })).toBe("6s · 4.1k tokens · $0.0040");
+    expect(formatTurnMeta({ usage: usage(0.0123) })).toBe("4.1k tokens · $0.01");
   });
 });
 

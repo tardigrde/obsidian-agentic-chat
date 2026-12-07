@@ -54,6 +54,16 @@ describe("error-classifier", () => {
     expect(classifyHttpResponse(404, {}, "Not Found").retryable).toBe(false);
   });
 
+  it("a refused or failed connection is transient, so a gateway that is briefly down is retried", () => {
+    for (const message of [
+      "Connection error.: Network request failed: ECONNREFUSED",
+      "Network request failed: no response",
+      "connect ECONNREFUSED 127.0.0.1:1234",
+    ]) {
+      expect(classifyError(message), message).toMatchObject({ class: "transient", retryable: true });
+    }
+  });
+
   it("classifies status 0 network error as transient", () => {
     expect(classifyHttpResponse(0, {}, "network error").retryable).toBe(true);
     expect(classifyHttpResponse(0, {}, "network error").class).toBe("transient");

@@ -19,3 +19,14 @@ export function planInstall(argv) {
   const noBuild = take("--no-build");
   return { watch, build: !watch && !noBuild, vaultArg: args.find((arg) => !arg.startsWith("-")) };
 }
+
+/**
+ * The `install-local` command for a caller that has just built the bundle
+ * itself (`dogfood --once`): it must not build a second time.
+ *
+ * @param {string} vaultPath
+ * @returns {string[]} arguments for `node`
+ */
+export function installAfterBuildArgs(vaultPath) {
+  return ["--import", "tsx", "scripts/install-local.ts", "--no-build", vaultPath];
+}
