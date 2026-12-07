@@ -804,6 +804,21 @@ describe("AgentService", () => {
     expect(error).toMatch(/deep-research/); // "deep" is hinted as the deep-research skill
   });
 
+  it("refuses /agent when the approval settings deny the subagent tool, without a model call (#541)", async () => {
+    let calls = 0;
+    const canned = cannedStreamFn("unused");
+    const { service, settings } = makeService(((...args: Parameters<StreamFn>) => {
+      calls += 1;
+      return canned(...args);
+    }) as StreamFn);
+    settings.approval = { ...settings.approval, perTool: { subagent: "deny" } };
+    await service.initialize();
+
+    await service.invokeAgent("explorer", "summarize the inbox");
+    expect(service.getError()).toMatch(/Subagents are denied by your approval settings/);
+    expect(calls).toBe(0);
+  });
+
   it("runs a resolved command plan as a prompt and surfaces an unresolved one as an error", async () => {
     const { service } = makeService(cannedStreamFn("noted"));
     await service.initialize();

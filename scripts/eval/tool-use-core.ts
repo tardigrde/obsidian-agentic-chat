@@ -273,7 +273,8 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
     const message = entry.type === "message" ? entry.message : undefined;
     if (!message) continue;
     if (message.role === "user") {
-      turns.push({ toolCalls: [], answer: "" });
+      // The plugin injects a finished subagent's report as a user message; it is not a new turn.
+      if (!isInjectedReport(message.content)) turns.push({ toolCalls: [], answer: "" });
       continue;
     }
     const turn = turns.at(-1);
@@ -295,6 +296,15 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
     }
   }
   return turns.length > 0 ? turns : [{ toolCalls: [], answer: "" }];
+}
+
+function isInjectedReport(content: unknown): boolean {
+  const text = typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? (content as Array<{ type?: unknown; text?: unknown }>).find((block) => block.type === "text")?.text
+      : undefined;
+  return typeof text === "string" && text.startsWith("<subagent_report ");
 }
 
 export interface ToolUseCheckResult {

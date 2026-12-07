@@ -1478,6 +1478,22 @@ describe("splitSessionTurns", () => {
     ]);
   });
 
+  it("does not count an injected subagent report as a user turn", () => {
+    const raw = [
+      line({ role: "user", content: [{ type: "text", text: "dispatch" }] }),
+      line({ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "subagent" }] }),
+      line({ role: "assistant", content: [{ type: "text", text: "started" }] }),
+      line({ role: "user", content: [{ type: "text", text: '<subagent_report id="s1" agent="explorer">\nfound it\n</subagent_report>' }] }),
+      line({ role: "assistant", content: [{ type: "text", text: "the child found it" }] }),
+      line({ role: "user", content: "now what" }),
+      line({ role: "assistant", content: [{ type: "text", text: "done" }] }),
+    ].join("\n");
+    expect(splitSessionTurns(raw)).toEqual([
+      { toolCalls: [{ name: "subagent" }], answer: "the child found it" },
+      { toolCalls: [], answer: "done" },
+    ]);
+  });
+
   it("reads a trace with no user message as one empty turn", () => {
     expect(splitSessionTurns("")).toEqual([{ toolCalls: [], answer: "" }]);
   });

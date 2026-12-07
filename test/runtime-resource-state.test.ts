@@ -187,6 +187,17 @@ describe("AgentRuntimeResourceState", () => {
     expect(state.composeSystemPrompt(currentSettings, "test/model")).toBe(before);
   });
 
+  it("builds the readout prompt like the turn prompt, with the turn's subagent tool (#541)", async () => {
+    const denySubagent = { ...settings(), approval: { mutating: "ask" as const, perTool: { subagent: "deny" as const } } };
+    const { state } = makeState(await seededApp(), denySubagent);
+    await state.reload();
+    const subagentTool = { name: "subagent", label: "subagent", description: "", parameters: {} } as unknown as AgentTool;
+
+    const turn = state.prepareTurn(denySubagent, "test/model", subagentTool);
+    expect(turn.systemPrompt).toContain("deny subagent");
+    expect(state.composeSystemPrompt(denySubagent, "test/model")).toBe(turn.systemPrompt);
+  });
+
   it("hides a denied deferred tool from the prompt catalog, search_tools, and a direct call (#541)", async () => {
     const currentSettings = settings({ approval: { mutating: "ask", perTool: { import_document: "deny" } } });
     const { state } = makeState(await seededApp(), currentSettings, fakeStore());

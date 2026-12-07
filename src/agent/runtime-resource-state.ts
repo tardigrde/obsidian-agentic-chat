@@ -49,6 +49,8 @@ export class AgentRuntimeResourceState {
   private reloadedAt: string | null = null;
   private readonly loadedTools = new LoadedToolSet();
   private lastBuild: AgentParentTools | null = null;
+  /** The subagent tool of the last turn, so a readout builds the same tool list. */
+  private lastSubagentTool: AgentTool | undefined;
 
   constructor(private readonly options: AgentRuntimeResourceStateOptions) {}
 
@@ -113,13 +115,14 @@ export class AgentRuntimeResourceState {
    * cannot change while a turn streams, so a build at turn start is enough.
    */
   prepareTurn(settings: AgenticChatSettings, activeModelId: string, subagentTool?: AgentTool): PreparedTurn {
+    this.lastSubagentTool = subagentTool;
     this.lastBuild = this.build(settings, subagentTool);
     return { systemPrompt: this.promptFor(settings, activeModelId, this.lastBuild), tools: this.lastBuild.active };
   }
 
   /** The system prompt the next turn would send (readouts; it builds fresh, so a settings edit shows at once). */
   composeSystemPrompt(settings: AgenticChatSettings, activeModelId: string): string {
-    return this.promptFor(settings, activeModelId, this.build(settings));
+    return this.promptFor(settings, activeModelId, this.build(settings, this.lastSubagentTool));
   }
 
   private promptFor(settings: AgenticChatSettings, activeModelId: string, build: AgentParentTools): string {
@@ -138,7 +141,7 @@ export class AgentRuntimeResourceState {
   contextParts(settings: AgenticChatSettings, activeTools: readonly AgentTool[]): ContextLoadParts {
     const active = new Set(activeTools.map((tool) => tool.name));
     // Only MCP tools count here; the tooltip labels them "MCP deferred".
-    const deferred = (this.lastBuild ?? this.build(settings)).all.filter((tool) => isDeferredToolName(tool.name) && tool.name.startsWith("mcp__"));
+    const deferred = this.build(settings, this.lastSubagentTool).all.filter((tool) => isDeferredToolName(tool.name) && tool.name.startsWith("mcp__"));
     return {
       instructions: this.resources.instructionsOverlay,
       skills: this.resources.skills.length > 0 ? formatSkillsForSystemPrompt(this.resources.skills) : "",

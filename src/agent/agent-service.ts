@@ -70,6 +70,8 @@ import type { PluginCatalog } from "../plugins/service";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { AgentSubagentRuntime } from "./subagent-runtime";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
+import { isToolDenied } from "./approval-policy";
+import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { AgentPromptTurnRuntime, SESSION_CHANGED_MESSAGE, type PromptTurnRun } from "./prompt-turn-runtime";
 import {
   buildRuntimeDiagnostics,
@@ -747,7 +749,8 @@ export class AgentService {
 
   /** User-driven dispatch: ask the model to delegate a task to a named subagent. */
   async invokeAgent(name: string, task: string): Promise<void> {
-    return this.runCommandPlan(resolveAgentCommand(this.runtimeResources.current, name, task));
+    const denied = isToolDenied(SUBAGENT_TOOL_NAME, this.getMode(), this.getSettings());
+    return this.runCommandPlan(resolveAgentCommand(this.runtimeResources.current, name, task, denied));
   }
 
   /**

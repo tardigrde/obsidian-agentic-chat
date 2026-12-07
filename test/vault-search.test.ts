@@ -69,6 +69,19 @@ describe("search hit zones", () => {
     ]);
   });
 
+  it("ends frontmatter only at a column-0 '---' (not an indented one, not '...')", () => {
+    const yaml = "---\ndescription: |\n  ---\n  Zephyr in yaml\n---\nZephyr body";
+    expect(formatGrepMatches(grepContent("c.md", yaml, "Zephyr"), false).split("\n")).toEqual([
+      "c.md:4 (frontmatter):   Zephyr in yaml",
+      "c.md:6: Zephyr body",
+    ]);
+    const dots = "---\ntitle: x\n...\nZephyr after\n---\nZephyr body";
+    expect(formatGrepMatches(grepContent("d.md", dots, "Zephyr"), false).split("\n")).toEqual([
+      "d.md:4 (frontmatter): Zephyr after",
+      "d.md:6: Zephyr body",
+    ]);
+  });
+
   it("reads a '---' later in the note as a rule, not as frontmatter", () => {
     const text = formatGrepMatches(grepContent("b.md", "Intro\n---\nZephyr\n---", "Zephyr"), false);
     expect(text).toBe("b.md:3: Zephyr");

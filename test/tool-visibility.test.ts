@@ -14,8 +14,8 @@ import {
   buildAgentParentTools,
   composeAgentSystemPrompt,
   EMPTY_AGENT_RUNTIME_RESOURCES,
-  unavailableToolsNotice,
 } from "../src/agent/runtime-resources";
+import { unavailableToolsNotice } from "../src/agent/unavailable-tools";
 import { isDeferredToolName } from "../src/agent/tool-loading";
 import { ReadMemo } from "../src/vault/read-memo";
 import { noopArtifactStore } from "./support/fake-adapter";
@@ -38,6 +38,7 @@ interface Setup {
 function settingsFor(tool: string, setup: Setup): AgenticChatSettings {
   return {
     ...DEFAULT_SETTINGS,
+    web: { ...DEFAULT_SETTINGS.web, enabled: true },
     approval: { mutating: setup.mutating, perTool: setup.perTool ? { [tool]: setup.perTool } : {} },
     plugins: {
       ...DEFAULT_SETTINGS.plugins,
@@ -67,8 +68,32 @@ describe("isToolDenied", () => {
   }
 });
 
+const MCP_TOOL = { name: "mcp__docs__search", label: "search", description: "Search docs.", parameters: {}, execute: async () => ({ content: [], details: {} }) } as unknown as AgentTool;
+const RESOURCES = { ...EMPTY_AGENT_RUNTIME_RESOURCES, profiles: [EXPLORER], mcpTools: [MCP_TOOL] };
+const SUBAGENT_TOOL = createSubagentTool({
+  getProfiles: () => [EXPLORER],
+  createChildAgent: () => {
+    throw new Error("n/a");
+  },
+}) as unknown as AgentTool;
+
+function buildFor(settings: AgenticChatSettings, mode: AgentMode = "safe") {
+  return buildAgentParentTools({
+    mode,
+    app: { vault: {}, workspace: {} } as unknown as App,
+    settings,
+    resources: RESOURCES,
+    readMemo: new ReadMemo(),
+    webFetch: async () => ({ status: 200, text: "", headers: {} }),
+    artifactStore: noopArtifactStore,
+    askUser: async () => "answer",
+    subagentTool: SUBAGENT_TOOL,
+  });
+}
+
 describe("the tool list and the gate agree on deny", () => {
   const tools: Array<{ name: string; args: unknown }> = [
+    { name: "search_tools", args: { query: "docs" } },
     { name: "read", args: { path: "Notes/A.md" } },
     { name: "write", args: { path: "Notes/A.md", content: "x" } },
     { name: "set_properties", args: { path: "Notes/A.md", properties: {} } },
@@ -106,31 +131,20 @@ describe("the tool list and the gate agree on deny", () => {
         });
         await controller.beforeToolCall({ toolCall: { id: "call-1", name: tool.name }, args: tool.args });
         const gateDenied = approvals.some((approval) => approval.decision === "denied");
-        expect({ setup, denied: isToolDenied(tool.name, setup.mode, settings) }).toEqual({ setup, denied: gateDenied });
+        const built = buildFor(settings, setup.mode);
+        const sent = [...built.active, ...built.deferred].some((entry) => entry.name === tool.name);
+        expect({ setup, denied: isToolDenied(tool.name, setup.mode, settings), sent }).toEqual({
+          setup,
+          denied: gateDenied,
+          sent: !gateDenied,
+        });
       }
     });
   }
 });
 
 describe("the system prompt names only tools the model has", () => {
-  const subagentTool = createSubagentTool({
-    getProfiles: () => [],
-    createChildAgent: () => {
-      throw new Error("n/a");
-    },
-  }) as unknown as AgentTool;
-  const build = (settings: AgenticChatSettings) =>
-    buildAgentParentTools({
-      mode: "safe",
-      app: { vault: {}, workspace: {} } as unknown as App,
-      settings,
-      resources: EMPTY_AGENT_RUNTIME_RESOURCES,
-      readMemo: new ReadMemo(),
-      webFetch: async () => ({ status: 200, text: "", headers: {} }),
-      artifactStore: noopArtifactStore,
-      askUser: async () => "answer",
-      subagentTool,
-    });
+  const build = (settings: AgenticChatSettings) => buildFor(settings);
   const webOn: AgenticChatSettings = { ...DEFAULT_SETTINGS, web: { ...DEFAULT_SETTINGS.web, enabled: true } };
   const everyTool = build(webOn).all.map((tool) => tool.name);
 
@@ -139,13 +153,15 @@ describe("the system prompt names only tools the model has", () => {
     return everyTool.filter((name) => prompt.includes(`\`${name}\``) || (name.includes("_") && new RegExp(`\\b${name}\\b`).test(prompt)));
   }
 
-  for (const denied of everyTool.filter((name) => name !== "search_tools")) {
+  // The roles section (it names `subagent`) and the deferred catalog (it names
+  // `search_tools`) are in the prompt, so both are covered.
+  for (const denied of everyTool.filter((name) => !name.startsWith("mcp__"))) {
     it(`does not name ${denied} once it is denied`, () => {
       const settings: AgenticChatSettings = { ...webOn, approval: { mutating: "ask", perTool: { [denied]: "deny" } } };
       const tools = build(settings);
       const prompt = composeAgentSystemPrompt(
         settings,
-        EMPTY_AGENT_RUNTIME_RESOURCES,
+        RESOURCES,
         "",
         tools.all.filter((tool) => isDeferredToolName(tool.name)),
         tools.denied,
@@ -156,4 +172,17 @@ describe("the system prompt names only tools the model has", () => {
       expect(namedTools(rest)).not.toContain(denied);
     });
   }
+});
+
+describe("unavailableToolsNotice", () => {
+  it("sends a denied MCP tool to the MCP settings and names its server", () => {
+    const notice = unavailableToolsNotice({ ...DEFAULT_SETTINGS, web: { ...DEFAULT_SETTINGS.web, enabled: true } }, [
+      "write",
+      "mcp__docs__search",
+      "mcp__docs__fetch",
+    ]);
+    expect(notice).toContain("The user's approval settings deny write");
+    expect(notice).toContain("deny 2 tool(s) of the server(s) docs");
+    expect(notice).toContain("Settings > Advanced > MCP");
+  });
 });

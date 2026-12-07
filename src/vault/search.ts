@@ -56,6 +56,8 @@ export function grepContent(
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+/** Obsidian's frontmatter delimiter: `---` at column 0 (an indented one sits inside a YAML block). */
+const FRONTMATTER_FENCE = /^---[ \t]*\r?$/;
 
 /**
  * The zone of each line: frontmatter (a `---` block that opens on line 1) or a
@@ -63,10 +65,10 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
  * is at least as long). Fence lines count as code.
  */
 function lineZones(lines: readonly string[]): Array<GrepZone | undefined> {
-  const zones: Array<GrepZone | undefined> = new Array(lines.length);
+  const zones = Array.from<GrepZone | undefined>({ length: lines.length });
   let start = 0;
-  if (lines[0]?.trim() === "---") {
-    const end = lines.findIndex((line, index) => index > 0 && (line.trim() === "---" || line.trim() === "..."));
+  if (FRONTMATTER_FENCE.test(lines[0] ?? "")) {
+    const end = lines.findIndex((line, index) => index > 0 && FRONTMATTER_FENCE.test(line));
     if (end > 0) {
       zones.fill("frontmatter", 0, end + 1);
       start = end + 1;

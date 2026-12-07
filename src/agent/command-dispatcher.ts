@@ -28,7 +28,19 @@ export function resolveSkillCommand(
   return { type: "prompt", prompt: buildSkillInvocation(skill, args) };
 }
 
-export function resolveAgentCommand(resources: AgentCommandResources, name: string, task: string): AgentCommandPlan {
+export function resolveAgentCommand(
+  resources: AgentCommandResources,
+  name: string,
+  task: string,
+  /** The approval settings deny the subagent tool, so the model does not have it (#541). */
+  subagentDenied = false,
+): AgentCommandPlan {
+  if (subagentDenied) {
+    return {
+      type: "error",
+      message: "Subagents are denied by your approval settings. Change the subagent row under Settings > Agent > Approval gates.",
+    };
+  }
   const trimmedName = name.trim();
   const hasProfile = trimmedName ? findAgentRole(resources.profiles, trimmedName) !== undefined : false;
   if (!hasProfile) {
