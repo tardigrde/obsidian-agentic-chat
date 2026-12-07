@@ -76,10 +76,17 @@ describe("a gateway that answers with one JSON completion instead of a stream", 
     expect(result.content).toMatchObject([{ type: "toolCall", id: "call_1", name: "read", arguments: { path: "a.md" } }]);
   });
 
-  it("leaves a real stream and an error body alone", async () => {
+  it("leaves a real stream alone", async () => {
     const rec = recorder();
     const { result } = await run(model(), ping, { apiKey: "k", fetch: rec.fetch });
     expect(result.content).toEqual([{ type: "text", text: "pong" }]);
+  });
+
+  it("leaves a 200 body that is not a completion alone: the turn fails, it does not read as an empty answer", async () => {
+    const rec = recorder(200, JSON.stringify({ error: { message: "quota exceeded" } }));
+    const { result } = await run(model(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.content).toEqual([]);
+    expect(result.errorMessage).toBeTruthy();
   });
 });
 

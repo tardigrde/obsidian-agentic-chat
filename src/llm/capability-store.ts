@@ -45,8 +45,8 @@ interface CacheFile {
   entries: Record<string, Entry>;
 }
 
-/** Bumped when {@link ModelCapabilities} changes shape; an older file is ignored. */
-const CACHE_VERSION = 2;
+/** Bumped when {@link ModelCapabilities} changes shape or the meaning of an answer (3: an on/off list now sets canDisable); an older file is ignored. */
+const CACHE_VERSION = 3;
 export const HIT_TTL_MS = 24 * 60 * 60 * 1000;
 export const MISS_TTL_MS = 60 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 3000;

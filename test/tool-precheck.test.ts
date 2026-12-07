@@ -126,6 +126,14 @@ describe("tool precheck: papercuts", () => {
     expect(missing?.reason).not.toContain("zzz");
   });
 
+  it("an edit with no edits shows no card (the tool would refuse it)", async () => {
+    const { controller, requests } = await setup();
+    const refused = await controller.beforeToolCall({ toolCall: { id: "18", name: "edit" }, args: { path: "a.md", edits: [] } });
+    expect(refused).toMatchObject({ block: true });
+    expect(refused?.reason).toContain("At least one edit is required");
+    expect(requests).toHaveLength(0);
+  });
+
   it("a tool set to Deny answers with the policy, not with what exists (Deny wins)", async () => {
     const { controller, requests } = await setup({ delete: "deny" });
     const decision = await controller.beforeToolCall({ toolCall: { id: "16", name: "delete" }, args: { path: "nope.md" } });

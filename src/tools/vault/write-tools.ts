@@ -80,7 +80,9 @@ export function createEditTool(
     ...vaultToolDefinition("edit"),
     precheck: async (args) => {
       const { path: raw, edits } = (args ?? {}) as { path?: unknown; edits?: unknown };
-      if (typeof raw !== "string" || !Array.isArray(edits) || edits.length === 0) return null;
+      if (typeof raw !== "string" || !Array.isArray(edits)) return null;
+      // The tool refuses an empty list itself; say so before a card.
+      if (edits.length === 0) return "At least one edit is required.";
       try {
         normalizeMutablePath(isIgnored, pluginsFolder, raw);
         const { path, file } = getVisibleVaultFile(app, isIgnored, raw);

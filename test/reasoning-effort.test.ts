@@ -293,6 +293,15 @@ describe("capability store isolation (shared per plugin instance, keyed per gate
 });
 
 describe("capability cache file", () => {
+  it("ignores a cache file from an older version (its answers had another meaning)", async () => {
+    const gateway = litellmGateway();
+    const stale = { version: 2, entries: { [`openai-compatible|${BASE}|deepseek-r1`]: { fetchedAt: Date.now(), found: true, capabilities: { reasoning: "yes", levels: ["high"], sources: { reasoning: "old", levels: "old" } } } } };
+    const adapter = { exists: async () => true, read: async () => JSON.stringify(stale), write: async () => {} };
+    configureCapabilityProbe({ fetcher: () => ({ ...gateway.fetcher }) as never, apiKey: () => "sk-test", adapter: adapter as never, path: "cache.json" });
+    await refreshCapabilities("openai-compatible", BASE, "deepseek-r1");
+    expect(thinkingChoices(gatewayConfig("deepseek-r1"))).not.toEqual(["default", "high"]);
+  });
+
   it("keeps every answer when two probes finish together and the first write is slow", async () => {
     const gateway = litellmGateway();
     let disk = "";
