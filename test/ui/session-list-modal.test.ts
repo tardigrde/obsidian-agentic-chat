@@ -131,6 +131,19 @@ describe("SessionListModal", () => {
     expect(titles()).toHaveLength(2);
   });
 
+  it("opens one delete confirm for a double tap on the trash button", async () => {
+    const cb = open([session("a"), session("b")]);
+    const trash = rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-delete");
+    trash?.click();
+    trash?.click();
+    await settle();
+    const confirms = () => Array.from(document.querySelectorAll(".modal-title")).filter((el) => el.textContent === "Delete conversation?");
+    expect(confirms()).toHaveLength(1);
+    await answerDelete("Delete");
+    expect(cb.delete).toHaveBeenCalledTimes(1);
+    expect(confirms()).toHaveLength(0);
+  });
+
   it("removes the row for good when the delete succeeds", async () => {
     const cb = open([session("a"), session("b")]);
     rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-delete")?.click();

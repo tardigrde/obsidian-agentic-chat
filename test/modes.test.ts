@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MODE,
-  MODE_ORDER,
   MODES,
   resolveModePolicy,
   resolveModeTransition,
@@ -14,9 +13,7 @@ const allow: ApprovalSettings = { mutating: "allow", perTool: {} };
 describe("MODES", () => {
   it("defaults to safe and exposes only Safe and YOLO", () => {
     expect(DEFAULT_MODE).toBe("safe");
-    expect(MODE_ORDER[0]).toBe("safe");
-    expect(MODE_ORDER).toEqual(["safe", "yolo"]);
-    expect(new Set(MODE_ORDER)).toEqual(new Set(Object.keys(MODES)));
+    expect(Object.keys(MODES)).toEqual(["safe", "yolo"]);
   });
 });
 
