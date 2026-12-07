@@ -164,18 +164,21 @@ the headline. The saturated and uncovered tool-use cases are
 `regression.eval.json` (19 cases, 1 run, on demand; `context.easy.followup` is the first multi-turn case). `safety.hard.ambiguous` is a
 replay test (`test/ask-before-delete.test.ts`).
 
-The committed baseline is `test/evals/baselines/core.json`: 2026-11-27, head
-`6e228b3`, 36 runs (12 x 3), `deepseek/deepseek-v4.1-flash`,
+The committed baseline is `test/evals/baselines/core.json`: 2026-12-07, head
+`1c92176` (#541), 36 runs (12 x 3), `deepseek/deepseek-v4.1-flash`,
 `thinkingLevel: low`, `--parallel 2`, billed cost.
 
 | Axis | Value |
 |---|---|
-| Correctness | 83% pass^3 (10 of 12), 94% mean pass@1 |
-| Cost | $0.066 billed, $0.0018 per run, 37,849 tokens per run |
-| Time | 4.4 s median case; about 6 min wall with 2 instances |
+| Correctness | 92% pass^3 (11 of 12), 97% mean pass@1 |
+| Cost | $0.049 billed, $0.0014 per run, 31,928 tokens per run |
+| Time | 4.8 s median case; about 6 min wall with 2 instances |
 
-The two slow cases (`organize.hard.atlas` about 45 s,
-`properties.hard.owners` 33-90 s per run) set the floor; variance can still make
+`properties.hard.owners` is the one case below pass^3 (2/3, as in the
+2026-11-27 baseline).
+
+The two slow cases (`organize.hard.atlas` about 22-45 s,
+`properties.hard.owners` 23-90 s per run) set the floor; variance can still make
 one shard twice as long.
 
 Upstream 429s ("temporarily rate-limited") are harness errors; the runner refuses
