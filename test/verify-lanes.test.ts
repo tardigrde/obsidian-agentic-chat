@@ -14,6 +14,15 @@ describe("verify lanes", () => {
     for (const retired of Object.keys(RETIRED_LANES)) expect(LANE_NAMES).not.toContain(retired);
   });
 
+  it("explore limits the whole step by the agent time plus a post-run allowance, not a fixed 2 hours", () => {
+    const timeout = (args: string[]) => (build("explore", args)[0] as unknown as { timeoutMs: number }).timeoutMs;
+    const post = 90 * 60 * 1000;
+    expect(timeout([])).toBe(1800 * 1000 + post);
+    expect(timeout(["--max-seconds", "3600"])).toBe(3600 * 1000 + post);
+    expect(timeout(["--max-seconds=7200", "--live"])).toBe(7200 * 1000 + post);
+    expect(timeout(["--max-seconds", "nope"])).toBe(1800 * 1000 + post);
+  });
+
   it("eval with no arguments prints the core plan and spends nothing", () => {
     const [plain] = build("eval");
     expect(plain.args).toEqual(["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", path.join("test/evals/tool-use", "core.eval.json"), "--dry-run"]);

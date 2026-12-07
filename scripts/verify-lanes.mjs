@@ -28,6 +28,16 @@ export const MOBILE_SPEC = "test/e2e/specs/mobile-viewport.e2e.ts";
 export const MOBILE_TWO_TAB_SPEC = "test/e2e/specs/multi-tab-approval.e2e.ts";
 const TOOL_USE_SUITE_DIR = "test/evals/tool-use";
 
+const EXPLORE_DEFAULT_SECONDS = 1800; // DEFAULT_EXPLORE_CAPS.maxSeconds
+const EXPLORE_POST_RUN_MS = 90 * 60 * 1000;
+
+function exploreTimeoutMs(args) {
+  const index = args.findIndex((arg) => arg === "--max-seconds" || arg.startsWith("--max-seconds="));
+  const raw = index === -1 ? undefined : args[index].includes("=") ? args[index].split("=")[1] : args[index + 1];
+  const seconds = Number(raw);
+  return (Number.isFinite(seconds) && seconds > 0 ? seconds : EXPLORE_DEFAULT_SECONDS) * 1000 + EXPLORE_POST_RUN_MS;
+}
+
 export const LANE_NAMES = ["plan", "check", "change", "app", "live", "eval", "explore", "release"];
 
 /**
@@ -302,7 +312,10 @@ export const lanes = {
 
   explore: (args) => [
     step("chaos explore", NODE, ["--import", "tsx", "scripts/chaos-monkey.ts", ...args], {
-      timeoutMs: 2 * 60 * 60 * 1000,
+      // The agent time is capped inside chaos-monkey (--max-seconds). This limit is
+      // a hang guard around the whole step: agent time plus a post-run allowance
+      // for the recording, keyframes, and the miner.
+      timeoutMs: exploreTimeoutMs(args),
       tier: "T4",
       mode: args.includes("--live") ? "live" : "scripted",
     }),
