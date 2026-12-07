@@ -40,7 +40,9 @@ async function main(): Promise<number> {
       for (const [type, count] of Object.entries(report.types)) totals[type] = (totals[type] ?? 0) + count;
       if (report.lost.length > 0 || !report.transcriptKept) {
         failed += 1;
-        const lost = Object.entries(Object.groupBy(report.lost, (type) => type)).map(([type, list]) => `${type} x${list?.length ?? 0}`);
+        const counts = new Map<string, number>();
+        for (const type of report.lost) counts.set(type, (counts.get(type) ?? 0) + 1);
+        const lost = [...counts].map(([type, count]) => `${type} x${count}`);
         console.log(`FAIL ${label}: lost [${lost.join(", ")}]; transcript kept: ${report.transcriptKept}`);
       }
     } catch (error) {

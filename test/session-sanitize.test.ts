@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { sanitizeSessionText } from "../scripts/lib/sanitize-session.mjs";
 
+interface SanitizedEntry {
+  type: string;
+  id: string;
+  parentId?: string;
+  firstKeptEntryId?: string;
+  message?: { content: unknown[] };
+  summary?: { content: Array<{ text?: string }> };
+}
+
 describe("sanitizeSessionText (structure-only session fixtures, owner 2026-12-07)", () => {
   const PRIVATE = ["Secret plan for Anna", "Notes/Private/diary.md", "my api key is sk-123", "summary of my week"];
   const session = [
@@ -43,15 +52,15 @@ describe("sanitizeSessionText (structure-only session fixtures, owner 2026-12-07
     const entries = out
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, any>);
+      .map((line) => JSON.parse(line) as SanitizedEntry);
     expect(entries.map((entry) => [entry.type, entry.id, entry.parentId])).toEqual([
       ["session", "s1", undefined],
       ["message", "m1", "s1"],
       ["message", "m2", "m1"],
       ["compaction", "c1", "m2"],
     ]);
-    expect(entries[1].message.content[0]).toEqual({ type: "text", text: "text-20" });
-    expect(entries[2].message).toMatchObject({
+    expect(entries[1]?.message?.content[0]).toEqual({ type: "text", text: "text-20" });
+    expect(entries[2]?.message).toMatchObject({
       role: "assistant",
       stopReason: "toolUse",
       provider: "openrouter",
@@ -64,8 +73,8 @@ describe("sanitizeSessionText (structure-only session fixtures, owner 2026-12-07
     // Provider generation ids and MCP server names are traces of the account, not structure.
     expect(out).not.toContain("gen-1795813220");
     expect(out).not.toContain("myserver");
-    expect(entries[3].firstKeptEntryId).toBe("m2");
+    expect(entries[3]?.firstKeptEntryId).toBe("m2");
     // The loader finds a compaction summary by its tag: the tag stays, its text goes.
-    expect(entries[3].summary.content[0].text).toBe("<conversation-summary>text-18</conversation-summary>");
+    expect(entries[3]?.summary?.content[0]?.text).toBe("<conversation-summary>text-18</conversation-summary>");
   });
 });
