@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_EXPLORE_CAPS } from "../scripts/chaos/monkey-core";
 import { LANE_NAMES, RETIRED_LANES, lanes, resolveSpec } from "../scripts/verify-lanes.mjs";
 
 type Step = { label: string; command: string; args: string[]; expectTests: boolean; env?: Record<string, string> };
@@ -17,10 +18,12 @@ describe("verify lanes", () => {
   it("explore limits the whole step by the agent time plus a post-run allowance, not a fixed 2 hours", () => {
     const timeout = (args: string[]) => (build("explore", args)[0] as unknown as { timeoutMs: number }).timeoutMs;
     const post = 90 * 60 * 1000;
-    expect(timeout([])).toBe(1800 * 1000 + post);
-    expect(timeout(["--max-seconds", "3600"])).toBe(3600 * 1000 + post);
-    expect(timeout(["--max-seconds=7200", "--live"])).toBe(7200 * 1000 + post);
-    expect(timeout(["--max-seconds", "nope"])).toBe(1800 * 1000 + post);
+    const fallback = DEFAULT_EXPLORE_CAPS.maxSeconds * 1000 + post;
+    expect(timeout([])).toBe(fallback);
+    expect(timeout(["--max-seconds", "3600", "--live"])).toBe(3600 * 1000 + post);
+    expect(timeout(["--max-seconds", "nope"])).toBe(fallback);
+    // chaos-monkey reads only the bare flag, so the lane must ignore the `=` form too.
+    expect(timeout(["--max-seconds=7200"])).toBe(fallback);
   });
 
   it("eval with no arguments prints the core plan and spends nothing", () => {

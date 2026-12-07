@@ -28,13 +28,13 @@ export const MOBILE_SPEC = "test/e2e/specs/mobile-viewport.e2e.ts";
 export const MOBILE_TWO_TAB_SPEC = "test/e2e/specs/multi-tab-approval.e2e.ts";
 const TOOL_USE_SUITE_DIR = "test/evals/tool-use";
 
-const EXPLORE_DEFAULT_SECONDS = 1800; // DEFAULT_EXPLORE_CAPS.maxSeconds
+const EXPLORE_DEFAULT_SECONDS = 1800; // DEFAULT_EXPLORE_CAPS.maxSeconds; test/verify-lanes.test.ts keeps them equal
 const EXPLORE_POST_RUN_MS = 90 * 60 * 1000;
 
+/** Reads `--max-seconds n` the way chaos-monkey's readArg does (no `=` form). */
 function exploreTimeoutMs(args) {
-  const index = args.findIndex((arg) => arg === "--max-seconds" || arg.startsWith("--max-seconds="));
-  const raw = index === -1 ? undefined : args[index].includes("=") ? args[index].split("=")[1] : args[index + 1];
-  const seconds = Number(raw);
+  const index = args.indexOf("--max-seconds");
+  const seconds = Number(index === -1 ? undefined : args[index + 1]);
   return (Number.isFinite(seconds) && seconds > 0 ? seconds : EXPLORE_DEFAULT_SECONDS) * 1000 + EXPLORE_POST_RUN_MS;
 }
 

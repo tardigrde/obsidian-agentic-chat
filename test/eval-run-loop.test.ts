@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { deadHarnessMessage, driveRuns, HarnessDiedError, inhibitSleep } from "../scripts/eval/run-loop";
 import { emptyObservation, type PlannedRun, type RunRecord } from "../scripts/eval/tool-use-plan";
 
@@ -104,6 +107,23 @@ describe("run wall-time cap (probe)", () => {
     const { sleepInhibitArgs } = await import("../scripts/eval/run-loop");
     expect(sleepInhibitArgs("x")).toEqual(["--what=sleep:idle", "--why=x", "cat"]);
     expect(sleepInhibitArgs("x", "sleep:idle:handle-lid-switch")).toEqual(["--what=sleep:idle:handle-lid-switch", "--why=x", "cat"]);
+  });
+
+  it("starts the holder with the requested locks", async () => {
+    const { holdSleepInhibit } = await import("../scripts/eval/run-loop");
+    const dir = mkdtempSync(path.join(os.tmpdir(), "fake-inhibit-"));
+    const out = path.join(dir, "args");
+    writeFileSync(path.join(dir, "systemd-inhibit"), `#!/bin/sh\necho "$@" > "${out}"\nexec cat\n`);
+    chmodSync(path.join(dir, "systemd-inhibit"), 0o755);
+    vi.stubEnv("PATH", `${dir}${path.delimiter}${process.env.PATH ?? ""}`);
+    try {
+      const release = holdSleepInhibit("chaos", () => true, "sleep:idle:handle-lid-switch");
+      await vi.waitFor(() => expect(existsSync(out)).toBe(true), { timeout: 5_000 });
+      expect(readFileSync(out, "utf8").trim()).toBe("--what=sleep:idle:handle-lid-switch --why=chaos cat");
+      release();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("holds no inhibitor without the binary", async () => {
