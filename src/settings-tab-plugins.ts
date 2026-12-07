@@ -16,6 +16,7 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
         text:
           "Plugins are packages in the vault that contribute skills and MCP servers. They follow the " +
           "Agent Plugins 1.0.0 specification and are the single source of truth for skills and MCP. " +
+          "The builtins package holds the skills that ship with the plugin. " +
           "Skill precedence: plugin skills win over built-ins of the same name. " +
           "The my-skills package is your personal collection space for hand-curated custom skills.",
       });
@@ -151,6 +152,7 @@ export function pluginRowDefinition(
   return row(plugin.name, (setting) => {
     setting.settingEl.empty();
     setting.settingEl.addClass("agentic-chat-plugin-row");
+    setting.settingEl.setAttribute("data-ac-plugin", plugin.name);
 
     const main = setting.settingEl.createDiv({ cls: "agentic-chat-plugin-main" });
     main.createDiv({ cls: "agentic-chat-plugin-name", text: plugin.name });
@@ -160,7 +162,7 @@ export function pluginRowDefinition(
       `${plugin.skills.length} skill${plugin.skills.length === 1 ? "" : "s"}, ` +
       `${plugin.mcpServers.length} MCP server${plugin.mcpServers.length === 1 ? "" : "s"}`;
     const meta = main.createDiv({ cls: "agentic-chat-plugin-meta" });
-    meta.createSpan({ text: `${plugin.rootPath} — ${status}, ${typeCounts}` });
+    meta.createSpan({ text: `${plugin.builtin ? "Ships with the plugin" : plugin.rootPath} — ${status}, ${typeCounts}` });
     const extra: string[] = [];
     if (plugin.version) extra.push(`v${plugin.version}`);
     if (plugin.manifestProblem) extra.push(plugin.manifestProblem);
@@ -185,6 +187,8 @@ export function pluginRowDefinition(
         await host.save();
         host.redraw();
       });
+    // The builtins row is served from code: no folder to open or remove.
+    if (plugin.builtin) return;
     new ButtonComponent(controls)
       .setButtonText("Open folder")
       .onClick(() => openInVault(host, plugin.rootPath));

@@ -222,6 +222,56 @@ describe("agent runtime resources", () => {
     expect(composeAgentSystemPrompt(settings(), resources, "")).not.toContain("SECURITY BOUNDARY");
   });
 
+  describe("built-in skills as the builtins package (#498)", () => {
+    it("lists the built-in skills as a builtins package that is on by default and trusted", async () => {
+      const resources = await loadAgentRuntimeResources(new FakeApp() as unknown as App, settings());
+      const builtins = resources.plugins.filter((plugin) => plugin.name === "builtins");
+      expect(builtins).toHaveLength(1);
+      expect(builtins[0]?.enabled).toBe(true);
+      expect(resources.skills.map((skill) => skill.name)).toEqual(expect.arrayContaining(["self-knowledge", "install-plugin"]));
+      expect(composeAgentSystemPrompt(settings(), resources, "")).not.toContain("SECURITY BOUNDARY");
+    });
+
+    it("turning the builtins package off removes the built-in skills and keeps plugin skills", async () => {
+      const off = settings({ web: { enabled: true }, plugins: { ...DEFAULT_SETTINGS.plugins, enabled: { builtins: false } } });
+      const resources = await loadAgentRuntimeResources(await seededApp(), off);
+      const names = resources.skills.map((skill) => skill.name);
+      expect(names).not.toContain("self-knowledge");
+      expect(names).not.toContain("install-plugin");
+      expect(resources.skills.find((skill) => skill.name === "deep-research")?.filePath).toBe(
+        ".agentic-plugins/tools/skills/deep-research/SKILL.md",
+      );
+      expect(composeAgentSystemPrompt(off, resources, "")).not.toContain("<name>self-knowledge</name>");
+    });
+
+    it("ignores a leftover builtins folder from an old version and says where it is", async () => {
+      const app = new FakeApp();
+      await app.vault.createFolder(".agentic-plugins");
+      await app.vault.createFolder(".agentic-plugins/builtins");
+      await app.vault.createFolder(".agentic-plugins/builtins/skills");
+      await app.vault.createFolder(".agentic-plugins/builtins/skills/self-knowledge");
+      await app.vault.create(
+        ".agentic-plugins/builtins/plugin.json",
+        JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "builtins", version: "0.35.0" }),
+      );
+      await app.vault.create(
+        ".agentic-plugins/builtins/skills/self-knowledge/SKILL.md",
+        "---\nname: self-knowledge\ndescription: Old copy\n---\nOld body.",
+      );
+      const resources = await loadAgentRuntimeResources(app as unknown as App, settings({ plugins: { ...DEFAULT_SETTINGS.plugins, enabled: { builtins: true } } }));
+      const builtins = resources.plugins.filter((plugin) => plugin.name === "builtins");
+      expect(builtins).toHaveLength(1);
+      expect(builtins[0]?.reports.map((report) => report.message).join(" ")).toContain(".agentic-plugins/builtins");
+      expect(resources.skills.find((skill) => skill.name === "self-knowledge")?.description).not.toBe("Old copy");
+    });
+  });
+
+  it("drops the skill list from the prompt when the skill tool is denied (#498)", async () => {
+    const resources = await loadAgentRuntimeResources(await seededApp(), settings());
+    expect(composeAgentSystemPrompt(settings(), resources, "")).toContain("<available_skills>");
+    expect(composeAgentSystemPrompt(settings(), resources, "", [], ["skill"])).not.toContain("<available_skills>");
+  });
+
   it("flags a package that squats a first-party name at another path", () => {
     const skill: Skill = { name: "my-skill", description: "d", content: "body", filePath: "pkg" };
     const resources: AgentRuntimeResources = {

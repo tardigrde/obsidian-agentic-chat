@@ -128,10 +128,12 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   ];
 
   const overridden = input.plugins
-    .filter((plugin) => plugin.enabled)
+    .filter((plugin) => plugin.enabled && !plugin.builtin)
     .flatMap((plugin) => plugin.skills.map((skill) => ({ plugin: plugin.name, skill: skill.name })))
     .filter((entry) => input.builtinSkillNames.includes(entry.skill));
   const notes = [
+    // A leftover vault folder the builtins row ignores (#498).
+    ...input.plugins.filter((plugin) => plugin.builtin).flatMap((plugin) => plugin.reports.map((report) => `ℹ️ ${report.message}`)),
     ...overridden.map((entry) => `ℹ️ The vault skill "${entry.skill}" (plugin ${entry.plugin}) overrides the built-in one.`),
     ...(input.deprecations ?? []).map((entry) => {
       const use = entry.replacement ? " Use " + entry.replacement + "." : "";

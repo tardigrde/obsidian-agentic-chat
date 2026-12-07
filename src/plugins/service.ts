@@ -13,6 +13,7 @@ import {
   type ImportBytesFetcher,
 } from "./import/url-source";
 import { loadPlugins, mcpServerFromPluginEntry, type LoadedPlugin } from "./loader";
+import { withBuiltinPackage } from "./builtin-package";
 import { USER_SKILLS_PACKAGE, validatePluginManifest } from "./manifest";
 import { sweepImportStages } from "./import-sweep";
 import {
@@ -41,7 +42,8 @@ export function pluginsWithoutEnabledRecord(
   enabled: Readonly<Record<string, boolean>>,
 ): string[] {
   return plugins
-    .filter((plugin) => !Object.prototype.hasOwnProperty.call(enabled, plugin.name))
+    // The builtins row is on by default, so a missing record is no news.
+    .filter((plugin) => !plugin.builtin && !Object.prototype.hasOwnProperty.call(enabled, plugin.name))
     .map((plugin) => plugin.name);
 }
 
@@ -125,10 +127,13 @@ export class PluginService {
   private async performReload(): Promise<LoadedPlugin[]> {
     const settings = this.getSettings();
     await this.sweepImportStages();
-    const plugins = await loadPlugins(this.app, {
-      folder: settings.plugins.folder,
-      enabledPlugins: settings.plugins.enabled,
-    });
+    const plugins = withBuiltinPackage(
+      await loadPlugins(this.app, {
+        folder: settings.plugins.folder,
+        enabledPlugins: settings.plugins.enabled,
+      }),
+      settings.plugins.enabled,
+    );
     this.cache = plugins;
     // A retained backup still owns the state keys of its package. Pruning now
     // would drop plugin/OAuth state before the backup can be restored.
@@ -207,6 +212,7 @@ export class PluginService {
     if (!this.cache || this.cache.length === 0) return [];
     const deleted: LoadedPlugin[] = [];
     for (const plugin of this.cache) {
+      if (plugin.builtin) continue; // served from code: no folder to lose
       try {
         const exists = await this.app.vault.adapter.exists(plugin.rootPath);
         if (!exists) deleted.push(plugin);

@@ -56,7 +56,7 @@ describe("PluginService.generateMcpServerPackage", () => {
 
     const current = settings();
     const plugins = await serviceFor(app, current).reload();
-    expect(plugins).toHaveLength(1);
+    expect(plugins.filter((plugin) => !plugin.builtin)).toHaveLength(1);
     expect(plugins[0]).toMatchObject({ name: "docs", auditStatus: "ok" });
     expect(plugins[0]?.mcpServers.map((server) => server.id)).toEqual([
       pluginMcpServerId("docs", "docs"),
@@ -125,7 +125,8 @@ describe("plugin enable defaults", () => {
   });
 
   it("names only packages with no enable record in the one default-off notice", () => {
-    const plugins = [{ name: "absent" }, { name: "off" }, { name: "on" }] as LoadedPlugin[];
+    // The builtins row is on by default, so it is never named (#498).
+    const plugins = [{ name: "absent" }, { name: "off" }, { name: "on" }, { name: "builtins", builtin: true }] as LoadedPlugin[];
     expect(pluginsWithoutEnabledRecord(plugins, { off: false, on: true })).toEqual(["absent"]);
     expect(defaultOffPluginsNotice(["absent", "other"])).toContain("absent, other");
     expect(defaultOffPluginsNotice(["absent"])).toContain("Settings > Advanced > Agent plugins");
@@ -287,7 +288,7 @@ describe("PluginService cache invalidation", () => {
     const sweep = vi.spyOn(service, "sweepImportStages").mockRejectedValueOnce(new Error("sweep failed"));
 
     await expect(service.reload()).rejects.toThrow("sweep failed");
-    await expect(service.reload()).resolves.toEqual([]);
+    expect((await service.reload()).filter((plugin) => !plugin.builtin)).toEqual([]);
     expect(sweep).toHaveBeenCalledTimes(2);
   });
 });

@@ -287,7 +287,7 @@ describe("PluginService.installFromTree", () => {
       "local folder",
     );
     expect(vault.contentOf(".agentic-plugins/my-skill/skills/my-skill/SKILL.md")).toContain("name: \"my-skill\"");
-    const plugins = await service.reload();
+    const plugins = (await service.reload()).filter((plugin) => !plugin.builtin);
     expect(plugins).toHaveLength(1);
     expect(plugins[0]).toMatchObject({ name: "my-skill", auditStatus: "ok" });
   });

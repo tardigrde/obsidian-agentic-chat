@@ -3,6 +3,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Skill } from "../skills/skill-prompt";
 import type { AgenticChatSettings } from "../settings-schema";
 import { builtinSkills } from "../skills/builtin-skills";
+import { withBuiltinPackage } from "../plugins/builtin-package";
 import {
   loadPlugins,
   resolveMcpServers,
@@ -36,6 +37,7 @@ import { isToolDenied } from "./approval-policy";
 import type { AgentMode } from "./modes";
 import { unavailableToolsNotice } from "./unavailable-tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
+import { SKILL_TOOL_NAME } from "../tools/skill-tool";
 import {
   LoadedToolSet,
   createSearchToolsTool,
@@ -91,10 +93,13 @@ export async function loadAgentRuntimeResources(
   // it, scan the folder here (the default for probes and minimal harnesses).
   const plugins =
     loadedPlugins ??
-    (await loadPlugins(app, {
-      folder: settings.plugins.folder,
-      enabledPlugins: settings.plugins.enabled,
-    }));
+    withBuiltinPackage(
+      await loadPlugins(app, {
+        folder: settings.plugins.folder,
+        enabledPlugins: settings.plugins.enabled,
+      }),
+      settings.plugins.enabled,
+    );
   const skills = await loadRuntimeSkills(app, settings, plugins);
   const profiles = loadAgentRoles();
   // Standing instructions (AGENTS.md -> CLAUDE.md -> GEMINI.md at the vault root):
@@ -160,7 +165,9 @@ export function composeAgentSystemPrompt(
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
     unavailableToolsNotice(settings, deniedTools),
   ];
-  return buildSystemPrompt(DEFAULT_SYSTEM_PROMPT, resources.skills, overlays);
+  // A denied skill tool is hidden, so the skill list must go too (#498).
+  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;
+  return buildSystemPrompt(DEFAULT_SYSTEM_PROMPT, skills, overlays);
 }
 
 /**
@@ -183,7 +190,7 @@ function firstPartyRootPaths(folder: string): Set<string> {
 function pluginSkillTrustBoundary(plugins: LoadedPlugin[], folder?: string): string {
   const firstParty = folder ? firstPartyRootPaths(folder) : FIRST_PARTY_PACKAGE_NAMES;
   const isFirstParty = (plugin: LoadedPlugin): boolean =>
-    folder ? firstParty.has(plugin.rootPath) : FIRST_PARTY_PACKAGE_NAMES.has(plugin.name);
+    plugin.builtin === true || (folder ? firstParty.has(plugin.rootPath) : FIRST_PARTY_PACKAGE_NAMES.has(plugin.name));
   const hasThirdPartySkills = plugins.some(
     (plugin) => plugin.enabled && plugin.skills.length > 0 && !isFirstParty(plugin),
   );
@@ -277,10 +284,13 @@ async function loadRuntimeSkills(
 ): Promise<Skill[]> {
   // One skill concept, one parser: plugin skills plus built-ins, merged by
   // name with vault-loaded plugin skills first (kept-first map), so plugins
-  // can shadow built-ins of the same name.
-  const pluginSkills = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.skills);
+  // can shadow built-ins of the same name. The built-ins are the `builtins`
+  // row, so its toggle turns them off (#498).
+  const enabled = plugins.filter((plugin) => plugin.enabled);
+  const pluginSkills = enabled.filter((plugin) => !plugin.builtin).flatMap((plugin) => plugin.skills);
+  const builtins = enabled.some((plugin) => plugin.builtin) ? builtinSkills(settings.web.enabled) : [];
   const byName = new Map<string, Skill>();
-  for (const skill of [...pluginSkills, ...builtinSkills(settings.web.enabled)]) {
+  for (const skill of [...pluginSkills, ...builtins]) {
     if (!byName.has(skill.name)) byName.set(skill.name, skill);
   }
   return [...byName.values()];
