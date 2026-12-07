@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fail, text, tool } from "./support/fake-gateway";
+import { fail, recorded, text, tool } from "./support/fake-gateway";
 import { runWireTurn } from "./helpers/wire-turn";
 
 /**
@@ -115,5 +115,31 @@ describe("provider contract: other providers", () => {
     expect(request?.headers["x-title"]).toBeTruthy();
     expect(request?.body?.provider).toMatchObject({ data_collection: "deny" });
     expect(run.answer.text).toBe("routed");
+  });
+});
+
+describe("provider contract: recorded OpenRouter answers (scripts/record-gateway.mjs)", () => {
+  it("a real JSON answer (leading whitespace, reasoning fields) gives the text and the tokens", async () => {
+    const run = await runWireTurn({ turns: [recorded("openrouter-json-text")] });
+    expect(run.answer.text).toBe("Hello from the wire.");
+    expect(run.usage.input).toBe(39);
+    expect(run.usage.output).toBe(23);
+  });
+
+  it("a real JSON tool call runs the tool with its arguments, and the follow-up answer is shown", async () => {
+    const run = await runWireTurn({ turns: [recorded("openrouter-json-tool-call"), text("It is noon in UTC.")] });
+    const call = run.messages
+      .flatMap((message) => (message.role === "assistant" ? (message.content as Array<{ type: string; name?: string; arguments?: unknown }>) : []))
+      .find((block) => block.type === "toolCall");
+    expect(call).toMatchObject({ name: "current_time", arguments: { timezone: "UTC" } });
+    expect(run.answer.text).toBe("It is noon in UTC.");
+  });
+
+  it("OpenRouter: a real stream (reasoning chunks, usage in the last chunk) gives the text and the tokens", async () => {
+    const run = await runWireTurn({ turns: [recorded("openrouter-stream-text")], settings: { provider: "openrouter", openrouterApiKey: "or-key" } });
+    expect(run.gateway.chatRequests[0]?.body?.stream).toBe(true);
+    expect(run.answer.text).toBe("Hello from the wire.");
+    expect(run.usage.input).toBe(13);
+    expect(run.usage.output).toBe(43);
   });
 });

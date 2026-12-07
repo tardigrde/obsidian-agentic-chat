@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 
 /**
@@ -59,7 +61,9 @@ export interface Quirks {
 export type GatewayTurn =
   | { kind: "text"; text: string; usage?: Usage; quirks?: Quirks }
   | { kind: "tool"; name: string; args: Record<string, unknown>; id?: string; usage?: Usage; quirks?: Quirks }
-  | { kind: "error"; status: number; body: string; headers?: Record<string, string> };
+  | { kind: "error"; status: number; body: string; headers?: Record<string, string> }
+  /** A real answer as a gateway sent it (scripts/record-gateway.mjs). */
+  | { kind: "raw"; status: number; contentType: string; body: string };
 
 export const text = (value: string, extra: { usage?: Usage; quirks?: Quirks } = {}): GatewayTurn => ({ kind: "text", text: value, ...extra });
 export const tool = (name: string, args: Record<string, unknown>, extra: { id?: string; usage?: Usage; quirks?: Quirks } = {}): GatewayTurn => ({
@@ -68,6 +72,15 @@ export const tool = (name: string, args: Record<string, unknown>, extra: { id?: 
   args,
   ...extra,
 });
+/** A recorded answer from test/fixtures/gateway/ (scripts/record-gateway.mjs). */
+export function recorded(name: string): GatewayTurn {
+  const fixture = JSON.parse(readFileSync(path.join("test", "fixtures", "gateway", `${name}.json`), "utf8")) as {
+    status: number;
+    contentType: string;
+    body: string;
+  };
+  return { kind: "raw", status: fixture.status, contentType: fixture.contentType, body: fixture.body };
+}
 export const fail = (status: number, body: string, headers?: Record<string, string>): GatewayTurn => ({ kind: "error", status, body, ...(headers ? { headers } : {}) });
 
 export interface GatewayOptions {
@@ -121,6 +134,7 @@ export class FakeGateway {
     if (!turn) return json(500, { error: { message: `fake gateway: no scripted turn for request ${this.next + 1}` } });
     this.next += 1;
     if (turn.kind === "error") return { status: turn.status, headers: { "content-type": "application/json", ...(turn.headers ?? {}) }, text: turn.body };
+    if (turn.kind === "raw") return { status: turn.status, headers: { "content-type": turn.contentType }, text: turn.body };
     const quirks = turn.quirks ?? {};
     const wantsStream = (body?.stream === true || quirks.alwaysStream === true) && !quirks.jsonOnly;
     // A JSON completion always carries usage (OpenAI spec); a stream only when asked and honored.
@@ -130,7 +144,7 @@ export class FakeGateway {
   }
 }
 
-function completion(turn: Exclude<GatewayTurn, { kind: "error" }>, model: string, includeUsage: boolean, quirks: Quirks): GatewayResponse {
+function completion(turn: Extract<GatewayTurn, { kind: "text" | "tool" }>, model: string, includeUsage: boolean, quirks: Quirks): GatewayResponse {
   const message: Record<string, unknown> = { role: "assistant" };
   if (turn.kind === "text") message.content = quirks.contentArray ? [{ type: "text", text: turn.text }] : turn.text;
   else {
@@ -155,7 +169,7 @@ function completion(turn: Exclude<GatewayTurn, { kind: "error" }>, model: string
   });
 }
 
-function sse(turn: Exclude<GatewayTurn, { kind: "error" }>, model: string, includeUsage: boolean, quirks: Quirks): GatewayResponse {
+function sse(turn: Extract<GatewayTurn, { kind: "text" | "tool" }>, model: string, includeUsage: boolean, quirks: Quirks): GatewayResponse {
   const base = { id: "chatcmpl-fake", object: "chat.completion.chunk", created: 1, model };
   const chunks: unknown[] = [];
   if (turn.kind === "text") {
