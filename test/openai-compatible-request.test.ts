@@ -98,7 +98,9 @@ describe("OpenAI-compatible requests over requestUrl", () => {
     expect(rec.requests[0]?.url).toBe("https://llm.example/api/chat/completions");
     expect(rec.requests[0]?.method).toBe("POST");
     expect(rec.requests[0]?.headers?.authorization).toBe("Bearer test-key");
-    expect(rec.body()).toMatchObject({ model: "gemini-3.1-flash-lite", temperature: 0.2, stream: true, stream_options: { include_usage: true } });
+    // One JSON answer on the wire: it always carries usage (L2); the library still reads a stream.
+    expect(rec.body()).toMatchObject({ model: "gemini-3.1-flash-lite", temperature: 0.2, stream: false });
+    expect(rec.body()).not.toHaveProperty("stream_options");
     expect(result.content).toEqual([{ type: "text", text: "pong" }]);
     expect(result.usage.totalTokens).toBe(4);
   });

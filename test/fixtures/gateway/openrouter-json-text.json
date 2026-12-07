@@ -1,0 +1,16 @@
+{
+  "recorded": "2026-12-07",
+  "model": "deepseek/deepseek-v4.1-flash",
+  "request": {
+    "stream": false,
+    "messages": [
+      {
+        "role": "user",
+        "content": "Reply with exactly: Hello from the wire."
+      }
+    ]
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "body": "\n         \n{\"id\":\"gen-recorded\",\"object\":\"chat.completion\",\"created\":1796665121,\"model\":\"deepseek/deepseek-v4.1-flash\",\"provider\":\"Wafer\",\"system_fingerprint\":null,\"service_tier\":null,\"choices\":[{\"index\":0,\"logprobs\":null,\"finish_reason\":\"stop\",\"native_finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"Hello from the wire.\",\"refusal\":null,\"reasoning\":\"The user wants me to reply with exactly \\\"Hello from the wire.\\\" Simple.\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"The user wants me to reply with exactly \\\"Hello from the wire.\\\" Simple.\",\"format\":\"unknown\",\"index\":0}]}}],\"usage\":{\"prompt_tokens\":39,\"completion_tokens\":23,\"total_tokens\":62,\"cost\":0.0000130017,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":0,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0.0000130017,\"upstream_inference_prompt_cost\":0.0000019617,\"upstream_inference_completions_cost\":0.00001104},\"completion_tokens_details\":{\"reasoning_tokens\":17,\"image_tokens\":0,\"audio_tokens\":0}}}"
+}

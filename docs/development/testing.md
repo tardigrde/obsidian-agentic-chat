@@ -58,7 +58,7 @@ and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
 | UI (command, panel, row, tab, mode) | `check` + `app <spec>` (+ `app --mobile`) |
 | agent, prompt, tool description | `check` + `app --dogfood` + `eval --canary` (live); a `Signal` needs `eval:ab` |
 | settings or persisted shape | `check` (upgrade fixtures are unit tests) + `app settings-ui` |
-| provider or live path | `live <spec>` |
+| provider or live path | `change test/provider-contract.test.ts` + `app wire` (fake gateway); `live <spec>` |
 | `scripts/`, CI, gates | `change <script test>` + `check` |
 | dependency or Obsidian upgrade | `check` + `app` (+ eval if the model path changed) |
 | big change (new tool, UI entry point, prompt rewrite, 3+ merged PRs) | the above, then **propose** `explore` |

@@ -106,15 +106,37 @@ export function loadPdfJs(): Promise<never> {
   return Promise.reject(new Error("loadPdfJs is not available in tests"));
 }
 
-/** Stub network access: the web tools inject their own fetcher in tests. */
-export function requestUrl(): Promise<{
+type RequestUrlParam = { url: string; method?: string; headers?: Record<string, string>; body?: string; throw?: boolean };
+type RequestUrlHandler = (request: RequestUrlParam) => Promise<{ status: number; headers: Record<string, string>; text: string }>;
+let requestUrlHandler: RequestUrlHandler | undefined;
+
+/** Test-only: route `requestUrl` to a fake (test/support/fake-gateway.ts). Undefined restores the stub. */
+export function setRequestUrlHandler(handler: RequestUrlHandler | undefined): void {
+  requestUrlHandler = handler;
+}
+
+/**
+ * Network stub. Without a handler it rejects (the web tools inject their own
+ * fetcher). With one it behaves like Obsidian: `throw: false` returns any
+ * status, the default throws on a status of 400 or more.
+ */
+export async function requestUrl(request: RequestUrlParam): Promise<{
   status: number;
   text: string;
   json: unknown;
   headers: Record<string, string>;
   arrayBuffer?: ArrayBuffer;
 }> {
-  return Promise.reject(new Error("requestUrl is not available in tests"));
+  if (!requestUrlHandler) throw new Error("requestUrl is not available in tests");
+  const response = await requestUrlHandler(request);
+  if (request.throw !== false && response.status >= 400) throw new Error(`Request failed, status ${response.status}`);
+  let json: unknown;
+  try {
+    json = JSON.parse(response.text);
+  } catch {
+    json = undefined;
+  }
+  return { status: response.status, text: response.text, json, headers: response.headers };
 }
 
 /** Tiny YAML frontmatter parser: enough for `key: value` and `key: "value"` lines. */
