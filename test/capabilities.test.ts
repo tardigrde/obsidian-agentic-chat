@@ -96,6 +96,8 @@ describe("local servers (shapes from their API docs)", () => {
     const body = fixture("lmstudio-models.json");
     expect(parseLMStudioModels(body, "deepseek-r1")).toMatchObject({ reasoning: "yes", contextWindow: 131_072, image: false });
     expect(parseLMStudioModels(body, "deepseek-r1")?.levels).toBeUndefined();
+    // On/off lists no levels, but it still says the model can be turned off.
+    expect(parseLMStudioModels(body, "deepseek-r1")).toMatchObject({ canDisable: true, values: { off: "off" } });
     expect(parseLMStudioModels(body, "openai/gpt-oss-20b")).toMatchObject({ levels: ["low", "medium", "high"], defaultLevel: "medium" });
   });
 

@@ -89,6 +89,7 @@ export function showEffortList(ctx: SlashContext): void {
   ctx.renderActionList(
     "Effort",
     `Reasoning effort for your messages · current: ${current}. ` +
+      "default: the provider decides (nothing is sent); off: reasoning off, where the model can. " +
       "Changing it re-processes the prompt once (a cache miss) — affects cost.",
     levels.map((id) => ({
       label: id,

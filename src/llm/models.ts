@@ -79,7 +79,8 @@ interface ThinkingSupport {
 
 function thinkingSupport(provider: ProviderId, capabilities: ModelCapabilities): ThinkingSupport {
   if (capabilities.reasoning === "no") return { reasoning: false, levels: [], values: {} };
-  const levels = capabilities.levels?.length ? capabilities.levels : unknownLevels(provider);
+  // A source that knows only "can turn off" (on/off, no levels) offers Default and Off, never invented levels.
+  const levels = capabilities.levels?.length ? capabilities.levels : capabilities.canDisable === true ? [] : unknownLevels(provider);
   // OpenRouter normalizes `none` for every model; elsewhere only a source that lists it.
   const canDisable = provider === "openrouter" || capabilities.canDisable === true;
   const values = capabilities.values ?? {};

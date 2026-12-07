@@ -244,7 +244,15 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-async function writeFile(): Promise<void> {
+/** Writes run one after another, so an older snapshot never lands after a newer one. */
+let writeQueue: Promise<void> = Promise.resolve();
+
+function writeFile(): Promise<void> {
+  writeQueue = writeQueue.then(writeFileNow);
+  return writeQueue;
+}
+
+async function writeFileNow(): Promise<void> {
   const adapter = env?.adapter;
   const path = env?.path;
   if (!adapter || !path) return;
