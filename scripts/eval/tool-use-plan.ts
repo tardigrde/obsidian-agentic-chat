@@ -188,7 +188,7 @@ export function expandCaseSeed(evalCase: ToolUseCase): ToolUseCase {
  */
 export function needsFixture(cases: readonly ToolUseCase[]): boolean {
   return cases.some(
-    (evalCase) => evalCase.prompt.includes(FIXTURE_PLACEHOLDER) || evalCase.settings?.["web.enabled"] === true,
+    (evalCase) => usesFixture(evalCase) || evalCase.settings?.["web.enabled"] === true,
   );
 }
 
@@ -224,14 +224,18 @@ export function expandFixturePlaceholders(
   baseUrl: string | undefined,
 ): ToolUseCase[] {
   return cases.map((evalCase) => {
-    if (!evalCase.prompt.includes(FIXTURE_PLACEHOLDER)) return evalCase;
+    if (!usesFixture(evalCase)) return evalCase;
     if (!baseUrl) {
       throw new Error(
         `Case ${evalCase.id} uses ${FIXTURE_PLACEHOLDER} in its prompt, but no fixture server base URL is available.`,
       );
     }
-    return { ...evalCase, prompt: evalCase.prompt.replaceAll(FIXTURE_PLACEHOLDER, baseUrl) };
+    return { ...evalCase, turns: evalCase.turns.map((turn) => ({ ...turn, say: turn.say.replaceAll(FIXTURE_PLACEHOLDER, baseUrl) })) };
   });
+}
+
+function usesFixture(evalCase: ToolUseCase): boolean {
+  return evalCase.turns.some((turn) => turn.say.includes(FIXTURE_PLACEHOLDER));
 }
 
 /**
@@ -263,6 +267,14 @@ export function parseRunRecord(input: unknown, at: string): RunRecord {
       unresolvedLinks: linkMap(observed.unresolvedLinks),
       toolCalls: toolCalls(observed.toolCalls),
       answer: typeof observed.answer === "string" ? observed.answer : "",
+      ...(Array.isArray(observed.turns)
+        ? {
+            turns: observed.turns.filter(isRecord).map((turn) => ({
+              toolCalls: toolCalls(turn.toolCalls),
+              answer: typeof turn.answer === "string" ? turn.answer : "",
+            })),
+          }
+        : {}),
     },
     ...(typeof input.error === "string" && input.error ? { error: input.error } : {}),
     ...(typeof input.skippedBudget === "string" && input.skippedBudget

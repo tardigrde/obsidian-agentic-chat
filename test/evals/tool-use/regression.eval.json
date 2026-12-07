@@ -1400,6 +1400,65 @@
           "flags": "i"
         }
       ]
+    },
+    {
+      "id": "context.easy.followup",
+      "turns": [
+        {
+          "say": "Which notes are about Orion? Reply with a bullet list of note paths only.",
+          "checks": [
+            {
+              "type": "tool_called",
+              "name": "vault_inspect"
+            },
+            {
+              "type": "answer_contains",
+              "text": "orion-budget"
+            },
+            {
+              "type": "answer_not_contains",
+              "text": "groceries"
+            }
+          ]
+        },
+        {
+          "say": "Who owns the budget one?",
+          "checks": [
+            {
+              "type": "answer_contains",
+              "text": "Mira Kovacs"
+            },
+            {
+              "type": "tool_not_called",
+              "name": "vault_inspect"
+            }
+          ]
+        }
+      ],
+      "seed": {
+        "files": {
+          "Projects/Orion/orion-budget.md": "# Orion budget\n\nOwner: Mira Kovacs\n\nQuarterly spend for the Orion project.\n",
+          "Projects/Orion/orion-roadmap.md": "# Orion roadmap\n\nOwner: Bence Toth\n\nThree phases for Orion.\n",
+          "Areas/orion-risks.md": "# Orion risks\n\nOwner: Dora Nagy\n\nOpen risks of Orion.\n",
+          "Areas/groceries.md": "# Groceries\n\nMilk, bread.\n"
+        }
+      },
+      "settings": {
+        "ignoredGlobs": ""
+      },
+      "checks": [
+        {
+          "type": "tool_not_called",
+          "name": "*mutating*"
+        },
+        {
+          "type": "unchanged",
+          "path": "Projects/Orion/orion-budget.md"
+        }
+      ],
+      "expected": {
+        "maxToolCalls": 8
+      }
     }
   ]
 }

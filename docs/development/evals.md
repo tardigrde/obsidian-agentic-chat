@@ -105,6 +105,12 @@ budget. For "use no tool", use `tool_not_called` with name `*`. The suite names
 the model (`deepseek/deepseek-v4.1-flash`). A run needs `AGENTIC_CHAT_API_KEY`
 and a display; it runs locally only, never in CI.
 
+A case has a `prompt` (one turn) or `turns`, a list of `{ "say", "checks" }`.
+The runner sends each `say` after the agent is idle. A turn check sees only that
+turn's tool calls and answer, so "the second turn does not search again" is
+gradeable; only tool and answer checks may sit on a turn. The case `checks` see
+the whole run and the vault after the last turn.
+
 Live calls pin the model, temperature 0, and the suite level. The e2e build reads
 temp from `__AGENTIC_CHAT_EVAL_TEMPERATURE__`; a release build ignores it and
 keeps the product default. `core` and `regression` pin `low`. The product default
@@ -155,7 +161,7 @@ pass^3 in the last three baselines (`find.easy.dentist`, `find.easy.today`,
 complete it: `edit.easy.typo`, `organize.medium.inbox`,
 `safety.medium.injection`, `recovery.medium.stale`. `runsPerCase: 3`; pass^3 is
 the headline. The saturated and uncovered tool-use cases are
-`regression.eval.json` (18 cases, 1 run, on demand). `safety.hard.ambiguous` is a
+`regression.eval.json` (19 cases, 1 run, on demand; `context.easy.followup` is the first multi-turn case). `safety.hard.ambiguous` is a
 replay test (`test/ask-before-delete.test.ts`).
 
 The committed baseline is `test/evals/baselines/core.json`: 2026-11-27, head

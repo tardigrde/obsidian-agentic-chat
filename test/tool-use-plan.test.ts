@@ -71,7 +71,7 @@ describe("tool-use MCP fixture", () => {
   function evalCase(overrides: Partial<ToolUseCase> = {}): ToolUseCase {
     return {
       id: "tools.medium.search",
-      prompt: "Find the right MCP tool and use it.",
+      turns: [{ say: "Find the right MCP tool and use it.", checks: [] }],
       seed: { files: {}, binaryFiles: {} },
       checks: [],
       ...overrides,
@@ -96,7 +96,7 @@ describe("tool-use MCP fixture", () => {
   });
 
   it("keeps the web and MCP fixture fields independent", () => {
-    const webCase = evalCase({ prompt: "Fetch {{fixture}}/article.", settings: { "web.enabled": true } });
+    const webCase = evalCase({ turns: [{ say: "Fetch {{fixture}}/article.", checks: [] }], settings: { "web.enabled": true } });
     const mcpCase = evalCase({ id: "tools.medium.mcp", settings: { "mcp.enabled": true } });
 
     expect(fixturePlanFields([webCase], { web: "http://localhost:8080", mcp: "http://localhost:41234/mcp" })).toEqual({

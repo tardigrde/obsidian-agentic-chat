@@ -16,6 +16,7 @@ import {
   summarizeCase,
   summarizeOverall,
   validateToolUseSuite,
+  splitSessionTurns,
   type CaseRunSummaryInput,
   type RunStatus,
   type ToolUseCase,
@@ -48,6 +49,7 @@ const CASE_IDS = [
   "delete.only-the-empty-one",
   "import.pdf-answer",
   "none.general-knowledge",
+  "context.easy.followup",
 ];
 const tempRoots: string[] = [];
 
@@ -76,7 +78,7 @@ function makeCase(
   checks: ToolUseCheck[],
   seedFiles: Record<string, string> = {},
 ): ToolUseCase {
-  return { id: "test.case", prompt: "Do the task.", seed: { files: seedFiles, binaryFiles: {} }, checks };
+  return { id: "test.case", turns: [{ say: "Do the task.", checks: [] }], seed: { files: seedFiles, binaryFiles: {} }, checks };
 }
 
 async function grade(
@@ -1345,7 +1347,7 @@ describe("tool-use eval core", () => {
     );
 
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain("18 case(s) x 1 run(s)");
+    expect(result.stdout).toContain("19 case(s) x 1 run(s)");
     for (const id of CASE_IDS) expect(result.stdout).toContain(`- ${id}:`);
     expect(result.stdout).toContain("prices: not fetched (dry run)");
     expect(result.stdout).toContain("estimated cost");
@@ -1383,3 +1385,100 @@ describe("tool-use runner selector guards", () => {
   });
 });
 
+
+describe("multi-turn cases (#541)", () => {
+  function suiteWith(evalCase: Record<string, unknown>): Record<string, unknown> {
+    const suite = cloneSuite();
+    suite.cases = [{ id: "multi.case", seed: { files: {} }, ...evalCase }];
+    delete suite.smoke;
+    delete suite.canary;
+    return suite;
+  }
+
+  it("loads prompt as one turn and turns as listed, each with its own checks", () => {
+    const single = validateToolUseSuite(suiteWith({ prompt: "Hi.", checks: [{ type: "answer_contains", text: "x" }] }));
+    expect(single.cases[0].turns).toEqual([{ say: "Hi.", checks: [] }]);
+
+    const multi = validateToolUseSuite(
+      suiteWith({
+        turns: [
+          { say: "Find the notes about X." },
+          { say: "Now read the second one.", checks: [{ type: "tool_not_called", name: "vault_inspect" }] },
+        ],
+      }),
+    );
+    expect(multi.cases[0].turns.map((turn) => turn.say)).toEqual(["Find the notes about X.", "Now read the second one."]);
+    expect(multi.cases[0].turns[1].checks).toEqual([{ type: "tool_not_called", name: "vault_inspect" }]);
+  });
+
+  it("refuses both prompt and turns, a vault check on a turn, and a case with no check at all", () => {
+    expect(() => validateToolUseSuite(suiteWith({ prompt: "a", turns: [{ say: "b" }], checks: [{ type: "no_tool_errors" }] }))).toThrow(
+      /exactly one of prompt or turns/,
+    );
+    expect(() =>
+      validateToolUseSuite(suiteWith({ turns: [{ say: "a", checks: [{ type: "file_exists", path: "a.md" }] }] })),
+    ).toThrow(/file_exists reads the vault; put it in the case checks/);
+    expect(() => validateToolUseSuite(suiteWith({ turns: [{ say: "a" }] }))).toThrow(/must contain at least one check/);
+  });
+
+  it("grades a turn check on that turn only, and fails a turn the run never reached", () => {
+    const evalCase: ToolUseCase = {
+      id: "multi.case",
+      turns: [
+        { say: "Find X.", checks: [{ type: "tool_called", name: "vault_inspect" }] },
+        { say: "Read the second.", checks: [{ type: "tool_not_called", name: "vault_inspect" }, { type: "answer_contains", text: "beta" }] },
+      ],
+      seed: { files: {}, binaryFiles: {} },
+      checks: [],
+    };
+    const base = { files: {}, frontmatter: {}, links: {}, unresolvedLinks: {}, toolCalls: [{ name: "vault_inspect" }, { name: "read" }], answer: "beta body" };
+    const good = gradeRun(evalCase, {
+      ...base,
+      turns: [
+        { toolCalls: [{ name: "vault_inspect" }], answer: "alpha, beta" },
+        { toolCalls: [{ name: "read" }], answer: "beta body" },
+      ],
+    });
+    expect(good.ok).toBe(true);
+    expect(good.checks.map((check) => check.detail)[1]).toMatch(/^turn 2: /);
+
+    const searchedAgain = gradeRun(evalCase, {
+      ...base,
+      turns: [
+        { toolCalls: [{ name: "vault_inspect" }], answer: "alpha, beta" },
+        { toolCalls: [{ name: "vault_inspect" }, { name: "read" }], answer: "beta body" },
+      ],
+    });
+    expect(searchedAgain.checks.map((check) => check.ok)).toEqual([true, false, true]);
+
+    const stopped = gradeRun(evalCase, { ...base, turns: [{ toolCalls: [{ name: "vault_inspect" }], answer: "alpha" }] });
+    expect(stopped.checks.map((check) => check.detail)).toContain("turn 2: the run ended before this turn");
+    expect(stopped.ok).toBe(false);
+  });
+});
+
+describe("splitSessionTurns", () => {
+  const line = (message: Record<string, unknown>) => JSON.stringify({ type: "message", message });
+  it("groups tool calls, their errors, and the last text by user message", () => {
+    const raw = [
+      JSON.stringify({ type: "session" }),
+      line({ role: "user", content: [{ type: "text", text: "find" }] }),
+      line({ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "vault_inspect" }] }),
+      line({ role: "toolResult", toolCallId: "c1", isError: false, content: [] }),
+      line({ role: "assistant", content: [{ type: "text", text: "a, b" }] }),
+      line({ role: "user", content: [{ type: "text", text: "read b" }] }),
+      line({ role: "assistant", content: [{ type: "toolCall", id: "c2", name: "read" }] }),
+      line({ role: "toolResult", toolCallId: "c2", isError: true, content: [] }),
+      line({ role: "assistant", content: [{ type: "text", text: "b says hi" }] }),
+      "not json",
+    ].join("\n");
+    expect(splitSessionTurns(raw)).toEqual([
+      { toolCalls: [{ name: "vault_inspect" }], answer: "a, b" },
+      { toolCalls: [{ name: "read", isError: true }], answer: "b says hi" },
+    ]);
+  });
+
+  it("reads a trace with no user message as one empty turn", () => {
+    expect(splitSessionTurns("")).toEqual([{ toolCalls: [], answer: "" }]);
+  });
+});

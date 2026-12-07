@@ -7,7 +7,7 @@ import type { ToolUseCase } from "../scripts/eval/tool-use-core";
 
 const OLD_CASE: ToolUseCase = {
   id: "edit.easy.typo",
-  prompt: "Fix the typo.",
+  turns: [{ say: "Fix the typo.", checks: [] }],
   seed: { files: { "Note.md": "teh cat\n" }, binaryFiles: {} },
   // The old check was wrong: it wanted the typo to stay.
   checks: [{ type: "file_contains", path: "Note.md", text: "teh cat" }],
