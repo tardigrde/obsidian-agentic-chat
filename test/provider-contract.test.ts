@@ -57,6 +57,22 @@ describe("provider contract: gateway quirks (1.2.0 review L1-L9)", () => {
     expect(run.answer.text).toBe("ok");
   });
 
+  it("L4: a gateway that streams anyway, without finish_reason, gives a normal answer", async () => {
+    const run = await runWireTurn({ turns: [text("streamed ok", { quirks: { alwaysStream: true, noFinishReason: true } })] });
+    expect(run.answer.errorMessage).toBeUndefined();
+    expect(run.answer.text).toBe("streamed ok");
+  });
+
+  it("L4: Ollama streams over fetch; a stream without finish_reason gives a normal answer", async () => {
+    const run = await runWireTurn({
+      turns: [text("local ok", { quirks: { noFinishReason: true } })],
+      settings: { provider: "ollama", ollamaBaseUrl: "http://127.0.0.1:11434", ollamaModel: "llama3.1" },
+    });
+    expect(run.gateway.chatRequests[0]?.body?.stream).toBe(true);
+    expect(run.answer.errorMessage).toBeUndefined();
+    expect(run.answer.text).toBe("local ok");
+  });
+
   it("L5: a JSON answer whose content is an array of parts shows the text, not [object Object]", async () => {
     const run = await runWireTurn({ turns: [text("Parts are text.", { quirks: { jsonOnly: true, contentArray: true } })] });
     expect(run.answer.text).toBe("Parts are text.");
@@ -95,6 +111,12 @@ describe("provider contract: gateway quirks (1.2.0 review L1-L9)", () => {
     const run = await runWireTurn({ turns: [fail(429, JSON.stringify({ error: { message: "rate limited" } }), { "retry-after": "0" }), text("after the limit")] });
     expect(run.gateway.chatRequests).toHaveLength(2);
     expect(run.answer.text).toBe("after the limit");
+  });
+
+  it("L6: a 200 answer with an empty choices list is an error the user sees, not a blank answer", async () => {
+    const run = await runWireTurn({ turns: [{ kind: "raw", status: 200, contentType: "application/json", body: JSON.stringify({ id: "x", object: "chat.completion", choices: [] }) }] });
+    expect(run.answer.text).toBe("");
+    expect(run.answer.errorMessage).toMatch(/no choices|without a completion|no message/i);
   });
 
   it("a 200 error body (no choices) is shown, not an empty answer, and not retried", async () => {

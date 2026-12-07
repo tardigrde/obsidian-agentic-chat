@@ -92,6 +92,7 @@ function completionAsStream(text: string): { sse: string } | { problem: string }
     const error = isRecord(body.error) && typeof body.error.message === "string" ? body.error.message : undefined;
     return { problem: error ?? "The gateway answered 200 without a completion." };
   }
+  if (body.choices.length === 0) return { problem: "The gateway answered 200 with no choices." };
   if (body.choices.some((choice: unknown) => !isRecord(choice) || !isRecord(choice.message))) {
     return { problem: "The gateway answered with a choice that has no message." };
   }
