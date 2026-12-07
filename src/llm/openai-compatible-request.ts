@@ -36,8 +36,35 @@ export function createModelFetch(fetcher: WebFetcher = createObsidianFetcher()):
       init?.signal ?? undefined,
     );
     if (!response.status) throw new TypeError(`Network request failed: ${response.text || "no response"}`);
+    // The library always asks for a stream. A gateway that ignores that and sends one JSON completion
+    // is read as a stream of one chunk, so the turn still works.
+    const asStream = response.status === 200 ? completionAsStream(response.text) : undefined;
+    if (asStream) return new Response(asStream, { status: 200, headers: { "content-type": "text/event-stream" } });
     return new Response(response.text, { status: response.status, headers: response.headers });
   };
+}
+
+/** One `chat.completion` JSON body as an SSE body of a single chunk; undefined when the body is not one. */
+function completionAsStream(text: string): string | undefined {
+  if (!text.trimStart().startsWith("{")) return undefined;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(body) || !Array.isArray(body.choices)) return undefined;
+  const choices = body.choices.map((choice: unknown, index: number) => {
+    if (!isRecord(choice) || !isRecord(choice.message)) return choice;
+    const { tool_calls: toolCalls, ...message } = choice.message;
+    const delta = {
+      ...message,
+      ...(Array.isArray(toolCalls) ? { tool_calls: toolCalls.map((call, at) => ({ index: at, ...(isRecord(call) ? call : {}) })) } : {}),
+    };
+    return { index: choice.index ?? index, delta, finish_reason: choice.finish_reason ?? "stop" };
+  });
+  const chunk = { ...body, object: "chat.completion.chunk", choices };
+  return `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
 }
 
 function headersRecord(headers: HeadersInit | undefined): Record<string, string> {

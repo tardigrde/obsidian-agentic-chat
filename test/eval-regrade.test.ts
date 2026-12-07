@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import type { ToolUseCase } from "../scripts/eval/tool-use-core";
 
 const OLD_CASE: ToolUseCase = {
   id: "edit.easy.typo",
-  prompt: "Fix the typo.",
+  turns: [{ say: "Fix the typo.", checks: [] }],
   seed: { files: { "Note.md": "teh cat\n" }, binaryFiles: {} },
   // The old check was wrong: it wanted the typo to stay.
   checks: [{ type: "file_contains", path: "Note.md", text: "teh cat" }],
@@ -82,5 +82,20 @@ describe("eval regrade", () => {
     expect(text).toContain("2 changed");
     expect(text).toContain("| edit.easy.typo | 1 | fail | **pass** |");
     expect(text).toContain("Not in the suite any more (not graded): gone.easy.case");
+  });
+
+  it("regrades a run whose plan is from before #541 (prompt, no turns) with the current turn checks", () => {
+    const planPath = path.join(dir, "plan.json");
+    const plan = JSON.parse(readFileSync(planPath, "utf8")) as { cases: Array<Record<string, unknown>> };
+    plan.cases = plan.cases.map(({ turns: _turns, ...rest }) => ({ ...rest, prompt: "Fix the typo." }));
+    writeFileSync(planPath, JSON.stringify(plan));
+    const withTurnCheck: ToolUseCase = {
+      ...OLD_CASE,
+      turns: [{ say: "Fix the typo.", checks: [{ type: "tool_called", name: "read" }] }],
+      checks: FIXED_CHECKS,
+    };
+
+    // Run 1 fixed the note but never read it: the current turn check fails it.
+    expect(regradeRun(dir, [withTurnCheck]).rows.map((row) => row.after)).toEqual(["fail", "fail", "error"]);
   });
 });

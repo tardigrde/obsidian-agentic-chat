@@ -148,7 +148,7 @@ The `ask_user` tool pauses a turn and asks a question.
 - **Sources:** outline pills under the answer, for the files its tools read
   (failed reads excluded), capped at 8 with `+N`.
 - **Actions and meta:** copy and retry, then the per-answer meta
-  `6s · 4.1k tokens · $0.004`. Shown on hover or focus on desktop, always on
+  `6s · 4.1k tokens · $0.0040`. Shown on hover or focus on desktop, always on
   touch; there is no global usage line.
 - **Info and slash output** (`/help`, `/doctor` …) is a quiet raised card.
   **Errors** use the red tint and the alert icon.

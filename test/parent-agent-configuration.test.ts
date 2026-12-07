@@ -38,9 +38,10 @@ describe("AgentParentConfigurationRuntime", () => {
             toolAllowlist: [],
           } satisfies AgentRole,
         ],
-        composeSystemPrompt: (_settings, modelId) => `system:${modelId}`,
-        buildParentTools: (_settings, suppliedSubagentTool) =>
-          [readTool, suppliedSubagentTool].filter(Boolean) as AgentTool[],
+        prepareTurn: (_settings, modelId, suppliedSubagentTool) => ({
+          systemPrompt: `system:${modelId}`,
+          tools: [readTool, suppliedSubagentTool].filter(Boolean) as AgentTool[],
+        }),
         toolsForNextStep: (...args) => {
           nextStepArgs = args;
           return [readTool];
@@ -85,8 +86,7 @@ describe("AgentParentConfigurationRuntime", () => {
       },
       runtimeResources: {
         getProfiles: () => [],
-        composeSystemPrompt: () => "",
-        buildParentTools: () => [],
+        prepareTurn: () => ({ systemPrompt: "", tools: [] }),
         toolsForNextStep: () => undefined,
       },
       subagents: { createTool: () => ({ name: "subagent" }) as AgentTool },

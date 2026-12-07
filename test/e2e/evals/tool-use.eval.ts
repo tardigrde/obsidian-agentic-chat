@@ -1,9 +1,15 @@
-import { $, browser } from "@wdio/globals";
+import { $, $$, browser } from "@wdio/globals";
 import { before, describe, it } from "mocha";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { BudgetTracker, type ObservedRun, type RunUsage, type ToolUseCase } from "../../../scripts/eval/tool-use-core";
+import {
+  BudgetTracker,
+  splitSessionTurns,
+  type ObservedRun,
+  type RunUsage,
+  type ToolUseCase,
+} from "../../../scripts/eval/tool-use-core";
 import {
   EVAL_TEMPERATURE,
   emptyObservation,
@@ -13,7 +19,7 @@ import {
 } from "../../../scripts/eval/tool-use-plan";
 import { driveRuns } from "../../../scripts/eval/run-loop";
 import type { McpServerSettings } from "../../../src/mcp/settings";
-import { sendPrompt } from "../dogfood/dogfood-helpers";
+import { anyTurnInFlight, sendPrompt } from "../dogfood/dogfood-helpers";
 
 /**
  * Executes the plan that `scripts/run-tool-use-evals.ts` wrote: one fresh
@@ -27,7 +33,7 @@ const PLUGIN_ID = "agentic-chat";
 /** The metadata cache and the session file settle shortly after the turn. */
 const SETTLE_TIMEOUT_MS = 5_000;
 
-type SessionObservation = Pick<ObservedRun, "toolCalls" | "answer"> & {
+type SessionObservation = Pick<ObservedRun, "toolCalls" | "answer" | "turns"> & {
   usage: RunUsage;
   modelCalls: number;
   observedThinkingLevel?: string;
@@ -121,12 +127,18 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     sessionBaseline = await listSessionPaths();
     await browser.executeObsidianCommand("agentic-chat:new-conversation");
     await $('[data-ac="empty"]').waitForExist({ timeout: 30_000 });
-    await sendPrompt(evalCase.prompt);
-    // The turn-end wait passes while Stop is still hidden, so first wait for
-    // this run's assistant bubble (the transcript was empty after
-    // new-conversation). A slow provider can take more than 30 s to start.
-    await $('[data-ac="assistant-message"]').waitForExist({ timeout: 60_000 });
-    await waitForTurnOrAskUser(plan.turn.timeoutMs);
+    // One user message per turn; the next is sent only after the agent is idle.
+    for (const turn of evalCase.turns) {
+      const bubbles = await assistantBubbleCount();
+      await sendPrompt(turn.say);
+      // Wait for this turn's reply to start: a slow provider can take more
+      // than 30 s. An ask-user card ends the run (nobody can answer it).
+      await browser.waitUntil(async () => (await assistantBubbleCount()) > bubbles, {
+        timeout: 60_000,
+        timeoutMsg: "the turn did not start",
+      });
+      if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) break;
+    }
     await endTurn();
   } catch (caught) {
     error = errorMessage(caught);
@@ -161,7 +173,7 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     usage: session.usage,
     modelCalls: session.modelCalls,
     ...(session.observedThinkingLevel ? { observedThinkingLevel: session.observedThinkingLevel } : {}),
-    observed: { ...vault, toolCalls: session.toolCalls, answer: session.answer },
+    observed: { ...vault, toolCalls: session.toolCalls, answer: session.answer, turns: session.turns },
     ...(error ? { error } : {}),
   };
 }
@@ -324,7 +336,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       privacy: { allowFallbacks: boolean; denyDataCollection: boolean; requireZDR: boolean };
       web: { enabled: boolean };
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
-      plugins: { mcpState: Record<string, Record<string, unknown>> };
+      plugins: { enabled: Record<string, boolean>; mcpState: Record<string, Record<string, unknown>> };
     };
     settings.provider = "openrouter";
     settings.openrouterApiKey = config.apiKey;
@@ -371,6 +383,9 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       }
       settings.mcp.proxyUrl = "";
       settings.mcp.noProxy = "localhost,127.0.0.1,::1";
+      // A found package starts disabled since v1 (#447); without this the
+      // fixture server never loads and the MCP case fails on every model.
+      settings.plugins.enabled = { ...settings.plugins.enabled, "eval-fixture": true };
       settings.plugins.mcpState["plugin_eval_fixture_40fbcc244690"] = {
         ...server,
         enabled: true,
@@ -503,7 +518,7 @@ function emptyVaultObservation(): VaultObservation {
 }
 
 function emptySessionObservation(): SessionObservation {
-  return { toolCalls: [], answer: "", usage: {}, modelCalls: 0 };
+  return { toolCalls: [], answer: "", turns: [], usage: {}, modelCalls: 0 };
 }
 
 function observeSession(raw: string): SessionObservation {
@@ -514,6 +529,7 @@ function observeSession(raw: string): SessionObservation {
   return {
     toolCalls: file?.toolCalls ?? [],
     answer: file?.finalAssistantText ?? "",
+    turns: splitSessionTurns(raw),
     usage: { ...(analysis.aggregate.usage ?? {}), ...(billedUsd > 0 ? { billedUsd } : {}) },
     modelCalls: analysis.aggregate.messages?.assistant ?? 0,
     ...(observedLevel ? { observedThinkingLevel: observedLevel } : {}),
@@ -624,15 +640,20 @@ async function listSessionPaths(): Promise<string[]> {
  * an eval run cannot answer it. Stop at the card and let the checks grade the
  * tool call; `endTurn` then stops the waiting turn.
  */
-async function waitForTurnOrAskUser(timeoutMs: number): Promise<void> {
+async function waitForTurnOrAskUser(timeoutMs: number): Promise<boolean> {
+  let askUserOpen = false;
   await browser.waitUntil(
     async () => {
-      const stopVisible = await $('[data-ac="stop"]').isDisplayed().catch(() => false);
-      const askUserOpen = await $('[data-ac="ask-user"]').isExisting().catch(() => false);
-      return askUserOpen || !stopVisible;
+      askUserOpen = await $('[data-ac="ask-user"]').isExisting().catch(() => false);
+      return askUserOpen || !(await anyTurnInFlight());
     },
     { timeout: timeoutMs, timeoutMsg: "turn did not finish" },
   );
+  return askUserOpen;
+}
+
+async function assistantBubbleCount(): Promise<number> {
+  return (await $$('[data-ac="assistant-message"]')).length;
 }
 
 /** Leave no turn and no modal behind: close open modals, then stop a live turn. Throws if the turn will not stop. */

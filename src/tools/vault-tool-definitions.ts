@@ -26,8 +26,8 @@ export const VaultInspectParameters = Type.Object({
   includeSelection: Type.Optional(Type.Boolean({ description: "include selected text" })),
   caseSensitive: Type.Optional(Type.Boolean({ description: "case-sensitive" })),
   regex: Type.Optional(Type.Boolean({ description: "treat query as regex" })),
-  maxResults: Type.Optional(Type.Number({ description: "max filename matches" })),
-  maxMatches: Type.Optional(Type.Number({ description: "max content matches" })),
+  maxResults: Type.Optional(Type.Number({ description: "max filename matches (default 100)" })),
+  maxMatches: Type.Optional(Type.Number({ description: "max content matches (default 100)" })),
 });
 
 export const WriteParameters = Type.Object({
@@ -85,21 +85,17 @@ export type VaultToolDefinition<Name extends BuiltinToolName = BuiltinToolName> 
     : never;
 
 const VAULT_TOOL_DESCRIPTIONS: Record<BuiltinToolName, string> = {
-  read: "Read a vault file. For large files, use startLine/endLine or offset/limit ranges.",
+  read:
+    "Read a vault file. Large file: search it first (vault_inspect, path = the file), then read a range (startLine/endLine or offset/limit).",
   vault_inspect:
-    "Read-only vault inspection: list folders, search names/content, inspect the active note, map links, read frontmatter. " +
+    "Read-only: list folders, search names/content (hits marked (frontmatter) or (code block)), active note, links, frontmatter. " +
     "Ignored paths stay hidden.",
-  write:
-    "Create or overwrite a vault file; parent folders are auto-created. " +
-    "For frontmatter-only changes, prefer set_properties.",
-  edit:
-    "Apply exact text replacements to a vault file. Each oldText must match exactly once.",
+  write: "Create or overwrite a vault file (parent folders auto-created). For frontmatter only, use set_properties.",
+  edit: "Exact text replacements in a vault file; read it first. Each oldText must match once. For frontmatter, use set_properties.",
   rename: "Rename or move a vault file; wikilinks and backlinks update automatically.",
   delete:
     "Move a vault file or folder to trash. recursive:true empties folders, only on plain request.",
-  set_properties:
-    "Merge keys into a note's YAML frontmatter (set/overwrite; pass null to delete a key). " +
-    "Edits structured frontmatter, never raw YAML text.",
+  set_properties: "Merge keys into a note's YAML frontmatter (structured, not raw YAML); null deletes a key.",
 };
 
 const VAULT_TOOL_PARAMETERS: VaultToolParameterSchemaByName = {

@@ -273,6 +273,21 @@ describe("agentic-chat deterministic approvals", function () {
     // The card never showed: the user was not asked to approve a call that must fail.
     expect(await $(PENDING_APPROVAL).isExisting()).toBe(false);
     expect(await scriptedCallLabels()).toEqual(["missing delete call", "missing delete final"]);
+    // What the user reads on the step row: the reason, as a failure. No setting blocked it.
+    await browser.execute(() =>
+      document.querySelectorAll<HTMLElement>(".agentic-chat-activity-head").forEach((head) => {
+        if (head.getAttribute("aria-expanded") !== "true") head.click();
+      }),
+    );
+    const rowText = await browser.execute(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-activity"))
+        .map((row) => row.innerText)
+        .join(" "),
+    );
+    expect(rowText).toContain("File or folder not found: E2E-Not-There.md");
+    expect(rowText).not.toContain("Blocked by your settings");
+    const failed = await $$(".agentic-chat-activity-fail").map((el) => el.getText());
+    expect(failed.join(" ")).toContain("1 failed");
   });
 
   it("captures # composer text into standing instructions through approval", async function () {

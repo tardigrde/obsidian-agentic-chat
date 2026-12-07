@@ -76,6 +76,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("a model that lists only on and off (LM Studio)", () => {
+  it("offers Default and Off after the probe lands, and no invented levels", async () => {
+    const body = readFileSync("test/fixtures/capabilities/lmstudio-models.json", "utf8");
+    const fetcher = async (request: { url: string }) => ({ status: request.url.includes("models") ? 200 : 404, text: request.url.includes("models") ? body : "", headers: {} });
+    configureCapabilityProbe({ fetcher: () => fetcher as never, apiKey: () => undefined });
+    const config = gatewayConfig("deepseek-r1");
+    await refreshCapabilities("openai-compatible", BASE, "deepseek-r1");
+    expect(thinkingChoices(config)).toEqual(["default", "off"]);
+  });
+});
+
 describe("reasoning effort on an OpenAI-compatible gateway (LiteLLM)", () => {
   it("offers the levels the gateway lists once the probe lands, and sends the chosen one", async () => {
     const gateway = litellmGateway();
@@ -278,5 +289,38 @@ describe("capability store isolation (shared per plugin instance, keyed per gate
     await refreshCapabilities("openai-compatible", "https://a.example/v1", "other");
     expect(tabA).toHaveBeenCalled();
     expect(tabB).not.toHaveBeenCalled();
+  });
+});
+
+describe("capability cache file", () => {
+  it("ignores a cache file from an older version (its answers had another meaning)", async () => {
+    const gateway = litellmGateway();
+    const stale = { version: 2, entries: { [`openai-compatible|${BASE}|deepseek-r1`]: { fetchedAt: Date.now(), found: true, capabilities: { reasoning: "yes", levels: ["high"], sources: { reasoning: "old", levels: "old" } } } } };
+    const adapter = { exists: async () => true, read: async () => JSON.stringify(stale), write: async () => {} };
+    configureCapabilityProbe({ fetcher: () => ({ ...gateway.fetcher }) as never, apiKey: () => "sk-test", adapter: adapter as never, path: "cache.json" });
+    await refreshCapabilities("openai-compatible", BASE, "deepseek-r1");
+    expect(thinkingChoices(gatewayConfig("deepseek-r1"))).not.toEqual(["default", "high"]);
+  });
+
+  it("keeps every answer when two probes finish together and the first write is slow", async () => {
+    const gateway = litellmGateway();
+    let disk = "";
+    let writes = 0;
+    const adapter = {
+      exists: async () => false,
+      read: async () => "",
+      write: async (_path: string, data: string) => {
+        const slow = (writes += 1) === 1;
+        if (slow) await new Promise((resolve) => setTimeout(resolve, 40));
+        disk = data;
+      },
+    };
+    configureCapabilityProbe({ fetcher: () => gateway.fetcher, apiKey: () => "sk-test", adapter: adapter as never, path: "cache.json" });
+    await Promise.all([
+      refreshCapabilities("openai-compatible", BASE, "gpt-reasoner"),
+      refreshCapabilities("openai-compatible", BASE, "claude-alias"),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(Object.keys(JSON.parse(disk).entries)).toHaveLength(2);
   });
 });

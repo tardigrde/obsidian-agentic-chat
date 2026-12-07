@@ -157,6 +157,8 @@ describe("AgentSubagentRuntime", () => {
     expect(child.state.systemPrompt).toContain("child prompt");
     expect(child.state.model.id).toBe("child/model");
     expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read"]);
+    // The role prompt may name the hidden tool; the child is told it is off (#541).
+    expect(child.state.systemPrompt).toContain("The user's approval settings deny write");
   });
 
   it("routes child tool calls through parent hooks with per-child call id namespaces", async () => {

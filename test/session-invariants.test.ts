@@ -340,7 +340,7 @@ describe("session/event-log invariants", () => {
     const entries = assertSessionFile(replay.adapter.files.get(sessionPath) ?? "", [
       "Create note.md",
       "",
-      /disabled by your approval settings/,
+      /Tool write not found/,
       "I could not write because it is disabled.",
     ]);
     const messages = entries.filter((entry): entry is MessageSessionEntry => entry.type === "message");

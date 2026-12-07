@@ -58,7 +58,9 @@ export function regradeRun(runDir: string, suiteCases: readonly ToolUseCase[]): 
     const recordPath = path.join(runDir, "results", caseId, `${run}.json`);
     if (!existsSync(recordPath)) continue;
     const record = parseRunRecord(readJson<unknown>(recordPath), recordPath);
-    const evalCase: ToolUseCase = { ...used, checks: fresh.checks, expected: fresh.expected };
+    // The seed comes from the plan the run used; the messages and checks from the
+    // current suite (a plan from before #541 has `prompt`, not `turns`).
+    const evalCase: ToolUseCase = { ...used, turns: fresh.turns, checks: fresh.checks, expected: fresh.expected };
     const graded = gradeRecord(evalCase, record, plan.prices as RunPricing);
     rows.push({ caseId, run, before: before.get(`${caseId}#${run}`) ?? "?", after: graded.status });
   }

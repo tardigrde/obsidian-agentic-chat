@@ -257,7 +257,7 @@ function makeService(
 }
 
 function minimalApp(): App {
-  return { vault: { on: () => ({}), offref: () => {} }, workspace: {} } as unknown as App;
+  return { vault: { on: () => ({}), offref: () => {}, getAbstractFileByPath: () => null, getAllLoadedFiles: () => [] }, workspace: {} } as unknown as App;
 }
 
 function vaultBackedApp(): { app: App; vault: FakeVault } {
@@ -697,24 +697,28 @@ describe("AgentService", () => {
   });
 
   it("yolo mode auto-approves mutating tools, but an explicit per-tool deny still wins", async () => {
-    const streamFn = scriptedStreamFn([
+    const scripted = scriptedStreamFn([
       { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "note.md", content: "hi" } }], stopReason: "toolUse" },
       { content: [{ type: "text", text: "Understood, write is off-limits." }], stopReason: "stop" },
     ]);
-    // YOLO forces mutating→allow, but the per-tool deny on `write` must override it,
-    // and never prompt the user even though confirmToolCall would say yes.
+    const sentTools: string[][] = [];
+    const streamFn = ((model, context, options) => {
+      sentTools.push(getCurrentTools(context.messages).map((tool) => tool.name));
+      return scripted(model, context, options);
+    }) as StreamFn;
+    // YOLO forces mutating→allow, but the per-tool deny on `write` must override it:
+    // the tool is not sent (#541), and a stray call never runs or prompts.
     const { service, settings, setMode } = makeService(streamFn, async () => ({ approved: true, remember: false }));
     setMode("yolo");
     settings.approval = { mutating: "allow", perTool: { write: "deny" } };
     await service.sendPrompt("Create note.md");
 
+    expect(sentTools[0]).not.toContain("write");
+    expect(sentTools[0]).toContain("edit");
     const toolResult = service.getMessages().find((message) => message.role === "toolResult") as
-      | { role: "toolResult"; isError: boolean; content: Array<{ type: string; text?: string }> }
+      | { role: "toolResult"; isError: boolean }
       | undefined;
     expect(toolResult?.isError).toBe(true);
-    const resultText = (toolResult?.content ?? []).map((block) => block.text ?? "").join("");
-    expect(resultText).toMatch(/disabled by your approval settings|declined/i);
-    // The model received the denial and produced a follow-up turn.
     expect(service.getMessages().filter((message) => message.role === "assistant")).toHaveLength(2);
   });
 
@@ -798,6 +802,21 @@ describe("AgentService", () => {
     expect(error).toContain('No subagent named "deep"');
     expect(error).toContain("explorer"); // available built-in roles are listed (S8)
     expect(error).toMatch(/deep-research/); // "deep" is hinted as the deep-research skill
+  });
+
+  it("refuses /agent when the approval settings deny the subagent tool, without a model call (#541)", async () => {
+    let calls = 0;
+    const canned = cannedStreamFn("unused");
+    const { service, settings } = makeService(((...args: Parameters<StreamFn>) => {
+      calls += 1;
+      return canned(...args);
+    }) as StreamFn);
+    settings.approval = { ...settings.approval, perTool: { subagent: "deny" } };
+    await service.initialize();
+
+    await service.invokeAgent("explorer", "summarize the inbox");
+    expect(service.getError()).toMatch(/Subagents are denied by your approval settings/);
+    expect(calls).toBe(0);
   });
 
   it("runs a resolved command plan as a prompt and surfaces an unresolved one as an error", async () => {
@@ -1667,7 +1686,7 @@ describe("AgentService", () => {
     await next;
   });
 
-  it("blocks new turns once the hard spend cap is reached", async () => {
+  it("blocks new turns once the spend cap per conversation is reached", async () => {
     const costStream: StreamFn = ((model: Model<"openai-completions">) => {
       const stream = createAssistantMessageEventStream();
       const message = {
@@ -1792,6 +1811,27 @@ describe("AgentService", () => {
     expect(JSON.stringify(messages)).not.toContain("must not run");
     expect(service.getError()).toMatch(/Spend cap of \$0\.01 reached/);
     // The cut request leaves no raw abort text behind (no `throwIfAborted`, nothing for a Retry button).
+    expect(messages.some((message) => Boolean((message as { errorMessage?: string }).errorMessage))).toBe(false);
+  });
+
+  it("the all-conversations cap also lets every started tool finish, then stops before the next model call", async () => {
+    const calls = ["c1", "c2", "c3"].map((id) => ({ type: "toolCall" as const, id, name: "current_time", arguments: {} }));
+    const stream = scriptedCostStreamFn([
+      { content: calls, stopReason: "toolUse", costTotal: 0.02 },
+      { content: [{ type: "text", text: "must not run" }], stopReason: "stop", costTotal: 0.02 },
+    ]);
+    const { service, settings } = makeService(stream, async () => ({ approved: true, remember: false }));
+    settings.spendLedger = { days: {} };
+    settings.notifications = { enabled: true, costAlertUsd: 0, costCapUsd: 0, totalCapUsd: 0.01 };
+
+    await service.sendPrompt("go");
+
+    const messages = service.getMessages();
+    const results = messages.filter((message) => message.role === "toolResult");
+    expect(results.map((message) => (message as { toolCallId: string }).toolCallId)).toEqual(["c1", "c2", "c3"]);
+    expect(results.some((message) => (message as { isError?: boolean }).isError)).toBe(false);
+    expect(JSON.stringify(messages)).not.toContain("must not run");
+    expect(service.getError()).toMatch(/across all conversations/i);
     expect(messages.some((message) => Boolean((message as { errorMessage?: string }).errorMessage))).toBe(false);
   });
 

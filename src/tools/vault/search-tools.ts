@@ -123,7 +123,11 @@ function formatSearchResults(options: {
       : options.fileResults.matches.join("\n");
     sections.push(
       [
-        `File name matches (${options.fileResults.count}):`,
+        `File name matches (${options.fileResults.count}, ${
+          options.fileResults.truncated
+            ? `first ${options.fileResults.matches.length} shown; raise maxResults for more`
+            : "all shown"
+        }):`,
         options.fileResults.truncated ? `${fileText}\n\n[File results truncated.]` : fileText,
       ].join("\n"),
     );
@@ -131,7 +135,9 @@ function formatSearchResults(options: {
   if (options.kind === "both" || options.kind === "content") {
     sections.push(
       [
-        `Content matches (${options.contentResults.matches.length}):`,
+        options.contentResults.truncated
+          ? `Content matches (first ${options.contentResults.matches.length} shown; more exist: raise maxMatches or narrow the query):`
+          : `Content matches (${options.contentResults.matches.length}, all shown):`,
         formatGrepMatches(options.contentResults.matches, options.contentResults.truncated),
       ].join("\n"),
     );

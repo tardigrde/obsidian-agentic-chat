@@ -502,6 +502,8 @@ describe("createSubagentTool (background, U5 #1)", () => {
     // The goal "the child is not running" is already true: a plain answer, not a failure.
     const stop = await h.tool.execute("f-2", { action: "stop", id: "sa-1" }, undefined);
     expect(firstText(stop.content)).toMatch(/sa-1 already finished/);
+    // A child the user stopped is also "finished": the answer must not invite a restart of the same task.
+    expect(firstText(stop.content)).not.toMatch(/continue/i);
     await expect(h.tool.execute("f-3", { action: "stop", id: "sa-999" }, undefined)).rejects.toThrow(
       /no subagent with id "sa-999"/,
     );

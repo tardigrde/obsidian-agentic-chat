@@ -10,3 +10,7 @@ export type {
 export function createWindowE2EStreamFn(_options: E2EStreamOptions): StreamFn | undefined {
   return undefined;
 }
+
+export function e2eAgentWiring(_options: E2EStreamOptions): { streamFn: StreamFn | undefined; loopGuardDisabled: boolean } {
+  return { streamFn: undefined, loopGuardDisabled: false };
+}

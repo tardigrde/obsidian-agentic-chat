@@ -56,6 +56,40 @@ describe("a Base URL that is not a URL (chaos A16)", () => {
   });
 });
 
+describe("a gateway that answers with one JSON completion instead of a stream", () => {
+  const completion = (message: object, finish = "stop") =>
+    JSON.stringify({ id: "c1", object: "chat.completion", model: "m", choices: [{ index: 0, message, finish_reason: finish }], usage });
+
+  it("still gives the text and the usage", async () => {
+    const rec = recorder(200, completion({ role: "assistant", content: "pong" }));
+    const { result } = await run(model(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.content).toEqual([{ type: "text", text: "pong" }]);
+    expect(result.usage.totalTokens).toBe(4);
+  });
+
+  it("still gives a tool call", async () => {
+    const call = { id: "call_1", type: "function", function: { name: "read", arguments: '{"path":"a.md"}' } };
+    const rec = recorder(200, completion({ role: "assistant", content: null, tool_calls: [call] }, "tool_calls"));
+    const { result } = await run(model(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.content).toMatchObject([{ type: "toolCall", id: "call_1", name: "read", arguments: { path: "a.md" } }]);
+  });
+
+  it("leaves a real stream alone", async () => {
+    const rec = recorder();
+    const { result } = await run(model(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.content).toEqual([{ type: "text", text: "pong" }]);
+  });
+
+  it("leaves a 200 body that is not a completion alone: the turn fails, it does not read as an empty answer", async () => {
+    const rec = recorder(200, JSON.stringify({ error: { message: "quota exceeded" } }));
+    const { result } = await run(model(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.content).toEqual([]);
+    expect(result.errorMessage).toBeTruthy();
+  });
+});
+
 describe("OpenAI-compatible requests over requestUrl", () => {
   it("posts a chat completion with the key and emits the text and usage", async () => {
     const rec = recorder();

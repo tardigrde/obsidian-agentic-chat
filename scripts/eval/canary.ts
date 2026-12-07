@@ -41,6 +41,8 @@ interface Row {
   passed?: number;
   executed?: number;
   passRate?: number;
+  /** Runs over the case's tool-call budget; reported, never a fail (#541). */
+  overBudgetRuns?: number;
   runResults?: Array<{ status?: string }>;
 }
 
@@ -60,7 +62,7 @@ interface Move {
 /** One table per canary run, and one line that says whether anything moved. */
 export function formatCanary(summary: unknown, baseline: unknown): string {
   const base = new Map(rows(baseline).map((row) => [row.id, row.passRate]));
-  const lines = ["## Canary", "", "| Case | Pass | 95% Wilson | Baseline | Signal |", "|---|---|---|---|---|"];
+  const lines = ["## Canary", "", "| Case | Correct | 95% Wilson | Baseline | Signal | Over budget |", "|---|---|---|---|---|---|"];
   const moves: Move[] = [];
   const unknown: string[] = [];
   let excluded = 0;
@@ -79,7 +81,7 @@ export function formatCanary(summary: unknown, baseline: unknown): string {
       moves.push({ id: row.id, signal, strong: Math.abs(passed / Math.max(runs, 1) - baselineRate) >= STRONG_MOVE });
     }
     lines.push(
-      `| ${row.id} | ${passed}/${runs} | [${pct(interval.lower)}, ${pct(interval.upper)}] | ${baselineRate === undefined ? "-" : pct(baselineRate)} | ${signal} |`,
+      `| ${row.id} | ${passed}/${runs} | [${pct(interval.lower)}, ${pct(interval.upper)}] | ${baselineRate === undefined ? "-" : pct(baselineRate)} | ${signal} | ${row.overBudgetRuns ? `${row.overBudgetRuns}/${row.executed ?? 0}` : "-"} |`,
     );
   }
   if (excluded > 0) lines.push("", `${excluded} harness error run(s) left out of the intervals; they are not model results.`);

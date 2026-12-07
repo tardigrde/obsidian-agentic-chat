@@ -145,7 +145,7 @@ function renderDraftReadme(draft: MinedCaseDraft): string {
     "  consent and paste the exact prompt. Redaction and truncation can change",
     "  the request.",
     "- [ ] **write code-gradeable checks.** Add checks such as `answer_contains`,",
-    "  `unchanged`, `file_exists`, `tool_not_called`, and `max_tool_calls`. A",
+    "  `unchanged`, `file_exists`, and `tool_not_called`, plus an `expected.maxToolCalls` budget. A",
     "  check must fail on the old behavior and pass after the fix.",
     "- [ ] **replay on main and keep only a real failure.** Run the live eval on",
     "  current `main`. If the case passes, delete the draft; a passing case is",

@@ -45,8 +45,8 @@ interface CacheFile {
   entries: Record<string, Entry>;
 }
 
-/** Bumped when {@link ModelCapabilities} changes shape; an older file is ignored. */
-const CACHE_VERSION = 2;
+/** Bumped when {@link ModelCapabilities} changes shape or the meaning of an answer (3: an on/off list now sets canDisable); an older file is ignored. */
+const CACHE_VERSION = 3;
 export const HIT_TTL_MS = 24 * 60 * 60 * 1000;
 export const MISS_TTL_MS = 60 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 3000;
@@ -244,7 +244,18 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-async function writeFile(): Promise<void> {
+/**
+ * Writes run one after another, so an older snapshot never lands after a newer one.
+ * Owner: this module, like the maps above (one per plugin realm). Reset by the test reset below.
+ */
+let writeQueue: Promise<void> = Promise.resolve();
+
+function writeFile(): Promise<void> {
+  writeQueue = writeQueue.then(writeFileNow);
+  return writeQueue;
+}
+
+async function writeFileNow(): Promise<void> {
   const adapter = env?.adapter;
   const path = env?.path;
   if (!adapter || !path) return;
@@ -264,6 +275,7 @@ export function resetCapabilityStoreForTests(): void {
   env = null;
   loaded = null;
   entries.clear();
+  writeQueue = Promise.resolve();
   inFlight.clear();
   listeners.clear();
   rejected.clear();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grepContent, matchesFindPattern } from "../src/vault/search";
+import { formatGrepMatches, grepContent, matchesFindPattern } from "../src/vault/search";
 
 describe("matchesFindPattern", () => {
   it("matches by case-insensitive substring", () => {
@@ -37,5 +37,53 @@ describe("grepContent", () => {
 
   it("throws a clear error for an invalid regex instead of a raw SyntaxError", () => {
     expect(() => grepContent("note.md", content, "(", { regex: true })).toThrow(/Invalid regular expression/);
+  });
+});
+
+describe("search hit zones", () => {
+  // The model can tell a frontmatter or code-block hit from a body hit without
+  // opening each note (#541: it called `properties` on every hit).
+  const note = [
+    "---",
+    "summary: Zephyr notes",
+    "---",
+    "Zephyr in the body.",
+    "```text",
+    "Zephyr",
+    "```",
+    "~~~~",
+    "``` not a close",
+    "Zephyr tilde",
+    "~~~~",
+    "Zephyr again",
+  ].join("\n");
+
+  it("labels each hit with its zone", () => {
+    const text = formatGrepMatches(grepContent("a.md", note, "Zephyr"), false);
+    expect(text.split("\n")).toEqual([
+      "a.md:2 (frontmatter): summary: Zephyr notes",
+      "a.md:4: Zephyr in the body.",
+      "a.md:6 (code block): Zephyr",
+      "a.md:10 (code block): Zephyr tilde",
+      "a.md:12: Zephyr again",
+    ]);
+  });
+
+  it("ends frontmatter only at a column-0 '---' (not an indented one, not '...')", () => {
+    const yaml = "---\ndescription: |\n  ---\n  Zephyr in yaml\n---\nZephyr body";
+    expect(formatGrepMatches(grepContent("c.md", yaml, "Zephyr"), false).split("\n")).toEqual([
+      "c.md:4 (frontmatter):   Zephyr in yaml",
+      "c.md:6: Zephyr body",
+    ]);
+    const dots = "---\ntitle: x\n...\nZephyr after\n---\nZephyr body";
+    expect(formatGrepMatches(grepContent("d.md", dots, "Zephyr"), false).split("\n")).toEqual([
+      "d.md:4 (frontmatter): Zephyr after",
+      "d.md:6: Zephyr body",
+    ]);
+  });
+
+  it("reads a '---' later in the note as a rule, not as frontmatter", () => {
+    const text = formatGrepMatches(grepContent("b.md", "Intro\n---\nZephyr\n---", "Zephyr"), false);
+    expect(text).toBe("b.md:3: Zephyr");
   });
 });

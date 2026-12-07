@@ -46,6 +46,19 @@ describe("createReplayStreamController", () => {
     expect(JSON.stringify(events)).not.toContain("late answer");
   });
 
+  it("a request whose signal is already aborted sends nothing and uses no scripted turn", async () => {
+    const replay = createReplayStreamController([replayTextTurn("first answer")]);
+    const context = normalizeContext({ systemPrompt: "", messages: [{ role: "user", content: "hi", timestamp: 1 }], tools: [] } as Context);
+    const events = [];
+    for await (const event of await replay.streamFn(model(), context, { signal: AbortSignal.abort() })) events.push(event);
+    expect(events.at(-1)).toMatchObject({ type: "error", reason: "aborted" });
+    expect(replay.calls).toHaveLength(0);
+    // The next, real request still gets the first turn.
+    const next = [];
+    for await (const event of await replay.streamFn(model(), context, {})) next.push(event);
+    expect(JSON.stringify(next)).toContain("first answer");
+  });
+
   it("ends a held turn as aborted when the signal aborts before release (Stop on a held turn)", async () => {
     const replay = createReplayStreamController([replayTextTurn("held answer", { hold: true })], {
       // Never released: only the abort can end this turn.

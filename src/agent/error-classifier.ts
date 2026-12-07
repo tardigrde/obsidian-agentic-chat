@@ -163,7 +163,7 @@ function classifyFromMessageText(rawMessage: string): ClassifiedError {
   if (/timed out|timeout/i.test(lower) && !/aborted/i.test(lower)) {
     return { class: "transient", retryable: true, message: rawMessage };
   }
-  if (/network error|fetch failed|econnreset|etimedout|enotfound|eai_again|upstream|temporar|server connection error/i.test(lower)) {
+  if (/network error|network request failed|connection error|fetch failed|econnreset|econnrefused|etimedout|enotfound|eai_again|upstream|temporar|server connection error/i.test(lower)) {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   if (/unauthorized|forbidden|not found|invalid api key|authentication/i.test(lower)) {

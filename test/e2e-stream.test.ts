@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeContext, type Model } from "@earendil-works/pi-ai";
 import {
   createWindowE2EStreamFn,
+  e2eAgentWiring,
   type E2EStreamTarget,
 } from "../src/agent/e2e-stream";
 import { replayTextTurn } from "../src/agent/replay-stream";
@@ -107,5 +108,18 @@ describe("createWindowE2EStreamFn", () => {
     expect(await text(tabOne)).toEqual([{ type: "text", text: "tab one" }]);
     expect(await text(tabTwo)).toEqual([{ type: "text", text: "tab two" }]);
     expect(await text(tabOne)).toEqual([{ type: "text", text: "tab one again" }]);
+  });
+});
+
+describe("e2eAgentWiring", () => {
+  it("keeps the loop guard on in an e2e build with no scripted turns (live evals)", () => {
+    // A live eval ran 141 identical searches because the whole e2e build had the guard off (#541).
+    expect(e2eAgentWiring({ enabled: true, target: {} })).toEqual({ streamFn: undefined, loopGuardDisabled: false });
+  });
+
+  it("turns the loop guard off only for a scripted run", () => {
+    const wiring = e2eAgentWiring({ enabled: true, target: { __AGENTIC_CHAT_E2E_TURNS__: [replayTextTurn("x")] } });
+    expect(wiring.streamFn).toBeTypeOf("function");
+    expect(wiring.loopGuardDisabled).toBe(true);
   });
 });

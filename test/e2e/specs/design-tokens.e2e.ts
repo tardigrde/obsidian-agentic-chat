@@ -107,7 +107,7 @@ describe("UI v2 design tokens and restyle", function () {
     await waitForIdle();
     const meta = await $('[data-ac="turn-meta"]');
     await meta.waitForExist({ timeout: 5_000 });
-    expect(await meta.getProperty("textContent")).toMatch(/^\d+s · 4\.1k tokens · \$0\.004$/);
+    expect(await meta.getProperty("textContent")).toMatch(/^\d+s · 4\.1k tokens · \$0\.0040$/);
     const meta2 = await browser.execute(() => ({
       usageLines: document.querySelectorAll(".agentic-chat-usage").length,
       inActions: !!document.querySelector('[data-ac="turn-actions"] [data-ac="turn-meta"]'),

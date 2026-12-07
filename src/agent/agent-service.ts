@@ -70,6 +70,8 @@ import type { PluginCatalog } from "../plugins/service";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { AgentSubagentRuntime } from "./subagent-runtime";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
+import { isToolDenied } from "./approval-policy";
+import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { AgentPromptTurnRuntime, SESSION_CHANGED_MESSAGE, type PromptTurnRun } from "./prompt-turn-runtime";
 import {
   buildRuntimeDiagnostics,
@@ -224,6 +226,7 @@ export class AgentService {
       saveSettings: options.saveSettings,
       artifactStore: options.artifactStore,
       plugins: options.pluginService,
+      getMode: this.getMode,
     });
     // An install or a vault edit under the plugins folder invalidates the
     // catalog; rebuild the runtime so the next turn gets the new MCP tools
@@ -404,6 +407,11 @@ export class AgentService {
   /** Whether a prompt turn is starting or running, including the pre-stream window. */
   isTurnInFlight(): boolean {
     return this.promptTurns.isInFlight() || this.isStreaming();
+  }
+
+  /** True while a background subagent of this tab still runs; its report starts a turn later. */
+  hasRunningSubagents(): boolean {
+    return this.subagents.registry.runningCount > 0;
   }
 
   /** Stop one subagent dispatched by this service; other services are untouched. */
@@ -746,7 +754,8 @@ export class AgentService {
 
   /** User-driven dispatch: ask the model to delegate a task to a named subagent. */
   async invokeAgent(name: string, task: string): Promise<void> {
-    return this.runCommandPlan(resolveAgentCommand(this.runtimeResources.current, name, task));
+    const denied = isToolDenied(SUBAGENT_TOOL_NAME, this.getMode(), this.getSettings());
+    return this.runCommandPlan(resolveAgentCommand(this.runtimeResources.current, name, task, denied));
   }
 
   /**
@@ -902,6 +911,7 @@ export class AgentService {
     this.recordRecentEvent(event);
     if (event.type === "agent_start" || event.type === "agent_end") this.queuedTexts.length = 0;
     if (event.type === "agent_start") this.capStop.reset();
+    if (event.type === "turn_start") this.capStop.noteTurnStart();
     if (event.type === "message_end") {
       this.capStop.noteMessageEnd(event.message);
       this.capStop.stripAbortError(event.message);

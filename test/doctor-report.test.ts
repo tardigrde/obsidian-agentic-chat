@@ -87,6 +87,14 @@ describe("buildDoctorReport", () => {
     ]);
   });
 
+  it("an on/off model shows that it can turn off, not an unknown level list", () => {
+    const report = buildDoctorReport(input({
+      capabilities: { reasoning: "yes", canDisable: true, sources: { reasoning: "LM Studio /api/v1/models", levels: "LM Studio /api/v1/models" } },
+    }));
+    const section = report.sections.find((entry) => entry.title === "Model capabilities");
+    expect(section?.rows).toContainEqual(["Effort levels", "on/off, no levels · LM Studio /api/v1/models"]);
+  });
+
   it("lists problems first, each with a fix: a failed plugin, a failing MCP server, a stale catalog", () => {
     const report = buildDoctorReport(input());
     expect(report.status).toBe("warn");

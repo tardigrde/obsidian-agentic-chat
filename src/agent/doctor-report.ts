@@ -193,7 +193,9 @@ function modelCapabilitySection(caps: ModelCapabilities): DoctorSection {
   const unknown = "unknown";
   const levels = caps.levels
     ? caps.levels.join(", ") + (caps.canDisable ? " (can turn off)" : "") + (caps.defaultLevel ? `; default ${caps.defaultLevel}` : "")
-    : unknown;
+    : caps.canDisable !== undefined
+      ? caps.canDisable ? "on/off, no levels" : "on only, no levels"
+      : unknown;
   const known = Object.keys(caps.sources).length;
   return {
     title: "Model capabilities",

@@ -10,7 +10,7 @@ import { buildSummary, gradeRecord } from "../scripts/eval/tool-use-report";
 const PRICES = { input: 1e-6, output: 2e-6, cacheRead: 0 };
 const CASE: ToolUseCase = {
   id: "case.one",
-  prompt: "Say done.",
+  turns: [{ say: "Say done.", checks: [] }],
   seed: { files: {}, binaryFiles: {} },
   checks: [{ type: "answer_contains", text: "done" }],
   expected: { maxToolCalls: 1 },

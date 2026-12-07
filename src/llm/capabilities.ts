@@ -74,6 +74,12 @@ export function mergeCapabilities(answers: Array<{ source: CapabilitySource; ans
       if (answer.values) merged.values = answer.values;
       merged.sources.levels = source;
     }
+    // A source that lists only on/off: no levels, but it knows whether the model can turn off.
+    if (merged.levels === undefined && merged.canDisable === undefined && answer.levels === undefined && answer.canDisable !== undefined) {
+      merged.canDisable = answer.canDisable;
+      if (answer.values) merged.values = answer.values;
+      merged.sources.levels = source;
+    }
     takeNumber(merged, answer, "contextWindow", source);
     takeNumber(merged, answer, "maxOutput", source);
     if (merged.image === undefined && answer.image !== undefined) {
@@ -130,7 +136,9 @@ export function readEffortList(values: readonly unknown[], defaultValue?: unknow
   const defaultWord = typeof defaultValue === "string" ? defaultValue.toLowerCase() : undefined;
   return {
     reasoning: ordered.length > 0 || toggleOnly ? "yes" : canDisable ? "no" : "unknown",
-    ...(ordered.length > 0 ? { levels: ordered, canDisable } : {}),
+    ...(ordered.length > 0 ? { levels: ordered } : {}),
+    // An on/off list has no levels, but it still says whether reasoning can be turned off.
+    ...(ordered.length > 0 || toggleOnly ? { canDisable } : {}),
     ...(Object.keys(listed).length > 0 ? { values: listed } : {}),
     ...(defaultWord && isEffortLevel(defaultWord) && ordered.includes(defaultWord) ? { defaultLevel: defaultWord } : {}),
   };
