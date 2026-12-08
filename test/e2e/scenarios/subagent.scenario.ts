@@ -1,6 +1,7 @@
 import { sendPrompt, waitForTranscript } from "../support/chat";
 import type { Scenario } from "../support/scenario";
-import { onlyWhen, text, tool } from "../../support/fake-gateway";
+import { browser } from "@wdio/globals";
+import { onlyWhen, held, text, tool } from "../../support/fake-gateway";
 
 /**
  * A subagent runs its own turns through the same gateway, at the same time as
@@ -105,5 +106,38 @@ export const childCannotReadPrivate: Scenario = {
     vault: {},
     wire: { requests: 5, bodyAbsent: ["SUB-PRIVATE-9921"] },
     session: { absent: ["SUB-PRIVATE-9921"] },
+  },
+};
+
+const PROMPT_C = "start an explorer and keep going";
+export const stopParentKeepsChild: Scenario = {
+  id: "SUB-stop-parent-keeps-child",
+  claims: ["SUB-2"],
+  vault: {},
+  turns: [
+    onlyWhen((body) => parentOf(PROMPT_C)(body) && !holdsResult("call_sp")(body), tool("subagent", { agent: "explorer", task: "Think about it" }, { id: "call_sp" })),
+    // The child waits until the scenario releases it.
+    onlyWhen((body) => childOf(PROMPT_C)(body), held(text("CHILD-REPORT-2290: finished after the parent stopped."))),
+    // The parent's next request is held too, so the parent is still running when the user stops it.
+    onlyWhen((body) => parentOf(PROMPT_C)(body) && holdsResult("call_sp")(body) && !bodyText(body).includes("CHILD-REPORT-2290"), held(text("Parent waits."))),
+  ],
+  act: async (gateway) => {
+    await sendPrompt(PROMPT_C);
+    await gateway.waitForRequests(3);
+    await browser.$('[data-ac="stop"]').click();
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state"))) !== "stop", { timeout: 10_000, timeoutMsg: "the parent never stopped" });
+    // The child has its own Stop: release its answer, and the report still comes back.
+    for (let index = 0; index < 3; index += 1) {
+      try {
+        gateway.release();
+      } catch {
+        break;
+      }
+    }
+    // A stopped parent does not start another turn on its own, but the child's report still shows.
+    await browser.waitUntil(async () => await browser.execute(() => Array.from(document.querySelectorAll<HTMLElement>('[data-ac="subagent-report"]')).some((el) => el.innerText.includes("CHILD-REPORT-2290"))), { timeout: 40_000, timeoutMsg: "the child's report never showed" });
+  },
+  expect: {
+    vault: {},
   },
 };
