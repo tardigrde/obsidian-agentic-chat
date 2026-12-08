@@ -554,6 +554,12 @@ function stopResult(registry: SubagentRegistry, rawId: string | undefined) {
   return toolResult(`Stopped subagent ${id}. Its stop notice arrives as a <subagent_report> message.`, snapshot([]));
 }
 
+/** An assistant message that ends a run: it stopped normally and asks for no tool. */
+function isFinalAnswer(message: AgentMessage): boolean {
+  const { stopReason, content } = message as { stopReason?: string; content?: unknown };
+  return stopReason === "stop" && !(Array.isArray(content) && content.some((block: { type?: string }) => block?.type === "toolCall"));
+}
+
 async function runSingleChild(
   deps: SubagentToolDeps,
   registry: SubagentRegistry,
@@ -597,6 +603,10 @@ async function runSingleChild(
     }
     // Each child model call is billed at once, so the spend cap sees it.
     if (event.type === "message_end" && event.message.role === "assistant") {
+      // A final answer (no tool calls left) ends the child's work: drop the stop
+      // hook before billing, so a stop the bill triggers (the spend cap) cannot
+      // discard an answer that is complete and paid for (SC-3).
+      if (isFinalAnswer(event.message)) registry.deleteActiveStop(stopId);
       const callUsage = sumAssistantUsage([event.message]);
       // A child of a cleared session must not charge the new one (review of #431).
       if (callUsage && registry.generation === generation) deps.recordUsage?.(callUsage, stopId);

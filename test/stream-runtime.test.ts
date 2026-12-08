@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, type AgenticChatSettings } from 
 import { buildModel } from "../src/llm/models";
 import { AgentStreamRuntime, type StreamSimpleFn } from "../src/agent/stream-runtime";
 import type { WebFetcher, WebHttpRequest } from "../src/tools/web-fetch";
+import { withFakeClock } from "./support/fake-clock";
 
 const proxied = vi.hoisted(() => ({ requests: [] as WebHttpRequest[] }));
 vi.mock("../src/mcp/fetcher", async (importOriginal) => ({
@@ -103,6 +104,35 @@ describe("AgentStreamRuntime", () => {
     ]);
     expect(first).toMatchObject({ value: { type: "text_delta", delta: "Hel" } });
     inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+  });
+
+  // A gateway that fails with a retryable 503; `textFirst` sends visible text before the failure.
+  async function attemptsFor(textFirst: boolean): Promise<{ calls: number; text: string }> {
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      queueMicrotask(() => {
+        if (textFirst) inner.push({ type: "text_delta", contentIndex: 0, delta: "Half an ans" } as never);
+        inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "503: Service Unavailable" } as never);
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const { value: text } = await withFakeClock(async () => {
+      let seen = "";
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", maxRetries: 2 });
+      for await (const event of outer) if (event.type === "text_delta") seen += event.delta;
+      return seen;
+    });
+    return { calls, text };
+  }
+
+  it("retries a 503 that comes before any text, but never after visible text (no duplicate text, no second bill)", async () => {
+    expect((await attemptsFor(false)).calls).toBe(3);
+    const afterText = await attemptsFor(true);
+    expect(afterText.calls).toBe(1);
+    expect(afterText.text).toBe("Half an ans");
   });
 
   it("sends nothing when the signal is already aborted (the spend cap stops a turn between model calls)", async () => {

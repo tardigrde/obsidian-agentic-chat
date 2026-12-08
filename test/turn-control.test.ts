@@ -61,6 +61,18 @@ describe("turn control", () => {
     ).toBeUndefined();
   });
 
+  it("a spend exactly at a cap blocks the next prompt and stops a running turn", () => {
+    const base = { isStreaming: false, hasApiKey: true, provider: "openrouter" as const, spendCapUsd: 0, sessionCostUsd: 0 };
+    const atConversationCap = { ...base, spendCapUsd: 0.5, sessionCostUsd: 0.5 };
+    const atTotalCap = { ...base, totalCapUsd: 2, totalSpentUsd: 2 };
+    expect(promptRunBlockReason(atConversationCap)).toMatch(/Spend cap of \$0\.50 reached for this conversation/);
+    expect(promptRunBlockReason(atTotalCap)).toMatch(/reached across all conversations/);
+    expect(spendCapAbortReason({ ...atTotalCap, isStreaming: true })).toMatch(/across all conversations.*Stopped this turn/);
+    // One cent below either cap still runs.
+    expect(promptRunBlockReason({ ...atConversationCap, sessionCostUsd: 0.49 })).toBeUndefined();
+    expect(promptRunBlockReason({ ...atTotalCap, totalSpentUsd: 1.99 })).toBeUndefined();
+  });
+
   it("reports in-flight spend-cap abort reasons only for streaming turns at or over the cap", () => {
     expect(spendCapAbortReason({ isStreaming: true, spendCapUsd: 0, sessionCostUsd: 1 })).toBeUndefined();
     expect(spendCapAbortReason({ isStreaming: false, spendCapUsd: 0.01, sessionCostUsd: 0.02 })).toBeUndefined();

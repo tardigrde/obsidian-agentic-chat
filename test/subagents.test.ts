@@ -449,6 +449,23 @@ describe("createSubagentTool (background, U5 #1)", () => {
     expect(child).toMatchObject({ status: "done", summary: "real answer" });
   });
 
+  it("keeps a child's complete, billed answer when the spend cap stops it while that answer is billed (SC-3)", async () => {
+    let capHit = false;
+    const h = harness({
+      createChildAgent: () => makeChild(childStreamFn("complete answer")),
+      // The final message's usage crosses the cap: the cap stops every child at that moment.
+      recordUsage: () => {
+        if (capHit) return;
+        capHit = true;
+        h.registry.abortAll("Stopped by the spend cap");
+      },
+    });
+    const { child, report } = await h.run("call-race", { agent: "researcher", task: "quick" });
+    expect(capHit).toBe(true);
+    expect(child).toMatchObject({ status: "done", summary: "complete answer" });
+    expect(report.text).toContain("complete answer");
+  });
+
   it("reports per-child duration and token/cost usage once a child settles", async () => {
     const h = harness({ createChildAgent: () => makeChild(childStreamFn("measured")) });
     const { child } = await h.run("call-u", { agent: "researcher", task: "t" });
@@ -548,13 +565,16 @@ describe("createSubagentTool (background, U5 #1)", () => {
     h.registry.abortAll();
   });
 
-  it("a cleared session stops its children and gets no report from them", async () => {
-    const h = harness({ createChildAgent: () => makeChild(hangingStreamFn()) });
+  it("a cleared session stops its children and gets no report or bill from them", async () => {
+    const billed: unknown[] = [];
+    const h = harness({ createChildAgent: () => makeChild(hangingStreamFn()), recordUsage: (usage) => billed.push(usage) });
     await h.tool.execute("x-1", { agent: "researcher", task: "long" }, undefined);
     await tick();
     h.registry.clear();
     await tick(50);
     expect(h.reports).toHaveLength(0);
+    // The stopped child's last message arrives after the clear: it must not charge the new conversation.
+    expect(billed).toEqual([]);
     expect(h.registry.isRunning("sa-1")).toBe(false);
     expect(h.registry.retainedCount).toBe(0);
   });
@@ -616,6 +636,26 @@ describe("subagent: no turn cap, continue, live usage (U4)", () => {
     expect(JSON.stringify(child.state.messages)).toContain("first task");
     expect(second.child.usage?.costUsd).toBeCloseTo(0.001);
     await expect(h.tool.execute("call-3", { action: "continue", id: "sa-9", task: "x" }, undefined)).rejects.toThrow(/no child with id "sa-9"/);
+  });
+
+  it("continuing a finished child counts against the running limit", async () => {
+    const children = [scriptedChild([replayTextTurn("First answer.", { usage: COST })]), makeChild(hangingStreamFn())];
+    const h = harness({ createChildAgent: () => children.shift()!, maxParallel: () => 1 });
+    await h.run("call-1", { agent: "researcher", task: "first task" });
+    await h.tool.execute("call-2", { agent: "researcher", task: "long task" }, undefined);
+    await expect(h.tool.execute("call-3", { action: "continue", id: "sa-1", task: "more" }, undefined)).rejects.toThrow(
+      /at most 1 subagents run at once in this chat, and 1 are running/,
+    );
+    h.registry.abortAll();
+  });
+
+  it("a continued child that writes no new text reports no output, not its previous answer", async () => {
+    const child = scriptedChild([replayTextTurn("First answer.", { usage: COST }), replayTextTurn("", { usage: COST })]);
+    const h = harness({ createChildAgent: () => child });
+    await h.run("call-1", { agent: "researcher", task: "first task" });
+    const second = await h.run("call-2", { action: "continue", id: "sa-1", task: "and the follow-up?" });
+    expect(second.child.summary).toBe("(no output)");
+    expect(second.report.text).not.toContain("First answer.");
   });
 
   it("U5 #14: records the notes a child read, for the parent's source pills", async () => {

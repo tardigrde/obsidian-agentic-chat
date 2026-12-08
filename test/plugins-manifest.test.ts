@@ -369,5 +369,9 @@ describe("transport helpers", () => {
     expect(isLoopbackHost("127.255.1.2")).toBe(true);
     expect(isLoopbackHost("::1")).toBe(true);
     expect(isLoopbackHost("mcp.example.com")).toBe(false);
+    // A name that only starts like a loopback address is a remote host.
+    expect(isLoopbackHost("127.evil.example")).toBe(false);
+    expect(isLoopbackHost("1270.0.0.1")).toBe(false);
+    expect(isLoopbackHost("127.0.0.1.nip.io")).toBe(false);
   });
 });

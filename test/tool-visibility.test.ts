@@ -134,6 +134,8 @@ describe("the tool list and the gate agree on deny", () => {
         const gateDenied = approvals.some((approval) => approval.decision === "denied");
         const built = buildFor(settings, setup.mode);
         const sent = [...built.active, ...built.deferred].some((entry) => entry.name === tool.name);
+        // A wiring test, not a policy oracle: the tool list and the gate call the same
+        // resolver, so this proves they agree; test/approval-matrix.test.ts holds the expected policy.
         expect({ setup, denied: isToolDenied(tool.name, setup.mode, settings), sent }).toEqual({
           setup,
           denied: gateDenied,

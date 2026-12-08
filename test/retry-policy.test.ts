@@ -51,6 +51,13 @@ describe("retry policy table", () => {
     expect(streamRetry(new Error("fetch failed"))).toBe(true);
   });
 
+  it("an error that carries its status only as statusCode (some SDKs) is classified by that status", () => {
+    const sdkError = (statusCode: number) => Object.assign(new Error("request failed"), { statusCode });
+    expect(streamRetry(sdkError(429))).toBe(true);
+    expect(streamRetry(sdkError(503))).toBe(true);
+    expect(streamRetry(sdkError(401))).toBe(false);
+  });
+
   it("OpenAI SDK 429 message retries", () => {
     expect(streamRetry(new Error("429 status code (no body)"))).toBe(true);
   });

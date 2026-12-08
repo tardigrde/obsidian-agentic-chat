@@ -21,28 +21,17 @@ import { SubagentRegistry } from "../src/tools/subagent-tool";
 import { FakeAdapter as MemoryAdapter } from "./support/fake-adapter";
 
 /**
- * First-principles tests for the approval matrix: the composition
- * resolveModePolicy × perTool overrides × MUTATING_TOOLS.
+ * The approval matrix. The literal `CELLS` table below is the expectation:
+ * each row is written by hand from the documented contract (`src/agent/modes.ts`,
+ * ADR 0008), never computed by the code under test.
  *
- * The contract (ADR 0008):
- *   precedence  : slider (yolo) > per-tool override > settings default
- *   composition : Safe honors the policy; YOLO forces the mutating default to
- *                 allow. A per-tool deny always survives, and a per-tool ask
- *                 still overrides YOLO's blanket allow.
+ *   precedence : per-tool override > global deny (read-only mode) > slider (yolo) > settings default
+ *   yolo       : a mutating "ask" becomes "allow"; a global "deny" and a per-tool
+ *                "ask" or "deny" still win.
  *
- * `composePolicy` below encodes that documented composition; the matrix asserts
- * every interaction cell, and two end-to-end AgentService runs cross-check that
- * `composePolicy` matches the real `gateToolCall`.
+ * Two end-to-end AgentService runs below cross-check the same cells through the
+ * real gate.
  */
-
-/** Documented gate composition (see file header). Asserted, not assumed. */
-function composePolicy(
-  mode: AgentMode,
-  approval: ApprovalSettings,
-  toolName: string,
-): ApprovalPolicy {
-  return resolveModePolicy(mode, approval, toolName).policy;
-}
 
 type Cell = {
   name: string;
@@ -80,7 +69,7 @@ describe("approval matrix", () => {
         mutating: cell.mutating,
         perTool: cell.perTool ?? {},
       };
-      expect(composePolicy(cell.mode, approval, cell.tool)).toBe(cell.expected);
+      expect(resolveModePolicy(cell.mode, approval, cell.tool).policy).toBe(cell.expected);
     });
   }
 });

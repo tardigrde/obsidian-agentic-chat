@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Skill } from "../src/skills/skill-prompt";
-import { buildSkillInvocation } from "../src/skills/skills";
+import { buildSkillInvocation, resolveSkillResourcePath } from "../src/skills/skills";
 import { parseSkillMarkdown, skillNameProblem } from "../src/skills/skill-format";
 
 describe("parseSkillMarkdown", () => {
@@ -84,5 +84,19 @@ describe("buildSkillInvocation", () => {
     const out = buildSkillInvocation(skill("Costs $10, $1.50, $1,000 — about $1."), "extra instructions");
     expect(out).toContain("Costs $10, $1.50, $1,000 — about $1.");
     expect(out).toContain("extra instructions");
+  });
+});
+
+describe("skill resource paths stay inside the skill folder", () => {
+  const skill: Skill = { name: "foo", description: "d", content: "c", filePath: "Skills/foo/SKILL.md" };
+
+  it("resolves a file inside the folder", () => {
+    expect(resolveSkillResourcePath(skill, "refs/a.md")).toBe("Skills/foo/refs/a.md");
+  });
+
+  it("refuses a sibling folder whose name starts with the skill folder name", () => {
+    // The path normalizer refuses `..` first; the folder check behind it is a second guard.
+    expect(() => resolveSkillResourcePath(skill, "../foo-x/secret.md")).toThrow(/'\.\.' segments/);
+    expect(() => resolveSkillResourcePath(skill, "refs/../../foo-x/a.md")).toThrow(/'\.\.' segments/);
   });
 });

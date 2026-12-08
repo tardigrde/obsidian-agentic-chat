@@ -9,7 +9,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime, type SummarizeFn } from "../src/agent/compaction-runtime";
-import { getCompactedUsage, isSummaryMessage } from "../src/agent/compaction";
+import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../src/agent/compaction";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../src/session/session-manager";
 import { parseSessionEntries } from "../src/session/jsonl";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
@@ -200,6 +200,52 @@ describe("AgentCompactionRuntime", () => {
       message: expect.stringContaining("not smaller"),
     });
     expect(adapter.files.get(path)).toBe(before);
+  });
+
+  it("does not commit a summary exactly as large as the turns it replaces", async () => {
+    const transcript = [
+      user("a".repeat(1_000)),
+      assistant("b".repeat(1_000), usage(10, 0.01)),
+      user("c"),
+      assistant("d", usage(20, 0.02)),
+    ];
+    const before = estimateContextUsage(transcript);
+    const sameSize = Array.from({ length: 4_000 }, (_, length) => length).find(
+      (length) => estimateContextUsage([buildSummaryMessage("x".repeat(length), 0), ...transcript.slice(2)]) === before,
+    );
+    expect(sameSize).toBeDefined();
+    const { adapter, runtime, path } = await setup({ summarize: async () => "x".repeat(sameSize!) });
+    const unchanged = adapter.files.get(path);
+
+    const result = await runtime.compactWithResult(transcript, 1_000_000, { force: true });
+
+    expect(result).toMatchObject({ status: "skipped", reason: "no_gain", message: expect.stringContaining(`${before} → ${before}`) });
+    expect(adapter.files.get(path)).toBe(unchanged);
+  });
+
+  it("a second manual compaction folds the new turns together with the earlier summary", async () => {
+    const folded: string[] = [];
+    const { runtime } = await setup({
+      summarize: async (messages) => {
+        folded.push(JSON.stringify(messages));
+        return `Summary ${folded.length}.`;
+      },
+    });
+    const first = await runtime.compact(
+      [user("first turn ".repeat(200)), assistant("first answer ".repeat(200), usage(10, 0.01)), user("second turn"), assistant("second answer", usage(20, 0.02))],
+      1_000_000,
+      { force: true },
+    );
+    expect(first).not.toBeNull();
+    const later = [...first!, user("third turn ".repeat(200)), assistant("third answer ".repeat(200), usage(30, 0.03)), user("fourth turn"), assistant("fourth answer", usage(40, 0.04))];
+
+    const second = await runtime.compactWithResult(later, 1_000_000, { force: true });
+
+    expect(second).toMatchObject({ status: "compacted" });
+    expect(folded).toHaveLength(2);
+    expect(folded[1]).toContain("Summary 1.");
+    expect(folded[1]).toContain("third turn");
+    expect(folded[1]).not.toContain("fourth turn");
   });
 
   it("preserves artifact cache references on the summary message", async () => {

@@ -1,10 +1,1 @@
-[
-  {
-    "id": "SKILL-folder-prefix",
-    "claim": "CMD-7",
-    "bug": "skill folder 'foo' can read sibling 'foo-x/'",
-    "path": "src/skills/skills.ts",
-    "old": "!normalized.startsWith(`${dir}/`)",
-    "new": "!normalized.startsWith(dir)"
-  }
-]
+[]

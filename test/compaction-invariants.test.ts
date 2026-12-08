@@ -33,19 +33,27 @@ function assistant(chars: number): AgentMessage {
   return { role: "assistant", content: [{ type: "text", text: "a".repeat(chars) }], timestamp: 0 } as unknown as AgentMessage;
 }
 
-/** A turn that drives a tool: assistant emits a toolCall, a toolResult follows. */
-function toolTurn(callId: string, chars: number): AgentMessage[] {
+/** A tool result as production stores it: `toolCallId` on the message, not on a block. */
+function toolResult(callId: string, chars: number): AgentMessage {
+  return {
+    role: "toolResult",
+    toolCallId: callId,
+    toolName: "read",
+    content: [{ type: "text", text: "r".repeat(chars) }],
+    isError: false,
+    timestamp: 0,
+  } as unknown as AgentMessage;
+}
+
+/** A turn that drives tools: one assistant message with N parallel toolCalls, then N results. */
+function toolTurn(callId: string, chars: number, parallel = 1): AgentMessage[] {
+  const ids = Array.from({ length: parallel }, (_, index) => (parallel === 1 ? callId : `${callId}-${index}`));
   const call = {
     role: "assistant",
-    content: [{ type: "toolCall", id: callId, name: "read", arguments: { path: `${callId}.md` } }],
+    content: ids.map((id) => ({ type: "toolCall", id, name: "read", arguments: { path: `${id}.md` } })),
     timestamp: 0,
   } as unknown as AgentMessage;
-  const result = {
-    role: "toolResult",
-    content: [{ type: "text", text: "r".repeat(chars), toolCallId: callId }],
-    timestamp: 0,
-  } as unknown as AgentMessage;
-  return [call, result];
+  return [call, ...ids.map((id) => toolResult(id, chars))];
 }
 
 /** Stable signature for loss/order comparison (role + any text + any toolCall id). */
@@ -118,22 +126,45 @@ describe("compaction never orphans a tool-call/result pair", () => {
     // Stronger, global invariant: every toolCall id and its matching toolResult
     // land on the same side of the cut. Content may be a string or a block array;
     // guard both so a string-content message iterates safely.
-    const blocksOf = (m: AgentMessage): Array<{ type?: string; id?: string; toolCallId?: string }> => {
-      const content = (m as { content?: unknown }).content;
-      return Array.isArray(content) ? (content as Array<{ type?: string; id?: string; toolCallId?: string }>) : [];
-    };
-    const callIdsAcrossCut = new Set<string>();
-    for (let i = 0; i < cut; i++) {
-      for (const b of blocksOf(messages[i])) if (b.type === "toolCall" && b.id) callIdsAcrossCut.add(b.id);
+    expect(orphanedResults(plan!.summarize, plan!.keep)).toEqual([]);
+  });
+
+  it("no window size leaves a kept tool result whose call was summarized (parallel calls: the result is not next to the cut)", () => {
+    const messages = [
+      user(300), ...toolTurn("p1", 300, 3), assistant(300),
+      user(300), ...toolTurn("p2", 300, 3), assistant(300),
+      user(300), ...toolTurn("p3", 300, 2), assistant(300),
+      user(300), assistant(300),
+    ];
+    let plans = 0;
+    for (let window = 300; window <= 6000; window += 100) {
+      const plan = planCompaction(messages, window, CONFIG);
+      if (!plan) continue;
+      plans += 1;
+      expect(orphanedResults(plan.summarize, plan.keep), `window ${window}`).toEqual([]);
     }
-    for (let i = cut; i < messages.length; i++) {
-      for (const b of blocksOf(messages[i])) {
-        if (b.type === "text" && b.toolCallId) {
-          // A result in `keep` whose call was summarized would be an orphan.
-          expect(callIdsAcrossCut.has(b.toolCallId)).toBe(false);
-        }
-      }
-    }
+    expect(plans).toBeGreaterThan(5);
+  });
+});
+
+/** Ids of tool results in `keep` whose toolCall sits in `summarize`. */
+function orphanedResults(summarize: AgentMessage[], keep: AgentMessage[]): string[] {
+  const summarizedCalls = new Set<string>();
+  for (const message of summarize) {
+    const content = (message as { content?: unknown }).content;
+    if (message.role !== "assistant" || !Array.isArray(content)) continue;
+    for (const block of content as Array<{ type?: string; id?: string }>) if (block.type === "toolCall" && block.id) summarizedCalls.add(block.id);
+  }
+  const resultIds = keep
+    .filter((message) => message.role === "toolResult")
+    .map((message) => (message as { toolCallId?: string }).toolCallId ?? "");
+  return resultIds.filter((id) => summarizedCalls.has(id));
+}
+
+describe("orphan check self-test", () => {
+  it("finds a kept result whose call was summarized, even with a message between", () => {
+    const [call, first, second] = toolTurn("x", 10, 2);
+    expect(orphanedResults([call, first], [second])).toEqual(["x-1"]);
   });
 });
 

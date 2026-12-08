@@ -62,5 +62,21 @@
     "path": "src/vault/path.ts",
     "old": "    if (lowered && (target === lowered || target.startsWith(`${lowered}/`))) return root;",
     "new": "    if (lowered && target === lowered) return root;"
+  },
+  {
+    "id": "APPROVAL-constructor-key",
+    "claim": "NONE",
+    "bug": "The per-tool approval map accepts 'constructor' and 'prototype' as tool names, so a hostile MCP tool name can write onto the object's built-in keys.",
+    "path": "src/agent/approval.ts",
+    "old": "return key !== \"__proto__\" && key !== \"constructor\" && key !== \"prototype\";",
+    "new": "return key !== \"__proto__\";"
+  },
+  {
+    "id": "APPROVAL-heal-array",
+    "claim": "NONE",
+    "bug": "A stored per-tool map that is an array is healed into index keys ('0', '1'), so junk settings survive a load.",
+    "path": "src/agent/approval.ts",
+    "old": "if (!raw || typeof raw !== \"object\" || Array.isArray(raw)) return {};",
+    "new": "if (!raw || typeof raw !== \"object\") return {};"
   }
 ]
