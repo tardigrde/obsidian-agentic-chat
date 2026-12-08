@@ -1,5 +1,5 @@
 import { browser } from "@wdio/globals";
-import { FakeGateway, listenGateway, type GatewayTurn } from "../../support/fake-gateway";
+import { FakeGateway, listenGateway, type GatewayOptions, type GatewayTurn } from "../../support/fake-gateway";
 import { checkSession, checkSessionKeeps, checkVault, checkWire, diffVault, parseSession, type SessionExpectation, type VaultExpectation, type VaultSnapshot, type WireExpectation } from "../../support/scenario-oracles";
 import { openChat, transcriptText, waitForIdle } from "./chat";
 
@@ -30,6 +30,8 @@ export interface Scenario {
   ignoredGlobs?: string;
   /** Also runs in the phone pass (`verify -- app --mobile scenarios`): a 390x844 emulated window, not real Obsidian Mobile. */
   phone?: boolean;
+  /** How the fake gateway misbehaves, for example `{ rejectField: "stream_options" }`. */
+  gateway?: Omit<GatewayOptions, "models">;
   turns: GatewayTurn[];
   /** What the user does: send, allow, deny, stop. Use the helpers in `./chat`. */
   act: (gateway: FakeGateway) => Promise<void>;
@@ -165,7 +167,7 @@ export async function readSessionJsonl(): Promise<string> {
 
 export async function runScenario(scenario: Scenario): Promise<void> {
   const base = await snapshotVault();
-  const gateway = new FakeGateway(scenario.turns, { models: PRICED });
+  const gateway = new FakeGateway(scenario.turns, { ...scenario.gateway, models: PRICED });
   const served = await listenGateway(gateway);
   try {
     if (scenario.vault) await writeNotes(scenario.vault);
