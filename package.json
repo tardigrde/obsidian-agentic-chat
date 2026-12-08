@@ -38,6 +38,7 @@
     "trace:mine": "tsx scripts/eval/trace-miner.ts",
     "eval:from-trace": "tsx scripts/eval/trace-to-case.ts",
     "verify": "node scripts/verify.mjs",
+    "claims:coverage": "node scripts/claims-coverage.mjs",
     "nested": "node scripts/run-nested.mjs",
     "verify:witness": "node scripts/verify-witness.mjs",
     "capture:release-fixtures": "node scripts/capture-release-fixtures.mjs",

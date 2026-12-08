@@ -166,3 +166,13 @@ export function weakenedBy(before, after) {
 export function guardViolations(input) {
   return guardResult(input).violations;
 }
+
+/** The claim IDs of one text: `| ID-1 |` rows of any feature-map table. */
+export function featureClaimIds(text) {
+  return [...text.matchAll(/^\| ([A-Z]+-\d+) \|/gm)].map((match) => match[1]);
+}
+
+/** The `claims: [...]` arrays of one scenario file's text, as lists of IDs. */
+export function scenarioClaimIds(text) {
+  return [...text.matchAll(/^\s+claims: \[([^\]]*)\],$/gm)].map((match) => [...(match[1] ?? "").matchAll(/"([^"]+)"/g)].map((id) => id[1]));
+}
