@@ -123,7 +123,7 @@ describe("buildDoctorReport", () => {
     const leftover = plugin("builtins", "ok", ["self-knowledge"]);
     const report = buildDoctorReport(input({ plugins: withBuiltinPackage([leftover], {}) }));
     expect(report.notes).toEqual([
-      `ℹ️ The folder ${leftover.rootPath} is a leftover from an old version and is ignored. You can delete it.`,
+      `ℹ️ The folder ${leftover.rootPath} is a leftover from an old version and is ignored. If you edited a skill there, move it to my-skills first; then you can delete the folder.`,
     ]);
   });
 

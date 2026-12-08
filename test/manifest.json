@@ -61,7 +61,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{settings,settings-*,secret-store,retired-settings-notice,upgrade-fixtures,modes,contract,deprecations}.test.ts"
+        "test/{settings,settings-*,secret-store,retired-settings-notice,upgrade-fixtures,release-requests,modes,contract,deprecations}.test.ts"
       ],
       "triggers": [
         "src/settings*.ts",

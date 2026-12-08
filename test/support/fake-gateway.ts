@@ -33,6 +33,8 @@ export interface GatewayResponse {
   status: number;
   headers: Record<string, string>;
   text: string;
+  /** Never answer: the request hangs until the caller gives up (a slow or dead gateway). */
+  hang?: true;
 }
 
 export interface Usage {
@@ -62,6 +64,8 @@ export type GatewayTurn =
   | { kind: "text"; text: string; usage?: Usage; quirks?: Quirks }
   | { kind: "tool"; name: string; args: Record<string, unknown>; id?: string; usage?: Usage; quirks?: Quirks }
   | { kind: "error"; status: number; body: string; headers?: Record<string, string> }
+  /** The gateway takes the request and never answers (timeout versus Stop). */
+  | { kind: "hang" }
   /** A real answer as a gateway sent it (scripts/record-gateway.mjs). */
   | { kind: "raw"; status: number; contentType: string; body: string };
 
@@ -81,6 +85,7 @@ export function recorded(name: string): GatewayTurn {
   };
   return { kind: "raw", status: fixture.status, contentType: fixture.contentType, body: fixture.body };
 }
+export const hang = (): GatewayTurn => ({ kind: "hang" });
 export const fail = (status: number, body: string, headers?: Record<string, string>): GatewayTurn => ({ kind: "error", status, body, ...(headers ? { headers } : {}) });
 
 export interface GatewayOptions {
@@ -133,6 +138,7 @@ export class FakeGateway {
     const turn = this.turns[this.next];
     if (!turn) return json(500, { error: { message: `fake gateway: no scripted turn for request ${this.next + 1}` } });
     this.next += 1;
+    if (turn.kind === "hang") return { status: 0, headers: {}, text: "", hang: true };
     if (turn.kind === "error") return { status: turn.status, headers: { "content-type": "application/json", ...(turn.headers ?? {}) }, text: turn.body };
     if (turn.kind === "raw") return { status: turn.status, headers: { "content-type": turn.contentType }, text: turn.body };
     const quirks = turn.quirks ?? {};
@@ -241,9 +247,20 @@ export function installGateway(gateway: FakeGateway, hook: RequestUrlHook): () =
       headers: headersOf(init),
       body: typeof init?.body === "string" ? init.body : undefined,
     });
+    if (response.hang) {
+      // An open connection that never answers; only the caller's signal ends it.
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("This operation was aborted", "AbortError")), { once: true });
+      });
+    }
     return new Response(response.text, { status: response.status, headers: response.headers });
   }) as typeof fetch;
-  hook.setRequestUrlHandler(async (request) => gateway.handle(request));
+  hook.setRequestUrlHandler(async (request) => {
+    const response = gateway.handle(request);
+    // Obsidian's requestUrl takes no signal: a hung gateway never settles.
+    if (response.hang) return new Promise<never>(() => undefined);
+    return response;
+  });
   return () => {
     globalThis.fetch = realFetch;
     hook.setRequestUrlHandler(undefined);
@@ -261,6 +278,7 @@ export async function listenGateway(gateway: FakeGateway): Promise<{ origin: str
       const headers: Record<string, string> = {};
       for (const [key, value] of Object.entries(req.headers)) if (typeof value === "string") headers[key] = value;
       const response = gateway.handle({ url: `http://127.0.0.1${req.url ?? "/"}`, method: req.method, headers, body: raw || undefined });
+      if (response.hang) return; // leave the connection open; close() ends it
       res.writeHead(response.status, response.headers);
       res.end(response.text);
     });

@@ -20,6 +20,8 @@ export interface WireTurnOptions {
   prompt?: string;
   settings?: Partial<AgenticChatSettings>;
   app?: App;
+  /** Runs while the turn is in flight (for example `service.abort()` against a hung gateway). */
+  during?: (service: AgentService, gateway: FakeGateway) => Promise<void> | void;
 }
 
 export interface WireTurnResult {
@@ -65,7 +67,8 @@ export async function runWireTurn(options: WireTurnOptions): Promise<WireTurnRes
     service.onEvent((event) => {
       events.push(event);
     });
-    await service.sendPrompt(options.prompt ?? "hello");
+    const turn = service.sendPrompt(options.prompt ?? "hello");
+    await Promise.all([turn, options.during ? Promise.resolve(options.during(service, gateway)) : undefined]);
     const messages = service.getMessages();
     const last = [...messages].reverse().find((message) => message.role === "assistant") as
       | { content?: Array<{ type: string; text?: string }>; errorMessage?: string; stopReason?: string }

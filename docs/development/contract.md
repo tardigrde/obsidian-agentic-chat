@@ -51,3 +51,13 @@ working until then; `/doctor` lists every legacy path the current load used.
 
 `test/upgrade-fixtures.test.ts` loads the data each release wrote
 (`test/fixtures/releases/<version>/`).
+
+`test/release-requests.test.ts` is the same gate for the wire. Each release folder
+also holds `requests.json`: what that release sent to the provider for a fixed
+table of cases (URL, header names, JSON body). HEAD runs the table and diffs it.
+A removed field, a changed value, or an added field fails unless
+`test/fixtures/request-diff-allowlist.json` has a row with a reason and
+a ref (a `src/deprecations.ts` id or `#<pr>`); a row that matches nothing fails
+too. Capture a release with
+`npm run capture:release-fixtures -- <version> --requests` (it runs
+`npm ci` in a checkout of the tag, so it needs the network).

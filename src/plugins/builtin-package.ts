@@ -1,4 +1,5 @@
 import { BUILTIN_SKILL_LOCATION, builtinSkills } from "../skills/builtin-skills";
+import { deprecated } from "../deprecations";
 import type { LoadedPlugin } from "./loader";
 
 /** The package row for the skills that ship with the plugin (#498). */
@@ -11,10 +12,12 @@ export const BUILTIN_PACKAGE_NAME = "builtins";
  *
  * Versions 0.35 to 0.x wrote a `builtins` folder into the vault; 1.0.0 stopped,
  * but never deleted it. Such a folder is dropped here (its skills are old
- * copies) and the row names its path, so the user can delete it.
+ * copies, unless the user edited one) and the row names its path and says to
+ * move an edited skill to `my-skills` before deleting the folder.
  */
 export function withBuiltinPackage(plugins: readonly LoadedPlugin[], enabled: Readonly<Record<string, boolean>>): LoadedPlugin[] {
   const leftovers = plugins.filter((plugin) => plugin.name === BUILTIN_PACKAGE_NAME);
+  if (leftovers.length > 0) deprecated("plugins-legacy-builtins-folder");
   const row: LoadedPlugin = {
     rootPath: BUILTIN_SKILL_LOCATION,
     name: BUILTIN_PACKAGE_NAME,
@@ -29,7 +32,7 @@ export function withBuiltinPackage(plugins: readonly LoadedPlugin[], enabled: Re
     mcpServers: [],
     reports: leftovers.map((leftover) => ({
       severity: "info" as const,
-      message: `The folder ${leftover.rootPath} is a leftover from an old version and is ignored. You can delete it.`,
+      message: `The folder ${leftover.rootPath} is a leftover from an old version and is ignored. If you edited a skill there, move it to my-skills first; then you can delete the folder.`,
     })),
     auditStatus: "ok",
   };
