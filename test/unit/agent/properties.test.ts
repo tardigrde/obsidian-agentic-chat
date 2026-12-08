@@ -124,6 +124,17 @@ describe("spend ledger: the total is the sum of its parts", () => {
       RUNS,
     );
   });
+
+  it("a stored ledger keeps every good bucket exactly, whatever junk sits beside it", () => {
+    const goodDay = fc.date({ min: new Date("2026-01-01"), max: new Date("2027-12-31"), noInvalidDate: true }).map((date) => date.toISOString().slice(0, 10));
+    fc.assert(
+      fc.property(fc.dictionary(goodDay, fc.double({ min: 0, max: 100, noNaN: true })), fc.dictionary(fc.string({ maxLength: 12 }), fc.anything()), (good, junk) => {
+        const healed = healSpendLedger({ days: { ...junk, ...good } });
+        for (const [key, value] of Object.entries(good)) expect(healed.days[key]).toBe(value);
+      }),
+      RUNS,
+    );
+  });
 });
 
 describe("session: a rewrite keeps every entry that is not transcript", () => {

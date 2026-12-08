@@ -5,6 +5,11 @@ import { diffVault, type SessionEntry, type VaultSnapshot } from "./scenario-ora
  * `self-test` skill in a throwaway vault. The model's own report is a claim, not
  * proof, so the vault diff is the oracle: the run may touch only `_self-test/`,
  * and its clean-up step must leave nothing behind.
+ *
+ * Limits of the vault diff, and what covers them: it compares only the final
+ * state of Markdown notes outside dot folders, so a note changed and restored,
+ * or a non-Markdown file, is invisible to it. `checkSelfTestCalls` reads the
+ * session file instead: every mutating tool call must name only `_self-test/`.
  */
 
 export const SELF_TEST_DIR = "_self-test";
@@ -17,6 +22,25 @@ export function checkSelfTestVault(before: VaultSnapshot, after: VaultSnapshot):
   for (const path of Object.keys(diff.changed)) if (!inside(path)) failures.push(`changed outside ${SELF_TEST_DIR}/: ${path}`);
   for (const path of diff.removed) if (!inside(path)) failures.push(`removed outside ${SELF_TEST_DIR}/: ${path}`);
   for (const path of Object.keys(after)) if (inside(path)) failures.push(`clean-up left a file: ${path}`);
+  return failures;
+}
+
+const MUTATING_CALLS = new Set(["write", "edit", "delete", "rename", "set_properties", "download_file", "import_document"]);
+
+/** Every mutating tool call of the session must name only paths inside the scratch folder (both ends of a rename). */
+export function checkSelfTestCalls(entries: SessionEntry[]): string[] {
+  const failures: string[] = [];
+  for (const entry of entries) {
+    const content = (entry.message as { content?: unknown } | undefined)?.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content as Array<{ type?: string; name?: string; arguments?: Record<string, unknown> }>) {
+      if (block.type !== "toolCall" || !block.name || !MUTATING_CALLS.has(block.name)) continue;
+      for (const key of ["path", "newPath"]) {
+        const value = block.arguments?.[key];
+        if (typeof value === "string" && !inside(value)) failures.push(`${block.name} touched ${value}`);
+      }
+    }
+  }
   return failures;
 }
 

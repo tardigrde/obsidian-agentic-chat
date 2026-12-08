@@ -5,7 +5,7 @@ import { before, describe, it } from "mocha";
 import { openChat, sendPrompt, transcriptText, waitForIdle } from "../support/chat";
 import { readSessionJsonl, snapshotVault } from "../support/scenario";
 import { parseSession } from "../../support/scenario-oracles";
-import { checkSelfTestVault, parseSelfTestReport, sessionCost } from "../../support/self-test-oracle";
+import { checkSelfTestCalls, checkSelfTestVault, parseSelfTestReport, sessionCost } from "../../support/self-test-oracle";
 
 /**
  * Live self-test: a real model runs the owner's `self-test` skill (the `vault`
@@ -108,11 +108,12 @@ describe("agentic-chat live self-test (vault area)", function () {
     await waitForIdle(8 * 60_000);
     const text = await transcriptText();
     const after = await snapshotVault();
-    const cost = sessionCost(parseSession(await readSessionJsonl()));
+    const session = parseSession(await readSessionJsonl());
+    const cost = sessionCost(session);
     await removePluginDir();
 
     const report = parseSelfTestReport(text);
-    const failures = checkSelfTestVault(before, after);
+    const failures = [...checkSelfTestVault(before, after), ...checkSelfTestCalls(session)];
     if (report.pass + report.fail + report.skip === 0) failures.push("the report has no PASS, FAIL, or SKIP rows");
     if (report.fail > 0) failures.push(`the model reported FAIL for checks ${report.failed.join(", ")}`);
     // eslint-disable-next-line no-console -- the lane prints its live result line.

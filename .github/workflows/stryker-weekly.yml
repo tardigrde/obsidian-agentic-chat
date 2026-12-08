@@ -30,6 +30,7 @@ jobs:
 
       - name: Run Stryker
         run: |
+          set -o pipefail
           npm install --no-save --ignore-scripts @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
           node_modules/.bin/stryker run .stryker/stryker.config.json | tee stryker.txt
 

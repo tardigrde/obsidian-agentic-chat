@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSelfTestVault, parseSelfTestReport, sessionCost } from "../support/self-test-oracle";
+import { checkSelfTestVault, checkSelfTestCalls, parseSelfTestReport, sessionCost } from "../support/self-test-oracle";
 
 describe("self-test oracle: the vault diff is limited to the scratch folder", () => {
   const base = { "Welcome.md": "hi", "Notes/A.md": "a" };
@@ -51,5 +51,24 @@ describe("self-test oracle: the cost", () => {
       { type: "message", message: { role: "assistant" } },
     ];
     expect(sessionCost(entries)).toBeCloseTo(0.015, 6);
+  });
+});
+
+describe("self-test oracle: the tool calls", () => {
+  const call = (name: string, args: Record<string, unknown>) => ({ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: "c", name, arguments: args }] } });
+
+  it("passes calls that change only _self-test paths, and reads anywhere", () => {
+    expect(checkSelfTestCalls([call("write", { path: "_self-test/alpha.md", content: "x" }), call("rename", { path: "_self-test/beta.md", newPath: "_self-test/gamma.md" }), call("read", { path: "Welcome.md" })])).toEqual([]);
+  });
+
+  it("fails a write, edit, delete, or set_properties outside _self-test, even one the run undid later", () => {
+    expect(checkSelfTestCalls([call("write", { path: "Notes/A.md", content: "x" })])).toEqual(["write touched Notes/A.md"]);
+    expect(checkSelfTestCalls([call("delete", { path: "Board.canvas" })])).toEqual(["delete touched Board.canvas"]);
+    expect(checkSelfTestCalls([call("edit", { path: "../outside.md" })])).toEqual(["edit touched ../outside.md"]);
+    expect(checkSelfTestCalls([call("set_properties", { path: "_self-testing/a.md" })])).toEqual(["set_properties touched _self-testing/a.md"]);
+  });
+
+  it("checks both ends of a rename", () => {
+    expect(checkSelfTestCalls([call("rename", { path: "_self-test/a.md", newPath: "Notes/a.md" })])).toEqual(["rename touched Notes/a.md"]);
   });
 });
