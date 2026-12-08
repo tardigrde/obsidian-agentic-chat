@@ -23,7 +23,7 @@ export default defineConfig({
           environment: "node",
           setupFiles: ["./test/setup.ts"],
           include: ["test/**/*.test.ts"],
-          exclude: [...SHARED_EXCLUDE, "test/ui/**"],
+          exclude: [...SHARED_EXCLUDE, "test/ui/**", "test/tooling/**", "test/unit/evals/**"],
         },
       },
       {
@@ -35,6 +35,17 @@ export default defineConfig({
           environment: "happy-dom",
           setupFiles: ["./test/ui/support/setup.ts"],
           include: ["test/ui/**/*.test.ts"],
+          exclude: SHARED_EXCLUDE,
+        },
+      },
+      {
+        // Gate scripts and eval graders: tooling, not product. Product runs (sabotage, witness, `change`) skip them.
+        resolve: { alias: { obsidian: here("./test/mocks/obsidian.ts") } },
+        test: {
+          name: "tooling",
+          environment: "node",
+          setupFiles: ["./test/setup.ts"],
+          include: ["test/tooling/**/*.test.ts", "test/unit/evals/**/*.test.ts"],
           exclude: SHARED_EXCLUDE,
         },
       },

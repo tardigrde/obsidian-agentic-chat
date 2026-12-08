@@ -15,7 +15,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | OPEN-7 | Click the attach button and it adds `@` and opens the note picker. | agreed 2026-12-04 | `test/e2e/specs/design-tokens.e2e.ts#opens the @ note picker from the attach button` |
 | OPEN-8 | Press Ctrl+W in the composer to delete the previous word and keep the chat pane open. | agreed 2026-12-04 | `test/e2e/specs/chat-ui-u3.e2e.ts#U3 #7: Ctrl+W in the composer deletes the previous word and keeps the pane open` |
 | OPEN-9 | On a phone in the sidebar drawer, the composer stays above the keyboard. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#lifts the composer above the keyboard in the sidebar drawer (U7 #1)` |
-| OPEN-10 | The effort knob offers only what the active model supports: Default (the provider decides), Off when the model can turn reasoning off, then its levels. A new install starts on Default. | draft | `test/e2e/specs/smoke.e2e.ts#mounts the chat view with a reachable composer and its toolbar`, `test/unit/agent/reasoning-effort.test.ts` |
+| OPEN-10 | The effort knob offers only what the active model supports: Default (the provider decides), Off when the model can turn reasoning off, then its levels. A new install starts on Default. | agreed 2026-12-08 | `test/e2e/specs/smoke.e2e.ts#mounts the chat view with a reachable composer and its toolbar`, `test/unit/agent/reasoning-effort.test.ts` |
 
 ## Sub-features
 

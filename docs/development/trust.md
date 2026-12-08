@@ -43,8 +43,8 @@ src: src/agent/conversation.ts
 A `src:` path is in `src/` or `scripts/` and in the diff; the PR may delete it.
 A pure deletion uses `kind: removal`, a `gone:` path present at the base but not
 the head, and an `absent:` text present under `src/` at the base and absent at
-the head. A PR that changes `src/` needs a filled block, or the
-`no-behavior-change` label for a pure refactor. The Witness job proves the
+the head. A PR that changes `src/` needs a changed test CI can use as the witness, a
+block, or the `no-behavior-change` label for a pure refactor. The Witness job proves the
 label: the PR changes only `src/`, `test/`, `docs/`, and Markdown files, and
 either no existing test (`test/manifest.json` aside) or a production bundle
 byte-identical to the merge-base. A refactor that edits old tests
@@ -106,3 +106,9 @@ How the key stays out of reach of the PR's code:
 
 One account: `Reviewer` is a name, so independence is a convention, not a check.
 CODEOWNERS names gate files. Required: `ci`, `e2e`, `witness`, `review`.
+
+## Adding a gate
+
+A new check starts as a report that cannot fail. It may block only after it
+caught a real product bug (a PR with `Found by:` naming it). At each release the
+owner reviews the list and deletes what caught nothing. No new gate before testing v2 is done.

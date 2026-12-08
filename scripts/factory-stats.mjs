@@ -7,10 +7,12 @@ import { foundBy as foundByLayer } from "./gate-report.mjs";
 
 /**
  * Factory stats (BRAIN-44 P0): the measurement table, recomputed from GitHub
- * over a rolling window of merged PRs (default 30, bot PRs excluded). Judge the
+ * over a window of merged PRs (default the last 30, bot PRs excluded). Judge the
  * trend over windows, not single PRs.
  *
- *   npm run factory:stats [-- --window 30] [--json]
+ *   npm run factory:stats [-- --prs 30 | --days 60] [--json]
+ *
+ * `--prs n` is the last n merged PRs; `--days n` is the PRs merged in the last n days.
  *
  * Owner turns and Claude tokens are not on GitHub: the table says so instead
  * of guessing.
@@ -61,7 +63,7 @@ const pct = (value) => (value === null ? "n/a" : `${Math.round(value * 100)}%`);
 export function formatTable(stats) {
   const foundBy = Object.entries(stats.foundBy).map(([layer, count]) => `${layer} ${count}`).join(", ") || "none named";
   return [
-    `Factory stats: last ${stats.window} merged PRs (bots excluded)`,
+    `Factory stats: ${stats.window} merged PRs (bots excluded)`,
     "",
     "| Metric | Value |",
     "|---|---|",
@@ -80,12 +82,28 @@ function gh(args) {
   return JSON.parse(execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })); // NOSONAR:S4036 -- the GitHub CLI.
 }
 
-/** The `window` most recently merged PRs by people, newest first. */
+/** `{ prs }` (the last n merged PRs) or `{ days }` (merged in the last n days) from the CLI arguments. */
+export function parseWindow(args) {
+  const read = (flag) => {
+    const index = args.indexOf(flag);
+    return index >= 0 ? Number(args[index + 1]) : undefined;
+  };
+  const days = read("--days");
+  if (days !== undefined) return { days };
+  return { prs: read("--prs") ?? read("--window") ?? 30 };
+}
+
+/** The PRs by people in a window, newest first: the last `prs` merged, or those merged in the last `days`. A bare number is `prs`. */
 export function selectWindow(prs, window) {
-  return prs
+  const spec = typeof window === "number" ? { prs: window } : window;
+  const people = prs
     .filter((pr) => !pr.author?.is_bot && !/\[bot\]$|^app\//.test(pr.author?.login ?? ""))
-    .sort((left, right) => String(right.mergedAt).localeCompare(String(left.mergedAt)))
-    .slice(0, window);
+    .sort((left, right) => String(right.mergedAt).localeCompare(String(left.mergedAt)));
+  if (spec.days !== undefined) {
+    const cutoff = (spec.now ?? Date.now()) - spec.days * 86_400_000;
+    return people.filter((pr) => Date.parse(pr.mergedAt) >= cutoff);
+  }
+  return people.slice(0, spec.prs);
 }
 
 /** CI runs oldest first, with their duration. */
@@ -105,11 +123,15 @@ export const mergedListArgs = (since, limit) => [
 ];
 
 function fetchMerged(window) {
-  // Widen the merge-date range until it holds the window after bot filtering.
+  // By days: one list from that day. By PR count: widen the range until it holds n PRs after bot filtering.
+  if (window.days !== undefined) {
+    const since = new Date(Date.now() - window.days * 86_400_000).toISOString().slice(0, 10);
+    return selectWindow(gh(mergedListArgs(since, 1000)), window);
+  }
   for (let days = 30; ; days *= 2) {
     const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
     const merged = gh(mergedListArgs(since, 1000));
-    if (selectWindow(merged, window).length >= window || days >= 3650) return selectWindow(merged, window);
+    if (selectWindow(merged, window).length >= window.prs || days >= 3650) return selectWindow(merged, window);
   }
 }
 
@@ -132,9 +154,7 @@ function fetchPrs(window) {
 
 function main() {
   const args = process.argv.slice(2);
-  const windowIndex = args.indexOf("--window");
-  const window = windowIndex >= 0 ? Number(args[windowIndex + 1]) : 30;
-  const stats = summarize(fetchPrs(window));
+  const stats = summarize(fetchPrs(parseWindow(args)));
   console.log(args.includes("--json") ? JSON.stringify(stats, null, 2) : formatTable(stats));
 }
 

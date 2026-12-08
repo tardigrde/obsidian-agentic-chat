@@ -8,16 +8,20 @@ the working tree and runs the unit suite: **caught** (a test failed),
 **survived** (all green), or **broken** (a file could not load: fix the entry).
 A control run first proves the suite is green without any bug.
 
-- **Gate:** `test/sabotage/baseline.json` lists the caught entries. A caught entry
-  that survives fails the lane; CI runs the entries whose file the PR changes.
+- **Gate:** `test/sabotage/baseline.json` lists the caught entries. CI runs the
+  entries whose file the PR changes (`sabotage` job, not required); a caught
+  entry that now survives fails that job.
+- **Nightly:** `sabotage-nightly.yml` runs the whole corpus every day (03:17 UTC). It never blocks; a drop opens or updates one issue labeled `sabotage-drop`.
 - **Stale anchor:** `test/tooling/verify-sabotage.test.ts` fails when an anchor no longer
   matches exactly once. Rewrite the entry for the new code (same bug idea), or
   delete it when the bug can no longer happen, and say why in the PR.
 - **A good entry** is a bug a refactor could really add (a prefix match, a
   boundary `>` for `>=`, a fail-open on unknown state, a dropped field), not a
   line that breaks every test.
-- **History:** `--history <range>` reverses each `fix` commit's `src/` change on
-  the current tree: the share of real past bugs the suite still catches.
+- **Real bugs:** an entry may have `"fix": "<short sha> (#<PR>)"`: a past bug
+  brought back on today's code. `--fixes` runs only those; the report prints
+  `real bugs: X/Y caught` apart from `invented: X/Y caught`. Every bug-fix PR adds
+  one, or says why no one-line entry fits.
 
 To prove that a new test catches a bug class: add an entry, run
 `sabotage --only <id>` (survived), write the test, run it again (caught), then
@@ -30,7 +34,7 @@ npm run verify -- sabotage                       # the whole corpus against the 
 npm run verify -- sabotage --only <id,id>        # one or more entries
 npm run verify -- sabotage --diff origin/main    # the entries whose file this branch changes (CI)
 npm run verify -- sabotage --update-baseline     # keep newly caught entries
-npm run verify -- sabotage --history 1.1.0..HEAD # replay real fixes
+npm run verify -- sabotage --fixes               # only the real past bugs
 ```
 
 ## Acceptance scenarios
@@ -51,9 +55,3 @@ The pure checks live in `test/support/scenario-oracles.ts` with their own
 unit tests, so each oracle is proven to fail on its break. Add a scenario to
 the list in `test/e2e/specs/scenarios.e2e.ts`. `phone: true` also runs it in
 the 390 px pass.
-
-## Proof map and findings
-
-- `.agents/skills/app/features/proof-map.json` names, for each of the 19 claims in its `required` list (money, approval, secret, and some privacy and subagent claims; not all), the related sabotage ids (a topic link: the suite catches them, not necessarily the claim's own cited test), or a written exemption. `npm run check:proof-map` (merge gate) fails when an id is not in the corpus or not in `baseline.json` `caught`.
-- `test/findings/<release>.json` holds the findings of a release review. Every S1 and S2 finding has a `test` ref that resolves, or a `waived` reason. The release lane runs `scripts/check-findings.mjs`.
-- The claims guard treats a cited test that loses an assertion, an expected value, or gains `toBeDefined`/`toBeTruthy` as a violation, not a note.

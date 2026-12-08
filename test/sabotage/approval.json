@@ -2,6 +2,7 @@
   {
     "id": "APPR-yolo-read-only",
     "claim": "NONE",
+    "fix": "7ec25d5f (#561)",
     "bug": "YOLO turns a global mutating Deny (read-only mode) into allow, so a write runs although the user set the vault read-only.",
     "path": "src/agent/modes.ts",
     "old": "mode === \"yolo\" && approval.mutating === \"ask\" ? { ...approval, mutating: \"allow\" } : approval;",

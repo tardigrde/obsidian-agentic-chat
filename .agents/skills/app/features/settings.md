@@ -17,7 +17,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SET-9 | A proxy password typed in a proxy URL moves to secret storage. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#moves a proxy password typed in the Advanced tab to secret storage (#471)`, `test/unit/settings/secret-store.test.ts#never writes credentials typed in the settings UI to data.json` |
 | SET-10 | The Safe or YOLO switch is not saved. It applies to every chat tab until you change it or restart Obsidian, and the plugin starts in Safe mode every time. | agreed 2026-12-04 | `test/unit/plugins-skills/plugin-mode-broadcast.test.ts#never saves a switch to YOLO: a settings save writes no mode, and the next start is Safe`, `test/unit/plugins-skills/plugin-mode-broadcast.test.ts#refreshes every open chat view and notifies listeners once on a mode change` |
 | SET-11 | A number typed in settings outside its allowed range is clamped, and a note beside the field says what was saved. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#says so when a typed number is out of range, and clamps the field (SET-11)`, `test/unit/settings/settings-bounded-number.test.ts#clamps a value above the max, saves it, rewrites the field and says why` |
-| SET-12 | An upgrade from 1.1.0 loads `data.json` without losing a secret or a retired-setting notice. | draft | `test/acceptance/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` |
+| SET-12 | An upgrade from 1.1.0 loads `data.json` without losing a secret or a retired-setting notice. | agreed 2026-12-08 | `test/acceptance/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` |
 
 ## Sub-features
 

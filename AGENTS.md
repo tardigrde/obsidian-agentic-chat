@@ -50,7 +50,8 @@ Brackets name the script or CI check that enforces a rule.
    [Witness job, for `src/`]. A tooling or test
    change has no CI witness run: show its red-first test run in the PR.
    `no-behavior-change` is only for a refactor the Witness job proves (old
-   tests unchanged, or an identical production bundle).
+   tests unchanged, or an identical production bundle). A bug fix also adds a real-bug sabotage entry (`"fix"` field), or the PR
+   says why none fits.
 2. **Lowest lane that can fail.** Run what `npm run verify -- plan` prints. Cite
    `logs/verify/<ts>/summary.json` and its counts line (not in the PR body: the
    verdict carries them).

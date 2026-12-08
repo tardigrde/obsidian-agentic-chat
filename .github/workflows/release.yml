@@ -53,6 +53,12 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: No open release blockers
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --label release-blocker --state open --json number --jq length)
+          if [ "$n" != "0" ]; then echo "::error::$n open release-blocker issue(s)"; exit 1; fi
+
       - name: Attest release assets
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:

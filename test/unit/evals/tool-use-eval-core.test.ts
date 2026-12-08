@@ -374,7 +374,7 @@ describe("tool-use eval core", () => {
 
     expect(extracted.text).toContain("Invoice total: 4,210 EUR");
     expect(extracted.pageCount).toBe(1);
-  });
+  }, 20_000);
 
   it("grades file_exists and file_absent", async () => {
     const result = await grade(

@@ -11,7 +11,9 @@ on:
 
 concurrency:
   group: witness-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  # false: opened and labeled start two runs in one second; a cancelled run left the
+  # required `witness` check "cancelled" and blocked #574. Both runs now finish.
+  cancel-in-progress: false
 
 jobs:
   witness:

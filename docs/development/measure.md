@@ -12,11 +12,12 @@ threads, auto-merge, and who must act next (author, CI, reviewer, GitHub).
 
 ```bash
 npm run factory:stats                 # the last 30 merged PRs, bots excluded
-npm run factory:stats -- --window 60 --json
+npm run factory:stats -- --prs 60 --json   # the last 60 merged PRs
+npm run factory:stats -- --days 60         # PRs merged in the last 60 days
 ```
 
 It reads GitHub and prints: the share of fix PRs, the `Found by:` layers of
-fix PRs and the share a gate caught before merge, the median CI time of a green
+fix PRs (a value outside the template list shows as `other: <value>`) and the share a gate caught before merge, the median CI time of a green
 PR, CI runs per PR, and verdicts per PR. Owner turns and Claude tokens are not
 on GitHub, so the table says "not measured". Judge the trend over windows of
 30 PRs, not single PRs.
@@ -26,7 +27,7 @@ on GitHub, so the table says "not measured". Judge the trend over windows of
 Reproduce it with the smallest user action, and name the missing assertion,
 not the wrong line. Add the regression test first, so it fails on the commit
 that shipped the defect. Put `Found by: <layer>` in the fix PR body: `review`,
-`chaos`, `e2e`, `unit`, `eval`, `user`, `ci`, or `dogfood`.
+`chaos`, `e2e`, `unit`, `eval`, `user`, `ci`, `dogfood`, or `sabotage`.
 
 ## Learning loop (BRAIN-44 P10)
 

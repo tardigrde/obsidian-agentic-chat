@@ -88,6 +88,13 @@ describe("a gateway that answers with one JSON completion instead of a stream", 
     expect(result.content).toEqual([]);
     expect(result.errorMessage).toBeTruthy();
   });
+
+  it("names a choice with no message as the gateway's problem, not an empty answer (1.2.0 L6)", async () => {
+    const rec = recorder(200, JSON.stringify({ id: "c1", object: "chat.completion", model: "m", choices: [{ index: 0, finish_reason: "stop" }], usage }));
+    const { result } = await run(model(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.content).toEqual([]);
+    expect(result.errorMessage).toContain("a choice that has no message");
+  });
 });
 
 describe("OpenAI-compatible requests over requestUrl", () => {

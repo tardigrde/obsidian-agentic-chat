@@ -30,8 +30,9 @@ The repo's bug classes are listed in the review prompt (`scripts/review-prompt.m
 ## Inputs
 
 The PR number, the witness block in its body, and the source paths it changed.
-A source change with no witness is `FAIL: missing witness`. The only exception
-is the `no-behavior-change` label. The Witness job proves it (old tests
+With no witness block, CI computes the witness from the changed tests
+([trust.md](../../../docs/development/trust.md)). A `src/` change with neither
+is `FAIL: missing witness`, unless it has the `no-behavior-change` label. The Witness job proves it (old tests
 unchanged, or an identical bundle); still read the diff, and a behavior change
 with that label is `FAIL`.
 

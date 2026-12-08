@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import * as stats from "../../scripts/factory-stats.mjs";
 import { ciRunsOldestFirst, formatTable, selectWindow, summarize } from "../../scripts/factory-stats.mjs";
 
+// Read through the namespace: without the export, a test fails on its assertion, not on a TypeError.
+const parseWindow = (args: string[]): unknown => (stats as unknown as { parseWindow?: (args: string[]) => unknown }).parseWindow?.(args);
+
 const pr = (title: string, extra: Partial<{ body: string; comments: string[]; ciRuns: Array<{ conclusion: string; seconds: number }> }> = {}) => ({
   number: 1,
   title,
@@ -20,6 +23,23 @@ describe("factory stats", () => {
       pr("feat: d"),
     ]);
     expect(stats).toMatchObject({ window: 4, fixes: 3, fixShare: 0.75, foundBy: { review: 1, user: 1 }, foundByNamed: 2, gateCatchShare: 0.5 });
+  });
+
+  it("counts a Found by value outside the template list as other, never as no finder", () => {
+    const result = summarize([pr("fix: a", { body: "Found by: owner" }), pr("fix: b", { body: "Found by: sabotage" })]);
+    expect(result).toMatchObject({ foundBy: { "other: owner": 1, sabotage: 1 }, foundByNamed: 2 });
+  });
+
+  it("reads --prs as the last n merged PRs and --days as the PRs merged in the last n days", () => {
+    expect(parseWindow([])).toEqual({ prs: 30 });
+    expect(parseWindow(["--prs", "12"])).toEqual({ prs: 12 });
+    expect(parseWindow(["--window", "12"])).toEqual({ prs: 12 });
+    expect(parseWindow(["--days", "60"])).toEqual({ days: 60 });
+    const listed = [
+      { number: 1, mergedAt: "2026-12-07T00:00:00Z", author: { login: "me" } },
+      { number: 2, mergedAt: "2026-10-01T00:00:00Z", author: { login: "me" } },
+    ];
+    expect(selectWindow(listed, { days: 60, now: Date.parse("2026-12-08T00:00:00Z") }).map((item) => item.number)).toEqual([1]);
   });
 
   it("takes medians of CI runs, verdicts, and the first green CI time", () => {

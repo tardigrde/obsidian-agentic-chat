@@ -1,0 +1,61 @@
+name: Sabotage nightly
+
+# The whole sabotage corpus against the baseline (testing v2, 1c). A report,
+# never a gate: nothing requires this job. The per-PR `sabotage` job in ci.yml
+# runs only the entries whose file a PR changes, so an entry whose test was
+# weakened elsewhere can hide until this run. A drop opens (or updates) one
+# issue labeled `sabotage-drop`.
+
+permissions: {}
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  sabotage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Sabotage (the whole corpus)
+        id: sabotage
+        run: npm run verify -- sabotage # NOSONAR:S6505 -- runs the project verify script, not a package install.
+
+      - name: Upload sabotage logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sabotage-logs
+          path: logs/
+          retention-days: 30
+
+      - name: Open or update the drop issue
+        if: failure() && steps.sabotage.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          line=$(node -e 'try{const f=require("fs");const d=f.readdirSync("logs/sabotage").sort().pop();console.log(JSON.parse(f.readFileSync("logs/sabotage/"+d+"/result.json","utf8")).line)}catch{console.log("no result file: the corpus is invalid or an anchor is stale")}')
+          body="$line"$'\n\n'"Run: $RUN_URL"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label sabotage-drop --state open --json number --jq '.[0].number // empty')
+          if [ -z "$open" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label sabotage-drop --title "Nightly sabotage: a caught bug now survives" --body "$body"
+          else
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          fi

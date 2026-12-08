@@ -27,7 +27,9 @@ sentence each. The rest of a journey file is the agent layer.
 - **Tests:** the committed tests that prove the claim, as `path#test title`, or
   `NONE` for a known gap. An agreed claim cites at least one test.
 - **Agreed claims belong to the owner.** The Witness workflow fails a PR that
-  adds, edits, or removes an agreed claim, or changes a test it cites
+  adds, edits, or removes an agreed claim, deletes or renames a cited test, or
+  makes one weaker (a removed assertion or expected value, a new
+  `toBeDefined`/`toBeTruthy`)
   (`scripts/check-claims-guard.mjs`), unless the PR has the `claims-approved`
   label. Add that label only after the owner said ok in the conversation, and
   quote the ok in the PR body. Never edit a cited test to make a change pass.

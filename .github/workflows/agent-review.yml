@@ -7,7 +7,8 @@ name: Agent review
 # Who can start it: `workflow_run` after `CI` finishes on a same-repo PR (not
 # Renovate, not a fork; the job then waits for ci, e2e and witness and refuses
 # to review unless they are green), or the repository owner by hand
-# (`workflow_dispatch`). Either way the file runs from `main`, so a PR cannot change it, and the Environment
+# (`workflow_dispatch`; the owner is matched by numeric account id, not by the
+# login name that Sonar S8232 calls forgeable). Either way the file runs from `main`, so a PR cannot change it, and the Environment
 # `agent-review` (branch `main` only) is the only place the key lives.
 #
 # The PR code is data: it is checked out next to the trusted scripts, copied to a
@@ -37,14 +38,8 @@ concurrency:
 
 jobs:
   review:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       !startsWith(github.event.workflow_run.head_branch, 'renovate/') &&
-       !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    # NOSONAR:S8232 -- the values are not trusted as identity: a manual run is matched by numeric account id, a workflow_run only after CI succeeded on a same-repo PR (head repository id), and the job still waits for green ci, e2e and witness. The branch test only skips bot PRs.
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')) }} # NOSONAR:S8232 -- see the comment above
     runs-on: ubuntu-latest
     environment: agent-review
     # The CI wait (up to 1500 s) plus the verifier (up to 2400 s) must fit.
@@ -69,14 +64,14 @@ jobs:
           echo "head=$head" >> "$GITHUB_OUTPUT"
 
       - name: Check out the trusted scripts (main)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # NOSONAR:S7631 -- this reviewer checks out PR code on purpose, as data only: it runs as another unix user with no token and no key (docs/development/trust.md).
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: trusted
           persist-credentials: false
 
       - name: Check out the PR head (data only)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # NOSONAR:S7631 -- this reviewer checks out PR code on purpose, as data only: it runs as another unix user with no token and no key (docs/development/trust.md).
         with:
           ref: ${{ steps.pr.outputs.head }}
           path: pr

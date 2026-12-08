@@ -5,7 +5,7 @@
 <!-- The problem and the approach. 1-3 short sentences. -->
 
 <!-- For a fix: the layer that found the defect, one of review, chaos, e2e, unit,
-eval, user, ci, dogfood. `npm run tests:status -- --digest` counts it. -->
+eval, user, ci, dogfood, sabotage. `npm run tests:status -- --digest` counts it. -->
 Found by: <layer>
 
 ## What changed
@@ -62,12 +62,12 @@ latest verdict comment carries the counts at its head.
 
 <!-- Posted by a reviewer agent that did not write the change, after CI is green. See @verify-pr. -->
 
-Post the verdict as a PR comment with `Verdict`, `Head`, `Reviewer`, and
-`Fast lane` (cite `CI` when `ci` and `e2e` are green at the head). The `review`
-check only reports it; the owner reads it before "merge".
+The reviewer script posts the verdict (`Verdict`, `Head`, `Reviewer`, `Fast lane`);
+do not type it. The `review` check blocks until the first verdict at the head is
+PASS or PASS+NOTES.
 
 ## Attention
 
 <!-- Anything a reviewer should inspect, or "none". -->
 
-Do not merge this PR without an explicit "merge" from the repository owner.
+Merge rules: AGENTS.md rule 9.

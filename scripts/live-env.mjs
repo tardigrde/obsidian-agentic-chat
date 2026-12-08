@@ -24,7 +24,7 @@ export function parseEnvFile(text) {
 }
 
 export function applyEnvFile(path, env = process.env) {
-  const parsed = parseEnvFile(readFileSync(path, "utf8"));
+  const parsed = parseEnvFile(readFileSync(path, "utf8")); // NOSONAR:S8707 -- local dev CLI: the env file is the developer's own `--env-file` argument on their own machine.
   for (const [key, value] of Object.entries(parsed)) {
     if (env[key] === undefined) env[key] = value;
   }
