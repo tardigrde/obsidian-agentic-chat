@@ -111,7 +111,7 @@ describe("claims", () => {
 
     it("lets a test change an expected value or add assertions", () => {
       expect(weaker(BASE.replace('toBe("saved")', 'toBe("stored")'))).toEqual([]);
-      expect(weaker(BASE.replace('"saved"', '"saved"').replace("  });", '    expect(extra()).toBe("more");\n  });'))).toEqual([]);
+      expect(weaker(BASE.replace("  });", '    expect(extra()).toBe("more");\n  });'))).toEqual([]);
     });
   });
 });
