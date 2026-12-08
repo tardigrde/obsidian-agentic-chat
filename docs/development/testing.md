@@ -34,14 +34,13 @@ npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what i
 | `live [spec...]` | real model or MCP calls; local only |
 | `eval [args]` | `--canary`, `--suite core\|regression`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
 | `explore [--mode explore --live\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
-| `sabotage [--only ids] [--diff <base>]` | catch rate of seeded bugs ([sabotage.md](sabotage.md)) |
+| `sabotage [--only ids] [--diff <base>] [--history <range>]` | catch rate of seeded bugs and past fixes ([sabotage.md](sabotage.md)) |
 | `release` | `check --no-app`, full app suite, mobile specs, scripted dogfood |
 
 `npm run check:cycles` uses madge with an empty allowlist: any import cycle in
 `src/` fails. Move a shared type or helper to a neutral module. Layering is in
-[architecture.md](architecture.md#layering). `knip` fails on unused files,
-dependencies, unlisted binaries, and unresolved imports; export/type/duplicate
-checks are off because the exports are internal. `npm run knip` runs it locally.
+[architecture.md](architecture.md#layering). `knip` (`npm run knip`) fails on unused
+files and dependencies, unlisted binaries, and unresolved imports.
 
 Every lane run writes `logs/verify/<ts>/summary.json` and `run-result.json`
 (verdict, mode, command, counts, cost, artifacts), prints a per-tier counts line,
@@ -69,7 +68,7 @@ and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
 No display? Run `check --no-app` and let CI run the app jobs. On a desktop, run
 headed lanes on a nested display: `npm run nested -- npm run verify -- app smoke`.
 
-Adding a test? Read [add-a-test.md](./add-a-test.md): which tier, the four oracles, and how to prove the test can fail.
+New test? See [add-a-test.md](./add-a-test.md).
 
 ## Rules
 
