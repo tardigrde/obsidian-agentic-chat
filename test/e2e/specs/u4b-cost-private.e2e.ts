@@ -1,10 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { configureScriptedPlugin, openChat, submitComposer, VIEW_TYPE_AGENT_CHAT, waitForIdle, waitForTranscript } from "../support/chat";
+import { submitComposer, VIEW_TYPE_AGENT_CHAT, waitForIdle, waitForTranscript } from "../support/chat";
 import { expectNoOverlap, expectWithinWindow } from "../support/layout";
 import { expectUserSees } from "../support/visible";
-import { clearScriptedTurns, installScriptedTurns, releaseScriptedTurns, textTurn, type ScriptedTurn } from "../support/scripted-stream";
+import { onlyWhen, text, tool, tools } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * U4-B in real Obsidian: the session total in the composer bar (subagents
@@ -16,12 +17,9 @@ const NOTE = `${FOLDER}/Note.md`;
 const PRIVATE_NOTE = `${FOLDER}/Private/Diary.md`;
 const SHOTS = "logs/pr-u4b-shots";
 
-const paid = (cost: number) => ({ usage: { input: 10, output: 10, totalTokens: 20, cost: { total: cost } } });
-
-function turn(label: string, content: ScriptedTurn["content"], options: Partial<ScriptedTurn> = {}): ScriptedTurn {
-  const stopReason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
-  return { label, stopReason, content, ...options } as ScriptedTurn;
-}
+/** Tokens that the gateway's price turns into `cost` dollars: $0.00001 per prompt token, no completion tokens. */
+const paid = (cost: number) => ({ usage: { prompt_tokens: Math.round(cost / 0.00001), completion_tokens: 0 } });
+const has = (body: Record<string, unknown> | undefined, needle: string): boolean => JSON.stringify(body ?? {}).includes(needle);
 
 describe("U4-B composer bar: session cost and private chip", function () {
   before(async function () {
@@ -30,14 +28,11 @@ describe("U4-B composer bar: session cost and private chip", function () {
       if (!app.vault.getAbstractFileByPath(note)) await app.vault.create(note, "# Note\n\nshort note");
       if (!app.vault.getAbstractFileByPath(privateNote)) await app.vault.create(privateNote, "# Diary\n\nDIARY-BODY");
     }, { folder: FOLDER, note: NOTE, privateNote: PRIVATE_NOTE });
-    await installScriptedTurns([]);
-    await configureScriptedPlugin("allow");
-    await openChat();
+    await useGateway([], { approval: "allow" });
   });
 
   after(async function () {
-    await releaseScriptedTurns();
-    await clearScriptedTurns();
+    await closeGateway();
     await browser.executeObsidian(async ({ app, obsidian }, folder) => {
       const entry = app.vault.getAbstractFileByPath(folder);
       if (entry instanceof obsidian.TFolder) await app.vault.trash(entry, true);
@@ -45,19 +40,30 @@ describe("U4-B composer bar: session cost and private chip", function () {
   });
 
   it("U4 #8: the composer bar shows the session total, subagents included", async function () {
-    await installScriptedTurns([
-      turn("dispatch", [{ type: "toolCall", id: "u4b-sub", name: "subagent", arguments: { agent: "explorer", task: "read the note" } }], paid(0.001)),
-      turn("child-read", [{ type: "toolCall", id: "u4b-r1", name: "read", arguments: { path: NOTE } }], paid(0.002)),
-      textTurn("child-report", "CHILD-REPORT the note is short.", paid(0.002)),
-      textTurn("parent-end", "COST-END done.", paid(0.001)),
-    ]);
+    // The parent and its child ask at the same time: each turn goes to the request it belongs to.
+    const PROMPT = "delegate and count";
+    await useGateway(
+      [
+        onlyWhen((body) => has(body, PROMPT) && !has(body, "Started subagent"), tool("subagent", { agent: "explorer", task: "read the note" }, { id: "u4b-sub", ...paid(0.001) })),
+        onlyWhen((body) => !has(body, PROMPT) && !has(body, "u4b-r1"), tool("read", { path: NOTE }, { id: "u4b-r1", ...paid(0.002) })),
+        onlyWhen((body) => !has(body, PROMPT) && has(body, "u4b-r1"), text("CHILD-REPORT the note is short.", paid(0.002))),
+        onlyWhen((body) => has(body, PROMPT) && has(body, "Started subagent"), text("COST-END done.", paid(0.001))),
+        // The child's report may reach the parent as one more request: it costs nothing here.
+        onlyWhen((body) => has(body, PROMPT) && has(body, "Started subagent"), text("Noted.", { usage: { prompt_tokens: 0, completion_tokens: 0 } })),
+      ],
+      // A new chat: the price the gateway lists is read when a chat starts.
+      { approval: "allow" },
+    );
     await submitComposer("delegate and count");
     await waitForTranscript("COST-END done.");
     await waitForIdle();
+    let shown: string | null | undefined;
     await browser.waitUntil(
-      async () => (await browser.execute(() => document.querySelector('[data-ac="session-cost"]')?.textContent)) === "$0.0060",
+      async () => (shown = await browser.execute(() => document.querySelector('[data-ac="session-cost"]')?.textContent)) === "$0.0060",
       { timeout: 5_000, timeoutMsg: "the composer bar never showed the session total $0.0060" },
-    );
+    ).catch((error: unknown) => {
+      throw new Error(`session total shown: ${String(shown)}; ${String(error)}`);
+    });
     await expectWithinWindow(['[data-ac="session-cost"]']);
     await expectNoOverlap('[data-ac="session-cost"]', '[data-ac="model-pill"]');
   });
@@ -84,7 +90,7 @@ describe("U4-B composer bar: session cost and private chip", function () {
     mkdirSync(SHOTS, { recursive: true });
     await browser.saveScreenshot(`${SHOTS}/u4b-composer-bar.png`);
 
-    await installScriptedTurns([textTurn("private-answer", "PRIVATE-END nothing from the diary.")]);
+    const gateway = await useGateway([text("PRIVATE-END nothing from the diary.")], { approval: "allow", newConversation: false });
     await submitComposer("summarize this note");
     await waitForTranscript("PRIVATE-END");
     await waitForIdle();
@@ -93,6 +99,8 @@ describe("U4-B composer bar: session cost and private chip", function () {
       return JSON.stringify(view.service.getMessages());
     }, VIEW_TYPE_AGENT_CHAT);
     expect(sent).not.toContain("DIARY-BODY");
+    // What the model was sent: no diary text on the wire either.
+    expect(JSON.stringify(gateway.chatRequests.map((request) => request.body))).not.toContain("DIARY-BODY");
   });
 
   it("a spend cap reached in a tool batch: the tools finish, and the user sees one message with no Retry", async function () {
@@ -104,20 +112,14 @@ describe("U4-B composer bar: session cost and private chip", function () {
       }, usd);
     await setCap(0.01);
     try {
-      // A clean chat: an earlier test in this spec leaves its own error bubble behind.
-      await submitComposer("/new");
-      await waitForIdle();
-      await installScriptedTurns([
-        turn(
-          "cap-batch",
-          [
-            { type: "toolCall", id: "cap-r1", name: "read", arguments: { path: NOTE } },
-            { type: "toolCall", id: "cap-r2", name: "read", arguments: { path: NOTE } },
-          ],
-          paid(0.02),
-        ),
-        textTurn("cap-must-not-run", "CAP-MUST-NOT-RUN", paid(0.001)),
-      ]);
+      const gateway = await useGateway(
+        [
+          tools([{ name: "read", args: { path: NOTE }, id: "cap-r1" }, { name: "read", args: { path: NOTE }, id: "cap-r2" }], paid(0.02)),
+          text("CAP-MUST-NOT-RUN", paid(0.001)),
+        ],
+        // A clean chat (an earlier test leaves its own error bubble behind), and the price the gateway lists is read when it starts.
+        { approval: "allow" },
+      );
       await submitComposer("read the note twice");
       await browser.waitUntil(
         async () => (await browser.execute(() => document.querySelectorAll('[data-ac="error"]').length)) > 0,
@@ -140,6 +142,8 @@ describe("U4-B composer bar: session cost and private chip", function () {
       expect(seen.failedSteps).toBe(0);
       expect(seen.text).not.toContain("throwIfAborted");
       expect(seen.text).not.toContain("CAP-MUST-NOT-RUN");
+      // The cap stopped the turn before the next model call: the model was asked once.
+      expect(gateway.chatRequests).toHaveLength(1);
     } finally {
       await setCap(0);
     }

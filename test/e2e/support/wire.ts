@@ -5,7 +5,8 @@ import { openChat } from "./chat";
 /**
  * The wire seam for specs: a `FakeGateway` on 127.0.0.1 behind the production request path, with the
  * plugin pointed at it. Call `useGateway` in `before` or in a test, and `closeGateway` in `after` or
- * `afterEach`. The price is the one the unit helpers use (`GATEWAY_PRICE`).
+ * `afterEach`. The price is the one the unit helpers use (`GATEWAY_PRICE`). The plugin reads the price the
+ * gateway lists when a chat starts: a test that checks a cost keeps `newConversation` on.
  */
 
 const PRICED = [{ id: "fake-model", pricing: { prompt: "0.00001", completion: "0.00002" } }];
