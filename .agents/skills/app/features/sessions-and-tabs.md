@@ -15,7 +15,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SESS-7 | If you delete a conversation that another tab has open, that tab keeps a valid conversation. | agreed 2026-12-04 | `test/e2e/specs/session-delete-tabs.e2e.ts#a tab whose conversation is deleted from another tab keeps a valid, listed session` |
 | SESS-8 | The conversation history stays usable at phone width. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` |
 | SESS-9 | The arrow keys, Home, and End move between tabs. | agreed 2026-12-04 | `test/ui/tab-strip.test.ts#Left, Right, Home, and End move and activate, wrapping at the ends` |
-| SESS-10 | A rewind or a compaction keeps file checkpoints, diagnostics, and entries the plugin does not know. | draft | `test/unit/session/session-manager.test.ts#a rewind keeps the file checkpoint body, diagnostics, a legacy entry, and an unknown entry, once each` |
+| SESS-10 | A rewind or a compaction keeps file checkpoints, diagnostics, and entries the plugin does not know. | agreed 2026-12-08 | `test/unit/session/session-manager.test.ts#a rewind keeps the file checkpoint body, diagnostics, a legacy entry, and an unknown entry, once each` |
 
 ## Sub-features
 
