@@ -7,7 +7,8 @@ name: Agent review
 # Who can start it: `workflow_run` after `CI` finishes on a same-repo PR (not
 # Renovate, not a fork; the job then waits for ci, e2e and witness and refuses
 # to review unless they are green), or the repository owner by hand
-# (`workflow_dispatch`). Either way the file runs from `main`, so a PR cannot change it, and the Environment
+# (`workflow_dispatch`; the owner is matched by numeric account id, not by the
+# login name that Sonar S8232 calls forgeable). Either way the file runs from `main`, so a PR cannot change it, and the Environment
 # `agent-review` (branch `main` only) is the only place the key lives.
 #
 # The PR code is data: it is checked out next to the trusted scripts, copied to a
@@ -38,7 +39,7 @@ concurrency:
 jobs:
   review:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
+      (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id) ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'pull_request' &&
