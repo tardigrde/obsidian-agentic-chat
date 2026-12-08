@@ -1,0 +1,560 @@
+{
+  "openrouter/no-tool/stored-off": [
+    {
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json",
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "store": false,
+        "max_completion_tokens": 8192,
+        "temperature": 0.3,
+        "reasoning": {
+          "effort": "none"
+        },
+        "provider": {
+          "allow_fallbacks": true,
+          "data_collection": "deny",
+          "zdr": true
+        }
+      }
+    }
+  ],
+  "openrouter/no-tool/stored-high": [
+    {
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json",
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "store": false,
+        "max_completion_tokens": 8192,
+        "temperature": 0.3,
+        "reasoning": {
+          "effort": "high"
+        },
+        "provider": {
+          "allow_fallbacks": true,
+          "data_collection": "deny",
+          "zdr": true
+        }
+      }
+    }
+  ],
+  "openrouter/tool/stored-off": [
+    {
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json",
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a test."
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "store": false,
+        "max_completion_tokens": 8192,
+        "temperature": 0.3,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read",
+              "description": "Read a note.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "reasoning": {
+          "effort": "none"
+        },
+        "provider": {
+          "allow_fallbacks": true,
+          "data_collection": "deny",
+          "zdr": true
+        }
+      }
+    }
+  ],
+  "openrouter/tool/stored-high": [
+    {
+      "url": "https://openrouter.ai/api/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json",
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a test."
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "store": false,
+        "max_completion_tokens": 8192,
+        "temperature": 0.3,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read",
+              "description": "Read a note.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "reasoning": {
+          "effort": "high"
+        },
+        "provider": {
+          "allow_fallbacks": true,
+          "data_collection": "deny",
+          "zdr": true
+        }
+      }
+    }
+  ],
+  "ollama/no-tool/stored-off": [
+    {
+      "url": "http://localhost:11434/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json",
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "llama3.2",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "store": false,
+        "max_completion_tokens": 8192,
+        "temperature": 0.3
+      }
+    }
+  ],
+  "ollama/tool/stored-off": [
+    {
+      "url": "http://localhost:11434/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "accept": "application/json",
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "llama3.2",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a test."
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "store": false,
+        "max_completion_tokens": 8192,
+        "temperature": 0.3,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read",
+              "description": "Read a note.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "openai-compatible-v1/no-tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3
+      }
+    }
+  ],
+  "openai-compatible-v1/tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a test."
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read",
+              "description": "Read a note.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "openai-compatible-bare-endpoint/no-tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3
+      }
+    }
+  ],
+  "openai-compatible-bare-endpoint/tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a test."
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read",
+              "description": "Read a note.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "openai-compatible-server-root/no-tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/api/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3
+      }
+    }
+  ],
+  "openai-compatible-server-root/tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/api/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a test."
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read",
+              "description": "Read a note.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "openai-compatible-api/no-tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/api/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3
+      }
+    }
+  ],
+  "openai-compatible-api/tool/stored-off": [
+    {
+      "url": "http://127.0.0.1:4010/api/chat/completions",
+      "method": "POST",
+      "headers": {
+        "authorization": "present",
+        "content-type": "application/json",
+        "http-referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "x-title": "Obsidian Agentic Chat"
+      },
+      "body": {
+        "model": "vendor/model-x",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a test."
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ],
+        "stream": false,
+        "temperature": 0.3,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read",
+              "description": "Read a note.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

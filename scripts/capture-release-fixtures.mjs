@@ -3,20 +3,28 @@
  * Capture upgrade fixtures from a released version (#290).
  *
  *   npm run capture:release-fixtures -- <tag>
+ *   npm run capture:release-fixtures -- <tag> --requests
  *
  * Checks out <tag> in a temporary worktree, links this checkout's
  * node_modules, and runs scripts/release-fixtures/capture.spec.ts with the
  * release's own vitest config. Output: test/fixtures/releases/<tag>/
  * (data.json, secrets.json, sessions/*.jsonl). Commit the result; the
  * upgrade tests in test/upgrade-fixtures.test.ts load every captured release.
+ *
+ * With --requests it captures what the release sent over the wire instead
+ * (requests.json, read by test/release-requests.test.ts). The release must run
+ * with ITS OWN dependencies (a newer pi-ai shapes requests differently), so the
+ * script runs `npm ci --ignore-scripts` in the checkout: it needs the network
+ * and about a minute. It touches only requests.json in the fixture folder.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 
 const tag = process.argv[2];
+const requestsMode = process.argv.includes("--requests");
 if (!tag || !/^\d+\.\d+\.\d+$/.test(tag)) {
   console.error("usage: npm run capture:release-fixtures -- <version tag, e.g. 0.51.10>");
   process.exit(2);
@@ -35,6 +43,39 @@ const checkout = path.join(work, "src");
 const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "inherit" }); // NOSONAR:S4036
 try {
   git("worktree", "add", "--detach", checkout, tag);
+  if (requestsMode) captureRequests(checkout);
+  else captureSession(checkout);
+} finally {
+  try {
+    git("worktree", "remove", "--force", checkout);
+  } catch {
+    // Best-effort: the temp tree is removed below regardless.
+  }
+  rmSync(work, { recursive: true, force: true });
+  rmSync(`${out}.staging`, { recursive: true, force: true });
+}
+
+/** The release's wire requests, from the release's own code and dependencies. */
+function captureRequests(checkout) {
+  const dir = path.join(root, "scripts", "release-fixtures");
+  copyFileSync(path.join(dir, "requests.spec.ts"), path.join(checkout, "test", "__release_requests.test.ts"));
+  copyFileSync(path.join(dir, "requests-core.ts"), path.join(checkout, "test", "__release_requests_core.ts"));
+  // NOSONAR:S4036 -- npm is the repository tool, resolved from PATH like the other scripts.
+  execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: checkout, stdio: "inherit" }); // NOSONAR:S4036
+  const staged = `${out}.staging`;
+  rmSync(staged, { recursive: true, force: true });
+  execFileSync(process.execPath, [path.join(checkout, "node_modules", "vitest", "vitest.mjs"), "run", path.join(checkout, "test", "__release_requests.test.ts")], {
+    cwd: checkout,
+    stdio: "inherit",
+    env: { ...process.env, RELEASE_FIXTURE_OUT: staged },
+  });
+  if (!existsSync(path.join(staged, "requests.json"))) throw new Error("capture produced no requests.json; the committed fixture is unchanged");
+  mkdirSync(out, { recursive: true });
+  copyFileSync(path.join(staged, "requests.json"), path.join(out, "requests.json"));
+  process.stdout.write(`release fixtures: wrote ${path.relative(root, path.join(out, "requests.json"))}\n`);
+}
+
+function captureSession(checkout) {
   symlinkSync(path.join(root, "node_modules"), path.join(checkout, "node_modules"));
   const spec = path.join(checkout, "test", "__release_fixture_capture.test.ts");
   copyFileSync(path.join(root, "scripts", "release-fixtures", "capture.spec.ts"), spec);
@@ -63,12 +104,4 @@ try {
   }
   rmSync(previous, { recursive: true, force: true });
   process.stdout.write(`release fixtures: wrote ${path.relative(root, out)}\n`);
-} finally {
-  try {
-    git("worktree", "remove", "--force", checkout);
-  } catch {
-    // Best-effort: the temp tree is removed below regardless.
-  }
-  rmSync(work, { recursive: true, force: true });
-  rmSync(`${out}.staging`, { recursive: true, force: true });
 }

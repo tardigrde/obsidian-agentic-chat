@@ -43,6 +43,13 @@ export const DEPRECATIONS = {
     "hint",
     "removed slash commands (/mode, /history, /status, ...) answer with a pointer to their replacement",
   ),
+  "plugins-legacy-builtins-folder": {
+    what: "a builtins folder written into the vault by versions 0.35 to 0.x is ignored (the built-in skills now ship in the plugin); skills edited in it do not load",
+    kind: "hint",
+    since: "1.0.0",
+    replacement: "my-skills for any skill you edited there",
+    removeIn: "2.0.0",
+  },
   "settings-thinking-off-default": {
     what: "a thinkingLevel of off saved before 1.2 with an OpenAI-compatible or Ollama provider reads as default (it was the only choice and sent nothing)",
     kind: "migration",

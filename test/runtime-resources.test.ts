@@ -1,5 +1,6 @@
 import { LoadedToolSet } from "../src/agent/tool-loading";
 import { withFakeClock } from "./support/fake-clock";
+import { deprecationsInUse, resetDeprecationsInUse } from "../src/deprecations";
 import { describe, expect, it } from "vitest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Skill } from "../src/skills/skill-prompt";
@@ -245,6 +246,7 @@ describe("agent runtime resources", () => {
     });
 
     it("ignores a leftover builtins folder from an old version and says where it is", async () => {
+      resetDeprecationsInUse();
       const app = new FakeApp();
       await app.vault.createFolder(".agentic-plugins");
       await app.vault.createFolder(".agentic-plugins/builtins");
@@ -261,7 +263,13 @@ describe("agent runtime resources", () => {
       const resources = await loadAgentRuntimeResources(app as unknown as App, settings({ plugins: { ...DEFAULT_SETTINGS.plugins, enabled: { builtins: true } } }));
       const builtins = resources.plugins.filter((plugin) => plugin.name === "builtins");
       expect(builtins).toHaveLength(1);
-      expect(builtins[0]?.reports.map((report) => report.message).join(" ")).toContain(".agentic-plugins/builtins");
+      const message = builtins[0]?.reports.map((report) => report.message).join(" ") ?? "";
+      expect(message).toContain(".agentic-plugins/builtins");
+      // A user may have edited a skill there: the row must not say "delete it" before "move it".
+      expect(message).toMatch(/my-skills/);
+      expect(message).not.toMatch(/You can delete it\./);
+      // The drop is a contract change: /doctor lists it as a deprecation (src/deprecations.ts).
+      expect(deprecationsInUse().map((entry) => entry.id)).toContain("plugins-legacy-builtins-folder");
       expect(resources.skills.find((skill) => skill.name === "self-knowledge")?.description).not.toBe("Old copy");
     });
   });

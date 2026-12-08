@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fail, recorded, text, tool } from "./support/fake-gateway";
+import { fail, hang, recorded, text, tool } from "./support/fake-gateway";
+import { withFakeClock } from "./support/fake-clock";
 import { runWireTurn } from "./helpers/wire-turn";
 import { DEFAULT_SETTINGS } from "../src/settings-schema";
 
@@ -196,5 +197,37 @@ describe("provider contract: recorded OpenRouter answers (scripts/record-gateway
     expect(run.answer.text).toBe("Hello from the wire.");
     expect(run.usage.input).toBe(13);
     expect(run.usage.output).toBe(43);
+  });
+});
+
+/** The two transports: Obsidian's requestUrl (OpenAI-compatible) and fetch (OpenRouter). */
+const TRANSPORTS = [
+  ["openai-compatible (requestUrl)", {}],
+  ["openrouter (fetch)", { provider: "openrouter" as const }],
+] as const;
+
+describe.each(TRANSPORTS)("provider contract: a gateway that never answers, %s", (_name, settings) => {
+  it("Stop ends the turn as stopped after one request, with no retry", async () => {
+    const run = await runWireTurn({
+      turns: [hang(), text("must not be asked for")],
+      settings,
+      during: async (service) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        service.abort();
+      },
+    });
+    expect(run.answer.stopReason).toBe("aborted");
+    expect(run.gateway.chatRequests).toHaveLength(1);
+    expect(run.messages.at(-1)?.role).toBe("assistant");
+  });
+
+  it("the request timeout ends the turn as an error, not as the user's Stop", async () => {
+    const { value: run, waitedMs } = await withFakeClock(() => runWireTurn({ turns: [hang(), hang(), hang(), hang()], settings }));
+    // Not a Stop: nobody pressed it. The row must not say "stopped".
+    expect(run.answer.stopReason).toBe("error");
+    expect(run.answer.errorMessage).toBeTruthy();
+    // The wait is the configured request timeout (90 s), not forever and not at once.
+    expect(waitedMs).toBeGreaterThanOrEqual(90_000);
+    expect(run.gateway.chatRequests.length).toBeGreaterThanOrEqual(1);
   });
 });

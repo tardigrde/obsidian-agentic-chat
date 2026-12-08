@@ -1,0 +1,30 @@
+[
+  {
+    "tag": "1.1.0",
+    "case": "ollama/*",
+    "path": "requests[0].body.max_completion_tokens",
+    "reason": "Ollama is sent max_tokens, the limit field every OpenAI-compatible server accepts; 1.1 sent max_completion_tokens.",
+    "ref": "#542"
+  },
+  {
+    "tag": "1.1.0",
+    "case": "ollama/*",
+    "path": "requests[0].body.max_tokens",
+    "reason": "The same change: the limit is max_tokens now (the compat table sets maxTokensField).",
+    "ref": "#542"
+  },
+  {
+    "tag": "1.1.0",
+    "case": "ollama/*",
+    "path": "requests[0].body.store",
+    "reason": "store is an OpenAI-only field; the compat table turns it off for gateways, and Ollama ignored it.",
+    "ref": "#542"
+  },
+  {
+    "tag": "1.1.0",
+    "case": "openai-compatible-*",
+    "path": "requests[0].headers.accept",
+    "reason": "The request goes through the OpenAI SDK, which sends Accept: application/json; the body is the same.",
+    "ref": "#542"
+  }
+]
