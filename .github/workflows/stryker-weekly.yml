@@ -29,7 +29,9 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Run Stryker
-        run: npx --yes -p @stryker-mutator/core@10.1.1 -p @stryker-mutator/vitest-runner@10.1.1 -p typescript@5 stryker run .stryker/stryker.config.json | tee stryker.txt
+        run: |
+          npm install --no-save --ignore-scripts @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
+          node_modules/.bin/stryker run .stryker/stryker.config.json | tee stryker.txt
 
       - name: Post the score
         if: always()
