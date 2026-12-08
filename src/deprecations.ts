@@ -7,7 +7,7 @@
  * major, which has already run every migration on load.
  *
  * Every entry has at least one `deprecated("<id>")` call at its legacy path,
- * and every call names an entry (test/unit/settings/deprecations.test.ts checks both ways).
+ * and every call names an entry (test/deprecations.test.ts checks both ways).
  */
 
 export interface Deprecation {
