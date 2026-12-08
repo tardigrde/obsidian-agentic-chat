@@ -80,6 +80,13 @@ describe("session keeps oracle", () => {
     expect(checkSessionKeeps(before, after, ["file_checkpoint", "diagnostics"])).toEqual([expect.stringContaining("cp1")]);
   });
 
+  it("accepts an entry a rewind wrote again with a new id and parent, and still fails when its content is gone", () => {
+    const withBody = [{ type: "file_checkpoint", id: "cp1", path: "A.md", body: "old text" }];
+    const rewritten = [{ type: "file_checkpoint", id: "new-id", parentId: "p9", path: "A.md", body: "old text" }];
+    expect(checkSessionKeeps(withBody, rewritten, ["file_checkpoint"])).toEqual([]);
+    expect(checkSessionKeeps(withBody, [{ ...rewritten[0], body: "other" }], ["file_checkpoint"])).toEqual([expect.stringContaining("cp1")]);
+  });
+
   it("fails on an entry that is there twice, and ignores types that are not listed", () => {
     const after = [...before, entry("diagnostics", "d1")].filter((item) => item.id !== "f1");
     expect(checkSessionKeeps(before, after, ["diagnostics"])).toEqual([expect.stringContaining("d1")]);

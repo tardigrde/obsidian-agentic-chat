@@ -1,7 +1,7 @@
 import { browser } from "@wdio/globals";
 import { sendPrompt, waitForTranscript } from "../support/chat";
 import type { Scenario } from "../support/scenario";
-import { fail, text } from "../../support/fake-gateway";
+import { fail, held, text } from "../../support/fake-gateway";
 
 /** A gateway that bends the protocol (TURN-12, rejected `stream_options`, stays at the Wire level: the e2e path never sends that field), a failed request the user retries, and a spend cap. */
 
@@ -73,5 +73,31 @@ export const spendCapBlocksSecondSend: Scenario = {
     // One chat request: the blocked send never reached the gateway, and no second turn was started.
     session: { roles: ["user", "assistant"] },
     wire: { requests: 1 },
+  },
+};
+
+export const stopThenReplace: Scenario = {
+  id: "TURN-stop-then-replace",
+  claims: ["TURN-3"],
+  vault: {},
+  turns: [held(text("OLD-STOPPED-ANSWER")), text("The replacement answer.")],
+  act: async (gateway) => {
+    await sendPrompt("first question");
+    await gateway.waitForRequests(1);
+    // Queue a draft while the turn runs, then stop: the draft must not send by itself.
+    await sendPrompt("replacement after stop");
+    await browser.$('[data-ac="composer-input"]').click();
+    await browser.keys(["Escape"]);
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelector('[data-ac="send"]')?.getAttribute("data-ac-state"))) === "send", { timeout: 10_000, timeoutMsg: "stop did not settle and disarm the queued draft" });
+    if ((await browser.$('[data-ac="composer-input"]').getValue()) !== "replacement after stop") throw new Error("the stopped turn lost the draft");
+    await browser.$('[data-ac="send"]').click();
+    await waitForTranscript("The replacement answer.", 30_000);
+  },
+  expect: {
+    sees: ["The replacement answer."],
+    // The stopped answer is never shown, even if the gateway would have sent it.
+    notSees: ["OLD-STOPPED-ANSWER"],
+    vault: {},
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "replacement after stop" }] },
   },
 };

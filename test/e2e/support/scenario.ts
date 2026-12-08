@@ -13,7 +13,7 @@ import { openChat, transcriptText, waitForIdle } from "./chat";
  */
 
 const CHAT_VIEW = "agentic-chat-chat-view";
-const PRICED = [{ id: "fake-model", pricing: { prompt: "0.00001", completion: "0.00002" } }];
+const PRICED = [{ id: "fake-model", context_length: 128_000, pricing: { prompt: "0.00001", completion: "0.00002" } }];
 
 export interface Scenario {
   id: string;
