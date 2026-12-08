@@ -1,6 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, beforeEach, describe, it } from "mocha";
-import { configurePlugin, openChat } from "../support/chat";
+import { configureScriptedPlugin, openChat } from "../support/chat";
 import {
   installScriptedTurns,
   readTurn,
@@ -62,8 +62,7 @@ describe("agentic-chat composer paths", function () {
       },
     ]);
 
-    const configured = await configurePlugin("allow");
-    if (!configured) throw new Error("agentic-chat plugin not found in the test vault");
+    await configureScriptedPlugin("allow");
     await openChat();
   });
 

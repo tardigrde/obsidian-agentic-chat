@@ -1,14 +1,13 @@
 import { browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import {
-  configureScriptedPlugin,
   noteExists,
-  openChat,
   submitComposer,
   waitForIdle,
   waitForTranscript,
 } from "../support/chat";
-import { clearScriptedTurns, installScriptedTurns, textTurn, toolTurn } from "../support/scripted-stream";
+import { text, tool } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * Obsidian's default delete setting is the system trash. On a desktop with no
@@ -36,17 +35,12 @@ describe("delete falls back when the system trash does nothing", function () {
       if (!app.vault.getAbstractFileByPath(path)) await app.vault.create(path, "delete me");
     }, NOTE);
     await setTrashOption("system");
-    await installScriptedTurns([
-      toolTurn("delete note", "e2e-delete-note", "delete", { path: NOTE }),
-      textTurn("delete done", "Delete finished."),
-    ]);
-    await configureScriptedPlugin("allow");
-    await openChat();
+    await useGateway([tool("delete", { path: NOTE }, { id: "e2e-delete-note" }), text("Delete finished.")], { approval: "allow" });
   });
 
   after(async function () {
     await setTrashOption("local");
-    await clearScriptedTurns();
+    await closeGateway();
   });
 
   it("the note is gone from the vault when the tool says it moved it to trash", async function () {

@@ -1,14 +1,13 @@
 import { $, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import {
-  configureScriptedPlugin,
   confirmSessionDelete,
-  openChat,
   submitComposer,
   waitForIdle,
   waitForTranscript,
 } from "../support/chat";
-import { clearScriptedTurns, installScriptedTurns, textTurn } from "../support/scripted-stream";
+import { text } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * A conversation can be open in one tab and deleted from another tab's history
@@ -108,18 +107,11 @@ async function deleteFromHistory(firstMessage: string): Promise<void> {
 
 describe("session delete across tabs", function () {
   before(async function () {
-    await installScriptedTurns([
-      textTurn("tab zero", "Tab zero answer."),
-      textTurn("tab one", "Tab one answer."),
-      textTurn("tab one after delete", "Tab one keeps going."),
-      textTurn("tab one after clear", "Tab one after clear."),
-    ]);
-    await configureScriptedPlugin("allow");
-    await openChat();
+    await useGateway([text("Tab zero answer."), text("Tab one answer."), text("Tab one keeps going."), text("Tab one after clear.")], { approval: "allow" });
   });
 
   after(async function () {
-    await clearScriptedTurns();
+    await closeGateway();
   });
 
   it("a tab whose conversation is deleted from another tab keeps a valid, listed session", async function () {

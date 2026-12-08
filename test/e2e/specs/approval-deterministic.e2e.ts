@@ -1,7 +1,7 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, beforeEach, describe, it } from "mocha";
 import { expectUserSees } from "../support/visible";
-import { PENDING_APPROVAL, allowApproval, configurePlugin, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, openChat, readNote, sendPrompt, waitForApproval } from "../support/chat";
+import { PENDING_APPROVAL, allowApproval, configureScriptedPlugin, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, openChat, readNote, sendPrompt, waitForApproval } from "../support/chat";
 import {
   installScriptedTurns,
   releaseScriptedTurns,
@@ -81,8 +81,7 @@ describe("agentic-chat deterministic approvals", function () {
     // Each test installs its own queue; the hook must exist before the chat opens.
     await installScriptedTurns([]);
 
-    const configured = await configurePlugin("ask");
-    if (!configured) throw new Error("agentic-chat plugin not found in the test vault");
+    await configureScriptedPlugin("ask");
     await openChat();
   });
 

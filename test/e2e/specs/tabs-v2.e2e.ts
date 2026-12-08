@@ -1,7 +1,8 @@
 import { $, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { configureScriptedPlugin, openChat, submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
-import { clearScriptedTurns, installScriptedTurns, textTurn } from "../support/scripted-stream";
+import { openChat, submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
+import { text } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * Tabs v2 in real Obsidian: the header row, number-or-label tabs, rename by
@@ -63,13 +64,11 @@ async function setLabelThroughService(index: number, label: string): Promise<voi
 
 describe("tabs v2", function () {
   before(async function () {
-    await installScriptedTurns([textTurn("first", "Here is the first answer.")]);
-    await configureScriptedPlugin("allow");
-    await openChat();
+    await useGateway([text("Here is the first answer.")], { approval: "allow" });
   });
 
   after(async function () {
-    await clearScriptedTurns();
+    await closeGateway();
   });
 
   it("puts the tabs in a header row above the transcript", async function () {

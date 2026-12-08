@@ -1,6 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { configurePlugin, openChat, sendPrompt, readNote, noteExists } from "../support/chat";
+import { configureScriptedPlugin, openChat, sendPrompt, readNote, noteExists } from "../support/chat";
 import {
   clearScriptedTurns,
   installScriptedTurns,
@@ -91,8 +91,7 @@ describe("agentic-chat rename without link modal", function () {
       toolTurn("rename", "e2e-rename", "rename", { path: OLD_PATH, newPath: NEW_PATH }),
       textTurn("done", "Renamed."),
     ]);
-    const configured = await configurePlugin("allow");
-    if (!configured) throw new Error("agentic-chat plugin not found in the test vault");
+    await configureScriptedPlugin("allow");
     await openChat();
   });
 
