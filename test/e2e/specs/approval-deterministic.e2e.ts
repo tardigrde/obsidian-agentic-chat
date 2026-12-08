@@ -1,7 +1,7 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, beforeEach, describe, it } from "mocha";
 import { expectUserSees } from "../support/visible";
-import { PENDING_APPROVAL, allowApproval, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, openChat, readNote, sendPrompt, waitForApproval } from "../support/chat";
+import { PENDING_APPROVAL, allowApproval, configurePlugin, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, openChat, readNote, sendPrompt, waitForApproval } from "../support/chat";
 import {
   installScriptedTurns,
   releaseScriptedTurns,
@@ -26,29 +26,6 @@ const STOP_APPROVAL_NOTE_PATH = "E2E-Stop-Approval.md";
 
 async function runSlashCommand(command: string): Promise<void> {
   await sendPrompt(command);
-}
-
-async function configurePlugin(): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }) => {
-    const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
-    }).plugins?.plugins?.["agentic-chat"];
-    if (!plugin?.settings) return false;
-    const settings = plugin.settings as {
-      provider: string;
-      openrouterApiKey: string;
-      mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
-      web: { enabled: boolean };
-    };
-    settings.provider = "openrouter";
-    settings.openrouterApiKey = "e2e-scripted-key";
-    settings.approval.mutating = "ask";
-    settings.approval.perTool = {};
-    settings.web.enabled = false;
-    await plugin.saveSettings?.();
-    return true;
-  });
 }
 
 async function cleanupNotes(): Promise<void> {
@@ -104,7 +81,7 @@ describe("agentic-chat deterministic approvals", function () {
     // Each test installs its own queue; the hook must exist before the chat opens.
     await installScriptedTurns([]);
 
-    const configured = await configurePlugin();
+    const configured = await configurePlugin("ask");
     if (!configured) throw new Error("agentic-chat plugin not found in the test vault");
     await openChat();
   });

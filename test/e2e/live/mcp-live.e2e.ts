@@ -1,6 +1,7 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { clearScriptedTurns, installScriptedTurns, textTurn, toolTurn } from "../support/scripted-stream";
+import { openChat, sendPrompt } from "../support/chat";
 
 /**
  * Live MCP e2e: deterministic model turn, real HTTPS MCP server.
@@ -137,18 +138,6 @@ async function configurePlugin(config: McpE2EConfig): Promise<boolean> {
     await plugin.saveSettings?.();
     return true;
   }, config);
-}
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-}
-
-async function sendPrompt(prompt: string): Promise<void> {
-  const input = await $('[data-ac="composer-input"]');
-  await input.click();
-  await input.setValue(prompt);
-  await $('[data-ac="send"]').click();
 }
 
 async function allowApproval(localToolName: string): Promise<void> {

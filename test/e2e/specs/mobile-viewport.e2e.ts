@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { expectWithinWindow } from "../support/layout";
+import { expectWithinWindow, waitForStableBox } from "../support/layout";
 import { installScriptedTurns, textTurn, toolTurn } from "../support/scripted-stream";
 import { openAgenticChatSettings, openMcpAdvancedFolds, closeAgenticChatSettings, selectSettingsTab, waitForSetting } from "../support/settings-ui";
 import { openChat, sendPrompt, noteExists } from "../support/chat";
@@ -550,7 +550,7 @@ describe("agentic-chat mobile viewport", function () {
       async () => await browser.execute(() => !!document.querySelector('.mod-root [data-ac="view"] [data-ac="composer-card"]')),
       { timeout: 10_000, timeoutMsg: "no chat view in the main area" },
     );
-    await browser.pause(500);
+    await waitForStableBox('.mod-root [data-ac="view"] [data-ac="composer-card"]');
     const layout = await browser.execute(() => {
       const card = document.querySelector<HTMLElement>('.mod-root [data-ac="view"] [data-ac="composer-card"]')?.getBoundingClientRect();
       const navbar = document.querySelector<HTMLElement>(".mobile-navbar")?.getBoundingClientRect();

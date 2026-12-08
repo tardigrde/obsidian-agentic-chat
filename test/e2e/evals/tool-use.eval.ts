@@ -20,6 +20,7 @@ import {
 import { driveRuns } from "../../../scripts/eval/run-loop";
 import type { McpServerSettings } from "../../../src/mcp/settings";
 import { anyTurnInFlight, sendPrompt } from "../dogfood/dogfood-helpers";
+import { openChat } from "../support/chat";
 
 /**
  * Executes the plan that `scripts/run-tool-use-evals.ts` wrote: one fresh
@@ -218,11 +219,6 @@ function writeRecord(record: RunRecord): void {
   const caseDir = path.join(RESULTS_DIR, record.caseId);
   mkdirSync(caseDir, { recursive: true });
   writeFileSync(path.join(caseDir, `${record.run}.json`), `${JSON.stringify(record, null, 2)}\n`);
-}
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
 }
 
 /** A settings popout or a closed tab can leave the chat view gone; reopen it. */

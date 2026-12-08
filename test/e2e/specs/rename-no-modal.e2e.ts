@@ -1,6 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { openChat, sendPrompt, readNote, noteExists } from "../support/chat";
+import { configurePlugin, openChat, sendPrompt, readNote, noteExists } from "../support/chat";
 import {
   clearScriptedTurns,
   installScriptedTurns,
@@ -20,29 +20,6 @@ import {
 const OLD_PATH = "Old.md";
 const NEW_PATH = "New.md";
 const SOURCE_PATH = "Source.md";
-
-async function configurePlugin(): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }) => {
-    const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
-    }).plugins?.plugins?.["agentic-chat"];
-    if (!plugin?.settings) return false;
-    const settings = plugin.settings as {
-      provider: string;
-      openrouterApiKey: string;
-      mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
-      web: { enabled: boolean };
-    };
-    settings.provider = "openrouter";
-    settings.openrouterApiKey = "e2e-scripted-key";
-    settings.approval.mutating = "allow";
-    settings.approval.perTool = {};
-    settings.web.enabled = false;
-    await plugin.saveSettings?.();
-    return true;
-  });
-}
 
 async function setAlwaysUpdateLinks(value: boolean): Promise<void> {
   await browser.executeObsidian(async ({ app }, next) => {
@@ -114,7 +91,7 @@ describe("agentic-chat rename without link modal", function () {
       toolTurn("rename", "e2e-rename", "rename", { path: OLD_PATH, newPath: NEW_PATH }),
       textTurn("done", "Renamed."),
     ]);
-    const configured = await configurePlugin();
+    const configured = await configurePlugin("allow");
     if (!configured) throw new Error("agentic-chat plugin not found in the test vault");
     await openChat();
   });

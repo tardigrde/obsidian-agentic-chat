@@ -1,6 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, beforeEach, describe, it } from "mocha";
-import { openChat } from "../support/chat";
+import { configurePlugin, openChat } from "../support/chat";
 import {
   installScriptedTurns,
   readTurn,
@@ -8,29 +8,6 @@ import {
   scriptedCallLabels,
   textTurn,
 } from "../support/scripted-stream";
-
-async function configurePlugin(): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }) => {
-    const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
-    }).plugins?.plugins?.["agentic-chat"];
-    if (!plugin?.settings) return false;
-    const settings = plugin.settings as {
-      provider: string;
-      openrouterApiKey: string;
-      mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
-      web: { enabled: boolean };
-    };
-    settings.provider = "openrouter";
-    settings.openrouterApiKey = "e2e-scripted-key";
-    settings.approval.mutating = "allow";
-    settings.approval.perTool = {};
-    settings.web.enabled = false;
-    await plugin.saveSettings?.();
-    return true;
-  });
-}
 
 async function waitForCall(label: string): Promise<void> {
   await browser.waitUntil(async () => (await scriptedCallLabels()).includes(label), {
@@ -85,7 +62,7 @@ describe("agentic-chat composer paths", function () {
       },
     ]);
 
-    const configured = await configurePlugin();
+    const configured = await configurePlugin("allow");
     if (!configured) throw new Error("agentic-chat plugin not found in the test vault");
     await openChat();
   });

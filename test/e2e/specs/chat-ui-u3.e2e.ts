@@ -9,7 +9,7 @@ import {
   waitForIdle,
   waitForTranscript,
 } from "../support/chat";
-import { expectNoOverlapWithin, expectTextFits } from "../support/layout";
+import { expectNoOverlapWithin, expectTextFits, settleUi } from "../support/layout";
 import { clearScriptedTurns, installScriptedTurns, releaseScriptedTurns, textTurn, type ScriptedTurn } from "../support/scripted-stream";
 
 /**
@@ -168,7 +168,7 @@ describe("chat view U3-B", function () {
       Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"] .agentic-chat-step-arg')).forEach((arg) => arg.click());
       Array.from(document.querySelectorAll<HTMLElement>('[data-ac="assistant-text"] a.internal-link')).forEach((link) => link.click());
     });
-    await browser.pause(300);
+    await settleUi();
     // A click on a folder (row or link) never creates `<folder>.md`.
     expect(await noteExists(`${FOLDER}.md`)).toBe(false);
   });
@@ -208,7 +208,10 @@ describe("chat view U3-B", function () {
     await input.click();
     await input.setValue("hello brave world");
     await browser.keys(["Control", "w"]);
-    await browser.pause(300);
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? null)) === "hello brave ",
+      { timeout: 5_000, timeoutMsg: "Ctrl+W did not delete the previous word" },
+    );
     const state = await browser.execute(() => ({
       views: document.querySelectorAll('[data-ac="view"]').length,
       value: document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? null,

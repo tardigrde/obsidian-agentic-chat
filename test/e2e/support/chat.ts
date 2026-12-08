@@ -100,6 +100,32 @@ export async function configureScriptedPlugin(mutating: "allow" | "ask" | "deny"
   if (!ok) throw new Error("agentic-chat plugin not found in the test vault");
 }
 
+/**
+ * Point the plugin at the scripted-turn provider with the web tools off. `approval` is the
+ * mutating-tool policy: the specs that move a note ask, the others allow.
+ */
+export async function configurePlugin(approval: "ask" | "allow" = "ask"): Promise<boolean> {
+  return await browser.executeObsidian(async ({ app }, mutating) => {
+    const plugin = (app as unknown as {
+      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
+    }).plugins?.plugins?.["agentic-chat"];
+    if (!plugin?.settings) return false;
+    const settings = plugin.settings as {
+      provider: string;
+      openrouterApiKey: string;
+      approval: { mutating: string; perTool: Record<string, string> };
+      web: { enabled: boolean };
+    };
+    settings.provider = "openrouter";
+    settings.openrouterApiKey = "e2e-scripted-key";
+    settings.approval.mutating = mutating;
+    settings.approval.perTool = {};
+    settings.web.enabled = false;
+    await plugin.saveSettings?.();
+    return true;
+  }, approval);
+}
+
 export async function noteExists(path: string): Promise<boolean> {
   return await browser.executeObsidian(async ({ app }, notePath) => app.vault.getAbstractFileByPath(notePath) != null, path);
 }

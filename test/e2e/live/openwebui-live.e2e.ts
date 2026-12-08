@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { browser, expect, $ } from "@wdio/globals";
 import { before, describe, it } from "mocha";
+import { openChat, sendPrompt } from "../support/chat";
 
 /**
  * Live OpenAI-compatible e2e: gated on AGENTIC_CHAT_API_KEY because it spends
@@ -10,18 +11,6 @@ import { before, describe, it } from "mocha";
 
 const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_MODEL = "openrouter/auto";
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-}
-
-async function sendPrompt(prompt: string): Promise<void> {
-  const input = await $('[data-ac="composer-input"]');
-  await input.click();
-  await input.setValue(prompt);
-  await $('[data-ac="send"]').click();
-}
 
 function readApiKey(): string | undefined {
   const inline = process.env.AGENTIC_CHAT_API_KEY?.trim();

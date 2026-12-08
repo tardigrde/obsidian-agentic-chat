@@ -219,3 +219,33 @@ export async function expectTextFits(selector: string): Promise<void> {
     throw new Error(`clipped content in ${selector}: ${clipped.map((entry) => `#${entry.index} "${entry.text}" ${entry.scroll}>${entry.client}`).join("; ")}`);
   }
 }
+
+/**
+ * Wait until the page has painted twice and the vault answers a read: what a UI click that should
+ * change nothing needs before a "nothing happened" check (there is no positive signal to wait for).
+ */
+export async function settleUi(): Promise<void> {
+  await browser.execute(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  await browser.executeObsidian(async ({ app }) => {
+    await app.vault.adapter.exists("/");
+  });
+}
+
+/** Wait until the box of a selector stops moving: the same rectangle on two reads 100 ms apart. */
+export async function waitForStableBox(selector: string, timeoutMs = 5_000): Promise<void> {
+  let last = "";
+  await browser.waitUntil(
+    async () => {
+      const now = await browser.execute((css) => {
+        const box = document.querySelector<HTMLElement>(css)?.getBoundingClientRect();
+        return box ? `${box.top},${box.bottom},${box.left},${box.right}` : "";
+      }, selector);
+      const stable = now !== "" && now === last;
+      last = now;
+      return stable;
+    },
+    { timeout: timeoutMs, interval: 100, timeoutMsg: `${selector} never stopped moving` },
+  );
+}

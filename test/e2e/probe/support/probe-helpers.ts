@@ -1,10 +1,13 @@
-import { $, browser } from "@wdio/globals";
+import { browser } from "@wdio/globals";
 import { focusMainWindow, focusSettingsWindow } from "../../support/settings-ui";
 import {
   installScriptedTurns,
   waitForScriptedCalls,
   type ScriptedTurn,
 } from "../../support/scripted-stream";
+import { noteExists, openChat, readNote, sendPrompt } from "../../support/chat";
+
+export { noteExists, openChat, readNote, sendPrompt };
 
 export { installScriptedTurns, waitForScriptedCalls };
 export type { ScriptedTurn };
@@ -18,18 +21,6 @@ export type ProbeSettings = {
   approval?: { mutating?: string; perTool?: Record<string, string> };
   web?: { enabled?: boolean };
 };
-
-export async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-}
-
-export async function sendPrompt(prompt: string): Promise<void> {
-  const input = await $('[data-ac="composer-input"]');
-  await input.click();
-  await input.setValue(prompt);
-  await $('[data-ac="send"]').click();
-}
 
 export async function configurePlugin(patch: ProbeSettings): Promise<void> {
   const configured = await browser.executeObsidian(async ({ app }, next) => {
@@ -77,21 +68,6 @@ export async function readApprovalPerTool(tool: string): Promise<string | undefi
   } finally {
     await focusSettingsWindow();
   }
-}
-
-export async function noteExists(path: string): Promise<boolean> {
-  return await browser.executeObsidian(
-    async ({ app }, notePath) => app.vault.getAbstractFileByPath(notePath) != null,
-    path,
-  );
-}
-
-export async function readNote(path: string): Promise<string> {
-  return await browser.executeObsidian(async ({ app, obsidian }, notePath) => {
-    const file = app.vault.getAbstractFileByPath(notePath);
-    if (!(file instanceof obsidian.TFile)) return "";
-    return await app.vault.read(file);
-  }, path);
 }
 
 export async function trashNotes(paths: string[]): Promise<void> {
