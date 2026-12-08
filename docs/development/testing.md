@@ -69,6 +69,8 @@ and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
 No display? Run `check --no-app` and let CI run the app jobs. On a desktop, run
 headed lanes on a nested display: `npm run nested -- npm run verify -- app smoke`.
 
+Adding a test? Read [add-a-test.md](./add-a-test.md): which tier, the four oracles, and how to prove the test can fail.
+
 ## Rules
 
 The rules are in [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/AGENTS.md#rules).

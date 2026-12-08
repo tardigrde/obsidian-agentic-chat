@@ -1,0 +1,42 @@
+name: Stryker weekly report
+
+# A mutation score for the money and approval modules, once a week. It is a
+# report: it never fails a PR and it is not a required check. Read the score in
+# the job summary. A low score on a module means its tests would not notice many
+# small bugs; add a sabotage entry or a test for the survivors.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+jobs:
+  stryker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run Stryker
+        run: npx --yes -p @stryker-mutator/core@10.1.1 -p @stryker-mutator/vitest-runner@10.1.1 -p typescript@5 stryker run .stryker/stryker.config.json | tee stryker.txt
+
+      - name: Post the score
+        if: always()
+        run: |
+          {
+            echo "## Mutation score (money and approval modules)"
+            echo '```'
+            grep -E "^(All files|File|.*\.ts)\s*\|" stryker.txt | head -20 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
