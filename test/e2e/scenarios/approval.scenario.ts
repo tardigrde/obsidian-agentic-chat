@@ -7,7 +7,7 @@ import { text, tool } from "../../support/fake-gateway";
 export const writeAllowed: Scenario = {
   id: "APPR-write-allow",
   phone: true,
-  claims: ["APPR-1", "APPR-4"],
+  claims: ["APPR-1"],
   vault: { "Scenario/Keep.md": "keep me" },
   turns: [tool("write", { path: "Scenario/New.md", content: "new note body" }, { id: "call_w1" }), text("Wrote Scenario/New.md.")],
   act: async () => {
@@ -27,7 +27,7 @@ export const writeAllowed: Scenario = {
 export const writeDenied: Scenario = {
   id: "APPR-write-deny",
   phone: true,
-  claims: ["APPR-2"],
+  claims: ["APPR-5"],
   vault: { "Scenario/Keep.md": "keep me" },
   turns: [tool("write", { path: "Scenario/Nope.md", content: "must not exist" }, { id: "call_d1" }), text("Understood, I did not write it.")],
   act: async () => {

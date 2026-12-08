@@ -9,7 +9,7 @@ const MARKER = "PRIVATE-MARKER-7731";
 export const readRefused: Scenario = {
   id: "PRIV-read-refused",
   phone: true,
-  claims: ["PRIV-1"],
+  claims: [],
   vault: { "Vault/Private/Secret.md": `The code is ${MARKER}.` },
   ignoredGlobs: "Vault/Private/*",
   turns: [tool("read", { path: "Vault/Private/Secret.md" }, { id: "call_r1" }), text("I could not read that note.")],
@@ -28,7 +28,7 @@ export const readRefused: Scenario = {
 
 export const searchSkipsPrivate: Scenario = {
   id: "PRIV-search-skips-private",
-  claims: ["PRIV-2"],
+  claims: [],
   vault: { "Vault/Private/Secret.md": `The code is ${MARKER}.`, "Vault/Public.md": "A public note about gardens." },
   ignoredGlobs: "Vault/Private/*",
   turns: [tool("vault_inspect", { action: "search", query: "MARKER-7731", kind: "content" }, { id: "call_s1" }), text("Nothing found.")],
@@ -47,7 +47,7 @@ export const searchSkipsPrivate: Scenario = {
 
 export const propertyListRule: Scenario = {
   id: "PRIV-property-list-rule",
-  claims: ["PRIV-3"],
+  claims: [],
   // One list entry matches the rule `status=draft`; the note has two entries, so "every entry" logic would let it through.
   vault: { "Vault/Draft.md": `---\nstatus: [public, draft]\n---\nThe code is ${MARKER}.` },
   ignoredGlobs: "status=draft",

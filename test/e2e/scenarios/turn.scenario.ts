@@ -7,7 +7,7 @@ import { text, tool } from "../../support/fake-gateway";
 export const readThenAnswer: Scenario = {
   id: "TURN-read-then-answer",
   phone: true,
-  claims: ["TURN-1"],
+  claims: [],
   vault: { "Scenario/Plan.md": "# Plan\nShip on Friday." },
   turns: [tool("read", { path: "Scenario/Plan.md" }, { id: "call_p1" }), text("The plan is to ship on Friday.")],
   act: async () => {
