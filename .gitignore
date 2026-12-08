@@ -26,3 +26,4 @@ node_modules
 test/e2e/vault/.obsidian/
 # Local orchestration plan (the owner's local /factory skill)
 NEXT.md
+.stryker-tmp/

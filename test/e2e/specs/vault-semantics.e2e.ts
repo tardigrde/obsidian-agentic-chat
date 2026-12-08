@@ -4,7 +4,7 @@ import { VAULT_SEMANTICS } from "../../support/vault-semantics";
 
 /**
  * The vault-semantics table in real Obsidian. The same table runs against
- * FakeVault and the obsidian mock in test/vault-semantics.test.ts: when this
+ * FakeVault and the obsidian mock in test/unit/vault-tools/vault-semantics.test.ts: when this
  * spec and that test disagree, the fake is wrong.
  */
 describe("vault semantics: the fakes' table holds in real Obsidian", () => {

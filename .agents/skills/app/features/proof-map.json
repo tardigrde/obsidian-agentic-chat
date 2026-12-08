@@ -87,7 +87,7 @@
       "exempt": "The dots display is settings UI; only the e2e spec proves it; no corpus entry yet."
     },
     "SET-7": {
-      "exempt": "Upgrade secret migration is proven by the 1.1.0 upgrade fixtures (test/upgrade-fixtures.test.ts); no corpus entry yet."
+      "exempt": "Upgrade secret migration is proven by the 1.1.0 upgrade fixtures (test/acceptance/upgrade-fixtures.test.ts); no corpus entry yet."
     },
     "SET-9": {
       "exempt": "Proxy password migration has a unit test; no corpus entry yet."

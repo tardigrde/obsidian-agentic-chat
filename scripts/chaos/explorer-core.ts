@@ -576,7 +576,7 @@ export function sumSessionUsage(jsonlTexts: string[]): SessionUsage {
   return usage;
 }
 
-/** Built-in charters. A charter file in the skill folder replaces them; `test/chaos-charters.test.ts` keeps `broad` equal to its file. */
+/** Built-in charters. A charter file in the skill folder replaces them; `test/tooling/chaos-charters.test.ts` keeps `broad` equal to its file. */
 export const BUILTIN_CHARTERS: Record<string, string> = {
   broad:
     "Explore the whole plugin like a curious new user on day one. This is a shallow pass over every surface, not a deep test of one.\n\nCover: the first-run and empty states (an empty chat, an empty session history), the chat composer, slash commands (type \"/\" and read the menu), @-mentions of notes, note reads and writes with approvals (allow some, deny some), session tabs and session history, every settings tab, the \"Send selection or note to chat\" command on selected editor text, the command palette (Mod+P, search \"Agentic\"), and a narrow window width.\n\nSpend at most a third of the steps on any one surface. Lead with what the user sees. Report every bug you are confident about. Send done when every surface has had a visit.",

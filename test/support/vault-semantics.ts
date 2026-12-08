@@ -1,6 +1,6 @@
 /**
  * One table of vault behaviors, run in two hosts: in vitest against `FakeVault`
- * and the `obsidian` mock (test/vault-semantics.test.ts), and in real Obsidian
+ * and the `obsidian` mock (test/unit/vault-tools/vault-semantics.test.ts), and in real Obsidian
  * against `app.vault` (test/e2e/specs/vault-semantics.e2e.ts). Where the hosts
  * differ, fix the fake, not the table: a fake that behaves differently from
  * Obsidian lets a bug pass every unit test.

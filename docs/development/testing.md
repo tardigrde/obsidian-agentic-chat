@@ -34,19 +34,18 @@ npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what i
 | `live [spec...]` | real model or MCP calls; local only |
 | `eval [args]` | `--canary`, `--suite core\|regression`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
 | `explore [--mode explore --live\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
-| `sabotage [--only ids] [--diff <base>]` | catch rate of seeded bugs ([sabotage.md](sabotage.md)) |
+| `sabotage [--only ids] [--diff <base>] [--history <range>]` | catch rate of seeded bugs and past fixes ([sabotage.md](sabotage.md)) |
 | `release` | `check --no-app`, full app suite, mobile specs, scripted dogfood |
 
 `npm run check:cycles` uses madge with an empty allowlist: any import cycle in
 `src/` fails. Move a shared type or helper to a neutral module. Layering is in
-[architecture.md](architecture.md#layering). `knip` fails on unused files,
-dependencies, unlisted binaries, and unresolved imports; export/type/duplicate
-checks are off because the exports are internal. `npm run knip` runs it locally.
+[architecture.md](architecture.md#layering). `knip` (`npm run knip`) fails on unused
+files and dependencies, unlisted binaries, and unresolved imports.
 
 Every lane run writes `logs/verify/<ts>/summary.json` and `run-result.json`
 (verdict, mode, command, counts, cost, artifacts), prints a per-tier counts line,
 and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
-`eval` do not append. `npm run tests:status` shows flaky and slower tests;
+`eval` do not append. `npm run tests:status` shows flaky and slow tests;
 `npm run logs:prune` dry-runs log cleanup (`-- --apply` deletes).
 
 ## What to run, by change
@@ -59,7 +58,7 @@ and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
 | UI (command, panel, row, tab, mode) | `check` + `app <spec>` (+ `app --mobile`) |
 | agent, prompt, tool description | `check` + `app --dogfood` + `eval --canary` (live); a `Signal` needs `eval:ab` |
 | settings or persisted shape | `check` (upgrade fixtures are unit tests) + `app settings-ui` |
-| provider or live path | `change test/provider-contract.test.ts` + `app wire` (fake gateway); `live <spec>` |
+| provider or live path | `change test/acceptance/provider-contract.test.ts` + `app wire`; `live <spec>` |
 | `scripts/`, CI, gates | `change <script test>` + `check` |
 | dependency or Obsidian upgrade | `check` + `app` (+ eval if the model path changed) |
 | big change (new tool, UI entry point, prompt rewrite, 3+ merged PRs) | the above, then **propose** `explore` |
@@ -68,6 +67,8 @@ and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
 
 No display? Run `check --no-app` and let CI run the app jobs. On a desktop, run
 headed lanes on a nested display: `npm run nested -- npm run verify -- app smoke`.
+
+New test? See [add-a-test.md](./add-a-test.md).
 
 ## Rules
 
@@ -84,7 +85,7 @@ UI needs a committed e2e assertion that fails without the change
 
 ## Hermetic T1
 
-No network (the offline guard throws on a non-loopback host), no fixed ports
+No network (the offline guard throws), no fixed ports
 (`listen(0)`), no real waits (`withFakeClock`), one fake DOM (happy-dom), and one
 fake adapter (`test/support/fake-adapter.ts`). `test/ui/` runs the real view and
 `AgentService` with a scripted model. happy-dom has no layout engine, so sizes

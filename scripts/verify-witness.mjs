@@ -19,13 +19,13 @@ import { formatWitnessBlock, upsertWitnessBlock } from "./witness-from-pr.mjs";
  * Usage:
  *   npm run verify:witness -- \
  *     --base origin/main \
- *     --test-file test/agent-conversation.test.ts \
+ *     --test-file test/unit/agent/agent-conversation.test.ts \
  *     --src src/agent/conversation.ts
  *
  * Or with an arbitrary command:
  *   npm run verify:witness -- \
  *     --base origin/main \
- *     --test "npm run verify -- change test/agent-conversation.test.ts" \
+ *     --test "npm run verify -- change test/unit/agent/agent-conversation.test.ts" \
  *     --src src/agent/conversation.ts
  *
  * Self-test:

@@ -25,10 +25,12 @@
   ],
   "ignoreBinaries": [
     "bwrap",
+    "stryker",
     "systemd-inhibit",
     "Xephyr"
   ],
   "ignoreDependencies": [
+    "@stryker-mutator/vitest-runner",
     "@wdio/cli",
     "typescript-7"
   ],

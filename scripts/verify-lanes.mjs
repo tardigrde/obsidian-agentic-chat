@@ -29,7 +29,7 @@ export const MOBILE_SCENARIOS_SPEC = "test/e2e/specs/scenarios.e2e.ts";
 export const MOBILE_TWO_TAB_SPEC = "test/e2e/specs/multi-tab-approval.e2e.ts";
 const TOOL_USE_SUITE_DIR = "test/evals/tool-use";
 
-const EXPLORE_DEFAULT_SECONDS = 1800; // DEFAULT_EXPLORE_CAPS.maxSeconds; test/verify-lanes.test.ts keeps them equal
+const EXPLORE_DEFAULT_SECONDS = 1800; // DEFAULT_EXPLORE_CAPS.maxSeconds; test/tooling/verify-lanes.test.ts keeps them equal
 const EXPLORE_POST_RUN_MS = 90 * 60 * 1000;
 
 /** Reads `--max-seconds n` the way chaos-monkey's readArg does (no `=` form). */
@@ -51,7 +51,7 @@ export const RETIRED_LANES = {
   ci: "check --no-app --coverage",
   cloud: "check --no-app",
   smoke: "app smoke",
-  upgrade: "change test/upgrade-fixtures.test.ts",
+  upgrade: "change test/acceptance/upgrade-fixtures.test.ts",
   e2e: "app [spec]",
   dogfood: "app --dogfood",
   audit: "app --record layout-smoke (the design audit was deleted in #393 T23)",
@@ -239,7 +239,7 @@ export const lanes = {
   change: (args) => {
     if (args.length === 0) {
       throw new Error(
-        "verify change needs a test file or a -t pattern, for example: npm run verify -- change test/settings.test.ts",
+        "verify change needs a test file or a -t pattern, for example: npm run verify -- change test/unit/settings/settings.test.ts",
       );
     }
     const isPath = (target) => target.includes("/") || target.endsWith(".test.ts");
@@ -386,7 +386,7 @@ Lanes: ${LANE_NAMES.join(", ")}
 Examples:
   npm run verify -- plan
   npm run verify -- check
-  npm run verify -- change test/settings.test.ts
+  npm run verify -- change test/unit/settings/settings.test.ts
   npm run verify -- app settings-ui
   npm run verify -- app --mobile
   npm run verify -- app --record layout-smoke

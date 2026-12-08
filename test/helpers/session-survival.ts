@@ -8,7 +8,7 @@ import { FakeAdapter } from "../support/fake-adapter";
  * message, and rewinds to the loaded transcript, all in memory. Every entry
  * that is not rebuilt by the rewrite must still be in the file with the same
  * content, and the transcript must be the one that was loaded. Used by
- * test/upgrade-fixtures.test.ts and by `npm run check:real-sessions` (a local
+ * test/acceptance/upgrade-fixtures.test.ts and by `npm run check:real-sessions` (a local
  * check over a real vault that never writes to it).
  */
 

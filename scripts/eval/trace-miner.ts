@@ -109,7 +109,7 @@ type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 
 const CORRECTION_PATTERN = /\b(?:no|wrong|not what|undo|try again|fix it)\b/i;
 // The first pattern is the text of `STOPPED_APPROVAL_REASON` in
-// `src/agent/tool-call-controller.ts`; `test/trace-miner.test.ts` keeps the
+// `src/agent/tool-call-controller.ts`; `test/unit/evals/trace-miner.test.ts` keeps the
 // two in step.
 const STOPPED_APPROVAL_PATTERNS: readonly RegExp[] = [
   /The turn was stopped before approval\.?/i,

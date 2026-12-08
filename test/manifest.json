@@ -14,8 +14,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{agent-*,parent-agent*,subagent*,turn-*,compaction*,conversation-*,context-builder,context-load*,retry-*,runtime-*,service-*,utils-*}.test.ts",
-        "test/{ask-before-delete,prompt-turn-runtime,stream-runtime,loop-guard,message-content,system-prompt,instructions,error-classifier,tool-precheck,cost,format-usd,cap-stop,models,models-timeout,model-catalog,pricing-cache-upgrade,doctor-report,openai-compatible-request,provider-contract,capabilities,reasoning-effort,replay-stream,approval,approval-matrix,approval-outcomes,tool-visibility,observability,sha256,format,privacy-redaction,redaction-names,slash-dispatch,command-dispatcher,commands,readiness-fixes}.test.ts"
+        "test/unit/agent/**/*.test.ts"
       ],
       "triggers": [
         "src/agent/**",
@@ -41,8 +40,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/session-*.test.ts",
-        "test/{undo,file-checkpoints,action-audit-log,multi-instance-isolation,memory-adapter-faults,crash-points,storage-crash}.test.ts"
+        "test/unit/session/**/*.test.ts"
       ],
       "triggers": [
         "src/session/**"
@@ -61,7 +59,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{settings,settings-*,secret-store,retired-settings-notice,upgrade-fixtures,release-requests,modes,contract,deprecations}.test.ts"
+        "test/unit/settings/**/*.test.ts"
       ],
       "triggers": [
         "src/settings*.ts",
@@ -87,7 +85,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/mcp-*.test.ts"
+        "test/unit/mcp/**/*.test.ts"
       ],
       "triggers": [
         "src/mcp/**",
@@ -107,7 +105,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{plugin-*,plugins-*,skill-*,skills,builtin-skills}.test.ts"
+        "test/unit/plugins-skills/**/*.test.ts"
       ],
       "triggers": [
         "src/plugins/**",
@@ -127,8 +125,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{vault-*,web-*,tool-artifact-*}.test.ts",
-        "test/{tool-call-controller,tool-consolidation-witness,tool-contracts,tool-loading,tool-output-wrapper,tool-schema-tokens,ask-user-tool,ignore,path-normalizers,read-memo,truncate,document-ingest,pdf-ingest,attachments,image-attachments,image-shrink,retrieval-citations,source-artifacts,system-browser,diff,file-system-sandbox,active-note,private-rules}.test.ts"
+        "test/unit/vault-tools/**/*.test.ts"
       ],
       "triggers": [
         "src/vault/**",
@@ -152,8 +149,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{chat-*,composer-*,assistant-bubble-*}.test.ts",
-        "test/{activity-summary,autocomplete,confirm-modal,context-bar,context-breakdown,context-chip-renderer,diff-css-scope,diff-renderers,drag-drop,edit-preview,folder-suggest,info-panel-renderer,model-suggest-modal,notifications,scroll-pinning,transcript-view,prompt-edit-state,readouts,chrome-state,e2e-stream,tab-status}.test.ts"
+        "test/unit/chat-ui/**/*.test.ts"
       ],
       "triggers": [
         "src/ui/**",
@@ -195,9 +191,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{agentic-eval-*,trace-*,fixture-server,fixture-mcp-server,fixture-wiring}.test.ts",
-        "test/{tool-use-compare,tool-use-eval-core,tool-use-plan,tool-use-report,core-eval-suite,significance,provider-cache-live}.test.ts",
-        "test/{baseline-files,eval-ab,eval-canary,eval-explain,eval-regrade,eval-run-loop,static-context}.test.ts"
+        "test/unit/evals/**/*.test.ts"
       ],
       "triggers": [
         "scripts/eval/**",
@@ -218,8 +212,7 @@
       "tier": "T1",
       "runner": "vitest",
       "globs": [
-        "test/{chaos-*,check-*,verify-*}.test.ts",
-        "test/{analyze-session-trace,delegate-script,offline-guard,delegate-config,dogfood-core,scenario-oracles,scenario-claims,fake-gateway,e2e-ports,feature-cut-2026-11,live-env,mobile-compat,obsidian-version,release-gates,redact-log,release-config,run-nested,script-entrypoints,witness-from-pr,worktree-script,test-manifest,logs-prune,tests-status,run-result,doc-commands,app-report,gate-report,version-bump,run-steps,verdict,factory-stats,install-plan}.test.ts"
+        "test/tooling/**/*.test.ts"
       ],
       "triggers": [
         "scripts/**",
@@ -241,6 +234,32 @@
       "budgetSeconds": 15,
       "command": "npm run verify -- change <file>",
       "why": "The gates, lanes, and harness scripts. They spawn node/git, so they are the slowest unit group."
+    },
+    {
+      "id": "acceptance",
+      "tier": "T1",
+      "runner": "vitest",
+      "globs": [
+        "test/acceptance/**/*.test.ts"
+      ],
+      "triggers": [
+        "src/agent/**",
+        "src/llm/**",
+        "src/main.ts",
+        "src/observability/**",
+        "src/privacy/**",
+        "src/utils/**",
+        "src/types/**",
+        "src/constants.ts"
+      ],
+      "needs": {
+        "display": false,
+        "key": false,
+        "network": false
+      },
+      "budgetSeconds": 10,
+      "command": "npm run verify -- change <file>",
+      "why": "acceptance: scenario oracles, the fake gateway, upgrade and release-request fixtures, the provider contract"
     },
     {
       "id": "app-smoke",

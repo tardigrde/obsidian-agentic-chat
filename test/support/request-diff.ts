@@ -1,6 +1,6 @@
 /**
  * Differences between the requests an old release sent and the requests HEAD
- * sends for the same case (test/release-requests.test.ts). A difference is a
+ * sends for the same case (test/acceptance/release-requests.test.ts). A difference is a
  * removed field, a changed value, or an added field; each needs an entry in
  * test/fixtures/request-diff-allowlist.json that names why and where
  * it was decided.
