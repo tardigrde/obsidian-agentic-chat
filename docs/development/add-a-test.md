@@ -8,7 +8,7 @@ Seams ([testing.md](./testing.md#levels-and-seams)): **Wire** for requests and m
 
 | The claim is about | Write | Seam | Where |
 |---|---|---|---|
-| A pure rule (a policy, a parser, a price, a ledger) | A unit test in the folder of its domain: `agent`, `session`, `settings`, `mcp`, `plugins-skills`, `vault-tools`, `chat-ui`, `evals`. For a rule with many inputs, add a property. | none | `test/unit/<domain>/`, `test/unit/agent/properties.test.ts` |
+| A pure rule (a policy, a parser, a price, a ledger) | A unit test in the folder of its domain: `agent`, `session`, `settings`, `mcp`, `plugins-skills`, `vault-tools`, `chat-ui`, `evals`. For a rule with many inputs, add a property. | none | `test/unit/<domain>/`, `test/unit/agent/properties.test.ts`, `test/unit/session/session.properties.test.ts` |
 | What the plugin sends to a model, or how it reads a reply | A wire test with `FakeGateway`. | Wire | `test/acceptance/`, `test/support/fake-gateway.ts` |
 | What the user sees in one view | A happy-dom test with `expectUserSees`-style asserts. | Loop | `test/ui/` |
 | A whole journey a user does (approve, stop, attach, restore) | An acceptance scenario with the four oracles. | Wire (Loop for timing) | `test/e2e/scenarios/` |

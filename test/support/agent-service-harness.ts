@@ -19,6 +19,9 @@ import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForT
 import { normalizeOpenAICompatibleApiBaseUrl } from "../../src/llm/models";
 import { createObsidianFetcher } from "../../src/tools/web-fetch";
 
+// ── Loop seam: for timing, order and abort only. ─────────────────────────────
+// Requests, usage, cost and retries go through makeGatewayService (Wire seam).
+
 /** Stream function that returns a fixed assistant reply without any network. */
 export function cannedStreamFn(text: string): StreamFn {
   return ((model: Model<"openai-completions">) => {
@@ -65,61 +68,6 @@ export function scriptedStreamFn(
       provider: model.provider,
       model: model.id,
       usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      stopReason: spec.stopReason,
-      timestamp: Date.now(),
-    };
-    queueMicrotask(() => {
-      stream.push({ type: "start", partial: { ...message, content: [] } });
-      stream.push({ type: "done", reason: spec.stopReason, message });
-      stream.end(message);
-    });
-    return stream;
-  }) as unknown as StreamFn;
-}
-
-/** Scripts one assistant message per turn, each carrying a USD cost. */
-export function scriptedCostStreamFn(
-  turns: Array<{ content: AssistantMessage["content"]; stopReason: "stop" | "toolUse"; costTotal: number }>,
-): StreamFn {
-  let turn = 0;
-  return ((model: Model<"openai-completions">, _context: unknown, options?: { signal?: AbortSignal }) => {
-    const stream = createAssistantMessageEventStream();
-    // Like a real request: a signal that is already aborted sends nothing, costs nothing, and
-    // ends as an aborted reply with the raw `throwIfAborted` text.
-    if (options?.signal?.aborted) {
-      const aborted = {
-        role: "assistant" as const,
-        content: [],
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-        stopReason: "aborted" as const,
-        errorMessage: "Failed to execute 'throwIfAborted' on 'AbortSignal': signal is aborted without reason",
-        timestamp: Date.now(),
-      };
-      queueMicrotask(() => {
-        stream.push({ type: "error", reason: "aborted", error: aborted });
-        stream.end(aborted);
-      });
-      return stream;
-    }
-    const spec = turns[Math.min(turn, turns.length - 1)];
-    turn += 1;
-    const message = {
-      role: "assistant" as const,
-      content: spec.content,
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: {
-        input: 100,
-        output: 50,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 150,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: spec.costTotal },
-      },
       stopReason: spec.stopReason,
       timestamp: Date.now(),
     };

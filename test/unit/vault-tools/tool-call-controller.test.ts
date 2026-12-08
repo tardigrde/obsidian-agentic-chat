@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TFile, TFolder, type App } from "obsidian";
+import { TFile, type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { buildApprovalAuditEvent, type ApprovalAuditInput, type CheckpointAuditInput } from "../../../src/agent/action-audit-log";
 import type { FileCheckpoint } from "../../../src/agent/file-checkpoints";
@@ -14,7 +14,7 @@ import type { Subagent } from "../../../src/agent/subagents";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { createMcpServerState } from "../../../src/mcp/settings";
 import type { AgentMode } from "../../../src/agent/modes";
-import { FakeVault } from "../../helpers/fake-vault";
+import { vaultBackedApp } from "../../support/agent-service-harness";
 
 type TestSettings = Partial<AgenticChatSettings> & { mode?: AgentMode };
 
@@ -41,7 +41,7 @@ function makeController(
   const requests: ToolApprovalRequest[] = [];
   const undoNotifications = { count: 0 };
   const controller = new AgentToolCallController({
-    app: options.app ?? fakeApp().app,
+    app: options.app ?? vaultBackedApp().app,
     getSettings: () => settings,
     getMode: options.getMode ?? (() => mode),
     confirmToolCall: async (request, signal) => {
@@ -59,25 +59,6 @@ function makeController(
     subagentRegistry: new SubagentRegistry(),
   });
   return { controller, requests, undoNotifications };
-}
-
-function fakeApp(): { app: App; vault: FakeVault } {
-  const vault = new FakeVault() as FakeVault & {
-    getFolderByPath: (path: string) => TFolder | null;
-  };
-  vault.getFolderByPath = (path) => {
-    const entry = vault.getAbstractFileByPath(path);
-    return entry instanceof TFolder ? entry : null;
-  };
-  return {
-    app: {
-      vault,
-      fileManager: {
-        trashFile: async (file: TFile) => vault.trash(file),
-      },
-    } as unknown as App,
-    vault,
-  };
 }
 
 describe("approval audit: Allow once vs Always allow (U3 #1)", () => {
@@ -547,7 +528,7 @@ describe("AgentToolCallController", () => {
   });
 
   it("records undo only after a captured mutating call succeeds", async () => {
-    const { app, vault } = fakeApp();
+    const { app, vault } = vaultBackedApp();
     await vault.createFolder("Notes");
     const file = await vault.create("Notes/a.md", "before");
     const { controller, undoNotifications } = makeController({
@@ -572,7 +553,7 @@ describe("AgentToolCallController", () => {
   });
 
   it("audits approval decisions and pre-change checkpoints", async () => {
-    const { app, vault } = fakeApp();
+    const { app, vault } = vaultBackedApp();
     await vault.createFolder("Notes");
     await vault.create("Notes/a.md", "before");
     const approvals: ApprovalAuditInput[] = [];
@@ -621,7 +602,7 @@ describe("AgentToolCallController", () => {
   });
 
   it("undoes successful mutations newest-first", async () => {
-    const { app, vault } = fakeApp();
+    const { app, vault } = vaultBackedApp();
     await vault.createFolder("Notes");
     const fileA = await vault.create("Notes/a.md", "before a");
     const fileB = await vault.create("Notes/b.md", "before b");
@@ -655,7 +636,7 @@ describe("AgentToolCallController", () => {
   });
 
   it("keeps the undo entry available when applying undo fails", async () => {
-    const { app, vault } = fakeApp();
+    const { app, vault } = vaultBackedApp();
     await vault.createFolder("Notes");
     const { controller } = makeController({
       app,
@@ -686,7 +667,7 @@ describe("AgentToolCallController", () => {
   });
 
   it("drops captured undo when the tool call fails", async () => {
-    const { app, vault } = fakeApp();
+    const { app, vault } = vaultBackedApp();
     await vault.createFolder("Notes");
     await vault.create("Notes/a.md", "before");
     const { controller } = makeController({
