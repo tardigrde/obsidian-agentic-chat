@@ -30,3 +30,5 @@ export function guardViolations(input: {
   readBase: (file: string) => string | null;
   readHead: (file: string) => string | null;
 }): string[];
+export function featureClaimIds(text: string): string[];
+export function scenarioClaimIds(text: string): string[][];

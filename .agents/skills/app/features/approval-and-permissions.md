@@ -16,6 +16,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | APPR-8 | An approval in a background tab waits in that tab with a slowly pulsing orange dot, and the tab does not switch. | agreed 2026-12-04 | `test/e2e/specs/multi-tab-approval.e2e.ts#keeps a background tab's approval in that tab with an orange dot (no auto-switch)` |
 | APPR-9 | A path outside the vault is refused before any card, and the model gets the real error. | agreed 2026-12-04 | `test/e2e/specs/approval-deterministic.e2e.ts#refuses a path outside the vault before any card, and the model gets the real error (A4, A13)` |
 | APPR-10 | The agent can read a hidden file, or a file in a hidden folder, by its exact path. It does not list hidden files. A rule in Ignored paths, or the protected folders (`.obsidian`, `.git`, `.trash`), still hides it. | agreed 2026-12-08 | `test/unit/vault-tools/vault-dot-folders.test.ts#read falls back to the adapter for files under stale dot-folders` |
+| APPR-11 | With changes set to Deny, YOLO does not allow a vault change, for vault and MCP tools. | agreed 2026-12-08 | `test/unit/settings/modes.test.ts#yolo turns a mutating ask into allow but keeps the global deny (read-only mode)` |
 
 ## Sub-features
 

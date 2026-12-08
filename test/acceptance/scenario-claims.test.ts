@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { featureClaimIds as idsOf, scenarioClaimIds } from "../../scripts/claims.mjs";
 
 /**
  * A scenario names the promises it proves in `claims`. A made-up or misread id
@@ -13,22 +14,14 @@ const FEATURES = path.join(".agents", "skills", "app", "features");
 const SCENARIOS = path.join("test", "e2e", "scenarios");
 
 function featureClaimIds(): Set<string> {
-  const ids = new Set<string>();
-  for (const file of readdirSync(FEATURES).filter((name) => name.endsWith(".md"))) {
-    for (const match of readFileSync(path.join(FEATURES, file), "utf8").matchAll(/^\| ([A-Z]+-\d+) \|/gm)) ids.add(match[1] as string);
-  }
-  return ids;
+  const files = readdirSync(FEATURES).filter((name) => name.endsWith(".md"));
+  return new Set(files.flatMap((file) => idsOf(readFileSync(path.join(FEATURES, file), "utf8"))));
 }
 
 function scenarioClaims(): Array<{ file: string; ids: string[] }> {
   return readdirSync(SCENARIOS)
     .filter((name) => name.endsWith(".scenario.ts"))
-    .flatMap((file) =>
-      [...readFileSync(path.join(SCENARIOS, file), "utf8").matchAll(/^\s+claims: \[([^\]]*)\],$/gm)].map((match) => ({
-        file,
-        ids: [...(match[1] ?? "").matchAll(/"([^"]+)"/g)].map((id) => id[1] as string),
-      })),
-    );
+    .flatMap((file) => scenarioClaimIds(readFileSync(path.join(SCENARIOS, file), "utf8")).map((ids) => ({ file, ids })));
 }
 
 describe("scenario claims", () => {

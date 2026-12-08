@@ -99,17 +99,22 @@ export interface SessionExpectation {
   /**
    * Entry types that must survive a rewind or a compaction (for example `["file_checkpoint", "diagnostics"]`).
    * The scenario takes a snapshot with `snapshotSession()` just before the rewind or `/compact`;
-   * at the end every entry of a listed type in the snapshot must be in the file once, matched by `id`.
+   * at the end every entry of a listed type in the snapshot must be in the file once, matched by `id`, or by its content when a rewind gave it a new `id` and `parentId`.
    */
   keeps?: string[];
 }
 
-/** Entries of the listed types that were in `before` and are not in `after` exactly once, matched by `id`. */
+/** Entries of the listed types that were in `before` and are not in `after` exactly once, matched by `id` or by content (a rewind writes them again with new ids). */
+function sameContent(left: SessionEntry, right: SessionEntry): boolean {
+  const strip = ({ id: _id, parentId: _parentId, ...rest }: SessionEntry & { parentId?: unknown }) => JSON.stringify(rest);
+  return strip(left) === strip(right);
+}
+
 export function checkSessionKeeps(before: SessionEntry[], after: SessionEntry[], types: string[]): string[] {
   const failures: string[] = [];
   for (const entry of before) {
     if (!entry.type || !types.includes(entry.type)) continue;
-    const count = after.filter((item) => item.id === entry.id).length;
+    const count = after.filter((item) => item.id === entry.id || sameContent(item, entry)).length;
     if (count !== 1) failures.push(`session entry ${String(entry.id)} (${entry.type}) was in the file before the rewind or compaction; it is there ${count} times now, expected once`);
   }
   return failures;

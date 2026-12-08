@@ -126,7 +126,7 @@ export interface GatewayOptions {
   /** Paths that serve chat completions. Anything else is a 404 (a wrong base URL). */
   chatPaths?: string[];
   /** The `/models` list; `pricing` is per token, as OpenRouter-style gateways send it. */
-  models?: Array<{ id: string; pricing?: { prompt: string; completion: string } }>;
+  models?: Array<{ id: string; context_length?: number; pricing?: { prompt: string; completion: string } }>;
   /** Reject a request whose body has this field with a 400 naming it, every time. */
   rejectField?: string;
 }
