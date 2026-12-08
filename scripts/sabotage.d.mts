@@ -6,9 +6,11 @@ export interface SabotageEntry {
   old: string;
   new: string;
   file: string;
+  fix?: string;
 }
 export interface SabotageResult {
   id: string;
+  fix?: string;
   outcome: "caught" | "survived" | "broken";
 }
 export const CORPUS_DIR: string;
@@ -20,5 +22,5 @@ export function failingTests(report: unknown): string[];
 export function compareBaseline(results: SabotageResult[], baseline: { caught?: string[] } | undefined): { dropped: string[]; newlyCaught: string[] };
 export function selectForPaths<T extends { path: string }>(entries: T[], changedPaths: string[]): T[];
 export function summaryLine(results: SabotageResult[]): string;
-export function fixCommits(logOutput: string): Array<{ sha: string; subject: string }>;
+export function selectFixes<T extends { fix?: string }>(entries: T[]): T[];
 export const SELF_TEST: string;

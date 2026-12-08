@@ -2,7 +2,7 @@
 /**
  * Sabotage: the measure of test trust (owner decision 2026-12-07).
  *
- *   npm run verify -- sabotage [--only id,id] [--diff <base>] [--update-baseline]
+ *   npm run verify -- sabotage [--only id,id] [--diff <base>] [--fixes] [--update-baseline]
  *
  * The corpus in `test/sabotage/*.json` lists realistic bugs: one exact text
  * replacement in one `src/` file each. For every entry the runner applies the
@@ -14,12 +14,9 @@
  * must stay caught, and every anchor must still match exactly once. A drop or a
  * stale anchor exits 1. `--update-baseline` writes the new caught set.
  *
- *   npm run verify -- sabotage --history 1.0.0..HEAD
- *
- * History mode replays real bugs instead: for each `fix` commit in the range it
- * reverses the commit's `src/` change on the current tree and runs the suite.
- * A fix whose reverse no longer applies is "stale". This is a tracked number
- * (owner target: 90% caught), not a gate.
+ * An entry may carry `"fix": "<short sha> (#<PR>)"`: a real past bug, brought back
+ * on today's code. `--fixes` runs only those, and the report line prints the
+ * real-bug rate apart from the invented one (testing v2, V1).
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -66,6 +63,7 @@ function entryErrors(entry, readSource) {
     if (typeof entry[key] !== "string") errors.push(`"${key}" must be a string`);
   }
   if (typeof entry.claim !== "string") errors.push(`"claim" must name a claim id or NONE`);
+  if (entry.fix !== undefined && typeof entry.fix !== "string") errors.push(`"fix" must be a string like "<sha> (#<PR>)"`);
   if (typeof entry.path !== "string" || typeof entry.old !== "string") return errors;
   if (!entry.path.startsWith("src/")) errors.push("path must be under src/");
   if (entry.old === entry.new) errors.push("old and new are the same");
@@ -121,7 +119,15 @@ export function summaryLine(results) {
   const caught = count("caught");
   const judged = caught + count("survived");
   const rate = judged === 0 ? 0 : Math.round((caught / judged) * 1000) / 10;
-  return `sabotage: ${caught} caught, ${count("survived")} survived, ${count("broken")} broken; catch rate ${rate}%`;
+  const rateOf = (group) => `${group.filter((result) => result.outcome === "caught").length}/${group.length} caught`;
+  const real = results.filter((result) => result.fix);
+  const invented = results.filter((result) => !result.fix);
+  return `sabotage: ${caught} caught, ${count("survived")} survived, ${count("broken")} broken; catch rate ${rate}%; real bugs: ${rateOf(real)}; invented: ${rateOf(invented)}`;
+}
+
+/** Only the real-bug entries (those with a `fix` field). */
+export function selectFixes(entries) {
+  return entries.filter((entry) => typeof entry.fix === "string");
 }
 
 /** Every git call of the runner. */
@@ -165,51 +171,6 @@ function runSuite(dir) {
   return existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : null;
 }
 
-/** `fix` commits in the range that changed src/, oldest first. */
-export function fixCommits(logOutput) {
-  return logOutput
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [sha, ...subject] = line.split(" ");
-      return { sha, subject: subject.join(" ") };
-    })
-    .filter((commit) => /^fix[(:!]/.test(commit.subject))
-    .reverse();
-}
-
-function runHistory(root, range) {
-  const commits = fixCommits(git(["log", "--format=%h %s", range, "--", "src/"], root));
-  const dir = scratchCopy(root);
-  const results = [];
-  try {
-    controlRun(dir);
-    for (const [index, commit] of commits.entries()) {
-      const patch = git(["show", "--format=", commit.sha, "--", "src/"], root);
-      const patchFile = path.join(dir, ".sabotage-history.patch");
-      writeFileSync(patchFile, patch);
-      const check = gitRun(["apply", "-R", "--check", patchFile], dir);
-      let outcome = "stale";
-      let failing = [];
-      if (check.status === 0) {
-        gitRun(["apply", "-R", patchFile], dir);
-        try {
-          const report = runSuite(dir);
-          outcome = classify(report);
-          failing = failingTests(report).slice(0, 5);
-        } finally {
-          gitRun(["apply", patchFile], dir);
-        }
-      }
-      results.push({ id: commit.sha, subject: commit.subject, outcome, failing });
-      console.log(`[${index + 1}/${commits.length}] ${outcome.padEnd(8)} ${commit.sha} ${commit.subject}`);
-    }
-  } finally {
-    gitRun(["worktree", "remove", "--force", dir], root);
-  }
-  return results;
-}
-
 /**
  * The suite must be green without any sabotage, or every outcome is noise
  * (a red test would mark each bug "caught").
@@ -229,19 +190,11 @@ function readArg(args, flag) {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
-function stampedLogDir(root, prefix = "") {
+function stampedLogDir(root) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const logDir = path.join(root, "logs", "sabotage", `${prefix}${stamp}`);
+  const logDir = path.join(root, "logs", "sabotage", stamp);
   mkdirSync(logDir, { recursive: true });
   return logDir;
-}
-
-function historyMain(root, range) {
-  const results = runHistory(root, range);
-  const logDir = stampedLogDir(root, "history-");
-  const line = `${summaryLine(results)}; ${results.filter((result) => result.outcome === "stale").length} stale`;
-  writeFileSync(path.join(logDir, "result.json"), `${JSON.stringify({ range, line, results }, null, 2)}\n`);
-  console.log(`\nhistory ${range}: ${line}\nreport: ${path.relative(root, logDir)}/result.json`);
 }
 
 /** Apply each entry in one scratch copy, after a green control run. */
@@ -261,7 +214,7 @@ function runEntries(root, entries) {
       } finally {
         writeFileSync(target, original);
       }
-      const result = { id: entry.id, claim: entry.claim, outcome: classify(report), failing: failingTests(report).slice(0, 5), seconds: Math.round((Date.now() - started) / 1000) };
+      const result = { id: entry.id, fix: entry.fix, claim: entry.claim, outcome: classify(report), failing: failingTests(report).slice(0, 5), seconds: Math.round((Date.now() - started) / 1000) };
       results.push(result);
       console.log(`[${index + 1}/${entries.length}] ${result.outcome.padEnd(8)} ${entry.id} (${result.seconds}s)`);
     }
@@ -278,6 +231,7 @@ function selectEntries(args, entries, root) {
     const ids = new Set(only.split(","));
     selected = selected.filter((entry) => ids.has(entry.id));
   }
+  if (args.includes("--fixes")) selected = selectFixes(selected);
   const base = readArg(args, "--diff");
   if (base) selected = selectForPaths(selected, git(["diff", "--name-only", `${base}...HEAD`], root).split("\n").filter(Boolean));
   return selected;
@@ -303,11 +257,6 @@ function main() {
   if (errors.length > 0) {
     console.error(`sabotage corpus is stale or invalid:\n  ${errors.join("\n  ")}`);
     return 1;
-  }
-  const history = readArg(args, "--history");
-  if (history) {
-    historyMain(root, history);
-    return 0;
   }
   const entries = selectEntries(args, corpus, root);
   if (entries.length === 0) {

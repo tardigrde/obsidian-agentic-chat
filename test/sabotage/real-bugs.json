@@ -1,0 +1,155 @@
+[
+  {
+    "id": "WIRE-l1-root-endpoint-api",
+    "claim": "NONE",
+    "fix": "9b2a071f (#562)",
+    "bug": "a pasted https://host/chat/completions becomes /api/chat/completions (404)",
+    "path": "src/llm/models.ts",
+    "old": "  if (normalized !== base) return normalized;\n",
+    "new": ""
+  },
+  {
+    "id": "WIRE-l2-no-usage-after-stream-options-400",
+    "claim": "NONE",
+    "fix": "9b2a071f (#562)",
+    "bug": "the request keeps streaming without stream_options, so the answer has no usage and cost is $0",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "  return JSON.stringify({ ...request, stream: false });",
+    "new": "  return JSON.stringify(request);"
+  },
+  {
+    "id": "WIRE-l4-no-finish-reason",
+    "claim": "NONE",
+    "fix": "9b2a071f (#562)",
+    "bug": "an SSE gateway that sends no finish_reason fails every turn",
+    "path": "src/llm/models.ts",
+    "old": "      supportsFinishReason: false,",
+    "new": "      supportsFinishReason: true,"
+  },
+  {
+    "id": "WIRE-l5-content-array",
+    "claim": "NONE",
+    "fix": "9b2a071f (#562)",
+    "bug": "an array `content` from a gateway is shown as [object Object]",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "{ content: contentText(content) }",
+    "new": "{ content }"
+  },
+  {
+    "id": "WIRE-l6-choice-without-message",
+    "claim": "NONE",
+    "fix": "9b2a071f (#562)",
+    "bug": "a choice with no message is no longer reported as a gateway problem",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "body.choices.some((choice: unknown) => !isRecord(choice) || !isRecord(choice.message))",
+    "new": "body.choices.some((choice: unknown) => !isRecord(choice))"
+  },
+  {
+    "id": "SESSION-d1-rewrite-drops-side-entries",
+    "claim": "NONE",
+    "fix": "71a498e3 (#563)",
+    "bug": "a rewind or compaction drops file checkpoints, diagnostics and unknown entries",
+    "path": "src/session/session-manager.ts",
+    "old": "if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;",
+    "new": "if (!REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;"
+  },
+  {
+    "id": "PLUGINS-b1-builtins-no-deprecation",
+    "claim": "NONE",
+    "fix": "9e659783 (#569)",
+    "bug": "the legacy builtins folder is dropped with no deprecation notice",
+    "path": "src/plugins/builtin-package.ts",
+    "old": "  if (leftovers.length > 0) deprecated(\"plugins-legacy-builtins-folder\");\n",
+    "new": ""
+  },
+  {
+    "id": "VAULT-ignored-folder-itself",
+    "claim": "NONE",
+    "fix": "9fdbca8a",
+    "bug": "an ignored folder's own path is not ignored",
+    "path": "src/vault/ignore.ts",
+    "old": "return re.test(canonicalPath) || (canonicalPath !== \"\" && re.test(`${canonicalPath}/`));",
+    "new": "return re.test(canonicalPath);"
+  },
+  {
+    "id": "APPR-subagent-per-tool-ask",
+    "claim": "NONE",
+    "fix": "2bba1093",
+    "bug": "a subagent's per-tool Ask is allowed without a card",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  if (perTool === \"ask\") return { policy: \"ask\" };\n  return { policy: \"allow\" };",
+    "new": "  if (perTool === \"ask\") return { policy: \"allow\" };\n  return { policy: \"allow\" };"
+  },
+  {
+    "id": "PRIVACY-tag-rules-cache-not-ready",
+    "claim": "NONE",
+    "fix": "95a2e75d",
+    "bug": "tag rules fail open while the metadata cache is not ready",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "noteMetadataFromCache(cache as Parameters<typeof noteMetadataFromCache>[0]) ?? \"unknown\";",
+    "new": "noteMetadataFromCache(cache as Parameters<typeof noteMetadataFromCache>[0]);"
+  },
+  {
+    "id": "TURN-swallowed-steer",
+    "claim": "NONE",
+    "fix": "f81e70b1",
+    "bug": "a steer sent while a turn starts is lost",
+    "path": "src/agent/agent-service.ts",
+    "old": "for (const message of this.heldSteers.splice(0)) agent.followUp(message);",
+    "new": "this.heldSteers.splice(0);"
+  },
+  {
+    "id": "MONEY-cap-cuts-tool-batch",
+    "claim": "NONE",
+    "fix": "3f8e8c19",
+    "bug": "a cap stop cuts a running tool batch",
+    "path": "src/agent/cap-stop.ts",
+    "old": "    return this.pending.size === 0;",
+    "new": "    return true;"
+  },
+  {
+    "id": "VAULT-tool-path-prototype-key",
+    "claim": "NONE",
+    "fix": "6ea0b8a9 (#483)",
+    "bug": "a tool named like an Object prototype key (constructor) is read as a tool with path arguments",
+    "path": "src/vault/path.ts",
+    "old": "Object.prototype.hasOwnProperty.call(TOOL_PATH_ARGS, toolName) ? TOOL_PATH_ARGS[toolName] : []",
+    "new": "TOOL_PATH_ARGS[toolName] ?? []"
+  },
+  {
+    "id": "SESSION-header-plugin-version",
+    "claim": "NONE",
+    "fix": "5caee4bb (#453)",
+    "bug": "a new session header does not record the plugin version",
+    "path": "src/session/session-manager.ts",
+    "old": "createSessionHeader(sessionId, this.cwd, timestamp, this.pluginVersion)",
+    "new": "createSessionHeader(sessionId, this.cwd, timestamp)"
+  },
+  {
+    "id": "MONEY-turn-start-keeps-pending",
+    "claim": "NONE",
+    "fix": "3cd2d261 (#552)",
+    "bug": "a new model call keeps the old pending tool calls, so a cap stop waits for results that never come",
+    "path": "src/agent/cap-stop.ts",
+    "old": "  noteTurnStart(): void {\n    this.pending.clear();\n",
+    "new": "  noteTurnStart(): void {\n"
+  },
+  {
+    "id": "ERRORS-network-request-failed",
+    "claim": "NONE",
+    "fix": "3cd2d261 (#552)",
+    "bug": "a 'Network request failed' error is not classed as a network error",
+    "path": "src/agent/error-classifier.ts",
+    "old": "network error|network request failed|connection error",
+    "new": "network error|connection error"
+  },
+  {
+    "id": "PRIVACY-nfc-lookup",
+    "claim": "NONE",
+    "fix": "93e6f4a6 (#459)",
+    "bug": "a decomposed file name on disk slips past a composed private-rule request",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "const file = findVaultFile(app, path);",
+    "new": "const file = app.vault.getAbstractFileByPath(path);"
+  }
+]

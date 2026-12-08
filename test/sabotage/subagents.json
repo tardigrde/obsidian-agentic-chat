@@ -58,6 +58,7 @@
   {
     "id": "SUBAGENT-cap-drops-final-answer",
     "claim": "NONE",
+    "fix": "b1fb2a41 (#566)",
     "bug": "A spend-cap stop that lands while a child's final answer is billed settles the child as aborted, so the user loses a complete, paid answer (SC-3).",
     "path": "src/tools/subagent-tool.ts",
     "old": "      if (isFinalAnswer(event.message)) registry.deleteActiveStop(stopId);\n",

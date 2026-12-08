@@ -4,8 +4,8 @@ import {
   BASELINE_FILE,
   classify,
   compareBaseline,
-  fixCommits,
   loadCorpus,
+  selectFixes,
   selectForPaths,
   summaryLine,
   validateCorpus,
@@ -89,16 +89,21 @@ describe("sabotage outcome", () => {
         { id: "C-c", outcome: "survived" },
         { id: "D-d", outcome: "broken" },
       ]),
-    ).toBe("sabotage: 1 caught, 2 survived, 1 broken; catch rate 33.3%");
+    ).toBe("sabotage: 1 caught, 2 survived, 1 broken; catch rate 33.3%; real bugs: 0/0 caught; invented: 1/4 caught");
   });
-});
 
-describe("sabotage history", () => {
-  it("keeps only fix commits, oldest first", () => {
-    const log = ["c3 fix(ui): keep text", "b2 feat: new thing", "a1 fix: cap at the limit", "z0 fixture: not a fix"].join("\n");
-    expect(fixCommits(log)).toEqual([
-      { sha: "a1", subject: "fix: cap at the limit" },
-      { sha: "c3", subject: "fix(ui): keep text" },
+  it("keeps the fix field and selects the real-bug entries with --fixes; the line prints both rates", () => {
+    const entries = [{ id: "A-a" }, { id: "B-b", fix: "9b2a071f (#562)" }, { id: "C-c", fix: "71a498e3 (#563)" }];
+    expect(selectFixes(entries).map((entry) => entry.id)).toEqual(["B-b", "C-c"]);
+    expect(
+      summaryLine([
+        { id: "A-a", outcome: "caught" },
+        { id: "B-b", outcome: "caught", fix: "9b2a071f (#562)" },
+        { id: "C-c", outcome: "survived", fix: "71a498e3 (#563)" },
+      ]),
+    ).toBe("sabotage: 2 caught, 1 survived, 0 broken; catch rate 66.7%; real bugs: 1/2 caught; invented: 1/1 caught");
+    expect(validateCorpus([{ file: "x.json", id: "A-a", claim: "NONE", bug: "b", path: "src/a.ts", old: "x", new: "y", fix: 7 as unknown as string }], () => "x")).toEqual([
+      'x.json: A-a: "fix" must be a string like "<sha> (#<PR>)"',
     ]);
   });
 });

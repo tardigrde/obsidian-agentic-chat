@@ -161,6 +161,17 @@ describe("agent runtime resources", () => {
     });
   });
 
+  it("applies a tag rule to a note whose name on disk is decomposed when the request names it composed (NFC)", async () => {
+    const app = new FakeApp();
+    const onDisk = "cafe\u0301.md"; // NFD, as a macOS clipboard writes it
+    await app.vault.create(onDisk, "#secret plan");
+    (app as unknown as { metadataCache: unknown }).metadataCache = {
+      getFileCache: (file: { path: string }) => (file.path === onDisk ? { tags: [{ tag: "#secret" }] } : {}),
+    };
+    const resources = await loadAgentRuntimeResources(app as unknown as App, settings({ ignoredGlobs: "#secret" }), noopFetcher);
+    expect(resources.ignoreMatcher("caf\u00e9.md")).toBe(true);
+  });
+
   it("composes the system prompt from a loaded resource snapshot", async () => {
     const resources = await loadAgentRuntimeResources(
       await seededApp(),
