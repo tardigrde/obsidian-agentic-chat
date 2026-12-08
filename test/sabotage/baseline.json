@@ -32,6 +32,7 @@
     "MONEY-session-drops-child-usage",
     "MONEY-stopped-child-cost",
     "MONEY-total-cap-boundary",
+    "PATH-outside-vault-allowed",
     "PATH-plugins-folder-children",
     "PLUGINS-legacy-skills-prefix-match",
     "PLUGINS-reenables-disabled-package",

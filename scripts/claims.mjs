@@ -130,9 +130,36 @@ export function guardResult({ baseClaims, headClaims, readBase, readHead }) {
     const after = testBlock(readHead(ref.path) ?? "", ref.anchor);
     if (before === null) continue; // the base did not have it: nothing agreed to protect
     if (after === null) violations.push(`test "${ref.anchor}" (${ref.path}), cited by agreed claim ${id}, is gone`);
-    else if (after !== before) notes.push(`test "${ref.anchor}" (${ref.path}), cited by agreed claim ${id}, was edited: check that the claim still holds`);
+    else if (after !== before) {
+      const weaker = weakenedBy(before, after);
+      if (weaker.length > 0) violations.push(`test "${ref.anchor}" (${ref.path}), cited by agreed claim ${id}, got weaker: ${weaker.join("; ")}`);
+      else notes.push(`test "${ref.anchor}" (${ref.path}), cited by agreed claim ${id}, was edited: check that the claim still holds`);
+    }
   }
   return { violations, notes };
+}
+
+const WEAK_MATCHER = /\.(?:toBeDefined|toBeTruthy|toBeFalsy|toBeUndefined)\(/g;
+const ASSERTION = /\b(?:expect|expectUserSees|assert)\(/g;
+const LITERAL = /"(?:[^"\\\n]|\\.)+"|'(?:[^'\\\n]|\\.)+'|`(?:[^`\\\n]|\\.)+`/g;
+
+const count = (text, pattern) => (text.match(pattern) ?? []).length;
+/** Quoted literals on the lines that assert something: the values a test pins. */
+const pinnedLiterals = (block) => block.split("\n").filter((line) => /\bexpect|\bassert/.test(line)).reduce((total, line) => total + count(line, LITERAL), 0);
+
+/**
+ * How an edited test got weaker, as reasons (empty when it did not): fewer
+ * assertions, more weak matchers (toBeDefined and the like), or fewer quoted
+ * values on assertion lines. Changing an expected value keeps all three, so it
+ * stays a note. This is a cheap text check, not a proof: it stops the usual
+ * quiet weakening, and the reviewer still reads the note (research escaped 3.4).
+ */
+export function weakenedBy(before, after) {
+  const reasons = [];
+  if (count(after, ASSERTION) < count(before, ASSERTION)) reasons.push("an assertion was removed");
+  if (count(after, WEAK_MATCHER) > count(before, WEAK_MATCHER)) reasons.push("a strict matcher became toBeDefined/toBeTruthy/toBeFalsy");
+  if (pinnedLiterals(after) < pinnedLiterals(before)) reasons.push("an expected value was removed");
+  return reasons;
 }
 
 /** Only the blocking changes of `guardResult`. */

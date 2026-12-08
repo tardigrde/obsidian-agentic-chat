@@ -72,14 +72,47 @@ describe("claims", () => {
   });
 
   it("blocks a test cited by an agreed claim that is gone, notes one that is edited, and ignores other tests", () => {
-    expect(guard([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBeDefined()"))).toEqual([]);
-    expect(guardAll([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBeDefined()")).notes).toEqual([
+    expect(guardAll([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBe(2)")).notes).toEqual([
       'test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, was edited: check that the claim still holds',
     ]);
+    expect(guard([agreed], [agreed], TEST_FILE.replace("toBe(1)", "toBe(2)"))).toEqual([]);
     expect(guard([agreed], [agreed], TEST_FILE.replace("keeps the key secret", "renamed"))).toEqual([
       'test "keeps the key secret" (test/s.test.ts), cited by agreed claim SET-1, is gone',
     ]);
     expect(guard([agreed], [agreed], TEST_FILE.replace('it("other", () => {});', 'it("other", () => { expect(1).toBe(1); });'))).toEqual([]);
+  });
+
+  describe("a cited test that gets weaker is a violation, not a note", () => {
+    const BASE = [
+      'describe("x", () => {',
+      '  it("keeps the key secret", () => {',
+      '    expect(read("data.json")).not.toContain("sk-secret-123");',
+      '    expect(status()).toBe("saved");',
+      "  });",
+      "});",
+    ].join("\n");
+    const weaker = (head: string) =>
+      guardViolations({
+        baseClaims: parseClaims(table(agreed), "settings.md"),
+        headClaims: parseClaims(table(agreed), "settings.md"),
+        readBase: (file: string) => (file === "test/s.test.ts" ? BASE : null),
+        readHead: (file: string) => (file === "test/s.test.ts" ? head : null),
+      });
+
+    it("flags a strict matcher swapped for toBeDefined or toBeTruthy", () => {
+      expect(weaker(BASE.replace('toBe("saved")', "toBeDefined()"))).toEqual([expect.stringContaining("got weaker")]);
+      expect(weaker(BASE.replace('toBe("saved")', "toBeTruthy()"))).toEqual([expect.stringContaining("got weaker")]);
+    });
+
+    it("flags a removed assertion and a removed expected literal", () => {
+      expect(weaker(BASE.replace('    expect(status()).toBe("saved");\n', ""))).toEqual([expect.stringContaining("got weaker")]);
+      expect(weaker(BASE.replace('"sk-secret-123"', "key"))).toEqual([expect.stringContaining("got weaker")]);
+    });
+
+    it("lets a test change an expected value or add assertions", () => {
+      expect(weaker(BASE.replace('toBe("saved")', 'toBe("stored")'))).toEqual([]);
+      expect(weaker(BASE.replace('"saved"', '"saved"').replace("  });", '    expect(extra()).toBe("more");\n  });'))).toEqual([]);
+    });
   });
 });
 

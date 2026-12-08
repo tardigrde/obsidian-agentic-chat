@@ -1,0 +1,65 @@
+{
+  "release": "1.2.0",
+  "findings": [
+    {
+      "id": "L1",
+      "severity": "S1",
+      "title": "A stored bare /chat/completions base URL became /api/chat/completions after the upgrade (contract).",
+      "test": "test/provider-contract.test.ts#L1: a base URL that is the bare /chat/completions endpoint keeps working after the upgrade"
+    },
+    {
+      "id": "L2",
+      "severity": "S1",
+      "title": "After a stream_options 400 the retry had no usage, so the spend cap saw nothing (money).",
+      "test": "test/provider-contract.test.ts#L2: a gateway that rejects stream_options still reports the tokens, so the spend cap sees the turn"
+    },
+    {
+      "id": "L4",
+      "severity": "S1",
+      "title": "An SSE gateway with no finish_reason failed every turn (contract).",
+      "test": "test/provider-contract.test.ts#L4: a stream without finish_reason is a normal answer, not an error"
+    },
+    {
+      "id": "L5",
+      "severity": "S2",
+      "title": "A plain-JSON answer with array content shows [object Object].",
+      "test": "test/provider-contract.test.ts#L5: a JSON answer whose content is an array of parts shows the text, not [object Object]"
+    },
+    {
+      "id": "L6",
+      "severity": "S2",
+      "title": "A 200 answer whose choice has no message became a silent empty answer.",
+      "test": "test/provider-contract.test.ts#L6: a 200 answer whose choice has no message is an error the user sees, not a silent empty answer"
+    },
+    {
+      "id": "D1",
+      "severity": "S1",
+      "title": "A rewind or compaction dropped file_checkpoint, diagnostics, and unknown session entries (data loss).",
+      "test": "test/session-manager.test.ts#a rewind keeps the file checkpoint body, diagnostics, a legacy entry, and an unknown entry, once each"
+    },
+    {
+      "id": "SC-3",
+      "severity": "S2",
+      "title": "A child whose final report crossed the spend cap lost its answer.",
+      "test": "test/subagents.test.ts#keeps a child's complete, billed answer when the spend cap stops it while that answer is billed (SC-3)"
+    },
+    {
+      "id": "B1",
+      "severity": "S2",
+      "title": "A leftover vault builtins folder was dropped with no deprecations entry and a row that said it can be deleted.",
+      "test": "test/runtime-resources.test.ts#ignores a leftover builtins folder from an old version and says where it is"
+    },
+    {
+      "id": "SC-2",
+      "severity": "S2",
+      "title": "Retry-After on a 429 is ignored: the retry comes after about half a second, not the time the gateway asked.",
+      "waived": "Confirmed at the wire in PR4c. The fix is the single outbound boundary in track A; a red test cannot merge before it. Repro and followup are in NEXT.md (Followups after track B)."
+    },
+    {
+      "id": "L3",
+      "severity": "S2",
+      "title": "A request timeout (90 s) is not retried and shows as an error that reads like an abort.",
+      "waived": "Confirmed at the wire in PR4c: the turn ends as an error (not as Stop) and is pinned by a test, but 1.1 retried it. The retry belongs to the single outbound boundary in track A; see NEXT.md."
+    }
+  ]
+}

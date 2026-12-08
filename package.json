@@ -43,6 +43,7 @@
     "capture:release-fixtures": "node scripts/capture-release-fixtures.mjs",
     "check:real-sessions": "tsx scripts/check-real-sessions.ts",
     "check:feature-map": "node scripts/check-feature-map.mjs",
+    "check:proof-map": "node scripts/check-proof-map.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:css-tokens": "node scripts/check-css-tokens.mjs",
     "check:cycles": "node scripts/check-cycles.mjs",
