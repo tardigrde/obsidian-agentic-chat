@@ -7,6 +7,7 @@ import { createIgnoreMatcher, type IgnoreMatcher } from "../src/vault/ignore";
 import { ReadMemo } from "../src/vault/read-memo";
 import { unwrapToolOutput } from "../src/tools/tool-output-wrapper";
 import { createPrivateMatcher } from "../src/vault/private-rules";
+import { FakeApp } from "./helpers/fake-vault";
 
 interface FileSpec {
   content?: string;
@@ -625,20 +626,17 @@ describe("read — dedup + size guardrail", () => {
     expect(next.text).toContain("line2");
   });
 
-  it("dedupes a sub-range only when the file has not changed since the wider read", async () => {
-    const app = makeApp({ files: { "Note.md": { content: "a\nb\nc\nd" } } });
-    const memo = new ReadMemo();
-    const read = createVaultTools(app, undefined, memo).find((t) => t.name === "read")!;
+  it("an edit outside the plugin (sync, another app) is read fresh, not served from the read memo", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create("Note.md", "old one\nold two\nold three");
+    const read = createVaultTools(fake as unknown as App, undefined, new ReadMemo()).find((t) => t.name === "read")!;
     await run(read, { path: "Note.md", offset: 1, limit: 3 });
-    // The file changed on disk: the wider read's content is stale, so re-read.
-    const file = app.vault.getAbstractFileByPath("Note.md") as TFile;
-    (file as unknown as { stat: { size: number; mtime: number } }).stat = {
-      size: 20,
-      mtime: 7,
-    };
-    const afterChange = await run(read, { path: "Note.md", offset: 1, limit: 2 });
-    expect(afterChange.details.deduplicated).toBeFalsy();
-    expect(afterChange.text).toContain("b");
+    // Same size, new text: only the mtime tells the memo the file changed.
+    await fake.vault.modify(fake.vault.getFileByPath("Note.md")!, "new one\nnew two\nnew three");
+    const again = await run(read, { path: "Note.md", offset: 1, limit: 2 });
+    expect(again.details.deduplicated).toBeFalsy();
+    expect(again.text).toContain("new one");
+    expect(again.text).not.toContain("old one");
   });
 
   it("reads explicit startLine/endLine ranges and dedupes equivalent offset/limit ranges", async () => {

@@ -14,11 +14,14 @@ import { runAgentReplay } from "./helpers/agent-replay";
 
 /**
  * Tool budget: about 10% headroom over the 2026-11-18 number (1,675 tokens).
- * Prompt budget: about 5% over 4,295 chars (2026-12-07, after #541 moved the
- * per-tool advice into the tool descriptions). Tool advice goes in a description.
+ * Prompt budget: about 5% over 4,683 chars (2026-12-07, after #541 moved the
+ * per-tool advice into the tool descriptions). The earlier 4,295 was measured
+ * with a mock YAML parser that read two built-in skills' folded descriptions
+ * (`>-`) as the text ">-"; the mock now parses like Obsidian.
+ * Tool advice goes in a description.
  */
 const MAX_TOOL_SCHEMA_TOKENS = 1850;
-const MAX_SYSTEM_PROMPT_CHARS = 4500;
+const MAX_SYSTEM_PROMPT_CHARS = 4900;
 
 const PROMPT_PHRASES = [
   "Context hygiene",

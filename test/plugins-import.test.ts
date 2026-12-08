@@ -325,7 +325,7 @@ Body text
 
   it("warns on invalid YAML and keeps only the forced name, with CRLF delimiters and the body trimmed", () => {
     const warnings: string[] = [];
-    const out = sanitizeSkillDoc("---\r\nname: tab\tbroken\r\n---\r\n\r\n\n  Body after blank lines\n", "broken", warnings);
+    const out = sanitizeSkillDoc("---\r\nname: [unclosed\r\n---\r\n\r\n\n  Body after blank lines\n", "broken", warnings);
     expect(out).toBe('---\nname: "broken"\n---\n\nBody after blank lines\n');
     expect(warnings).toEqual([
       "skills/broken/SKILL.md frontmatter is not valid YAML; rewrote it to name + description only.",

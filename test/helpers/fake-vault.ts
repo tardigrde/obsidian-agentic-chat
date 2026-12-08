@@ -10,6 +10,7 @@ export class FakeVault {
   private readonly adapterExistsOverrides = new Map<string, boolean>();
   private readonly rmdirErrors = new Map<string, { code?: string; message?: string }>();
   private readonly config = new Map<string, unknown>();
+  private lastMtime = 0;
 
   constructor() {
     this.root.path = "/";
@@ -132,6 +133,7 @@ export class FakeVault {
     file.name = path.split("/").pop() ?? path;
     file.extension = extensionOfName(file.name);
     file.basename = basenameOfName(file.name);
+    this.touch(file, content);
     await this.ensureFolderChain(this.parentPathOf(path));
     const parent = this.folders.get(this.parentPathOf(path)) ?? this.root;
     file.parent = parent;
@@ -144,12 +146,14 @@ export class FakeVault {
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
     entry.content = content;
+    this.touch(entry.file, entry.content);
   }
 
   async process(file: TFile, fn: (content: string) => string): Promise<string> {
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
     entry.content = fn(entry.content);
+    this.touch(entry.file, entry.content);
     return entry.content;
   }
 
@@ -157,9 +161,16 @@ export class FakeVault {
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
     entry.content += content;
+    this.touch(entry.file, entry.content);
   }
 
-  async trash(file: TFile): Promise<void> {
+  /** Like Obsidian: `system: false` moves the file to the vault's `.trash`; the system trash removes it. */
+  async trash(file: TFile, system = true): Promise<void> {
+    const content = this.files.get(file.path)?.content;
+    if (!system && content !== undefined) {
+      this.diskOnlyFolders.add(".trash");
+      this.diskOnlyFiles.set(`.trash/${file.name}`, content);
+    }
     this.files.delete(file.path);
     const siblings = file.parent?.children;
     const index = siblings?.indexOf(file) ?? -1;
@@ -214,7 +225,21 @@ export class FakeVault {
         this.diskOnlyFiles.set(path, String(content));
         return;
       }
+      // Like Obsidian's adapter: no folder is created for the file.
+      const parent = this.parentPathOf(path);
+      if (parent && !(await this.adapterExists(parent))) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: "ENOENT" });
+      }
+      // Obsidian never indexes a dot-folder file.
+      if (isHiddenPath(path)) {
+        this.diskOnlyFiles.set(path, String(content));
+        return;
+      }
       await this.create(path, String(content));
+    },
+    mkdir: async (path: string): Promise<void> => {
+      if (isHiddenPath(path)) this.diskOnlyFolders.add(path);
+      else await this.ensureFolderChain(path);
     },
     writeBinary: async (path: string, data: ArrayBuffer): Promise<void> => {
       await this.create(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
@@ -415,10 +440,21 @@ export class FakeVault {
     }
   }
 
+  /** Size and a strictly growing mtime, as Obsidian sets them on every write. */
+  private touch(file: TFile, content: string): void {
+    this.lastMtime = Math.max(Date.now(), this.lastMtime + 1);
+    const ctime = file.stat?.ctime ?? this.lastMtime;
+    file.stat = { ctime, mtime: this.lastMtime, size: new TextEncoder().encode(content).length };
+  }
+
   private parentPathOf(path: string): string {
     const index = path.lastIndexOf("/");
     return index === -1 ? "" : path.slice(0, index);
   }
+}
+
+function isHiddenPath(path: string): boolean {
+  return path.split("/").some((segment) => segment.startsWith("."));
 }
 
 function extensionOfName(name: string): string {
@@ -434,6 +470,7 @@ type FakeVaultAdapter = {
   list(path: string): Promise<{ folders: string[]; files: string[] }>;
   read(path: string): Promise<string>;
   write(path: string, content: string): Promise<void>;
+  mkdir(path: string): Promise<void>;
   writeBinary(path: string, data: ArrayBuffer): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   rmdir(path: string, recursive: boolean): Promise<void>;

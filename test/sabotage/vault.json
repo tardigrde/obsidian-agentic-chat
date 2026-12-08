@@ -54,5 +54,21 @@
     "path": "src/tools/vault/adapter-trash.ts",
     "old": "  if (!(await stillOnDisk(adapter, path))) return permanent ? \"removed\" : \"trash\";",
     "new": "  if (!(await stillOnDisk(adapter, path))) return permanent ? \"trash\" : \"removed\";"
+  },
+  {
+    "id": "READ-memo-ignores-mtime",
+    "claim": "NONE",
+    "bug": "The read tool keys its memo on mtime 0, so a note edited outside the plugin (sync, another app) is served from the old read and the agent works on stale text.",
+    "path": "src/tools/vault/read-tools.ts",
+    "old": "const mtime = file.stat?.mtime ?? 0;",
+    "new": "const mtime = 0;"
+  },
+  {
+    "id": "PRECHECK-mutates-vault",
+    "claim": "NONE",
+    "bug": "the rename precheck performs the rename before the approval card",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "precheck: (args) => refusal(() => check(args as { path: string; newPath: string })),",
+    "new": "precheck: async (args) => { const r = refusal(() => check(args as { path: string; newPath: string })); if (r === null) { const c = check(args as { path: string; newPath: string }); await app.vault.rename(c.file, c.newPath); } return r; },"
   }
 ]
