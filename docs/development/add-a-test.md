@@ -6,8 +6,8 @@ Pick the lowest tier that can fail for your claim. Then prove the test can fail.
 
 | The claim is about | Write | Where |
 |---|---|---|
-| A pure rule (a policy, a parser, a price, a ledger) | A unit test. For a rule with many inputs, add a property. | `test/unit/<domain>/`, `test/unit/agent/properties.test.ts` |
-| What the plugin sends to a model, or how it reads a reply | A wire test with `FakeGateway`. | `test/wire/`, `test/support/fake-gateway.ts` |
+| A pure rule (a policy, a parser, a price, a ledger) | A unit test in the folder of its domain: `agent`, `session`, `settings`, `mcp`, `plugins-skills`, `vault-tools`, `chat-ui`, `evals`. For a rule with many inputs, add a property. | `test/unit/<domain>/`, `test/unit/agent/properties.test.ts` |
+| What the plugin sends to a model, or how it reads a reply | A wire test with `FakeGateway`. | `test/acceptance/`, `test/support/fake-gateway.ts` |
 | What the user sees in one view | A happy-dom test with `expectUserSees`-style asserts. | `test/ui/` |
 | A whole journey a user does (approve, stop, attach, restore) | An acceptance scenario with the four oracles. | `test/e2e/scenarios/` |
 | An upgrade from a released version | A captured fixture and a differential test. | `test/fixtures/releases/`, `test/acceptance/upgrade-fixtures.test.ts`, `test/acceptance/release-requests.test.ts` |
@@ -40,3 +40,12 @@ Money, privacy, approval, and secret claims also get a row in `proof-map.json`
 modules once a week and posts the mutation score. It is a report, not a gate. First
 local run (2026-12-08): 83% overall; `approval-policy.ts` 73%, the lowest.
 Survivors there are good places for a new test.
+
+## 6. Live self-test (on request only)
+
+`npm run verify -- live self-test` runs the owner's `self-test` skill (the `vault`
+area) with a real model in the throwaway vault. It needs `AGENTIC_CHAT_API_KEY`
+(or `_FILE`) and `AGENTIC_CHAT_SELF_TEST_SKILL_DIR`, and it spends tokens. The
+oracle is the vault diff (only `_self-test/` may change, clean-up leaves nothing),
+not the model's report; the run prints `mode: live`, the PASS/FAIL/SKIP counts, and the cost.
+Tests that need no model live in `test/acceptance/self-test-oracle.test.ts`.
