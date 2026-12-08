@@ -44,6 +44,8 @@ export const denyWithReason: Scenario = {
 
 export const alwaysAllowThisChat: Scenario = {
   id: "APPR-always-allow-this-chat",
+  // Proves the "Allow in this chat" half of APPR-7: the second write does not ask.
+  // "Only this chat" and "never changes settings" stay with the approval-deterministic spec.
   claims: ["APPR-7"],
   vault: {},
   turns: [

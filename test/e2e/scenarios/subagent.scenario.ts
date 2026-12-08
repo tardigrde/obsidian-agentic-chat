@@ -43,6 +43,17 @@ function childIsReadOnly(prompt: string) {
   };
 }
 
+/** The child's report request must hold the note's text: the read ran and succeeded, so the report is not just scripted. */
+function childReadResult(prompt: string, callId: string, noteText: string) {
+  return (requests: Array<{ body: Body }>): string[] => {
+    const seen = requests.some((request) => {
+      const text = bodyText(request.body);
+      return !text.includes(prompt) && text.includes(`"tool_call_id":"${callId}"`) && text.includes(noteText);
+    });
+    return seen ? [] : [`wire: no child request carries the read result "${noteText}"`];
+  };
+}
+
 const PROMPT_A = "ask the explorer about the plan";
 export const explorerReadsNote: Scenario = {
   id: "SUB-explorer-reads-and-reports",
@@ -63,7 +74,10 @@ export const explorerReadsNote: Scenario = {
   expect: {
     sees: ["The explorer says to ship on Friday."],
     vault: {},
-    wire: { requests: 5, custom: childIsReadOnly(PROMPT_A) },
+    wire: {
+      requests: 5,
+      custom: (requests) => [...childIsReadOnly(PROMPT_A)(requests), ...childReadResult(PROMPT_A, "call_child1", "Plan: ship on Friday.")(requests)],
+    },
   },
 };
 
