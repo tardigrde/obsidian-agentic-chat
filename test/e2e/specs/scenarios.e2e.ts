@@ -3,6 +3,7 @@ import { runScenario, type Scenario } from "../support/scenario";
 import * as approval from "../scenarios/approval.scenario";
 import * as approvalCards from "../scenarios/approval-cards.scenario";
 import * as limits from "../scenarios/limits.scenario";
+import * as tabs from "../scenarios/tabs.scenario";
 import * as sessionKeeps from "../scenarios/session-keeps.scenario";
 import * as approvalMore from "../scenarios/approval-more.scenario";
 import * as approvalYolo from "../scenarios/approval-yolo.scenario";
@@ -17,7 +18,7 @@ import * as turnMore from "../scenarios/turn-more.scenario";
  * gateway and checks four oracles (see `../support/scenario.ts`). A scenario is
  * 20-40 lines in `../scenarios/*.scenario.ts`; add it to this list.
  */
-const ALL: Scenario[] = [...Object.values(approval), ...Object.values(approvalMore), ...Object.values(sessionKeeps), ...Object.values(limits), ...Object.values(approvalCards), ...Object.values(approvalYolo), ...Object.values(privacy), ...Object.values(turn), ...Object.values(turnMore), ...Object.values(turnRecovery), ...Object.values(subagent)];
+const ALL: Scenario[] = [...Object.values(approval), ...Object.values(approvalMore), ...Object.values(sessionKeeps), ...Object.values(tabs), ...Object.values(limits), ...Object.values(approvalCards), ...Object.values(approvalYolo), ...Object.values(privacy), ...Object.values(turn), ...Object.values(turnMore), ...Object.values(turnRecovery), ...Object.values(subagent)];
 // The phone pass (`verify -- app --mobile scenarios`) runs the scenarios that say `phone: true`.
 const PHONE_PASS = process.env.AGENTIC_CHAT_E2E_MOBILE_VIEWPORT === "1";
 const SCENARIOS = PHONE_PASS ? ALL.filter((scenario) => scenario.phone) : ALL;

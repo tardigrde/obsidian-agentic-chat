@@ -228,6 +228,8 @@ export async function attachNote(path: string): Promise<void> {
     },
     { path, viewType: CHAT_VIEW },
   );
+  // The chip is the user's sign that the note is attached: send only after it shows.
+  await browser.waitUntil(async () => (await browser.$$(".agentic-chat-chip-label")).length > 0, { timeout: 5_000, timeoutMsg: "the attached note never showed as a chip" });
 }
 
 /** Wait until the chat view points at `path` as the active note (the editor event is async). */
