@@ -164,3 +164,43 @@ export async function runScenario(scenario: Scenario): Promise<void> {
     await restoreVault(base);
   }
 }
+
+/** Open a note in the editor, so it is the active note the chat points at. */
+export async function openNote(path: string): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app, obsidian }, notePath) => {
+      const file = app.vault.getAbstractFileByPath(notePath);
+      if (!(file instanceof obsidian.TFile)) throw new Error(`no note at ${notePath}`);
+      const leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(file);
+      // A click on the editor makes its leaf the active one; the chat view follows that event.
+      app.workspace.setActiveLeaf(leaf, { focus: true });
+    },
+    path,
+  );
+}
+
+/** Attach a note to the next message, like the paperclip or a drop does. */
+export async function attachNote(path: string): Promise<void> {
+  await browser.executeObsidian(
+    ({ app, obsidian }, args) => {
+      const file = app.vault.getAbstractFileByPath(args.path);
+      if (!(file instanceof obsidian.TFile)) throw new Error(`no note at ${args.path}`);
+      const view = app.workspace.getLeavesOfType(args.viewType)[0]?.view as unknown as { attachVaultEntryFromMenu: (entry: unknown) => void };
+      view.attachVaultEntryFromMenu(file);
+    },
+    { path, viewType: CHAT_VIEW },
+  );
+}
+
+/** Wait until the chat view points at `path` as the active note (the editor event is async). */
+export async function waitForActiveNote(path: string): Promise<void> {
+  await browser.waitUntil(
+    async () =>
+      (await browser.executeObsidian(({ app }, viewType) => {
+        const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as { activeNotePath: string | null };
+        return view?.activeNotePath ?? null;
+      }, CHAT_VIEW)) === path,
+    { timeout: 5_000, timeoutMsg: `the chat never pointed at ${path}` },
+  );
+}

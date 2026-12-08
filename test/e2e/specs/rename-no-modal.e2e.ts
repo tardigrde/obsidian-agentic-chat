@@ -1,6 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { waitForComposerReady } from "../support/layout";
+import { openChat, sendPrompt, readNote, noteExists } from "../support/chat";
 import {
   clearScriptedTurns,
   installScriptedTurns,
@@ -20,20 +20,6 @@ import {
 const OLD_PATH = "Old.md";
 const NEW_PATH = "New.md";
 const SOURCE_PATH = "Source.md";
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-  await waitForComposerReady();
-}
-
-async function sendPrompt(prompt: string): Promise<void> {
-  await waitForComposerReady();
-  const input = await $('[data-ac="composer-input"]');
-  await input.click();
-  await input.setValue(prompt);
-  await $('[data-ac="send"]').click();
-}
 
 async function configurePlugin(): Promise<boolean> {
   return await browser.executeObsidian(async ({ app }) => {
@@ -80,18 +66,6 @@ async function writeNote(path: string, content: string): Promise<void> {
     if (existing instanceof obsidian.TFile) await app.vault.modify(existing, note.content);
     else await app.vault.create(note.path, note.content);
   }, { path, content });
-}
-
-async function readNote(path: string): Promise<string> {
-  return await browser.executeObsidian(async ({ app, obsidian }, notePath) => {
-    const file = app.vault.getAbstractFileByPath(notePath);
-    if (!(file instanceof obsidian.TFile)) return "";
-    return await app.vault.read(file);
-  }, path);
-}
-
-async function noteExists(path: string): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }, notePath) => app.vault.getAbstractFileByPath(notePath) != null, path);
 }
 
 async function waitForBacklink(): Promise<void> {

@@ -3,6 +3,7 @@ import { describe, it, before } from "mocha";
 import path from "node:path";
 import { mkdirSync } from "node:fs";
 import { waitWithinWindow } from "../support/layout";
+import { openChat } from "../support/chat";
 
 /** What a user must reach in a narrow window, plus the containers that explain a failure. */
 const NARROW_PARTS = [
@@ -32,11 +33,6 @@ async function settleLayout(width?: number): Promise<void> {
   await browser.execute(
     () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
   );
-}
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist({ timeout: 5000 });
 }
 
 async function emitUser(text: string): Promise<void> {
