@@ -1,16 +1,7 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, beforeEach, describe, it } from "mocha";
-import { waitForComposerReady } from "../support/layout";
 import { expectUserSees } from "../support/visible";
-import {
-  allowApproval,
-  alwaysAllowApproval,
-  denyApproval,
-  dismissOpenApproval,
-  lastApprovalOutcome,
-  PENDING_APPROVAL,
-  waitForApproval,
-} from "../support/chat";
+import { PENDING_APPROVAL, allowApproval, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, openChat, readNote, sendPrompt, waitForApproval } from "../support/chat";
 import {
   installScriptedTurns,
   releaseScriptedTurns,
@@ -32,22 +23,6 @@ const REMEMBER_DENY_PATH = "E2E-Remember-Deny.md";
 const REMEMBER_DENY_SECOND_PATH = "E2E-Remember-Deny-Second.md";
 const EMPTY_FOLDER_PATH = "E2E-Empty-Folder";
 const STOP_APPROVAL_NOTE_PATH = "E2E-Stop-Approval.md";
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-  await waitForComposerReady();
-}
-
-async function sendPrompt(prompt: string): Promise<void> {
-  // A missed first send shifts every later scripted turn by one, so a flaky
-  // click here fails the whole spec. Wait until the composer can be hit.
-  await waitForComposerReady();
-  const input = await $('[data-ac="composer-input"]');
-  await input.click();
-  await input.setValue(prompt);
-  await $('[data-ac="send"]').click();
-}
 
 async function runSlashCommand(command: string): Promise<void> {
   await sendPrompt(command);
@@ -107,18 +82,6 @@ async function setApproval(mutating: "allow" | "ask" | "deny"): Promise<void> {
     settings.approval.perTool = {};
     await plugin.saveSettings?.();
   }, { mutating });
-}
-
-async function readNote(path: string): Promise<string> {
-  return await browser.executeObsidian(async ({ app, obsidian }, notePath) => {
-    const file = app.vault.getAbstractFileByPath(notePath);
-    if (!(file instanceof obsidian.TFile)) return "";
-    return await app.vault.read(file);
-  }, path);
-}
-
-async function noteExists(path: string): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }, notePath) => app.vault.getAbstractFileByPath(notePath) != null, path);
 }
 
 async function perToolApproval(toolName: string): Promise<string | undefined> {

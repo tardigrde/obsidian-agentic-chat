@@ -1,5 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, beforeEach, describe, it } from "mocha";
+import { openChat } from "../support/chat";
 import {
   installScriptedTurns,
   readTurn,
@@ -7,11 +8,6 @@ import {
   scriptedCallLabels,
   textTurn,
 } from "../support/scripted-stream";
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-}
 
 async function configurePlugin(): Promise<boolean> {
   return await browser.executeObsidian(async ({ app }) => {

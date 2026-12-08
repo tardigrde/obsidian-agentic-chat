@@ -1,12 +1,7 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { waitForComposerReady } from "../support/layout";
 import { clearScriptedTurns, installScriptedTurns, releaseScriptedTurns } from "../support/scripted-stream";
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-}
+import { openChat, submitComposer as sendPrompt } from "../support/chat";
 
 async function configureSafe(): Promise<void> {
   await browser.executeObsidian(async ({ app }) => {
@@ -26,18 +21,6 @@ async function configureSafe(): Promise<void> {
     s.approval.perTool = {};
     await plugin.saveSettings?.();
   });
-}
-
-async function sendPrompt(text: string): Promise<void> {
-  await waitForComposerReady();
-  await browser.execute((msg) => {
-    const textarea = document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]');
-    const send = document.querySelector<HTMLButtonElement>('[data-ac="send"]');
-    if (!textarea || !send) throw new Error("composer missing");
-    textarea.value = msg;
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    send.click();
-  }, text);
 }
 
 async function selectTab(index: number): Promise<void> {

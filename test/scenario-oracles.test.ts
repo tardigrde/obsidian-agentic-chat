@@ -55,6 +55,12 @@ describe("session oracle", () => {
     expect(checkSession(entries, { contains: ["nope"] })).toEqual(['session lacks "nope"']);
   });
 
+  it("fails when a turn ended as an error but the scenario says it was stopped", () => {
+    const stopped = parseSession(JSON.stringify({ type: "message", message: { role: "assistant", stopReason: "aborted" } }));
+    expect(checkSession(stopped, { stopReasons: ["aborted"] })).toEqual([]);
+    expect(checkSession(stopped, { stopReasons: ["error"] })).toEqual(['session stop reasons: expected ["error"], got ["aborted"]']);
+  });
+
   it("throws on a line that is not JSON, so a torn file cannot pass", () => {
     expect(() => parseSession('{"type":"session"}\n{broken')).toThrow(/line 2 is not JSON/);
   });
@@ -74,6 +80,9 @@ describe("wire oracle", () => {
     expect(checkWire(requests, { requests: 3 })).toEqual(["wire: expected 3 chat requests, got 2"]);
     expect(checkWire(requests, { bodyContains: [{ request: 0, text: "Created" }] })).toEqual(['wire: request 0 lacks "Created"']);
     expect(checkWire(requests, { bodyAbsent: ["hello"] })).toEqual(['wire: request 0 holds "hello", which must not reach the model']);
-    expect(checkWire(requests, { toolsOffered: ["delete"] })).toEqual(["wire: the first request does not offer the delete tool"]);
+    expect(checkWire(requests, { toolsOffered: ["delete"] })).toEqual(["wire: request 0 does not offer the delete tool"]);
+    expect(checkWire(requests, { toolsAbsent: ["write"] })).toEqual(["wire: request 0 offers the write tool, which it must not"]);
+    expect(checkWire(requests, { toolsAbsent: ["write"], toolsRequest: 1 })).toEqual([]);
+    expect(checkWire(requests, { custom: (all) => (all.length === 2 ? ["custom failure"] : []) })).toEqual(["custom failure"]);
   });
 });

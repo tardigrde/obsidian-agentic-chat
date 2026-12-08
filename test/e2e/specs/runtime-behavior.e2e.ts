@@ -1,30 +1,15 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { afterEach, before, describe, it } from "mocha";
-import { confirmSessionDelete } from "../support/chat";
-import { waitForComposerReady } from "../support/layout";
+import { confirmSessionDelete, openChat, sendPrompt } from "../support/chat";
 
 const VIEW_TYPE_AGENT_CHAT = "agentic-chat-chat-view";
 const PRIVATE_NOTE_PATH = "Private/Secret.md";
 const PRIVATE_NOTE_BODY = "PRIVATE E2E SECRET: ignored active note body must not leak.";
 
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-  await waitForComposerReady();
-}
-
 async function runSlashCommand(command: string): Promise<void> {
   const input = await $('[data-ac="composer-input"]');
   await input.click();
   await input.setValue(command);
-  await $('[data-ac="send"]').click();
-}
-
-async function sendPrompt(prompt: string): Promise<void> {
-  await waitForComposerReady();
-  const input = await $('[data-ac="composer-input"]');
-  await input.click();
-  await input.setValue(prompt);
   await $('[data-ac="send"]').click();
 }
 

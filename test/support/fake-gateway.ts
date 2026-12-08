@@ -60,14 +60,24 @@ export interface Quirks {
   noMessage?: boolean;
 }
 
-export type GatewayTurn =
+/**
+ * A turn may carry `when`: the gateway then gives it only to a request whose
+ * body passes. Plain turns go in order; a `when` turn is the first unused one
+ * that matches. A parent and its subagent ask at the same time, so a scenario
+ * that fixes the order of their requests would be a flaky test.
+ */
+export type GatewayTurn = (
   | { kind: "text"; text: string; usage?: Usage; quirks?: Quirks }
   | { kind: "tool"; name: string; args: Record<string, unknown>; id?: string; usage?: Usage; quirks?: Quirks }
   | { kind: "error"; status: number; body: string; headers?: Record<string, string> }
   /** The gateway takes the request and never answers (timeout versus Stop). */
   | { kind: "hang" }
   /** A real answer as a gateway sent it (scripts/record-gateway.mjs). */
-  | { kind: "raw"; status: number; contentType: string; body: string };
+  | { kind: "raw"; status: number; contentType: string; body: string }
+) & { when?: (body: Record<string, unknown> | undefined) => boolean };
+
+/** Give `turn` only to a request whose body passes `predicate`. */
+export const onlyWhen = (predicate: (body: Record<string, unknown> | undefined) => boolean, turn: GatewayTurn): GatewayTurn => ({ ...turn, when: predicate });
 
 export const text = (value: string, extra: { usage?: Usage; quirks?: Quirks } = {}): GatewayTurn => ({ kind: "text", text: value, ...extra });
 export const tool = (name: string, args: Record<string, unknown>, extra: { id?: string; usage?: Usage; quirks?: Quirks } = {}): GatewayTurn => ({
@@ -102,7 +112,8 @@ const DEFAULT_CHAT_PATHS = ["/v1/chat/completions", "/api/v1/chat/completions", 
 export class FakeGateway {
   readonly requests: GatewayRequest[] = [];
   private readonly turns: GatewayTurn[];
-  private next = 0;
+  private readonly used = new Set<number>();
+  private served = 0;
 
   constructor(turns: GatewayTurn[], private readonly options: GatewayOptions = {}) {
     this.turns = [...turns];
@@ -135,9 +146,11 @@ export class FakeGateway {
     if (field && body && field in body) {
       return json(400, { error: { message: `Unrecognized request argument supplied: ${field}`, type: "invalid_request_error" } });
     }
-    const turn = this.turns[this.next];
-    if (!turn) return json(500, { error: { message: `fake gateway: no scripted turn for request ${this.next + 1}` } });
-    this.next += 1;
+    const index = this.turns.findIndex((candidate, at) => !this.used.has(at) && (!candidate.when || candidate.when(body)));
+    const turn = this.turns[index];
+    if (!turn) return json(500, { error: { message: `fake gateway: no scripted turn for request ${this.served + 1}` } });
+    this.used.add(index);
+    this.served += 1;
     if (turn.kind === "hang") return { status: 0, headers: {}, text: "", hang: true };
     if (turn.kind === "error") return { status: turn.status, headers: { "content-type": "application/json", ...(turn.headers ?? {}) }, text: turn.body };
     if (turn.kind === "raw") return { status: turn.status, headers: { "content-type": turn.contentType }, text: turn.body };

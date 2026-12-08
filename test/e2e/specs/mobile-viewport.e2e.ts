@@ -1,9 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { expectWithinWindow, waitForComposerReady } from "../support/layout";
+import { expectWithinWindow } from "../support/layout";
 import { installScriptedTurns, textTurn, toolTurn } from "../support/scripted-stream";
 import { openAgenticChatSettings, openMcpAdvancedFolds, closeAgenticChatSettings, selectSettingsTab, waitForSetting } from "../support/settings-ui";
+import { openChat, sendPrompt, noteExists } from "../support/chat";
 
 const VIEW_TYPE_AGENT_CHAT = "agentic-chat-chat-view";
 const MOBILE_WIDTH = Number(process.env.AGENTIC_CHAT_E2E_VIEWPORT_WIDTH || 390);
@@ -37,20 +38,6 @@ async function setMobileViewport(): Promise<void> {
       timeoutMsg: `Browser did not enter a phone-sized viewport (wanted ${MOBILE_WIDTH}px, got ${await browser.execute(() => window.innerWidth)}px)`,
     },
   );
-}
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-  await waitForComposerReady();
-}
-
-async function sendPrompt(prompt: string): Promise<void> {
-  await waitForComposerReady();
-  const input = await $('[data-ac="composer-input"]');
-  await input.click();
-  await input.setValue(prompt);
-  await $('[data-ac="send"]').click();
 }
 
 async function runSlashCommand(command: string): Promise<void> {
@@ -333,10 +320,6 @@ async function allowApproval(): Promise<void> {
   await assertFits('[data-ac="approval"]:not(.is-resolved)', "approval card");
   await card.$('[data-ac="approval-allow"]').click();
   await card.waitForExist({ reverse: true, timeout: 5_000 });
-}
-
-async function noteExists(path: string): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }, notePath) => app.vault.getAbstractFileByPath(notePath) != null, path);
 }
 
 describe("agentic-chat mobile viewport", function () {

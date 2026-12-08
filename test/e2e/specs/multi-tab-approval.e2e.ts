@@ -1,14 +1,9 @@
 import { browser, expect, $ } from "@wdio/globals";
-import { allowApproval, PENDING_APPROVAL, waitForApproval } from "../support/chat";
+import { PENDING_APPROVAL, allowApproval, openChat, waitForApproval } from "../support/chat";
 import { after, before, describe, it } from "mocha";
 import { clearScriptedTurns, installScriptedTurns } from "../support/scripted-stream";
 
 const MULTI_TAB_WRITE_PATH = "E2E-Multi-Tab-Write.md";
-
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-}
 
 async function configureSafe(): Promise<void> {
   await browser.executeObsidian(async ({ app }) => {

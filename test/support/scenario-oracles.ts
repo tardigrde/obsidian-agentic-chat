@@ -88,6 +88,8 @@ export function parseSession(text: string): SessionEntry[] {
 export interface SessionExpectation {
   /** Message roles in order, for example ["user", "assistant", "toolResult", "assistant"]. */
   roles?: string[];
+  /** Stop reason of each assistant message in order, for example ["toolUse", "stop"] or ["aborted"]. */
+  stopReasons?: string[];
   /** Tool results by call id: the file must hold one result for each, with this error flag. */
   toolResults?: Record<string, { isError: boolean }>;
   /** Strings the file must contain (after JSON parse, in any entry). */
@@ -102,6 +104,10 @@ export function checkSession(entries: SessionEntry[], expected: SessionExpectati
   if (expected.roles) {
     const roles = messages.map((message) => message.role ?? "?");
     if (JSON.stringify(roles) !== JSON.stringify(expected.roles)) failures.push(`session roles: expected ${JSON.stringify(expected.roles)}, got ${JSON.stringify(roles)}`);
+  }
+  if (expected.stopReasons) {
+    const reasons = messages.filter((message) => message.role === "assistant").map((message) => message.stopReason ?? "?");
+    if (JSON.stringify(reasons) !== JSON.stringify(expected.stopReasons)) failures.push(`session stop reasons: expected ${JSON.stringify(expected.stopReasons)}, got ${JSON.stringify(reasons)}`);
   }
   for (const [id, want] of Object.entries(expected.toolResults ?? {})) {
     const results = messages.filter((message) => message.role === "toolResult" && message.toolCallId === id);
@@ -126,8 +132,14 @@ export interface WireExpectation {
   bodyContains?: Array<{ request: number; text: string }>;
   /** Strings that must appear in no request body at all: private note text, a secret. */
   bodyAbsent?: string[];
-  /** Tool names the first request offered to the model. */
+  /** Tool names the request at `toolsRequest` (default the first) offered to the model. */
   toolsOffered?: string[];
+  /** Tool names that request must not offer (a read-only child must not get write). */
+  toolsAbsent?: string[];
+  /** Which request the tool checks read (default 0). */
+  toolsRequest?: number;
+  /** A check only the scenario can write, for example one over the requests of a child. Returns its failures. */
+  custom?: (requests: WireRequestLike[]) => string[];
 }
 
 export function checkWire(requests: WireRequestLike[], expected: WireExpectation = {}): string[] {
@@ -142,9 +154,12 @@ export function checkWire(requests: WireRequestLike[], expected: WireExpectation
     const index = requests.findIndex((request) => JSON.stringify(request.body ?? {}).includes(JSON.stringify(text).slice(1, -1)));
     if (index >= 0) failures.push(`wire: request ${index} holds ${JSON.stringify(text)}, which must not reach the model`);
   }
-  if (expected.toolsOffered) {
-    const tools = ((requests[0]?.body?.tools as Array<{ function?: { name?: string } }> | undefined) ?? []).map((entry) => entry.function?.name ?? "?");
-    for (const name of expected.toolsOffered) if (!tools.includes(name)) failures.push(`wire: the first request does not offer the ${name} tool`);
+  if (expected.toolsOffered || expected.toolsAbsent) {
+    const index = expected.toolsRequest ?? 0;
+    const tools = ((requests[index]?.body?.tools as Array<{ function?: { name?: string } }> | undefined) ?? []).map((entry) => entry.function?.name ?? "?");
+    for (const name of expected.toolsOffered ?? []) if (!tools.includes(name)) failures.push(`wire: request ${index} does not offer the ${name} tool`);
+    for (const name of expected.toolsAbsent ?? []) if (tools.includes(name)) failures.push(`wire: request ${index} offers the ${name} tool, which it must not`);
   }
+  failures.push(...(expected.custom?.(requests) ?? []));
   return failures;
 }
