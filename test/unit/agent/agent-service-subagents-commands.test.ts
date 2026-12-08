@@ -11,7 +11,8 @@ describe("AgentService", () => {
     const parentUsage = { prompt_tokens: 10, completion_tokens: 5 };
     const childUsage = { prompt_tokens: 20, completion_tokens: 7 };
     const finalUsage = { prompt_tokens: 30, completion_tokens: 9 };
-    const { service } = await makeGatewayService({
+    const noteUsage = { prompt_tokens: 1, completion_tokens: 1 };
+    const { service, gateway } = await makeGatewayService({
       turns: [
         // Parent turn 1: ask to dispatch the explorer subagent (S8 single role).
         onlyWhen((body) => has(body, PROMPT) && !has(body, "Started subagent"), tool("subagent", { agent: "explorer", task: "summarize the inbox" }, { id: "call-1", usage: parentUsage })),
@@ -20,6 +21,8 @@ describe("AgentService", () => {
         // Parent turn 2: the dispatch returned at once (U5 #1). The child finished
         // first, so its report was steered into this same turn.
         onlyWhen((body) => has(body, PROMPT) && has(body, "Started subagent"), text("All done.", { usage: finalUsage })),
+        // The report reaches the parent as a steered message; a later parent request must still get an answer.
+        onlyWhen((body) => has(body, PROMPT) && has(body, "Started subagent"), text("Noted.", { usage: noteUsage })),
       ],
     });
     await service.sendPrompt(PROMPT);
@@ -35,10 +38,12 @@ describe("AgentService", () => {
     expect(resultText).toContain('Started subagent "explorer" as sa-1');
     const report = service.getMessages().find((message) => message.role === "user" && JSON.stringify(message.content).includes("<subagent_report"));
     expect(JSON.stringify(report?.content)).toContain("Inbox has 3 open threads.");
-    // Two parent model calls plus the child's usage, counted from its report, at the listed price.
+    // Four model requests: the parent twice for the tool turn and its answer, the child once, and the
+    // parent once more for the report (it arrives after the answer on the wire). Each is billed at the listed price.
+    expect(gateway.chatRequests).toHaveLength(4);
     const usage = service.getSessionUsage();
-    expect(usage.totalTokens).toBe(15 + 27 + 39);
-    expect(usage.cost.total).toBeCloseTo(costOf(parentUsage) + costOf(childUsage) + costOf(finalUsage), 10);
+    expect(usage.totalTokens).toBe(15 + 27 + 39 + 2);
+    expect(usage.cost.total).toBeCloseTo(costOf(parentUsage) + costOf(childUsage) + costOf(finalUsage) + costOf(noteUsage), 10);
   });
 
   it("exposes the deep-research skill only when web access is enabled", async () => {
