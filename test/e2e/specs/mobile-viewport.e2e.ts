@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { expectWithinWindow, waitForStableBox } from "../support/layout";
-import { installScriptedTurns, textTurn, toolTurn } from "../support/scripted-stream";
+import { text, tool } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 import { openAgenticChatSettings, openMcpAdvancedFolds, closeAgenticChatSettings, selectSettingsTab, waitForSetting } from "../support/settings-ui";
 import { openChat, sendPrompt, noteExists } from "../support/chat";
 
@@ -326,26 +327,27 @@ describe("agentic-chat mobile viewport", function () {
   before(async function () {
     await setMobileViewport();
     await seedMobileState();
-    await installScriptedTurns([
-      toolTurn("mobile approval write", "mobile-write", "write", {
-        path: MOBILE_WRITE_PATH,
-        content: MOBILE_WRITE_BODY,
-      }),
-      textTurn("mobile approval final", "Wrote the mobile approval note."),
-      toolTurn("mobile big approval write", "mobile-big-write", "write", {
-        path: MOBILE_BIG_WRITE_PATH,
-        content: Array.from({ length: 200 }, (_, index) => `line ${index + 1} of a long note body`).join("\n"),
-      }),
-      textTurn("mobile big approval final", "Wrote the long note."),
-      textTurn(
-        "mobile long response",
-        `MobileWrap ${Array.from({ length: 30 }, (_, index) => `long-mobile-response-token-${index + 1}`).join("-")}`,
-      ),
-    ]);
-    await openChat();
+    await useGateway(
+      [
+        tool("write", { path: MOBILE_WRITE_PATH, content: MOBILE_WRITE_BODY }, { id: "mobile-write" }),
+        text("Wrote the mobile approval note."),
+        tool(
+          "write",
+          {
+            path: MOBILE_BIG_WRITE_PATH,
+            content: Array.from({ length: 200 }, (_, index) => `line ${index + 1} of a long note body`).join("\n"),
+          },
+          { id: "mobile-big-write" },
+        ),
+        text("Wrote the long note."),
+        text(`MobileWrap ${Array.from({ length: 30 }, (_, index) => `long-mobile-response-token-${index + 1}`).join("-")}`),
+      ],
+      { approval: "ask" },
+    );
   });
 
   after(async function () {
+    await closeGateway();
     await closeOpenModals();
   });
 
