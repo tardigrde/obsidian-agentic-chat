@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as stats from "../../scripts/factory-stats.mjs";
-import { ciRunsOldestFirst, formatTable, parseWindow, selectWindow, summarize } from "../../scripts/factory-stats.mjs";
+import { ciRunsOldestFirst, formatTable, selectWindow, summarize } from "../../scripts/factory-stats.mjs";
+
+// Read through the namespace: without the export, a test fails on its assertion, not on a TypeError.
+const parseWindow = (args: string[]): unknown => (stats as unknown as { parseWindow?: (args: string[]) => unknown }).parseWindow?.(args);
 
 const pr = (title: string, extra: Partial<{ body: string; comments: string[]; ciRuns: Array<{ conclusion: string; seconds: number }> }> = {}) => ({
   number: 1,
