@@ -96,6 +96,23 @@ export interface SessionExpectation {
   contains?: string[];
   /** Strings the file must not contain: a denied write's text, a private note's text. */
   absent?: string[];
+  /**
+   * Entry types that must survive a rewind or a compaction (for example `["file_checkpoint", "diagnostics"]`).
+   * The scenario takes a snapshot with `snapshotSession()` just before the rewind or `/compact`;
+   * at the end every entry of a listed type in the snapshot must be in the file once, matched by `id`.
+   */
+  keeps?: string[];
+}
+
+/** Entries of the listed types that were in `before` and are not in `after` exactly once, matched by `id`. */
+export function checkSessionKeeps(before: SessionEntry[], after: SessionEntry[], types: string[]): string[] {
+  const failures: string[] = [];
+  for (const entry of before) {
+    if (!entry.type || !types.includes(entry.type)) continue;
+    const count = after.filter((item) => item.id === entry.id).length;
+    if (count !== 1) failures.push(`session entry ${String(entry.id)} (${entry.type}) was in the file before the rewind or compaction; it is there ${count} times now, expected once`);
+  }
+  return failures;
 }
 
 export function checkSession(entries: SessionEntry[], expected: SessionExpectation = {}): string[] {
