@@ -38,12 +38,8 @@ concurrency:
 
 jobs:
   review:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id) ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.head_repository.id == github.repository_id)
+    # NOSONAR:S8232 -- the values are not trusted as identity: a manual run is matched by numeric account id, a workflow_run only after CI succeeded on a same-repo PR (head repository id), and the job still waits for green ci, e2e and witness. The branch test only skips bot PRs.
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')) }} # NOSONAR:S8232 -- see the comment above
     runs-on: ubuntu-latest
     environment: agent-review
     # The CI wait (up to 1500 s) plus the verifier (up to 2400 s) must fit.
