@@ -29,7 +29,7 @@ export const gatewayStreamsWithoutFinishReason: Scenario = {
 
 export const retrySendsOnce: Scenario = {
   id: "TURN-retry-sends-once",
-  claims: ["TURN-1"],
+  claims: [],
   vault: {},
   turns: [fail(401, JSON.stringify({ error: { message: "Incorrect API key provided" } })), text("Second try worked.")],
   act: async () => {
