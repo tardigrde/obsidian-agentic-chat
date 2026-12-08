@@ -23,7 +23,8 @@ export const GATES = [
   { name: "review", workflow: "review.yml" },
 ];
 export const RED_CONCLUSIONS = new Set(["failure", "startup_failure", "timed_out"]);
-export const FOUND_BY = ["review", "chaos", "e2e", "unit", "eval", "user", "ci", "dogfood"];
+/** The same list as the `Found by:` field of `.github/pull_request_template.md`. */
+export const FOUND_BY = ["review", "chaos", "e2e", "unit", "eval", "user", "ci", "dogfood", "sabotage"];
 
 /** Red runs of one gate, with a count per conclusion ("none" when GitHub recorded no conclusion). */
 export function countRuns(runs) {
@@ -51,12 +52,12 @@ export function classifyFailure(log) {
   return "real";
 }
 
-/** The layer a fix PR names in its `Found by:` line, or undefined. */
+/** The layer a fix PR names in its `Found by:` line (`other: <value>` for a value outside the list), or undefined with no line. */
 export function foundBy(body) {
   const match = /^\s*Found by:\s*`?([a-z0-9-]+)`?/im.exec(body ?? "");
   if (!match) return undefined;
   const layer = match[1].toLowerCase();
-  return FOUND_BY.includes(layer) ? layer : undefined;
+  return FOUND_BY.includes(layer) ? layer : `other: ${layer}`;
 }
 
 export function tallyFoundBy(prs) {
@@ -64,7 +65,7 @@ export function tallyFoundBy(prs) {
   let unlabelled = 0;
   for (const pr of prs) {
     const layer = foundBy(pr.body);
-    if (layer) tally[layer] += 1;
+    if (layer) tally[layer] = (tally[layer] ?? 0) + 1;
     else unlabelled += 1;
   }
   return { tally, unlabelled };

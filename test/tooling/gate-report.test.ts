@@ -40,15 +40,17 @@ describe("gate digest (#393 T25)", () => {
     expect(classifyFailure("ERR_PACKAGE_PATH_NOT_EXPORTED ./utils/estimate")).toBe("real");
   });
 
-  it("reads the Found by: line, ignores unknown layers, and tallies catches per layer", () => {
+  it("reads the Found by: line, counts an unknown layer as other, and tallies catches per layer", () => {
     expect(foundBy("## Why\n\nFound by: chaos\n")).toBe("chaos");
     expect(foundBy("Found by: `review`")).toBe("review");
-    expect(foundBy("Found by: luck")).toBeUndefined();
+    expect(foundBy("Found by: sabotage")).toBe("sabotage");
+    expect(foundBy("Found by: luck")).toBe("other: luck");
     expect(foundBy(undefined)).toBeUndefined();
     const { tally, unlabelled } = tallyFoundBy([{ body: "Found by: chaos" }, { body: "Found by: chaos" }, { body: "Found by: unit" }, { body: "no line" }]);
     expect(tally.chaos).toBe(2);
     expect(tally.unit).toBe(1);
     expect(unlabelled).toBe(1);
+    expect(tallyFoundBy([{ body: "Found by: luck" }, { body: "Found by: owner" }]).tally).toMatchObject({ "other: luck": 1, "other: owner": 1 });
   });
 
 });
