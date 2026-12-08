@@ -55,7 +55,7 @@ export function coverage({ claims, scenarioIds, riskClaims = RISK_CLAIMS }) {
 
 export function formatReport(result) {
   const lines = ["claim coverage (agreed claims)", ""];
-  for (const [file, row] of [...result.byFile].sort()) {
+  for (const [file, row] of [...result.byFile].sort(([left], [right]) => left.localeCompare(right))) {
     lines.push(`  ${file.padEnd(34)} agreed ${String(row.agreed).padStart(2)}  scenario ${String(row.scenario).padStart(2)}  app proof ${String(row.appProof).padStart(2)}  unit only ${row.unitOnly.length}`);
   }
   const { total } = result;
