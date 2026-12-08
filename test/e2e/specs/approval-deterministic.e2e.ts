@@ -1,7 +1,7 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, beforeEach, describe, it } from "mocha";
 import { expectUserSees } from "../support/visible";
-import { PENDING_APPROVAL, allowApproval, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, readNote, sendPrompt, waitForApproval } from "../support/chat";
+import { PENDING_APPROVAL, submitComposer, waitForIdle, waitForTranscript, allowApproval, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, readNote, sendPrompt, waitForApproval } from "../support/chat";
 import { held, text, tool, type FakeGateway, type GatewayTurn } from "../../support/fake-gateway";
 import { closeGateway, useGateway } from "../support/wire";
 
@@ -420,5 +420,33 @@ describe("agentic-chat deterministic approvals", function () {
   after(async function () {
     await closeGateway();
     await cleanupNotes();
+  });
+});
+
+describe("path rules before approval", function () {
+  before(async function () {
+    gateway = await useGateway(
+      [tool("write", { path: "../outside.md", content: "x" }, { id: "call-outside" }), text("Not written.")],
+      { approval: "ask", newConversation: false },
+    );
+  });
+
+  after(async function () {
+    await closeGateway();
+  });
+
+  it("refuses a path outside the vault before any card, and the model gets the real error (A4, A13)", async () => {
+    await submitComposer("write outside the vault");
+    await waitForTranscript("Not written.");
+    await waitForIdle();
+    expect(await $(PENDING_APPROVAL).isExisting()).toBe(false);
+    // The model's call failed: the row counts it, and its error is the path rule.
+    const failed = await browser.execute(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-activity-fail")).map((el) => el.innerText.trim()).join("|"),
+    );
+    expect(failed).toContain("1 failed");
+    // The model was told why: the follow-up request carries the refusal as the tool result.
+    const followUp = JSON.stringify(gateway.chatRequests[1]?.body?.messages);
+    expect(followUp).toContain("call-outside");
   });
 });

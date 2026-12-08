@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
+import { submitComposer, trashPaths, waitForIdle, waitForTranscript } from "../support/chat";
 import { held, text, type FakeGateway } from "../../support/fake-gateway";
 import { closeGateway, useGateway } from "../support/wire";
 
@@ -87,5 +87,90 @@ describe("composer queue", () => {
     expect(gateway.chatRequests).toHaveLength(1);
     expect(JSON.stringify(gateway.chatRequests[0]?.body)).not.toContain("/nosuchcommand");
     expect((await userBubbles()).some((text) => text.includes("/nosuchcommand"))).toBe(false);
+  });
+});
+
+async function typeInComposer(value: string): Promise<void> {
+  const input = await $('[data-ac="composer-input"]');
+  await input.click();
+  await input.setValue(value);
+}
+
+async function queue(value: string): Promise<void> {
+  await typeInComposer(value);
+  const send = await $('[data-ac="send"]');
+  await browser.waitUntil(async () => (await send.getAttribute("data-ac-state")) === "queue", { timeout: 5_000 });
+  await send.click();
+}
+
+const ATTACHED = "E2E-Polish-Attach.md";
+
+async function textOf(selector: string): Promise<string> {
+  return await browser.execute(
+    (sel) => Array.from(document.querySelectorAll<HTMLElement>(sel)).map((el) => el.innerText.trim()).join("|"),
+    selector,
+  );
+}
+
+describe("composer polish", () => {
+  let wire: FakeGateway;
+
+  after(async () => {
+    try {
+      wire.release();
+    } catch {
+      // Nothing was held.
+    }
+    await closeGateway();
+    await trashPaths([ATTACHED]);
+  });
+
+  it("Enter runs the highlighted slash command; Tab only completes", async () => {
+    wire = await useGateway([]);
+    await typeInComposer("/he");
+    await $(".agentic-chat-autocomplete").waitForDisplayed({ timeout: 3_000 });
+    await browser.keys("Tab");
+    // getValue keeps the trailing space; toHaveValue trims it.
+    expect(await $('[data-ac="composer-input"]').getValue()).toBe("/help ");
+    await typeInComposer("/he");
+    await $(".agentic-chat-autocomplete").waitForDisplayed({ timeout: 3_000 });
+    await browser.keys("Enter");
+    await waitForTranscript("start a new conversation");
+    await expect($('[data-ac="composer-input"]')).toHaveValue("");
+    expect(wire.chatRequests).toHaveLength(0);
+  });
+
+  it("clears an attached chip when the message is sent", async () => {
+    wire = await useGateway([text("Read it.")]);
+    await browser.executeObsidian(async ({ app }, path) => {
+      const file = app.vault.getAbstractFileByPath(path) ?? (await app.vault.create(path, "body"));
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as {
+        attachVaultEntryFromMenu: (entry: unknown) => void;
+      };
+      view.attachVaultEntryFromMenu(file);
+    }, ATTACHED);
+    await expect($(".agentic-chat-chip-label")).toExist();
+    await submitComposer("summarize it");
+    await waitForTranscript("Read it.");
+    await waitForIdle();
+    await expect($(".agentic-chat-chip-label")).not.toExist();
+    expect(await textOf('[data-ac="user-message"]')).toContain("Attached:");
+    // The attachment went to the model with the message.
+    expect(JSON.stringify(wire.chatRequests[0]?.body)).toContain(ATTACHED);
+  });
+
+  it("sends a message queued while an earlier queued message runs", async () => {
+    wire = await useGateway([held(text("First answer.")), held(text("Second answer.")), text("Third answer.")]);
+    await submitComposer("first");
+    await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
+    await queue("second");
+    wire.release();
+    await wire.waitForRequests(2);
+    await queue("third");
+    wire.release();
+    await waitForTranscript("Third answer.", 15_000);
+    await waitForIdle();
+    await expect($(".agentic-chat-chip.is-pending")).not.toExist();
+    expect(wire.chatRequests).toHaveLength(3);
   });
 });

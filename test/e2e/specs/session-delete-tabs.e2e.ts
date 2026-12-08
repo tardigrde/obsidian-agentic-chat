@@ -1,4 +1,4 @@
-import { $, browser, expect } from "@wdio/globals";
+import { $, $$, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import {
   confirmSessionDelete,
@@ -195,5 +195,28 @@ describe("session delete across tabs", function () {
     await browser.keys("Escape");
     const heads = await sessionFileHeads();
     expect(heads.some((file) => file.path === brokenPath)).toBe(false);
+  });
+});
+
+describe("delete confirmation", () => {
+  before(async () => {
+    await useGateway([]);
+  });
+
+  after(async () => {
+    await closeGateway();
+  });
+
+  // The phone-width half of this is in mobile-viewport.e2e.ts.
+  it("asks before it deletes a conversation", async () => {
+    await submitComposer("/sessions");
+    await $(".agentic-chat-session-list").waitForExist();
+    const before = await $$(".agentic-chat-session-row").length;
+    await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
+    await expect($("//div[contains(@class,'modal-title')][normalize-space()='Delete conversation?']")).toExist();
+    expect(await $$(".agentic-chat-session-row").length).toBe(before);
+    await confirmSessionDelete();
+    await browser.waitUntil(async () => (await $$(".agentic-chat-session-row").length) === before - 1, { timeout: 5_000 });
+    await browser.keys("Escape");
   });
 });
