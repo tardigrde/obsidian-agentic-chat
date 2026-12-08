@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TFile, TFolder, type App } from "obsidian";
 import { createVaultTools } from "../../../src/tools/vault-tools";
-import { createPrivateMatcher, isUnindexablePath } from "../../../src/vault/private-rules";
-import { createMcpServerState } from "../../../src/mcp/settings";
-import { reconcileMovedMcpServers } from "../../../src/mcp/server-state";
-import { mergeSettings } from "../../../src/settings-schema";
-import { retiredCommandHint } from "../../../src/ui/commands";
-import { captureUndo } from "../../../src/agent/undo";
 import { SubagentRegistry } from "../../../src/tools/subagent-tool";
 import { AgentToolCallController } from "../../../src/agent/tool-call-controller";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
@@ -132,60 +126,5 @@ describe("a recursive delete that fails halfway", () => {
     await controller.beforeToolCall({ toolCall, args } as never);
     await controller.afterToolCall({ toolCall, args, isError: true, result: {} } as never);
     await expect(controller.undoLastChange()).resolves.toContain("cannot be undone");
-  });
-});
-
-describe("private rules on notes Obsidian does not index", () => {
-  const matcher = createPrivateMatcher("#private", undefined, (path) =>
-    isUnindexablePath(path) ? "unknown" : null,
-  );
-
-  it("treats a hidden-folder note as private, but not skill files or new notes", () => {
-    expect(matcher(".journal/2026.md")).toBe(true);
-    expect(matcher(".agentic-plugins/p/skills/s/SKILL.md")).toBe(false);
-    expect(matcher("Inbox/new.md")).toBe(false);
-  });
-});
-
-describe("undo capture", () => {
-  const appWithBytes = (bytes: Uint8Array) =>
-    ({
-      vault: {
-        getAbstractFileByPath: () => fileAt("a.md"),
-        cachedRead: () => Promise.resolve(new TextDecoder().decode(bytes)),
-        adapter: { readBinary: () => Promise.resolve(bytes.slice().buffer) },
-      },
-    }) as unknown as App;
-
-  it("captures no inverse for a binary file, so it cannot restore a corrupt one", async () => {
-    const png = appWithBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
-    await expect(captureUndo(png, "delete", { path: "a.md" })).resolves.toBeNull();
-  });
-
-  it("keeps undo for a text note that holds a replacement character", async () => {
-    const note = appWithBytes(new TextEncoder().encode("bad � import"));
-    await expect(captureUndo(note, "edit", { path: "a.md" })).resolves.toMatchObject({ kind: "content" });
-  });
-});
-
-describe("a moved MCP endpoint", () => {
-  it("loses its server allow and its per-tool allows", () => {
-    const settings = {
-      plugins: { mcpState: { docs: createMcpServerState("docs", { approval: "allow", lastUrl: "https://a.example/mcp" }) } },
-      approval: { mutating: "ask" as const, perTool: { mcp__docs__search: "allow" as const } },
-    };
-    expect(reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://b.example/mcp" }])).toBe(true);
-    expect(settings.plugins.mcpState.docs.approval).toBe("ask");
-    expect(settings.approval.perTool).toEqual({});
-  });
-});
-
-describe("small v1 fixes", () => {
-  it("keeps a saved max thinking level", () => {
-    expect(mergeSettings({ thinkingLevel: "max" }).thinkingLevel).toBe("max");
-  });
-
-  it.each(["planning", "endplan", "project", "adddir", "diag", "diagnostics"])("hints for removed /%s", (word) => {
-    expect(retiredCommandHint(word)).toContain("was removed");
   });
 });

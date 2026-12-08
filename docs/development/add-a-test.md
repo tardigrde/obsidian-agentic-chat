@@ -50,3 +50,5 @@ area) with a real model in the throwaway vault. It needs `AGENTIC_CHAT_API_KEY`
 oracle is the vault diff (only `_self-test/` may change, clean-up leaves nothing),
 not the model's report; the run prints `mode: live`, the PASS/FAIL/SKIP counts, and the cost.
 Tests that need no model live in `test/acceptance/self-test-oracle.test.ts`.
+
+App specs that stay on the Loop seam (timing, order, partial text; `grep -l scripted-stream test/e2e/specs/*.ts`): `chat-timeline`, `chat-transcript`, `composer-paths`, `smoke`. Add a spec to this list only with a reason in its header.

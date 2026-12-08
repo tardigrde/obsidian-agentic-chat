@@ -14,7 +14,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | APPR-6 | Stop while a card waits settles it as stopped and writes nothing. | agreed 2026-12-04 | `test/e2e/specs/approval-deterministic.e2e.ts#resolves the approval card as stopped when the user stops the turn` |
 | APPR-7 | Allow in this chat stops asking for that tool in this chat only, and never changes settings. | agreed 2026-12-04 | `test/e2e/specs/approval-deterministic.e2e.ts#Allow in this chat stops asking in this chat only, and never writes settings (A5)` |
 | APPR-8 | An approval in a background tab waits in that tab with a slowly pulsing orange dot, and the tab does not switch. | agreed 2026-12-04 | `test/e2e/specs/multi-tab-approval.e2e.ts#keeps a background tab's approval in that tab with an orange dot (no auto-switch)` |
-| APPR-9 | A path outside the vault is refused before any card, and the model gets the real error. | agreed 2026-12-04 | `test/e2e/specs/chaos-polish.e2e.ts#refuses a path outside the vault before any card, and the model gets the real error (A4, A13)` |
+| APPR-9 | A path outside the vault is refused before any card, and the model gets the real error. | agreed 2026-12-04 | `test/e2e/specs/approval-deterministic.e2e.ts#refuses a path outside the vault before any card, and the model gets the real error (A4, A13)` |
 | APPR-10 | The agent can read a hidden file, or a file in a hidden folder, by its exact path. It does not list hidden files. A rule in Ignored paths, or the protected folders (`.obsidian`, `.git`, `.trash`), still hides it. | agreed 2026-12-08 | `test/unit/vault-tools/vault-dot-folders.test.ts#read falls back to the adapter for files under stale dot-folders` |
 
 ## Sub-features
@@ -62,7 +62,7 @@ await allowApproval(); // test/e2e/support/chat.ts
 | entry point | source | proof | status |
 |---|---|---|---|
 | Approval card opens inline before a write (no modal) | `src/ui/approval-card.ts#ApprovalCard` | `test/e2e/specs/activity-line.e2e.ts#renders an approval as an inline card below the activity line, never a modal` | `covered` |
-| A settled approval leaves; its step row says `Allowed by you` / `Denied by you` | `src/ui/transcript-view.ts#recordApproval`; `src/ui/activity-line.ts#recordApproval` | `test/e2e/specs/timeline-u4.e2e.ts#U4 #4: an approval waits below the block, then becomes a line on its row` | `covered` |
+| A settled approval leaves; its step row says `Allowed by you` / `Denied by you` | `src/ui/transcript-view.ts#recordApproval`; `src/ui/activity-line.ts#recordApproval` | `test/e2e/specs/chat-timeline.e2e.ts#U4 #4: an approval waits below the block, then becomes a line on its row` | `covered` |
 | A private path is blocked before the approval card (no card, no checkpoint, honest reason) | `src/agent/tool-call-controller.ts#privateTarget` | `test/ui/private-content.test.ts#a write to a private path is blocked before the approval card: no card, no checkpoint, an honest reason` | `partial` |
 | Private rules: path glob or name, #tag, property=value | `src/vault/private-rules.ts#createPrivateMatcher` | `test/unit/vault-tools/private-rules.test.ts#hides by path glob, nested tag, property value, and property key` (unit only) | `partial` |
 | A private active note shows a lock chip and is never sent | `src/ui/context-chip-renderer.ts#renderPrivateNoteChip` | `test/ui/private-content.test.ts#a private active note shows a lock chip and nothing of it is sent` | `partial` |
@@ -91,8 +91,8 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Tall approval card keeps Allow and Deny on screen (U7 #3) | `src/ui/approval-card.ts#ApprovalCard` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps Allow and Deny on screen for a tall approval card (U7 #3)` (tall write card in a browser) | `partial` |
 | Approval card at phone width | `src/ui/approval-card.ts#ApprovalCard` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the approval card visible and touchable at phone width` | `covered` |
 | Approved delete really leaves the vault (system trash that does nothing falls back to `.trash`) | `src/tools/vault/adapter-trash.ts#trashVaultEntry` | `test/e2e/specs/trash-fallback.e2e.ts#the note is gone from the vault when the tool says it moved it to trash` | `covered` |
-| A path that is not allowed fails before any card, with the path error | `src/vault/path.ts#disallowedToolPath` | `test/e2e/specs/chaos-polish.e2e.ts#refuses a path outside the vault before any card, and the model gets the real error (A4, A13)` | `covered` |
-| A denied or stopped call is not counted as failed | `src/ui/activity-line.ts#endStep` | `test/e2e/specs/approval-deterministic.e2e.ts#continues after a denied scripted write without creating the note`; `test/ui/chaos-polish.test.ts#does not count a call a per-tool Deny blocked as failed, and says why`; `test/ui/chaos-polish.test.ts#does not count a stopped call as failed` | `covered` |
+| A path that is not allowed fails before any card, with the path error | `src/vault/path.ts#disallowedToolPath` | `test/e2e/specs/approval-deterministic.e2e.ts#refuses a path outside the vault before any card, and the model gets the real error (A4, A13)` | `covered` |
+| A denied or stopped call is not counted as failed | `src/ui/activity-line.ts#endStep` | `test/e2e/specs/approval-deterministic.e2e.ts#continues after a denied scripted write without creating the note`; `test/ui/denied-and-stopped-calls.test.ts#does not count a call a per-tool Deny blocked as failed, and says why`; `test/ui/denied-and-stopped-calls.test.ts#does not count a stopped call as failed` | `covered` |
 
 ## Gotchas
 
