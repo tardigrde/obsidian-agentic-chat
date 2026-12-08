@@ -1,7 +1,12 @@
 import { $, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, describe, it } from "mocha";
-import { configureScriptedPlugin, openChat, submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
-import { clearScriptedTurns, installScriptedTurns, textTurn } from "../support/scripted-stream";
+import { submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
+import { text } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
+
+/** The gateway lists $0.00001 per prompt token and $0.00002 per completion token; the meta line shows the cost of this usage. */
+const META_USAGE = { prompt_tokens: 3000, completion_tokens: 1100 };
+const META_COST = (META_USAGE.prompt_tokens * 0.00001 + META_USAGE.completion_tokens * 0.00002).toFixed(2); // the meta line shows two decimals from one cent up
 
 /**
  * UI v2 tokens and the restyled chat parts in real Obsidian.
@@ -66,13 +71,7 @@ describe("UI v2 design tokens and restyle", function () {
 
   before(async function () {
     originalTheme = await browser.execute(() => (document.body.classList.contains("theme-dark") ? "dark" : "light"));
-    await installScriptedTurns([
-      textTurn("meta answer", "Here is the answer with a meta line.", {
-        usage: { input: 3000, output: 1100, cost: { input: 0.003, output: 0.001, total: 0.004 } },
-      }),
-    ]);
-    await configureScriptedPlugin("allow");
-    await openChat();
+    await useGateway([text("Here is the answer with a meta line.", { usage: META_USAGE })], { approval: "allow" });
   });
 
   afterEach(async function () {
@@ -81,7 +80,7 @@ describe("UI v2 design tokens and restyle", function () {
 
   after(async function () {
     await setTheme(originalTheme);
-    await clearScriptedTurns();
+    await closeGateway();
   });
 
   it("resolves the five status colours in the light and the dark theme", async function () {
@@ -107,7 +106,7 @@ describe("UI v2 design tokens and restyle", function () {
     await waitForIdle();
     const meta = await $('[data-ac="turn-meta"]');
     await meta.waitForExist({ timeout: 5_000 });
-    expect(await meta.getProperty("textContent")).toMatch(/^\d+s · 4\.1k tokens · \$0\.0040$/);
+    expect(await meta.getProperty("textContent")).toMatch(new RegExp(`^\\d+s · 4\\.1k tokens · \\$${META_COST.replace(".", "\\.")}$`));
     const meta2 = await browser.execute(() => ({
       usageLines: document.querySelectorAll(".agentic-chat-usage").length,
       inActions: !!document.querySelector('[data-ac="turn-actions"] [data-ac="turn-meta"]'),
@@ -313,9 +312,7 @@ describe("UI v2 empty state and chat type in a wide pane", function () {
     );
 
   before(async function () {
-    await installScriptedTurns([textTurn("type answer", "A plain answer for the type check.\n\n| Note | Status |\n|---|---|\n| Test Note 1 | done |\n\nRun `vault_inspect` next.")]);
-    await configureScriptedPlugin("allow");
-    await openChat();
+    await useGateway([text("A plain answer for the type check.\n\n| Note | Status |\n|---|---|\n| Test Note 1 | done |\n\nRun `vault_inspect` next.")], { approval: "allow" });
     const original = await browser.execute(() => ({ windowWidth: window.outerWidth, windowHeight: window.outerHeight }));
     if ((await browser.execute(() => window.innerWidth)) < 1300) {
       if (!(await resizeWindow(1400, Math.max(original.windowHeight, 800)))) {
@@ -354,7 +351,7 @@ describe("UI v2 empty state and chat type in a wide pane", function () {
       }, width);
       await resizeWindow(windowWidth, windowHeight);
     }
-    await clearScriptedTurns();
+    await closeGateway();
   });
 
   it("centers the empty state in a 700 px pane", async function () {

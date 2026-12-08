@@ -9,7 +9,7 @@ import { openChat } from "./chat";
  * gateway lists when a chat starts: a test that checks a cost keeps `newConversation` on.
  */
 
-const PRICED = [{ id: "fake-model", pricing: { prompt: "0.00001", completion: "0.00002" } }];
+const PRICED = [{ id: "fake-model", context_length: 128_000, pricing: { prompt: "0.00001", completion: "0.00002" } }];
 let close: (() => Promise<void>) | undefined;
 
 export interface UseGatewayOptions {
