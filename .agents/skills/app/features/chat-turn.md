@@ -17,7 +17,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | TURN-10 | Clear the text of a queued draft and the queue is cancelled. | agreed 2026-12-04 | `test/chat-view-lifecycle.test.ts#cancels the queue when the draft text is cleared, and keeps it while text remains` |
 | TURN-11 | A run ends when you press Stop, when the loop guard trips, or when the spend cap is reached. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn`, `test/agent-service.test.ts#loop guard soft-stops after 4 identical scripted tool batches and appends a plain-text message`, `test/agent-service.test.ts#aborts an in-flight turn once the running turn crosses the spend cap` |
 | TURN-12 | A gateway that rejects `stream_options` still has its tokens counted, so the spend cap sees the turn. | draft | `test/provider-contract.test.ts#L2: a gateway that rejects stream_options still reports the tokens, so the spend cap sees the turn` |
-| TURN-13 | An OpenAI-compatible stream with no `finish_reason` ends as a normal answer, not an error. | draft | `test/provider-contract.test.ts#L4: a stream without finish_reason is a normal answer, not an error` |
+| TURN-13 | An OpenAI-compatible stream with no `finish_reason` ends as a normal answer, not an error. | draft | `test/provider-contract.test.ts#L4: a gateway that streams anyway, without finish_reason, gives a normal answer` |
 
 ## Sub-features
 

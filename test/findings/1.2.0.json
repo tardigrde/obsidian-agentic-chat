@@ -17,7 +17,7 @@
       "id": "L4",
       "severity": "S1",
       "title": "An SSE gateway with no finish_reason failed every turn (contract).",
-      "test": "test/provider-contract.test.ts#L4: a stream without finish_reason is a normal answer, not an error"
+      "test": "test/provider-contract.test.ts#L4: a gateway that streams anyway, without finish_reason, gives a normal answer"
     },
     {
       "id": "L5",

@@ -54,9 +54,7 @@
       ]
     },
     "OPEN-5": {
-      "sabotage": [
-        "READ-active-note-private"
-      ]
+      "exempt": "OPEN-5 is the automatic attach and name path; the cited test runs none of the read tool, so READ-active-note-private is a different path. A corpus entry for auto-attach is a followup."
     },
     "SUB-3": {
       "sabotage": [
@@ -70,11 +68,7 @@
       ]
     },
     "SUB-8": {
-      "sabotage": [
-        "PRIVATE-cache-not-ready",
-        "PRIVATE-nested-tag",
-        "SEARCH-content-private"
-      ]
+      "exempt": "The cited unit tests inject the ignore predicate, so they never run the private-rule or search code; PRIV-attachment-withheld proves the attach path end to end. No corpus entry for the attach path yet."
     },
     "TURN-11": {
       "sabotage": [

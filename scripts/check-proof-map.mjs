@@ -14,6 +14,9 @@ import { parseClaims } from "./claims.mjs";
  * `.agents/skills/app/features/proof-map.json` holds one row per claim:
  *   { "APPR-7": { "sabotage": ["APPR-chat-grant-recursive"] } }
  *   { "APPR-1": { "exempt": "why no corpus entry can prove it yet" } }
+ * A named sabotage is a topic link: the baseline says some test of the suite catches it,
+ * not that the claim's own cited test does (the baseline does not record which test).
+ * Do not name a sabotage for a claim whose cited tests run none of the sabotaged code.
  * `required` lists the claims that need a row. The check fails when a required
  * claim has no row, a row names a claim that is not in the map, a sabotage id
  * is not in the corpus or not in `test/sabotage/baseline.json` `caught`, or an
