@@ -90,6 +90,7 @@ export function staticSteps() {
     step("lint:obsidian", bin("eslint"), ["-c", "config/eslint.obsidian.mjs", "--max-warnings", "0", "src"]),
     step("knip", bin("knip"), ["--no-progress"]),
     step("feature map", NODE, ["scripts/check-feature-map.mjs"]),
+    step("proof map", NODE, ["scripts/check-proof-map.mjs"]),
     step("test manifest", NODE, ["scripts/check-test-manifest.mjs"]),
     step("dependency bot config", NODE, ["scripts/check-dependency-bot-config.mjs"]),
     step("doc commands", NODE, ["scripts/check-doc-commands.mjs"]),
@@ -338,6 +339,7 @@ export const lanes = {
     if (args.length > 0) throw new Error(`verify release takes no arguments, got: ${args.join(" ")}`);
     return [
       ...lanes.check(["--no-app"]),
+      step("findings", NODE, ["scripts/check-findings.mjs"]),
       step("e2e bundle", NODE, ["scripts/build-e2e.mjs"]),
       e2eStep("e2e", []),
       mobileStep("mobile viewport", MOBILE_SPEC),

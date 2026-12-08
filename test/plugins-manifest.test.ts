@@ -324,6 +324,8 @@ describe("validateMcpUrl", () => {
     expect(validateMcpUrl("http://127.0.0.1:8080/mcp")).toBeNull();
     expect(validateMcpUrl("http://[::1]:3000/mcp")).toBeNull();
     expect(validateMcpUrl("http://mcp.example.com/mcp")).toMatch(/https/);
+    // A port does not make plain http to a public host acceptable.
+    expect(validateMcpUrl("http://mcp.example.com:8080/mcp")).toMatch(/https/);
   });
 
   it("rejects user info, fragments, and non-http schemes", () => {

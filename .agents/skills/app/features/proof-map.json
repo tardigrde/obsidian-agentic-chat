@@ -1,0 +1,96 @@
+{
+  "required": [
+    "APPR-1",
+    "APPR-2",
+    "APPR-3",
+    "APPR-4",
+    "APPR-5",
+    "APPR-6",
+    "APPR-7",
+    "APPR-8",
+    "APPR-9",
+    "OPEN-5",
+    "SUB-3",
+    "SUB-5",
+    "SUB-8",
+    "TURN-11",
+    "MCP-3",
+    "SET-2",
+    "SET-3",
+    "SET-7",
+    "SET-9"
+  ],
+  "claims": {
+    "APPR-1": {
+      "exempt": "Where the card shows is a layout promise: the e2e activity-line spec and the APPR-write-allow scenario prove it; no one-line src bug is in the corpus yet."
+    },
+    "APPR-2": {
+      "exempt": "Preview text is rendered by approval-card.ts; the unit test pins the diff text; a corpus entry for the diff builder is a followup."
+    },
+    "APPR-3": {
+      "exempt": "Same as APPR-2 for delete and rename previews; a corpus entry for the preview text is a followup."
+    },
+    "APPR-4": {
+      "exempt": "Enter and Esc are keyboard wiring in the card; only the e2e spec proves it; no corpus entry yet."
+    },
+    "APPR-5": {
+      "exempt": "The two-step deny is card state; the APPR-deny-reason-reaches-model scenario proves the reason; no corpus entry yet."
+    },
+    "APPR-6": {
+      "exempt": "Stop settles the card as stopped; the APPR-stop-at-card scenario proves it; no corpus entry yet."
+    },
+    "APPR-7": {
+      "sabotage": [
+        "APPR-chat-grant-recursive",
+        "UI-approval-blocked-grant"
+      ]
+    },
+    "APPR-8": {
+      "exempt": "The background-tab dot is tab state; only the multi-tab e2e spec proves it; no corpus entry yet."
+    },
+    "APPR-9": {
+      "sabotage": [
+        "PATH-outside-vault-allowed"
+      ]
+    },
+    "OPEN-5": {
+      "exempt": "OPEN-5 is the automatic attach and name path; the cited test runs none of the read tool, so READ-active-note-private is a different path. A corpus entry for auto-attach is a followup."
+    },
+    "SUB-3": {
+      "sabotage": [
+        "SUBAGENT-mcp-ask-shows-card"
+      ]
+    },
+    "SUB-5": {
+      "sabotage": [
+        "SUBAGENT-limit-off-by-one",
+        "SUBAGENT-continue-over-limit"
+      ]
+    },
+    "SUB-8": {
+      "exempt": "The cited unit tests inject the ignore predicate, so they never run the private-rule or search code; PRIV-attachment-withheld proves the attach path end to end. No corpus entry for the attach path yet."
+    },
+    "TURN-11": {
+      "sabotage": [
+        "MONEY-cap-exact",
+        "MONEY-cap-below-one-dollar",
+        "MONEY-cap-mid-turn-double"
+      ]
+    },
+    "MCP-3": {
+      "exempt": "Header secrets go through the secret store; no corpus entry for a plaintext write exists yet: add one when src/secrets changes."
+    },
+    "SET-2": {
+      "exempt": "API key storage is the secret store; no corpus entry for a plaintext write exists yet: add one when src/secrets changes."
+    },
+    "SET-3": {
+      "exempt": "The dots display is settings UI; only the e2e spec proves it; no corpus entry yet."
+    },
+    "SET-7": {
+      "exempt": "Upgrade secret migration is proven by the 1.1.0 upgrade fixtures (test/upgrade-fixtures.test.ts); no corpus entry yet."
+    },
+    "SET-9": {
+      "exempt": "Proxy password migration has a unit test; no corpus entry yet."
+    }
+  }
+}

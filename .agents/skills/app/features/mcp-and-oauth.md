@@ -64,11 +64,11 @@ await clickMcpAddButton("Add MCP server");
 
 | entry point | source | proof | status |
 |---|---|---|---|
-| Advanced tab > MCP tools: enable and add a server | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-ui.e2e.ts#persists web access settings through the Advanced tab` | `covered` |
+| Advanced tab > MCP tools: enable and add a server | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | MCP-only proxy override | `src/settings-mcp-section.ts#definitions` | no committed check | `NONE` |
 | Server enable toggle | `src/settings-mcp-section.ts#mcpServerDefinitions` | no committed check | `NONE` |
-| Server approval policy | `src/settings-mcp-section.ts#mcpServerDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists web access settings through the Advanced tab` | `covered` |
-| Static header auth | `src/settings-mcp-section.ts#mcpAuthenticationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists web access settings through the Advanced tab` | `covered` |
+| Server approval policy | `src/settings-mcp-section.ts#mcpServerDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
+| Static header auth | `src/settings-mcp-section.ts#mcpAuthenticationDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | Bearer token auth | `src/settings-mcp-section.ts#mcpAuthenticationDefinitions` | no committed check | `NONE` |
 | OAuth settings panel | `src/settings-mcp-section.ts#mcpOAuthDefinitions` | no committed check | `NONE` |
 | OAuth required banner | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#shows the OAuth banner for a bare MCP server whose 401 advertises resource_metadata (no auto-redirect)` (banner and button only) | `partial` |

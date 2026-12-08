@@ -70,5 +70,13 @@
     "path": "src/tools/vault/write-tools.ts",
     "old": "precheck: (args) => refusal(() => check(args as { path: string; newPath: string })),",
     "new": "precheck: async (args) => { const r = refusal(() => check(args as { path: string; newPath: string })); if (r === null) { const c = check(args as { path: string; newPath: string }); await app.vault.rename(c.file, c.newPath); } return r; },"
+  },
+  {
+    "id": "PATH-outside-vault-allowed",
+    "claim": "APPR-9",
+    "bug": "A path that leaves the vault (../outside.md) is no longer refused before the card, so the user is asked to allow a write outside the vault.",
+    "path": "src/vault/path.ts",
+    "old": "    } catch (error) {\n      return errorMessage(error);\n    }\n  }\n  return null;\n}",
+    "new": "    } catch (error) {\n      return null;\n    }\n  }\n  return null;\n}"
   }
 ]

@@ -51,3 +51,9 @@ The pure checks live in `test/support/scenario-oracles.ts` with their own
 unit tests, so each oracle is proven to fail on its break. Add a scenario to
 the list in `test/e2e/specs/scenarios.e2e.ts`. `phone: true` also runs it in
 the 390 px pass.
+
+## Proof map and findings
+
+- `.agents/skills/app/features/proof-map.json` names, for each of the 19 claims in its `required` list (money, approval, secret, and some privacy and subagent claims; not all), the related sabotage ids (a topic link: the suite catches them, not necessarily the claim's own cited test), or a written exemption. `npm run check:proof-map` (merge gate) fails when an id is not in the corpus or not in `baseline.json` `caught`.
+- `test/findings/<release>.json` holds the findings of a release review. Every S1 and S2 finding has a `test` ref that resolves, or a `waived` reason. The release lane runs `scripts/check-findings.mjs`.
+- The claims guard treats a cited test that loses an assertion, an expected value, or gains `toBeDefined`/`toBeTruthy` as a violation, not a note.
