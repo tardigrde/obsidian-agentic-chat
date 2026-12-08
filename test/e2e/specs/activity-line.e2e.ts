@@ -2,15 +2,14 @@ import { $, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import {
   allowApproval,
-  configureScriptedPlugin,
-  openChat,
   PENDING_APPROVAL,
   submitComposer,
   waitForApproval,
   waitForIdle,
   waitForTranscript,
 } from "../support/chat";
-import { clearScriptedTurns, installScriptedTurns, textTurn, toolBatch, toolTurn } from "../support/scripted-stream";
+import { text, tool, tools } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * The activity line and the inline approval card in real Obsidian.
@@ -30,23 +29,21 @@ describe("activity line and inline approval", function () {
       if (!app.vault.getAbstractFileByPath("Activity")) await app.vault.createFolder("Activity");
       for (const path of paths) if (!app.vault.getAbstractFileByPath(path)) await app.vault.create(path, `# ${path}`);
     }, NOTES);
-    await installScriptedTurns([
-      toolBatch("reads", [
+    await useGateway([
+      tools([
         { id: "a-r1", name: "read", args: { path: NOTES[0] } },
         { id: "a-r2", name: "read", args: { path: NOTES[1] } },
         { id: "a-f1", name: "fetch_url", args: { url: "https://vendors.example.com/pricing" } },
         { id: "a-r3", name: "read", args: { path: NOTES[2] } },
       ]),
-      textTurn("answer", "Read the three notes; the pricing page failed."),
-      toolTurn("write", "a-w1", "write", { path: WRITE_PATH, content: "# Plan" }),
-      textTurn("written", "Wrote the plan."),
+      text("Read the three notes; the pricing page failed."),
+      tool("write", { path: WRITE_PATH, content: "# Plan" }, { id: "a-w1" }),
+      text("Wrote the plan."),
     ]);
-    await configureScriptedPlugin("ask");
-    await openChat();
   });
 
   after(async function () {
-    await clearScriptedTurns();
+    await closeGateway();
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const folder = app.vault.getAbstractFileByPath("Activity");
       if (folder instanceof obsidian.TFolder) await app.vault.trash(folder, true);

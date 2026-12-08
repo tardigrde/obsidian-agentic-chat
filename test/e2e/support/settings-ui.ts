@@ -145,8 +145,7 @@ export async function selectSettingsTab(label: string): Promise<void> {
  * Obsidian picks (main or the settings popout), so every window is searched.
  */
 export async function clickConfirmModalButton(text: string, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  const clickInAnyWindow = async (): Promise<boolean> => {
     for (const handle of await browser.getWindowHandles()) {
       await browser.switchToWindow(handle);
       const clicked = await browser.execute((label) => {
@@ -158,15 +157,13 @@ export async function clickConfirmModalButton(text: string, timeoutMs = 5_000): 
         button?.click();
         return Boolean(button);
       }, text);
-      if (clicked) {
-        await focusSettingsWindow();
-        return;
-      }
+      if (clicked) return true;
     }
-    await browser.pause(200);
-  }
+    return false;
+  };
+  const found = await browser.waitUntil(clickInAnyWindow, { timeout: timeoutMs, interval: 200 }).catch(() => false);
   await focusSettingsWindow();
-  throw new Error(`Confirm modal button "${text}" did not appear`);
+  if (!found) throw new Error(`Confirm modal button "${text}" did not appear`);
 }
 
 /** Open every MCP server's Advanced fold; rows inside a closed fold have no rendered text. */
@@ -504,12 +501,10 @@ async function readSecretOnce(id: string): Promise<string> {
  * and observability specs this way). Every caller expects a non-empty value; waiting is the observation fix.
  */
 export async function readSecret(id: string, timeoutMs = 5_000): Promise<string> {
-  const deadline = Date.now() + timeoutMs;
-  let value = await readSecretOnce(id);
-  while (!value && Date.now() < deadline) {
-    await browser.pause(100);
-    value = await readSecretOnce(id);
-  }
+  let value = "";
+  await browser
+    .waitUntil(async () => Boolean((value = await readSecretOnce(id))), { timeout: timeoutMs, interval: 100 })
+    .catch(() => undefined);
   return value;
 }
 

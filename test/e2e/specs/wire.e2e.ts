@@ -1,7 +1,8 @@
 import { $, browser, expect } from "@wdio/globals";
 import { afterEach, before, describe, it } from "mocha";
-import { allowApproval, noteExists, openChat, readNote, sendPrompt, transcriptText, trashPaths, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
-import { FakeGateway, listenGateway, text, tool, type GatewayTurn } from "../../support/fake-gateway";
+import { allowApproval, noteExists, readNote, sendPrompt, transcriptText, trashPaths, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
+import { text, tool } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * The wire tier (plan B2): no scripted stream. The plugin talks to a fake
@@ -14,33 +15,6 @@ import { FakeGateway, listenGateway, text, tool, type GatewayTurn } from "../../
  * has no scripted-turn hook at all (`check` and `verify -- app --prod`, step
  * "production wire").
  */
-
-const PRICED = [{ id: "fake-model", pricing: { prompt: "0.00001", completion: "0.00002" } }];
-let close: (() => Promise<void>) | undefined;
-
-async function useGateway(turns: GatewayTurn[], basePath = "/v1"): Promise<FakeGateway> {
-  const gateway = new FakeGateway(turns, { models: PRICED });
-  const served = await listenGateway(gateway);
-  close = served.close;
-  await browser.executeObsidian(async ({ app }, baseUrl) => {
-    const plugin = (app as unknown as {
-      plugins: { plugins: Record<string, { settings: Record<string, unknown> & { approval: Record<string, unknown> }; saveSettings: () => Promise<void> }> };
-    }).plugins.plugins["agentic-chat"];
-    plugin.settings.provider = "openai-compatible";
-    plugin.settings.openaiCompatibleBaseUrl = baseUrl;
-    plugin.settings.openaiCompatibleModel = "fake-model";
-    plugin.settings.openaiCompatibleApiKey = "wire-key";
-    plugin.settings.approval = { ...plugin.settings.approval, mutating: "ask", perTool: {} };
-    await plugin.saveSettings();
-  }, `${served.origin}${basePath}`);
-  // Scripted turns from another spec would replace the wire: drop them, then start a new chat.
-  await browser.execute(() => {
-    delete (window as { __AGENTIC_CHAT_E2E_TURNS__?: unknown }).__AGENTIC_CHAT_E2E_TURNS__;
-  });
-  await browser.executeObsidianCommand("agentic-chat:new-conversation");
-  await openChat();
-  return gateway;
-}
 
 async function lastTurnMeta(): Promise<string> {
   return await browser.execute(() => {
@@ -65,8 +39,7 @@ describe("wire tier: a fake gateway at the wire", function () {
   });
 
   afterEach(async function () {
-    await close?.();
-    close = undefined;
+    await closeGateway();
   });
 
   it("answers over the wire and shows the tokens and the cost the gateway prices (release bundle)", async function () {
@@ -84,7 +57,7 @@ describe("wire tier: a fake gateway at the wire", function () {
   });
 
   it("keeps a 1.1 base URL that is the bare /chat/completions endpoint working (L1)", async function () {
-    const gateway = await useGateway([text("Root endpoint works.")], "/chat/completions");
+    const gateway = await useGateway([text("Root endpoint works.")], { basePath: "/chat/completions" });
     await sendPrompt("hello");
     await waitForTranscript("Root endpoint works.", 30_000);
     expect(gateway.chatRequests.map((request) => request.path)).toEqual(["/chat/completions"]);

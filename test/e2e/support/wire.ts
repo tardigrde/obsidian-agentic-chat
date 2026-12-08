@@ -1,0 +1,55 @@
+import { browser } from "@wdio/globals";
+import { FakeGateway, listenGateway, type GatewayTurn } from "../../support/fake-gateway";
+import { openChat } from "./chat";
+
+/**
+ * The wire seam for specs: a `FakeGateway` on 127.0.0.1 behind the production request path, with the
+ * plugin pointed at it. Call `useGateway` in `before` or in a test, and `closeGateway` in `after` or
+ * `afterEach`. The price is the one the unit helpers use (`GATEWAY_PRICE`). The plugin reads the price the
+ * gateway lists when a chat starts: a test that checks a cost keeps `newConversation` on.
+ */
+
+const PRICED = [{ id: "fake-model", context_length: 128_000, pricing: { prompt: "0.00001", completion: "0.00002" } }];
+let close: (() => Promise<void>) | undefined;
+
+export interface UseGatewayOptions {
+  /** The base path of the OpenAI-compatible URL. */
+  basePath?: string;
+  /** The mutating-tool policy. */
+  approval?: "ask" | "allow" | "deny";
+  /** Start a new chat after the setup. Default true. */
+  newConversation?: boolean;
+}
+
+export async function useGateway(turns: GatewayTurn[], options: UseGatewayOptions = {}): Promise<FakeGateway> {
+  await closeGateway();
+  const gateway = new FakeGateway(turns, { models: PRICED });
+  const served = await listenGateway(gateway);
+  close = served.close;
+  await browser.executeObsidian(
+    async ({ app }, args) => {
+      const plugin = (app as unknown as {
+        plugins: { plugins: Record<string, { settings: Record<string, unknown> & { approval: Record<string, unknown> }; saveSettings: () => Promise<void> }> };
+      }).plugins.plugins["agentic-chat"];
+      plugin.settings.provider = "openai-compatible";
+      plugin.settings.openaiCompatibleBaseUrl = args.baseUrl;
+      plugin.settings.openaiCompatibleModel = "fake-model";
+      plugin.settings.openaiCompatibleApiKey = "wire-key";
+      plugin.settings.approval = { ...plugin.settings.approval, mutating: args.approval, perTool: {} };
+      await plugin.saveSettings();
+    },
+    { baseUrl: `${served.origin}${options.basePath ?? "/v1"}`, approval: options.approval ?? "ask" },
+  );
+  // Scripted turns from another spec would replace the wire: drop them, then start a new chat.
+  await browser.execute(() => {
+    delete (window as { __AGENTIC_CHAT_E2E_TURNS__?: unknown }).__AGENTIC_CHAT_E2E_TURNS__;
+  });
+  if (options.newConversation !== false) await browser.executeObsidianCommand("agentic-chat:new-conversation");
+  await openChat();
+  return gateway;
+}
+
+export async function closeGateway(): Promise<void> {
+  await close?.();
+  close = undefined;
+}

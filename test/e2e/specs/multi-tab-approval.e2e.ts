@@ -1,55 +1,26 @@
 import { browser, expect, $ } from "@wdio/globals";
-import { PENDING_APPROVAL, allowApproval, openChat, waitForApproval } from "../support/chat";
+import { PENDING_APPROVAL, allowApproval, waitForApproval } from "../support/chat";
 import { after, before, describe, it } from "mocha";
-import { clearScriptedTurns, installScriptedTurns } from "../support/scripted-stream";
+import { held, text, tool, type FakeGateway } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 const MULTI_TAB_WRITE_PATH = "E2E-Multi-Tab-Write.md";
 
-async function configureSafe(): Promise<void> {
-  await browser.executeObsidian(async ({ app }) => {
-    const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
-    }).plugins?.plugins?.["agentic-chat"];
-    if (!plugin?.settings) throw new Error("plugin not found");
-    const s = plugin.settings as {
-      provider: string;
-      openrouterApiKey: string;
-      mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
-    };
-    s.provider = "openrouter";
-    s.openrouterApiKey = "e2e-scripted-key";
-    s.approval.mutating = "ask";
-    s.approval.perTool = {};
-    await plugin.saveSettings?.();
-  });
-}
-
 describe("multi-tab background approval (effort + notify+label)", function () {
+  let gateway: FakeGateway;
+
   before(async function () {
     await browser.executeObsidian(async ({ app, obsidian }, path) => {
       const file = app.vault.getAbstractFileByPath(path);
       if (file instanceof obsidian.TFile || file instanceof obsidian.TFolder) await app.vault.trash(file, true);
     }, MULTI_TAB_WRITE_PATH);
-    await installScriptedTurns([
-      {
-        label: "multi-tab write",
-        stopReason: "toolUse",
-        delayMs: 1200,
-        content: [{ type: "toolCall", id: "e2e-multi-tab-write", name: "write", arguments: { path: MULTI_TAB_WRITE_PATH, content: "multi-tab ok" } }],
-      },
-      { label: "multi-tab final", stopReason: "stop", content: [{ type: "text", text: "Wrote multi-tab note." }] },
-      {
-        label: "multi-tab write close",
-        stopReason: "toolUse",
-        delayMs: 1200,
-        content: [{ type: "toolCall", id: "e2e-multi-tab-write-close", name: "write", arguments: { path: "E2E-Multi-Tab-Close.md", content: "close" } }],
-      },
-      { label: "close final", stopReason: "stop", content: [{ type: "text", text: "Wrote close." }] },
+    // The write turns are held: the test switches tabs first, then lets the model answer.
+    gateway = await useGateway([
+      held(tool("write", { path: MULTI_TAB_WRITE_PATH, content: "multi-tab ok" }, { id: "e2e-multi-tab-write" })),
+      text("Wrote multi-tab note."),
+      held(tool("write", { path: "E2E-Multi-Tab-Close.md", content: "close" }, { id: "e2e-multi-tab-write-close" })),
+      text("Wrote close."),
     ]);
-    const ok = await configureSafe();
-    void ok;
-    await openChat();
   });
 
   it("renders effort muted inside the model pill", async function () {
@@ -111,6 +82,9 @@ describe("multi-tab background approval (effort + notify+label)", function () {
     });
     await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[1]?.click());
     await browser.waitUntil(async () => await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[1]?.classList.contains("is-active")), { timeout: 2_000 });
+    // Now the model answers with the write: the approval comes while tab two is in front.
+    await gateway.waitForRequests(1);
+    gateway.release();
     // The card waits in tab one's transcript; tab two shows none.
     await browser.waitUntil(async () => (await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[0]?.getAttribute("data-ac-state") ?? "")) === "needs-you", {
       timeout: 10_000,
@@ -182,6 +156,8 @@ describe("multi-tab background approval (effort + notify+label)", function () {
     });
     await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[1]?.click());
     await browser.waitUntil(async () => await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[1]?.classList.contains("is-active")), { timeout: 2_000 });
+    await gateway.waitForRequests(3);
+    gateway.release();
     await browser.waitUntil(async () => (await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[0]?.getAttribute("data-ac-state") ?? "")) === "needs-you", {
       timeout: 12_000,
       timeoutMsg: "tab one never asked for approval",
@@ -208,6 +184,6 @@ describe("multi-tab background approval (effort + notify+label)", function () {
         if (f instanceof obsidian.TFile || f instanceof obsidian.TFolder) await app.vault.trash(f, true);
       }
     }, [MULTI_TAB_WRITE_PATH, "E2E-Multi-Tab-Close.md"]);
-    await clearScriptedTurns();
+    await closeGateway();
   });
 });

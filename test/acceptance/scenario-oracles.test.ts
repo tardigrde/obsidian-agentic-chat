@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSession, checkVault, checkWire, diffVault, parseSession } from "../support/scenario-oracles";
+import { checkSession, checkSessionKeeps, checkVault, checkWire, diffVault, parseSession } from "../support/scenario-oracles";
 
 // Each oracle must fail on the break it exists for. A check that always
 // passes would make every scenario a lying test.
@@ -63,6 +63,27 @@ describe("session oracle", () => {
 
   it("throws on a line that is not JSON, so a torn file cannot pass", () => {
     expect(() => parseSession('{"type":"session"}\n{broken')).toThrow(/line 2 is not JSON/);
+  });
+});
+
+describe("session keeps oracle", () => {
+  const entry = (type: string, id: string) => ({ type, id });
+  const before = [entry("session", "h"), entry("message", "m1"), entry("file_checkpoint", "cp1"), entry("diagnostics", "d1"), entry("future_entry", "f1")];
+
+  it("passes when every listed entry is still there once", () => {
+    const after = [...before, entry("message", "m2")];
+    expect(checkSessionKeeps(before, after, ["file_checkpoint", "diagnostics"])).toEqual([]);
+  });
+
+  it("fails when a file does not hold an entry of a listed type any more", () => {
+    const after = before.filter((item) => item.id !== "cp1");
+    expect(checkSessionKeeps(before, after, ["file_checkpoint", "diagnostics"])).toEqual([expect.stringContaining("cp1")]);
+  });
+
+  it("fails on an entry that is there twice, and ignores types that are not listed", () => {
+    const after = [...before, entry("diagnostics", "d1")].filter((item) => item.id !== "f1");
+    expect(checkSessionKeeps(before, after, ["diagnostics"])).toEqual([expect.stringContaining("d1")]);
+    expect(checkSessionKeeps(before, after, ["file_checkpoint"])).toEqual([]);
   });
 });
 

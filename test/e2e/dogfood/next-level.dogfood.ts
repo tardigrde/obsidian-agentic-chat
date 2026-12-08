@@ -14,6 +14,7 @@ import {
   toolBatch,
   type ScriptedTurn,
 } from "../support/scripted-stream";
+import { noteExists, openChat, readNote, submitComposer as sendPrompt } from "../support/chat";
 
 const TURN_TIMEOUT_MS = Number(process.env.DOGFOOD_TURN_TIMEOUT_MS || 120_000);
 const MANIFEST_PATH = process.env.DOGFOOD_FIXTURE_MANIFEST?.trim() ?? "";
@@ -309,28 +310,12 @@ async function reloadPlugin(): Promise<void> {
   await openChat();
 }
 
-async function openChat(): Promise<void> {
-  await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await $('[data-ac="view"]').waitForExist();
-}
-
 async function openNote(path: string): Promise<void> {
   await browser.executeObsidian(async ({ app, obsidian }, notePath) => {
     const file = app.vault.getAbstractFileByPath(notePath);
     if (!(file instanceof obsidian.TFile)) throw new Error(`note missing: ${notePath}`);
     await app.workspace.getLeaf(false).openFile(file);
   }, path);
-}
-
-async function sendPrompt(prompt: string): Promise<void> {
-  await browser.execute((value) => {
-    const textarea = document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]');
-    const send = document.querySelector<HTMLButtonElement>('[data-ac="send"]');
-    if (!textarea || !send) throw new Error("agentic-chat composer is not mounted");
-    textarea.value = value;
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    send.click();
-  }, prompt);
 }
 
 async function runPrompt(prompt: string): Promise<void> {
@@ -489,18 +474,6 @@ async function latestSessionText(): Promise<string> {
     const latest = listing.files.filter((file) => file.endsWith(".jsonl")).sort().at(-1);
     return latest ? await app.vault.adapter.read(latest) : "";
   });
-}
-
-async function noteExists(path: string): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }, notePath) => app.vault.getAbstractFileByPath(notePath) != null, path);
-}
-
-async function readNote(path: string): Promise<string> {
-  return await browser.executeObsidian(async ({ app, obsidian }, notePath) => {
-    const file = app.vault.getAbstractFileByPath(notePath);
-    if (!(file instanceof obsidian.TFile)) return "";
-    return await app.vault.read(file);
-  }, path);
 }
 
 describe("agentic-chat next-level dogfood", function () {

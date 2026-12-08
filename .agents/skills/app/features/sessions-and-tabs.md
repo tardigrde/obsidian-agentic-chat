@@ -6,12 +6,12 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 
 | ID | Claim | Status | Tests |
 |---|---|---|---|
-| SESS-1 | The tab strip holds up to five chats, and a narrow pane puts the other tabs in a +N menu. | agreed 2026-12-04 | `test/e2e/specs/tabs-v2.e2e.ts#holds five tabs; in a 360px pane the rest go into the +N menu` |
+| SESS-1 | The tab strip holds up to five chats, and a narrow pane puts the other tabs in a +N menu. | agreed 2026-12-04 | `test/e2e/specs/tabs.e2e.ts#holds five tabs; in a 360px pane the rest go into the +N menu` |
 | SESS-2 | Stop in one tab ends only that tab, and the other tab keeps working. | agreed 2026-12-04 | `test/e2e/specs/two-tab-stop.e2e.ts#stopping one tab does not abort the other tab's turn` |
-| SESS-3 | A tab rename survives a reload, and the conversation name does not change. | agreed 2026-12-04 | `test/e2e/specs/tabs-v2.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` |
-| SESS-4 | An empty rename clears the label, so the tab shows its number again. | agreed 2026-12-04 | `test/e2e/specs/tabs-v2.e2e.ts#clears a label with an empty name, so the tab shows its number again` |
+| SESS-3 | A tab rename survives a reload, and the conversation name does not change. | agreed 2026-12-04 | `test/e2e/specs/tabs.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` |
+| SESS-4 | An empty rename clears the label, so the tab shows its number again. | agreed 2026-12-04 | `test/e2e/specs/tabs.e2e.ts#clears a label with an empty name, so the tab shows its number again` |
 | SESS-5 | `/sessions` opens your conversation history, where you can search, rename, load, and delete a conversation. | agreed 2026-12-04 | `test/e2e/specs/runtime-behavior.e2e.ts#reopens, renames, and deletes persisted sessions without a model call` |
-| SESS-6 | Deleting a conversation asks for confirmation first. | agreed 2026-12-04 | `test/e2e/specs/chaos-polish.e2e.ts#asks before it deletes a conversation` |
+| SESS-6 | Deleting a conversation asks for confirmation first. | agreed 2026-12-04 | `test/e2e/specs/session-delete-tabs.e2e.ts#asks before it deletes a conversation` |
 | SESS-7 | If you delete a conversation that another tab has open, that tab keeps a valid conversation. | agreed 2026-12-04 | `test/e2e/specs/session-delete-tabs.e2e.ts#a tab whose conversation is deleted from another tab keeps a valid, listed session` |
 | SESS-8 | The conversation history stays usable at phone width. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` |
 | SESS-9 | The arrow keys, Home, and End move between tabs. | agreed 2026-12-04 | `test/ui/tab-strip.test.ts#Left, Right, Home, and End move and activate, wrapping at the ends` |
@@ -66,18 +66,18 @@ await $(".agentic-chat-session-list").waitForExist();
 
 | entry point | source | proof | status |
 |---|---|---|---|
-| Tab strip renders | `src/ui/chat-view.ts#syncTabStrip` | `test/e2e/specs/tabs-v2.e2e.ts#puts the tabs in a header row above the transcript` | `covered` |
-| Rename a tab (double-click; label persists, name stays) | `src/ui/tab-strip.ts#beginRename` | `test/e2e/specs/tabs-v2.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` | `covered` |
-| Rename from the tab menu; Esc cancels | `src/ui/tab-strip.ts#renderMenu` | `test/e2e/specs/tabs-v2.e2e.ts#renames the current tab from the menu; Esc cancels` | `covered` |
-| Long-press rename on touch | `src/ui/tab-strip.ts#wireLongPress` | `test/e2e/specs/tabs-v2.e2e.ts#long-press renames on touch, and the close button is only in the menu there` (synthetic touch pointer event) | `partial` |
-| Five tabs, `+N` overflow menu | `src/ui/tab-strip.ts#layout` | `test/e2e/specs/tabs-v2.e2e.ts#holds five tabs; in a 360px pane the rest go into the +N menu` | `covered` |
-| Tab label is its own JSONL field | `src/session/session-manager.ts#appendTabLabel` | `test/unit/session/session-tab-label.test.ts#stores the label as a tab_label entry and keeps the session name` (unit); the reload half is in `test/e2e/specs/tabs-v2.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` | `partial` |
+| Tab strip renders | `src/ui/chat-view.ts#syncTabStrip` | `test/e2e/specs/tabs.e2e.ts#puts the tabs in a header row above the transcript` | `covered` |
+| Rename a tab (double-click; label persists, name stays) | `src/ui/tab-strip.ts#beginRename` | `test/e2e/specs/tabs.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` | `covered` |
+| Rename from the tab menu; Esc cancels | `src/ui/tab-strip.ts#renderMenu` | `test/e2e/specs/tabs.e2e.ts#renames the current tab from the menu; Esc cancels` | `covered` |
+| Long-press rename on touch | `src/ui/tab-strip.ts#wireLongPress` | `test/e2e/specs/tabs.e2e.ts#long-press renames on touch, and the close button is only in the menu there` (synthetic touch pointer event) | `partial` |
+| Five tabs, `+N` overflow menu | `src/ui/tab-strip.ts#layout` | `test/e2e/specs/tabs.e2e.ts#holds five tabs; in a 360px pane the rest go into the +N menu` | `covered` |
+| Tab label is its own JSONL field | `src/session/session-manager.ts#appendTabLabel` | `test/unit/session/session-tab-label.test.ts#stores the label as a tab_label entry and keeps the session name` (unit); the reload half is in `test/e2e/specs/tabs.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` | `partial` |
 | `+` adds a tab | `src/ui/chat-tabs.ts#addTab` | `test/e2e/specs/multi-tab-approval.e2e.ts#keeps a background tab's approval in that tab with an orange dot (no auto-switch)` | `covered` |
 | Switch between tabs | `src/ui/chat-view.ts#switchToTab` | `test/e2e/specs/multi-tab-approval.e2e.ts#keeps a background tab's approval in that tab with an orange dot (no auto-switch)` | `covered` |
 | Status dot on a tab (most urgent wins) | `src/ui/tab-status.ts#tabStatus` | `test/unit/chat-ui/tab-status.test.ts#picks one status per tab, most urgent first` (unit only) | `partial` |
 | Needs-you tab dot | `src/ui/tab-strip.ts#renderTab` | `test/e2e/specs/multi-tab-approval.e2e.ts#keeps a background tab's approval in that tab with an orange dot (no auto-switch)` | `covered` |
 | `+N` dot shows the most urgent hidden status | `src/ui/tab-strip.ts#renderOverflowButton` | `test/ui/tab-strip.test.ts#hidden tabs go into +N, and its dot shows the most urgent hidden status` (happy-dom, stubbed widths) | `partial` |
-| Arrow keys, Home, End move and activate (roving tabindex) | `src/ui/tab-strip.ts#onTabKey` | `test/ui/tab-strip.test.ts#Left, Right, Home, and End move and activate, wrapping at the ends`; focus ring: `test/e2e/specs/tabs-v2.e2e.ts#keyboard focus on a tab shows its ring inside the strip, not clipped` | `covered` |
+| Arrow keys, Home, End move and activate (roving tabindex) | `src/ui/tab-strip.ts#onTabKey` | `test/ui/tab-strip.test.ts#Left, Right, Home, and End move and activate, wrapping at the ends`; focus ring: `test/e2e/specs/tabs.e2e.ts#keyboard focus on a tab shows its ring inside the strip, not clipped` | `covered` |
 | Delete closes the focused tab | `src/ui/tab-strip.ts#onTabKey` | `test/ui/tab-strip.test.ts#Delete closes the focused tab from the keyboard (when more than one is open)` (happy-dom) | `partial` |
 | A rename follows its tab when tabs change | `src/ui/tab-strip.ts#render` | `test/ui/tab-strip.test.ts#a rename follows its tab when an earlier tab closes, and the strip does not freeze` (happy-dom) | `partial` |
 | `x` closes a tab | `src/ui/tab-strip.ts#renderTab` | `test/e2e/specs/multi-tab-approval.e2e.ts#settles the pending card and drops the dot when the background tab is closed` (calls `closeTab`, does not click `x`) | `partial` |
@@ -106,7 +106,7 @@ await $(".agentic-chat-session-list").waitForExist();
 | A slow append stays in its original session file | `src/session/session-manager.ts#appendEntry` | `test/unit/session/session-invariants.test.ts#does not append a slow entry to the new session after a swap` | `partial` |
 | Do not open one session in two tabs | `src/ui/slash/session.ts#exportSession` | no committed check | `NONE` |
 | History modal at phone width | `src/ui/session-list-modal.ts#onOpen` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
-| Delete asks to confirm | `src/ui/session-list-modal.ts#confirmDelete` | `test/e2e/specs/chaos-polish.e2e.ts#asks before it deletes a conversation`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
+| Delete asks to confirm | `src/ui/session-list-modal.ts#confirmDelete` | `test/e2e/specs/session-delete-tabs.e2e.ts#asks before it deletes a conversation`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
 
 ## Gotchas
 

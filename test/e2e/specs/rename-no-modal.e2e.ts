@@ -1,14 +1,8 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { openChat, sendPrompt, readNote, noteExists } from "../support/chat";
-import {
-  clearScriptedTurns,
-  installScriptedTurns,
-  releaseScriptedTurns,
-  scriptedCallLabels,
-  textTurn,
-  toolTurn,
-} from "../support/scripted-stream";
+import { sendPrompt, readNote, noteExists } from "../support/chat";
+import { text, tool, type FakeGateway } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * `rename` must not open Obsidian's "Update links?" modal. With
@@ -20,29 +14,6 @@ import {
 const OLD_PATH = "Old.md";
 const NEW_PATH = "New.md";
 const SOURCE_PATH = "Source.md";
-
-async function configurePlugin(): Promise<boolean> {
-  return await browser.executeObsidian(async ({ app }) => {
-    const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
-    }).plugins?.plugins?.["agentic-chat"];
-    if (!plugin?.settings) return false;
-    const settings = plugin.settings as {
-      provider: string;
-      openrouterApiKey: string;
-      mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
-      web: { enabled: boolean };
-    };
-    settings.provider = "openrouter";
-    settings.openrouterApiKey = "e2e-scripted-key";
-    settings.approval.mutating = "allow";
-    settings.approval.perTool = {};
-    settings.web.enabled = false;
-    await plugin.saveSettings?.();
-    return true;
-  });
-}
 
 async function setAlwaysUpdateLinks(value: boolean): Promise<void> {
   await browser.executeObsidian(async ({ app }, next) => {
@@ -109,18 +80,13 @@ async function dismissOpenModals(): Promise<void> {
 }
 
 describe("agentic-chat rename without link modal", function () {
+  let gateway: FakeGateway;
+
   before(async function () {
-    await installScriptedTurns([
-      toolTurn("rename", "e2e-rename", "rename", { path: OLD_PATH, newPath: NEW_PATH }),
-      textTurn("done", "Renamed."),
-    ]);
-    const configured = await configurePlugin();
-    if (!configured) throw new Error("agentic-chat plugin not found in the test vault");
-    await openChat();
+    gateway = await useGateway([tool("rename", { path: OLD_PATH, newPath: NEW_PATH }, { id: "e2e-rename" }), text("Renamed.")], { approval: "allow" });
   });
 
   after(async function () {
-    await releaseScriptedTurns(true);
     await dismissOpenModals();
     await browser.executeObsidian(async ({ app, obsidian }, paths) => {
       for (const path of paths) {
@@ -129,7 +95,7 @@ describe("agentic-chat rename without link modal", function () {
       }
     }, [OLD_PATH, NEW_PATH, SOURCE_PATH]);
     await setAlwaysUpdateLinks(true);
-    await clearScriptedTurns();
+    await closeGateway();
   });
 
   it("renames with backlinks while auto-update is off, without opening a modal", async function () {
@@ -140,9 +106,9 @@ describe("agentic-chat rename without link modal", function () {
 
     await sendPrompt("Rename Old.md to New.md.");
 
-    await browser.waitUntil(async () => (await scriptedCallLabels()).includes("rename"), {
+    await browser.waitUntil(async () => gateway.chatRequests.length >= 1, {
       timeout: 15_000,
-      timeoutMsg: "the scripted rename turn never started",
+      timeoutMsg: "the model was never asked",
     });
     // The modal opens during the tool call. Wait until the call either finished
     // or blocked, then give the modal a settle window before asserting.
@@ -156,12 +122,14 @@ describe("agentic-chat rename without link modal", function () {
     // A blocking link modal would hang the turn, so the turn must end first.
     await waitForTurnEnd();
     expect(await $(".modal-container").isExisting()).toBe(false);
-    expect(await scriptedCallLabels()).toContain("rename");
+    // The model got the rename result back: the tool call ran to its end.
+    const followUp = gateway.chatRequests[1]?.body?.messages as Array<{ role: string; tool_call_id?: string }> | undefined;
+    expect(followUp?.some((message) => message.role === "tool" && message.tool_call_id === "e2e-rename")).toBe(true);
     expect(await noteExists(NEW_PATH)).toBe(true);
     expect(await noteExists(OLD_PATH)).toBe(false);
     expect(await readNote(SOURCE_PATH)).toContain("[[New]]");
     // The one-off toggle must not change the user's preference.
     expect(await alwaysUpdateLinks()).toBe(false);
-    expect(await scriptedCallLabels()).toEqual(["rename", "done"]);
+    expect(gateway.chatRequests).toHaveLength(2);
   });
 });

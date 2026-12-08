@@ -17,7 +17,7 @@ import {
   waitForIdle,
   waitForTranscript,
 } from "../support/chat";
-import { composerHitTest } from "../support/layout";
+import { composerHitTest, settleUi } from "../support/layout";
 import { expectUserSees } from "../support/visible";
 import { installScriptedTurns, releaseScriptedTurns, scriptedCallLabels, textTurn, toolTurn } from "../support/scripted-stream";
 import {
@@ -233,17 +233,17 @@ describe("agentic-chat smoke", function () {
       // Before U7 #4 this opened as a dashed "ACTIVE" chip that ate a composer row on a phone.
       await openNote("Welcome.md", "# Welcome\nSmoke context.");
       await waitActiveFile("Welcome.md");
-      await browser.pause(300);
+      await settleUi();
       expect(await activeChipText()).toBeNull();
 
       await openNote(PRIVATE_NOTE, "# Secret\nNever attach.");
       await waitActiveFile(PRIVATE_NOTE);
-      await browser.pause(300);
+      await settleUi();
       expect(await activeChipText()).toBeNull();
 
       await openNote("AGENTS.md", "# Standing Instructions\nLoaded implicitly.");
       await waitActiveFile("AGENTS.md");
-      await browser.pause(300);
+      await settleUi();
       expect(await activeChipText()).toBeNull();
     } finally {
       await trashPaths([PRIVATE_NOTE, "Private", "AGENTS.md"]);

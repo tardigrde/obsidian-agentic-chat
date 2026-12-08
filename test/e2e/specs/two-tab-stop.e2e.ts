@@ -1,27 +1,8 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { clearScriptedTurns, installScriptedTurns, releaseScriptedTurns } from "../support/scripted-stream";
-import { openChat, submitComposer as sendPrompt } from "../support/chat";
-
-async function configureSafe(): Promise<void> {
-  await browser.executeObsidian(async ({ app }) => {
-    const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
-    }).plugins?.plugins?.["agentic-chat"];
-    if (!plugin?.settings) throw new Error("plugin not found");
-    const s = plugin.settings as {
-      provider: string;
-      openrouterApiKey: string;
-      mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
-    };
-    s.provider = "openrouter";
-    s.openrouterApiKey = "e2e-scripted-key";
-    s.approval.mutating = "ask";
-    s.approval.perTool = {};
-    await plugin.saveSettings?.();
-  });
-}
+import { held, text, type FakeGateway } from "../../support/fake-gateway";
+import { submitComposer as sendPrompt } from "../support/chat";
+import { closeGateway, useGateway } from "../support/wire";
 
 async function selectTab(index: number): Promise<void> {
   await browser.execute((target) => {
@@ -73,23 +54,10 @@ async function abortTab(index: number): Promise<void> {
 }
 
 describe("two-tab Stop", function () {
+  let gateway: FakeGateway;
+
   before(async function () {
-    await installScriptedTurns([
-      {
-        label: "tab one slow",
-        stopReason: "stop",
-        hold: true,
-        content: [{ type: "text", text: "Tab one finished" }],
-      },
-      {
-        label: "tab two slow",
-        stopReason: "stop",
-        hold: true,
-        content: [{ type: "text", text: "Tab two should stop" }],
-      },
-    ]);
-    await configureSafe();
-    await openChat();
+    gateway = await useGateway([held(text("Tab one finished")), held(text("Tab two should stop"))]);
   });
 
   it("stopping one tab does not abort the other tab's turn", async function () {
@@ -98,17 +66,10 @@ describe("two-tab Stop", function () {
     await sendPrompt("start tab one slow turn");
     const tabOneStop = await $('[data-ac="stop"]');
     await tabOneStop.waitForDisplayed({ timeout: 5_000, timeoutMsg: "tab one never started streaming" });
-    // Tab one's call takes the first scripted turn; tab two's call takes the next.
-    await browser.waitUntil(
-      async () =>
-        await browser.execute(() => {
-          return (window as typeof window & { __AGENTIC_CHAT_E2E_CALLS__?: number }).__AGENTIC_CHAT_E2E_CALLS__ ?? 0;
-        }) >= 1,
-      { timeout: 5_000, timeoutMsg: "tab one's scripted call did not start" },
-    );
+    // Tab one's request takes the first turn; tab two's request takes the next.
+    await gateway.waitForRequests(1);
 
-    // Create the second tab after tab one's call is in flight, so its service
-    // starts at the second scripted turn instead of reusing the first.
+    // Create the second tab after tab one's request is in flight, so tab two asks second.
     await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="tab-add"]')?.click());
     await browser.waitUntil(
       async () =>
@@ -143,7 +104,13 @@ describe("two-tab Stop", function () {
     );
 
     // Release both held answers: tab one's lands, the stopped tab's does not.
-    await releaseScriptedTurns(true);
+    await gateway.waitForRequests(2);
+    gateway.release(1);
+    try {
+      gateway.release(2);
+    } catch {
+      // The stopped tab's request was closed by the abort.
+    }
     await selectTab(0);
     await browser.waitUntil(
       async () => (await tabTranscript(0)).includes("Tab one finished"),
@@ -163,6 +130,6 @@ describe("two-tab Stop", function () {
   });
 
   after(async function () {
-    await clearScriptedTurns();
+    await closeGateway();
   });
 });
