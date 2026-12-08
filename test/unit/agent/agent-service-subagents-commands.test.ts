@@ -1,20 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
-import { type StreamFn } from "@earendil-works/pi-agent-core";
-import { cannedStreamFn, scriptedStreamFn, makeService } from "../../support/agent-service-harness";
+import { costOf, makeGatewayService } from "../../support/agent-service-harness";
+import { onlyWhen, text, tool } from "../../support/fake-gateway";
+
+const PROMPT = "Use a subagent to check my inbox";
+const has = (body: Record<string, unknown> | undefined, needle: string): boolean => JSON.stringify(body ?? {}).includes(needle);
 
 describe("AgentService", () => {
   it("dispatches a subagent, folds child usage into the session, and exposes subagents", async () => {
-    const streamFn = scriptedStreamFn([
-      // Parent turn 1: ask to dispatch the explorer subagent (S8 single role).
-      { content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "summarize the inbox" } }], stopReason: "toolUse" },
-      // Child turn: the explorer's reply (same injected stream serves the child).
-      { content: [{ type: "text", text: "Inbox has 3 open threads." }], stopReason: "stop" },
-      // Parent turn 2: the dispatch returned at once (U5 #1). The child finished
-      // first, so its report was steered into this same turn.
-      { content: [{ type: "text", text: "All done." }], stopReason: "stop" },
-    ]);
-    const { service } = makeService(streamFn);
-    await service.sendPrompt("Use a subagent to check my inbox");
+    // A parent and its child ask at the same time: each turn goes to the request it belongs to, not by arrival order.
+    const parentUsage = { prompt_tokens: 10, completion_tokens: 5 };
+    const childUsage = { prompt_tokens: 20, completion_tokens: 7 };
+    const finalUsage = { prompt_tokens: 30, completion_tokens: 9 };
+    const { service } = await makeGatewayService({
+      turns: [
+        // Parent turn 1: ask to dispatch the explorer subagent (S8 single role).
+        onlyWhen((body) => has(body, PROMPT) && !has(body, "Started subagent"), tool("subagent", { agent: "explorer", task: "summarize the inbox" }, { id: "call-1", usage: parentUsage })),
+        // Child turn: the explorer's reply.
+        onlyWhen((body) => !has(body, PROMPT), text("Inbox has 3 open threads.", { usage: childUsage })),
+        // Parent turn 2: the dispatch returned at once (U5 #1). The child finished
+        // first, so its report was steered into this same turn.
+        onlyWhen((body) => has(body, PROMPT) && has(body, "Started subagent"), text("All done.", { usage: finalUsage })),
+      ],
+    });
+    await service.sendPrompt(PROMPT);
     await vi.waitFor(() => expect(service.getMessages().some((message) => message.role === "user" && JSON.stringify(message.content).includes("<subagent_report"))).toBe(true));
     await vi.waitFor(() => expect(service.isStreaming()).toBe(false));
 
@@ -27,23 +35,25 @@ describe("AgentService", () => {
     expect(resultText).toContain('Started subagent "explorer" as sa-1');
     const report = service.getMessages().find((message) => message.role === "user" && JSON.stringify(message.content).includes("<subagent_report"));
     expect(JSON.stringify(report?.content)).toContain("Inbox has 3 open threads.");
-    // Two parent model calls (2 each) plus the child's usage, counted from its report (2).
-    expect(service.getSessionUsage().totalTokens).toBe(6);
+    // Two parent model calls plus the child's usage, counted from its report, at the listed price.
+    const usage = service.getSessionUsage();
+    expect(usage.totalTokens).toBe(15 + 27 + 39);
+    expect(usage.cost.total).toBeCloseTo(costOf(parentUsage) + costOf(childUsage) + costOf(finalUsage), 10);
   });
 
   it("exposes the deep-research skill only when web access is enabled", async () => {
-    const off = makeService(cannedStreamFn("hi"));
+    const off = await makeGatewayService({ turns: [] });
     await off.service.initialize();
     expect(off.service.getSkills().map((skill) => skill.name)).not.toContain("deep-research");
 
-    const on = makeService(cannedStreamFn("hi"));
+    const on = await makeGatewayService({ turns: [] });
     on.settings.web = { ...on.settings.web, enabled: true };
     await on.service.initialize();
     expect(on.service.getSkills().map((skill) => skill.name)).toContain("deep-research");
   });
 
   it("lists available subagents (and hints a skill) for an unknown /agent name", async () => {
-    const { service, settings } = makeService(cannedStreamFn("unused"));
+    const { service, settings } = await makeGatewayService({ turns: [] });
     settings.web = { ...settings.web, enabled: true }; // load the deep-research skill
     await service.initialize();
 
@@ -55,32 +65,28 @@ describe("AgentService", () => {
   });
 
   it("refuses /agent when the approval settings deny the subagent tool, without a model call (#541)", async () => {
-    let calls = 0;
-    const canned = cannedStreamFn("unused");
-    const { service, settings } = makeService(((...args: Parameters<StreamFn>) => {
-      calls += 1;
-      return canned(...args);
-    }) as StreamFn);
+    const { service, settings, gateway } = await makeGatewayService({ turns: [text("unused")] });
     settings.approval = { ...settings.approval, perTool: { subagent: "deny" } };
     await service.initialize();
 
     await service.invokeAgent("explorer", "summarize the inbox");
     expect(service.getError()).toMatch(/Subagents are denied by your approval settings/);
-    expect(calls).toBe(0);
+    expect(gateway.chatRequests).toHaveLength(0);
   });
 
   it("runs a resolved command plan as a prompt and surfaces an unresolved one as an error", async () => {
-    const { service } = makeService(cannedStreamFn("noted"));
+    const { service, gateway } = await makeGatewayService({ turns: [text("noted")] });
     await service.initialize();
 
     await service.invokeSkill("missing");
     expect(service.getError()).toBe('No skill named "missing".');
     expect(service.getMessages()).toEqual([]);
+    expect(gateway.chatRequests).toHaveLength(0);
 
     await service.invokeInstruction("Prefer concise updates.");
     expect(service.getError()).toBeUndefined();
     const prompt = service.getMessages().find((message) => message.role === "user");
     expect(JSON.stringify(prompt)).toContain("Prefer concise updates.");
+    expect(JSON.stringify(gateway.chatRequests[0]?.body)).toContain("Prefer concise updates.");
   });
-
 });

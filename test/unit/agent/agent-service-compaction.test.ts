@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { type App } from "obsidian";
-import { type Model, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { type AgentMessage, type StreamFn } from "@earendil-works/pi-agent-core";
-import { AgentService } from "../../../src/agent/agent-service";
+import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type AgentCompactionRuntime } from "../../../src/agent/compaction-runtime";
 import { isSummaryMessage } from "../../../src/agent/compaction";
-import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { parseSessionEntries } from "../../../src/session/jsonl";
-import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
-import { cannedStreamFn, persistedActionAuditEvents, makeService, minimalApp } from "../../support/agent-service-harness";
+import { makeGatewayService, persistedActionAuditEvents, type GatewayServiceOptions } from "../../support/agent-service-harness";
+import { text } from "../../support/fake-gateway";
+
+/** A reply that reports a 110k-token prompt: enough to fill a 128k window with the large prompts below. */
+const BIG_USAGE = { prompt_tokens: 110_000, completion_tokens: 100 };
+/** Plenty of "ok" replies: each test sends a handful of prompts, and the gateway counts the requests. */
+const replies = (usage?: { prompt_tokens: number; completion_tokens: number }) => Array.from({ length: 8 }, () => text("ok", usage ? { usage } : {}));
+
+/**
+ * The OpenRouter path with an id absent from the catalog: a synthesized model
+ * with the default 128k window, so compaction has a context to fill.
+ */
+const compactionService = (options: Partial<GatewayServiceOptions> = {}) =>
+  makeGatewayService({ provider: "openrouter", turns: replies(), ...options, settings: { openrouterModel: "test/compaction-model", ...options.settings } });
 
 describe("AgentService", () => {
   it("auto-compacts old turns once the context window fills, preserving usage", async () => {
@@ -18,48 +25,9 @@ describe("AgentService", () => {
     // separate so the test still proves dropped usage is preserved.
     const firstPrompt = `first ${"word ".repeat(50_000)}`;
     const secondPrompt = `second ${"word ".repeat(50_000)}`;
-    const bigUsageStream: StreamFn = ((model: Model<"openai-completions">) => {
-      const stream = createAssistantMessageEventStream();
-      const message = {
-        role: "assistant" as const,
-        content: [{ type: "text" as const, text: "ok" }],
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        usage: {
-          input: 110_000,
-          output: 100,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 110_100,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop" as const,
-        timestamp: Date.now(),
-      };
-      queueMicrotask(() => {
-        stream.push({ type: "start", partial: { ...message, content: [] } });
-        stream.push({ type: "done", reason: "stop", message });
-        stream.end(message);
-      });
-      return stream;
-    }) as unknown as StreamFn;
-
-    const settings: AgenticChatSettings = {
-      ...DEFAULT_SETTINGS,
-      openrouterApiKey: "test-key",
-      // An id absent from pi's catalog → synthesized model with the default 128k window.
-      openrouterModel: "test/compaction-model",
-    };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     let summarizeCalls = 0;
-    const service = new AgentService({
-      app: { vault: { on: () => ({}), offref: () => {} }, workspace: {} } as unknown as App,
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: bigUsageStream,
+    const { service, adapter, settings, gateway } = await compactionService({
+      turns: replies(BIG_USAGE),
       summarize: async () => {
         summarizeCalls += 1;
         return "Summary of earlier turns.";
@@ -78,71 +46,27 @@ describe("AgentService", () => {
     expect(isSummaryMessage(messages[0])).toBe(true);
     // The first turn was folded into the summary, not left verbatim.
     expect(messages.some((m) => JSON.stringify(m).includes('"first"'))).toBe(false);
+    // The third request carried the summary, not the first prompt (what the model was sent).
+    expect(JSON.stringify(gateway.chatRequests[2]?.body)).toContain("Summary of earlier turns.");
+    expect(JSON.stringify(gateway.chatRequests[2]?.body)).not.toContain("first word");
     // 3 turns × 110_100 totalTokens, with the dropped turn folded into the session total.
     expect(service.getSessionUsage().totalTokens).toBe(330_300);
 
     // The compacted usage is carried on the summary message, so reloading the
     // session from disk into a fresh service preserves the total and the count.
     const path = service.getSessionInfo()?.path as string;
-    const reloaded = new AgentService({
-      app: { vault: { on: () => ({}), offref: () => {} }, workspace: {} } as unknown as App,
-      getSettings: () => settings,
-      sessionManager: new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry()),
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: bigUsageStream,
-      summarize: async () => "unused",
-    });
-    await reloaded.loadSession(path);
-    expect(reloaded.getCompactionCount()).toBe(1);
-    expect(reloaded.getSessionUsage().totalTokens).toBe(330_300);
+    const reloaded = await compactionService({ turns: [], sharedGateway: gateway, adapter, settings, summarize: async () => "unused" });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getCompactionCount()).toBe(1);
+    expect(reloaded.service.getSessionUsage().totalTokens).toBe(330_300);
   });
 
   it("reloads the persisted transcript when compaction cannot replace the live agent", async () => {
     const firstPrompt = `first ${"word ".repeat(50_000)}`;
     const secondPrompt = `second ${"word ".repeat(50_000)}`;
-    let streamCalls = 0;
-    const bigUsageStream: StreamFn = ((model: Model<"openai-completions">) => {
-      streamCalls += 1;
-      const stream = createAssistantMessageEventStream();
-      const message = {
-        role: "assistant" as const,
-        content: [{ type: "text" as const, text: "ok" }],
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        usage: {
-          input: 110_000,
-          output: 100,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 110_100,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop" as const,
-        timestamp: Date.now(),
-      };
-      queueMicrotask(() => {
-        stream.push({ type: "start", partial: { ...message, content: [] } });
-        stream.push({ type: "done", reason: "stop", message });
-        stream.end(message);
-      });
-      return stream;
-    }) as unknown as StreamFn;
-
-    const settings: AgenticChatSettings = {
-      ...DEFAULT_SETTINGS,
-      openrouterApiKey: "test-key",
-      openrouterModel: "test/compaction-model",
-    };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     let summarizeCalls = 0;
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: bigUsageStream,
+    const { service, adapter, gateway } = await compactionService({
+      turns: replies(BIG_USAGE),
       summarize: async () => {
         summarizeCalls += 1;
         return "Summary written before the replace failed.";
@@ -151,7 +75,7 @@ describe("AgentService", () => {
 
     await service.sendPrompt(firstPrompt);
     await service.sendPrompt(secondPrompt);
-    expect(streamCalls).toBe(2);
+    expect(gateway.chatRequests).toHaveLength(2);
 
     // Simulate the agent replacement failing after the JSONL rewrite succeeds.
     const conversation = (service as unknown as {
@@ -169,16 +93,17 @@ describe("AgentService", () => {
 
     await service.sendPrompt("third");
     expect(failedOnce).toBe(true);
-    expect(streamCalls).toBe(3);
+    expect(gateway.chatRequests).toHaveLength(3);
     expect(summarizeCalls).toBe(1);
     expect(service.getMessages()[0] && isSummaryMessage(service.getMessages()[0])).toBe(true);
 
     // The next turn must continue from the persisted, compacted session rather
     // than the stale in-memory transcript or a second summary.
     await service.sendPrompt("fourth");
-    expect(streamCalls).toBe(4);
+    expect(gateway.chatRequests).toHaveLength(4);
     expect(service.getCompactionCount()).toBe(1);
     expect(service.getMessages().some((message) => JSON.stringify(message).includes("first"))).toBe(false);
+    expect(JSON.stringify(gateway.chatRequests[3]?.body)).not.toContain("first word");
     const path = service.getSessionInfo()?.path as string;
     const persisted = parseSessionEntries(await adapter.read(path));
     expect(persisted.filter((entry) => entry.type === "compaction")).toHaveLength(1);
@@ -186,7 +111,7 @@ describe("AgentService", () => {
   });
 
   it("records skipped manual compaction attempts in the session audit log", async () => {
-    const { service, adapter } = makeService(cannedStreamFn("unused"));
+    const { service, adapter } = await compactionService({ turns: [] });
 
     const result = await service.compactNow("preserve decisions");
 
@@ -213,17 +138,7 @@ describe("AgentService", () => {
   });
 
   it("records successful manual compaction with one start and one end event", async () => {
-    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: cannedStreamFn("ok"),
-      summarize: async () => "Manual summary.",
-    });
+    const { service, adapter } = await compactionService({ summarize: async () => "Manual summary." });
 
     await service.sendPrompt("first request ".repeat(100));
     await service.sendPrompt("second request ".repeat(100));
@@ -259,15 +174,7 @@ describe("AgentService", () => {
     const secondEnteredPromise = new Promise<void>((resolve) => {
       secondEntered = resolve;
     });
-    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: cannedStreamFn("ok"),
+    const { service } = await compactionService({
       summarize: async () => {
         started();
         await gate;
@@ -308,35 +215,6 @@ describe("AgentService", () => {
   });
 
   it("blocks a prompt when the session changes during turn preparation", async () => {
-    let streamCalls = 0;
-    const bigUsageStream: StreamFn = ((model: Model<"openai-completions">) => {
-      streamCalls += 1;
-      const stream = createAssistantMessageEventStream();
-      const message = {
-        role: "assistant" as const,
-        content: [{ type: "text" as const, text: "ok" }],
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        usage: {
-          input: 110_000,
-          output: 100,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 110_100,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop" as const,
-        timestamp: Date.now(),
-      };
-      queueMicrotask(() => {
-        stream.push({ type: "start", partial: { ...message, content: [] } });
-        stream.push({ type: "done", reason: "stop", message });
-        stream.end(message);
-      });
-      return stream;
-    }) as unknown as StreamFn;
-
     let started!: () => void;
     let release!: () => void;
     const startedPromise = new Promise<void>((resolve) => {
@@ -345,19 +223,8 @@ describe("AgentService", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const settings: AgenticChatSettings = {
-      ...DEFAULT_SETTINGS,
-      openrouterApiKey: "test-key",
-      openrouterModel: "test/compaction-model",
-    };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: bigUsageStream,
+    const { service, gateway } = await compactionService({
+      turns: replies(BIG_USAGE),
       summarize: async () => {
         started();
         await gate;
@@ -367,7 +234,7 @@ describe("AgentService", () => {
 
     await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
     await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
-    expect(streamCalls).toBe(2);
+    expect(gateway.chatRequests).toHaveLength(2);
 
     const run = service.sendPrompt("third that must not run");
     await startedPromise;
@@ -375,59 +242,19 @@ describe("AgentService", () => {
     release();
     await run;
 
-    expect(streamCalls).toBe(2);
+    expect(gateway.chatRequests).toHaveLength(2);
     expect(service.getError()).toMatch(/session changed while preparing this turn/i);
   });
 
   it("keeps the recovery error and skips the prompt when the live replace fails", async () => {
-    let streamCalls = 0;
-    const bigUsageStream: StreamFn = ((model: Model<"openai-completions">) => {
-      streamCalls += 1;
-      const stream = createAssistantMessageEventStream();
-      const message = {
-        role: "assistant" as const,
-        content: [{ type: "text" as const, text: "ok" }],
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        usage: {
-          input: 110_000,
-          output: 100,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 110_100,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop" as const,
-        timestamp: Date.now(),
-      };
-      queueMicrotask(() => {
-        stream.push({ type: "start", partial: { ...message, content: [] } });
-        stream.push({ type: "done", reason: "stop", message });
-        stream.end(message);
-      });
-      return stream;
-    }) as unknown as StreamFn;
-
-    const settings: AgenticChatSettings = {
-      ...DEFAULT_SETTINGS,
-      openrouterApiKey: "test-key",
-      openrouterModel: "test/compaction-model",
-    };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: bigUsageStream,
+    const { service, sessionManager, gateway } = await compactionService({
+      turns: replies(BIG_USAGE),
       summarize: async () => "Summary that cannot be installed.",
     });
 
     await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
     await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
-    expect(streamCalls).toBe(2);
+    expect(gateway.chatRequests).toHaveLength(2);
 
     const conversation = (service as unknown as {
       conversation: { installTranscript: (messages: AgentMessage[]) => unknown };
@@ -442,7 +269,7 @@ describe("AgentService", () => {
 
     await service.sendPrompt("third");
 
-    expect(streamCalls).toBe(2);
+    expect(gateway.chatRequests).toHaveLength(2);
     expect(service.getError()).toMatch(/Compaction rewrote the saved session/);
     sessionManager.loadSession = originalLoad;
   });
@@ -456,15 +283,7 @@ describe("AgentService", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: cannedStreamFn("ok"),
+    const { service, adapter } = await compactionService({
       summarize: async () => {
         started();
         await gate;
@@ -501,17 +320,7 @@ describe("AgentService", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: cannedStreamFn("ok"),
-      summarize: async () => "Late manual summary.",
-    });
+    const { service, adapter, sessionManager } = await compactionService({ summarize: async () => "Late manual summary." });
 
     await service.sendPrompt("first request ".repeat(100));
     await service.sendPrompt("second request ".repeat(100));
@@ -559,15 +368,7 @@ describe("AgentService", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-    const adapter = new MemoryAdapter();
-    const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
-    const service = new AgentService({
-      app: minimalApp(),
-      getSettings: () => settings,
-      sessionManager,
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      streamFn: cannedStreamFn("ok"),
+    const { service, adapter } = await compactionService({
       summarize: async () => {
         started();
         await gate;
@@ -593,5 +394,4 @@ describe("AgentService", () => {
     expect(persisted).toHaveLength(1);
     expect(isSummaryMessage(persisted[0])).toBe(false);
   });
-
 });

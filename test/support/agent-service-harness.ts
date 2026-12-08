@@ -307,6 +307,8 @@ export interface GatewayServiceOptions {
   saveSettings?: () => Promise<void>;
   /** Reuse this gateway (a second tab of the same plugin): no new fake is installed. */
   sharedGateway?: FakeGateway;
+  /** Reuse this session store (a reload of the same vault). */
+  adapter?: MemoryAdapter;
   summarize?: ConstructorParameters<typeof AgentService>[0]["summarize"];
   app?: App;
 }
@@ -348,7 +350,7 @@ export async function makeGatewayService(options: GatewayServiceOptions): Promis
     await refreshCapabilities("openai-compatible", normalizeOpenAICompatibleApiBaseUrl(settings.openaiCompatibleBaseUrl), settings.openaiCompatibleModel);
   }
   let mode: AgentMode = options.mode ?? "safe";
-  const adapter = new MemoryAdapter();
+  const adapter = options.adapter ?? new MemoryAdapter();
   const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
   const service = new AgentService({
     app: options.app ?? minimalApp(),
