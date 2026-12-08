@@ -43,9 +43,7 @@ jobs:
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.head_repository.id == github.repository_id &&
-       !startsWith(github.event.workflow_run.head_branch, 'renovate/') &&
-       !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+       github.event.workflow_run.head_repository.id == github.repository_id)
     runs-on: ubuntu-latest
     environment: agent-review
     # The CI wait (up to 1500 s) plus the verifier (up to 2400 s) must fit.
