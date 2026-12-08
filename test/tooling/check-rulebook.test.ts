@@ -34,4 +34,20 @@ describe("rulebook", () => {
     ];
     for (const file of others) expect(read(file), file).not.toMatch(/merge only (on|after|when) the owner/i);
   });
+
+  it("states the review round limit and who starts the CI reviewer only in AGENTS.md", () => {
+    const others = [
+      "CONTRIBUTING.md",
+      ".github/pull_request_template.md",
+      ".agents/skills/ship-change/SKILL.md",
+      ".agents/skills/verify-pr/SKILL.md",
+      "docs/development/cloud-agent.md",
+      "docs/development/testing.md",
+      "docs/development/trust.md",
+    ];
+    for (const file of others) {
+      expect(read(file), file).not.toMatch(/\b(two|three|\d)\s+(failed|review|CI)\s+rounds?\b/i);
+      expect(read(file), file).not.toMatch(/only the owner starts the CI\s+reviewer/i);
+    }
+  });
 });

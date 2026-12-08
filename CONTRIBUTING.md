@@ -11,7 +11,7 @@ You need git and Node 24 with npm 11 (`.nvmrc`; `engines` in `package.json`).
 
 ```bash
 npm ci
-npm run verify -- check --no-app   # the merge gate without Obsidian; takes about a minute
+npm run verify -- check --no-app   # the merge gate without Obsidian; takes about 3 minutes
 ```
 
 If that is green, your machine is ready. No Obsidian, vault, or key is needed
@@ -60,8 +60,8 @@ npm run factory:status   # open PRs: checks, review threads, who acts next
 
 1. `npm run verify -- plan` prints the exact lanes your diff needs.
 2. Every change to `src/` needs a **witness**: the smallest test that fails
-   before your change and passes after it. Run `npm run verify:witness` to write
-   the evidence block.
+   before your change and passes after it. CI computes the
+   witness; write a block only to override it ([trust.md](docs/development/trust.md)).
 3. Run the lowest `verify` lane that can catch your risk. Zero tests or all
    skipped is a failure. Do not paste test counts in the PR body; the review
    verdict carries them.
@@ -76,8 +76,8 @@ A PR that changes `src/` gets a review verdict from an agent reviewer. The
 review finds real defects, so expect comments. Answer each review thread with one
 of: `Fixed in <sha>: <what changed>`, `Not a bug: <why>`, or
 `Partly fixed in <sha>: <what>; the rest is not worth it: <why>`, then resolve
-the thread. A PR with an open thread cannot merge. Only the owner starts the CI
-reviewer; a first-time contributor's PR is reviewed by the owner.
+the thread. A PR with an open thread cannot merge. The CI reviewer starts after a green `CI` (AGENTS.md rule 8); a first-time
+contributor's PR is reviewed by the owner.
 
 Details: [Testing](docs/development/testing.md),
 [Verification](docs/development/verification.md) (e2e, mobile, live),

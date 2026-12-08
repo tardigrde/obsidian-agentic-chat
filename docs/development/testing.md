@@ -9,18 +9,28 @@ npm run verify -- plan        # reads your diff, prints the exact commands, chea
 npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what it needs
 ```
 
-`plan` is advisory. It never plans less than `check`, marks live steps, and
-`--run` executes only the deterministic ones.
+`plan` is advisory: never less than `check`; `--run` executes only deterministic steps.
 
-## Tiers
+## Levels and seams
 
-| Tier | What | Where | Budget |
+| Level (tier) | Runner and folder | Seam | Proves |
 |---|---|---|---|
-| T0 static | secret scan, typecheck (src, e2e, scripts), lint, Obsidian lint, cycles, knip, feature map, manifest, dependency bot config, doc commands, skip rule, css tokens | `check`, CI | ≤ 30 s |
-| T1 hermetic logic | vitest projects: `unit` (by domain, no DOM), `ui` (happy-dom, `test/ui/`), `tooling` (gate scripts and eval graders; product runs skip it) | `check`, CI | ≤ 30 s |
-| T2 hermetic real app | real Obsidian with scripted turns: smoke, app specs, mobile, scripted dogfood | `check` (smoke), CI (rest) | smoke ≤ 25 s, suite ≤ 110 s |
-| T3 live | live specs (`test/e2e/live/`, `test/live/`), evals (canary, core, regression) | local only, needs a key | canary ≤ 3 min with `--parallel 2`; core ≤ 7 min |
-| T4 exploration | chaos explore, recorded runs (`app --record`) | local, on request | per run |
+| Static (T0) | `check`: secret scan, typecheck, lint, Obsidian lint, cycles, knip, feature map, manifest, bot config, doc commands, skip rule, css tokens | none | the tree is well formed |
+| Unit (T1) | vitest `unit` (`test/unit/<domain>/`, properties), `ui` (happy-dom, `test/ui/`), `tooling` (gate scripts, eval graders: not product tests; product runs skip it) | none, or Loop | a rule: policy, parser, ledger, prefix match |
+| Wire (T1) | vitest `unit`, `test/acceptance/` | Wire | what the plugin sends and how it reads the answer |
+| App (T2) | real Obsidian: `test/e2e/scenarios/` (default), `test/e2e/specs/`, mobile, scripted dogfood | Wire (default) or Loop | what the user sees, plus vault, session, wire (smoke ≤ 25 s, suite ≤ 110 s) |
+| Live (T3) | local, needs a key: `test/e2e/live/`, `test/live/`, evals (canary ≤ 3 min with `--parallel 2`; core ≤ 7 min) | real model | it works with a real model |
+| Explore (T4) | chaos explore, recorded runs (`app --record`) | real model | leads, per run |
+
+| Seam | What it replaces | Use it for | Not for |
+|---|---|---|---|
+| **Wire** (`FakeGateway`) | the model server, at HTTP | request shape, tools, retries, usage, cost, caps, sessions after a turn, privacy of what is sent | partial text on screen while a reply streams |
+| **Loop** (`scriptedStreamFn` family, one harness file) | the model call inside the agent loop | timing and order: steering, Stop, queue, abort, partial-text rendering | money, requests, usage |
+| **Replay** (`runAgentReplay`) | a whole recorded run | rendering and invariants of a known event list | new behavior |
+
+Tests are hermetic: no network (the offline guard throws), no fixed ports
+(`listen(0)`), no real waits (`withFakeClock`). happy-dom has no layout engine, so
+sizes and scrolling stay in e2e.
 
 ## The lanes
 
@@ -34,19 +44,17 @@ npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what i
 | `live [spec...]` | real model or MCP calls; local only |
 | `eval [args]` | `--canary`, `--suite core\|regression`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
 | `explore [--mode explore --live\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
-| `sabotage [--only ids] [--diff <base>] [--history <range>]` | catch rate of seeded bugs and past fixes ([sabotage.md](sabotage.md)) |
+| `sabotage [--only ids] [--diff <base>] [--fixes]` | catch rate of seeded bugs and real past bugs ([sabotage.md](sabotage.md)) |
 | `release` | `check --no-app`, full app suite, mobile specs, scripted dogfood |
 
-`npm run check:cycles` uses madge with an empty allowlist: any import cycle in
-`src/` fails. Move a shared type or helper to a neutral module. Layering is in
-[architecture.md](architecture.md#layering). `knip` (`npm run knip`) fails on unused
+`npm run check:cycles` (madge, empty allowlist) fails on any import cycle in
+`src/` ([layering](architecture.md#layering)). `npm run knip` fails on unused
 files and dependencies, unlisted binaries, and unresolved imports.
 
 Every lane run writes `logs/verify/<ts>/summary.json` and `run-result.json`
 (verdict, mode, command, counts, cost, artifacts), prints a per-tier counts line,
-and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
-`eval` do not append. `npm run tests:status` shows flaky and slow tests;
-`npm run logs:prune` dry-runs log cleanup (`-- --apply` deletes).
+and appends to `logs/history.jsonl` (not `plan`, not a dry-run `eval`).
+`npm run tests:status` shows flaky and slow tests; `npm run logs:prune` dry-runs cleanup.
 
 ## What to run, by change
 
@@ -63,30 +71,15 @@ and appends one line to `logs/history.jsonl`. The `plan` lane and a dry-run
 | dependency or Obsidian upgrade | `check` + `app` (+ eval if the model path changed) |
 | big change (new tool, UI entry point, prompt rewrite, 3+ merged PRs) | the above, then **propose** `explore` |
 | eval case or baseline | `eval:ab --case <ids>`, then `eval --suite core --runs 3 --write-baseline` |
-| release | `release` + `sabotage` (+ `--history`) + `eval --suite core` + a real-device mobile smoke (manual) |
+| release | `release` + `sabotage` + `eval --suite core` + a real-device mobile smoke (manual); `release.yml` fails while a `release-blocker` issue is open |
 
 No display? Run `check --no-app` and let CI run the app jobs. On a desktop, run
 headed lanes on a nested display: `npm run nested -- npm run verify -- app smoke`.
 
 New test? See [add-a-test.md](./add-a-test.md).
 
-## Rules
+## Rules and evidence
 
-The rules are in [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/AGENTS.md#rules).
-`check` enforces the skip rule and the manifest.
-
-## Evidence
-
-The rules are in AGENTS.md; [trust.md](trust.md) explains the witness and the review. The witness is red before and green
-after, with counts. A source may be in `src/` or `scripts/`, and may be a file the
-PR deletes; a pure deletion uses `kind: removal` with `gone:` and `absent:`.
-UI needs a committed e2e assertion that fails without the change
-(`expectUserSees` for visibility). Live work cites `mode: live`, model, and cost.
-
-## Hermetic T1
-
-No network (the offline guard throws), no fixed ports
-(`listen(0)`), no real waits (`withFakeClock`), one fake DOM (happy-dom), and one
-fake adapter (`test/support/fake-adapter.ts`). `test/ui/` runs the real view and
-`AgentService` with a scripted model. happy-dom has no layout engine, so sizes
-and scrolling stay in e2e. Coverage is advisory.
+Rules: [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/blob/main/AGENTS.md#rules);
+`check` runs every T0 step. Witness and review: [trust.md](trust.md). Live work cites
+`mode: live`, model, and cost.

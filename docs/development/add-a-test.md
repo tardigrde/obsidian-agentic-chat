@@ -4,13 +4,15 @@ Pick the lowest tier that can fail for your claim. Then prove the test can fail.
 
 ## 1. Pick the tier
 
-| The claim is about | Write | Where |
-|---|---|---|
-| A pure rule (a policy, a parser, a price, a ledger) | A unit test in the folder of its domain: `agent`, `session`, `settings`, `mcp`, `plugins-skills`, `vault-tools`, `chat-ui`, `evals`. For a rule with many inputs, add a property. | `test/unit/<domain>/`, `test/unit/agent/properties.test.ts` |
-| What the plugin sends to a model, or how it reads a reply | A wire test with `FakeGateway`. | `test/acceptance/`, `test/support/fake-gateway.ts` |
-| What the user sees in one view | A happy-dom test with `expectUserSees`-style asserts. | `test/ui/` |
-| A whole journey a user does (approve, stop, attach, restore) | An acceptance scenario with the four oracles. | `test/e2e/scenarios/` |
-| An upgrade from a released version | A captured fixture and a differential test. | `test/fixtures/releases/`, `test/acceptance/upgrade-fixtures.test.ts`, `test/acceptance/release-requests.test.ts` |
+Seams ([testing.md](./testing.md#levels-and-seams)): **Wire** for requests and money, **Loop** only for timing, **Replay** for rendering.
+
+| The claim is about | Write | Seam | Where |
+|---|---|---|---|
+| A pure rule (a policy, a parser, a price, a ledger) | A unit test in the folder of its domain: `agent`, `session`, `settings`, `mcp`, `plugins-skills`, `vault-tools`, `chat-ui`, `evals`. For a rule with many inputs, add a property. | none | `test/unit/<domain>/`, `test/unit/agent/properties.test.ts` |
+| What the plugin sends to a model, or how it reads a reply | A wire test with `FakeGateway`. | Wire | `test/acceptance/`, `test/support/fake-gateway.ts` |
+| What the user sees in one view | A happy-dom test with `expectUserSees`-style asserts. | Loop | `test/ui/` |
+| A whole journey a user does (approve, stop, attach, restore) | An acceptance scenario with the four oracles. | Wire (Loop for timing) | `test/e2e/scenarios/` |
+| An upgrade from a released version | A captured fixture and a differential test. | Wire | `test/fixtures/releases/`, `test/acceptance/upgrade-fixtures.test.ts`, `test/acceptance/release-requests.test.ts` |
 
 ## 2. The four oracles (scenarios)
 
@@ -24,15 +26,14 @@ journeys always have a scenario.
 1. Write the test. Run `npm run verify -- change <file>` and see it pass.
 2. Break the code on purpose (or revert the fix) and see it fail. A test that you never saw fail is a guess.
 3. For a bug fix, run the test **before** the fix (red), then after (green). `npm run verify:witness` writes the evidence.
-4. For a money, privacy, approval, or data-loss rule, add a sabotage entry in `test/sabotage/*.json` and run `npm run verify -- sabotage --only <id> --update-baseline`.
+4. A bug fix adds a real-bug entry in `test/sabotage/*.json` with `"fix": "<sha> (#<PR>)"` that brings the bug back (or the PR says why no one-line entry fits). A new money, privacy, approval, or data-loss rule gets an entry too. Run `npm run verify -- sabotage --only <id> --update-baseline`.
 
 ## 4. Claims
 
 A user-visible promise lives as a claim row in `.agents/skills/app/features/*.md`.
 A test that proves a claim is cited as `path#test title`. Do not weaken a cited
-test: the claims guard blocks it. New claims start as `draft`; the owner agrees them.
-Money, privacy, approval, and secret claims also get a row in `proof-map.json`
-(a caught sabotage, or a written reason there is none yet).
+test: the claims guard blocks a cited test that loses an assertion or an expected
+value, or gains `toBeDefined`/`toBeTruthy`. New claims start as `draft`; the owner agrees them.
 
 ## 5. Weekly reports
 

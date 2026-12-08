@@ -5,8 +5,8 @@ description: Use for any code change in this repo: bug, feature, refactor, or de
 
 # Ship change
 
-Own one change end to end: plan, implement, verify, report evidence. Commands,
-tiers, and rules: [testing.md](../../../docs/development/testing.md).
+Own one change end to end: plan, implement, verify, report evidence. Rules:
+`AGENTS.md`. Commands, levels: [testing.md](../../../docs/development/testing.md).
 
 ```bash
 npm run verify -- plan                 # first: the exact commands this diff needs
@@ -15,12 +15,6 @@ npm run verify -- eval --canary        # a prompt, tool, or agent-loop change (l
 ```
 
 Run every command `plan` prints; it always ends with `check`, the merge gate.
-
-## Rules
-
-The rules are in `AGENTS.md` (Rules). The ones you meet on every change: a
-witness shown red first, the lanes `plan` prints with counts, an
-`expectUserSees` assertion for UI, and the canary for a prompt or tool change.
 
 ## Route
 
@@ -47,8 +41,8 @@ The owner does not read code. Before any code:
 
 A GitHub issue made from `.github/ISSUE_TEMPLATE/request.md` carries the same
 parts. The label `agent-ready` means the owner approved its claims; the agent
-then works and opens a PR. After **two failed rounds** (a FAIL verdict or red
-CI that one fix did not clear) the agent stops, writes what it found, and asks.
+then works and opens a PR. At the round limit (AGENTS.md rule 8) the agent
+stops, writes what it found, and asks.
 For UI work, show a throwaway HTML prototype of the change before building it.
 
 ## Feature loop

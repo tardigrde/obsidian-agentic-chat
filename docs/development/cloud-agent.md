@@ -20,7 +20,7 @@ rules as every other agent: `AGENTS.md`, `@ship-change` and its intake step.
 
 ## How it stops
 
-After two failed rounds on one PR it stops, writes what it found in the PR, and
+At the review round limit (AGENTS.md rule 8) it stops, writes what it found in the PR, and
 asks. Its token can push a branch and open a PR, nothing else.
 
 ## Check that it works

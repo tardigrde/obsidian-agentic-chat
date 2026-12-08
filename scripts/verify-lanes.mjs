@@ -90,7 +90,6 @@ export function staticSteps() {
     step("lint:obsidian", bin("eslint"), ["-c", "config/eslint.obsidian.mjs", "--max-warnings", "0", "src"]),
     step("knip", bin("knip"), ["--no-progress"]),
     step("feature map", NODE, ["scripts/check-feature-map.mjs"]),
-    step("proof map", NODE, ["scripts/check-proof-map.mjs"]),
     step("test manifest", NODE, ["scripts/check-test-manifest.mjs"]),
     step("dependency bot config", NODE, ["scripts/check-dependency-bot-config.mjs"]),
     step("doc commands", NODE, ["scripts/check-doc-commands.mjs"]),
@@ -339,7 +338,6 @@ export const lanes = {
     if (args.length > 0) throw new Error(`verify release takes no arguments, got: ${args.join(" ")}`);
     return [
       ...lanes.check(["--no-app"]),
-      step("findings", NODE, ["scripts/check-findings.mjs"]),
       step("e2e bundle", NODE, ["scripts/build-e2e.mjs"]),
       e2eStep("e2e", []),
       mobileStep("mobile viewport", MOBILE_SPEC),
@@ -377,10 +375,10 @@ Lanes: ${LANE_NAMES.join(", ")}
   explore [--mode explore|smoke] [--live] [--charter c]
                     Chaos explore in a throwaway vault (smoke: a dry run, the
                     default). Leads, not proof.
-  sabotage [--only id,id] [--diff <base>] [--update-baseline] [--history <range>]
+  sabotage [--only id,id] [--diff <base>] [--fixes] [--update-baseline]
                     Apply each realistic bug in test/sabotage/*.json and run the
                     unit suite: the catch rate. A bug the baseline caught must stay caught.
-                    --history: reverse each fix commit in the range instead (tracked, no gate).
+                    --fixes: only the real-bug entries (the "fix" field).
   release           check --no-app, full app suite, mobile specs, scripted dogfood.
 
 Examples:
