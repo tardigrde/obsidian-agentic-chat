@@ -25,6 +25,7 @@
   ],
   "ignoreBinaries": [
     "bwrap",
+    "stryker",
     "systemd-inhibit",
     "Xephyr"
   ],
