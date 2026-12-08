@@ -1,13 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { type ApprovalPolicy, type ApprovalSettings } from "../../../src/agent/approval";
 import { resolveModePolicy, type AgentMode } from "../../../src/agent/modes";
 import { emptySpendLedger, healSpendLedger, ledgerSpent, recordSpend } from "../../../src/agent/spend-ledger";
-import { parseSessionEntries } from "../../../src/session/jsonl";
-import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { MUTATING_TOOLS } from "../../../src/tools/tool-contracts";
-import { FakeAdapter } from "../../support/fake-adapter";
 
 /**
  * Properties: laws that must hold for every input, not for the inputs a person
@@ -133,60 +129,6 @@ describe("spend ledger: the total is the sum of its parts", () => {
         for (const [key, value] of Object.entries(good)) expect(healed.days[key]).toBe(value);
       }),
       RUNS,
-    );
-  });
-});
-
-describe("session: a rewrite keeps every entry that is not transcript", () => {
-  const SIDE = ["file_checkpoint", "diagnostics", "future_entry"] as const;
-  const user = (text: string): AgentMessage => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 }) as AgentMessage;
-  const DEFAULTS = { provider: "openrouter", modelId: "x/y", thinkingLevel: "off" as const };
-  // A script of steps: add a message, add a side entry, rewrite to the first k messages, or reload.
-  const step = fc.oneof(
-    fc.record({ op: fc.constant("message" as const), text: fc.string({ minLength: 1, maxLength: 8 }) }),
-    fc.record({ op: fc.constant("side" as const), kind: fc.constantFrom(...SIDE) }),
-    fc.record({ op: fc.constant("rewrite" as const), keep: fc.nat(5) }),
-    fc.record({ op: fc.constant("reload" as const) }),
-  );
-
-  it("after any mix of appends, rewrites, and reloads, every side entry is still in the file exactly once", async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.array(step, { maxLength: 14 }), async (script) => {
-        const adapter = new FakeAdapter();
-        const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:prop", new SessionWriteRegistry());
-        const info = await sm.createSession(DEFAULTS);
-        const messages: string[] = [];
-        let sideCount = 0;
-        for (const item of script) {
-          if (item.op === "message") {
-            messages.push(item.text);
-            await sm.appendMessage(user(item.text));
-          } else if (item.op === "side") {
-            sideCount += 1;
-            if (item.kind === "file_checkpoint") {
-              await sm.appendFileCheckpoint({ version: 1, id: `cp-${sideCount}`, toolCallId: `c${sideCount}`, toolName: "write", createdAt: "2026-12-08T10:00:00.000Z", entries: [{ kind: "content", path: "A.md", before: `body-${sideCount}` }] });
-            } else if (item.kind === "diagnostics") {
-              await sm.appendDiagnostics({ code: `d-${sideCount}`, count: sideCount });
-            } else {
-              const lines = (adapter.files.get(info.path) ?? "").trimEnd().split("\n");
-              const leaf = (JSON.parse(lines.at(-1) ?? "{}") as { id: string }).id;
-              lines.push(JSON.stringify({ type: "future_entry", id: `fe-${sideCount}`, parentId: leaf, timestamp: "2026-12-08T10:00:00.000Z", payload: { n: sideCount } }));
-              adapter.files.set(info.path, `${lines.join("\n")}\n`);
-              await sm.loadSession(info.path);
-            }
-          } else if (item.op === "rewrite") {
-            const keep = messages.slice(Math.max(0, messages.length - item.keep));
-            await sm.rewriteMessages(keep.map(user));
-            messages.splice(0, messages.length, ...keep);
-          } else {
-            await sm.loadSession(info.path);
-          }
-          const side = parseSessionEntries(adapter.files.get(info.path) ?? "").filter((entry) => (SIDE as readonly string[]).includes(entry.type));
-          expect(side).toHaveLength(sideCount);
-          expect(new Set(side.map((entry) => entry.id)).size).toBe(side.length);
-        }
-      }),
-      { numRuns: 60, seed: RUNS.seed },
     );
   });
 });

@@ -1,49 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { App } from "obsidian";
-import type { Model } from "@earendil-works/pi-ai";
-import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { AgentService } from "../../../src/agent/agent-service";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AgentService } from "../../../src/agent/agent-service";
 import { isSummaryMessage } from "../../../src/agent/compaction";
 import { parseSessionEntries } from "../../../src/session/jsonl";
-import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
-import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
+import { makeGatewayService } from "../../support/agent-service-harness";
+import { text } from "../../support/fake-gateway";
+import type { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 
 /**
  * Race guards around the session token, pinned through the public service API
  * so they hold whatever owns the token. A token is opaque: these tests only
  * capture it and hand it back.
  */
-
-function cannedStreamFn(text: string): StreamFn {
-  return ((model: Model<"openai-completions">) => {
-    const stream = createAssistantMessageEventStream();
-    const message = {
-      role: "assistant" as const,
-      content: [{ type: "text" as const, text }],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: {
-        input: 5,
-        output: 7,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 12,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "stop" as const,
-      timestamp: Date.now(),
-    };
-    queueMicrotask(() => {
-      stream.push({ type: "start", partial: { ...message, content: [] } });
-      stream.push({ type: "done", reason: "stop", message });
-      stream.end(message);
-    });
-    return stream;
-  }) as unknown as StreamFn;
-}
 
 interface Gate {
   started: Promise<void>;
@@ -70,15 +38,10 @@ function gate(): Gate {
   };
 }
 
-function makeService(summarize?: () => Promise<string>): { service: AgentService; adapter: MemoryAdapter } {
-  const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-  const adapter = new MemoryAdapter();
-  const service = new AgentService({
-    app: { vault: { on: () => ({}), offref: () => {} }, workspace: {} } as unknown as App,
-    getSettings: () => settings,
-    sessionManager: new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry()),
-    confirmToolCall: async () => ({ approved: true, remember: false }),
-    streamFn: cannedStreamFn("ok"),
+async function makeService(summarize?: () => Promise<string>): Promise<{ service: AgentService; adapter: MemoryAdapter }> {
+  const { service, adapter } = await makeGatewayService({
+    provider: "openrouter",
+    turns: Array.from({ length: 8 }, () => text("ok", { usage: { prompt_tokens: 5, completion_tokens: 7 } })),
     summarize: summarize ?? (async () => "Summary of earlier turns."),
   });
   return { service, adapter };
@@ -99,7 +62,7 @@ async function persistedMessages(adapter: MemoryAdapter, service: AgentService):
 
 describe("session token guards", () => {
   it("delivers a send prepared before a manual compaction landed", async () => {
-    const { service } = makeService();
+    const { service } = await makeService();
     await service.sendPrompt("first request ".repeat(100));
     await service.sendPrompt("second request ".repeat(100));
     const token = service.getSessionToken();
@@ -112,7 +75,7 @@ describe("session token guards", () => {
   });
 
   it("rejects a send prepared before a rewind", async () => {
-    const { service } = makeService();
+    const { service } = await makeService();
     await service.sendPrompt("first request");
     await service.sendPrompt("second request");
     const token = service.getSessionToken();
@@ -125,7 +88,7 @@ describe("session token guards", () => {
   });
 
   it("accepts a send bound to the conversation a rewind produced", async () => {
-    const { service } = makeService();
+    const { service } = await makeService();
     await service.sendPrompt("first request");
     await service.sendPrompt("second request");
 
@@ -138,7 +101,7 @@ describe("session token guards", () => {
 
   it("does not let a compaction that finishes after a session swap touch the new session", async () => {
     const summary = gate();
-    const { service, adapter } = makeService(async () => {
+    const { service, adapter } = await makeService(async () => {
       await summary.wait();
       return "Summary of the old session.";
     });
@@ -165,7 +128,7 @@ describe("session token guards", () => {
 
   it("keeps the live transcript and the session file in step when a swap queues behind a compaction", async () => {
     const summary = gate();
-    const { service, adapter } = makeService(async () => {
+    const { service, adapter } = await makeService(async () => {
       await summary.wait();
       return "Summary that lands before the swap.";
     });

@@ -66,21 +66,45 @@ export interface Quirks {
  * that matches. A parent and its subagent ask at the same time, so a scenario
  * that fixes the order of their requests would be a flaky test.
  */
+export interface ToolCallSpec {
+  name: string;
+  args: Record<string, unknown>;
+  /** Default `call_<n>` (1-based position in the turn). */
+  id?: string;
+}
+
 export type GatewayTurn = (
-  | { kind: "text"; text: string; usage?: Usage; quirks?: Quirks }
-  | { kind: "tool"; name: string; args: Record<string, unknown>; id?: string; usage?: Usage; quirks?: Quirks }
+  | { kind: "text"; text: string; usage?: Usage; quirks?: Quirks; reasoning?: string }
+  | { kind: "tool"; name: string; args: Record<string, unknown>; id?: string; usage?: Usage; quirks?: Quirks; reasoning?: string }
+  /** Several tool calls in one reply. */
+  | { kind: "tools"; calls: ToolCallSpec[]; usage?: Usage; quirks?: Quirks; reasoning?: string }
+  /** Text, then tool calls, in one reply. */
+  | { kind: "mixed"; text: string; calls: ToolCallSpec[]; usage?: Usage; quirks?: Quirks; reasoning?: string }
   | { kind: "error"; status: number; body: string; headers?: Record<string, string> }
   /** The gateway takes the request and never answers (timeout versus Stop). */
   | { kind: "hang" }
   /** A real answer as a gateway sent it (scripts/record-gateway.mjs). */
   | { kind: "raw"; status: number; contentType: string; body: string }
-) & { when?: (body: Record<string, unknown> | undefined) => boolean };
+) & {
+  when?: (body: Record<string, unknown> | undefined) => boolean;
+  /** The request is recorded at once; the answer waits for `gateway.release()`. */
+  hold?: true;
+  /** A streaming answer ends after this many chunks, with no finish_reason and no [DONE]. */
+  breakAfter?: number;
+};
 
 /** Give `turn` only to a request whose body passes `predicate`. */
 export const onlyWhen = (predicate: (body: Record<string, unknown> | undefined) => boolean, turn: GatewayTurn): GatewayTurn => ({ ...turn, when: predicate });
 
-export const text = (value: string, extra: { usage?: Usage; quirks?: Quirks } = {}): GatewayTurn => ({ kind: "text", text: value, ...extra });
-export const tool = (name: string, args: Record<string, unknown>, extra: { id?: string; usage?: Usage; quirks?: Quirks } = {}): GatewayTurn => ({
+type TurnExtra = { usage?: Usage; quirks?: Quirks; reasoning?: string };
+export const text = (value: string, extra: TurnExtra = {}): GatewayTurn => ({ kind: "text", text: value, ...extra });
+export const tools = (calls: ToolCallSpec[], extra: TurnExtra = {}): GatewayTurn => ({ kind: "tools", calls, ...extra });
+export const mixed = (value: string, calls: ToolCallSpec[], extra: TurnExtra = {}): GatewayTurn => ({ kind: "mixed", text: value, calls, ...extra });
+/** The request is recorded at once; the answer waits for `gateway.release()` (the oldest) or `release(n)` (chat request number n, 1-based). */
+export const held = (turn: GatewayTurn): GatewayTurn => ({ ...turn, hold: true });
+/** A dropped connection: the stream sends `chunks` chunks, then ends with no finish_reason and no [DONE]. Streaming requests only. */
+export const breakAfter = (turn: GatewayTurn, chunks: number): GatewayTurn => ({ ...turn, breakAfter: chunks });
+export const tool = (name: string, args: Record<string, unknown>, extra: TurnExtra & { id?: string } = {}): GatewayTurn => ({
   kind: "tool",
   name,
   args,
@@ -107,6 +131,10 @@ export interface GatewayOptions {
   rejectField?: string;
 }
 
+/** Captured at import, before a test installs fake timers: a timeout here must be real time. */
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+
 const DEFAULT_CHAT_PATHS = ["/v1/chat/completions", "/api/v1/chat/completions", "/chat/completions"];
 
 export class FakeGateway {
@@ -114,6 +142,10 @@ export class FakeGateway {
   private readonly turns: GatewayTurn[];
   private readonly used = new Set<number>();
   private served = 0;
+  private readonly heldAnswers: Array<{ number: number; resolve: (response: GatewayResponse) => void; response: GatewayResponse }> = [];
+  private readonly waiters: Array<() => void> = [];
+  /** Set by `route` when the matched turn is held: its chat-request number. */
+  private holdNumber: number | undefined;
 
   constructor(turns: GatewayTurn[], private readonly options: GatewayOptions = {}) {
     this.turns = [...turns];
@@ -125,7 +157,43 @@ export class FakeGateway {
     return this.requests.filter((request) => chat.includes(request.path));
   }
 
-  handle(request: { url: string; method?: string; headers?: Record<string, string>; body?: string }): GatewayResponse {
+  /** Resolves when at least `count` chat requests have arrived; rejects after `timeoutMs` (default 5000). */
+  waitForRequests(count: number, options: { timeoutMs?: number } = {}): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const check = (): boolean => this.chatRequests.length >= count;
+      if (check()) return resolve();
+      const timer = realSetTimeout(() => {
+        this.waiters.splice(this.waiters.indexOf(onArrival), 1);
+        reject(new Error(`fake gateway: waiting for ${count} chat request(s), only ${this.chatRequests.length} arrived`));
+      }, options.timeoutMs ?? 5000);
+      const onArrival = (): void => {
+        if (!check()) return;
+        realClearTimeout(timer);
+        this.waiters.splice(this.waiters.indexOf(onArrival), 1);
+        resolve();
+      };
+      this.waiters.push(onArrival);
+    });
+  }
+
+  /** Answer a held request: the oldest, or the one with chat-request number `n` (1-based). */
+  release(n?: number): void {
+    const at = n === undefined ? 0 : this.heldAnswers.findIndex((held) => held.number === n);
+    const entry = at >= 0 ? this.heldAnswers.splice(at, 1)[0] : undefined;
+    if (!entry) throw new Error(`fake gateway: no held request${n === undefined ? "" : ` number ${n}`} to release`);
+    entry.resolve(entry.response);
+  }
+
+  async handle(request: { url: string; method?: string; headers?: Record<string, string>; body?: string }): Promise<GatewayResponse> {
+    this.holdNumber = undefined;
+    const response = this.route(request);
+    const number = this.holdNumber;
+    for (const waiter of [...this.waiters]) waiter();
+    if (number === undefined) return response;
+    return new Promise<GatewayResponse>((resolve) => this.heldAnswers.push({ number, resolve, response }));
+  }
+
+  private route(request: { url: string; method?: string; headers?: Record<string, string>; body?: string }): GatewayResponse {
     const url = new URL(request.url);
     const body = parseBody(request.body);
     const recorded: GatewayRequest = {
@@ -151,6 +219,7 @@ export class FakeGateway {
     if (!turn) return json(500, { error: { message: `fake gateway: no scripted turn for request ${this.served + 1}` } });
     this.used.add(index);
     this.served += 1;
+    if (turn.hold) this.holdNumber = this.chatRequests.length;
     if (turn.kind === "hang") return { status: 0, headers: {}, text: "", hang: true };
     if (turn.kind === "error") return { status: turn.status, headers: { "content-type": "application/json", ...(turn.headers ?? {}) }, text: turn.body };
     if (turn.kind === "raw") return { status: turn.status, headers: { "content-type": turn.contentType }, text: turn.body };
@@ -159,24 +228,34 @@ export class FakeGateway {
     // A JSON completion always carries usage (OpenAI spec); a stream only when asked and honored.
     const includeUsage = wantsStream ? !quirks.noStreamUsage && isRecord(body?.stream_options) : true;
     const model = typeof body?.model === "string" ? body.model : "fake-model";
-    return wantsStream ? sse(turn, model, includeUsage, quirks) : completion(turn, model, includeUsage, quirks);
+    if (turn.breakAfter !== undefined && !wantsStream) throw new Error("fake gateway: breakAfter needs a streaming request (stream: true)");
+    return wantsStream ? sse(turn, model, includeUsage, quirks, turn.breakAfter) : completion(turn, model, includeUsage, quirks);
   }
 }
 
-function completion(turn: Extract<GatewayTurn, { kind: "text" | "tool" }>, model: string, includeUsage: boolean, quirks: Quirks): GatewayResponse {
+type ContentTurn = Extract<GatewayTurn, { kind: "text" | "tool" | "tools" | "mixed" }>;
+
+/** The text of a turn (if any) and its tool calls, in one shape. */
+function parts(turn: ContentTurn): { text?: string; calls: ToolCallSpec[] } {
+  if (turn.kind === "text") return { text: turn.text, calls: [] };
+  if (turn.kind === "tool") return { calls: [{ name: turn.name, args: turn.args, id: turn.id }] };
+  if (turn.kind === "tools") return { calls: turn.calls };
+  return { text: turn.text, calls: turn.calls };
+}
+
+function completion(turn: ContentTurn, model: string, includeUsage: boolean, quirks: Quirks): GatewayResponse {
+  const { text: content, calls } = parts(turn);
   const message: Record<string, unknown> = { role: "assistant" };
-  if (turn.kind === "text") message.content = quirks.contentArray ? [{ type: "text", text: turn.text }] : turn.text;
-  else {
-    message.content = null;
-    message.tool_calls = [
-      {
-        id: turn.id ?? "call_1",
-        type: "function",
-        function: { name: turn.name, arguments: quirks.objectArguments ? turn.args : JSON.stringify(turn.args) },
-      },
-    ];
+  message.content = content === undefined ? null : quirks.contentArray ? [{ type: "text", text: content }] : content;
+  if (turn.reasoning) message.reasoning_content = turn.reasoning;
+  if (calls.length > 0) {
+    message.tool_calls = calls.map((call, at) => ({
+      id: call.id ?? `call_${at + 1}`,
+      type: "function",
+      function: { name: call.name, arguments: quirks.objectArguments ? call.args : JSON.stringify(call.args) },
+    }));
   }
-  const choice: Record<string, unknown> = { index: 0, finish_reason: quirks.noFinishReason ? null : turn.kind === "tool" ? "tool_calls" : "stop" };
+  const choice: Record<string, unknown> = { index: 0, finish_reason: quirks.noFinishReason ? null : calls.length > 0 ? "tool_calls" : "stop" };
   if (!quirks.noMessage) choice.message = message;
   return json(200, {
     id: "chatcmpl-fake",
@@ -188,18 +267,22 @@ function completion(turn: Extract<GatewayTurn, { kind: "text" | "tool" }>, model
   });
 }
 
-function sse(turn: Extract<GatewayTurn, { kind: "text" | "tool" }>, model: string, includeUsage: boolean, quirks: Quirks): GatewayResponse {
+function sse(turn: ContentTurn, model: string, includeUsage: boolean, quirks: Quirks, breakAt?: number): GatewayResponse {
   const base = { id: "chatcmpl-fake", object: "chat.completion.chunk", created: 1, model };
+  const { text: content, calls } = parts(turn);
   const chunks: unknown[] = [];
-  if (turn.kind === "text") {
-    chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: turn.text }, finish_reason: null }] });
-  } else {
-    const call = { index: 0, id: turn.id ?? "call_1", type: "function", function: { name: turn.name, arguments: JSON.stringify(turn.args) } };
-    chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [call] }, finish_reason: null }] });
-  }
-  chunks.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: quirks.noFinishReason ? null : turn.kind === "tool" ? "tool_calls" : "stop" }] });
+  const delta = (value: Record<string, unknown>) => ({ ...base, choices: [{ index: 0, delta: value, finish_reason: null }] });
+  if (turn.reasoning) chunks.push(delta({ role: "assistant", reasoning_content: turn.reasoning }));
+  if (content !== undefined) chunks.push(delta({ role: "assistant", content }));
+  calls.forEach((call, at) => {
+    const spec = { index: at, id: call.id ?? `call_${at + 1}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } };
+    chunks.push(delta({ role: "assistant", tool_calls: [spec] }));
+  });
+  chunks.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: quirks.noFinishReason ? null : calls.length > 0 ? "tool_calls" : "stop" }] });
   if (includeUsage) chunks.push({ ...base, choices: [], usage: usageBody(turn.usage) });
-  const text = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
+  const body = (list: unknown[]): string => list.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("");
+  // A dropped connection: some chunks, then nothing (no finish_reason, no [DONE]).
+  const text = breakAt === undefined ? `${body(chunks)}data: [DONE]\n\n` : body(chunks.slice(0, breakAt));
   return { status: 200, headers: { "content-type": "text/event-stream" }, text };
 }
 
@@ -254,7 +337,7 @@ export function installGateway(gateway: FakeGateway, hook: RequestUrlHook): () =
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (init?.signal?.aborted) throw new DOMException("This operation was aborted", "AbortError");
-    const response = gateway.handle({
+    const response = await gateway.handle({
       url,
       method: init?.method ?? "GET",
       headers: headersOf(init),
@@ -269,7 +352,7 @@ export function installGateway(gateway: FakeGateway, hook: RequestUrlHook): () =
     return new Response(response.text, { status: response.status, headers: response.headers });
   }) as typeof fetch;
   hook.setRequestUrlHandler(async (request) => {
-    const response = gateway.handle(request);
+    const response = await gateway.handle(request);
     // Obsidian's requestUrl takes no signal: a hung gateway never settles.
     if (response.hang) return new Promise<never>(() => undefined);
     return response;
@@ -290,10 +373,17 @@ export async function listenGateway(gateway: FakeGateway): Promise<{ origin: str
     req.on("end", () => {
       const headers: Record<string, string> = {};
       for (const [key, value] of Object.entries(req.headers)) if (typeof value === "string") headers[key] = value;
-      const response = gateway.handle({ url: `http://127.0.0.1${req.url ?? "/"}`, method: req.method, headers, body: raw || undefined });
-      if (response.hang) return; // leave the connection open; close() ends it
-      res.writeHead(response.status, response.headers);
-      res.end(response.text);
+      void gateway.handle({ url: `http://127.0.0.1${req.url ?? "/"}`, method: req.method, headers, body: raw || undefined }).then(
+        (response) => {
+          if (response.hang) return; // leave the connection open; close() ends it
+          res.writeHead(response.status, response.headers);
+          res.end(response.text);
+        },
+        (error: unknown) => {
+          res.writeHead(500, { "content-type": "text/plain" });
+          res.end(error instanceof Error ? error.message : String(error));
+        },
+      );
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

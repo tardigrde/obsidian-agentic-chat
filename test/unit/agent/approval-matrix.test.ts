@@ -2,8 +2,7 @@ import { messageText } from "../../../src/agent/subagent-reports";
 import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AgentService } from "../../../src/agent/agent-service";
 import type { ApprovalAuditInput } from "../../../src/agent/action-audit-log";
 import {
@@ -19,6 +18,7 @@ import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/sessi
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { SubagentRegistry } from "../../../src/tools/subagent-tool";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
+import { scriptedStreamFn } from "../../support/agent-service-harness";
 
 /**
  * The approval matrix. The literal `CELLS` table below is the expectation:
@@ -73,34 +73,6 @@ describe("approval matrix", () => {
     });
   }
 });
-
-/** Scripts one assistant message per agent turn. */
-function scriptedStreamFn(
-  turns: Array<{ content: AssistantMessage["content"]; stopReason: "stop" | "toolUse" }>,
-): StreamFn {
-  let turn = 0;
-  return ((model: Model<"openai-completions">) => {
-    const stream = createAssistantMessageEventStream();
-    const spec = turns[Math.min(turn, turns.length - 1)];
-    turn += 1;
-    const message = {
-      role: "assistant" as const,
-      content: spec.content,
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      stopReason: spec.stopReason,
-      timestamp: Date.now(),
-    };
-    queueMicrotask(() => {
-      stream.push({ type: "start", partial: { ...message, content: [] } });
-      stream.push({ type: "done", reason: spec.stopReason, message });
-      stream.end(message);
-    });
-    return stream;
-  }) as unknown as StreamFn;
-}
 
 type TestSettings = Partial<AgenticChatSettings> & { mode?: AgentMode };
 

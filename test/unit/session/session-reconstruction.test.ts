@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { AgentService } from "../../../src/agent/agent-service";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import {
@@ -14,6 +12,7 @@ import {
 } from "../../../src/session/jsonl";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
+import { scriptedStreamFn } from "../../support/agent-service-harness";
 
 /**
  * First-principles tests for session reconstruction (src/session/).
@@ -175,34 +174,6 @@ describe("append-only resilience", () => {
 });
 
 describe("exact-once persistence (WeakSet de-dupe)", () => {
-  /** Scripts one assistant message per agent turn. */
-  function scriptedStreamFn(
-    turns: Array<{ content: AssistantMessage["content"]; stopReason: "stop" | "toolUse" }>,
-  ): StreamFn {
-    let turn = 0;
-    return ((model: Model<"openai-completions">) => {
-      const stream = createAssistantMessageEventStream();
-      const spec = turns[Math.min(turn, turns.length - 1)];
-      turn += 1;
-      const message = {
-        role: "assistant" as const,
-        content: spec.content,
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-        stopReason: spec.stopReason,
-        timestamp: Date.now(),
-      };
-      queueMicrotask(() => {
-        stream.push({ type: "start", partial: { ...message, content: [] } });
-        stream.push({ type: "done", reason: spec.stopReason, message });
-        stream.end(message);
-      });
-      return stream;
-    }) as unknown as StreamFn;
-  }
-
   function makeService(streamFn: StreamFn): { service: AgentService; adapter: MemoryAdapter } {
     const settings: AgenticChatSettings = {
       ...DEFAULT_SETTINGS,
