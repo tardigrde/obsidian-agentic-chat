@@ -25,6 +25,7 @@ const NODE = process.execPath;
 const TSC7 = path.join("scripts", "tsc7.mjs");
 export const SMOKE_SPEC = "test/e2e/specs/smoke.e2e.ts";
 export const MOBILE_SPEC = "test/e2e/specs/mobile-viewport.e2e.ts";
+export const MOBILE_SCENARIOS_SPEC = "test/e2e/specs/scenarios.e2e.ts";
 export const MOBILE_TWO_TAB_SPEC = "test/e2e/specs/multi-tab-approval.e2e.ts";
 const TOOL_USE_SUITE_DIR = "test/evals/tool-use";
 
@@ -340,6 +341,7 @@ export const lanes = {
       step("e2e bundle", NODE, ["scripts/build-e2e.mjs"]),
       e2eStep("e2e", []),
       mobileStep("mobile viewport", MOBILE_SPEC),
+      mobileStep("mobile scenarios", MOBILE_SCENARIOS_SPEC),
       mobileStep("mobile two-tab", MOBILE_TWO_TAB_SPEC),
       scriptedDogfoodStep(),
     ];

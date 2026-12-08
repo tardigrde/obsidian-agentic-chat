@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { checkSession, checkVault, checkWire, diffVault, parseSession } from "./support/scenario-oracles";
+
+// Each oracle must fail on the break it exists for. A check that always
+// passes would make every scenario a lying test.
+
+describe("vault oracle", () => {
+  const before = { "A.md": "old", "B.md": "keep" };
+
+  it("sees a created note, a changed note, and a removed note", () => {
+    const diff = diffVault(before, { "A.md": "new", "C.md": "fresh" });
+    expect(diff).toEqual({ created: { "C.md": "fresh" }, changed: { "A.md": "new" }, removed: ["B.md"] });
+  });
+
+  it("passes only when the change is exactly the expected one", () => {
+    const diff = diffVault(before, { ...before, "C.md": "fresh" });
+    expect(checkVault(diff, { created: { "C.md": "fresh" } })).toEqual([]);
+  });
+
+  it("fails on a write nobody expected (a denied write that happened anyway)", () => {
+    const diff = diffVault(before, { ...before, "C.md": "fresh" });
+    expect(checkVault(diff, {})).toEqual(["vault created: unexpected C.md"]);
+  });
+
+  it("fails on a missing write and on wrong content", () => {
+    expect(checkVault(diffVault(before, before), { created: { "C.md": "x" } })).toEqual(["vault created: C.md was expected and is missing"]);
+    const wrong = checkVault(diffVault(before, { ...before, "C.md": "y" }), { created: { "C.md": "x" } });
+    expect(wrong[0]).toContain('has "y", expected "x"');
+  });
+
+  it("fails on an unexpected delete", () => {
+    expect(checkVault(diffVault(before, { "A.md": "old" }), {})).toEqual(['vault removed: expected [], got ["B.md"]']);
+  });
+});
+
+describe("session oracle", () => {
+  const lines = [
+    { type: "session", id: "s" },
+    { type: "message", message: { role: "user", content: [{ type: "text", text: "write it" }] } },
+    { type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "write" }] } },
+    { type: "message", message: { role: "toolResult", toolCallId: "c1", isError: false, content: [{ type: "text", text: "Created B.md" }] } },
+    { type: "message", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } },
+  ];
+  const entries = parseSession(lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+
+  it("passes on the recorded shape", () => {
+    expect(checkSession(entries, { roles: ["user", "assistant", "toolResult", "assistant"], toolResults: { c1: { isError: false } }, contains: ["Done."], absent: ["secret"] })).toEqual([]);
+  });
+
+  it("fails on a wrong role order, a wrong error flag, a missing result, and leaked text", () => {
+    expect(checkSession(entries, { roles: ["user", "assistant"] })[0]).toContain("session roles");
+    expect(checkSession(entries, { toolResults: { c1: { isError: true } } })).toEqual(["session tool result c1: isError is false, expected true"]);
+    expect(checkSession(entries, { toolResults: { c2: { isError: false } } })).toEqual(["session tool result c2: expected exactly one, got 0"]);
+    expect(checkSession(entries, { absent: ["Created B.md"] })).toEqual(['session holds "Created B.md", which must not be there']);
+    expect(checkSession(entries, { contains: ["nope"] })).toEqual(['session lacks "nope"']);
+  });
+
+  it("throws on a line that is not JSON, so a torn file cannot pass", () => {
+    expect(() => parseSession('{"type":"session"}\n{broken')).toThrow(/line 2 is not JSON/);
+  });
+});
+
+describe("wire oracle", () => {
+  const requests = [
+    { path: "/v1/chat/completions", body: { messages: [{ role: "user", content: "hello" }], tools: [{ function: { name: "read" } }, { function: { name: "write" } }] } },
+    { path: "/v1/chat/completions", body: { messages: [{ role: "tool", content: "Created B.md" }] } },
+  ];
+
+  it("passes on the expected count, content, and tools", () => {
+    expect(checkWire(requests, { requests: 2, bodyContains: [{ request: 1, text: "Created B.md" }], bodyAbsent: ["secret"], toolsOffered: ["write"] })).toEqual([]);
+  });
+
+  it("fails on a wrong count, missing text, a leaked string, and a missing tool", () => {
+    expect(checkWire(requests, { requests: 3 })).toEqual(["wire: expected 3 chat requests, got 2"]);
+    expect(checkWire(requests, { bodyContains: [{ request: 0, text: "Created" }] })).toEqual(['wire: request 0 lacks "Created"']);
+    expect(checkWire(requests, { bodyAbsent: ["hello"] })).toEqual(['wire: request 0 holds "hello", which must not reach the model']);
+    expect(checkWire(requests, { toolsOffered: ["delete"] })).toEqual(["wire: the first request does not offer the delete tool"]);
+  });
+});

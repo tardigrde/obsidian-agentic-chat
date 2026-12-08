@@ -181,6 +181,22 @@ describe("source chips", () => {
     expect(ui.app.workspace.opened).toEqual(["Notes/SourceA.md"]);
   });
 
+  it("puts the chips under the final answer, not under an earlier text of the same turn (UI-transcript-source-bubble)", async () => {
+    startAssistantTurn();
+    ui.emit(assistantEndText("Let me look that up."));
+    ui.emit(toolStart("t-mid", "read", { path: "Notes/SourceA.md" }));
+    ui.emit(toolEnd("t-mid"));
+    ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+    ui.emit(assistantEndText("Here is the final answer."));
+    ui.emit({ type: "agent_end" });
+    await settle();
+
+    const sources = lastAll(".agentic-chat-sources");
+    expect(sources).toHaveLength(1);
+    expect(text(sources[0]?.parentElement)).toContain("Here is the final answer.");
+    expect(text(sources[0]?.parentElement)).not.toContain("Let me look that up.");
+  });
+
   it("caps the chip row at 8 with a +N overflow counter", async () => {
     startAssistantTurn();
     for (let index = 0; index < 10; index += 1) {

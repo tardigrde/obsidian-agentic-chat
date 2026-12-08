@@ -36,6 +36,13 @@ describe("createPrivateMatcher", () => {
     expect(matcher("Notes/draft.md")).toBe(true);
   });
 
+  it("hides a note when ANY entry of a list property matches the rule, not only when all do", () => {
+    const listed = createPrivateMatcher("status=draft", ".obsidian", () => ({ tags: [], frontmatter: { status: ["public", "draft"] } }));
+    expect(listed("Notes/listed.md")).toBe(true);
+    const other = createPrivateMatcher("status=draft", ".obsidian", () => ({ tags: [], frontmatter: { status: ["public", "final"] } }));
+    expect(other("Notes/listed.md")).toBe(false);
+  });
+
   it("does not hide a look-alike tag or another property value; protected folders stay hidden", () => {
     expect(matcher("Notes/public.md")).toBe(false);
     expect(matcher(".obsidian/plugins/x.json")).toBe(true);

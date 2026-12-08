@@ -286,6 +286,24 @@ describe("buildPromptContext", () => {
     expect(second).toBe("");
   });
 
+  it("stubs every already-held attachment, not only the first one in the context", async () => {
+    const fake = app();
+    const bodyA = "alpha body ".repeat(60);
+    const bodyB = "bravo body ".repeat(60);
+    await fake.vault.create("A.md", bodyA);
+    await fake.vault.create("B.md", bodyB);
+    const options = { app: fake, activeNotePath: null, attachments: ["A.md", "B.md"], isPathIgnored: () => false };
+
+    const first = await buildPromptContext(options);
+    const second = await buildPromptContext({ ...options, sentText: `${first}\n\nhello` });
+
+    expect(first).toContain(bodyA);
+    expect(first).toContain(bodyB);
+    expect(second).toContain('Note "A.md" is unchanged');
+    expect(second).toContain('Note "B.md" is unchanged');
+    expect(second).not.toContain(bodyB);
+  });
+
   it("sends the pointer again when the active note changes, and when it changes back", async () => {
     const fake = app();
     await fake.vault.create("A.md", "a");

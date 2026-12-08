@@ -94,6 +94,12 @@ describe("slash command dispatch", () => {
     expect(stubs.runSkill).toHaveBeenCalledWith("Daily", "x y", "/daily x y");
   });
 
+  it("a bare slash word that only starts a skill name does not run that skill (a typo must not run another skill)", async () => {
+    const { view, stubs } = makeView([{ name: "planner" }]);
+    await view.handleSlashCommand("/plan x");
+    expect(stubs.runSkill).not.toHaveBeenCalled();
+  });
+
   it("checks the retired-command hint first for an unknown word", async () => {
     const { view, stubs } = makeView();
     await view.handleSlashCommand("/todo");

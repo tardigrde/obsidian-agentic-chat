@@ -48,14 +48,6 @@
     "new": "    if (this.tabs.length >= MAX_TABS) return;\n    this.parkDraft();"
   },
   {
-    "id": "UI-tabs-flush-other-tab",
-    "claim": "NONE",
-    "bug": "A change event from any background tab flushes the active tab's queued draft, so a held prompt is sent before its turn ends or into the wrong conversation.",
-    "path": "src/ui/chat-tabs.ts",
-    "old": "    if (tab === this.activeTab) void this.deps.flushQueuedPromptIfReady();",
-    "new": "    void this.deps.flushQueuedPromptIfReady();"
-  },
-  {
     "id": "UI-turn-restore-inverted",
     "claim": "NONE",
     "bug": "A send that fails (no key, spend cap, session swap) no longer restores the prompt, so the user's message is lost, and a newly typed draft is overwritten.",

@@ -352,6 +352,21 @@ describe("search", () => {
     expect(cut).toContain("Content matches (first 2 shown; more exist: raise maxMatches or narrow the query):");
   });
 
+  it("a vault-wide content search (no folder given) never returns text from an ignored note", async () => {
+    const app = makeApp({
+      files: {
+        "Projects/Open.md": { content: "the needle is here" },
+        "Private/Closed.md": { content: "the needle is private" },
+      },
+    });
+
+    const { text } = await run(getTool(app, "search", ignore("Private/Closed.md")), { query: "needle", kind: "content" });
+
+    expect(text).toContain("Projects/Open.md:1: the needle is here");
+    expect(text).not.toContain("Private");
+    expect(text).not.toContain("is private");
+  });
+
   it("searches file names and contents through one default tool while hiding ignored paths", async () => {
     const app = makeApp({
       files: {

@@ -28,6 +28,11 @@ runtime is still Electron: it cannot prove the mobile plugin loader, WebView
 APIs, iOS/Android secret storage, OS keyboard/touch, file providers, or device
 proxy routing.
 
+The same pass runs the acceptance scenarios that say `phone: true`
+(`npm run verify -- app --mobile scenarios`): a real turn at 390 px through the
+fake gateway, with the vault, session, and wire checks. See
+[Acceptance scenarios](./sabotage.md#acceptance-scenarios).
+
 `npm run build` runs `verify:mobile`, so CI and semantic-release block on it. A
 narrow desktop window keeps desktop sidebars; `clip.e2e.ts` covers 390 px.
 
