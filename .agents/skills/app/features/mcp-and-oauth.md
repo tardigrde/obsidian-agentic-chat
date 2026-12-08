@@ -6,15 +6,15 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 
 | ID | Claim | Status | Tests |
 |---|---|---|---|
-| MCP-1 | When MCP is off, the model gets no MCP tools. | agreed 2026-12-04 | `test/mcp-tools.test.ts#registers nothing while MCP is disabled` |
-| MCP-2 | An MCP server address must use HTTPS, except a loopback address may use plain HTTP. | agreed 2026-12-04 | `test/mcp-client.test.ts#rejects non-HTTPS endpoints before network access`, `test/mcp-client.test.ts#allows loopback http endpoints` |
+| MCP-1 | When MCP is off, the model gets no MCP tools. | agreed 2026-12-04 | `test/unit/mcp/mcp-tools.test.ts#registers nothing while MCP is disabled` |
+| MCP-2 | An MCP server address must use HTTPS, except a loopback address may use plain HTTP. | agreed 2026-12-04 | `test/unit/mcp/mcp-client.test.ts#rejects non-HTTPS endpoints before network access`, `test/unit/mcp/mcp-client.test.ts#allows loopback http endpoints` |
 | MCP-3 | An MCP auth header value is stored in Obsidian secret storage, never in the data file. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` |
-| MCP-4 | An imported MCP server starts disabled and needs your enable action. | agreed 2026-12-04 | `test/plugins-service-import.test.ts#records the source label and persists imported MCP servers disabled by default` |
+| MCP-4 | An imported MCP server starts disabled and needs your enable action. | agreed 2026-12-04 | `test/unit/plugins-skills/plugins-service-import.test.ts#records the source label and persists imported MCP servers disabled by default` |
 | MCP-5 | Removing a server asks first, and Cancel keeps it. | agreed 2026-12-04 | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#adds a server, tests it, and removes its package` |
-| MCP-6 | On mobile, OAuth sign-in returns to the app through the obsidian:// callback. | agreed 2026-12-04 | `test/mcp-oauth.test.ts#delivers Obsidian protocol OAuth callbacks for mobile sign-in` |
-| MCP-7 | A sign-in callback from another flow is rejected. | agreed 2026-12-04 | `test/mcp-oauth.test.ts#does not let a fresh receiver consume another flow's callback`, `test/mcp-oauth.test.ts#routes concurrent Obsidian protocol OAuth callbacks by state` |
+| MCP-6 | On mobile, OAuth sign-in returns to the app through the obsidian:// callback. | agreed 2026-12-04 | `test/unit/mcp/mcp-oauth.test.ts#delivers Obsidian protocol OAuth callbacks for mobile sign-in` |
+| MCP-7 | A sign-in callback from another flow is rejected. | agreed 2026-12-04 | `test/unit/mcp/mcp-oauth.test.ts#does not let a fresh receiver consume another flow's callback`, `test/unit/mcp/mcp-oauth.test.ts#routes concurrent Obsidian protocol OAuth callbacks by state` |
 | MCP-8 | A server that needs OAuth shows a sign-in banner, and sign-in starts only when you click Authenticate & test. | agreed 2026-12-04 | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#shows the OAuth banner for a bare MCP server whose 401 advertises resource_metadata (no auto-redirect)` |
-| MCP-9 | An expired OAuth token refreshes by itself before the next request. | agreed 2026-12-04 | `test/mcp-client.test.ts#refreshes near-expiry OAuth tokens before sending MCP requests and persists the new token`, `test/mcp-oauth.test.ts#refreshes expired OAuth access tokens` |
+| MCP-9 | An expired OAuth token refreshes by itself before the next request. | agreed 2026-12-04 | `test/unit/mcp/mcp-client.test.ts#refreshes near-expiry OAuth tokens before sending MCP requests and persists the new token`, `test/unit/mcp/mcp-oauth.test.ts#refreshes expired OAuth access tokens` |
 
 ## Sub-features
 
@@ -72,27 +72,27 @@ await clickMcpAddButton("Add MCP server");
 | Bearer token auth | `src/settings-mcp-section.ts#mcpAuthenticationDefinitions` | no committed check | `NONE` |
 | OAuth settings panel | `src/settings-mcp-section.ts#mcpOAuthDefinitions` | no committed check | `NONE` |
 | OAuth required banner | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#shows the OAuth banner for a bare MCP server whose 401 advertises resource_metadata (no auto-redirect)` (banner and button only) | `partial` |
-| Authenticate & test / PKCE sign-in | `src/settings-mcp-section.ts#authenticateAndProbeMcpServer` | `test/mcp-oauth.test.ts#falls back to an ephemeral callback port when the stable port is busy for dynamic clients` (unit only) | `partial` |
-| Desktop loopback callback | `src/mcp/oauth/callback-receivers.ts#createLoopbackOAuthCallbackReceiver` | `test/mcp-oauth.test.ts#falls back to an ephemeral callback port when the stable port is busy for dynamic clients` (unit only) | `partial` |
-| Mobile Obsidian protocol callback | `src/mcp/oauth/callback-receivers.ts#ObsidianProtocolOAuthCallbackReceiver` | `test/mcp-oauth.test.ts#delivers Obsidian protocol OAuth callbacks for mobile sign-in` (unit only) | `partial` |
-| OAuth token refresh | `src/mcp/oauth.ts#refreshMcpOAuthToken` | `test/mcp-oauth.test.ts#falls back to well-known protected-resource metadata when the auth challenge request times out` (unit only) | `partial` |
-| Concurrent OAuth refresh shares one request | `src/mcp/oauth.ts#refreshMcpOAuthToken` | `test/mcp-oauth.test.ts#runs one refresh for concurrent callers and keeps the rotated tokens` | `partial` |
-| Concurrent mobile OAuth callbacks route by state | `src/mcp/oauth/callback-receivers.ts#handleProtocolCallback` | `test/mcp-oauth.test.ts#does not let a fresh receiver consume another flow's callback` | `partial` |
-| MCP handshake retries after a failed initialized notification | `src/mcp/client.ts#initialize` | `test/mcp-client.test.ts#does not mark the client initialized when the initialized notification fails` | `partial` |
-| Test connection / refresh tools | `src/settings-mcp-section.ts#testMcpServer` | `test/mcp-tools.test.ts#probes a server with the same initialize and list-tools path used for registration` (probe helper only) | `partial` |
-| Tool allowlist/denylist | `src/settings-mcp-section.ts#mcpToolFilterDefinitions` | `test/mcp-tools.test.ts#filters discovered tools by enabled/disabled globs before registration` (unit only) | `partial` |
+| Authenticate & test / PKCE sign-in | `src/settings-mcp-section.ts#authenticateAndProbeMcpServer` | `test/unit/mcp/mcp-oauth.test.ts#falls back to an ephemeral callback port when the stable port is busy for dynamic clients` (unit only) | `partial` |
+| Desktop loopback callback | `src/mcp/oauth/callback-receivers.ts#createLoopbackOAuthCallbackReceiver` | `test/unit/mcp/mcp-oauth.test.ts#falls back to an ephemeral callback port when the stable port is busy for dynamic clients` (unit only) | `partial` |
+| Mobile Obsidian protocol callback | `src/mcp/oauth/callback-receivers.ts#ObsidianProtocolOAuthCallbackReceiver` | `test/unit/mcp/mcp-oauth.test.ts#delivers Obsidian protocol OAuth callbacks for mobile sign-in` (unit only) | `partial` |
+| OAuth token refresh | `src/mcp/oauth.ts#refreshMcpOAuthToken` | `test/unit/mcp/mcp-oauth.test.ts#falls back to well-known protected-resource metadata when the auth challenge request times out` (unit only) | `partial` |
+| Concurrent OAuth refresh shares one request | `src/mcp/oauth.ts#refreshMcpOAuthToken` | `test/unit/mcp/mcp-oauth.test.ts#runs one refresh for concurrent callers and keeps the rotated tokens` | `partial` |
+| Concurrent mobile OAuth callbacks route by state | `src/mcp/oauth/callback-receivers.ts#handleProtocolCallback` | `test/unit/mcp/mcp-oauth.test.ts#does not let a fresh receiver consume another flow's callback` | `partial` |
+| MCP handshake retries after a failed initialized notification | `src/mcp/client.ts#initialize` | `test/unit/mcp/mcp-client.test.ts#does not mark the client initialized when the initialized notification fails` | `partial` |
+| Test connection / refresh tools | `src/settings-mcp-section.ts#testMcpServer` | `test/unit/mcp/mcp-tools.test.ts#probes a server with the same initialize and list-tools path used for registration` (probe helper only) | `partial` |
+| Tool allowlist/denylist | `src/settings-mcp-section.ts#mcpToolFilterDefinitions` | `test/unit/mcp/mcp-tools.test.ts#filters discovered tools by enabled/disabled globs before registration` (unit only) | `partial` |
 | Per-tool MCP approvals | `src/settings-mcp-section.ts#mcpToolApprovalDefinitions` | no committed check | `NONE` |
 | Setup guide and Copy config removed (U7 #7) | `src/settings-mcp-section.ts#mcpServerDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` (asserts no "Copy config") | `covered` |
-| MCP settings: Network (advanced), proxy rows last (U7 #6) | `src/settings-mcp-section.ts#"Network (advanced)"` | `test/settings-definitions.test.ts#rebuilds the MCP section when MCP is enabled` (order; unit only) | `partial` |
+| MCP settings: Network (advanced), proxy rows last (U7 #6) | `src/settings-mcp-section.ts#"Network (advanced)"` | `test/unit/settings/settings-definitions.test.ts#rebuilds the MCP section when MCP is enabled` (order; unit only) | `partial` |
 | One card per server, Advanced fold closed by default, long text wraps (U7 #6, #8) | `src/settings-mcp-section.ts#agentic-chat-mcp-card` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the settings tab UI usable at phone width` | `covered` |
 | Server Remove: asks first, removes a one-server package; hidden for a shared package (U7 #5) | `src/settings-mcp-section.ts#soleServerPackage` | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#adds a server, tests it, and removes its package` | `covered` |
-| A bare 401 with well-known OAuth metadata flags OAuth (U7 #11) | `src/mcp/client.ts#probeProtectedResourceMetadataUrl` | `test/mcp-client.test.ts#flags OAuth when a bare 401 server publishes protected-resource metadata` (unit only) | `partial` |
-| One live sign-in notice per server (U7 #12) | `src/settings-mcp-section.ts#showMcpOAuthProgress` | `test/settings.test.ts#keeps one live notice per server while OAuth sign-in runs (U7 #12)` (unit only) | `partial` |
+| A bare 401 with well-known OAuth metadata flags OAuth (U7 #11) | `src/mcp/client.ts#probeProtectedResourceMetadataUrl` | `test/unit/mcp/mcp-client.test.ts#flags OAuth when a bare 401 server publishes protected-resource metadata` (unit only) | `partial` |
+| One live sign-in notice per server (U7 #12) | `src/settings-mcp-section.ts#showMcpOAuthProgress` | `test/unit/settings/settings.test.ts#keeps one live notice per server while OAuth sign-in runs (U7 #12)` (unit only) | `partial` |
 | Archive package install: skill + MCP (Composio shape dropped, #393 T13) | `src/plugins/import/install.ts#installPackage` | `test/e2e/specs/settings-ui.e2e.ts#installs a plugin package from an archive URL through the Install plugin modal` | `covered` |
 | Imported MCP servers start disabled | `src/plugins/loader.ts#mcpServerFromPluginEntry` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
-| MCP tools are deferred; the prompt lists one line per server | `src/agent/tool-loading.ts#formatDeferredToolsOverlay` | `test/tool-loading.test.ts#formatDeferredToolsOverlay` (unit only) | `partial` |
+| MCP tools are deferred; the prompt lists one line per server | `src/agent/tool-loading.ts#formatDeferredToolsOverlay` | `test/unit/vault-tools/tool-loading.test.ts#formatDeferredToolsOverlay` (unit only) | `partial` |
 | Discover and call a remote MCP tool | `src/mcp/tools.ts#createMcpTools` | `test/e2e/live/mcp-live.e2e.ts#agentic-chat live MCP over HTTPS` (gated on `AGENTIC_CHAT_E2E_MCP_URL`) | `partial` |
-| Reject non-HTTPS MCP endpoints except loopback | `src/mcp/client.ts#normalizeMcpUrl` | `test/mcp-client.test.ts#makes multiple Last-Event-ID resume attempts when SSE redelivery is incremental` (unit only) | `partial` |
+| Reject non-HTTPS MCP endpoints except loopback | `src/mcp/client.ts#normalizeMcpUrl` | `test/unit/mcp/mcp-client.test.ts#makes multiple Last-Event-ID resume attempts when SSE redelivery is incremental` (unit only) | `partial` |
 | MCP server: Name | `src/settings-mcp-section.ts#name: "Name"` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `partial` |
 | MCP server: Server id | `src/settings-mcp-section.ts#name: "Server id"` | no committed check | `NONE` |
 | MCP server: HTTPS endpoint | `src/settings-mcp-section.ts#row("HTTPS endpoint"` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
@@ -101,7 +101,7 @@ await clickMcpAddButton("Add MCP server");
 | MCP server: Auth header | `src/settings-mcp-section.ts#row("Auth header"` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | MCP server: OAuth status | `src/settings-mcp-section.ts#row("OAuth status"` | no committed check | `NONE` |
 | MCP server: OAuth client id | `src/settings-mcp-section.ts#row("OAuth client id"` | no committed check | `NONE` |
-| Legacy user server on upgrade: one notice with its name and URL, no secret | `src/settings-schema.ts#retiredSettingsNotices` | `test/settings.test.ts#drops the retired mcp.servers list and keeps only proxy settings` (unit only) | `partial` |
+| Legacy user server on upgrade: one notice with its name and URL, no secret | `src/settings-schema.ts#retiredSettingsNotices` | `test/unit/settings/settings.test.ts#drops the retired mcp.servers list and keeps only proxy settings` (unit only) | `partial` |
 
 ## Gotchas
 

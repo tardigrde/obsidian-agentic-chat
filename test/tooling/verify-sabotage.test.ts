@@ -1,0 +1,104 @@
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  BASELINE_FILE,
+  classify,
+  compareBaseline,
+  fixCommits,
+  loadCorpus,
+  selectForPaths,
+  summaryLine,
+  validateCorpus,
+} from "../../scripts/sabotage.mjs";
+
+const readSource = (file: string): string | null => (existsSync(file) ? readFileSync(file, "utf8") : null);
+
+const report = (files: Array<{ status: string; tests: string[] }>) => ({
+  testResults: files.map((file, index) => ({
+    name: `/repo/test/f${index}.test.ts`,
+    status: file.status,
+    assertionResults: file.tests.map((status, n) => ({ status, fullName: `t${n}` })),
+  })),
+});
+
+describe("sabotage corpus", () => {
+  it("every committed entry still applies to src/ exactly once", () => {
+    const entries = loadCorpus();
+    expect(entries.length).toBeGreaterThanOrEqual(60);
+    expect(validateCorpus(entries, readSource)).toEqual([]);
+  });
+
+  it("the baseline names only corpus entries", () => {
+    const ids = new Set(loadCorpus().map((entry) => entry.id));
+    const baseline = JSON.parse(readFileSync(BASELINE_FILE, "utf8")) as { caught: string[] };
+    expect(baseline.caught.filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  it("rejects a stale anchor, a duplicate id, a no-op, and a path outside src/", () => {
+    const source = "const a = 1;\nconst a = 1;\nconst b = 2;\n";
+    const base = { claim: "NONE", bug: "b", file: "x.json", path: "src/x.ts" };
+    const errors = validateCorpus(
+      [
+        { ...base, id: "X-twice", old: "const a = 1;", new: "const a = 2;" },
+        { ...base, id: "X-gone", old: "const c = 3;", new: "const c = 4;" },
+        { ...base, id: "X-gone", old: "const b = 2;", new: "const b = 3;" },
+        { ...base, id: "X-noop", old: "const b = 2;", new: "const b = 2;" },
+        { ...base, id: "X-outside", path: "scripts/x.mjs", old: "const b = 2;", new: "const b = 3;" },
+      ],
+      () => source,
+    );
+    expect(errors).toEqual([
+      "x.json: X-twice: anchor matches 2 times in src/x.ts (must be 1)",
+      "x.json: X-gone: anchor matches 0 times in src/x.ts (must be 1)",
+      "x.json: X-gone: duplicate id",
+      "x.json: X-noop: old and new are the same",
+      "x.json: X-outside: path must be under src/",
+    ]);
+  });
+});
+
+describe("sabotage outcome", () => {
+  it("a failing assertion is caught; a file that cannot load is a broken sabotage; all green survived", () => {
+    expect(classify(report([{ status: "failed", tests: ["passed", "failed"] }]))).toBe("caught");
+    expect(classify(report([{ status: "failed", tests: [] }, { status: "passed", tests: ["passed"] }]))).toBe("broken");
+    expect(classify(report([{ status: "passed", tests: ["passed", "passed"] }]))).toBe("survived");
+    expect(classify(null)).toBe("broken");
+  });
+
+  it("fails the gate only for an entry the baseline caught that now survives or breaks", () => {
+    const results = [
+      { id: "A-kept", outcome: "caught" as const },
+      { id: "B-dropped", outcome: "survived" as const },
+      { id: "C-broken", outcome: "broken" as const },
+      { id: "D-new", outcome: "caught" as const },
+      { id: "E-still-open", outcome: "survived" as const },
+    ];
+    expect(compareBaseline(results, { caught: ["A-kept", "B-dropped", "C-broken"] })).toEqual({
+      dropped: ["B-dropped", "C-broken"],
+      newlyCaught: ["D-new"],
+    });
+  });
+
+  it("selects the entries a diff touches and reports the catch rate without broken entries", () => {
+    const entries = [{ path: "src/a.ts" }, { path: "src/b.ts" }];
+    expect(selectForPaths(entries, ["src/b.ts", "README.md"])).toEqual([{ path: "src/b.ts" }]);
+    expect(
+      summaryLine([
+        { id: "A-a", outcome: "caught" },
+        { id: "B-b", outcome: "survived" },
+        { id: "C-c", outcome: "survived" },
+        { id: "D-d", outcome: "broken" },
+      ]),
+    ).toBe("sabotage: 1 caught, 2 survived, 1 broken; catch rate 33.3%");
+  });
+});
+
+describe("sabotage history", () => {
+  it("keeps only fix commits, oldest first", () => {
+    const log = ["c3 fix(ui): keep text", "b2 feat: new thing", "a1 fix: cap at the limit", "z0 fixture: not a fix"].join("\n");
+    expect(fixCommits(log)).toEqual([
+      { sha: "a1", subject: "fix: cap at the limit" },
+      { sha: "c3", subject: "fix(ui): keep text" },
+    ]);
+  });
+});

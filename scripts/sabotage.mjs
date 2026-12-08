@@ -31,7 +31,7 @@ import { pathToFileURL } from "node:url";
 export const CORPUS_DIR = path.join("test", "sabotage");
 export const BASELINE_FILE = path.join(CORPUS_DIR, "baseline.json");
 /** This file's own test reads the corpus anchors, so every sabotage would "fail" it: never run it here. */
-export const SELF_TEST = "test/verify-sabotage.test.ts";
+export const SELF_TEST = "test/tooling/verify-sabotage.test.ts";
 const ID = /^[A-Z][A-Z0-9]*(-[a-z0-9]+)+$/;
 
 /** Every entry of every corpus file, with the file it came from. */

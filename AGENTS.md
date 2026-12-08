@@ -99,7 +99,7 @@ by change. The first command is always `plan`:
 
 ```bash
 npm run verify -- plan                           # the commands this diff needs, and its lenses
-npm run verify -- change test/settings.test.ts   # the witness loop
+npm run verify -- change test/unit/settings/settings.test.ts   # the witness loop
 npm run verify -- check                          # merge gate; --no-app without a display
 npm run verify -- app settings-ui                # real Obsidian, one spec (scripted turns)
 npm run verify:witness -- --base origin/main --test-file <test> --src <src...>

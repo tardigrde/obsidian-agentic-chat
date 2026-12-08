@@ -1,0 +1,267 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  createAssistantMessageEventStream,
+  normalizeContext,
+  type Api,
+  type Model,
+  type SimpleStreamOptions,
+  type TranscriptContext,
+} from "@earendil-works/pi-ai";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, type AgenticChatSettings } from "../../../src/settings-schema";
+import { buildModel } from "../../../src/llm/models";
+import { AgentStreamRuntime, type StreamSimpleFn } from "../../../src/agent/stream-runtime";
+import type { WebFetcher, WebHttpRequest } from "../../../src/tools/web-fetch";
+import { withFakeClock } from "../../support/fake-clock";
+
+const proxied = vi.hoisted(() => ({ requests: [] as WebHttpRequest[] }));
+vi.mock("../../../src/mcp/fetcher", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/mcp/fetcher")>()),
+  // The proxy fetcher records the request and answers like a gateway.
+  createProxiedFetcher: (): WebFetcher => async (request) => {
+    proxied.requests.push(request);
+    const done = { id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] };
+    return { status: 200, text: `data: ${JSON.stringify(done)}\n\ndata: [DONE]\n\n`, headers: { "content-type": "text/event-stream" } };
+  },
+}));
+
+type CapturedCall = {
+  model: Model<Api>;
+  context: TranscriptContext;
+  options?: SimpleStreamOptions;
+};
+
+function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...overrides,
+  };
+}
+
+function openRouterModel(): Model<"openai-completions"> {
+  return buildModel({
+    provider: "openrouter",
+    modelId: "openai/gpt-4o-mini",
+    privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: false },
+    ollamaBaseUrl: "http://localhost:11434",
+    openaiCompatibleBaseUrl: "http://localhost:3000/api",
+  });
+}
+
+function openAICompatibleModel(): Model<"openai-completions"> {
+  return buildModel({
+    provider: "openai-compatible",
+    modelId: "local/model",
+    privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: false },
+    ollamaBaseUrl: "http://localhost:11434",
+    openaiCompatibleBaseUrl: "http://localhost:3000/api",
+  });
+}
+
+function stream() {
+  return createAssistantMessageEventStream();
+}
+
+describe("AgentStreamRuntime", () => {
+  it("sends the eval temperature only in the e2e build", () => {
+    const target = globalThis as unknown as Record<string, unknown>;
+    const sentTemperature = (e2eBuild: boolean, override: unknown) => {
+      target.__AGENTIC_CHAT_ENABLE_E2E_STREAM__ = e2eBuild;
+      target.__AGENTIC_CHAT_EVAL_TEMPERATURE__ = override;
+      const sent: (number | undefined)[] = [];
+      const streamSimpleFn: StreamSimpleFn = (_model, _context, options) => {
+        sent.push(options?.temperature);
+        return stream();
+      };
+      const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+      void runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), {});
+      return sent[0];
+    };
+    vi.stubGlobal("window", globalThis);
+    try {
+      expect(sentTemperature(true, 0)).toBe(0);
+      expect(sentTemperature(false, 0)).toBe(DEFAULT_TEMPERATURE);
+      for (const bad of [undefined, "0", Number.NaN]) {
+        expect(sentTemperature(true, bad), String(bad)).toBe(DEFAULT_TEMPERATURE);
+      }
+    } finally {
+      delete target.__AGENTIC_CHAT_ENABLE_E2E_STREAM__;
+      delete target.__AGENTIC_CHAT_EVAL_TEMPERATURE__;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("forwards the first content before the model stream ends", async () => {
+    const inner = stream();
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn: () => inner });
+    const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), {});
+
+    inner.push({ type: "text_delta", contentIndex: 0, delta: "Hel" } as never);
+
+    const first = await Promise.race([
+      outer[Symbol.asyncIterator]().next(),
+      new Promise<"nothing">((resolve) => setTimeout(() => resolve("nothing"), 200)),
+    ]);
+    expect(first).toMatchObject({ value: { type: "text_delta", delta: "Hel" } });
+    inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+  });
+
+  // A gateway that fails with a retryable 503; `textFirst` sends visible text before the failure.
+  async function attemptsFor(textFirst: boolean): Promise<{ calls: number; text: string }> {
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      queueMicrotask(() => {
+        if (textFirst) inner.push({ type: "text_delta", contentIndex: 0, delta: "Half an ans" } as never);
+        inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "503: Service Unavailable" } as never);
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const { value: text } = await withFakeClock(async () => {
+      let seen = "";
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", maxRetries: 2 });
+      for await (const event of outer) if (event.type === "text_delta") seen += event.delta;
+      return seen;
+    });
+    return { calls, text };
+  }
+
+  it("retries a 503 that comes before any text, but never after visible text (no duplicate text, no second bill)", async () => {
+    expect((await attemptsFor(false)).calls).toBe(3);
+    const afterText = await attemptsFor(true);
+    expect(afterText.calls).toBe(1);
+    expect(afterText.text).toBe("Half an ans");
+  });
+
+  it("sends nothing when the signal is already aborted (the spend cap stops a turn between model calls)", async () => {
+    const calls: CapturedCall[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
+      calls.push({ model, context, options });
+      return stream();
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const events = [];
+    for await (const event of await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", signal: AbortSignal.abort() })) {
+      events.push(event);
+    }
+    expect(calls).toHaveLength(0);
+    expect(events.at(-1)).toMatchObject({ type: "error", reason: "aborted" });
+  });
+
+  it("returns an injected stream function unchanged", () => {
+    const injected: StreamFn = () => stream();
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamFn: injected });
+
+    expect(runtime.buildStreamFn()).toBe(injected);
+  });
+
+  it("maps the fixed sampling defaults into stream options and lets caller headers override defaults", () => {
+    const calls: CapturedCall[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
+      calls.push({ model, context, options });
+      return stream();
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const context: TranscriptContext = normalizeContext({ messages: [{ role: "user", content: "hello", timestamp: 1 }] });
+    const signal = new AbortController().signal;
+
+    void runtime.buildStreamFn()(openRouterModel(), context, {
+      apiKey: "test-key",
+      signal,
+      headers: { "X-Title": "Custom Title", "X-Extra": "1" },
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].context).toBe(context);
+    // StreamSimple path is wrapped with harness retry: inner receives maxRetries 0 so the
+    // harness (not pi-ai) owns backoff+jitter+Retry-After.
+    expect(calls[0].options).toMatchObject({
+      apiKey: "test-key",
+      signal,
+      temperature: 0.3,
+      timeoutMs: 90_000,
+      maxRetries: 0,
+      headers: {
+        "HTTP-Referer": "https://github.com/tardigrde/obsidian-agentic-chat",
+        "X-Title": "Custom Title",
+        "X-Extra": "1",
+      },
+    });
+  });
+
+  it("omits maxTokens so the provider decides output length", () => {
+    const calls: CapturedCall[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
+      calls.push({ model, context, options });
+      return stream();
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+
+    void runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }));
+
+    expect(calls[0].options).not.toHaveProperty("maxTokens");
+  });
+
+  it("routes every provider through one stream path; without a proxy the provider picks its own fetch", () => {
+    const calls: CapturedCall[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
+      calls.push({ model, context, options });
+      return stream();
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const context: TranscriptContext = normalizeContext({ messages: [] });
+
+    void runtime.buildStreamFn()(openAICompatibleModel(), context, { apiKey: "test-key" });
+    void runtime.buildStreamFn()(openRouterModel(), context, { apiKey: "test-key" });
+
+    expect(calls.map((call) => call.model.provider)).toEqual(["openai-compatible", "openrouter"]);
+    expect(calls[0].context).toBe(context);
+    expect(calls[0].options).toMatchObject({ apiKey: "test-key", temperature: 0.3 });
+    expect(calls.every((call) => call.options?.fetch === undefined)).toBe(true);
+  });
+
+  it("sends remote providers through the proxy, but keeps local Ollama direct", () => {
+    const calls: CapturedCall[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
+      calls.push({ model, context, options });
+      return stream();
+    };
+    const runtime = new AgentStreamRuntime({
+      getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "localhost,127.0.0.1" } }),
+      streamSimpleFn,
+    });
+    const context: TranscriptContext = normalizeContext({ messages: [] });
+    const ollama = buildModel({
+      provider: "ollama",
+      modelId: "qwen3",
+      privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true },
+      ollamaBaseUrl: "http://localhost:11434",
+      openaiCompatibleBaseUrl: "",
+    });
+
+    for (const model of [openRouterModel(), openAICompatibleModel(), ollama]) {
+      void runtime.buildStreamFn()(model, context, { apiKey: "test-key" });
+    }
+
+    expect(calls.map((call) => typeof call.options?.fetch)).toEqual(["function", "function", "undefined"]);
+  });
+
+  it("keeps the thinking level on OpenRouter behind a proxy", async () => {
+    proxied.requests.length = 0;
+    const runtime = new AgentStreamRuntime({
+      getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "" } }),
+    });
+    const model = { ...openRouterModel(), reasoning: true };
+
+    const result = await runtime.buildStreamFn()(model, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] }), {
+      apiKey: "test-key",
+      reasoning: "high",
+    });
+    const message = await result.result();
+
+    expect(JSON.parse(proxied.requests[0]?.body ?? "{}")).toMatchObject({ reasoning: { effort: "high" }, provider: { zdr: true } });
+    expect(message.errorMessage).toBeUndefined();
+  });
+});

@@ -34,4 +34,4 @@ worse than admitting it is unknown.
 
 - `src/llm/pricing-cache.ts`
 - `src/llm/model-catalog.ts`
-- `test/pricing-cache-upgrade.test.ts`
+- `test/unit/agent/pricing-cache-upgrade.test.ts`

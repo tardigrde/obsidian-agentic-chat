@@ -1,0 +1,384 @@
+import { describe, expect, it } from "vitest";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
+import { deriveAutoName } from "../../../src/session/session-title";
+import { parseSessionEntries } from "../../../src/session/jsonl";
+import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
+import { assemblePrompt } from "../../../src/ui/context-builder";
+
+const DEFAULTS = { provider: "openrouter", modelId: "x/y", thinkingLevel: "off" as const };
+
+function userMessage(text: string): AgentMessage {
+  return { role: "user", content: [{ type: "text", text }], timestamp: 1 } as AgentMessage;
+}
+
+function manager(): { sm: ObsidianSessionManager; adapter: MemoryAdapter } {
+  const adapter = new MemoryAdapter();
+  const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+  return { sm, adapter };
+}
+
+describe("ObsidianSessionManager.renameSession", () => {
+  it("renames the active session in memory", async () => {
+    const { sm } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("hello"));
+    await sm.renameSession(info.path, "Renamed");
+    expect(sm.getActiveSessionInfo().name).toBe("Renamed");
+  });
+
+  it("renames a non-active session by appending to its file", async () => {
+    const { sm } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("hello"));
+    await sm.createSession(DEFAULTS); // first is no longer active
+    await sm.renameSession(first.path, "Old chat");
+    const reloaded = await sm.loadSession(first.path);
+    expect(reloaded.name).toBe("Old chat");
+  });
+
+  it("treats a blank name as cleared", async () => {
+    const { sm } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.renameSession(info.path, "   ");
+    expect(sm.getActiveSessionInfo().name).toBeUndefined();
+  });
+});
+
+describe("ObsidianSessionManager.rewriteMessages", () => {
+  it("rewinds the transcript and persists the truncated chain", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("first"));
+    await sm.appendMessage(userMessage("second"));
+    await sm.appendMessage(userMessage("third"));
+
+    await sm.rewriteMessages([userMessage("first")]);
+
+    const context = sm.buildSessionContext();
+    expect(context.messages).toHaveLength(1);
+    expect(context.model).toEqual({ provider: "openrouter", modelId: "x/y" });
+    expect(sm.getActiveSessionInfo().messageCount).toBe(1);
+
+    // The file on disk reflects the rewrite, not the old longer history.
+    const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
+    expect(entries.filter((e) => e.type === "message")).toHaveLength(1);
+    expect(entries[0]?.type).toBe("session");
+  });
+
+  it("preserves a custom session name across a rewrite", async () => {
+    const { sm } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("first"));
+    await sm.appendMessage(userMessage("second"));
+    await sm.renameSession(info.path, "Important chat");
+    await sm.rewriteMessages([userMessage("first")]);
+    expect(sm.getActiveSessionInfo().name).toBe("Important chat");
+  });
+
+  it("can rewind to an empty transcript", async () => {
+    const { sm } = manager();
+    await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("only"));
+    await sm.rewriteMessages([]);
+    expect(sm.buildSessionContext().messages).toHaveLength(0);
+    // A subsequent append still chains correctly off the rewritten leaf.
+    await sm.appendMessage(userMessage("fresh"));
+    const texts = sm.buildSessionContext().messages.map(
+      (m) => (m as unknown as { content: [{ text: string }] }).content[0].text,
+    );
+    expect(texts).toEqual(["fresh"]);
+  });
+
+});
+
+describe("session format version", () => {
+  it("lists a newer session but refuses to load it, leaving the file untouched", async () => {
+    const { sm, adapter } = manager();
+    const content = [
+      JSON.stringify({
+        type: "session",
+        version: 2,
+        id: "future",
+        timestamp: "2026-06-13T00:00:00.000Z",
+        cwd: "vault:test",
+      }),
+      JSON.stringify({ type: "message", id: "m1", parentId: null, timestamp: "t", message: userMessage("from the future") }),
+    ].join("\n") + "\n";
+    await adapter.mkdir("sessions");
+    await adapter.write("sessions/future.jsonl", content);
+
+    const listed = await sm.listSessions();
+    expect(listed.map((info) => info.path)).toContain("sessions/future.jsonl");
+    await expect(sm.loadSession("sessions/future.jsonl")).rejects.toThrow(/newer version/i);
+    expect(adapter.files.get("sessions/future.jsonl")).toBe(content);
+  });
+});
+
+describe("legacy session compatibility", () => {
+  it("loads a session that still contains a plan_tracker entry", async () => {
+    const { sm, adapter } = manager();
+    const content = [
+      JSON.stringify({
+        type: "session",
+        version: 1,
+        id: "legacy",
+        timestamp: "2026-06-13T00:00:00.000Z",
+        cwd: "vault:test",
+      }),
+      JSON.stringify({ type: "message", id: "m1", parentId: null, timestamp: "t", message: userMessage("hello") }),
+      JSON.stringify({
+        type: "plan_tracker",
+        id: "p1",
+        parentId: "m1",
+        timestamp: "2026-06-26T12:00:00.000Z",
+        state: {
+          version: 1,
+          title: "Goal",
+          updatedAt: "2026-06-26T12:00:00.000Z",
+          items: [{ id: "1", title: "Checkpoint", status: "done", testStatus: "passed", updatedAt: "2026-06-26T12:00:00.000Z" }],
+        },
+      }),
+      JSON.stringify({ type: "message", id: "m2", parentId: "p1", timestamp: "t", message: userMessage("after") }),
+    ].join("\n");
+    adapter.files.set("sessions/legacy-plan.jsonl", `${content}\n`);
+
+    const info = await sm.loadSession("sessions/legacy-plan.jsonl");
+
+    expect(info.messageCount).toBe(2);
+    const texts = sm.buildSessionContext().messages.map(
+      (m) => (m as unknown as { content: [{ text: string }] }).content[0].text,
+    );
+    expect(texts).toEqual(["hello", "after"]);
+  });
+});
+
+describe("session fault recovery", () => {
+  it("keeps the active session when a load hits ENOENT", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("keep me"));
+    const second = await sm.createSession(DEFAULTS);
+    await sm.loadSession(first.path);
+
+    const enoent = Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" });
+    adapter.failNextRead(second.path, enoent);
+
+    await expect(sm.loadSession(second.path)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(sm.getActiveSessionInfo()?.path).toBe(first.path);
+    expect(sm.getActiveSessionInfo()?.messageCount).toBe(1);
+  });
+
+  it("reports a failed append without changing the transcript", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("before"));
+
+    adapter.failNextAppend(info.path, new Error("disk full"));
+    await expect(sm.appendMessage(userMessage("lost"))).rejects.toThrow("disk full");
+
+    expect(adapter.files.get(info.path)).toContain("before");
+    expect(adapter.files.get(info.path)).not.toContain("lost");
+    expect(sm.getActiveSessionInfo()?.messageCount).toBe(1);
+
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(info.path);
+    expect(reloaded.getActiveSessionInfo()?.messageCount).toBe(1);
+  });
+});
+
+describe("deriveAutoName", () => {
+  it("titles a short prompt", () => {
+    expect(deriveAutoName("hi")).toBe("Hi");
+  });
+
+  it("collapses whitespace and trims to a handful of words", () => {
+    const name = deriveAutoName("  summarize   the    quarterly report for the leadership team next week  ");
+    expect(name).toBe("Summarize the quarterly report for the leadership team");
+  });
+
+  it("strips an attachment context preamble", () => {
+    expect(deriveAutoName("<context>\nlots of note text\n</context>\n\nWrite a summary")).toBe("Write a summary");
+  });
+
+  // Found by chaos run explore-full-1 (2026-11-11): an attached note made the
+  // session title "Focus: The user's request after this line is".
+  it("strips the focus hint that follows an attachment context", () => {
+    const prompt = assemblePrompt('<context>\nContents of note "Notes/Seed.md":\nseed\n</context>', "Summarize this note");
+    expect(deriveAutoName(prompt)).toBe("Summarize this note");
+  });
+
+  it("strips an unchanged-context marker and its focus hint", () => {
+    const prompt = assemblePrompt(
+      "<context unchanged since previous turn. Attached: Notes/Seed.md. Use the read tool to open any attached note if you need the full content.</context>",
+      "List the headings",
+    );
+    expect(deriveAutoName(prompt)).toBe("List the headings");
+  });
+
+  it("keeps a user prompt that itself starts with Focus:", () => {
+    expect(deriveAutoName("Focus: write the intro first")).toBe("Focus: write the intro first");
+  });
+
+  it("strips a leading /skill invocation", () => {
+    expect(deriveAutoName("/skill summarize the note")).toBe("Summarize the note");
+  });
+
+  it("drops trailing punctuation", () => {
+    expect(deriveAutoName("what is this?")).toBe("What is this");
+  });
+
+  it("returns undefined for empty input", () => {
+    expect(deriveAutoName("   ")).toBeUndefined();
+  });
+});
+
+describe("ObsidianSessionManager unreadable session files", () => {
+  it("lists a session file it cannot read, so history shows it instead of hiding it", async () => {
+    const { sm, adapter } = manager();
+    const good = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("hello"));
+    await adapter.write("sessions/broken.jsonl", '{"type":"action_audit"}\n');
+
+    const sessions = await sm.listSessions();
+
+    expect(sessions.map((session) => session.path).sort()).toEqual([good.path, "sessions/broken.jsonl"].sort());
+    expect(sessions.find((session) => session.path === "sessions/broken.jsonl")).toMatchObject({
+      unreadable: true,
+      messageCount: 0,
+    });
+    expect(sessions.find((session) => session.path === good.path)?.unreadable).toBeUndefined();
+  });
+
+  it("continues the most recent readable session, never an unreadable one", async () => {
+    const { sm, adapter } = manager();
+    const good = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("hello"));
+    await adapter.write("sessions/zz-broken.jsonl", "not json\n");
+
+    // A fresh manager, as on plugin start. The broken file is the newest one.
+    const fresh = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    const info = await fresh.continueRecentSession(DEFAULTS);
+
+    expect(info.path).toBe(good.path);
+  });
+});
+
+describe("ObsidianSessionManager.deleteSession", () => {
+  it("moves the conversation to the vault trash, so the user can get it back", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("keep me"));
+    const fileName = info.path.slice(info.path.lastIndexOf("/") + 1);
+
+    await sm.deleteSession(info.path);
+
+    expect(await adapter.exists(info.path)).toBe(false);
+    expect(await adapter.read(`.trash/${fileName}`)).toContain("keep me");
+    expect(await sm.listSessions()).toEqual([]);
+  });
+
+  it("removes the file for good when the vault trash fails", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    adapter.trashLocal = async () => {
+      throw new Error("no .trash");
+    };
+
+    await sm.deleteSession(info.path);
+
+    expect(await adapter.exists(info.path)).toBe(false);
+    expect(await sm.listSessions()).toEqual([]);
+  });
+});
+
+
+describe("session header plugin version", () => {
+  const header = (adapter: MemoryAdapter, path: string) => parseSessionEntries(adapter.files.get(path) ?? "")[0];
+
+  it("records the release that created the session and keeps it across a rewrite", async () => {
+    const adapter = new MemoryAdapter();
+    const sm = new ObsidianSessionManager(
+      adapter.asDataAdapter(),
+      "sessions",
+      "vault:test",
+      new SessionWriteRegistry(),
+      "1.2.3",
+    );
+    const { path } = await sm.createSession(DEFAULTS);
+    expect(header(adapter, path)).toMatchObject({ type: "session", version: 1, pluginVersion: "1.2.3" });
+
+    await sm.rewriteMessages([userMessage("rewound")]);
+    expect(header(adapter, path)).toMatchObject({ pluginVersion: "1.2.3" });
+  });
+
+  it("takes the version from the plugin manifest", async () => {
+    const adapter = new MemoryAdapter();
+    const app = { vault: { adapter: adapter.asDataAdapter(), getName: () => "test", configDir: ".obsidian" } };
+    const plugin = { manifest: { id: "agentic-chat", version: "9.8.7", dir: ".obsidian/plugins/agentic-chat" } };
+    const sm = ObsidianSessionManager.forPlugin(app as never, plugin as never, new SessionWriteRegistry());
+    const { path } = await sm.createSession(DEFAULTS);
+    expect(header(adapter, path)).toMatchObject({ pluginVersion: "9.8.7" });
+  });
+});
+
+describe("a transcript rewrite keeps every entry that is not transcript", () => {
+  const NOT_TRANSCRIPT = ["file_checkpoint", "diagnostics", "plan_tracker", "future_entry"];
+
+  async function sessionWithSideEntries(): Promise<{ sm: ObsidianSessionManager; adapter: MemoryAdapter; path: string }> {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("first"));
+    await sm.appendFileCheckpoint({
+      version: 1,
+      id: "cp-1",
+      toolCallId: "call-1",
+      toolName: "write",
+      createdAt: "2026-12-07T10:00:00.000Z",
+      entries: [{ kind: "content", path: "Notes/A.md", before: "the text before the edit" }],
+    });
+    await sm.appendDiagnostics({ code: "doctor-ok", count: 1 });
+    await sm.appendMessage(userMessage("second"));
+    // A legacy entry and one a newer version wrote: 1.x keeps data it does not understand.
+    const lines = (adapter.files.get(info.path) ?? "").trimEnd().split("\n");
+    const leaf = (JSON.parse(lines.at(-1) ?? "{}") as { id: string }).id;
+    lines.push(JSON.stringify({ type: "plan_tracker", id: "pt-1", parentId: leaf, timestamp: "2026-12-07T10:01:00.000Z", state: { steps: 2 } }));
+    lines.push(JSON.stringify({ type: "future_entry", id: "fe-1", parentId: "pt-1", timestamp: "2026-12-07T10:02:00.000Z", payload: { keep: "me" } }));
+    adapter.files.set(info.path, `${lines.join("\n")}\n`);
+    await sm.loadSession(info.path);
+    return { sm, adapter, path: info.path };
+  }
+
+  function sideEntries(adapter: MemoryAdapter, path: string): Array<Record<string, unknown>> {
+    return parseSessionEntries(adapter.files.get(path) ?? "")
+      .filter((entry) => NOT_TRANSCRIPT.includes(entry.type))
+      .map((entry) => {
+        const { id: _id, parentId: _parentId, ...rest } = entry as unknown as Record<string, unknown>;
+        return rest;
+      });
+  }
+
+  it("a rewind keeps the file checkpoint body, diagnostics, a legacy entry, and an unknown entry, once each", async () => {
+    const { sm, adapter, path } = await sessionWithSideEntries();
+    const before = sideEntries(adapter, path);
+    expect(before.map((entry) => entry.type)).toEqual(NOT_TRANSCRIPT);
+
+    await sm.rewriteMessages([userMessage("first")]);
+    await sm.rewriteMessages([userMessage("first")]);
+
+    expect(sideEntries(adapter, path)).toEqual(before);
+    expect(adapter.files.get(path)).toContain("the text before the edit");
+    expect(sm.buildSessionContext().messages).toHaveLength(1);
+  });
+
+  it("a compaction keeps them too", async () => {
+    const { sm, adapter, path } = await sessionWithSideEntries();
+    const before = sideEntries(adapter, path);
+    const summary = userMessage("<conversation-summary>first and second</conversation-summary>");
+
+    await sm.rewriteMessages([summary, userMessage("second")]);
+
+    expect(sideEntries(adapter, path)).toEqual(before);
+    expect(sm.buildSessionContext().messages).toHaveLength(2);
+  });
+});

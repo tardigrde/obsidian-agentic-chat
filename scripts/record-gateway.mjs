@@ -8,7 +8,7 @@
  * Sends three short requests to a cheap model (a few cents): a stream with
  * usage, one JSON answer, and one JSON tool call. Writes each answer, as
  * received, to test/fixtures/gateway/openrouter-<name>.json with the
- * generation ids replaced. test/provider-contract.test.ts replays them, so the
+ * generation ids replaced. test/acceptance/provider-contract.test.ts replays them, so the
  * fake gateway is checked against what a real gateway sends. The key is read
  * from AGENTIC_CHAT_API_KEY and never written or printed.
  */

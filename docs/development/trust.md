@@ -35,7 +35,7 @@ scripts (the PR cannot replace its judge):
 
 ```markdown
 <!-- witness
-test: test/agent-conversation.test.ts
+test: test/unit/agent/agent-conversation.test.ts
 src: src/agent/conversation.ts
 -->
 ```

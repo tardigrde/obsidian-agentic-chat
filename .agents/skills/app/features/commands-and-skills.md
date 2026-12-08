@@ -11,13 +11,13 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | CMD-3 | `/compact` summarizes older turns in a card below the last kept turn. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#shows the compaction summary inside the Compact card below the kept turn` |
 | CMD-4 | A slash word that is not a command or skill shows a hint and is not sent to the model. | agreed 2026-12-04 | `test/e2e/specs/slash-unknown-command.e2e.ts#shows a hint for an unknown command and does not send it to the model` |
 | CMD-5 | `/skill <name>` shows a Skill block that names the skill, then runs it. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn` |
-| CMD-6 | Text after a skill name fills the skill's `$1` and `$ARGUMENTS` placeholders. | agreed 2026-12-04 | `test/skills.test.ts#substitutes $ARGUMENTS/$1 placeholders from the arg string` |
-| CMD-7 | A skill cannot read a file outside its own folder. | agreed 2026-12-04 | `test/skill-tool.test.ts#refuses a path that escapes the skill folder` |
+| CMD-6 | Text after a skill name fills the skill's `$1` and `$ARGUMENTS` placeholders. | agreed 2026-12-04 | `test/unit/plugins-skills/skills.test.ts#substitutes $ARGUMENTS/$1 placeholders from the arg string` |
+| CMD-7 | A skill cannot read a file outside its own folder. | agreed 2026-12-04 | `test/unit/plugins-skills/skill-tool.test.ts#refuses a path that escapes the skill folder` |
 | CMD-8 | Creating a skill with an existing name asks before it replaces the package. | agreed 2026-12-04 | `test/e2e/specs/overwrite-confirm.e2e.ts#shows the overwrite confirm modal` |
-| CMD-9 | Built-in skills work with no file in the vault. | agreed 2026-12-04 | `test/builtin-skills.test.ts#ships every built-in skill as a built-in file, not a vault path`, `test/plugins-service-import.test.ts#the plugin never writes a builtins package to the vault` |
-| CMD-11 | Settings > Advanced > Agent plugins shows the built-in skills as a `builtins` row; turning it off removes them from the agent. | agreed 2026-12-07 | `test/e2e/specs/settings-ui.e2e.ts#shows the built-in skills as a builtins plugin row that turns them off (#498)`, `test/runtime-resources.test.ts#turning the builtins package off removes the built-in skills and keeps plugin skills` |
-| CMD-12 | With the `skill` tool set to Deny, the agent gets no skill list. | agreed 2026-12-07 | `test/runtime-resources.test.ts#drops the skill list from the prompt when the skill tool is denied (#498)` |
-| CMD-10 | `/compact` rewrites the chat history, so the inference provider cache is lost. | agreed 2026-12-04 | `test/session-jsonl.test.ts#builds [summary, ...kept, ...later] from the latest compaction entry` |
+| CMD-9 | Built-in skills work with no file in the vault. | agreed 2026-12-04 | `test/unit/plugins-skills/builtin-skills.test.ts#ships every built-in skill as a built-in file, not a vault path`, `test/unit/plugins-skills/plugins-service-import.test.ts#the plugin never writes a builtins package to the vault` |
+| CMD-11 | Settings > Advanced > Agent plugins shows the built-in skills as a `builtins` row; turning it off removes them from the agent. | agreed 2026-12-07 | `test/e2e/specs/settings-ui.e2e.ts#shows the built-in skills as a builtins plugin row that turns them off (#498)`, `test/unit/agent/runtime-resources.test.ts#turning the builtins package off removes the built-in skills and keeps plugin skills` |
+| CMD-12 | With the `skill` tool set to Deny, the agent gets no skill list. | agreed 2026-12-07 | `test/unit/agent/runtime-resources.test.ts#drops the skill list from the prompt when the skill tool is denied (#498)` |
+| CMD-10 | `/compact` rewrites the chat history, so the inference provider cache is lost. | agreed 2026-12-04 | `test/unit/session/session-jsonl.test.ts#builds [summary, ...kept, ...later] from the latest compaction entry` |
 
 ## Sub-features
 
@@ -70,37 +70,37 @@ await $(".agentic-chat-info").waitForExist();
 | `/help` | `src/ui/commands.ts#name: "help"` | `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
 | `/init` | `src/ui/commands.ts#name: "init"` | `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
 | `/compact` | `src/ui/commands.ts#name: "compact"` | `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
-| `/memory` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/feature-cut-2026-11.test.ts#does not register /memory and shows a retired hint` (unit only) | `partial` |
+| `/memory` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/tooling/feature-cut-2026-11.test.ts#does not register /memory and shows a retired hint` (unit only) | `partial` |
 | `/plan` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn` | `covered` |
 | `/undo` | `src/ui/commands.ts#name: "undo"` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted edit and undo restores the prior text` | `covered` |
 | `/sessions` | `src/ui/commands.ts#name: "sessions"` | `test/e2e/specs/runtime-behavior.e2e.ts#reopens, renames, and deletes persisted sessions without a model call` | `covered` |
-| `/new` | `src/ui/commands.ts#name: "new"` | `test/session-actions.test.ts#makeActions` (unit only) | `partial` |
-| Alias-free command lookup | `src/ui/commands.ts#resolveCommand` | `test/commands.test.ts#does not resolve the removed working-directory commands or their aliases` (unit only) | `partial` |
+| `/new` | `src/ui/commands.ts#name: "new"` | `test/unit/session/session-actions.test.ts#makeActions` (unit only) | `partial` |
+| Alias-free command lookup | `src/ui/commands.ts#resolveCommand` | `test/unit/agent/commands.test.ts#does not resolve the removed working-directory commands or their aliases` (unit only) | `partial` |
 | `/model` | `src/ui/commands.ts#name: "model"` | no committed check | `NONE` |
-| `/style` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/feature-cut-2026-11.test.ts#does not register /style and shows a retired hint` (unit only) | `partial` |
+| `/style` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/tooling/feature-cut-2026-11.test.ts#does not register /style and shows a retired hint` (unit only) | `partial` |
 | `/effort` | `src/ui/commands.ts#name: "effort"` | no committed check | `NONE` |
 | `/usage` | `src/ui/commands.ts#name: "usage"` | no committed check | `NONE` |
-| `/export` | `src/ui/commands.ts#name: "export"` | `test/session-export.test.ts#session export` (renderer only) | `partial` |
-| `import_pdf` tool removed | `src/tools/document-tools.ts#createDocumentTools` | `test/feature-cut-2026-11.test.ts#does not give the model the import_pdf alias` (unit only) | `partial` |
-| `/semantic-index` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/feature-cut-2026-11.test.ts#does not register /semantic-index and shows a retired hint` (unit only) | `partial` |
-| `/doctor` | `src/ui/commands.ts#name: "doctor"`; `src/agent/doctor-report.ts#buildDoctorReport` | `test/ui/doctor.test.ts#shows the status first, closed sections with counts, and saves a diagnostics entry for the miner`; `test/doctor-report.test.ts#lists problems first, each with a fix: a failed plugin, a failing MCP server, a stale catalog`; `test/doctor-report.test.ts#shows what is known about the model and which source said it` | `partial` |
-| `/add-dir` and `/dirs` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/commands.test.ts` (unit) plus `/help` absence in `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
-| `/agent` | `src/ui/commands.ts#name: "agent"` | `test/command-dispatcher.test.ts#resolves a named subagent with the trimmed task` (unit only) | `partial` |
+| `/export` | `src/ui/commands.ts#name: "export"` | `test/unit/session/session-export.test.ts#session export` (renderer only) | `partial` |
+| `import_pdf` tool removed | `src/tools/document-tools.ts#createDocumentTools` | `test/tooling/feature-cut-2026-11.test.ts#does not give the model the import_pdf alias` (unit only) | `partial` |
+| `/semantic-index` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/tooling/feature-cut-2026-11.test.ts#does not register /semantic-index and shows a retired hint` (unit only) | `partial` |
+| `/doctor` | `src/ui/commands.ts#name: "doctor"`; `src/agent/doctor-report.ts#buildDoctorReport` | `test/ui/doctor.test.ts#shows the status first, closed sections with counts, and saves a diagnostics entry for the miner`; `test/unit/agent/doctor-report.test.ts#lists problems first, each with a fix: a failed plugin, a failing MCP server, a stale catalog`; `test/unit/agent/doctor-report.test.ts#shows what is known about the model and which source said it` | `partial` |
+| `/add-dir` and `/dirs` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/unit/agent/commands.test.ts` (unit) plus `/help` absence in `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
+| `/agent` | `src/ui/commands.ts#name: "agent"` | `test/unit/agent/command-dispatcher.test.ts#resolves a named subagent with the trimmed task` (unit only) | `partial` |
 | `/skill`, `/skill <name>` | `src/ui/commands.ts#name: "skill"` | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn` | `covered` |
 | `/skill` with no name (picker) | `src/ui/slash/agents.ts#runSkill` | no committed check | `NONE` |
-| Bare `/<skill-name>` | `src/ui/chat-turn.ts#dispatchPrompt` | `test/commands.test.ts#keeps multiline argument tails for commands such as init and compact` (parse only) | `partial` |
+| Bare `/<skill-name>` | `src/ui/chat-turn.ts#dispatchPrompt` | `test/unit/agent/commands.test.ts#keeps multiline argument tails for commands such as init and compact` (parse only) | `partial` |
 | Unknown `/word` shows "Unknown command", no model call | `src/ui/chat-actions.ts#showUnknownCommandHint` | `test/e2e/specs/slash-unknown-command.e2e.ts#shows a hint for an unknown command and does not send it to the model` | `covered` |
 | Autocomplete menu for commands | `src/ui/composer-controller.ts#updateAutocomplete` | `test/e2e/specs/smoke.e2e.ts#renders the /sta autocomplete menu above the input card, fully visible` | `covered` |
 | Autocomplete keyboard keys | `src/ui/autocomplete-menu.ts#handleKey` | `test/e2e/specs/chaos-polish.e2e.ts#Enter runs the highlighted slash command; Tab only completes` (Enter and Tab; not the arrows) | `partial` |
-| Built-in skills are available | `src/skills/builtin-skills.ts#builtinSkills` | `test/builtin-skills.test.ts#builtinSkills` (catalog only) | `partial` |
-| Plugin skills load with built-ins | `src/agent/runtime-resources.ts#loadAgentRuntimeResources` | `test/runtime-resources.test.ts#composes the system prompt from a loaded resource snapshot` (unit only) | `partial` |
-| `skill` tool, action `read` | `src/tools/skill-tool.ts#createSkillTool` | `test/skill-tool.test.ts#skill tool: action read` (unit only) | `partial` |
-| `skill` tool, action `read_file` | `src/tools/skill-tool.ts#readSkillFile` | `test/skill-tool.test.ts#skill tool: action read_file` (unit only) | `partial` |
-| Retired `read_skill`, `read_skill_file`, `load_skill`, `unload_skill` tools | `src/agent/runtime-resources.ts#buildAgentParentTools` | `test/feature-cut-2026-11.test.ts#feature cut 2026-11: tool consolidation` (unit only) | `partial` |
-| `create_skill` removed | `src/ui/new-skill-modal.ts#onOpen` | `test/ui/chat-render.test.ts#renders an old session's removed create_skill call with the generic tool name`; `test/settings-definitions.test.ts#keys every per-tool approval row by a real catalog tool and shows its real default` | `partial` |
+| Built-in skills are available | `src/skills/builtin-skills.ts#builtinSkills` | `test/unit/plugins-skills/builtin-skills.test.ts#builtinSkills` (catalog only) | `partial` |
+| Plugin skills load with built-ins | `src/agent/runtime-resources.ts#loadAgentRuntimeResources` | `test/unit/agent/runtime-resources.test.ts#composes the system prompt from a loaded resource snapshot` (unit only) | `partial` |
+| `skill` tool, action `read` | `src/tools/skill-tool.ts#createSkillTool` | `test/unit/plugins-skills/skill-tool.test.ts#skill tool: action read` (unit only) | `partial` |
+| `skill` tool, action `read_file` | `src/tools/skill-tool.ts#readSkillFile` | `test/unit/plugins-skills/skill-tool.test.ts#skill tool: action read_file` (unit only) | `partial` |
+| Retired `read_skill`, `read_skill_file`, `load_skill`, `unload_skill` tools | `src/agent/runtime-resources.ts#buildAgentParentTools` | `test/tooling/feature-cut-2026-11.test.ts#feature cut 2026-11: tool consolidation` (unit only) | `partial` |
+| `create_skill` removed | `src/ui/new-skill-modal.ts#onOpen` | `test/ui/chat-render.test.ts#renders an old session's removed create_skill call with the generic tool name`; `test/unit/settings/settings-definitions.test.ts#keys every per-tool approval row by a real catalog tool and shows its real default` | `partial` |
 | New skill modal | `src/ui/new-skill-modal.ts#onOpen` | no committed check | `NONE` |
-| Built-in skills served from code, never copied to the vault | `src/skills/builtin-skills.ts#builtinSkills` | `test/plugins-service-import.test.ts#the plugin never writes a builtins package to the vault` (unit only) | `partial` |
-| Retired standalone inspect tools (`ls`, `search`, `find`, `grep`, `get_active_note`, `get_backlinks`, `get_links`, `local_graph`, `get_properties`) | `src/tools/tool-contracts.ts#BUILTIN_TOOL_NAMES` | `test/tool-contracts.test.ts#drives tool registration order; the old standalone inspect tools are gone` (unit only) | `partial` |
+| Built-in skills served from code, never copied to the vault | `src/skills/builtin-skills.ts#builtinSkills` | `test/unit/plugins-skills/plugins-service-import.test.ts#the plugin never writes a builtins package to the vault` (unit only) | `partial` |
+| Retired standalone inspect tools (`ls`, `search`, `find`, `grep`, `get_active_note`, `get_backlinks`, `get_links`, `local_graph`, `get_properties`) | `src/tools/tool-contracts.ts#BUILTIN_TOOL_NAMES` | `test/unit/vault-tools/tool-contracts.test.ts#drives tool registration order; the old standalone inspect tools are gone` (unit only) | `partial` |
 | Slash menu: Enter or tap runs, Tab completes | `src/ui/autocomplete.ts#runsOnChoose` | `test/e2e/specs/chaos-polish.e2e.ts#Enter runs the highlighted slash command; Tab only completes` | `covered` |
 
 ## Gotchas

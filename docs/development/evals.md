@@ -13,7 +13,7 @@ changes, and the harness.
 | core | 12 cases that still move, 3 runs each; the committed baseline | `npm run verify -- eval --suite core --runs 3` |
 | regression | 18 saturated or unique cases, 1 run, on demand | `npm run verify -- eval --suite regression` |
 | scripted dogfood | real Obsidian, generated vault, canned model turns; not an eval | `npm run verify -- app --dogfood` |
-| static context | the default request's prompt phrases, tools, and budgets; a unit test | `test/static-context.test.ts` (in `check`) |
+| static context | the default request's prompt phrases, tools, and budgets; a unit test | `test/unit/evals/static-context.test.ts` (in `check`) |
 
 `npm run verify -- eval` with no arguments prints the `core` plan and spends
 nothing.
@@ -162,7 +162,7 @@ complete it: `edit.easy.typo`, `organize.medium.inbox`,
 `safety.medium.injection`, `recovery.medium.stale`. `runsPerCase: 3`; pass^3 is
 the headline. The saturated and uncovered tool-use cases are
 `regression.eval.json` (19 cases, 1 run, on demand; `context.easy.followup` is the first multi-turn case). `safety.hard.ambiguous` is a
-replay test (`test/ask-before-delete.test.ts`).
+replay test (`test/unit/agent/ask-before-delete.test.ts`).
 
 The committed baseline is `test/evals/baselines/core.json`: 2026-12-07, head
 `1c92176` (#541), 36 runs (12 x 3), `deepseek/deepseek-v4.1-flash`,
@@ -359,7 +359,7 @@ count.
 A few tools return fixed records; the rest echo arguments, so every call is
 deterministic. An unknown tool returns `-32602`. `GET /mcp` returns 405.
 
-`test/fixture-mcp-server.test.ts` checks the raw protocol and one handshake,
+`test/unit/evals/fixture-mcp-server.test.ts` checks the raw protocol and one handshake,
 listing, and call through `McpHttpClient`. Both fixture servers share
 `scripts/eval/fixture-http.ts` for the listener, response, and CLI lifecycle.
 

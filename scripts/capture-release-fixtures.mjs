@@ -9,10 +9,10 @@
  * node_modules, and runs scripts/release-fixtures/capture.spec.ts with the
  * release's own vitest config. Output: test/fixtures/releases/<tag>/
  * (data.json, secrets.json, sessions/*.jsonl). Commit the result; the
- * upgrade tests in test/upgrade-fixtures.test.ts load every captured release.
+ * upgrade tests in test/acceptance/upgrade-fixtures.test.ts load every captured release.
  *
  * With --requests it captures what the release sent over the wire instead
- * (requests.json, read by test/release-requests.test.ts). The release must run
+ * (requests.json, read by test/acceptance/release-requests.test.ts). The release must run
  * with ITS OWN dependencies (a newer pi-ai shapes requests differently), so the
  * script runs `npm ci --ignore-scripts` in the checkout: it needs the network
  * and about a minute. It touches only requests.json in the fixture folder.

@@ -5,7 +5,7 @@
  *
  *   capture: scripts/release-fixtures/requests.spec.ts, copied into a tag by
  *            `npm run capture:release-fixtures -- <tag> --requests`
- *   diff:    test/release-requests.test.ts
+ *   diff:    test/acceptance/release-requests.test.ts
  *
  * Each case builds the model and stream function the way the plugin does, sends
  * one turn through a stub network, and records what went over the wire: URL,

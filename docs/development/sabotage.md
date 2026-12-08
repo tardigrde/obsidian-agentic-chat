@@ -10,7 +10,7 @@ A control run first proves the suite is green without any bug.
 
 - **Gate:** `test/sabotage/baseline.json` lists the caught entries. A caught entry
   that survives fails the lane; CI runs the entries whose file the PR changes.
-- **Stale anchor:** `test/verify-sabotage.test.ts` fails when an anchor no longer
+- **Stale anchor:** `test/tooling/verify-sabotage.test.ts` fails when an anchor no longer
   matches exactly once. Rewrite the entry for the new code (same bug idea), or
   delete it when the bug can no longer happen, and say why in the PR.
 - **A good entry** is a bug a refactor could really add (a prefix match, a

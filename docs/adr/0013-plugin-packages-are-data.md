@@ -35,4 +35,4 @@ cannot half-write the package because the final rename is atomic.
 
 - `src/plugins/loader.ts`
 - `src/plugins/service.ts`
-- `test/plugins-import.test.ts`
+- `test/unit/plugins-skills/plugins-import.test.ts`

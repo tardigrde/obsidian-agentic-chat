@@ -34,4 +34,4 @@ an unrelated rewrite. The queue serializes async loading.
 
 - `src/session/session-manager.ts`
 - `src/agent/session-actions.ts`
-- `test/session-invariants.test.ts`
+- `test/unit/session/session-invariants.test.ts`

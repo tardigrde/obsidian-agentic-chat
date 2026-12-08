@@ -112,7 +112,7 @@ Invariants:
 - The audit end event is recorded only when the conversation token is unchanged.
 - The audit start event belongs to the session that began the pass: the append
   binds that file first, so a swap during the write cannot land it in the new
-  session. Pinned by `test/conversation-compaction.test.ts`.
+  session. Pinned by `test/unit/agent/conversation-compaction.test.ts`.
 
 ## Approval
 
@@ -132,7 +132,7 @@ only writer for the per-tool policy map. The inline card
 - Remembered choices change settings only through `setPerToolApproval`. An
   approval from session A cannot apply to session B.
 
-Pinned by `test/tool-call-controller.test.ts` and
+Pinned by `test/unit/vault-tools/tool-call-controller.test.ts` and
 `test/ui/approval-card.test.ts`.
 
 ## Chat view

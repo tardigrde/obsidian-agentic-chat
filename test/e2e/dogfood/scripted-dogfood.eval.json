@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "scripted-dogfood",
-  "description": "The scripted dogfood run in real Obsidian (verify -- app --dogfood): canned model turns, assertions on the session trace and vault invariants. No model call. The static context checks moved to test/static-context.test.ts.",
+  "description": "The scripted dogfood run in real Obsidian (verify -- app --dogfood): canned model turns, assertions on the session trace and vault invariants. No model call. The static context checks moved to test/unit/evals/static-context.test.ts.",
   "cases": [
     {
       "id": "dogfood.scripted-next-level",

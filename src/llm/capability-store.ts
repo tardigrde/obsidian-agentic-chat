@@ -56,7 +56,7 @@ export const PROBE_TIMEOUT_MS = 3000;
 // instance: what a gateway supports is a fact about the gateway, keyed by
 // provider, base URL and model, so tabs on other gateways or models never see
 // each other's entries. Each view removes its repaint listener on close.
-// Isolation proof: test/reasoning-effort.test.ts ("capability store isolation").
+// Isolation proof: test/unit/agent/reasoning-effort.test.ts ("capability store isolation").
 let env: CapabilityProbeEnv | null = null;
 const entries = new Map<string, Entry>();
 const inFlight = new Map<string, Promise<void>>();

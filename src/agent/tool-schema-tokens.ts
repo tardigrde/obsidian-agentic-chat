@@ -5,7 +5,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
  * as every other context estimate, so the context bar sums one unit. Kept as a
  * local constant: `scripts/run-agentic-evals.ts` loads this file through tsx as
  * CommonJS, and pi-ai exports `./utils/*` for `import` only.
- * `test/tool-schema-tokens.test.ts` pins it to pi-ai's function.
+ * `test/unit/vault-tools/tool-schema-tokens.test.ts` pins it to pi-ai's function.
  */
 export const TOOL_SCHEMA_CHARS_PER_TOKEN = 3.5;
 
