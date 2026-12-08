@@ -1,8 +1,9 @@
 import { mkdirSync } from "node:fs";
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { configureScriptedPlugin, openChat, submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
-import { clearScriptedTurns, installScriptedTurns, releaseScriptedTurns, scriptedCallCount, textTurn } from "../support/scripted-stream";
+import { submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
+import { held, text, type FakeGateway } from "../../support/fake-gateway";
+import { closeGateway, useGateway } from "../support/wire";
 
 /**
  * U3 #12: the Queue control while a turn runs, in the real app. The owner saw
@@ -16,19 +17,19 @@ async function userBubbles(): Promise<string[]> {
 }
 
 describe("composer queue", () => {
+  let gateway: FakeGateway;
+
   before(async () => {
-    // The scripted stream is picked when the view creates its service.
-    await installScriptedTurns([
-      textTurn("held", "Held answer.", { hold: true }),
-      textTurn("queued", "Queued answer."),
-    ]);
-    await configureScriptedPlugin();
-    await openChat();
+    gateway = await useGateway([held(text("Held answer.")), text("Queued answer.")]);
   });
 
   after(async () => {
-    await releaseScriptedTurns();
-    await clearScriptedTurns();
+    try {
+      gateway.release();
+    } catch {
+      // Nothing was held.
+    }
+    await closeGateway();
   });
 
   it("Stop on an empty draft, Queue once the user types; the chip sends the draft after the turn", async () => {
@@ -56,10 +57,12 @@ describe("composer queue", () => {
     await chip.waitForDisplayed({ timeout: 3_000, timeoutMsg: "the queued chip never became visible" });
     expect(await chip.getText()).toContain("follow-up queued prompt");
 
-    await releaseScriptedTurns();
+    gateway.release();
     await waitForTranscript("Queued answer.", 10_000);
     await waitForIdle();
-    expect(await scriptedCallCount()).toBe(2);
+    expect(gateway.chatRequests).toHaveLength(2);
+    // The queued draft is what the second request carried.
+    expect(JSON.stringify(gateway.chatRequests[1]?.body)).toContain("follow-up queued prompt");
     const bubbles = await userBubbles();
     expect(bubbles).toHaveLength(2);
     expect(bubbles[1]).toContain("follow-up queued prompt");
@@ -67,8 +70,7 @@ describe("composer queue", () => {
   });
 
   it("runs a queued slash command as a command and never sends it to the model", async () => {
-    await clearScriptedTurns();
-    await installScriptedTurns([textTurn("held again", "Second held answer.", { hold: true })]);
+    gateway = await useGateway([held(text("Second held answer."))], { newConversation: false });
     await submitComposer("second held prompt");
     await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
     const input = await $('[data-ac="composer-input"]');
@@ -77,12 +79,13 @@ describe("composer queue", () => {
     const send = await $('[data-ac="send"]');
     await browser.waitUntil(async () => (await send.getAttribute("data-ac-state")) === "queue", { timeout: 5_000 });
     await send.click();
-    const before = await scriptedCallCount();
+    await gateway.waitForRequests(1);
 
-    await releaseScriptedTurns();
+    gateway.release();
     await waitForTranscript("is not a command or a skill", 10_000);
     await waitForIdle();
-    expect(await scriptedCallCount()).toBe(before);
+    expect(gateway.chatRequests).toHaveLength(1);
+    expect(JSON.stringify(gateway.chatRequests[0]?.body)).not.toContain("/nosuchcommand");
     expect((await userBubbles()).some((text) => text.includes("/nosuchcommand"))).toBe(false);
   });
 });
