@@ -166,6 +166,10 @@ describe("suggest — mentions", () => {
     expect(items.map((i) => i.value)).toEqual(["Projects/roadmap.md#Next"]);
     expect(items[0]).toMatchObject({ label: "roadmap.md#Next", detail: "Projects/roadmap.md#Next" });
   });
+  it("splits a mention that has both a heading and a block reference at the first delimiter", () => {
+    const items = suggest({ kind: "mention", range: [0, 14], query: "road#Next^abc" }, context());
+    expect(items.map((i) => i.value)).toEqual(["Projects/roadmap.md#Next^abc"]);
+  });
   it("preserves block suffixes on file mention suggestions without offering folders", () => {
     const items = suggest(
       { kind: "mention", range: [0, 14], query: "Projects^abc" },

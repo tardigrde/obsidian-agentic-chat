@@ -1,0 +1,166 @@
+import { browser } from "@wdio/globals";
+import { FakeGateway, listenGateway, type GatewayTurn } from "../../support/fake-gateway";
+import { checkSession, checkVault, checkWire, diffVault, parseSession, type SessionExpectation, type VaultExpectation, type VaultSnapshot, type WireExpectation } from "../../support/scenario-oracles";
+import { openChat, transcriptText, waitForIdle } from "./chat";
+
+/**
+ * The acceptance scenario runner (plan B3). One scenario is data plus one
+ * `act` function; the runner gives it a clean app, a fake gateway at the wire,
+ * and then checks four things: what the user sees, what changed in the vault,
+ * what the session file recorded, and what reached the wire. A scenario that
+ * passes only because one oracle is silent cannot happen: the vault and the
+ * wire checks are strict (an unexpected write fails).
+ */
+
+const CHAT_VIEW = "agentic-chat-chat-view";
+const PRICED = [{ id: "fake-model", pricing: { prompt: "0.00001", completion: "0.00002" } }];
+
+export interface Scenario {
+  id: string;
+  /** Feature-map claims this scenario proves (docs/development/feature-map). */
+  claims: string[];
+  /** Notes that exist before the turn (path to content). */
+  vault?: Record<string, string>;
+  approval?: "ask" | "allow" | "deny";
+  /** The Ignored paths setting. */
+  ignoredGlobs?: string;
+  /** Also runs in the phone pass (`verify -- app --mobile scenarios`): a 390x844 emulated window, not real Obsidian Mobile. */
+  phone?: boolean;
+  turns: GatewayTurn[];
+  /** What the user does: send, allow, deny, stop. Use the helpers in `./chat`. */
+  act: (gateway: FakeGateway) => Promise<void>;
+  expect: {
+    /** Text the transcript shows when the scenario ends. */
+    sees?: string[];
+    /** Text the transcript must not show. */
+    notSees?: string[];
+    vault?: VaultExpectation;
+    session?: SessionExpectation;
+    wire?: WireExpectation;
+  };
+}
+
+/** Back to a known app state: no scripted turns, one fresh chat view, Safe settings. */
+export async function resetAppState(): Promise<void> {
+  await browser.execute(() => {
+    delete (window as { __AGENTIC_CHAT_E2E_TURNS__?: unknown }).__AGENTIC_CHAT_E2E_TURNS__;
+  });
+  await browser.executeObsidian(async ({ app }, viewType) => {
+    app.workspace.detachLeavesOfType(viewType);
+  }, CHAT_VIEW);
+  await browser.executeObsidianCommand("agentic-chat:open-chat");
+  await browser.executeObsidianCommand("agentic-chat:new-conversation");
+  await openChat();
+}
+
+/** The one chat view. After `resetAppState` there is exactly one, so this is the visible one. */
+export async function chatLeafCount(): Promise<number> {
+  return await browser.executeObsidian(({ app }, viewType) => app.workspace.getLeavesOfType(viewType).length, CHAT_VIEW);
+}
+
+export async function configureWire(baseUrl: string, options: { approval: "ask" | "allow" | "deny"; ignoredGlobs: string }): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app }, args) => {
+      const plugin = (app as unknown as {
+        plugins: { plugins: Record<string, { settings: Record<string, unknown> & { approval: Record<string, unknown> }; saveSettings: () => Promise<void> }> };
+      }).plugins.plugins["agentic-chat"];
+      plugin.settings.provider = "openai-compatible";
+      plugin.settings.openaiCompatibleBaseUrl = args.baseUrl;
+      plugin.settings.openaiCompatibleModel = "fake-model";
+      plugin.settings.openaiCompatibleApiKey = "wire-key";
+      plugin.settings.ignoredGlobs = args.ignoredGlobs;
+      plugin.settings.approval = { ...plugin.settings.approval, mutating: args.approval, perTool: {} };
+      await plugin.saveSettings();
+    },
+    { baseUrl, ...options },
+  );
+}
+
+/** Every note of the vault (path to text), outside dot folders. */
+export async function snapshotVault(): Promise<VaultSnapshot> {
+  return await browser.executeObsidian(async ({ app }) => {
+    const out: Record<string, string> = {};
+    for (const file of app.vault.getFiles()) {
+      if (file.extension !== "md" || file.path.startsWith(".")) continue;
+      out[file.path] = await app.vault.adapter.read(file.path);
+    }
+    return out;
+  });
+}
+
+/** Put the vault back to `base`: remove what the scenario made, rewrite what it changed. */
+export async function restoreVault(base: VaultSnapshot): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app, obsidian }, snapshot) => {
+      for (const file of app.vault.getFiles()) {
+        if (file.extension === "md" && !file.path.startsWith(".") && !(file.path in snapshot)) await app.vault.trash(file, true);
+      }
+      for (const [path, content] of Object.entries(snapshot)) {
+        const file = app.vault.getAbstractFileByPath(path);
+        if (file instanceof obsidian.TFile) {
+          if ((await app.vault.read(file)) !== content) await app.vault.modify(file, content);
+        } else {
+          const slash = path.lastIndexOf("/");
+          if (slash > 0 && !app.vault.getAbstractFileByPath(path.slice(0, slash))) await app.vault.createFolder(path.slice(0, slash));
+          await app.vault.create(path, content);
+        }
+      }
+    },
+    base,
+  );
+}
+
+async function writeNotes(notes: Record<string, string>): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app }, files) => {
+      for (const [path, content] of Object.entries(files)) {
+        const slash = path.lastIndexOf("/");
+        if (slash > 0 && !app.vault.getAbstractFileByPath(path.slice(0, slash))) await app.vault.createFolder(path.slice(0, slash));
+        await app.vault.create(path, content);
+      }
+    },
+    notes,
+  );
+}
+
+/** The session file of the active tab. Empty text when the tab has none. */
+export async function readSessionJsonl(): Promise<string> {
+  return await browser.executeObsidian(async ({ app }, viewType) => {
+    const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as {
+      tabs: Array<{ service: { getSessionInfo: () => { path?: string } | undefined } }>;
+      activeTab: { service: { getSessionInfo: () => { path?: string } | undefined } };
+    };
+    const path = view?.activeTab?.service.getSessionInfo()?.path;
+    return path ? await app.vault.adapter.read(path) : "";
+  }, CHAT_VIEW);
+}
+
+export async function runScenario(scenario: Scenario): Promise<void> {
+  const base = await snapshotVault();
+  const gateway = new FakeGateway(scenario.turns, { models: PRICED });
+  const served = await listenGateway(gateway);
+  try {
+    if (scenario.vault) await writeNotes(scenario.vault);
+    await configureWire(`${served.origin}/v1`, { approval: scenario.approval ?? "ask", ignoredGlobs: scenario.ignoredGlobs ?? "" });
+    await resetAppState();
+    const afterSetup = await snapshotVault();
+
+    await scenario.act(gateway);
+    await waitForIdle(30_000);
+
+    const failures: string[] = [];
+    const transcript = await transcriptText();
+    for (const text of scenario.expect.sees ?? []) if (!transcript.includes(text)) failures.push(`the user does not see ${JSON.stringify(text)}`);
+    for (const text of scenario.expect.notSees ?? []) if (transcript.includes(text)) failures.push(`the user sees ${JSON.stringify(text)}, which must not show`);
+    failures.push(...checkVault(diffVault(afterSetup, await snapshotVault()), scenario.expect.vault));
+    failures.push(...checkSession(parseSession(await readSessionJsonl()), scenario.expect.session));
+    failures.push(...checkWire(gateway.chatRequests, scenario.expect.wire));
+    if (failures.length > 0) {
+      const dump = gateway.chatRequests.map((request, index) => `request ${index}: ${JSON.stringify(request.body).slice(0, 600)}`).join("\n");
+      throw new Error(`scenario ${scenario.id} failed:\n- ${failures.join("\n- ")}\n${dump}`);
+    }
+  } finally {
+    await served.close();
+    await restoreVault(base);
+  }
+}

@@ -32,3 +32,22 @@ npm run verify -- sabotage --diff origin/main    # the entries whose file this b
 npm run verify -- sabotage --update-baseline     # keep newly caught entries
 npm run verify -- sabotage --history 1.1.0..HEAD # replay real fixes
 ```
+
+## Acceptance scenarios
+
+`test/e2e/scenarios/*.scenario.ts` hold the user-level checks that the
+sabotage corpus cannot reach with unit tests. A scenario is data plus one
+`act` function. The runner (`test/e2e/support/scenario.ts`) resets the app,
+serves a fake gateway, runs `act`, then checks four oracles:
+
+| Oracle | Checks | Strict how |
+|---|---|---|
+| sees | text the transcript shows, and text it must not show | exact text |
+| vault | notes created, changed, removed | a change you did not list fails |
+| session | message roles, tool results and their error flag, text that must be absent | exact roles |
+| wire | request count, text in a request body, text that must not reach the model, tools offered | a leaked string fails |
+
+The pure checks live in `test/support/scenario-oracles.ts` with their own
+unit tests, so each oracle is proven to fail on its break. Add a scenario to
+the list in `test/e2e/specs/scenarios.e2e.ts`. `phone: true` also runs it in
+the 390 px pass.

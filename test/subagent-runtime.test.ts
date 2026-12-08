@@ -9,6 +9,7 @@ import type { AgentRuntimeResources } from "../src/agent/runtime-resources";
 import { loadSubagents, type Subagent } from "../src/agent/subagents";
 import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings-schema";
+import { FakeApp } from "./helpers/fake-vault";
 import type { WebFetcher } from "../src/tools/web-fetch";
 import type { AgentToolCallController } from "../src/agent/tool-call-controller";
 
@@ -131,11 +132,14 @@ function makeRuntime(options: {
   webFetch?: WebFetcher;
   artifactStore?: ToolArtifactStoreLike;
   toolCalls?: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
+  app?: App;
+  /** Read on every resources call, so a test can swap in a new matcher like a settings edit does. */
+  ignoreMatcher?: () => (path: string) => boolean;
 } = {}): AgentSubagentRuntime {
   return new AgentSubagentRuntime({
-    app: { vault: {}, workspace: {} } as unknown as App,
+    app: options.app ?? ({ vault: {}, workspace: {} } as unknown as App),
     getSettings: () => options.settings ?? settings(),
-    getResources: () => resources(options.subagents),
+    getResources: () => ({ ...resources(options.subagents), ...(options.ignoreMatcher ? { ignoreMatcher: options.ignoreMatcher() } : {}) }),
     buildStreamFn: () => options.streamFn ?? cannedChildStream("ok"),
     recordUsage: (usage) => options.recordUsage?.(usage),
     webFetch: options.webFetch ?? noopWebFetch,
@@ -159,6 +163,26 @@ describe("AgentSubagentRuntime", () => {
     expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read"]);
     // The role prompt may name the hidden tool; the child is told it is off (#541).
     expect(child.state.systemPrompt).toContain("The user's approval settings deny write");
+  });
+
+  it("a child kept from before an Ignored-paths edit cannot read the newly private note", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create("Notes/Open.md", "open body");
+    await fake.vault.create("Notes/Later.md", "SECRET-BODY");
+    // An Ignored-paths edit builds a new matcher; the old closure does not change.
+    let matcher = (_path: string) => false;
+    const runtime = makeRuntime({ app: fake as unknown as App, ignoreMatcher: () => matcher });
+    const child = runtime.createChildAgent(SUBAGENT);
+    const read = child.state.tools.find((tool) => tool.name === "read");
+    if (!read) throw new Error("the child has no read tool");
+
+    // The note is public while the child is built (and a read of it now would be memoized).
+    expect(JSON.stringify(await read.execute("c1", { path: "Notes/Open.md" }))).toContain("open body");
+
+    matcher = (path) => path === "Notes/Later.md";
+    const after = await read.execute("c2", { path: "Notes/Later.md" }).catch((error: unknown) => ({ error: String(error) }));
+    expect(JSON.stringify(after)).not.toContain("SECRET-BODY");
+    expect(JSON.stringify(after)).toMatch(/private/i);
   });
 
   it("routes child tool calls through parent hooks with per-child call id namespaces", async () => {
