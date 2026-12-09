@@ -42,6 +42,7 @@ export function grepContent(
   const matcher = createLineMatcher(pattern, options);
   const matches: GrepMatch[] = [];
   const maxMatches = options.maxMatches ?? 100;
+  if (!(maxMatches > 0)) return matches;
   const lines = content.split(/\r?\n/);
   const zones = lineZones(lines);
 
@@ -92,7 +93,7 @@ function lineZones(lines: readonly string[]): Array<GrepZone | undefined> {
 }
 
 export function formatGrepMatches(matches: GrepMatch[], truncated: boolean): string {
-  if (matches.length === 0) return "No matches.";
+  if (matches.length === 0) return truncated ? "[Matches truncated.]" : "No matches.";
   const body = matches
     .map((match) => `${match.path}:${match.lineNumber}${match.zone ? ` (${match.zone})` : ""}: ${match.line}`)
     .join("\n");

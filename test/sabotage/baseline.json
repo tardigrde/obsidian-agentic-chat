@@ -59,6 +59,8 @@
     "READ-memo-ignores-mtime",
     "RETRY-statuscode",
     "SEARCH-content-private",
+    "SEARCH-exact-cap-truncated",
+    "SEARCH-zero-cap-returns-one",
     "SESSION-checkpoint-slims-first",
     "SESSION-corrupt-line-stops-read",
     "SESSION-d1-rewrite-drops-side-entries",

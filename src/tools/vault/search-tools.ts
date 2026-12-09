@@ -89,18 +89,21 @@ async function searchVaultContent(
   options: { caseSensitive?: boolean; regex?: boolean; maxMatches: number },
 ): Promise<{ matches: GrepMatch[]; truncated: boolean }> {
   const matches: GrepMatch[] = [];
+  // Look for one match past the cap: hitting the cap exactly is not truncation.
+  const limit = Number.isNaN(options.maxMatches) ? 0 : Math.max(0, Math.trunc(options.maxMatches));
+  const wanted = limit + 1;
   for (const file of getSearchableFiles(app, rootPath, isIgnored)) {
     const content = await app.vault.cachedRead(file);
     matches.push(
       ...grepContent(file.path, content, query, {
         caseSensitive: options.caseSensitive,
         regex: options.regex,
-        maxMatches: options.maxMatches - matches.length,
+        maxMatches: wanted - matches.length,
       }),
     );
-    if (matches.length >= options.maxMatches) break;
+    if (matches.length >= wanted) break;
   }
-  return { matches, truncated: matches.length >= options.maxMatches };
+  return { matches: matches.slice(0, limit), truncated: matches.length > limit };
 }
 
 function emptyFileSearch(): { matches: string[]; count: number; truncated: boolean } {
