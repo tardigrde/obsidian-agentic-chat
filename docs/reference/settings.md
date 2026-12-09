@@ -1,6 +1,6 @@
 # Settings reference
 
-**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, Spend limits, and Context window. Defaults below are plugin defaults.
+**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, Spend limits, and Auto-compaction (under its Context window heading). The Context window (tokens) override is on Models. Defaults below are plugin defaults.
 
 ## Models
 

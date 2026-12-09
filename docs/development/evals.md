@@ -113,9 +113,9 @@ the whole run and the vault after the last turn.
 
 Live calls pin the model, temperature 0, and the suite level. The e2e build reads
 temp from `__AGENTIC_CHAT_EVAL_TEMPERATURE__`; a release build ignores it and
-keeps the product default. `core` and `regression` pin `low`. The product default
-is `off`; a user can pick any supported level. A comparison must hold the level
-fixed.
+keeps the product default. `core` and `regression` pin `low`. The eval default is
+`low`; the plugin's own new-install choice is `Default`, which requests no effort.
+A user can pick any supported level. A comparison must hold the level fixed.
 
 | source | how to set it |
 |---|---|
@@ -132,7 +132,7 @@ the run and names the source.
 `off` sends no reasoning parameter, so the provider decides; do not read it as a
 fixed baseline. The catalog reports `high` for `deepseek-v4.1-flash`, and routing
 can move the result. The `core` suite pins `low` so the baseline label is honest;
-the product default stays `off`.
+the eval default stays `low`.
 
 Plan, summary, report, baseline, and dry run record the effective level. A
 per-case pin is resolved before the plan, so `plan.json` has one level per case.
@@ -144,7 +144,7 @@ never fails a run: a provider clamp is data, not a harness error.
 A dry run prints the run level and each case's level.
 
 A one-run-per-case smoke run per level is directional, not a significance test.
-The product default stays `off`, and the suite keeps pinning `low`. Revisit the
+The eval default stays `low`, and the suite keeps pinning `low`. Revisit the
 default after bootstrap CI and a second `low` baseline.
 
 The eval vault sets `alwaysUpdateLinks: true`, so a rename updates links without

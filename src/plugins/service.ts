@@ -133,6 +133,7 @@ export class PluginService {
         enabledPlugins: settings.plugins.enabled,
       }),
       settings.plugins.enabled,
+      settings.web.enabled,
     );
     this.cache = plugins;
     // A retained backup still owns the state keys of its package. Pruning now
