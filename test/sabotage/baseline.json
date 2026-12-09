@@ -2,6 +2,7 @@
   "caught": [
     "APPR-chat-grant-recursive",
     "APPR-denied-tool-still-offered",
+    "APPR-deny-plugins-folder-reason",
     "APPR-mcp-per-tool",
     "APPR-recursive-delete-ask",
     "APPR-subagent-ask",

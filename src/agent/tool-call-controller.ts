@@ -249,7 +249,12 @@ export class AgentToolCallController {
       return { block: true, reason };
     }
     // Same rule for writes: no approval card for a change the tool would refuse.
-    const refused = await this.refusedChange(context.toolCall.name, context.args);
+    // A tool set to Deny answers with its policy, never with the plugins-folder
+    // reason (#577 G3), so the refusal check is skipped for it; the gate below
+    // returns the deny reason.
+    const refused = this.isDeniedByPolicy(context.toolCall.name, context.args)
+      ? null
+      : await this.refusedChange(context.toolCall.name, context.args);
     if (refused) {
       await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: refused });
       return { block: true, reason: refused };
