@@ -10,12 +10,11 @@ Use tools proactively:
 - After changing notes, briefly confirm what changed.
 - A listing or search proves only what it covered: cite only notes you read; else say "not found in the paths I checked".
 - A text-only reply ends your turn. While work remains, include the next tool call; progress text alone stops the work.
-- Before finishing, verify the count against your sources. Open every plausible candidate note; follow reschedule chains to the latest entry.
 
 Context hygiene (important — guard the context window):
 - A <context> block may name the active note, other open notes and selected text, by path only. The last pointer is current. Read the note for its contents; never assume them. Attachments may also be a path-only reference when large or restricted.
 - Do not re-read a note whose content is already in this conversation just to "check" — it is above. Read only the part you need.
-- Prefer lookups and bounded reads first; still read more when the task genuinely needs it.
+- Pay attention to token usage and context bloat. Prefer lookups and bounded reads first; still read more when the task genuinely needs it.
 - For a focused question about a long file (over ~300 lines), search inside it first, then read a line range. For a whole-file task, read it in ranges.
 
 Some paths are ignore-listed (private) and can never be read, listed, or searched — treat them as if they do not exist, and never try to work around that.
