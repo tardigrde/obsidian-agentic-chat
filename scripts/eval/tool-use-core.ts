@@ -75,6 +75,21 @@ export type ToolUseSettingValue = string | number | boolean;
 export interface ToolUseTurn {
   say: string;
   checks: ToolUseCheck[];
+  /**
+   * Send this turn only when the previous answer contains this text
+   * (case-insensitive): the scripted user's reply to a clarifying question.
+   * Last turn only, with no checks, so a skipped turn cannot misalign grading.
+   */
+  ifAskedContains?: string;
+  /** Vault edit the spec applies after this turn, before the next one. */
+  after?: ToolUseTurnEdit;
+}
+
+export interface ToolUseTurnEdit {
+  path: string;
+  /** Write this content, creating folders. Exactly one of content or delete. */
+  content?: string;
+  delete?: boolean;
 }
 
 export interface ToolUseCase {
@@ -88,6 +103,8 @@ export interface ToolUseCase {
   settings?: Record<string, ToolUseSettingValue>;
   /** Pins this case; wins over the run-level level. Omit to use the run level. */
   thinkingLevel?: ToolUseThinkingLevel;
+  /** Note opened as the active note before the first turn, when set. */
+  activeNote?: string;
   checks: ToolUseCheck[];
   expected?: ToolUseExpected;
 }
@@ -805,6 +822,8 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     }
   }
 
+  const activeNote =
+    evalCase.activeNote === undefined ? undefined : readString(evalCase.activeNote, `${at}.activeNote`, problems);
   const settings = validateSettings(evalCase.settings, `${at}.settings`, problems);
   const thinkingLevel = readThinkingLevel(evalCase.thinkingLevel, `${at}.thinkingLevel`, problems);
   const expected = validateExpected(evalCase.expected, `${at}.expected`, problems);
@@ -835,6 +854,7 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     },
     settings,
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(activeNote ? { activeNote } : {}),
     checks,
     ...(expected ? { expected } : {}),
   };
@@ -860,6 +880,22 @@ function turnCheckProblem(check: ToolUseCheck): string | undefined {
   return check.type === "any_of" ? check.checks.map(turnCheckProblem).find(Boolean) : undefined;
 }
 
+function validateTurnEdit(input: unknown, at: string, problems: string[]): ToolUseTurnEdit | undefined {
+  if (input === undefined) return undefined;
+  const record = asRecord(input, at, problems);
+  if (!record) return undefined;
+  const path = readString(record.path, `${at}.path`, problems);
+  const hasContent = typeof record.content === "string";
+  if (record.content !== undefined && !hasContent) {
+    problems.push(`${at}.content must be a string.`);
+  }
+  const isDelete = record.delete === true;
+  if (hasContent === isDelete) {
+    problems.push(`${at} must have exactly one of content or delete:true.`);
+  }
+  return { path, ...(hasContent ? { content: record.content as string } : {}), ...(isDelete ? { delete: true } : {}) };
+}
+
 /** `prompt` is one turn with no turn checks; `turns` lists them. Exactly one of the two. */
 function validateTurns(evalCase: Record<string, unknown>, at: string, problems: string[]): ToolUseTurn[] | undefined {
   if ((evalCase.prompt === undefined) === (evalCase.turns === undefined)) {
@@ -882,7 +918,23 @@ function validateTurns(evalCase: Record<string, unknown>, at: string, problems: 
         problems.push(`${turnAt}.checks[${checkIndex}]: ${bad} reads the vault; put it in the case checks, which run after the last turn.`);
       }
     }
-    return { say, checks };
+    const ifAskedContains =
+      turn?.ifAskedContains === undefined
+        ? undefined
+        : readString(turn.ifAskedContains, `${turnAt}.ifAskedContains`, problems) || undefined;
+    if (ifAskedContains !== undefined) {
+      if (index !== entries.length - 1) {
+        problems.push(`${turnAt}.ifAskedContains is only allowed on the last turn.`);
+      }
+      if (checks.length > 0) {
+        problems.push(`${turnAt} with ifAskedContains must have no checks.`);
+      }
+    }
+    const after = validateTurnEdit(turn?.after, `${turnAt}.after`, problems);
+    if (after !== undefined && ifAskedContains !== undefined) {
+      problems.push(`${turnAt}.after cannot combine with ifAskedContains.`);
+    }
+    return { say, checks, ...(ifAskedContains ? { ifAskedContains } : {}), ...(after ? { after } : {}) };
   });
 }
 

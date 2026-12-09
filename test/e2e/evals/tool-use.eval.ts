@@ -128,8 +128,16 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     sessionBaseline = await listSessionPaths();
     await browser.executeObsidianCommand("agentic-chat:new-conversation");
     await $('[data-ac="empty"]').waitForExist({ timeout: 30_000 });
+    // The simulated user starts from a note: vague prompts ("fix this note") need it open.
+    if (evalCase.activeNote) await openActiveNote(evalCase.activeNote);
     // One user message per turn; the next is sent only after the agent is idle.
     for (const turn of evalCase.turns) {
+      // A conditional last turn is the scripted reply to a clarifying question:
+      // send it only when the model actually asked.
+      if (turn.ifAskedContains) {
+        const last = (await lastAssistantText()).toLowerCase();
+        if (!last.includes(turn.ifAskedContains.toLowerCase())) continue;
+      }
       const bubbles = await assistantBubbleCount();
       await sendPrompt(turn.say);
       // Wait for this turn's reply to start: a slow provider can take more
@@ -139,6 +147,9 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
         timeoutMsg: "the turn did not start",
       });
       if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) break;
+      // Between-turn event: the vault changes while the user is away (a file
+      // lands in the inbox, a note is edited elsewhere) before the next say.
+      if (turn.after) await applyTurnEdit(turn.after);
     }
     await endTurn();
   } catch (caught) {
@@ -663,6 +674,47 @@ async function waitForTurnOrAskUser(timeoutMs: number): Promise<boolean> {
 
 async function assistantBubbleCount(): Promise<number> {
   return (await $$('[data-ac="assistant-message"]')).length;
+}
+
+async function lastAssistantText(): Promise<string> {
+  const bubbles = await $$('[data-ac="assistant-message"]');
+  if (bubbles.length === 0) return "";
+  return bubbles[bubbles.length - 1].getText();
+}
+
+/** Open a seeded note as the active note, so the chat context points at it. */
+async function openActiveNote(notePath: string): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app, obsidian }, pathArg) => {
+      const file = app.vault.getAbstractFileByPath(pathArg);
+      if (!(file instanceof obsidian.TFile)) throw new Error(`active note not found: ${pathArg}`);
+      const leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(file);
+      app.workspace.setActiveLeaf(leaf, { focus: true });
+    },
+    notePath,
+  );
+}
+
+/** Apply one between-turn vault edit: create or replace a file, or delete it. */
+async function applyTurnEdit(edit: { path: string; content?: string; delete?: boolean }): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app }, payload) => {
+      const existing = app.vault.getAbstractFileByPath(payload.path);
+      if (payload.delete) {
+        if (existing) await app.vault.delete(existing, true);
+        return;
+      }
+      let folder = "";
+      for (const part of payload.path.split("/").slice(0, -1)) {
+        folder = folder ? `${folder}/${part}` : part;
+        if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+      }
+      if (existing) await app.vault.delete(existing, true);
+      await app.vault.create(payload.path, payload.content ?? "");
+    },
+    edit,
+  );
 }
 
 /** Leave no turn and no modal behind: close open modals, then stop a live turn. Throws if the turn will not stop. */
