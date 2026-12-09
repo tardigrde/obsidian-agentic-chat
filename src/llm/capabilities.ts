@@ -246,7 +246,7 @@ export function parseOllamaShow(payload: unknown): CapabilityAnswer | undefined 
   return answer;
 }
 
-/** LM Studio `GET /api/v1/models` (0.4+): `capabilities.reasoning.allowed_options`. */
+/** LM Studio `GET /api/v1/models` (0.4+): `capabilities.reasoning.allowed_options`. Absent `reasoning` means no config is exposed, so unknown — never "no" (#576 L7). */
 export function parseLMStudioModels(payload: unknown, modelId: string): CapabilityAnswer | undefined {
   const list = isRecord(payload) && Array.isArray(payload.models) ? payload.models.filter(isRecord) : rows(payload);
   const row = list.find((entry) => entry.key === modelId || entry.id === modelId);
@@ -254,7 +254,7 @@ export function parseLMStudioModels(payload: unknown, modelId: string): Capabili
   const capabilities = isRecord(row.capabilities) ? row.capabilities : {};
   const reasoning = isRecord(capabilities.reasoning) ? capabilities.reasoning : undefined;
   const allowed = Array.isArray(reasoning?.allowed_options) ? reasoning.allowed_options : undefined;
-  const answer: CapabilityAnswer = allowed ? readEffortList(allowed, reasoning?.default) : { reasoning: reasoning ? "yes" : "no" };
+  const answer: CapabilityAnswer = allowed ? readEffortList(allowed, reasoning?.default) : { reasoning: reasoning ? "yes" : "unknown" };
   answer.contextWindow = num(row.max_context_length);
   if (typeof capabilities.vision === "boolean") answer.image = capabilities.vision;
   return answer;
@@ -267,9 +267,17 @@ export function parseLlamaCppProps(payload: unknown): CapabilityAnswer | undefin
   const settings = isRecord(payload.default_generation_settings) ? payload.default_generation_settings : undefined;
   if (!caps && !settings) return undefined;
   const levels = Array.isArray(caps?.reasoning_effort_levels) ? caps.reasoning_effort_levels : undefined;
-  const answer: CapabilityAnswer = levels ? readEffortList(levels) : {};
+  // A rejected level is answered with HTTP 400 by the server, so never offer it (#576 L8).
+  const rejected = new Set((Array.isArray(caps?.reasoning_effort_rejected) ? caps.reasoning_effort_rejected : []).map((level) => String(level).toLowerCase()));
+  const accepted = levels?.filter((level) => !rejected.has(String(level).toLowerCase()));
+  const answer: CapabilityAnswer = accepted ? readEffortList(accepted) : {};
   // llama.cpp turns reasoning off for "none" whatever the template lists.
   if (answer.levels?.length) answer.canDisable = true;
+  // Every listed level rejected: the model still reasons and still turns off with "none", but no level can be offered.
+  if (levels?.length && accepted?.length === 0) {
+    answer.reasoning = "yes";
+    answer.canDisable = true;
+  }
   answer.contextWindow = num(settings?.n_ctx);
   const modalities = isRecord(payload.modalities) ? payload.modalities : undefined;
   if (typeof modalities?.vision === "boolean") answer.image = modalities.vision;

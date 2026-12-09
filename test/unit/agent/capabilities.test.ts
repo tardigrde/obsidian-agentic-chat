@@ -101,6 +101,25 @@ describe("local servers (shapes from their API docs)", () => {
     expect(parseLMStudioModels(body, "openai/gpt-oss-20b")).toMatchObject({ levels: ["low", "medium", "high"], defaultLevel: "medium" });
   });
 
+  it("LM Studio: a row without a reasoning config is unknown, not 'cannot reason' (#576 L7)", () => {
+    const body = {
+      models: [
+        { key: "plain", max_context_length: 8192, capabilities: { vision: false } },
+        { key: "reasoning-flag-only", max_context_length: 8192, capabilities: { reasoning: {} } },
+      ],
+    };
+    // LM Studio leaves `reasoning` absent when no config is exposed; absence is unknown, never "no".
+    expect(parseLMStudioModels(body, "plain")).toMatchObject({ reasoning: "unknown", contextWindow: 8192, image: false });
+    // A reasoning object without allowed_options still says the model reasons (unchanged).
+    expect(parseLMStudioModels(body, "reasoning-flag-only")?.reasoning).toBe("yes");
+    // Unknown must not block a later source that knows (merge is first-answer-wins).
+    const merged = mergeCapabilities([
+      { source: "LM Studio /api/v1/models", answer: parseLMStudioModels(body, "plain") },
+      { source: "llama.cpp /props", answer: { reasoning: "yes", levels: ["low"] } },
+    ]);
+    expect(merged.reasoning).toBe("yes");
+  });
+
   it("llama.cpp /props gives the template's levels and the context size", () => {
     expect(parseLlamaCppProps(fixture("llamacpp-props.json"))).toEqual({
       reasoning: "yes",
@@ -109,6 +128,31 @@ describe("local servers (shapes from their API docs)", () => {
       contextWindow: 8192,
       image: false,
     });
+  });
+
+  it("llama.cpp: a rejected effort level is not offered (#576 L8)", () => {
+    // llama.cpp answers HTTP 400 for a rejected effort, so it must never reach the effort control.
+    const props = {
+      chat_template_caps: { reasoning_effort_levels: ["low", "medium", "high", "max"], reasoning_effort_rejected: ["MAX", "High"] },
+      default_generation_settings: { n_ctx: 8192 },
+    };
+    const answer = parseLlamaCppProps(props);
+    expect(answer?.levels).toEqual(["low", "medium"]);
+    expect(answer).toMatchObject({ reasoning: "yes", contextWindow: 8192 });
+
+    const noRejectedList = {
+      chat_template_caps: { reasoning_effort_levels: ["low", "high"] },
+      default_generation_settings: { n_ctx: 8192 },
+    };
+    expect(parseLlamaCppProps(noRejectedList)?.levels).toEqual(["low", "high"]);
+
+    const allRejected = {
+      chat_template_caps: { reasoning_effort_levels: ["max"], reasoning_effort_rejected: ["max"] },
+      default_generation_settings: { n_ctx: 8192 },
+    };
+    // No level can be offered, but the model still reasons and turns off with "none".
+    expect(parseLlamaCppProps(allRejected)).toMatchObject({ reasoning: "yes", canDisable: true, contextWindow: 8192 });
+    expect(parseLlamaCppProps(allRejected)?.levels).toBeUndefined();
   });
 
   it("ignores a body that is not the server's shape", () => {

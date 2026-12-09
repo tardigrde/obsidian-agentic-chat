@@ -25,6 +25,8 @@
     "MCP-http-with-port",
     "MCP-loopback-prefix",
     "MODEL-effort-invented-levels",
+    "MODEL-llamacpp-rejected-effort",
+    "MODEL-lmstudio-unknown-no",
     "MODEL-price-substring",
     "MONEY-cap-below-one-dollar",
     "MONEY-cap-cuts-tool-batch",
