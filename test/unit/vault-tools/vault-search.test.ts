@@ -35,6 +35,15 @@ describe("grepContent", () => {
     expect(grepContent("note.md", content, "a", { maxMatches: 1 })).toHaveLength(1);
   });
 
+  it("V1 (#577): a zero match cap returns no matches", () => {
+    expect(grepContent("note.md", content, "beta", { maxMatches: 0 })).toEqual([]);
+  });
+
+  it("V1 (#577): no shown matches with truncated=true says truncated, not no matches", () => {
+    expect(formatGrepMatches([], true)).toBe("[Matches truncated.]");
+    expect(formatGrepMatches([], false)).toBe("No matches.");
+  });
+
   it("throws a clear error for an invalid regex instead of a raw SyntaxError", () => {
     expect(() => grepContent("note.md", content, "(", { regex: true })).toThrow(/Invalid regular expression/);
   });

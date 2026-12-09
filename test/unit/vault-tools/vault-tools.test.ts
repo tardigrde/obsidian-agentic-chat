@@ -352,6 +352,22 @@ describe("search", () => {
     expect(cut).toContain("Content matches (first 2 shown; more exist: raise maxMatches or narrow the query):");
   });
 
+  it("V1 (#577): exactly maxMatches content matches are all shown, not truncated", async () => {
+    const app = makeApp({ files: { "a.md": { content: "needle\nneedle" } } });
+    const { text, details } = await run(getTool(app, "search"), { query: "needle", kind: "content", maxMatches: 2 });
+    expect(text).toContain("Content matches (2, all shown):");
+    expect(text).not.toContain("[Matches truncated.]");
+    expect(details).toMatchObject({ contentCount: 2, contentTruncated: false });
+  });
+
+  it("V1 (#577): maxMatches 0 shows no content matches", async () => {
+    const app = makeApp({ files: { "a.md": { content: "needle\nneedle" } } });
+    const { text, details } = await run(getTool(app, "search"), { query: "needle", kind: "content", maxMatches: 0 });
+    expect(details).toMatchObject({ contentCount: 0, contentTruncated: true });
+    expect(text).not.toContain("a.md:1");
+    expect(text).not.toContain("a.md:2");
+  });
+
   it("a vault-wide content search (no folder given) never returns text from an ignored note", async () => {
     const app = makeApp({
       files: {
