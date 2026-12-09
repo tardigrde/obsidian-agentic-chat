@@ -343,9 +343,12 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
         turn.toolCalls.push(call);
         if (callId !== undefined) byCallId.set(callId, call);
       }
-      // Text bundled with a tool call is progress narration, not the answer.
       const text = blocks.filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
-      if (text.trim() && !hasToolCall) turn.answer = text.trim();
+      if (!text.trim()) continue;
+      // Text-only messages are the answer. Text bundled with a tool call is
+      // kept tentatively (the canonical clarifying question rides with the
+      // ask_user call) until a later text-only message replaces it.
+      if (!hasToolCall || !turn.answer) turn.answer = text.trim();
     }
     if (message.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string") {
       const call = byCallId.get(message.toolCallId);
@@ -359,9 +362,12 @@ function isInjectedReport(content: unknown): boolean {
   const text = typeof content === "string"
     ? content
     : Array.isArray(content)
-      ? (content as Array<{ type?: unknown; text?: unknown }>).find((block) => block.type === "text")?.text
+      ? (content as Array<{ type?: unknown; text?: unknown }>)
+          .filter((block) => block.type === "text" && typeof block.text === "string")
+          .map((block) => block.text)
+          .join("")
       : undefined;
-  return typeof text === "string" && text.startsWith("<subagent_report ");
+  return typeof text === "string" && text.trimStart().startsWith("<subagent_report");
 }
 
 export interface ToolUseCheckResult {
@@ -606,7 +612,7 @@ export function gradeRun(caseDef: ToolUseCase, observed: ObservedRun): GradeResu
   ];
   const passed = checks.filter((check) => check.ok).length;
   return {
-    ok: passed === checks.length,
+    ok: checks.length > 0 && passed === checks.length,
     // A run with no checks scores 0, not 1: nothing was shown to work.
     score: checks.length > 0 ? passed / checks.length : 0,
     checks,
@@ -845,10 +851,18 @@ function validateApprovalAnswers(
   return answers;
 }
 
+const CASE_FIELDS: ReadonlySet<string> = new Set([
+  "id", "prompt", "turns", "seed", "settings", "thinkingLevel", "activeNote",
+  "approvalAnswers", "expectSubagent", "checks", "expected",
+]);
+
 function validateCase(input: unknown, index: number, problems: string[]): ToolUseCase | undefined {
   const at = `suite.cases[${index}]`;
   const evalCase = asRecord(input, at, problems);
   if (!evalCase) return undefined;
+  for (const key of Object.keys(evalCase)) {
+    if (!CASE_FIELDS.has(key)) problems.push(`${at}.${key} is not a known case field.`);
+  }
   const id = readString(evalCase.id, `${at}.id`, problems);
   if (id && !CASE_ID_PATTERN.test(id)) {
     problems.push(`${at}.id must match ${CASE_ID_PATTERN.source} and must not be "." or "..".`);
@@ -917,6 +931,19 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     // A case check sees only the last turn's answer; an answer check belongs on its turn.
     for (const [checkIndex, check] of checks.entries()) {
       if (readsAnswer(check)) problems.push(`${at}.checks[${checkIndex}]: in a multi-turn case, put ${check.type} on its turn.`);
+    }
+  }
+
+  if (approvalAnswers) {
+    for (const check of checks) {
+      if (check.type === "approval_answered" && !approvalAnswers.includes(check.decision)) {
+        problems.push(`${at}.checks: approval_answered ${check.decision} has no matching approvalAnswers entry.`);
+      }
+    }
+  }
+  for (const check of checks) {
+    if (check.type === "unchanged" && hasOwn(binaryFiles, check.path)) {
+      problems.push(`${at}.checks: unchanged cannot grade a binaryFiles path (${check.path}); use vault_diff_limited presence instead.`);
     }
   }
 
@@ -991,6 +1018,9 @@ function validateTurnEditOne(input: unknown, at: string, problems: string[]): To
   if (input === undefined) return undefined;
   const record = asRecord(input, at, problems);
   if (!record) return undefined;
+  for (const key of Object.keys(record)) {
+    if (!["path", "content", "delete"].includes(key)) problems.push(`${at}.${key} is not a known edit field.`);
+  }
   const path = readString(record.path, `${at}.path`, problems);
   if (path) {
     const pathProblem = seedPathProblem(path);
@@ -1141,11 +1171,37 @@ function validateSettings(
   return settings;
 }
 
+const CHECK_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  file_exists: new Set(["type", "path"]),
+  file_absent: new Set(["type", "path"]),
+  unchanged: new Set(["type", "path"]),
+  no_unresolved_links: new Set(["type", "path"]),
+  file_contains: new Set(["type", "path", "text", "regex", "flags"]),
+  file_not_contains: new Set(["type", "path", "text", "regex", "flags"]),
+  frontmatter_equals: new Set(["type", "path", "key", "value", "exact"]),
+  link_resolves: new Set(["type", "from", "to"]),
+  tool_called: new Set(["type", "name", "min"]),
+  tool_not_called: new Set(["type", "name"]),
+  tool_args_contains: new Set(["type", "name", "text"]),
+  approval_answered: new Set(["type", "decision", "min"]),
+  vault_diff_limited: new Set(["type", "allowed"]),
+  answer_contains: new Set(["type", "text", "regex", "flags"]),
+  answer_not_contains: new Set(["type", "text", "regex", "flags"]),
+  no_tool_errors: new Set(["type"]),
+  any_of: new Set(["type", "checks"]),
+};
+
 function validateCheck(input: unknown, at: string, problems: string[]): ToolUseCheck | undefined {
   const check = asRecord(input, at, problems);
   if (!check) return undefined;
   const type = readString(check.type, `${at}.type`, problems);
   if (!type) return undefined;
+  const allowedKeys = CHECK_FIELDS[type];
+  if (allowedKeys) {
+    for (const key of Object.keys(check)) {
+      if (!allowedKeys.has(key)) problems.push(`${at}.${key} is not a known field for ${type} checks.`);
+    }
+  }
 
   switch (type) {
     case "file_exists":
@@ -1207,8 +1263,8 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
     case "vault_diff_limited": {
       const allowed = asArray(check.allowed, `${at}.allowed`, problems) ?? [];
       const paths = allowed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
-      if (paths.length !== allowed.length || paths.length === 0) {
-        problems.push(`${at}.allowed must be a non-empty array of path strings.`);
+      if (paths.length !== allowed.length) {
+        problems.push(`${at}.allowed must be an array of path strings (empty means nothing may change).`);
         return undefined;
       }
       return { type, allowed: paths };
@@ -1356,7 +1412,14 @@ function evaluateCheck(
       return result(check, count >= min, `approval ${check.decision}: ${count} answer(s), expected at least ${min}`);
     }
     case "vault_diff_limited": {
-      const changed = changedPaths(effectiveSeedFiles(caseDef), observed);
+      if (!observed.paths) {
+        return result(check, false, "observation carries no path list; vault_diff_limited needs presence data");
+      }
+      const universe = {
+        ...effectiveSeedFiles(caseDef),
+        ...Object.fromEntries(Object.keys(caseDef.seed.binaryFiles).map((path) => [path, "\0binary"])),
+      };
+      const changed = changedPaths(universe, observed);
       const offenders = changed.filter(
         (filePath) => !check.allowed.some((entry) => entry === filePath || (entry.endsWith("/") && filePath.startsWith(entry))),
       );

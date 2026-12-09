@@ -20,7 +20,8 @@ import {
 import { driveRuns } from "../../../scripts/eval/run-loop";
 import type { McpServerSettings } from "../../../src/mcp/settings";
 import { anyTurnInFlight, sendPrompt } from "../dogfood/dogfood-helpers";
-import { openChat } from "../support/chat";
+import { allowApproval, denyApproval, lastApprovalOutcome, openChat, PENDING_APPROVAL } from "../support/chat";
+import { waitForActiveNote } from "../support/scenario";
 
 /**
  * Executes the plan that `scripts/run-tool-use-evals.ts` wrote: one fresh
@@ -152,26 +153,34 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
       }
       const bubbles = await assistantBubbleCount();
       await sendPrompt(turn.say);
-      // Wait for this turn's reply to start: a slow provider can take more
-      // than 30 s. In proxy mode the first bubble appears only after the
-      // whole non-streaming call returns, so allow the full turn timeout.
+      // One deadline per turn, spent across first-bubble and turn-end waits.
+      const turnDeadline = Date.now() + plan.turn.timeoutMs;
+      const remainingMs = () => Math.max(1, turnDeadline - Date.now());
       await browser.waitUntil(async () => (await assistantBubbleCount()) > bubbles, {
-        timeout: plan.providerBaseUrl ? plan.turn.timeoutMs : 60_000,
+        timeout: remainingMs(),
         timeoutMsg: "the turn did not start",
       });
-      const waitState = await waitForTurnState(plan.turn.timeoutMs, evalCase, approvalDecisions);
-      if (waitState === "approval-unscripted") break;
+      const waitState = await waitForTurnState(remainingMs(), evalCase, approvalDecisions);
+      if (waitState === "approval-unscripted") {
+        error ??= "approval card had no scripted answer";
+        break;
+      }
       if (waitState === "ask") {
-        // An ask-user card: answer it only when the next turn is the scripted
-        // reply and the card question matches. The model then continues the
-        // same turn; the conditional turn is consumed, not sent again.
+        // An ask-user card: the card's existence is the clarification signal.
+        // When the next turn is the conditional reply, answer the card with
+        // it; the model continues the same turn and the conditional turn is
+        // consumed, not sent again. (Phrase matching applies to plain-text
+        // questions only, at the top of the loop.)
         const next = evalCase.turns[turnIndex + 1];
-        const cardText = (await askUserText()).toLowerCase();
-        if (next?.ifAskedContains && cardText.includes(next.ifAskedContains.toLowerCase())) {
+        if (next?.ifAskedContains) {
           await answerAskUserCard(next.say);
           turnIndex += 1;
-          if ((await waitForTurnState(plan.turn.timeoutMs, evalCase, approvalDecisions)) !== "idle") break;
+          if ((await waitForTurnState(remainingMs(), evalCase, approvalDecisions)) !== "idle") {
+            error ??= "ask_user card still open after the scripted answer";
+            break;
+          }
         } else {
+          error ??= "ask_user card has no conditional reply turn";
           break;
         }
       }
@@ -184,7 +193,7 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
       }
     }
     if (evalCase.expectSubagent && sessionBaseline) {
-      await waitForSubagentReport(sessionBaseline);
+      await waitForSubagentReport(sessionBaseline, evalCase, approvalDecisions);
     }
     await endTurn();
   } catch (caught) {
@@ -507,6 +516,21 @@ async function seedVault(files: Record<string, string>, binaryFiles: Record<stri
       if (child.path === app.vault.configDir) continue;
       await app.vault.delete(child, true);
     }
+    // Dot-folders are not in the vault index: clear seeded plugin packages
+    // from the previous case at adapter level, keeping the MCP fixture and
+    // the plugin's own builtins materialization.
+    try {
+      const listing = await app.vault.adapter.list(".agentic-plugins");
+      for (const folder of listing.folders) {
+        const name = folder.split("/").pop();
+        if (name !== "eval-fixture" && name !== "builtins") await app.vault.adapter.rmdir(folder, true);
+      }
+      for (const file of listing.files) {
+        if (!file.startsWith(".agentic-plugins/eval-fixture/")) await app.vault.adapter.remove(file);
+      }
+    } catch {
+      // No .agentic-plugins folder yet.
+    }
 
     const folders = new Set<string>();
     for (const filePath of [...Object.keys(seed.files), ...Object.keys(seed.binaryFiles)]) {
@@ -529,7 +553,9 @@ async function seedVault(files: Record<string, string>, binaryFiles: Record<stri
       try {
         await app.vault.create(filePath, content);
       } catch {
-        if (!(await app.vault.adapter.exists(filePath))) throw new Error(`could not create seed file ${filePath}`);
+        // A leftover from a previous case must never silently become this
+        // run's seed: overwrite it at adapter level with the seed bytes.
+        await app.vault.adapter.write(filePath, content);
       }
     }
     for (const [filePath, base64] of Object.entries(seed.binaryFiles)) {
@@ -726,7 +752,10 @@ type TurnWaitState = "idle" | "ask" | "approval-unscripted";
 /**
  * Wait for a turn to finish, answering approval cards from the case script
  * (`approvalAnswers`, consumed in order) and stopping at an ask-user card
- * or at an approval card no script covers.
+ * or at an approval card no script covers. A decision is recorded only
+ * after the card settles, with the outcome the UI actually recorded.
+ * Idle needs two agreeing samples: a subagent settle has a real gap where
+ * no child runs and no turn is in flight yet.
  */
 async function waitForTurnState(
   timeoutMs: number,
@@ -734,48 +763,84 @@ async function waitForTurnState(
   approvalDecisions: string[],
 ): Promise<TurnWaitState> {
   const deadline = Date.now() + timeoutMs;
+  let idleSamples = 0;
   for (;;) {
+    if (Date.now() > deadline) throw new Error("turn did not finish");
     if (await $('[data-ac="ask-user"]').isExisting().catch(() => false)) return "ask";
-    const card = await $('[data-ac="approval"]:not(.is-resolved)');
+    const card = await $(PENDING_APPROVAL);
     if (await card.isExisting().catch(() => false)) {
+      idleSamples = 0;
       const decision = evalCase.approvalAnswers?.[approvalDecisions.length];
       if (!decision) return "approval-unscripted";
-      const selector =
-        decision === "allow"
-          ? '[data-ac="approval"]:not(.is-resolved) [data-ac="approval-allow"]'
-          : '[data-ac="approval"]:not(.is-resolved) [data-ac="approval-deny"]';
-      await browser.execute((sel) => {
-        const button = document.querySelector<HTMLElement>(sel);
-        if (!button) throw new Error(`approval button not found: ${sel}`);
-        button.click();
-      }, selector);
-      approvalDecisions.push(decision);
-      await browser.pause(300);
+      if (decision === "allow") await allowApproval();
+      else await denyApproval();
+      const outcome = await lastApprovalOutcome();
+      approvalDecisions.push(outcome === "denied" ? "deny" : outcome === "allowed" ? "allow" : decision);
       continue;
     }
-    if (!(await anyTurnInFlight())) return "idle";
-    if (Date.now() > deadline) throw new Error("turn did not finish");
+    if (!(await anyTurnInFlight())) {
+      idleSamples += 1;
+      if (idleSamples >= 2) return "idle";
+    } else {
+      idleSamples = 0;
+    }
     await browser.pause(250);
   }
 }
 
 /**
  * A subagent child runs in the background and reports after the parent turn
- * ends. Wait for its report (and the parent to go idle again) before grading.
+ * ends. Wait for a real report message (user-role content starting with the
+ * report tag — the spawn result merely mentions it), then let the report
+ * turn finish through the normal wait, approvals included.
  */
-async function waitForSubagentReport(sessionBaseline: string[]): Promise<void> {
+async function waitForSubagentReport(
+  sessionBaseline: string[],
+  evalCase: ToolUseCase,
+  approvalDecisions: string[],
+): Promise<void> {
   const deadline = Date.now() + 120_000;
   for (;;) {
-    const added = (await listSessionPaths()).filter((sessionPath) => !sessionBaseline.includes(sessionPath));
-    let reported = false;
-    for (const sessionPath of added) {
-      const raw = await browser.executeObsidian(({ app }, target) => app.vault.adapter.read(target), sessionPath);
-      if (raw.includes("<subagent_report")) reported = true;
+    const raw = await readParentSession(sessionBaseline);
+    if (raw && sessionHasSubagentReport(raw)) {
+      const state = await waitForTurnState(Math.max(1, deadline - Date.now()), evalCase, approvalDecisions);
+      if (state !== "idle") {
+        throw new Error(`report turn ended on ${state} instead of idle`);
+      }
+      return;
     }
-    if (reported && !(await anyTurnInFlight())) return;
     if (Date.now() > deadline) throw new Error("subagent report did not arrive within 120 s");
     await browser.pause(500);
   }
+}
+
+async function readParentSession(sessionBaseline: string[]): Promise<string> {
+  const added = (await listSessionPaths()).filter((sessionPath) => !sessionBaseline.includes(sessionPath));
+  for (const sessionPath of added) {
+    const raw = await browser.executeObsidian(({ app }, target) => app.vault.adapter.read(target), sessionPath);
+    if (raw.includes('"role":"assistant"') || raw.includes('"role": "assistant"')) return raw;
+  }
+  return "";
+}
+
+function sessionHasSubagentReport(raw: string): boolean {
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line) as { type?: string; message?: { role?: string; content?: unknown } };
+      if (entry.type !== "message" || entry.message?.role !== "user") continue;
+      const content = entry.message.content;
+      const texts = Array.isArray(content)
+        ? content.map((b) => (b as { text?: unknown })?.text).filter((x): x is string => typeof x === "string")
+        : typeof content === "string"
+          ? [content]
+          : [];
+      if (texts.join("").trimStart().startsWith("<subagent_report")) return true;
+    } catch {
+      // A partial line during append: the next poll re-reads it whole.
+    }
+  }
+  return false;
 }
 
 async function assistantBubbleCount(): Promise<number> {
@@ -792,12 +857,6 @@ async function previousTurnText(): Promise<string> {
     });
     return nodes.slice(start).map((node) => node.textContent ?? "").join("\n");
   });
-}
-
-async function askUserText(): Promise<string> {
-  const card = await $('[data-ac="ask-user"]');
-  if (!(await card.isExisting().catch(() => false))) return "";
-  return card.getText();
 }
 
 /** Answer the open ask-user card with the scripted reply (same mechanics as the dogfood helper). */
@@ -826,16 +885,21 @@ async function resetActiveLeaf(): Promise<void> {
 /** Let the metadata cache catch up with between-turn edits before the next turn reads them. */
 async function settleAfterEdits(edits: Array<{ path: string; content?: string; delete?: boolean }>): Promise<void> {
   for (const edit of edits) {
-    await browser
-      .waitUntil(
-        async () =>
-          browser.executeObsidian(({ app }, target) => {
-            const file = app.vault.getAbstractFileByPath(target);
-            return file === null || app.metadataCache.getFileCache(file as never) !== undefined;
-          }, edit.path),
-        { timeout: 5_000, timeoutMsg: `metadata cache did not settle for ${edit.path}` },
-      )
-      .catch(() => undefined);
+    if (!edit.path.toLowerCase().endsWith(".md")) continue;
+    await browser.waitUntil(
+      async () =>
+        browser.executeObsidian(
+          async ({ app }, payload) => {
+            const onDisk = await app.vault.adapter.read(payload.path).catch(() => null);
+            if (payload.delete) return onDisk === null;
+            if (payload.content !== undefined && onDisk !== payload.content) return false;
+            const file = app.vault.getAbstractFileByPath(payload.path);
+            return file !== null && app.metadataCache.getFileCache(file as never) !== undefined;
+          },
+          edit,
+        ),
+      { timeout: 5_000, timeoutMsg: `metadata cache did not settle for ${edit.path}` },
+    );
   }
 }
 
@@ -851,6 +915,7 @@ async function openActiveNote(notePath: string): Promise<void> {
     },
     notePath,
   );
+  await waitForActiveNote(notePath);
 }
 
 /** Apply one between-turn vault edit: create or replace a file, or delete it. */

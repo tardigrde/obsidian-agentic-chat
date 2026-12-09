@@ -575,6 +575,11 @@ async function handleRequest(
 }
 
 export function startFixtureMcpServer(options: FixtureMcpServerOptions = {}): Promise<FixtureMcpServer> {
+  // Ticket state resets per server (per runner invocation). Within one
+  // invocation it persists across cases and parallel shards by design;
+  // cases must not assert a ticket's initial status after a write case ran.
+  TICKETS.clear();
+  TICKETS.set("T-42", { status: "open", summary: "Printer is offline on floor 3." });
   const tools = buildTools(options.toolCount ?? DEFAULT_TOOL_COUNT);
   return startLocalHttpServer((request, response) => handleRequest(request, response, tools), {
     port: options.port,

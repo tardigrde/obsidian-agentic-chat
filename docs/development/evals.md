@@ -10,9 +10,9 @@ changes, and the harness.
 |---|---|---|
 | eval | live tool-use runner: real model, real Obsidian, code-graded cases | `npm run verify -- eval [--canary \| --suite core \| --suite regression]` |
 | canary | 5 sensitive `core` cases x 5 runs, for every prompt or tool change | `npm run verify -- eval --canary` |
-| standard | the one consolidated suite: 18 life-like cases, every model via `--model`, per-model baselines at 5 runs | `npm run eval:tool-use -- --suite standard --model <id> --runs 3` |
+| standard | the one consolidated suite: 18 life-like cases, either allowed model via `--model`, per-model baselines at 5 runs | `npm run eval:tool-use -- --suite standard --model <id> --runs 3` |
 | core | 12 cases that still move, 3 runs each; the committed DeepSeek baseline | `npm run verify -- eval --suite core --runs 3` |
-| regression | 18 saturated or unique cases, 1 run, on demand | `npm run verify -- eval --suite regression` |
+| regression | 19 saturated or unique cases, 1 run, on demand | `npm run verify -- eval --suite regression` |
 | scripted dogfood | real Obsidian, generated vault, canned model turns; not an eval | `npm run verify -- app --dogfood` |
 | static context | the default request's prompt phrases, tools, and budgets; a unit test | `test/unit/evals/static-context.test.ts` (in `check`) |
 
@@ -66,7 +66,7 @@ npm run eval:tool-use -- --compare logs/eval-runs/base/summary.json logs/eval-ru
 `--compare` shows overall metrics and a per-case table: pass rate, pass^K,
 partial score, median time, mean tokens, mean USD, and flags.
 `--write-baseline` writes `test/evals/baselines/<suite>.json` (`core` →
-`core.json`) with `overall` and per-case metrics, and refuses when a run was
+`core.json`; `standard` → `standard-<model>.json`) with `overall` and per-case metrics, and refuses when a run was
 skipped or had a harness error. `npm run verify -- eval --suite <suite>` reaches
 the same runner for any suite file in `test/evals/tool-use/`, by path or name.
 
@@ -285,7 +285,7 @@ npm run eval:tool-use -- --write-baseline-from logs/eval-runs/<run id>/summary.j
   `--regrade <run dir> [--suite <path>]` regrades stored records with the current
   checks (no model call) and lists runs whose status changed.
 - Every baseline write appends
-  `test/evals/baselines/<suite>/<time>-<head>.json`; the saturation flag reads
+  `test/evals/baselines/<suite>/<time>-<head>.json` (`standard-<model>/...` for standard); the saturation flag reads
   that history. `--write-baseline-from` writes from a finished run with no model
   call and the same refusal rules.
 - A dead harness (`invalid session id`, lost window) stops the run; the rest is

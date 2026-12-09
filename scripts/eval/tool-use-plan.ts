@@ -178,10 +178,19 @@ export function expandCaseSeed(evalCase: ToolUseCase): ToolUseCase {
   const vaultSeed = evalCase.seed.vault;
   if (!vaultSeed) return evalCase;
   const generated = generateVault(vaultSeed.size, vaultSeed.seed);
+  const files = { ...generated.files, ...evalCase.seed.files };
+  for (const binaryPath of Object.keys(evalCase.seed.binaryFiles)) {
+    if (binaryPath in generated.files && !(binaryPath in evalCase.seed.files)) {
+      throw new Error(`case ${evalCase.id}: binaryFiles path ${binaryPath} collides with a generated vault file.`);
+    }
+  }
+  if (evalCase.activeNote && !(evalCase.activeNote in files)) {
+    throw new Error(`case ${evalCase.id}: activeNote ${evalCase.activeNote} is not in the expanded seed.`);
+  }
   return {
     ...evalCase,
     seed: {
-      files: { ...generated.files, ...evalCase.seed.files },
+      files,
       binaryFiles: evalCase.seed.binaryFiles,
     },
   };

@@ -42,7 +42,7 @@ sizes and scrolling stay in e2e.
 | `app [spec...] [--mobile] [--dogfood] [--prod] [--reuse-bundle]` | real Obsidian, scripted turns; bare names resolve to `test/e2e/specs/<name>.e2e.ts`; `--dogfood` uses the generated vault; `--prod` boots the release bundle |
 | `app --record <scenario> [--live]` | a recorded run (video, keyframes, metrics) of `layout-smoke` or `live-chat`; must execute a test |
 | `live [spec...]` | real model or MCP calls; local only |
-| `eval [args]` | `--canary`, `--suite core\|regression`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
+| `eval [args]` | `--canary`, `--suite <name>`, `--runs N`, `--parallel N`; no arguments prints the core plan ([evals.md](evals.md#names)) |
 | `explore [--mode explore --live\|--mode smoke]` | chaos explore in a throwaway vault: leads, not proof |
 | `sabotage [--only ids] [--diff <base>] [--fixes]` | catch rate of seeded bugs and real past bugs ([sabotage.md](sabotage.md)) |
 | `release` | `check --no-app`, full app suite, mobile specs, scripted dogfood |
@@ -64,13 +64,13 @@ and appends to `logs/history.jsonl` (not `plan`, not a dry-run `eval`).
 | test only | `change <test>`, then `check` |
 | one module / logic bug | `change <test>` red then green, then `check` |
 | UI (command, panel, row, tab, mode) | `check` + `app <spec>` (+ `app --mobile`) |
-| agent, prompt, tool description | `check` + `app --dogfood` + `eval --canary` (live); a `Signal` needs `eval:ab` |
+| agent, prompt, tool description | `check` + `app --dogfood` + `eval --canary` (live) |
 | settings or persisted shape | `check` (upgrade fixtures are unit tests) + `app settings-ui` |
 | provider or live path | `change test/acceptance/provider-contract.test.ts` + `app wire`; `live <spec>` |
 | `scripts/`, CI, gates | `change <script test>` + `check` |
 | dependency or Obsidian upgrade | `check` + `app` (+ eval if the model path changed) |
 | big change (new tool, UI entry point, prompt rewrite, 3+ merged PRs) | the above, then **propose** `explore` |
-| eval case or baseline | `eval:ab --case <ids>`, then `eval --suite core --runs 3 --write-baseline` |
+| eval case or baseline | `eval:ab --case <ids>`, then `eval --suite standard --runs 5 --write-baseline` |
 | release | `release` + `sabotage` + `eval --suite core` + a real-device mobile smoke (manual); `release.yml` fails while a `release-blocker` issue is open |
 
 No display? Run `check --no-app` and let CI run the app jobs. On a desktop, run

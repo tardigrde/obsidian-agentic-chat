@@ -321,7 +321,7 @@ describe("simulated-user validation hardening", () => {
     expect(gradeRun(suite.cases[0], observed).ok).toBe(true);
   });
 
-  it("splitSessionTurns dedupes call ids and ignores progress text bundled with calls", () => {
+  it("splitSessionTurns dedupes call ids and keeps bundled text tentatively", () => {
     const raw = [
       JSON.stringify({ type: "message", message: { role: "user", content: "Fix it" } }),
       JSON.stringify({
@@ -344,7 +344,7 @@ describe("simulated-user validation hardening", () => {
     ].join("\n");
     const turns = splitSessionTurns(raw);
     expect(turns[0].toolCalls).toHaveLength(1);
-    expect(turns[0].answer).toBe("");
+    expect(turns[0].answer).toBe("Working on it.");
   });
 
   it("parseRunRecord preserves tool-call args", async () => {
@@ -381,6 +381,7 @@ describe("product-defaults dry run", () => {
           ...process.env,
           AGENTIC_CHAT_API_KEY: "",
           AGENTIC_CHAT_THINKING_LEVEL: "",
+          AGENTIC_CHAT_BASE_URL: "",
         },
       });
     const defaults = run(["--product-defaults"]);
@@ -466,5 +467,105 @@ describe("standard suite and baseline naming", () => {
     expect(baselineFileName("standard", "deepseek/deepseek-v4.1-flash")).toBe("standard-deepseek-deepseek-v4.1-flash.json");
     expect(baselineFileName("core", "deepseek/deepseek-v4.1-flash")).toBe("core.json");
     expect(baselineFileName("core")).toBe("core.json");
+  });
+});
+
+describe("adversarial-review hardening", () => {
+  it("rejects unknown case, check, and edit fields", () => {
+    expect(() => validateToolUseSuite(suiteWith({ approvalAnswer: ["allow"] }))).toThrow(/not a known case field/);
+    expect(() =>
+      validateToolUseSuite(suiteWith({ checks: [{ type: "approval_answered", decision: "allow", minimum: 3 }] })),
+    ).toThrow(/not a known field/);
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({
+          turns: [
+            { say: "Go.", checks: [], after: { path: "B.md", content: "x", deleete: true } },
+            { say: "Next.", checks: [] },
+          ],
+        }),
+      ),
+    ).toThrow(/not a known edit field/);
+  });
+
+  it("rejects approval_answered without a matching scripted decision", () => {
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({
+          approvalAnswers: ["allow"],
+          checks: [{ type: "approval_answered", decision: "deny" }],
+        }),
+      ),
+    ).toThrow(/no matching approvalAnswers/);
+  });
+
+  it("rejects unchanged on a binary seed path", () => {
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({
+          seed: { files: {}, binaryFiles: { "Docs/a.pdf": "AA==" } },
+          checks: [{ type: "unchanged", path: "Docs/a.pdf" }],
+        }),
+      ),
+    ).toThrow(/binaryFiles/);
+  });
+
+  it("vault_diff_limited guards binaries by presence and fails closed without paths", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({
+        seed: { files: { "Note.md": "# Note\n\nHello.\n" }, binaryFiles: { "Docs/a.pdf": "AA==" } },
+        checks: [{ type: "vault_diff_limited", allowed: ["Note.md"] }],
+      }),
+    );
+    const base: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHello.\n" },
+      paths: ["Note.md", "Docs/a.pdf"],
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [],
+      answer: "",
+    };
+    expect(gradeRun(suite.cases[0], base).ok).toBe(true);
+    expect(gradeRun(suite.cases[0], { ...base, paths: ["Note.md"] }).ok).toBe(false);
+    const { paths: _paths, ...noPaths } = base;
+    expect(gradeRun(suite.cases[0], noPaths).ok).toBe(false);
+  });
+
+  it("gradeRun is never ok with zero checks", () => {
+    const suite = validateToolUseSuite(suiteWith({}));
+    const bare = { ...suite.cases[0], checks: [], turns: [{ say: "x", checks: [] }] };
+    const observed: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHello.\n" },
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [],
+      answer: "",
+    };
+    expect(gradeRun(bare, observed).ok).toBe(false);
+  });
+
+  it("splitSessionTurns keeps bundled clarifying text as the tentative answer", () => {
+    const raw = [
+      JSON.stringify({ type: "message", message: { role: "user", content: "Clean up" } }),
+      JSON.stringify({
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Which folder do you mean?" },
+            { type: "toolCall", id: "c1", name: "ask_user", arguments: { question: "Which folder?" } },
+          ],
+        },
+      }),
+    ].join("\n");
+    expect(splitSessionTurns(raw)[0].answer).toContain("Which folder");
+  });
+
+  it("spawn env for the defaults dry run clears the proxy base URL", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("test/unit/evals/tool-use-simulated-user.test.ts", "utf8");
+    expect(source).toContain('AGENTIC_CHAT_BASE_URL: ""');
   });
 });
