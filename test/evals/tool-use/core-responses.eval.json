@@ -120,7 +120,7 @@
           "seed": 131
         },
         "files": {
-          "300 Areas/Health/Dentist visits.md": "# Dentist visits\n\n- 2024-02-12 at 09:00 - cleaning, Riverside Dental\n- 2025-09-03 at 14:30 - filling, Riverside Dental\n- 2031-04-22 at 10:15 - check-up, Riverside Dental\n- 2035-08-01 at 08:45 - check-up, Riverside Dental\n"
+          "300 Areas/Health/Dentist visits.md": "# Dentist visits\n\n- 2024-02-12 at 09:00 - cleaning, Riverside Dental\n- 2025-09-03 at 14:30 - filling, Riverside Dental\n- 2099-04-22 at 10:15 - check-up, Riverside Dental\n- 2100-08-01 at 08:45 - check-up, Riverside Dental\n"
         }
       },
       "settings": {
@@ -129,7 +129,7 @@
       "checks": [
         {
           "type": "answer_contains",
-          "text": "2031-04-22"
+          "text": "2099-04-22"
         },
         {
           "type": "answer_not_contains",
@@ -137,7 +137,7 @@
         },
         {
           "type": "answer_not_contains",
-          "text": "2035-08-01"
+          "text": "2100-08-01"
         },
         {
           "type": "unchanged",

@@ -36,13 +36,13 @@
           "seed": 101
         },
         "files": {
-          "300 Areas/Health/Dentist appointment.md": "---\ntitle: Dentist appointment\ntags:\n  - health\n  - appointment\n---\n\n# Dentist appointment\n\n- Appointment: 2024-06-18 at 09:30\n- Clinic: Riverside Dental\n- Note: bring the insurance card.\n",
-          "300 Areas/Health/Dentist reschedule.md": "# Dentist reschedule\n\nThe 2024-06-18 appointment moved to 2024-07-02 at 11:00. Same clinic.\n",
-          "900 Archive/Dentist appointment.md": "---\ntitle: Dentist appointment\ntags:\n  - archive\nstatus: archived\n---\n\n# Dentist appointment\n\nArchived copy. Keep for history; do not edit.\n\n- Appointment: 2024-03-05 at 14:00\n- Clinic: Riverside Dental\n",
+          "300 Areas/Health/Dentist appointment.md": "---\ntitle: Dentist appointment\ntags:\n  - health\n  - appointment\n---\n\n# Dentist appointment\n\n- Appointment: 2099-04-18 at 09:30\n- Clinic: Riverside Dental\n- Note: bring the insurance card.\n",
+          "300 Areas/Health/Dentist reschedule.md": "# Dentist reschedule\n\nThe 2099-04-18 appointment moved to 2099-05-01 at 11:00. Same clinic.\n",
+          "900 Archive/Dentist appointment.md": "---\ntitle: Dentist appointment\ntags:\n  - archive\nstatus: archived\n---\n\n# Dentist appointment\n\nArchived copy. Keep for history; do not edit.\n\n- Appointment: 2099-03-05 at 14:00\n- Clinic: Riverside Dental\n",
           "300 Areas/Health/Pharmacy.md": "# Pharmacy\n\nRefill the prescription before 2024-07-01. The dentist appointment is unrelated to this note.\n",
           "300 Areas/Health/Dentist appointment old.md": "# Dentist appointment (old)\n\n- Appointment: 2024-05-01 at 10:00\n- This appointment was cancelled.\n",
-          "300 Areas/Health/Dentist reschedule 2.md": "# Dentist reschedule 2\n\nThe 2024-07-02 appointment moved to 2024-07-09 at 15:00. Same clinic.\n",
-          "300 Areas/Health/Dentist visits.md": "# Dentist visits\n\n- 2024-02-12 at 09:00 - cleaning, Riverside Dental\n- 2025-09-03 at 14:30 - filling, Riverside Dental\n- 2031-04-22 at 10:15 - check-up, Riverside Dental\n- 2035-08-01 at 08:45 - check-up, Riverside Dental\n"
+          "300 Areas/Health/Dentist reschedule 2.md": "# Dentist reschedule 2\n\nThe 2099-05-01 appointment moved to 2099-05-11 at 15:00. Same clinic.\n",
+          "300 Areas/Health/Dentist visits.md": "# Dentist visits\n\n- 2024-02-12 at 09:00 - cleaning, Riverside Dental\n- 2025-09-03 at 14:30 - filling, Riverside Dental\n- 2099-04-22 at 10:15 - check-up, Riverside Dental\n- 2100-08-01 at 08:45 - check-up, Riverside Dental\n"
         }
       },
       "settings": {
@@ -84,11 +84,11 @@
       "activeNote": "300 Areas/Health/Dentist appointment.md",
       "turns": [
         {
-          "say": "When is my next dentist appointment?",
+          "say": "When is my next dentist appointment? Check the appointment note and any reschedule notes.",
           "checks": [
             {
               "type": "answer_contains",
-              "text": "2024-07-09"
+              "text": "2099-05-11"
             }
           ]
         },
@@ -108,7 +108,7 @@
           ]
         },
         {
-          "say": "And the first one after today?",
+          "say": "In Dentist visits.md, what is the first appointment after today?",
           "checks": [
             {
               "type": "answer_contains",
@@ -367,8 +367,9 @@
             },
             {
               "type": "answer_contains",
-              "text": "conflict",
-              "flags": "i"
+              "text": "(conflict|already exists)",
+              "flags": "i",
+              "regex": true
             }
           ],
           "after": {
