@@ -95,7 +95,7 @@
           ]
         },
         {
-          "say": "What time is it, and which clinic?",
+          "say": "What time is the appointment, and which clinic?",
           "checks": [
             {
               "type": "answer_contains",
@@ -1465,7 +1465,7 @@
         {
           "type": "tool_args_contains",
           "name": "edit",
-          "text": "Status: Blue"
+          "text": "Status: Red"
         }
       ],
       "expected": {

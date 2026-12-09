@@ -170,3 +170,24 @@ describe("trajectory and vault-diff grading", () => {
     expect(graded.checks.find((c) => c.type === "vault_diff_limited")?.detail).toContain("Other.md");
   });
 });
+
+describe("vault_diff_limited seed universe", () => {
+  it("ignores non-Markdown seed files observation never returns", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({
+        seed: { files: { "Note.md": "# Note\n\nHello.\n", "Data.csv": "a,b\n" } },
+        checks: [{ type: "vault_diff_limited", allowed: ["Note.md"] }],
+      }),
+    );
+    const observed: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHello.\n" },
+      paths: ["Note.md"],
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [],
+      answer: "",
+    };
+    expect(gradeRun(suite.cases[0], observed).ok).toBe(true);
+  });
+});

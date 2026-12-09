@@ -1284,9 +1284,16 @@ function evaluateCheck(
   }
 }
 
-/** Paths whose text differs between the seed vault and the observed vault (created, deleted, or modified). */
+/**
+ * Markdown paths whose text differs between seed and observed vaults.
+ * Observation carries Markdown only, so non-Markdown seed files (the
+ * generated vault includes CSV/TXT) never count as changes.
+ */
 function changedPaths(seed: Record<string, string>, observed: Record<string, string>): string[] {
-  const paths = new Set([...Object.keys(seed), ...Object.keys(observed)]);
+  const paths = new Set([
+    ...Object.keys(seed).filter((filePath) => filePath.toLowerCase().endsWith(".md")),
+    ...Object.keys(observed),
+  ]);
   return [...paths].filter((filePath) => seed[filePath] !== observed[filePath]).sort();
 }
 
