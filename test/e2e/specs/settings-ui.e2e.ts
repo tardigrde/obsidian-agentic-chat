@@ -509,12 +509,16 @@ describe("agentic-chat settings UI", function () {
 
   it("shows the built-in skills as a builtins plugin row that turns them off (#498)", async function () {
     await selectSettingsTab("Advanced");
+    // #580 N3: with web access off, deep-research is not offered, so the row must not count it.
+    await setSettingToggle("Enable web search & fetch", false);
+    await waitForAgenticChatSetting((settings) => !(settings as unknown as SettingsSnapshot).web.enabled, "web access was not turned off");
     await expectUserSees('[data-ac-plugin="builtins"]');
     const row = await browser.execute(() => {
       const el = document.querySelector<HTMLElement>('[data-ac-plugin="builtins"]');
       return { text: el?.innerText ?? "", buttons: Array.from(el?.querySelectorAll("button") ?? []).map((b) => b.innerText.trim()) };
     });
     expect(row.text).toContain("Ships with the plugin");
+    expect(row.text).toContain("2 skills");
     // Served from code: no folder to open or remove.
     expect(row.buttons).toEqual([]);
     await setPluginToggle("builtins", false);
@@ -527,6 +531,9 @@ describe("agentic-chat settings UI", function () {
       (settings) => (settings as unknown as SettingsSnapshot).plugins.enabled?.builtins === true,
       "turning the builtins row back on was not saved",
     );
+    // Restore the web state the earlier web test in this spec turned on.
+    await setSettingToggle("Enable web search & fetch", true);
+    await waitForAgenticChatSetting((settings) => (settings as unknown as SettingsSnapshot).web.enabled, "web access was not turned back on");
   });
 
   it("installs a plugin package from an archive URL through the Install plugin modal", async function () {
