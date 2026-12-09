@@ -263,6 +263,9 @@ export class ChatTurn {
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
       };
       if (kind === "send") {
+        // A send attempt repins the transcript (#579): the scroll follows the intent, while the
+        // bubble above follows acceptance, so a blocked send shows the error, not a stale bubble.
+        this.deps.scrollToBottom({ force: true });
         await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);
       } else {
         this.deps.statusEl().setText("Queued for the active turn.");
@@ -340,6 +343,8 @@ export class ChatTurn {
     this.deps.clearEmptyState();
     // A retried image turn shows the same thumbnails it sends (#250). The bubble renders only
     // on acceptance, like a blocked send (#579): a refused retry leaves no bubble or counter slot.
+    // The repin still follows the retry attempt, as the scroll did when the bubble rendered here.
+    this.deps.scrollToBottom({ force: true });
     await service.sendPrompt(prompt, images, sessionToken, () => {
       if (this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(display, [], images);
     });
