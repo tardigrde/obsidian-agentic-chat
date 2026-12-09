@@ -26,6 +26,7 @@
   {
     "id": "PLUGINS-builtins-count-all-skills",
     "claim": "NONE",
+    "fix": "c5663d12 (#619)",
     "bug": "The builtins settings row counts every built-in skill even while web access is off, so Settings says 3 skills while the runtime offers 2 (#580 N3).",
     "path": "src/settings-tab-plugins.ts",
     "old": "    const skillCount = plugin.builtin ? builtinSkills(settings.web.enabled).length : plugin.skills.length;",
