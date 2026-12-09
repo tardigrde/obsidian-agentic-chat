@@ -146,6 +146,7 @@
   {
     "id": "APPR-mcp-yolo-global-deny",
     "claim": "APPR-11",
+    "fix": "74c0e1e5 (#590)",
     "bug": "YOLO lifts an MCP server Ask to allow although the global mutating policy is Deny (read-only mode), so an MCP tool runs although the user set changes to Deny",
     "path": "src/agent/approval-policy.ts",
     "old": "  if (!perTool && query.approval.mutating === \"deny\") {",
