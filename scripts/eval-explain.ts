@@ -4,7 +4,7 @@
  * npm run eval:explain -- --regrade <run dir> [--suite <path>]
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { readBaselineHistory, saturatedCases, SATURATION_STREAK } from "./eval/baseline-files";
@@ -31,7 +31,6 @@ if (values.help || (!values.saturation && positionals.length !== 1)) {
 } else if (values.saturation) {
   const suite = positionals[0] ?? "core";
   if (suite === "standard") {
-    const { readdirSync, existsSync } = await import("node:fs");
     const baseDir = path.join(process.cwd(), "test/evals/baselines");
     const dirs = existsSync(baseDir)
       ? readdirSync(baseDir, { withFileTypes: true })
