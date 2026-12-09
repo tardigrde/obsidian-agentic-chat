@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import {
   gradeRun,
@@ -372,7 +373,6 @@ describe("simulated-user validation hardening", () => {
 
 describe("product-defaults dry run", () => {
   it("prints thinking off for --product-defaults and clamps minimal in proxy mode", () => {
-    const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
     const run = (extra: string[]) =>
       spawnSync(process.execPath, ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "core-responses", "--dry-run", ...extra], {
         cwd: process.cwd(),

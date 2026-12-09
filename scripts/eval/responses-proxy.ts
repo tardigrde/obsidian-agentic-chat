@@ -304,7 +304,9 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
       text = await upstream.text();
       if (upstream.status === 400 && /temperature|top_p/i.test(text)) {
         // Strict vendors reject sampling fields: retry once without them.
-        const { temperature: _temperature, top_p: _topP, ...withoutSampling } = completions;
+        const withoutSampling = { ...completions };
+        delete withoutSampling["temperature"];
+        delete withoutSampling["top_p"];
         upstream = await sendUpstream(withoutSampling);
         text = await upstream.text();
       }
