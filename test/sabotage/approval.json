@@ -87,5 +87,14 @@
     "path": "src/agent/approval.ts",
     "old": "if (!raw || typeof raw !== \"object\" || Array.isArray(raw)) return {};",
     "new": "if (!raw || typeof raw !== \"object\") return {};"
+  },
+  {
+    "id": "APPR-deny-plugins-folder-reason",
+    "claim": "NONE",
+    "fix": "2ba7da45 (#577 G3)",
+    "bug": "A tool set to Deny that targets the plugins folder answers with the plugins-folder reason instead of its deny reason, so the model reports the folder as the cause and the user's Deny setting is never named (#577 G3).",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "    const refused = this.isDeniedByPolicy(context.toolCall.name, context.args)\n      ? null\n      : await this.refusedChange(context.toolCall.name, context.args);",
+    "new": "    const refused = await this.refusedChange(context.toolCall.name, context.args);"
   }
 ]
