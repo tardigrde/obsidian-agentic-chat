@@ -257,7 +257,7 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
     const onClose = () => {
       if (!response.writableEnded) controller.abort();
     };
-    request.on("close", onClose);
+    // Response close only: request close fires when the body is fully read.
     response.on("close", onClose);
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (request.method === "GET" && url.pathname.endsWith("/models")) {

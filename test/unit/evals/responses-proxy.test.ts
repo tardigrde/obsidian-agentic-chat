@@ -312,6 +312,7 @@ describe("startResponsesProxy negative paths", () => {
       signal: controller.signal,
     }).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(upstreamSignal?.aborted).toBe(false);
     controller.abort();
     await pending;
     await new Promise((resolve) => setTimeout(resolve, 100));
