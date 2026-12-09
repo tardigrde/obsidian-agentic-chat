@@ -10,6 +10,10 @@ import { openChat, transcriptText, waitForIdle } from "./chat";
  * what the session file recorded, and what reached the wire. A scenario that
  * passes only because one oracle is silent cannot happen: the vault and the
  * wire checks are strict (an unexpected write fails).
+ *
+ * The vault and the plugin settings are snapshotted before the scenario and
+ * restored after it, so `scenario.settings` applies only during its own run
+ * and cannot leak into a later scenario (#609).
  */
 
 const CHAT_VIEW = "agentic-chat-chat-view";
@@ -55,8 +59,17 @@ export async function resetAppState(): Promise<void> {
     app.workspace.detachLeavesOfType(viewType);
   }, CHAT_VIEW);
   await browser.executeObsidianCommand("agentic-chat:open-chat");
-  await browser.executeObsidianCommand("agentic-chat:new-conversation");
   await openChat();
+  // Await the new-conversation swap itself, not the fire-and-forget command:
+  // the swap is async (resource reload, then session create), and when it
+  // completes it clears the composer attachments. An attachment pushed
+  // during the swap was wiped before the prompt sent, intermittently
+  // losing the attached note (#609 follow-up: PRIV-attachment-withheld).
+  await browser.executeObsidian(async ({ app }, viewType) => {
+    const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as { startNewConversation?: () => Promise<void> } | undefined;
+    if (!view?.startNewConversation) throw new Error("chat view has no startNewConversation to await");
+    await view.startNewConversation();
+  }, CHAT_VIEW);
   await setAgentMode("safe");
 }
 
@@ -90,6 +103,32 @@ export async function configureWire(baseUrl: string, options: { approval: "ask" 
       await plugin.saveSettings();
     },
     { baseUrl, ...options },
+  );
+}
+
+/** A deep copy of the plugin settings now. Settings are JSON (they persist to `data.json`), so a JSON clone is exact. */
+export async function snapshotSettings(): Promise<Record<string, unknown>> {
+  return await browser.executeObsidian(({ app }) => {
+    const plugin = (app as unknown as {
+      plugins: { plugins: Record<string, { settings: Record<string, unknown> }> };
+    }).plugins.plugins["agentic-chat"];
+    return JSON.parse(JSON.stringify(plugin.settings)) as Record<string, unknown>;
+  });
+}
+
+/** Put the plugin settings back to `saved`: drop keys the scenario added, restore the rest, and save. */
+export async function restoreSettings(saved: Record<string, unknown>): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app }, snapshot) => {
+      const plugin = (app as unknown as {
+        plugins: { plugins: Record<string, { settings: Record<string, unknown>; saveSettings: () => Promise<void> }> };
+      }).plugins.plugins["agentic-chat"];
+      const fresh = JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>;
+      for (const key of Object.keys(plugin.settings)) delete plugin.settings[key];
+      Object.assign(plugin.settings, fresh);
+      await plugin.saveSettings();
+    },
+    saved,
   );
 }
 
@@ -167,6 +206,7 @@ export async function readSessionJsonl(): Promise<string> {
 
 export async function runScenario(scenario: Scenario): Promise<void> {
   const base = await snapshotVault();
+  const settingsBase = await snapshotSettings();
   const gateway = new FakeGateway(scenario.turns, { ...scenario.gateway, models: PRICED });
   const served = await listenGateway(gateway);
   try {
@@ -198,7 +238,11 @@ export async function runScenario(scenario: Scenario): Promise<void> {
     }
   } finally {
     await served.close();
-    await restoreVault(base);
+    try {
+      await restoreVault(base);
+    } finally {
+      await restoreSettings(settingsBase);
+    }
   }
 }
 
@@ -228,8 +272,15 @@ export async function attachNote(path: string): Promise<void> {
     },
     { path, viewType: CHAT_VIEW },
   );
-  // The chip is the user's sign that the note is attached: send only after it shows.
-  await browser.waitUntil(async () => (await browser.$$(".agentic-chat-chip-label")).length > 0, { timeout: 5_000, timeoutMsg: "the attached note never showed as a chip" });
+  // The chip is the user's sign that the note is attached: send only after the
+  // chip for this exact path shows (its label is the vault path). Any chip is
+  // not enough: a leftover private-note chip would pass the wait with nothing
+  // attached.
+  await browser.waitUntil(
+    async () =>
+      await browser.execute((notePath) => Array.from(document.querySelectorAll(".agentic-chat-chip-label")).some((el) => el.textContent?.trim() === notePath), path),
+    { timeout: 5_000, timeoutMsg: `the attached note ${path} never showed as a chip` },
+  );
 }
 
 /** Wait until the chat view points at `path` as the active note (the editor event is async). */

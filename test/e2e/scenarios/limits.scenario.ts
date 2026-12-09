@@ -28,8 +28,6 @@ export const skillDenyHidesList: Scenario = {
 export const skillListShownByDefault: Scenario = {
   id: "CMD-skill-list-shown-by-default",
   claims: [],
-  // Settings patches persist across scenarios in one session; turn builtins back on after the scenario above.
-  settings: { plugins: { enabled: { builtins: true } } },
   vault: {},
   turns: [text("I have skills.")],
   act: async () => {
@@ -41,6 +39,28 @@ export const skillListShownByDefault: Scenario = {
     vault: {},
     // The control for the scenario above: without the Deny, the prompt lists the skills.
     wire: { requests: 1, bodyContains: [{ request: 0, text: "available_skills" }] },
+  },
+};
+
+export const builtinsOffHidesSkills: Scenario = {
+  id: "CMD-builtins-off-hides-skills",
+  claims: ["CMD-11"],
+  settings: { plugins: { enabled: { builtins: false } } },
+  vault: {},
+  turns: [text("No built-in skills are available.")],
+  act: async () => {
+    await sendPrompt("what skills do you have?");
+    await waitForTranscript("No built-in skills are available.", 30_000);
+  },
+  expect: {
+    sees: ["No built-in skills are available."],
+    vault: {},
+    wire: {
+      requests: 1,
+      // The catalog form (<name>…</name>) is the check: the static system prompt names the self-knowledge skill either way.
+      // The control is CMD-skill-list-shown-by-default: with builtins on, the catalog entries reach the prompt.
+      bodyAbsent: ["<name>self-knowledge</name>", "<name>install-plugin</name>", "<name>deep-research</name>"],
+    },
   },
 };
 

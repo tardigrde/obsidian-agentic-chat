@@ -45,3 +45,26 @@ export const writeDenied: Scenario = {
   },
 };
 
+export const deniedToolHidden: Scenario = {
+  id: "APPR-denied-tool-hidden",
+  claims: ["APPR-12"],
+  settings: { approval: { perTool: { write: "deny" } } },
+  vault: { "Scenario/Keep.md": "keep me" },
+  turns: [tool("write", { path: "Scenario/Denied.md", content: "must not exist" }, { id: "call_dh1" }), text("Write is turned off, so nothing was written.")],
+  act: async () => {
+    await sendPrompt("write the note");
+    await waitForTranscript("Write is turned off, so nothing was written.", 30_000);
+  },
+  expect: {
+    sees: ["Write is turned off, so nothing was written."],
+    // The stray call is refused and the vault is unchanged: no card, no note.
+    vault: {},
+    session: { toolResults: { call_dh1: { isError: true } } },
+    wire: {
+      requests: 2,
+      toolsAbsent: ["write"],
+      bodyContains: [{ request: 0, text: "approval settings deny write" }],
+    },
+  },
+};
+
