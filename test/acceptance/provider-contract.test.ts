@@ -226,9 +226,10 @@ describe.each(TRANSPORTS)("provider contract: a gateway that never answers, %s",
     // Not a Stop: nobody pressed it. The row must not say "stopped".
     expect(run.answer.stopReason).toBe("error");
     expect(run.answer.errorMessage).toBeTruthy();
-    // The wait is the configured request timeout (90 s), not forever and not at once.
-    expect(waitedMs).toBeGreaterThanOrEqual(90_000);
-    expect(run.gateway.chatRequests.length).toBeGreaterThanOrEqual(1);
+    // Each attempt times out at 90 s and is retried (L3): the default two
+    // retries give three requests and about 270 s of waiting, never forever.
+    expect(run.gateway.chatRequests).toHaveLength(3);
+    expect(waitedMs).toBeGreaterThanOrEqual(270_000);
   });
 });
 
