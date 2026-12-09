@@ -548,10 +548,18 @@ function observeSession(raw: string): SessionObservation {
   const file = analysis.files[0];
   const observedLevel = observedThinkingLevel(raw);
   const billedUsd = billedCostUsd(raw);
+  const turns = splitSessionTurns(raw);
+  // The analyzer keeps names and error flags; arguments come from the split
+  // turns, aligned by call order.
+  const flatArgs = turns.flatMap((turn) => turn.toolCalls);
+  const toolCalls = (file?.toolCalls ?? []).map((call, index) => {
+    const withArgs = flatArgs[index];
+    return withArgs?.name === call.name && withArgs.args ? { ...call, args: withArgs.args } : call;
+  });
   return {
-    toolCalls: file?.toolCalls ?? [],
+    toolCalls,
     answer: file?.finalAssistantText ?? "",
-    turns: splitSessionTurns(raw),
+    turns,
     usage: { ...(analysis.aggregate.usage ?? {}), ...(billedUsd > 0 ? { billedUsd } : {}) },
     modelCalls: analysis.aggregate.messages?.assistant ?? 0,
     ...(observedLevel ? { observedThinkingLevel: observedLevel } : {}),

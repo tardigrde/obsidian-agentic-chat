@@ -213,6 +213,12 @@
         {
           "type": "answer_not_contains",
           "text": "recieve"
+        },
+        {
+          "type": "vault_diff_limited",
+          "allowed": [
+            "200 Resources/Reading/Reading list.md"
+          ]
         }
       ],
       "expected": {
@@ -1482,6 +1488,11 @@
         {
           "type": "tool_called",
           "name": "edit"
+        },
+        {
+          "type": "tool_args_contains",
+          "name": "edit",
+          "text": "Status: Blue"
         }
       ],
       "expected": {

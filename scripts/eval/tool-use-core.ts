@@ -206,6 +206,18 @@ export interface ToolNotCalledCheck {
   name: string;
 }
 
+export interface ToolArgsContainsCheck {
+  type: "tool_args_contains";
+  name: string;
+  text: string;
+}
+
+/** Passes when every path that differs from the seed is in `allowed` (exact, or a prefix ending in `/`). */
+export interface VaultDiffLimitedCheck {
+  type: "vault_diff_limited";
+  allowed: string[];
+}
+
 export interface AnswerContainsCheck extends TextMatcher {
   type: "answer_contains";
 }
@@ -235,6 +247,8 @@ export type ToolUseCheck =
   | NoUnresolvedLinksCheck
   | ToolCalledCheck
   | ToolNotCalledCheck
+  | ToolArgsContainsCheck
+  | VaultDiffLimitedCheck
   | AnswerContainsCheck
   | AnswerNotContainsCheck
   | NoToolErrorsCheck
@@ -243,6 +257,8 @@ export type ToolUseCheck =
 export interface ObservedToolCall {
   name: string;
   isError?: boolean;
+  /** JSON text of the call arguments, capped. Absent on old records. */
+  args?: string;
 }
 
 /** What the agent did in reply to one user message. */
@@ -297,10 +313,14 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
     const turn = turns.at(-1);
     if (!turn) continue;
     if (message.role === "assistant" && Array.isArray(message.content)) {
-      const blocks = message.content as Array<{ type?: unknown; text?: unknown; name?: unknown; id?: unknown }>;
+      const blocks = message.content as Array<{ type?: unknown; text?: unknown; name?: unknown; id?: unknown; arguments?: unknown }>;
       for (const block of blocks) {
         if (block.type !== "toolCall") continue;
         const call: ObservedToolCall = { name: typeof block.name === "string" ? block.name : "(unknown)" };
+        if (block.arguments !== undefined) {
+          const argsText = typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments);
+          call.args = argsText.slice(0, 1000);
+        }
         turn.toolCalls.push(call);
         if (typeof block.id === "string") byCallId.set(block.id, call);
       }
@@ -864,6 +884,7 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
 const TURN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "tool_called",
   "tool_not_called",
+  "tool_args_contains",
   "answer_contains",
   "answer_not_contains",
   "no_tool_errors",
@@ -1076,6 +1097,21 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
     }
     case "tool_not_called":
       return { type, name: readString(check.name, `${at}.name`, problems) };
+    case "tool_args_contains":
+      return {
+        type,
+        name: readString(check.name, `${at}.name`, problems),
+        text: readString(check.text, `${at}.text`, problems),
+      };
+    case "vault_diff_limited": {
+      const allowed = asArray(check.allowed, `${at}.allowed`, problems) ?? [];
+      const paths = allowed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
+      if (paths.length !== allowed.length || paths.length === 0) {
+        problems.push(`${at}.allowed must be a non-empty array of path strings.`);
+        return undefined;
+      }
+      return { type, allowed: paths };
+    }
     case "max_tool_calls":
       // A budget is not a correctness check (#541): an over-budget run with a
       // right answer is reported as "over budget", not as a fail.
@@ -1204,6 +1240,28 @@ function evaluateCheck(
       const count = matchingToolCalls(observed.toolCalls, check.name).length;
       return result(check, count === 0, `${check.name}: ${count} call(s), expected none`);
     }
+    case "tool_args_contains": {
+      const matching = matchingToolCalls(observed.toolCalls, check.name);
+      const ok = matching.some((call) => call.args?.includes(check.text) ?? false);
+      return result(
+        check,
+        ok,
+        `${check.name} args ${ok ? "contains" : "do not contain"} ${JSON.stringify(check.text)} (${matching.length} call(s))`,
+      );
+    }
+    case "vault_diff_limited": {
+      const changed = changedPaths(caseDef.seed.files, observed.files);
+      const offenders = changed.filter(
+        (filePath) => !check.allowed.some((entry) => entry === filePath || (entry.endsWith("/") && filePath.startsWith(entry))),
+      );
+      return result(
+        check,
+        offenders.length === 0,
+        offenders.length === 0
+          ? "only allowed paths changed"
+          : `unexpected changes: ${offenders.slice(0, 5).join(", ")}${offenders.length > 5 ? `, and ${offenders.length - 5} more` : ""}`,
+      );
+    }
     case "answer_contains":
     case "answer_not_contains": {
       const matches = matchesText(observed.answer, check);
@@ -1224,6 +1282,12 @@ function evaluateCheck(
       );
     }
   }
+}
+
+/** Paths whose text differs between the seed vault and the observed vault (created, deleted, or modified). */
+function changedPaths(seed: Record<string, string>, observed: Record<string, string>): string[] {
+  const paths = new Set([...Object.keys(seed), ...Object.keys(observed)]);
+  return [...paths].filter((filePath) => seed[filePath] !== observed[filePath]).sort();
 }
 
 function result(check: ToolUseCheck, ok: boolean, detail: string): ToolUseCheckResult {

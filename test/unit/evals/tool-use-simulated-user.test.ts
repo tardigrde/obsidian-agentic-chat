@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   gradeRun,
+  splitSessionTurns,
   validateToolUseSuite,
   type ObservedRun,
 } from "../../../scripts/eval/tool-use-core";
@@ -117,5 +118,55 @@ describe("simulated-user turn fields", () => {
     };
     const graded = gradeRun(suite.cases[0], observed);
     expect(graded.ok).toBe(true);
+  });
+});
+
+describe("trajectory and vault-diff grading", () => {
+  it("splitSessionTurns keeps tool arguments per turn", () => {
+    const raw = [
+      JSON.stringify({ type: "message", message: { role: "user", content: "Fix it" } }),
+      JSON.stringify({
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Working." },
+            { type: "toolCall", id: "c1", name: "edit", arguments: { path: "Note.md", oldText: "recieve" } },
+          ],
+        },
+      }),
+    ].join("\n");
+    const turns = splitSessionTurns(raw);
+    expect(turns[0].toolCalls[0].name).toBe("edit");
+    expect(turns[0].toolCalls[0].args).toContain("recieve");
+  });
+
+  it("tool_args_contains and vault_diff_limited grade pass and fail paths", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({
+        checks: [
+          { type: "tool_args_contains", name: "edit", text: "Note.md" },
+          { type: "vault_diff_limited", allowed: ["Note.md"] },
+        ],
+      }),
+    );
+    const base: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHello.\n" },
+      paths: ["Note.md"],
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [{ name: "edit", args: JSON.stringify({ path: "Note.md" }) }],
+      answer: "",
+    };
+    expect(gradeRun(suite.cases[0], base).ok).toBe(true);
+
+    const stray: ObservedRun = {
+      ...base,
+      files: { "Note.md": "# Note\n\nHello.\n", "Other.md": "# Other\n" },
+    };
+    const graded = gradeRun(suite.cases[0], stray);
+    expect(graded.ok).toBe(false);
+    expect(graded.checks.find((c) => c.type === "vault_diff_limited")?.detail).toContain("Other.md");
   });
 });

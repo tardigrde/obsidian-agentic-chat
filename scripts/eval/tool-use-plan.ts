@@ -315,6 +315,7 @@ function toolCalls(input: unknown): ObservedToolCall[] {
   return input.filter(isRecord).map((call) => ({
     name: typeof call.name === "string" ? call.name : "(unknown)",
     isError: call.isError === true,
+    ...(typeof call.args === "string" ? { args: call.args.slice(0, 1000) } : {}),
   }));
 }
 
