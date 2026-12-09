@@ -404,3 +404,67 @@ describe("product-defaults dry run", () => {
     expect(clamped.stdout).toContain("Thinking level: low");
   }, 60_000);
 });
+
+describe("approval and subagent case fields", () => {
+  it("accepts approvalAnswers and expectSubagent", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({ approvalAnswers: ["deny", "allow"], expectSubagent: true }),
+    );
+    expect(suite.cases[0].approvalAnswers).toEqual(["deny", "allow"]);
+    expect(suite.cases[0].expectSubagent).toBe(true);
+  });
+
+  it("rejects bad approval answers and non-boolean expectSubagent", () => {
+    expect(() => validateToolUseSuite(suiteWith({ approvalAnswers: ["maybe"] }))).toThrow(/approvalAnswers/);
+    expect(() => validateToolUseSuite(suiteWith({ approvalAnswers: [] }))).toThrow(/at least one answer/);
+    expect(() => validateToolUseSuite(suiteWith({ expectSubagent: "yes" }))).toThrow(/expectSubagent/);
+  });
+
+  it("grades approval_answered from recorded decisions", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({ checks: [{ type: "approval_answered", decision: "deny", min: 1 }] }),
+    );
+    const observed: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHello.\n" },
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [],
+      answer: "",
+      approvals: ["allow", "deny"],
+    };
+    expect(gradeRun(suite.cases[0], observed).ok).toBe(true);
+    expect(gradeRun(suite.cases[0], { ...observed, approvals: ["allow"] }).ok).toBe(false);
+  });
+
+  it("rejects approval_answered on a turn", () => {
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({
+          turns: [
+            { say: "Go.", checks: [{ type: "approval_answered", decision: "allow" }] },
+            { say: "Next.", checks: [] },
+          ],
+        }),
+      ),
+    ).toThrow(/approval_answered/);
+  });
+});
+
+describe("standard suite and baseline naming", () => {
+  it("committed standard suite validates with 18 unique cases", async () => {
+    const { readFileSync } = await import("node:fs");
+    const suite = validateToolUseSuite(JSON.parse(readFileSync("test/evals/tool-use/standard.eval.json", "utf8")));
+    expect(suite.name).toBe("standard");
+    expect(suite.cases).toHaveLength(18);
+    expect(new Set(suite.cases.map((c) => c.id)).size).toBe(18);
+  });
+
+  it("standard baselines carry a model suffix; other suites do not", async () => {
+    const { baselineFileName } = await import("../../../scripts/eval/tool-use-report");
+    expect(baselineFileName("standard", "muse-ember-1.1")).toBe("standard-muse-ember-1.1.json");
+    expect(baselineFileName("standard", "deepseek/deepseek-v4.1-flash")).toBe("standard-deepseek-deepseek-v4.1-flash.json");
+    expect(baselineFileName("core", "deepseek/deepseek-v4.1-flash")).toBe("core.json");
+    expect(baselineFileName("core")).toBe("core.json");
+  });
+});
