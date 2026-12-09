@@ -5,8 +5,19 @@ name: Release
 # e2e, mobile lane, scripted eval); the "Require green CI" step checks that.
 # Untrusted code never reaches this job: a manual run needs write access, and
 # the job runs only on main.
+#
+# Leave prerelease_version empty for a normal semantic-release. Set it to a
+# version such as 1.2.0-rc.1 for a GitHub prerelease instead. The RC path
+# stamps that version, builds, attests, and creates the prerelease. It does
+# not push a version-bump commit to main.
 on:
   workflow_dispatch:
+    inputs:
+      prerelease_version:
+        description: "Optional RC version, for example 1.2.0-rc.1. Leave empty for a stable release."
+        required: false
+        type: string
+        default: ""
 
 permissions:
   actions: read
@@ -50,6 +61,17 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
+      - name: Stamp RC version
+        if: inputs.prerelease_version != ''
+        env:
+          PRERELEASE_VERSION: ${{ inputs.prerelease_version }}
+        run: |
+          if ! printf '%s' "$PRERELEASE_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$'; then
+            echo "::error::prerelease_version '$PRERELEASE_VERSION' must match <major>.<minor>.<patch>-rc.<n>, for example 1.2.0-rc.1"
+            exit 1
+          fi
+          node scripts/version-bump.mjs "$PRERELEASE_VERSION"
+
       - name: Build
         run: npm run build
 
@@ -68,6 +90,7 @@ jobs:
             styles.css
 
       - name: Release
+        if: inputs.prerelease_version == ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
@@ -86,3 +109,16 @@ jobs:
             --package @semantic-release/git@10.0.1 \
             --package conventional-changelog-conventionalcommits@9.3.1 \
             semantic-release
+
+      - name: Create RC prerelease
+        if: inputs.prerelease_version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE_VERSION: ${{ inputs.prerelease_version }}
+        run: |
+          gh release create "$PRERELEASE_VERSION" \
+            main.js manifest.json styles.css \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "$PRERELEASE_VERSION" \
+            --generate-notes
