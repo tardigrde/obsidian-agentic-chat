@@ -227,6 +227,7 @@ describe("startResponsesProxy negative paths", () => {
       apiKey: "real-secret-key",
       model: "muse-ember-1.1",
       expectedToken: "tok",
+      // (negative-path helper below passes its own token)
       upstreamUrl: "https://upstream.example/v1/responses",
       fetchImpl: fetchImpl as typeof fetch,
     });
@@ -317,5 +318,98 @@ describe("startResponsesProxy negative paths", () => {
     await pending;
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(upstreamSignal?.aborted).toBe(true);
+  });
+});
+
+describe("proxy hardening (adversarial review)", () => {
+  it("refuses to start without a token", () => {
+    expect(() =>
+      startResponsesProxy({
+        apiKey: "k",
+        expectedToken: "",
+        model: "muse-ember-1.1",
+        upstreamUrl: "https://upstream.example/v1/responses",
+      }),
+    ).toThrow(/expectedToken/);
+  });
+
+  it("rejects incomplete function calls, non-final statuses, and refusals", () => {
+    expect(() =>
+      responsesToCompletions(
+        {
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [{ type: "function_call", name: "edit", arguments: "{\"path\":" }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+        "muse-ember-1.1",
+      ),
+    ).toThrow(/partial function call/);
+    expect(() =>
+      responsesToCompletions({ status: "cancelled", output: [], usage: {} }, "muse-ember-1.1"),
+    ).toThrow(/not final/);
+    expect(() =>
+      responsesToCompletions(
+        {
+          status: "completed",
+          output: [{ type: "message", content: [{ type: "refusal", refusal: "no" }] }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+        "muse-ember-1.1",
+      ),
+    ).toThrow(/refused/);
+  });
+
+  it("validates numeric fields and prefers max_completion_tokens", () => {
+    const out = completionsToResponses({
+      model: "m",
+      max_tokens: 111,
+      max_completion_tokens: 999,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(out["max_output_tokens"]).toBe(999);
+    expect(() =>
+      completionsToResponses({ model: "m", temperature: Number.POSITIVE_INFINITY, messages: [] }),
+    ).toThrow(/temperature/);
+    expect(() =>
+      completionsToResponses({ model: "m", max_tokens: 1.5, messages: [] }),
+    ).toThrow(/positive integer/);
+  });
+
+  it("enforces request budget and content type before upstream", async () => {
+    const upstream = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          id: "r",
+          status: "completed",
+          output: [{ type: "message", content: [{ type: "output_text", text: "ok" }] }],
+          usage: { input_tokens: 5, output_tokens: 5, total_tokens: 10 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    proxy = await startResponsesProxy({
+      apiKey: "real-secret-key",
+      model: "muse-ember-1.1",
+      expectedToken: "tok",
+      maxRequests: 1,
+      upstreamUrl: "https://upstream.example/v1/responses",
+      fetchImpl: upstream as unknown as typeof fetch,
+    });
+    const good = () =>
+      fetch(`${proxy?.url}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer tok" },
+        body: JSON.stringify({ model: "muse-ember-1.1", messages: [{ role: "user", content: "hi" }] }),
+      });
+    expect((await good()).status).toBe(200);
+    expect((await good()).status).toBe(429);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const plain = await fetch(`${proxy?.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "text/plain", authorization: "Bearer tok" },
+      body: "hi",
+    });
+    expect(plain.status).toBe(415);
   });
 });

@@ -71,14 +71,15 @@ const SPEC_PATH = "./test/e2e/evals/tool-use.eval.ts";
 function responsesProxyUpstream(): string | undefined {
   const configured = process.env.AGENTIC_CHAT_BASE_URL?.trim();
   if (!configured) return undefined;
+  let url: URL;
   try {
-    const url = new URL(configured);
-    const pathname = url.pathname.replace(/\/+$/, "");
-    if (!pathname.endsWith("/responses")) return undefined;
-    return `${url.origin}${pathname}`;
+    url = new URL(configured);
   } catch {
-    return undefined;
+    throw new Error("AGENTIC_CHAT_BASE_URL is not a valid URL (value hidden); set it to the full Responses endpoint, for example https://host/v1/responses.");
   }
+  const pathname = url.pathname.replace(/\/+$/, "");
+  if (!pathname.toLowerCase().endsWith("/responses")) return undefined;
+  return `${url.origin}${pathname}`;
 }
 /** Obsidian start-up and teardown, on top of the per-run turn timeouts. */
 const SPEC_OVERHEAD_MS = 120_000;
@@ -190,6 +191,9 @@ function parseCliArgs(argv: string[]): CliArgs {
   if (!values.compare && positionals.length > 0) throw new Error(`Unexpected argument: ${positionals[0]}`);
   const caseIds = (values.case ?? []).flatMap((value) => value.split(",")).map((id) => id.trim()).filter(Boolean);
   assertSelectors({ ...values, caseCount: caseIds.length });
+  if ((values.compare || values["write-baseline-from"]) && values.model !== undefined) {
+    throw new Error("--model only applies to live and dry runs, not --compare or --write-baseline-from.");
+  }
   return {
     suite: suitePathOf(values.suite),
     caseIds,
@@ -316,6 +320,9 @@ async function main(): Promise<void> {
         turn: suite.turn,
         outDir,
         thinking,
+        transport: responsesProxyUpstream()
+          ? "Responses proxy (zero prices: maxUsd cannot trip; token/call caps enforced in the proxy)"
+          : undefined,
       }),
     );
     return;
@@ -328,10 +335,19 @@ async function main(): Promise<void> {
   // A Responses-only endpoint has no OpenRouter price row, so its table price
   // is zero and the token/call caps guard the spend.
   const responsesUpstream = responsesProxyUpstream();
+  if (effectiveModel === "muse-ember-1.1" && !responsesUpstream) {
+    throw new Error(
+      "muse-ember-1.1 is a Responses-only model: set AGENTIC_CHAT_BASE_URL to its endpoint ending in /responses (for example https://api.meta.ai/v1/responses) so the runner starts the proxy.",
+    );
+  }
   const proxyToken = responsesUpstream ? randomBytes(24).toString("hex") : undefined;
   const prices: RunPricing = responsesUpstream
     ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-    : await fetchPricing(effectiveModel);
+    : await fetchPricing(effectiveModel).catch((error: unknown) => {
+        throw new Error(
+          `${errorMessage(error)} If this model lives on a Responses-only endpoint, set AGENTIC_CHAT_BASE_URL to the endpoint ending in /responses.`,
+        );
+      });
   const vaultPath = await createVault(outDir);
   await mkdir(resultsDir, { recursive: true }); // NOSONAR:S8707 -- local dev CLI: the path is the developer's own argument on their own machine.
 
@@ -349,7 +365,12 @@ async function main(): Promise<void> {
         model: effectiveModel,
         upstreamUrl: responsesUpstream,
         expectedToken: proxyToken,
+        maxRequests: suite.budget.maxModelCalls,
+        maxTokens: suite.budget.maxTokens,
       });
+      console.log(
+        "Transport: Responses proxy (zero prices: maxUsd cannot trip; token/call caps enforced in the proxy).",
+      );
     }
     const plan: ToolUsePlan = {
       version: TOOL_USE_PLAN_VERSION,
@@ -595,7 +616,7 @@ async function runShards(
 
 function runCommand(command: string, commandArgs: string[]): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(command, commandArgs, { stdio: "inherit" });
+    const child = spawn(command, commandArgs, { stdio: "inherit", env: filteredChildEnv(false) });
     child.on("exit", (code) => resolve(code ?? 1));
     child.on("error", () => resolve(1));
   });
@@ -618,11 +639,7 @@ function runSpec(options: {
     const [command, commandArgs] = inhibitSleep(launcher, launcherArgs, "agentic-chat eval");
     // The spec child gets only the one key it needs: a second provider key or
     // any other secret in the parent env must not reach WDIO or Obsidian.
-    const childEnv: Record<string, string | undefined> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-      if (key !== "AGENTIC_CHAT_API_KEY" && /(API_KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)/i.test(key)) continue;
-      childEnv[key] = value;
-    }
+    const childEnv = filteredChildEnv(true);
     const child = spawn(command, commandArgs, {
       stdio: "inherit",
       env: {
@@ -644,6 +661,36 @@ function runSpec(options: {
       resolve(1);
     });
   });
+}
+
+/**
+ * Parent env minus secrets and code-execution variables, for child
+ * processes. `AGENTIC_CHAT_API_KEY` survives only when `keepApiKey` is set
+ * (the spec overwrites it right after). Credentialed proxy userinfo is
+ * stripped; the proxy host itself stays (a corporate proxy may be the
+ * only route outside proxy mode).
+ */
+function filteredChildEnv(keepApiKey: boolean): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key === "AGENTIC_CHAT_API_KEY" && !keepApiKey) continue;
+    if (key !== "AGENTIC_CHAT_API_KEY" && /(API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY|_KEY$|_AUTH|AUTH_|COOKIE|KUBECONFIG)/i.test(key)) continue;
+    if (["NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH"].includes(key)) continue;
+    if (value !== undefined && /(^|_)(HTTP|HTTPS|ALL)_PROXY$/i.test(key)) {
+      try {
+        const url = new URL(value);
+        url.username = "";
+        url.password = "";
+        env[key] = url.toString();
+        continue;
+      } catch {
+        // Not a URL: drop the variable rather than forward credentials.
+        continue;
+      }
+    }
+    env[key] = value;
+  }
+  return env;
 }
 
 /** The WDIO control plane and the fixture server are on loopback; keep them off any proxy. */

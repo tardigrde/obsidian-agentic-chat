@@ -30,6 +30,26 @@ if (values.help || (!values.saturation && positionals.length !== 1)) {
   process.exitCode = values.help ? 0 : 1;
 } else if (values.saturation) {
   const suite = positionals[0] ?? "core";
+  if (suite === "standard") {
+    const { readdirSync, existsSync } = await import("node:fs");
+    const baseDir = path.join(process.cwd(), "test/evals/baselines");
+    const dirs = existsSync(baseDir)
+      ? readdirSync(baseDir, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && entry.name.startsWith("standard-"))
+          .map((entry) => entry.name.slice("standard-".length))
+          .sort()
+      : [];
+    if (dirs.length === 0) process.stdout.write("standard: 0 baseline(s) in history\n");
+    for (const model of dirs) {
+      const h = readBaselineHistory("standard", undefined, model);
+      const sat = saturatedCases(h);
+      process.stdout.write(
+        `standard (${model}): ${h.length} baseline(s) in history; ${sat.length} case(s) at pass^k in the last ${SATURATION_STREAK}:\n`,
+      );
+      for (const id of sat) process.stdout.write(`- ${id}\n`);
+    }
+    return;
+  }
   const history = readBaselineHistory(suite);
   const saturated = saturatedCases(history);
   process.stdout.write(

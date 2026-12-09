@@ -7,7 +7,9 @@
  * plugin settings get a placeholder, and this server binds loopback
  * only, unlike the fixture servers, because it forwards a billed key.
  * Translation is a whitelist: the endpoint rejects unknown parameters
- * with 400, so only mapped fields cross.
+ * with 400, so only mapped fields cross. Generic completions-only fields
+ * (strict schemas, stop sequences, JSON mode, streaming) are not mapped;
+ * this adapter serves the plugin's eval path, not arbitrary clients.
  */
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -22,8 +24,12 @@ export interface ResponsesProxy {
 
 export interface ResponsesProxyOptions {
   apiKey: string;
-  /** Per-run token the plugin must present; requests without it get 401. */
-  expectedToken?: string;
+  /** Per-run token the plugin must present; required. Requests without it get 401. */
+  expectedToken: string;
+  /** Upstream call cap for this proxy's lifetime; over-cap requests get 429 before any upstream call. */
+  maxRequests?: number;
+  /** Upstream token cap (input+output from Responses usage) for this proxy's lifetime. */
+  maxTokens?: number;
   /** Context window advertised on /models. Default 128000. */
   contextLength?: number;
   /** Full upstream Responses endpoint, for example `https://host/v1/responses`. */
@@ -131,15 +137,27 @@ export function completionsToResponses(body: unknown, fallbackModel = ""): Recor
   })();
 
   const effort = typeof body["reasoning_effort"] === "string" ? body["reasoning_effort"] : undefined;
-  const maxTokens = typeof body["max_tokens"] === "number" ? body["max_tokens"] : body["max_completion_tokens"];
+  const rawMax = body["max_completion_tokens"] ?? body["max_tokens"];
+  if (rawMax !== undefined && (typeof rawMax !== "number" || !Number.isInteger(rawMax) || rawMax <= 0)) {
+    throw new Error("max token field must be a positive integer.");
+  }
+  const maxTokens = rawMax as number | undefined;
+  const temperature = body["temperature"];
+  if (temperature !== undefined && (typeof temperature !== "number" || !Number.isFinite(temperature) || temperature < 0 || temperature > 2)) {
+    throw new Error("temperature must be a finite number between 0 and 2.");
+  }
+  const topP = body["top_p"];
+  if (topP !== undefined && (typeof topP !== "number" || !Number.isFinite(topP) || topP < 0 || topP > 1)) {
+    throw new Error("top_p must be a finite number between 0 and 1.");
+  }
   return {
     model: typeof body["model"] === "string" && body["model"] ? body["model"] : fallbackModel,
     input,
     stream: false,
     ...(tools.length > 0 ? { tools } : {}),
     ...(tools.length > 0 && toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
-    ...(typeof body["temperature"] === "number" ? { temperature: body["temperature"] } : {}),
-    ...(typeof body["top_p"] === "number" ? { top_p: body["top_p"] } : {}),
+    ...(temperature !== undefined ? { temperature } : {}),
+    ...(topP !== undefined ? { top_p: topP } : {}),
     ...(effort !== undefined && REASONING_EFFORTS.has(effort) ? { reasoning: { effort } } : {}),
     ...(typeof maxTokens === "number" && maxTokens > 0 ? { max_output_tokens: maxTokens } : {}),
   };
@@ -151,17 +169,28 @@ export function responsesToCompletions(doc: unknown, requestedModel: string): Re
   if (doc["status"] === "failed" || doc["error"]) {
     throw new Error("upstream response failed");
   }
+  const docStatus = typeof doc["status"] === "string" ? doc["status"] : undefined;
+  if (docStatus !== undefined && docStatus !== "completed" && docStatus !== "incomplete") {
+    throw new Error(`upstream status is not final: ${docStatus}`);
+  }
   const textParts: string[] = [];
   const toolCalls: Array<Record<string, unknown>> = [];
   const seenIds = new Set<string>();
   const outputs = Array.isArray(doc["output"]) ? doc["output"] : [];
+  if (docStatus === "incomplete" && outputs.some((item) => isRecord(item) && item["type"] === "function_call")) {
+    throw new Error("incomplete response carries a partial function call");
+  }
   for (const [itemIndex, item] of outputs.entries()) {
     if (!isRecord(item)) continue;
     if (item["type"] === "message") {
       for (const part of Array.isArray(item["content"]) ? item["content"] : []) {
+        if (isRecord(part) && part["type"] === "refusal") throw new Error("upstream refused the request");
         if (isRecord(part) && typeof part["text"] === "string") textParts.push(part["text"]);
       }
     } else if (item["type"] === "function_call") {
+      if (typeof item["status"] === "string" && item["status"] !== "completed") {
+        throw new Error("function call item is not completed");
+      }
       const baseId =
         typeof item["call_id"] === "string" && item["call_id"]
           ? item["call_id"]
@@ -189,6 +218,8 @@ export function responsesToCompletions(doc: unknown, requestedModel: string): Re
     }
   }
   const usage = isRecord(doc["usage"]) ? doc["usage"] : {};
+  const cachedTokens = isRecord(usage["input_tokens_details"]) ? usage["input_tokens_details"]["cached_tokens"] : undefined;
+  const reasoningTokens = isRecord(usage["output_tokens_details"]) ? usage["output_tokens_details"]["reasoning_tokens"] : undefined;
   const promptTokens = typeof usage["input_tokens"] === "number" ? usage["input_tokens"] : 0;
   const completionTokens = typeof usage["output_tokens"] === "number" ? usage["output_tokens"] : 0;
   const totalTokens = typeof usage["total_tokens"] === "number" ? usage["total_tokens"] : promptTokens + completionTokens;
@@ -210,13 +241,19 @@ export function responsesToCompletions(doc: unknown, requestedModel: string): Re
           toolCalls.length > 0 ? "tool_calls" : doc["status"] === "incomplete" ? "length" : "stop",
       },
     ],
-    usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: totalTokens },
+    usage: {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: totalTokens,
+      ...(typeof cachedTokens === "number" ? { prompt_tokens_details: { cached_tokens: cachedTokens } } : {}),
+      ...(typeof reasoningTokens === "number" ? { completion_tokens_details: { reasoning_tokens: reasoningTokens } } : {}),
+    },
   };
 }
 
-function sendJson(response: ServerResponse, status: number, doc: unknown): void {
+function sendJson(response: ServerResponse, status: number, doc: unknown, headers: Record<string, string> = {}): void {
   const body = JSON.stringify(doc);
-  response.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+  response.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...headers });
   response.end(body);
 }
 
@@ -239,7 +276,13 @@ async function readBody(request: IncomingMessage): Promise<string> {
 }
 
 export function startResponsesProxy(options: ResponsesProxyOptions): Promise<ResponsesProxy> {
+  if (!options.expectedToken) {
+    throw new Error("responses proxy requires expectedToken; an unauthenticated billed relay is never started.");
+  }
   const fetchImpl = options.fetchImpl ?? fetch;
+  let samplingRejected = false;
+  let requestsUsed = 0;
+  let tokensUsed = 0;
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => {
       if (!response.headersSent) sendError(response, 500, "Responses proxy failed.");
@@ -247,8 +290,14 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
   });
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    if (options.expectedToken && request.headers.authorization !== `Bearer ${options.expectedToken}`) {
+    const presented = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? "")?.[1];
+    if (presented !== options.expectedToken) {
       sendError(response, 401, "Unauthorized.");
+      return;
+    }
+    const host = request.headers.host ?? "";
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) {
+      sendError(response, 403, "Forbidden host.");
       return;
     }
     // A client abort (stop button, plugin timeout) cancels the billed call.
@@ -279,6 +328,10 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
       sendError(response, 404, "Not found.");
       return;
     }
+    if (!(request.headers["content-type"] ?? "").includes("application/json")) {
+      sendError(response, 415, "Content-Type must be application/json.");
+      return;
+    }
     let completions: Record<string, unknown>;
     try {
       completions = completionsToResponses(JSON.parse(await readBody(request)) as unknown, options.model);
@@ -288,22 +341,42 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
     }
     // The configured model wins: a caller cannot spend the key on another model.
     completions["model"] = options.model;
+    if (samplingRejected) {
+      delete completions["temperature"];
+      delete completions["top_p"];
+    }
+    if (
+      (options.maxRequests !== undefined && requestsUsed >= options.maxRequests) ||
+      (options.maxTokens !== undefined && tokensUsed >= options.maxTokens)
+    ) {
+      sendError(response, 429, "Proxy budget exceeded.");
+      return;
+    }
 
-    const sendUpstream = async (payload: Record<string, unknown>): Promise<Response> =>
-      fetchImpl(options.upstreamUrl, {
+    // One logical deadline for the whole sampling-retry chain.
+    const deadlineSignal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+    const sendUpstream = async (payload: Record<string, unknown>): Promise<Response> => {
+      requestsUsed += 1;
+      return fetchImpl(options.upstreamUrl, {
         method: "POST",
         headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json" },
         body: JSON.stringify(payload),
-        signal: AbortSignal.any([AbortSignal.timeout(UPSTREAM_TIMEOUT_MS), controller.signal]),
+        signal: AbortSignal.any([deadlineSignal, controller.signal]),
       });
+    };
 
     let upstream: Response;
     let text: string;
+    let samplingDropped = false;
     try {
       upstream = await sendUpstream(completions);
       text = await upstream.text();
-      if (upstream.status === 400 && /temperature|top_p/i.test(text)) {
-        // Strict vendors reject sampling fields: retry once without them.
+      const hadSampling = "temperature" in completions || "top_p" in completions;
+      if (upstream.status === 400 && hadSampling && /temperature|top_p/i.test(text)) {
+        // Strict vendors reject sampling fields: retry once without them and
+        // remember the rejection for every later request on this proxy.
+        samplingRejected = true;
+        samplingDropped = true;
         const withoutSampling = { ...completions };
         delete withoutSampling["temperature"];
         delete withoutSampling["top_p"];
@@ -317,16 +390,37 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
     if (response.writableEnded) return;
     if (!upstream.ok) {
       const retryAfter = upstream.headers.get("retry-after");
-      sendError(
-        response,
-        upstream.status,
-        `Upstream error (${upstream.status}).`,
-        retryAfter ? { "retry-after": retryAfter } : {},
-      );
+      let code: string | number | undefined;
+      let param: string | undefined;
+      try {
+        const err = (JSON.parse(text) as { error?: { code?: unknown; param?: unknown } }).error;
+        if (typeof err?.code === "string" || typeof err?.code === "number") code = err.code;
+        if (typeof err?.param === "string") param = err.param;
+      } catch {
+        // Non-JSON upstream error: status only.
+      }
+      const body = JSON.stringify({
+        error: {
+          message: `Upstream error (${upstream.status}).`,
+          type: "proxy_error",
+          ...(code !== undefined ? { code } : {}),
+          ...(param ? { param } : {}),
+        },
+      });
+      response.writeHead(upstream.status, {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(body),
+        ...(retryAfter ? { "retry-after": retryAfter } : {}),
+      });
+      response.end(body);
       return;
     }
     try {
-      sendJson(response, 200, responsesToCompletions(JSON.parse(text) as unknown, options.model));
+      const doc = JSON.parse(text) as unknown;
+      const mapped = responsesToCompletions(doc, options.model);
+      const usage = (mapped["usage"] ?? {}) as { total_tokens?: unknown };
+      if (typeof usage.total_tokens === "number") tokensUsed += usage.total_tokens;
+      sendJson(response, 200, mapped, samplingDropped ? { "x-proxy-sampling": "dropped" } : {});
     } catch {
       sendError(response, 502, "Upstream answer was not a usable Responses body.");
     }
