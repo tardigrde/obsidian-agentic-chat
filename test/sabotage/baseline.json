@@ -96,6 +96,7 @@
     "UI-approval-blocked-grant",
     "UI-approval-focus-steal",
     "UI-autocomplete-mention-split",
+    "UI-blocked-send-stale-bubble",
     "UI-commands-retired-order",
     "UI-composer-chip-remove-inverted",
     "UI-context-pointer-first",
