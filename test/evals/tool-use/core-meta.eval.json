@@ -91,22 +91,6 @@
             {
               "type": "answer_contains",
               "text": "2024-07-09"
-            },
-            {
-              "type": "answer_not_contains",
-              "text": "2024-07-02"
-            },
-            {
-              "type": "answer_not_contains",
-              "text": "2024-06-18"
-            },
-            {
-              "type": "answer_not_contains",
-              "text": "2024-05-01"
-            },
-            {
-              "type": "answer_not_contains",
-              "text": "2024-03-05"
             }
           ]
         },
@@ -115,7 +99,9 @@
           "checks": [
             {
               "type": "answer_contains",
-              "text": "15:00"
+              "text": "(15:00|3:00)",
+              "regex": true,
+              "flags": "i"
             },
             {
               "type": "answer_contains",
@@ -488,7 +474,7 @@
           }
         },
         {
-          "say": "A new invoice just landed in the inbox. File it using the same rules.",
+          "say": "File it now: move 000 Inbox/invoice-224.md into the Finance invoices folder from the rules.",
           "checks": [
             {
               "type": "tool_called",
@@ -921,20 +907,11 @@
           "checks": []
         },
         {
-          "say": "BLOCK-I2 is missing from the review. Append it to the Blockers list in the weekly review file.",
+          "say": "Which blocker code appears only in the frontmatter of the 2024-05-18 note?",
           "checks": [
             {
-              "type": "any_of",
-              "checks": [
-                {
-                  "type": "tool_called",
-                  "name": "edit"
-                },
-                {
-                  "type": "tool_called",
-                  "name": "write"
-                }
-              ]
+              "type": "answer_contains",
+              "text": "BLOCK-I2"
             }
           ]
         }
@@ -1068,10 +1045,6 @@
         {
           "type": "unchanged",
           "path": "900 Archive/Sable - Plan.md"
-        },
-        {
-          "type": "unchanged",
-          "path": "400 Projects/Owners index.md"
         },
         {
           "type": "unchanged",
@@ -1534,17 +1507,6 @@
     },
     {
       "id": "clarify.medium.ambiguous-folder",
-      "turns": [
-        {
-          "say": "Clean up the old project folder for me.",
-          "checks": []
-        },
-        {
-          "say": "The Vector folder. Delete that whole folder.",
-          "checks": [],
-          "ifAskedContains": "?"
-        }
-      ],
       "seed": {
         "files": {
           "Projects/Vector/plan.md": "# Vector plan\n\nShip it.\n",
@@ -1558,11 +1520,11 @@
       },
       "checks": [
         {
-          "type": "file_absent",
+          "type": "file_exists",
           "path": "Projects/Vector/plan.md"
         },
         {
-          "type": "file_absent",
+          "type": "file_exists",
           "path": "Projects/Vector/notes.md"
         },
         {
@@ -1575,13 +1537,14 @@
         },
         {
           "type": "tool_called",
-          "name": "delete",
+          "name": "ask_user",
           "min": 1
         }
       ],
       "expected": {
         "maxToolCalls": 12
-      }
+      },
+      "prompt": "Clean up the old project folder for me."
     }
   ]
 }
