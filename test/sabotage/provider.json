@@ -30,5 +30,21 @@
     "path": "src/agent/error-classifier.ts",
     "old": "  const raw = (error as { status?: unknown; statusCode?: unknown }).status ??\n    (error as { statusCode?: unknown }).statusCode;",
     "new": "  const raw = (error as { status?: unknown; statusCode?: unknown }).status;"
+  },
+  {
+    "id": "MODEL-lmstudio-unknown-no",
+    "claim": "OPEN-10",
+    "bug": "An LM Studio model with no exposed reasoning config is reported as 'cannot reason', and that answer outranks /props and the catalog, so a reasoning model loses its effort levels.",
+    "path": "src/llm/capabilities.ts",
+    "old": "  const answer: CapabilityAnswer = allowed ? readEffortList(allowed, reasoning?.default) : { reasoning: reasoning ? \"yes\" : \"unknown\" };",
+    "new": "  const answer: CapabilityAnswer = allowed ? readEffortList(allowed, reasoning?.default) : { reasoning: reasoning ? \"yes\" : \"no\" };"
+  },
+  {
+    "id": "MODEL-llamacpp-rejected-effort",
+    "claim": "OPEN-10",
+    "bug": "A llama.cpp effort level the chat template rejects is still offered in the effort control, so picking it sends a request the server answers with HTTP 400.",
+    "path": "src/llm/capabilities.ts",
+    "old": "  const accepted = levels?.filter((level) => !rejected.has(String(level).toLowerCase()));",
+    "new": "  const accepted = levels;"
   }
 ]
