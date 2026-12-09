@@ -58,7 +58,7 @@ describe("tool precheck: a call that cannot work shows no approval card", () => 
     expect(requests).toHaveLength(0);
   });
 
-  it("edit where no oldText matches, but not when at least one matches (partial apply stays)", async () => {
+  it("edit where no oldText matches, and a mixed batch refuses whole (no card without a diff)", async () => {
     const { controller, requests } = await setup();
     const none = await controller.beforeToolCall({
       toolCall: { id: "3", name: "edit" },
@@ -69,12 +69,14 @@ describe("tool precheck: a call that cannot work shows no approval card", () => 
     // The reason never quotes note text (no "closest line" hint reaches the audit log or the model unwrapped).
     expect(none?.reason).not.toContain("hello world");
     expect(requests).toHaveLength(0);
-    const some = await controller.beforeToolCall({
+    const mixed = await controller.beforeToolCall({
       toolCall: { id: "4", name: "edit" },
       args: { path: "a.md", edits: [{ oldText: "missing", newText: "x" }, { oldText: "hello", newText: "bye" }] },
     });
-    expect(some).toBeUndefined();
-    expect(requests).toHaveLength(1);
+    expect(mixed).toMatchObject({ block: true });
+    expect(mixed?.reason).toContain("1 of 2 edit(s) cannot be applied to a.md");
+    expect(mixed?.reason).not.toContain("hello world");
+    expect(requests).toHaveLength(0);
   });
 
   it("a call that can work still asks, and a prechecked tool never changes the vault", async () => {
