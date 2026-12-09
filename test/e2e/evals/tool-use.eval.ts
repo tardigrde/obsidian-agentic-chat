@@ -149,7 +149,9 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
       if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) break;
       // Between-turn event: the vault changes while the user is away (a file
       // lands in the inbox, a note is edited elsewhere) before the next say.
-      if (turn.after) await applyTurnEdit(turn.after);
+      if (turn.after) {
+        for (const edit of Array.isArray(turn.after) ? turn.after : [turn.after]) await applyTurnEdit(edit);
+      }
     }
     await endTurn();
   } catch (caught) {

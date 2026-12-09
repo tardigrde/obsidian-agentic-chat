@@ -35,7 +35,10 @@ describe("simulated-user turn fields", () => {
           {
             say: "Summarize the note. Ask me if anything is unclear.",
             checks: [{ type: "answer_contains", text: "Hello" }],
-            after: { path: "Inbox/new.md", content: "# New\n" },
+            after: [
+              { path: "Inbox/new.md", content: "# New\n" },
+              { path: "Inbox/old.md", delete: true },
+            ],
           },
           {
             say: "The short version, please.",
@@ -47,7 +50,10 @@ describe("simulated-user turn fields", () => {
     );
     const [evalCase] = suite.cases;
     expect(evalCase.activeNote).toBe("Note.md");
-    expect(evalCase.turns[0].after).toEqual({ path: "Inbox/new.md", content: "# New\n" });
+    expect(evalCase.turns[0].after).toEqual([
+      { path: "Inbox/new.md", content: "# New\n" },
+      { path: "Inbox/old.md", delete: true },
+    ]);
     expect(evalCase.turns[1].ifAskedContains).toBe("which version");
   });
 

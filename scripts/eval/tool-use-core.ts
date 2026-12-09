@@ -81,8 +81,8 @@ export interface ToolUseTurn {
    * Last turn only, with no checks, so a skipped turn cannot misalign grading.
    */
   ifAskedContains?: string;
-  /** Vault edit the spec applies after this turn, before the next one. */
-  after?: ToolUseTurnEdit;
+  /** Vault edit(s) the spec applies after this turn, before the next one. */
+  after?: ToolUseTurnEdit | ToolUseTurnEdit[];
 }
 
 export interface ToolUseTurnEdit {
@@ -880,7 +880,18 @@ function turnCheckProblem(check: ToolUseCheck): string | undefined {
   return check.type === "any_of" ? check.checks.map(turnCheckProblem).find(Boolean) : undefined;
 }
 
-function validateTurnEdit(input: unknown, at: string, problems: string[]): ToolUseTurnEdit | undefined {
+function validateTurnEdit(
+  input: unknown,
+  at: string,
+  problems: string[],
+): ToolUseTurnEdit | ToolUseTurnEdit[] | undefined {
+  if (Array.isArray(input)) {
+    return input.map((entry, index) => validateTurnEdit(entry, `${at}[${index}]`, problems) as ToolUseTurnEdit);
+  }
+  return validateTurnEditOne(input, at, problems);
+}
+
+function validateTurnEditOne(input: unknown, at: string, problems: string[]): ToolUseTurnEdit | undefined {
   if (input === undefined) return undefined;
   const record = asRecord(input, at, problems);
   if (!record) return undefined;
