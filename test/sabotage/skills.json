@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "id": "SKILLS-builtins-off-ignored",
+    "claim": "CMD-11",
+    "bug": "The built-in skills load even when the user turned the builtins package off, so skills the user switched off are offered to the agent.",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "  const builtins = enabled.some((plugin) => plugin.builtin) ? builtinSkills(settings.web.enabled) : [];",
+    "new": "  const builtins = builtinSkills(settings.web.enabled);"
+  },
+  {
+    "id": "SKILLS-builtins-written-to-vault",
+    "claim": "CMD-9",
+    "bug": "The startup materialization writes the personal skill collection into a `builtins` folder in the vault, so stale built-in copies appear as a vault package instead of being served from code.",
+    "path": "src/plugins/materialize.ts",
+    "old": "  const target = `${vault.folder()}/${USER_SKILLS_PACKAGE}`;",
+    "new": "  const target = `${vault.folder()}/builtins`;"
+  },
+  {
+    "id": "SKILLS-skill-list-on-deny",
+    "claim": "CMD-12",
+    "bug": "When the skill tool is set to Deny, the prompt still lists every skill, so the model is told about skills it cannot load.",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;",
+    "new": "  const skills = resources.skills;"
+  }
+]

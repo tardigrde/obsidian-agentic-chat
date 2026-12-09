@@ -1,7 +1,7 @@
 [
   {
     "id": "SETTINGS-thinking-off-kept",
-    "claim": "NONE",
+    "claim": "OPEN-10",
     "bug": "An upgrade from a pre-1.2 OpenAI-compatible or Ollama setup keeps the old 'off' thinking level instead of default, silently disabling reasoning.",
     "path": "src/settings-schema.ts",
     "old": "  if (value === \"off\" && stored?.thinkingDefaultMigrated !== true && (stored?.provider === \"openai-compatible\" || stored?.provider === \"ollama\")) {",

@@ -17,6 +17,14 @@
     "new": "    policy === \"deny\" &&"
   },
   {
+    "id": "APPR-denied-tool-still-offered",
+    "claim": "APPR-12",
+    "bug": "A tool set to Deny stays in the tool list sent to the model, even though the prompt says it is turned off.",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "  const allowed = denied.length === 0 ? built : built.filter((tool) => !denied.includes(tool.name));",
+    "new": "  const allowed = built;"
+  },
+  {
     "id": "APPR-mcp-per-tool",
     "claim": "NONE",
     "bug": "Per-tool Allow/Ask/Deny overrides on MCP tools are ignored, so a server-level Ask or a per-tool Deny no longer blocks the call.",

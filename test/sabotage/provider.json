@@ -8,6 +8,14 @@
     "new": "    const matches = Object.keys(cache.models).filter((key) => key.includes(modelId));"
   },
   {
+    "id": "MODEL-effort-invented-levels",
+    "claim": "OPEN-10",
+    "bug": "A model whose probe lists only on/off is offered invented effort levels, so the user can send a level the gateway rejects.",
+    "path": "src/llm/models.ts",
+    "old": "  const levels = capabilities.levels?.length ? capabilities.levels : capabilities.canDisable === true ? [] : unknownLevels(provider);",
+    "new": "  const levels = capabilities.levels?.length ? capabilities.levels : capabilities.canDisable === true ? unknownLevels(provider) : unknownLevels(provider);"
+  },
+  {
     "id": "STREAM-retry-after-content",
     "claim": "NONE",
     "bug": "A transient stream failure after partial output is retried, so the user sees duplicated text and pays for the replayed request.",

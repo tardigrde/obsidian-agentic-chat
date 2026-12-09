@@ -1,6 +1,7 @@
 {
   "caught": [
     "APPR-chat-grant-recursive",
+    "APPR-denied-tool-still-offered",
     "APPR-mcp-per-tool",
     "APPR-recursive-delete-ask",
     "APPR-subagent-ask",
@@ -23,6 +24,7 @@
     "LOOP-any-error-hint",
     "MCP-http-with-port",
     "MCP-loopback-prefix",
+    "MODEL-effort-invented-levels",
     "MODEL-price-substring",
     "MONEY-cap-below-one-dollar",
     "MONEY-cap-cuts-tool-batch",
@@ -69,6 +71,9 @@
     "SETTINGS-rename-drops-deny",
     "SETTINGS-save-queue-poisoned",
     "SETTINGS-thinking-off-kept",
+    "SKILLS-builtins-off-ignored",
+    "SKILLS-builtins-written-to-vault",
+    "SKILLS-skill-list-on-deny",
     "STREAM-retry-after-content",
     "SUBAGENT-cap-drops-final-answer",
     "SUBAGENT-cleared-session-bills",
