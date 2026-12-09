@@ -82,6 +82,7 @@
   {
     "id": "SEARCH-exact-cap-truncated",
     "claim": "NONE",
+    "fix": "ff8a7ba1 (#613)",
     "bug": "A content search with exactly maxMatches matches reports more matches exist, so the model repeats the search with a higher cap for nothing (#577 V1).",
     "path": "src/tools/vault/search-tools.ts",
     "old": "  return { matches: matches.slice(0, limit), truncated: matches.length > limit };",
@@ -90,6 +91,7 @@
   {
     "id": "SEARCH-zero-cap-returns-one",
     "claim": "NONE",
+    "fix": "ff8a7ba1 (#613)",
     "bug": "A content search with maxMatches 0 returns one match instead of none, so the model sees a hit it asked to exclude (#577 V1).",
     "path": "src/vault/search.ts",
     "old": "  if (!(maxMatches > 0)) return matches;",
