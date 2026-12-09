@@ -51,7 +51,7 @@ run `app smoke` as a top-level command.
 ### Proxy
 
 Keep the WDIO/chromedriver localhost control plane off the corporate proxy.
-`wdio.conf.mts` strips proxy vars from chromedriver and passes a normalized URL
+`config/wdio.conf.mts` strips proxy vars from chromedriver and passes a normalized URL
 to Obsidian. Chromium wants `scheme://host:port` without a trailing slash. On
 `net::ERR_NO_SUPPORTED_PROXIES`, check that first.
 Override with `AGENTIC_CHAT_E2E_PROXY_SERVER` and

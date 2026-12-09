@@ -549,10 +549,10 @@ function runSpec(options: {
       stdio: "inherit",
       env: {
         ...process.env,
-        WDIO_CONFIG: "./wdio.dogfood.conf.mts",
+        WDIO_CONFIG: "./config/wdio.dogfood.conf.mts",
         TARGET_VAULT: options.vaultPath,
         DOGFOOD_COPY: "false",
-        DOGFOOD_SPEC: SPEC_PATH,
+        DOGFOOD_SPEC: path.resolve(SPEC_PATH),
         DOGFOOD_TIMEOUT_MS: String(options.timeoutMs),
         TOOL_USE_PLAN: options.planPath,
         TOOL_USE_RESULTS_DIR: options.resultsDir,

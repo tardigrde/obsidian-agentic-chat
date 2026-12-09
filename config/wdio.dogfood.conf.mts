@@ -11,7 +11,7 @@ if (!targetVault) {
 }
 
 const copyVault = env.DOGFOOD_COPY !== "false";
-const dogfoodSpec = env.DOGFOOD_SPEC?.trim() || "./test/e2e/dogfood/next-level.dogfood.ts";
+const dogfoodSpec = env.DOGFOOD_SPEC?.trim() || "../test/e2e/dogfood/next-level.dogfood.ts";
 const timeoutMs = Number(env.DOGFOOD_TIMEOUT_MS || 10 * 60 * 1000);
 
 export const config: WebdriverIO.Config = {
@@ -27,7 +27,7 @@ export const config: WebdriverIO.Config = {
         ...obsidianOptions,
         vault: targetVault,
         copy: copyVault,
-        plugins: ["."],
+        plugins: [".."],
       },
     };
   }),

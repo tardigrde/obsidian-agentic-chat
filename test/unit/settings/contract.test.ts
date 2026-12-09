@@ -16,7 +16,7 @@ vi.mock("../../../src/llm/pricing-cache", () => ({ initPricingCache: () => undef
  * The 1.x contract (docs/development/contract.md): names a user typed, bound,
  * or stored. The snapshot only grows during 1.x. A name may leave the code only
  * as an `alias` entry in src/deprecations.ts that lists it, so it keeps working.
- * Refresh after adding a name: CONTRACT_UPDATE=1 npx vitest run test/unit/settings/contract.test.ts
+ * Refresh after adding a name: CONTRACT_UPDATE=1 npx vitest run --config config/vitest.config.ts test/unit/settings/contract.test.ts
  */
 const SNAPSHOT = path.join("test", "fixtures", "contract", "1.x.json");
 
@@ -115,7 +115,7 @@ describe("1.x contract", () => {
       writeFileSync(SNAPSHOT, `${JSON.stringify(merged, null, 2)}\n`);
       return;
     }
-    expect(added, "a new name: run CONTRACT_UPDATE=1 npx vitest run test/unit/settings/contract.test.ts and commit the snapshot").toEqual([]);
+    expect(added, "a new name: run CONTRACT_UPDATE=1 npx vitest run --config config/vitest.config.ts test/unit/settings/contract.test.ts and commit the snapshot").toEqual([]);
   });
 
   it("loads every stored setting value a user could pick, unchanged", () => {

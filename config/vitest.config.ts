@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 
-// Live tests hit real APIs; opt in via `npm run test:live` (vitest.live.config.ts).
+// Live tests hit real APIs; opt in via `npm run test:live` (config/vitest.live.config.ts).
 // The e2e suite (test/e2e/**) runs under wdio, not vitest.
 const SHARED_EXCLUDE = ["test/live/**", "test/e2e/**", "node_modules/**"];
 
@@ -17,7 +17,7 @@ export default defineConfig({
     projects: [
       {
         // Logic, against the plain Obsidian mock. No DOM: rendering lives in the `ui` project.
-        resolve: { alias: { obsidian: here("./test/mocks/obsidian.ts") } },
+        resolve: { alias: { obsidian: here("../test/mocks/obsidian.ts") } },
         test: {
           name: "unit",
           environment: "node",
@@ -29,7 +29,7 @@ export default defineConfig({
       {
         // Rendering: a real DOM (happy-dom) with Obsidian's element helpers
         // (createDiv, addClass, setIcon, Modal, ItemView). See test/ui/support/.
-        resolve: { alias: { obsidian: here("./test/ui/support/obsidian-dom.ts") } },
+        resolve: { alias: { obsidian: here("../test/ui/support/obsidian-dom.ts") } },
         test: {
           name: "ui",
           environment: "happy-dom",
@@ -40,7 +40,7 @@ export default defineConfig({
       },
       {
         // Gate scripts and eval graders: tooling, not product. Product runs (sabotage, witness, `change`) skip them.
-        resolve: { alias: { obsidian: here("./test/mocks/obsidian.ts") } },
+        resolve: { alias: { obsidian: here("../test/mocks/obsidian.ts") } },
         test: {
           name: "tooling",
           environment: "node",

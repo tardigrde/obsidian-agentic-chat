@@ -162,7 +162,7 @@ function scratchCopy(root) {
 function runSuite(dir) {
   const out = path.join(dir, ".sabotage-report.json");
   rmSync(out, { force: true });
-  spawnSync(path.join("node_modules", ".bin", "vitest"), ["run", "--project", "unit", "--project", "ui", "--bail=1", "--reporter=json", `--outputFile=${out}`], {
+  spawnSync(path.join("node_modules", ".bin", "vitest"), ["run", "--config", "config/vitest.config.ts", "--project", "unit", "--project", "ui", "--bail=1", "--reporter=json", `--outputFile=${out}`], {
     cwd: dir,
     encoding: "utf8",
     stdio: ["ignore", "ignore", "ignore"],

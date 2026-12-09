@@ -64,7 +64,7 @@ function captureRequests(checkout) {
   execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: checkout, stdio: "inherit" }); // NOSONAR:S4036
   const staged = `${out}.staging`;
   rmSync(staged, { recursive: true, force: true });
-  execFileSync(process.execPath, [path.join(checkout, "node_modules", "vitest", "vitest.mjs"), "run", path.join(checkout, "test", "__release_requests.test.ts")], {
+  execFileSync(process.execPath, [path.join(checkout, "node_modules", "vitest", "vitest.mjs"), "run", ...(existsSync(path.join(checkout, "config", "vitest.config.ts")) ? ["--config", "config/vitest.config.ts"] : []), path.join(checkout, "test", "__release_requests.test.ts")], {
     cwd: checkout,
     stdio: "inherit",
     env: { ...process.env, RELEASE_FIXTURE_OUT: staged },
@@ -84,7 +84,7 @@ function captureSession(checkout) {
   // Stage next to the target: a rename from the OS temp dir can cross devices.
   const staged = `${out}.staging`;
   rmSync(staged, { recursive: true, force: true });
-  execFileSync(process.execPath, [path.join(root, "node_modules", "vitest", "vitest.mjs"), "run", spec], {
+  execFileSync(process.execPath, [path.join(root, "node_modules", "vitest", "vitest.mjs"), "run", ...(existsSync(path.join(checkout, "config", "vitest.config.ts")) ? ["--config", "config/vitest.config.ts"] : []), spec], {
     cwd: checkout,
     stdio: "inherit",
     env: { ...process.env, RELEASE_FIXTURE_OUT: staged },

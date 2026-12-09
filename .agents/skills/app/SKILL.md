@@ -118,7 +118,7 @@ runs `scripts/check-feature-map.mjs`, which fails on a missing file or test.
 - **Popout settings.** Capture the display, not a window.
 - **Headless lies.** `--ozone-platform=headless` has no accessibility tree; use
   DOM text or `executeObsidian`.
-- **Proxy.** Chromedriver stays off the proxy; `wdio.conf.mts` strips it.
+- **Proxy.** Chromedriver stays off the proxy; `config/wdio.conf.mts` strips it.
 - **Async saves.** After a settings change, poll the stored value.
 - **Scripted turn order.** One tool call uses one turn; a denied call still
   needs its follow-up text turn.

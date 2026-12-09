@@ -43,7 +43,7 @@ describe("dependency bot config", () => {
     }
   });
 
-  it("fails when renovate.json is missing or is not JSON", () => {
+  it("fails when the Renovate config is missing or is not JSON", () => {
     expect(checkDependencyBotConfig({ renovate: null }).join("\n")).toMatch(/renovate\.json is missing/);
     expect(checkDependencyBotConfig({ renovate: "{" }).join("\n")).toMatch(/renovate\.json is not valid JSON/);
   });
@@ -58,8 +58,8 @@ describe("dependency bot config", () => {
         ],
       }),
     });
-    expect(errors).toContain('renovate.json: group "vitest" must match "@vitest/**"');
-    expect(errors).toContain('renovate.json: group "earendil-works" must match "@earendil-works/**"');
+    expect(errors).toContain('.github/renovate.json: group "vitest" must match "@vitest/**"');
+    expect(errors).toContain('.github/renovate.json: group "earendil-works" must match "@earendil-works/**"');
   });
 
   it("fails when a required group excludes a package", () => {

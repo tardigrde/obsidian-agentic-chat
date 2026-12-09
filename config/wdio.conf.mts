@@ -1,9 +1,9 @@
 import * as path from "path";
 import { parseObsidianVersions } from "wdio-obsidian-service";
-import { e2eObsidianVersions } from "./scripts/lib/obsidian-version.mjs";
+import { e2eObsidianVersions } from "../scripts/lib/obsidian-version.mjs";
 import { env } from "process";
 import { browser } from "@wdio/globals";
-import { collectE2EFailureArtifacts } from "./test/e2e/support/failure-artifacts";
+import { collectE2EFailureArtifacts } from "../test/e2e/support/failure-artifacts";
 
 // wdio-obsidian-service downloads + sandboxes Obsidian builds into this directory.
 const cacheDir = path.resolve(".obsidian-cache");
@@ -27,10 +27,10 @@ function parseWindowSize(value: string | undefined): { width: number; height: nu
 }
 
 const defaultSpecs = mobileViewport
-  ? ["./test/e2e/specs/mobile-viewport.e2e.ts"]
-  : ["./test/e2e/specs/**/*.e2e.ts"];
-const configSpecs = probeMode ? ["./test/e2e/probe/**/*.e2e.ts"] : defaultSpecs;
-const configExclude = probeMode || mobileViewport ? [] : ["./test/e2e/specs/mobile-viewport.e2e.ts"];
+  ? ["../test/e2e/specs/mobile-viewport.e2e.ts"]
+  : ["../test/e2e/specs/**/*.e2e.ts"];
+const configSpecs = probeMode ? ["../test/e2e/probe/**/*.e2e.ts"] : defaultSpecs;
+const configExclude = probeMode || mobileViewport ? [] : ["../test/e2e/specs/mobile-viewport.e2e.ts"];
 
 if (externalChromedriverPort !== undefined && !Number.isInteger(externalChromedriverPort)) {
   throw new Error(`WDIO_EXTERNAL_CHROMEDRIVER_PORT must be an integer, got ${env.WDIO_EXTERNAL_CHROMEDRIVER_PORT}`);
@@ -149,10 +149,10 @@ export const config: WebdriverIO.Config = {
       installerVersion,
       emulateMobile: mobileViewport,
       // Load this repo's built plugin (needs `npm run build` first — `pretest:e2e` does it).
-      plugins: ["."],
+      plugins: [".."],
       // The service copies this into a throwaway sandbox per run — a fresh tmp vault.
       // The chaos runner seeds its own temp vault and passes it through this env.
-      vault: env.AGENTIC_CHAT_E2E_VAULT?.trim() || "test/e2e/vault",
+      vault: env.AGENTIC_CHAT_E2E_VAULT?.trim() || "../test/e2e/vault",
     },
     "goog:chromeOptions": {
       ...(mobileViewport

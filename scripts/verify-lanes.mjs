@@ -86,9 +86,9 @@ export function staticSteps() {
     step("typecheck", NODE, [TSC7, "-noEmit"]),
     step("e2e typecheck", NODE, [TSC7, "-p", "tsconfig.e2e.json", "--noEmit"]),
     step("scripts typecheck", NODE, [TSC7, "-p", "config/tsconfig.eslint.json", "--noEmit"]),
-    step("lint", bin("eslint"), ["."]),
+    step("lint", bin("eslint"), ["-c", "config/eslint.config.mjs", "."]),
     step("lint:obsidian", bin("eslint"), ["-c", "config/eslint.obsidian.mjs", "--max-warnings", "0", "src"]),
-    step("knip", bin("knip"), ["--no-progress"]),
+    step("knip", bin("knip"), ["--no-progress", "--config", "config/knip.json"]),
     step("feature map", NODE, ["scripts/check-feature-map.mjs"]),
     step("test manifest", NODE, ["scripts/check-test-manifest.mjs"]),
     step("dependency bot config", NODE, ["scripts/check-dependency-bot-config.mjs"]),
@@ -222,7 +222,7 @@ export const lanes = {
     return [
       // The unit suite is the longest step: it runs alongside the static checks
       // and is joined before the witness self-test and the builds.
-      step(coverage ? "unit tests + coverage report" : "unit tests", bin("vitest"), coverage ? ["run", "--coverage"] : ["run"], {
+      step(coverage ? "unit tests + coverage report" : "unit tests", bin("vitest"), coverage ? ["run", "--config", "config/vitest.config.ts", "--coverage"] : ["run", "--config", "config/vitest.config.ts"], {
         expectTests: true,
         tier: "T1",
         vitestJson: true,
@@ -244,8 +244,8 @@ export const lanes = {
     const isPath = (target) => target.includes("/") || target.endsWith(".test.ts");
     // Several files run together; anything else is one -t name pattern.
     const vitestArgs = args.every(isPath)
-      ? ["run", "--reporter=default", ...args]
-      : ["run", "--reporter=default", "-t", args.join(" ")];
+      ? ["run", "--config", "config/vitest.config.ts", "--reporter=default", ...args]
+      : ["run", "--config", "config/vitest.config.ts", "--reporter=default", "-t", args.join(" ")];
     return [step("unit tests", bin("vitest"), vitestArgs, { expectTests: true, tier: "T1", vitestJson: true })];
   },
 
@@ -277,13 +277,13 @@ export const lanes = {
   live: (args) => {
     if (args.length === 0) {
       return [
-        step("live unit tests", bin("vitest"), ["run", "--config", "vitest.live.config.ts"], { expectTests: true, tier: "T3", mode: "live" }),
+        step("live unit tests", bin("vitest"), ["run", "--config", "config/vitest.live.config.ts"], { expectTests: true, tier: "T3", mode: "live" }),
       ];
     }
     const specs = args.map((arg) => resolveSpec(arg, LIVE_FIRST));
     if (specs.every((spec) => spec.endsWith(".test.ts"))) {
       return [
-        step("live unit tests", bin("vitest"), ["run", "--config", "vitest.live.config.ts", ...specs], {
+        step("live unit tests", bin("vitest"), ["run", "--config", "config/vitest.live.config.ts", ...specs], {
           expectTests: true,
           tier: "T3",
           mode: "live",

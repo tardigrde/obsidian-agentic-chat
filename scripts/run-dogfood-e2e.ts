@@ -27,7 +27,7 @@ async function main(): Promise<void> {
   const reportDir = path.resolve(args["report-dir"] ?? DEFAULT_REPORT_DIR);
   const runDir = path.resolve(args["run-dir"] ?? path.join(reportDir, runId));
   const vaultPath = path.resolve(args.vault ?? path.join(runDir, "vault"));
-  const spec = args.spec ?? DEFAULT_SPEC;
+  const spec = path.resolve(args.spec ?? DEFAULT_SPEC);
 
   await mkdir(runDir, { recursive: true });
   const manifest = await generateDogfoodVault({
@@ -75,7 +75,7 @@ function runE2e(options: {
       stdio: "inherit",
       env: {
         ...process.env,
-        WDIO_CONFIG: "./wdio.dogfood.conf.mts",
+        WDIO_CONFIG: "./config/wdio.dogfood.conf.mts",
         TARGET_VAULT: options.vaultPath,
         DOGFOOD_COPY: "false",
         DOGFOOD_SPEC: options.spec,

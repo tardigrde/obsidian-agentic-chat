@@ -4,7 +4,7 @@ import globals from "globals";
 import noUnsanitized from "eslint-plugin-no-unsanitized";
 import { fileURLToPath } from "node:url";
 
-const tsconfigRootDir = fileURLToPath(new URL(".", import.meta.url));
+const tsconfigRootDir = fileURLToPath(new URL("..", import.meta.url));
 
 export default tseslint.config(
   {
@@ -26,7 +26,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["src/**/*.ts", "test/**/*.ts", "*.ts", "*.mjs", "*.mts", "scripts/**/*.mjs"],
+    files: ["src/**/*.ts", "test/**/*.ts", "*.ts", "*.mjs", "*.mts", "scripts/**/*.mjs", "config/**/*.{mjs,mts,ts}"],
     plugins: {
       "no-unsanitized": noUnsanitized,
     },
@@ -110,9 +110,9 @@ export default tseslint.config(
       "src/**/*.ts",
       "test/**/*.ts",
       "scripts/**/*.ts",
-      "vitest.config.ts",
-      "vitest.live.config.ts",
-      "wdio.conf.mts",
+      "config/vitest.config.ts",
+      "config/vitest.live.config.ts",
+      "config/wdio.conf.mts",
     ],
     languageOptions: {
       parserOptions: {

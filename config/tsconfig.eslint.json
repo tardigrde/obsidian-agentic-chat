@@ -4,8 +4,8 @@
     "../src/**/*.ts",
     "../test/**/*.ts",
     "../scripts/**/*.ts",
-    "../vitest.config.ts",
-    "../vitest.live.config.ts"
+    "../config/vitest.config.ts",
+    "../config/vitest.live.config.ts"
   ],
-  "exclude": ["../node_modules", "../test/e2e/**", "../wdio.conf.mts", "../scripts/release-fixtures/**"]
+  "exclude": ["../node_modules", "../test/e2e/**", "../config/wdio.conf.mts", "../scripts/release-fixtures/**"]
 }
