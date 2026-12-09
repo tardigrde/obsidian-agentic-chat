@@ -23,6 +23,7 @@ import { createProxiedFetcher } from "../mcp/fetcher";
 import {
   backoffDelayMs,
   classifyError,
+  getRetryAfterMsFromHeaders,
   shouldRetryError,
   sleepWithAbort,
   type ClassifiedError,
@@ -49,6 +50,7 @@ interface StreamAttemptResult {
   hadContent: boolean;
   result: AssistantMessage;
   errorMessage?: string;
+  retryAfterMs?: number;
 }
 
 interface StreamAttemptFailure {
@@ -57,6 +59,7 @@ interface StreamAttemptFailure {
   hadContent: boolean;
   classified: ClassifiedError;
   errorMessage: string;
+  retryAfterMs?: number;
 }
 
 type StreamAttemptOutcome = StreamAttemptResult | StreamAttemptFailure;
@@ -106,6 +109,22 @@ function resultErrorMessage(result: AssistantMessage, previous: string | undefin
   if (result.stopReason === "error" && result.errorMessage) return result.errorMessage;
   if (result.stopReason === "aborted") return result.errorMessage ?? "aborted";
   return previous;
+}
+
+/**
+ * A request timeout is not a user Stop. The SDK reports its own timeout as a
+ * connection error ending in "Aborted", which classifies as aborted; when the
+ * caller's signal did not fire, the abort came from the timeout, so the error
+ * is transient and retryable.
+ */
+function timeoutAbortAsTransient(classified: ClassifiedError, signal?: AbortSignal): ClassifiedError {
+  if (classified.class !== "aborted" || signal?.aborted) return classified;
+  if (!/timed out|timeout|connection/i.test(classified.message)) return classified;
+  const message = classified.message
+    .replace(/\s*:?\s*Aborted\.?\s*$/i, "")
+    .replace(/[.:\s]+$/u, ".")
+    .trim();
+  return { ...classified, class: "transient", retryable: true, message };
 }
 
 /** Stream-only guard on top of the shared retry decision: never replay after content. */
@@ -243,8 +262,20 @@ export class AgentStreamRuntime {
     const buffered: unknown[] = [];
     let hadContent = false;
     let errorMessage: string | undefined;
+    // The provider library turns an HTTP error into a string, so headers reach
+    // the caller only through onResponse; capture Retry-After there (SC-2).
+    let retryAfterMs: number | undefined;
+    const callerOnResponse = streamOptions.onResponse;
     try {
-      const innerOptions: SimpleStreamOptions = { ...streamOptions, maxRetries: 0, signal };
+      const innerOptions: SimpleStreamOptions = {
+        ...streamOptions,
+        maxRetries: 0,
+        signal,
+        onResponse: async (response, responseModel) => {
+          retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;
+          await callerOnResponse?.(response, responseModel);
+        },
+      };
       const inner = this.streamSimpleFn(model, context, innerOptions);
       for await (const event of inner) {
         buffered.push(event);
@@ -254,16 +285,23 @@ export class AgentStreamRuntime {
         if (eventError !== undefined) errorMessage = eventError;
       }
       const result = await inner.result();
-      return { kind: "result", buffered, hadContent, result, errorMessage: resultErrorMessage(result, errorMessage) };
+      return { kind: "result", buffered, hadContent, result, errorMessage: resultErrorMessage(result, errorMessage), retryAfterMs };
     } catch (error) {
-      const classified = classifyError(error);
-      return { kind: "threw", buffered, hadContent, classified, errorMessage: classified.message };
+      const classified = timeoutAbortAsTransient(classifyError(error), signal);
+      return { kind: "threw", buffered, hadContent, classified, errorMessage: classified.message, retryAfterMs };
     }
   }
 
-  private classifyOutcome(outcome: StreamAttemptOutcome): ClassifiedError | undefined {
-    if (outcome.kind === "threw") return outcome.classified;
-    return outcome.errorMessage ? classifyError(outcome.errorMessage) : undefined;
+  private classifyOutcome(outcome: StreamAttemptOutcome, signal?: AbortSignal): ClassifiedError | undefined {
+    const classified =
+      outcome.kind === "threw"
+        ? timeoutAbortAsTransient(outcome.classified, signal)
+        : outcome.errorMessage
+          ? timeoutAbortAsTransient(classifyError(outcome.errorMessage), signal)
+          : undefined;
+    if (!classified) return undefined;
+    if (classified.retryAfterMs === undefined && outcome.retryAfterMs !== undefined) return { ...classified, retryAfterMs: outcome.retryAfterMs };
+    return classified;
   }
 
   private planRetry(
@@ -274,7 +312,7 @@ export class AgentStreamRuntime {
     streamOptions: SimpleStreamOptions,
     signal?: AbortSignal,
   ): RetryPlan | undefined {
-    const classified = this.classifyOutcome(outcome);
+    const classified = this.classifyOutcome(outcome, signal);
     if (!classified) return undefined;
     const field = outcome.hadContent || signal?.aborted || attempt >= maxRetries
       ? undefined
