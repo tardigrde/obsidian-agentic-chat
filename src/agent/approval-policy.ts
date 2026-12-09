@@ -113,12 +113,16 @@ function resolveVaultPolicy(query: VaultPolicyQuery): ApprovalPolicyDecision {
 }
 
 function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
-  // S1: MCP respects the same Safe/YOLO mode overlay as vault tools.
-  const modeCheck = resolveModePolicy(query.mode, query.approval, query.toolName);
-  if (modeCheck.policy === "deny" && modeCheck.reason) {
-    return { policy: "deny", reason: modeCheck.reason };
-  }
   const perTool = getPerToolApproval(query.approval, query.toolName);
+  // A global Deny (read-only mode) wins over the server row and the YOLO lift
+  // for MCP tools too, before any lift. A per-tool row still wins over the
+  // global policy: per-tool > global deny > server/YOLO (see modes.ts).
+  // resolveModePolicy cannot report this deny for an MCP name (it is not in
+  // MUTATING_TOOLS, so it reads as a read-only tool) and never sets a reason,
+  // so check the global setting here.
+  if (!perTool && query.approval.mutating === "deny") {
+    return { policy: "deny", reason: MCP_DENIED_REASON(query.toolName) };
+  }
   const serverBase = query.serverApproval ?? "ask";
   const yoloServerBase = query.mode === "yolo" && serverBase !== "deny" ? "allow" : serverBase;
   const policy = perTool ?? yoloServerBase;

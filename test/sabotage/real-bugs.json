@@ -144,6 +144,14 @@
     "new": "network error|connection error"
   },
   {
+    "id": "APPR-mcp-yolo-global-deny",
+    "claim": "APPR-11",
+    "bug": "YOLO lifts an MCP server Ask to allow although the global mutating policy is Deny (read-only mode), so an MCP tool runs although the user set changes to Deny",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  if (!perTool && query.approval.mutating === \"deny\") {",
+    "new": "  if (!perTool && query.approval.mutating === \"deny\" && query.mode === \"safe\") {"
+  },
+  {
     "id": "PRIVACY-nfc-lookup",
     "claim": "NONE",
     "fix": "93e6f4a6 (#459)",
