@@ -89,7 +89,7 @@ function finishDate(summary: ToolUseSummary): Date {
 }
 
 /** History files of one suite, oldest first. */
-export function readBaselineHistory(suiteName: string, model?: string, dir = BASELINE_DIR): ToolUseBaseline[] {
+export function readBaselineHistory(suiteName: string, dir = BASELINE_DIR, model?: string): ToolUseBaseline[] {
   const historyDir = path.join(dir, baselineFileName(suiteName, model).replace(/\.json$/, ""));
   if (!existsSync(historyDir)) return [];
   return readdirSync(historyDir)

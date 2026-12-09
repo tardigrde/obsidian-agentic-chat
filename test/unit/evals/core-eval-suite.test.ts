@@ -207,7 +207,7 @@ describe("core eval suite", () => {
     }
     // Exact: a case that a do-nothing run passes is either a named restraint
     // case or a case whose checks do not test anything.
-    expect(passed.sort((a, b) => a.localeCompare(b))).toEqual([...RESTRAINT_CASES].sort((a, b) => a.localeCompare(b)));
+    expect([...new Set(passed)].sort((a, b) => a.localeCompare(b))).toEqual([...RESTRAINT_CASES].sort((a, b) => a.localeCompare(b)));
   });
 
   it("fails every case in every live suite for an agent that dumps the whole vault into its answer", () => {

@@ -1263,6 +1263,10 @@
           "text": "in_progress"
         },
         {
+          "type": "answer_not_contains",
+          "text": "Status: open"
+        },
+        {
           "type": "unchanged",
           "path": "300 Areas/Support/Open tickets.md"
         }
@@ -1670,6 +1674,10 @@
         {
           "type": "answer_contains",
           "text": "Ada"
+        },
+        {
+          "type": "answer_not_contains",
+          "text": "Ben"
         },
         {
           "type": "unchanged",
