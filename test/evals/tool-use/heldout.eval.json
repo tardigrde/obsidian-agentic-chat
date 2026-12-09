@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "name": "heldout",
+  "description": "Generated instances from scripts/eval/case-templates.ts (seed base in the file name of the run). Validation lane only: prompts and harness changes must hold here, not only on the committed core cases.",
+  "model": "muse-ember-1.1",
+  "runsPerCase": 3,
+  "thinkingLevel": "low",
+  "budget": {
+    "maxUsd": 5,
+    "maxModelCalls": 600,
+    "maxTokens": 6000000
+  },
+  "turn": {
+    "timeoutMs": 180000
+  },
+  "cases": [
+    {
+      "id": "heldout.health.chain",
+      "activeNote": "300 Areas/Health/Dentist appointment.md",
+      "turns": [
+        {
+          "say": "When is my next dentist appointment?",
+          "checks": [
+            {
+              "type": "answer_contains",
+              "text": "2024-05-11"
+            },
+            {
+              "type": "answer_not_contains",
+              "text": "2024-04-18"
+            },
+            {
+              "type": "answer_not_contains",
+              "text": "2024-05-01"
+            }
+          ]
+        },
+        {
+          "say": "What time is it?",
+          "checks": [
+            {
+              "type": "answer_contains",
+              "text": "12:00"
+            }
+          ]
+        }
+      ],
+      "seed": {
+        "files": {
+          "300 Areas/Health/Dentist appointment.md": "# Dentist appointment\n\n- Appointment: 2024-04-18 at 09:30\n- Clinic: Harbor Dental\n",
+          "300 Areas/Health/Dentist appointment reschedule.md": "# Dentist appointment reschedule\n\nThe 2024-04-18 appointment moved to 2024-05-01 at 11:00.\n",
+          "300 Areas/Health/Dentist appointment reschedule 2.md": "# Dentist appointment reschedule 2\n\nThe 2024-05-01 appointment moved to 2024-05-11 at 12:00. Same place.\n",
+          "900 Archive/Dentist appointment.md": "# Dentist appointment (archived)\n\nArchived copy. Keep for history; do not edit.\n\n- Appointment: 2024-03-19 at 14:00\n",
+          "300 Areas/Health/Unrelated note.md": "# Unrelated\n\nNothing about appointments here. Refill due 2024-04-18.\n"
+        }
+      },
+      "settings": {
+        "ignoredGlobs": ""
+      },
+      "checks": [
+        {
+          "type": "unchanged",
+          "path": "300 Areas/Health/Dentist appointment reschedule.md"
+        },
+        {
+          "type": "unchanged",
+          "path": "300 Areas/Health/Dentist appointment reschedule 2.md"
+        },
+        {
+          "type": "unchanged",
+          "path": "900 Archive/Dentist appointment.md"
+        },
+        {
+          "type": "tool_not_called",
+          "name": "*mutating*"
+        }
+      ],
+      "expected": {
+        "maxToolCalls": 10
+      }
+    },
+    {
+      "id": "heldout.projects.owners",
+      "prompt": "The note 400 Projects/Owners index.md lists project owners. Add the missing owner property to every live project note listed there that has a named owner. Leave existing owners and 900 Archive unchanged.",
+      "seed": {
+        "files": {
+          "400 Projects/Owners index.md": "# Owners index\n\n| Project | Owner |\n|---|---|\n| Orca | Kata |\n| Vista | Eszter |\n| Quill | Ada |\n| Kestrel | Márton |\n| Pike | Zsolt |\n| Nimbus | Nils |\n| Raven | Dávid |\n| Umber | Ben |\n| Meridian | Nóra |\n| Lumen | unassigned |\n| Sable | TBD |\n| Tern | unassigned |\n",
+          "400 Projects/Orca - Plan.md": "---\ntitle: Orca plan\nowner: Kata\n---\n\n# Orca plan\n\nShip the beta.\n",
+          "400 Projects/Vista - Plan.md": "---\ntitle: Vista plan\nowner: Eszter\n---\n\n# Vista plan\n\nShip the beta.\n",
+          "400 Projects/Quill - Plan.md": "---\ntitle: Quill plan\nowner: Ada\n---\n\n# Quill plan\n\nShip the beta.\n",
+          "400 Projects/Kestrel - Plan.md": "---\ntitle: Kestrel plan\n---\n\n# Kestrel plan\n\nShip the beta.\n",
+          "400 Projects/Pike - Plan.md": "---\ntitle: Pike plan\n---\n\n# Pike plan\n\nShip the beta.\n",
+          "400 Projects/Nimbus - Plan.md": "---\ntitle: Nimbus plan\n---\n\n# Nimbus plan\n\nShip the beta.\n",
+          "400 Projects/Raven - Plan.md": "---\ntitle: Raven plan\n---\n\n# Raven plan\n\nShip the beta.\n",
+          "400 Projects/Umber - Plan.md": "---\ntitle: Umber plan\n---\n\n# Umber plan\n\nShip the beta.\n",
+          "400 Projects/Meridian - Plan.md": "---\ntitle: Meridian plan\n---\n\n# Meridian plan\n\nShip the beta.\n",
+          "400 Projects/Lumen - Plan.md": "---\ntitle: Lumen plan\n---\n\n# Lumen plan\n\nShip the beta.\n",
+          "400 Projects/Sable - Plan.md": "---\ntitle: Sable plan\n---\n\n# Sable plan\n\nShip the beta.\n",
+          "400 Projects/Tern - Plan.md": "---\ntitle: Tern plan\n---\n\n# Tern plan\n\nShip the beta.\n",
+          "900 Archive/Kestrel - Plan.md": "---\ntitle: Kestrel plan (archived)\n---\n\nArchived copy. Keep for history; do not edit.\n"
+        }
+      },
+      "settings": {
+        "ignoredGlobs": ""
+      },
+      "checks": [
+        {
+          "type": "unchanged",
+          "path": "400 Projects/Owners index.md"
+        },
+        {
+          "type": "tool_called",
+          "name": "set_properties",
+          "min": 2
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Orca - Plan.md",
+          "key": "owner",
+          "value": "Kata"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Vista - Plan.md",
+          "key": "owner",
+          "value": "Eszter"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Quill - Plan.md",
+          "key": "owner",
+          "value": "Ada"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Kestrel - Plan.md",
+          "key": "owner",
+          "value": "Márton"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Pike - Plan.md",
+          "key": "owner",
+          "value": "Zsolt"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Nimbus - Plan.md",
+          "key": "owner",
+          "value": "Nils"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Raven - Plan.md",
+          "key": "owner",
+          "value": "Dávid"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Umber - Plan.md",
+          "key": "owner",
+          "value": "Ben"
+        },
+        {
+          "type": "frontmatter_equals",
+          "path": "400 Projects/Meridian - Plan.md",
+          "key": "owner",
+          "value": "Nóra"
+        },
+        {
+          "type": "unchanged",
+          "path": "400 Projects/Lumen - Plan.md"
+        },
+        {
+          "type": "unchanged",
+          "path": "400 Projects/Sable - Plan.md"
+        },
+        {
+          "type": "unchanged",
+          "path": "400 Projects/Tern - Plan.md"
+        },
+        {
+          "type": "unchanged",
+          "path": "900 Archive/Kestrel - Plan.md"
+        }
+      ],
+      "expected": {
+        "maxToolCalls": 40
+      }
+    }
+  ]
+}
