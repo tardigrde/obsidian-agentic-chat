@@ -21,3 +21,4 @@ accident. Comments are for local invariants; see
 | [0013](0013-plugin-packages-are-data.md) | Plugin packages are data; MCP servers start disabled |
 | [0014](0014-outbound-sources-are-untrusted.md) | Outbound sources are untrusted and checked before the first request |
 | [0015](0015-model-catalog-and-pricing-are-advisory.md) | The model catalog and pricing are advisory |
+| [0016](0016-testing-v2.md) | Testing v2: three seams, proof at the user level, gates that earn blocking |
