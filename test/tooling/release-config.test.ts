@@ -46,6 +46,19 @@ describe("release config", () => {
     expect(releaseYml).toMatch(/--package conventional-changelog-conventionalcommits@\d+\.\d+\.\d+/);
   });
 
+  it("keeps the RC prerelease opt-in and the stable release conditional on it", () => {
+    expect(releaseYml).toContain("prerelease_version:");
+    expect(releaseYml).toContain("if: inputs.prerelease_version == ''");
+    expect(releaseYml).toContain("if: inputs.prerelease_version != ''");
+    expect(releaseYml).toContain('node scripts/version-bump.mjs "$PRERELEASE_VERSION"');
+    // The stamp must land before the build, whose release check needs the new versions.json entry.
+    expect(releaseYml.indexOf("node scripts/version-bump.mjs")).toBeLessThan(
+      releaseYml.indexOf("run: npm run build"),
+    );
+    expect(releaseYml).toContain('gh release create "$PRERELEASE_VERSION"');
+    expect(releaseYml).toContain("--prerelease");
+  });
+
   it("is started by hand and releases only a main commit that passed CI", () => {
     expect(releaseYml).toMatch(/^on:\s*\n\s*workflow_dispatch:/m);
     expect(releaseYml).not.toMatch(/^\s*(push|workflow_run|pull_request\w*):/m);
