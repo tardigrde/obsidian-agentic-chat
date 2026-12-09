@@ -65,10 +65,14 @@ export const spendCapBlocksSecondSend: Scenario = {
     // The conversation is now over its cap: the next send does not reach the model.
     await sendPrompt("second question");
     await waitForTranscript('Raise "Spend cap per conversation"', 30_000);
+    // The blocked send keeps its text in the composer (#579).
+    if ((await browser.$('[data-ac="composer-input"]').getValue()) !== "second question") throw new Error("the blocked send lost the composer text");
   },
   expect: {
     // The block says how to go on (the first turn's own cap message does not).
     sees: ['Raise "Spend cap per conversation"'],
+    // A blocked send leaves no user bubble behind (#579).
+    notSees: ["second question"],
     vault: {},
     // One chat request: the blocked send never reached the gateway, and no second turn was started.
     session: { roles: ["user", "assistant"] },

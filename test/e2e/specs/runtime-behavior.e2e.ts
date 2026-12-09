@@ -349,15 +349,19 @@ describe("agentic-chat runtime behavior", function () {
 
     await sendPrompt("new prompt should repin transcript");
 
-    const pinned = await browser.execute(async () => {
-      await new Promise((resolve) =>
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve(undefined))),
-      );
-      const el = document.querySelector<HTMLElement>('[data-ac="messages"]');
-      if (!el) return false;
-      return el.scrollHeight <= el.clientHeight || el.scrollHeight - el.scrollTop - el.clientHeight <= 4;
-    });
-
-    expect(pinned).toBe(true);
+    // The repin fires on the send attempt (#579), after the prompt context is built,
+    // so wait for the pinned state instead of counting animation frames.
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(async () => {
+          await new Promise((resolve) =>
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve(undefined))),
+          );
+          const el = document.querySelector<HTMLElement>('[data-ac="messages"]');
+          if (!el) return false;
+          return el.scrollHeight <= el.clientHeight || el.scrollHeight - el.scrollTop - el.clientHeight <= 4;
+        }),
+      { timeout: 10_000, timeoutMsg: "the transcript did not repin after the new prompt" },
+    );
   });
 });

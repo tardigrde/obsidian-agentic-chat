@@ -30,6 +30,7 @@ function assistantMessage(text: string): AgentMessage {
 
 interface RetryHarness {
   retryLast: () => Promise<void>;
+  renderOutgoingUserMessage: ReturnType<typeof vi.fn>;
 }
 
 function harness(messages: AgentMessage[], sendPrompt: ReturnType<typeof vi.fn>): RetryHarness {
@@ -247,13 +248,19 @@ describe("ChatView retry", () => {
 
   it("resends the last user turn's image blocks", async () => {
     const messages = [userMessage("what is in this picture?", [IMAGE]), assistantMessage("A cat.")];
-    const sendPrompt = vi.fn(async () => {});
+    // Accept the send like the real service: invoke the acceptance callback (#579).
+    const sendPrompt = vi.fn(async (...args: unknown[]) => {
+      (args[3] as (() => void) | undefined)?.();
+    });
     const view = harness(messages, sendPrompt);
 
     await view.retryLast();
 
     expect(sendPrompt).toHaveBeenCalledTimes(1);
-    expect(sendPrompt).toHaveBeenCalledWith("what is in this picture?", [IMAGE], "session-a");
+    // The bubble renders from the acceptance callback, so the retry passes one (#579).
+    expect(sendPrompt).toHaveBeenCalledWith("what is in this picture?", [IMAGE], "session-a", expect.any(Function));
+    expect(view.renderOutgoingUserMessage).toHaveBeenCalledTimes(1);
+    expect(view.renderOutgoingUserMessage).toHaveBeenCalledWith("what is in this picture?", [], [IMAGE]);
   });
 
   it("does not send a retry into a session swapped while truncate is pending", async () => {

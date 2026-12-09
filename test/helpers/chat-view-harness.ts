@@ -23,6 +23,8 @@ export function chatViewHarness<T>(
     tabs: [chatTab(service, state)],
     activeTabIndex: 0,
     closed: false,
+    // A send attempt repins the transcript through this port (#579); the prototype view has no pane.
+    scrollToBottom: () => {},
     ...rest,
   }) as T;
 }
