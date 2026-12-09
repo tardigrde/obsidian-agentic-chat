@@ -340,7 +340,7 @@ async function main(): Promise<void> {
       "muse-ember-1.1 is a Responses-only model: set AGENTIC_CHAT_BASE_URL to its endpoint ending in /responses (for example https://api.meta.ai/v1/responses) so the runner starts the proxy.",
     );
   }
-  const proxyToken = responsesUpstream ? randomBytes(24).toString("hex") : undefined;
+  const proxyToken = responsesUpstream ? randomBytes(24).toString("hex") : "";
   const prices: RunPricing = responsesUpstream
     ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     : await fetchPricing(effectiveModel).catch((error: unknown) => {
@@ -406,7 +406,7 @@ async function main(): Promise<void> {
       vaultPath,
       resultsDir,
       // In proxy mode the spec vault never sees the real key; the proxy injects it upstream.
-      apiKey: proxyToken ?? apiKey,
+      apiKey: proxyToken || apiKey,
       turnTimeoutMs: suite.turn.timeoutMs,
     });
 

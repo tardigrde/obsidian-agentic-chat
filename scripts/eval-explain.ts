@@ -48,14 +48,14 @@ if (values.help || (!values.saturation && positionals.length !== 1)) {
       );
       for (const id of sat) process.stdout.write(`- ${id}\n`);
     }
-    return;
+  } else {
+    const history = readBaselineHistory(suite);
+    const saturated = saturatedCases(history);
+    process.stdout.write(
+      `${suite}: ${history.length} baseline(s) in history; ${saturated.length} case(s) at pass^k in the last ${SATURATION_STREAK}:\n`,
+    );
+    for (const id of saturated) process.stdout.write(`- ${id}\n`);
   }
-  const history = readBaselineHistory(suite);
-  const saturated = saturatedCases(history);
-  process.stdout.write(
-    `${suite}: ${history.length} baseline(s) in history; ${saturated.length} case(s) at pass^k in the last ${SATURATION_STREAK}:\n`,
-  );
-  for (const id of saturated) process.stdout.write(`- ${id}\n`);
 } else if (values.regrade) {
   const runDir = path.resolve(positionals[0]);
   const plan = JSON.parse(readFileSync(path.join(runDir, "plan.json"), "utf8")) as { suite: { path: string } }; // NOSONAR:S8707 -- local dev CLI: the developer's own run directory.
