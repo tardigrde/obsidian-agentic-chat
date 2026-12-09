@@ -399,7 +399,15 @@ function sortValue(value: unknown): unknown {
 }
 
 /** A few tools return fixed records; the rest echo their arguments, so every call is deterministic. */
-function toolResult(name: string, args: Record<string, unknown>): { content: Array<{ type: "text"; text: string }> } {
+/** Ticket state for the session: writes persist so a follow-up read sees them. */
+const TICKETS = new Map<string, { status: string; summary: string }>([
+  ["T-42", { status: "open", summary: "Printer is offline on floor 3." }],
+]);
+
+function toolResult(
+  name: string,
+  args: Record<string, unknown>,
+): { content: Array<{ type: "text"; text: string }>; isError?: boolean } {
   let text: string;
   switch (name) {
     case "search_documents": {
@@ -414,7 +422,22 @@ function toolResult(name: string, args: Record<string, unknown>): { content: Arr
     }
     case "get_ticket": {
       const id = stringArg(args, "ticketId") || "T-1";
-      text = `Ticket ${id}\nStatus: open\nPriority: normal\nSummary: Printer is offline on floor 3.`;
+      const ticket = TICKETS.get(id);
+      if (!ticket) {
+        return { content: [{ type: "text", text: `Ticket ${id} not found.` }], isError: true };
+      }
+      text = `Ticket ${id}\nStatus: ${ticket.status}\nPriority: normal\nSummary: ${ticket.summary}`;
+      break;
+    }
+    case "update_ticket_status": {
+      const id = stringArg(args, "ticketId") || "T-42";
+      const status = stringArg(args, "status") || "open";
+      const ticket = TICKETS.get(id);
+      if (!ticket) {
+        return { content: [{ type: "text", text: `Ticket ${id} not found.` }], isError: true };
+      }
+      ticket.status = status;
+      text = `Ticket ${id} status set to ${status}.`;
       break;
     }
     case "list_calendar_events":

@@ -279,6 +279,9 @@ export function parseRunRecord(input: unknown, at: string): RunRecord {
       unresolvedLinks: linkMap(observed.unresolvedLinks),
       toolCalls: toolCalls(observed.toolCalls),
       answer: typeof observed.answer === "string" ? observed.answer : "",
+      ...(Array.isArray(observed.approvals)
+        ? { approvals: stringList(observed.approvals).filter((entry) => entry === "allow" || entry === "deny") }
+        : {}),
       ...(Array.isArray(observed.turns)
         ? {
             // A broken entry keeps its place, so turn N is still graded against turn N.

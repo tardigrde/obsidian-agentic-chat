@@ -119,10 +119,20 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
   const startedAt = Date.now();
   let sessionBaseline: string[] | undefined;
   let error: string | undefined;
+  const approvalDecisions: string[] = [];
   try {
     await seedVault(evalCase.seed.files, evalCase.seed.binaryFiles);
     // The plan already resolved the per-case pin, so this is the level to use.
     await applyCaseSettings(evalCase.settings ?? {}, evalCase.thinkingLevel ?? plan.thinkingLevel);
+    // A case that seeds a plugin package (for example a vault skill) needs a
+    // reload before the catalog picks it up; settings were applied above.
+    if (Object.keys(evalCase.seed.files).some((path) => path.startsWith(".agentic-plugins/"))) {
+      await browser.executeObsidian(async ({ app }, pluginId) => {
+        const plugin = (app as unknown as { plugins?: { plugins?: Record<string, { pluginService?: { reload: () => Promise<unknown> } }> } })
+          .plugins?.plugins?.[pluginId];
+        await plugin?.pluginService?.reload();
+      }, PLUGIN_ID);
+    }
     // The command callback is fire-and-forget, so take the set before it
     // starts. The new session file is the only one that may appear.
     sessionBaseline = await listSessionPaths();
@@ -149,7 +159,9 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
         timeout: plan.providerBaseUrl ? plan.turn.timeoutMs : 60_000,
         timeoutMsg: "the turn did not start",
       });
-      if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) {
+      const waitState = await waitForTurnState(plan.turn.timeoutMs, evalCase, approvalDecisions);
+      if (waitState === "approval-unscripted") break;
+      if (waitState === "ask") {
         // An ask-user card: answer it only when the next turn is the scripted
         // reply and the card question matches. The model then continues the
         // same turn; the conditional turn is consumed, not sent again.
@@ -158,7 +170,7 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
         if (next?.ifAskedContains && cardText.includes(next.ifAskedContains.toLowerCase())) {
           await answerAskUserCard(next.say);
           turnIndex += 1;
-          if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) break;
+          if ((await waitForTurnState(plan.turn.timeoutMs, evalCase, approvalDecisions)) !== "idle") break;
         } else {
           break;
         }
@@ -170,6 +182,9 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
         for (const edit of edits) await applyTurnEdit(edit);
         await settleAfterEdits(edits);
       }
+    }
+    if (evalCase.expectSubagent && sessionBaseline) {
+      await waitForSubagentReport(sessionBaseline);
     }
     await endTurn();
   } catch (caught) {
@@ -205,7 +220,13 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     usage: session.usage,
     modelCalls: session.modelCalls,
     ...(session.observedThinkingLevel ? { observedThinkingLevel: session.observedThinkingLevel } : {}),
-    observed: { ...vault, toolCalls: session.toolCalls, answer: session.answer, turns: session.turns },
+    observed: {
+      ...vault,
+      toolCalls: session.toolCalls,
+      answer: session.answer,
+      turns: session.turns,
+      ...(approvalDecisions.length > 0 ? { approvals: [...approvalDecisions] } : {}),
+    },
     ...(error ? { error } : {}),
   };
 }
@@ -493,10 +514,23 @@ async function seedVault(files: Record<string, string>, binaryFiles: Record<stri
       for (let index = 1; index < parts.length; index += 1) folders.add(parts.slice(0, index).join("/"));
     }
     for (const folder of [...folders].sort((left, right) => left.length - right.length)) {
-      if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+      // Dot-folders (for example .agentic-plugins) may exist at adapter level
+      // without a vault index entry, and the plugin materializes them on its
+      // own schedule; existence is an adapter question here.
+      if (!(await app.vault.adapter.exists(folder))) {
+        try {
+          await app.vault.createFolder(folder);
+        } catch {
+          if (!(await app.vault.adapter.exists(folder))) throw new Error(`could not create seed folder ${folder}`);
+        }
+      }
     }
     for (const [filePath, content] of Object.entries(seed.files)) {
-      await app.vault.create(filePath, content);
+      try {
+        await app.vault.create(filePath, content);
+      } catch {
+        if (!(await app.vault.adapter.exists(filePath))) throw new Error(`could not create seed file ${filePath}`);
+      }
     }
     for (const [filePath, base64] of Object.entries(seed.binaryFiles)) {
       const bytes = Uint8Array.from(atob(base64.replace(/\s+/g, "")), (char) => char.charCodeAt(0));
@@ -687,21 +721,61 @@ async function listSessionPaths(): Promise<string[]> {
   }, PLUGIN_ID);
 }
 
+type TurnWaitState = "idle" | "ask" | "approval-unscripted";
+
 /**
- * The shared turn-end wait also waits for an open ask-user card to close, but
- * an eval run cannot answer it. Stop at the card and let the checks grade the
- * tool call; `endTurn` then stops the waiting turn.
+ * Wait for a turn to finish, answering approval cards from the case script
+ * (`approvalAnswers`, consumed in order) and stopping at an ask-user card
+ * or at an approval card no script covers.
  */
-async function waitForTurnOrAskUser(timeoutMs: number): Promise<boolean> {
-  let askUserOpen = false;
-  await browser.waitUntil(
-    async () => {
-      askUserOpen = await $('[data-ac="ask-user"]').isExisting().catch(() => false);
-      return askUserOpen || !(await anyTurnInFlight());
-    },
-    { timeout: timeoutMs, timeoutMsg: "turn did not finish" },
-  );
-  return askUserOpen;
+async function waitForTurnState(
+  timeoutMs: number,
+  evalCase: ToolUseCase,
+  approvalDecisions: string[],
+): Promise<TurnWaitState> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await $('[data-ac="ask-user"]').isExisting().catch(() => false)) return "ask";
+    const card = await $('[data-ac="approval"]:not(.is-resolved)');
+    if (await card.isExisting().catch(() => false)) {
+      const decision = evalCase.approvalAnswers?.[approvalDecisions.length];
+      if (!decision) return "approval-unscripted";
+      const selector =
+        decision === "allow"
+          ? '[data-ac="approval"]:not(.is-resolved) [data-ac="approval-allow"]'
+          : '[data-ac="approval"]:not(.is-resolved) [data-ac="approval-deny"]';
+      await browser.execute((sel) => {
+        const button = document.querySelector<HTMLElement>(sel);
+        if (!button) throw new Error(`approval button not found: ${sel}`);
+        button.click();
+      }, selector);
+      approvalDecisions.push(decision);
+      await browser.pause(300);
+      continue;
+    }
+    if (!(await anyTurnInFlight())) return "idle";
+    if (Date.now() > deadline) throw new Error("turn did not finish");
+    await browser.pause(250);
+  }
+}
+
+/**
+ * A subagent child runs in the background and reports after the parent turn
+ * ends. Wait for its report (and the parent to go idle again) before grading.
+ */
+async function waitForSubagentReport(sessionBaseline: string[]): Promise<void> {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const added = (await listSessionPaths()).filter((sessionPath) => !sessionBaseline.includes(sessionPath));
+    let reported = false;
+    for (const sessionPath of added) {
+      const raw = await browser.executeObsidian(({ app }, target) => app.vault.adapter.read(target), sessionPath);
+      if (raw.includes("<subagent_report")) reported = true;
+    }
+    if (reported && !(await anyTurnInFlight())) return;
+    if (Date.now() > deadline) throw new Error("subagent report did not arrive within 120 s");
+    await browser.pause(500);
+  }
 }
 
 async function assistantBubbleCount(): Promise<number> {

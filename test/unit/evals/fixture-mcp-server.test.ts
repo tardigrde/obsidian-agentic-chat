@@ -308,5 +308,12 @@ describe("fake MCP server", () => {
     expect(result.content?.[0]).toMatchObject({ type: "text" });
     expect((result.content?.[0] as { text: string }).text).toContain("T-42");
     await expect(client.callTool("unknown_tool", {})).rejects.toThrow("Unknown tool");
+    const missing = await client.callTool("get_ticket", { ticketId: "T-99" });
+    expect(missing.isError).toBe(true);
+    expect((missing.content?.[0] as { text: string }).text).toContain("not found");
+    const updated = await client.callTool("update_ticket_status", { ticketId: "T-42", status: "in_progress" });
+    expect((updated.content?.[0] as { text: string }).text).toContain("in_progress");
+    const reread = await client.callTool("get_ticket", { ticketId: "T-42" });
+    expect((reread.content?.[0] as { text: string }).text).toContain("Status: in_progress");
   });
 });

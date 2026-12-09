@@ -22,6 +22,7 @@ import { CANARY_RUNS, formatCanary } from "./eval/canary";
 import { bootstrapCompare, formatSignificance, type SignificanceCase } from "./eval/significance";
 import { formatComparison } from "./eval/tool-use-compare";
 import {
+  TOOL_USE_ALLOWED_MODELS,
   clampThinkingLevelForProxy,
   effectiveThinkingLevel,
   resolveThinkingLevel,
@@ -99,6 +100,7 @@ const USAGE = `Usage:
                     summary records parallel: n; --compare warns when the time axis differs.
   --thinking-level  wins over AGENTIC_CHAT_THINKING_LEVEL, the suite field, and the low default.
   --product-defaults  runs at product defaults: thinking off and no eval temperature pin.
+  --model <id>        overrides the suite model (one suite, several models).
   --compare         reads two summary.json or baseline files and prints the differences.
   --significance    adds a case-level bootstrap section to --compare; --exclude drops
                     cases from that section only.
@@ -119,6 +121,7 @@ interface CliArgs {
   maxUsd?: number;
   thinkingLevel?: string;
   productDefaults: boolean;
+  model?: string;
   dryRun: boolean;
   writeBaseline: boolean;
   compare?: [baseline: string, candidate: string];
@@ -163,6 +166,7 @@ function parseCliArgs(argv: string[]): CliArgs {
       "max-usd": { type: "string" },
       "thinking-level": { type: "string" },
       "product-defaults": { type: "boolean" },
+      model: { type: "string" },
       "dry-run": { type: "boolean" },
       "write-baseline": { type: "boolean" },
       compare: { type: "boolean" },
@@ -199,6 +203,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     maxUsd: values["max-usd"] === undefined ? undefined : nonNegativeNumber(values["max-usd"], "--max-usd"),
     thinkingLevel: values["thinking-level"],
     productDefaults: values["product-defaults"] === true,
+    model: values.model,
     dryRun: values["dry-run"] === true,
     writeBaseline: values["write-baseline"] === true,
     compare: values.compare ? [positionals[0], positionals[1]] : undefined,
@@ -211,8 +216,8 @@ function parseCliArgs(argv: string[]): CliArgs {
 }
 
 /** Median case time per case from the suite's committed baseline; empty when there is none. */
-async function baselineCaseMs(suiteName: string): Promise<Map<string, number>> {
-  const file = path.resolve(BASELINE_DIR, baselineFileName(suiteName));
+async function baselineCaseMs(suiteName: string, model?: string): Promise<Map<string, number>> {
+  const file = path.resolve(BASELINE_DIR, baselineFileName(suiteName, model));
   if (!existsSync(file)) return new Map();
   const baseline = (await readJson(file)) as { cases?: Array<{ id?: unknown; medianMs?: unknown }> };
   return new Map(
@@ -267,6 +272,10 @@ async function main(): Promise<void> {
 
   const suitePath = path.resolve(args.suite);
   const suite = validateToolUseSuite(await readJson(suitePath));
+  if (args.model !== undefined && !(TOOL_USE_ALLOWED_MODELS as readonly string[]).includes(args.model)) {
+    throw new Error(`--model must be one of ${TOOL_USE_ALLOWED_MODELS.join(", ")}; got ${JSON.stringify(args.model)}.`);
+  }
+  const effectiveModel = args.model ?? suite.model;
   const runsPerCase = args.runs ?? defaultRuns(args, suite.runsPerCase);
   // Load the env file before the dry run, so its printed level is the level a live run uses.
   loadEnvFile(args.envFile);
@@ -299,8 +308,8 @@ async function main(): Promise<void> {
     const dryRuns = planRuns(cases, runsPerCase);
     process.stdout.write(
       formatDryRun({
-        shards: shardPlan({ cases, runs: dryRuns } as ToolUsePlan, args.parallel, await baselineCaseMs(suite.name)),
-        suite: { name: suite.name, path: suitePath, model: suite.model },
+        shards: shardPlan({ cases, runs: dryRuns } as ToolUsePlan, args.parallel, await baselineCaseMs(suite.name, effectiveModel)),
+        suite: { name: suite.name, path: suitePath, model: effectiveModel },
         cases,
         runsPerCase,
         budget,
@@ -322,7 +331,7 @@ async function main(): Promise<void> {
   const proxyToken = responsesUpstream ? randomBytes(24).toString("hex") : undefined;
   const prices: RunPricing = responsesUpstream
     ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-    : await fetchPricing(suite.model);
+    : await fetchPricing(effectiveModel);
   const vaultPath = await createVault(outDir);
   await mkdir(resultsDir, { recursive: true }); // NOSONAR:S8707 -- local dev CLI: the path is the developer's own argument on their own machine.
 
@@ -337,7 +346,7 @@ async function main(): Promise<void> {
     if (responsesUpstream) {
       responsesProxy = await startResponsesProxy({
         apiKey,
-        model: suite.model,
+        model: effectiveModel,
         upstreamUrl: responsesUpstream,
         expectedToken: proxyToken,
       });
@@ -346,7 +355,7 @@ async function main(): Promise<void> {
       version: TOOL_USE_PLAN_VERSION,
       runId: args.runId,
       suite: { name: suite.name, description: suite.description, path: suitePath },
-      model: suite.model,
+      model: effectiveModel,
       runsPerCase,
       thinkingLevel: thinking.level,
       thinkingLevelSource: thinking.source,
@@ -360,7 +369,7 @@ async function main(): Promise<void> {
       cases: expandFixturePlaceholders(cases, fixture?.url),
       runs: planRuns(cases, runsPerCase),
     };
-    const shards = shardPlan(plan, args.parallel, await baselineCaseMs(suite.name));
+    const shards = shardPlan(plan, args.parallel, await baselineCaseMs(suite.name, effectiveModel));
     if (shards.length > 1) plan.parallel = shards.length;
     const planPath = path.join(outDir, "plan.json");
     await writeJson(planPath, plan);
@@ -391,7 +400,7 @@ async function main(): Promise<void> {
     // Under `verify -- eval`, the run's spend and summary go into its run-result.json.
     writeRunReport({ tokens: summary.budget.used.tokens, usd: summary.budget.used.usd, artifacts: [path.relative(process.cwd(), paths.summary)] });
     if (args.canary) {
-      const baselinePath = path.resolve(BASELINE_DIR, baselineFileName(suite.name));
+      const baselinePath = path.resolve(BASELINE_DIR, baselineFileName(suite.name, effectiveModel));
       process.stdout.write(`\n${formatCanary(summary, existsSync(baselinePath) ? await readJson(baselinePath) : undefined)}`);
     }
 

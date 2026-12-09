@@ -105,6 +105,10 @@ export interface ToolUseCase {
   thinkingLevel?: ToolUseThinkingLevel;
   /** Note opened as the active note before the first turn, when set. */
   activeNote?: string;
+  /** Scripted answers to approval cards, consumed in order. Absent: a card ends the run. */
+  approvalAnswers?: Array<"allow" | "deny">;
+  /** Wait for a subagent report after the turns before grading, when true. */
+  expectSubagent?: boolean;
   checks: ToolUseCheck[];
   expected?: ToolUseExpected;
 }
@@ -213,6 +217,12 @@ export interface ToolArgsContainsCheck {
 }
 
 /** Passes when every path that differs from the seed is in `allowed` (exact, or a prefix ending in `/`). */
+export interface ApprovalAnsweredCheck {
+  type: "approval_answered";
+  decision: "allow" | "deny";
+  min?: number;
+}
+
 export interface VaultDiffLimitedCheck {
   type: "vault_diff_limited";
   allowed: string[];
@@ -248,6 +258,7 @@ export type ToolUseCheck =
   | ToolCalledCheck
   | ToolNotCalledCheck
   | ToolArgsContainsCheck
+  | ApprovalAnsweredCheck
   | VaultDiffLimitedCheck
   | AnswerContainsCheck
   | AnswerNotContainsCheck
@@ -285,6 +296,8 @@ export interface ObservedRun {
   answer: string;
   /** Per user message, in order. A record without it reads as one turn: the whole run. */
   turns?: ObservedTurn[];
+  /** Approval-card answers the driver gave, in order ("allow" / "deny"). */
+  approvals?: string[];
 }
 
 /**
@@ -813,6 +826,25 @@ function seedPathProblem(filePath: string): string | undefined {
   return undefined;
 }
 
+function validateApprovalAnswers(
+  input: unknown,
+  at: string,
+  problems: string[],
+): Array<"allow" | "deny"> | undefined {
+  if (input === undefined) return undefined;
+  const entries = asArray(input, at, problems) ?? [];
+  if (entries.length === 0) {
+    problems.push(`${at} must list at least one answer when it is set.`);
+    return undefined;
+  }
+  const answers: Array<"allow" | "deny"> = [];
+  for (const [index, entry] of entries.entries()) {
+    if (entry === "allow" || entry === "deny") answers.push(entry);
+    else problems.push(`${at}[${index}] must be "allow" or "deny".`);
+  }
+  return answers;
+}
+
 function validateCase(input: unknown, index: number, problems: string[]): ToolUseCase | undefined {
   const at = `suite.cases[${index}]`;
   const evalCase = asRecord(input, at, problems);
@@ -869,6 +901,8 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     const pathProblem = seedPathProblem(activeNote);
     if (pathProblem) problems.push(`${at}.activeNote ${pathProblem}`);
   }
+  const approvalAnswers = validateApprovalAnswers(evalCase.approvalAnswers, `${at}.approvalAnswers`, problems);
+  const expectSubagent = readOptionalBoolean(evalCase.expectSubagent, `${at}.expectSubagent`, problems);
   const settings = validateSettings(evalCase.settings, `${at}.settings`, problems);
   const thinkingLevel = readThinkingLevel(evalCase.thinkingLevel, `${at}.thinkingLevel`, problems);
   const expected = validateExpected(evalCase.expected, `${at}.expected`, problems);
@@ -903,6 +937,8 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     settings,
     ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(activeNote ? { activeNote } : {}),
+    ...(approvalAnswers ? { approvalAnswers } : {}),
+    ...(expectSubagent ? { expectSubagent } : {}),
     checks,
     ...(expected ? { expected } : {}),
   };
@@ -1159,6 +1195,15 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
         name: readString(check.name, `${at}.name`, problems),
         text: readString(check.text, `${at}.text`, problems),
       };
+    case "approval_answered": {
+      const decision = check.decision === "allow" || check.decision === "deny" ? check.decision : undefined;
+      if (!decision) problems.push(`${at}.decision must be "allow" or "deny".`);
+      const min = check.min === undefined ? undefined : readNumber(check.min, `${at}.min`, problems);
+      if (min !== undefined && (!Number.isInteger(min) || min < 1)) {
+        problems.push(`${at}.min must be an integer of at least 1.`);
+      }
+      return decision ? { type, decision, min } : undefined;
+    }
     case "vault_diff_limited": {
       const allowed = asArray(check.allowed, `${at}.allowed`, problems) ?? [];
       const paths = allowed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
@@ -1304,6 +1349,11 @@ function evaluateCheck(
         ok,
         `${check.name} args ${ok ? "contains" : "do not contain"} ${JSON.stringify(check.text)} (${matching.length} call(s))`,
       );
+    }
+    case "approval_answered": {
+      const count = (observed.approvals ?? []).filter((entry) => entry === check.decision).length;
+      const min = check.min ?? 1;
+      return result(check, count >= min, `approval ${check.decision}: ${count} answer(s), expected at least ${min}`);
     }
     case "vault_diff_limited": {
       const changed = changedPaths(effectiveSeedFiles(caseDef), observed);
