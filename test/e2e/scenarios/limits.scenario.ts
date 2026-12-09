@@ -28,6 +28,8 @@ export const skillDenyHidesList: Scenario = {
 export const skillListShownByDefault: Scenario = {
   id: "CMD-skill-list-shown-by-default",
   claims: [],
+  // Settings patches persist across scenarios in one session; turn builtins back on after the scenario above.
+  settings: { plugins: { enabled: { builtins: true } } },
   vault: {},
   turns: [text("I have skills.")],
   act: async () => {
