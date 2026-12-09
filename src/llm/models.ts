@@ -231,9 +231,12 @@ function catalogValues(map: CompactModelInfo["tlm"]): Partial<Record<ThinkingLev
 function catalogAnswer(info: CompactModelInfo): CapabilityAnswer {
   const map = info.tlm;
   const levels = map ? THINKING_LEVEL_ORDER.filter((level) => level !== "off" && typeof map[level] === "string") : undefined;
+  const deWord = typeof info.de === "string" ? info.de.toLowerCase() : undefined;
+  const defaultLevel = deWord ? levels?.find((level) => level === deWord) : undefined;
   return {
     reasoning: info.re === 1 ? "yes" : "no",
     ...(levels?.length ? { levels, canDisable: typeof map?.off === "string", values: catalogValues(map) } : {}),
+    ...(defaultLevel ? { defaultLevel } : {}),
     contextWindow: info.c,
     maxOutput: info.m,
     ...(info.im !== undefined ? { image: info.im === 1 } : {}),

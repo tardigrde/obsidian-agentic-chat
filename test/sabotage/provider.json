@@ -48,5 +48,14 @@
     "path": "src/llm/capabilities.ts",
     "old": "  const accepted = levels?.filter((level) => !rejected.has(String(level).toLowerCase()));",
     "new": "  const accepted = levels;"
+  },
+  {
+    "id": "MODEL-catalog-default-effort-dropped",
+    "claim": "OPEN-10",
+    "fix": "a7fb2e07 (#616)",
+    "bug": "The catalog default_effort is dropped, so the effort knob labels a catalog model plain 'default' although the catalog names its default effort level.",
+    "path": "src/llm/models.ts",
+    "old": "    ...(defaultLevel ? { defaultLevel } : {}),",
+    "new": "    ...(defaultLevel ? {} : {}),"
   }
 ]

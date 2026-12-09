@@ -48,6 +48,7 @@ const catalogPayload = {
       architecture: { input_modalities: ["text", "image"] },
       pricing: { prompt: "0.0000001", completion: "0.0000004" },
       supported_parameters: ["tools"],
+      reasoning: { supported_efforts: ["high"], default_effort: "high" },
     },
     {
       id: "deepseek/deepseek-v4-pro",
@@ -101,12 +102,27 @@ describe("model catalog from an older release (U4 #6)", () => {
     await vi.advanceTimersByTimeAsync(CATALOG_RETRY_DELAYS_MS[0]);
     await waitForCatalogFetchForTests();
     expect(requestUrl).toHaveBeenCalledTimes(2);
-    const written = JSON.parse(adapter.files.get(FILE) ?? "{}") as { version?: number; models: Record<string, { im?: number }> };
-    expect(written.version).toBe(3);
+    const written = JSON.parse(adapter.files.get(FILE) ?? "{}") as { version?: number; models: Record<string, { im?: number; de?: string }> };
+    expect(written.version).toBe(4);
     expect(written.models["deepseek/deepseek-v4-pro"]?.im).toBe(0);
+    // The catalog default effort survives compaction into the cache file (#593 B10).
+    expect(written.models["deepseek/deepseek-v4.1-flash-1017"]?.de).toBe("high");
     expect(modelCatalogStatus()).toMatchObject({ outdated: false, lastError: null, failedAttempts: 0 });
     // A known text-only model stays text-only.
     expect(buildModel(config("deepseek/deepseek-v4-pro")).input).toEqual(["text"]);
+  });
+
+  it("a version 3 file is outdated after the default-effort bump (#593 B10)", async () => {
+    requestUrl.mockResolvedValue({ status: 503, json: {} });
+    const v3 = JSON.stringify({
+      version: 3,
+      fetchedAt: Date.now(),
+      models: { "x/model": { id: "x/model", n: "x", c: 1000, m: 100, pi: 0, po: 0, pr: 0, pw: 0, t: 1, re: 1, tlm: null } },
+    });
+    const adapter = new FakeAdapter({ [FILE]: v3 });
+    await loadPricingCacheFromFileForTests(adapter as unknown as DataAdapter, FILE);
+    await waitForCatalogFetchForTests();
+    expect(modelCatalogStatus()).toMatchObject({ outdated: true, models: 1 });
   });
 
   it("OpenAI-compatible and Ollama always allow images; the provider answers", () => {

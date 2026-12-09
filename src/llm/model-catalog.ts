@@ -18,6 +18,8 @@ export interface ParsedModel {
   /** Pricing-cache heuristic: reasoning metadata or an explicit parameter. */
   reasoningMetadata: boolean;
   thinkingLevelMap: Record<ThinkingLevel, string | null> | null;
+  /** Catalog `reasoning.default_effort` word, for the effort label only (#593 B10). */
+  defaultEffort: string | null;
   /** `architecture.input_modalities` (for example `["text", "image"]`); empty when unknown. */
   inputModalities: string[];
 }
@@ -28,7 +30,7 @@ interface ModelListItem {
   context_length?: number;
   supported_parameters?: string[];
   supports_reasoning?: boolean;
-  reasoning?: { supported_efforts?: string[] | null } | null;
+  reasoning?: { supported_efforts?: string[] | null; default_effort?: string } | null;
   pricing?: Record<string, string>;
   top_provider?: Record<string, unknown>;
   architecture?: { input_modalities?: unknown } | null;
@@ -89,6 +91,7 @@ function parseModel(model: ModelListItem): ParsedModel {
     supportsReasoning: modelSupportsReasoning(model),
     reasoningMetadata: Boolean(reasoning) || supportedParameters.includes("reasoning"),
     thinkingLevelMap: buildThinkingLevelMap(reasoning),
+    defaultEffort: typeof reasoning?.default_effort === "string" ? reasoning.default_effort : null,
     inputModalities: inputModalities(model),
   };
 }

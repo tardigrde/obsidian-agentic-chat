@@ -15,11 +15,12 @@ export interface CompactModelInfo {
   t: 0 | 1; // supports tools
   re: 0 | 1; // supports reasoning
   tlm: Record<ThinkingLevel, string | null> | null; // thinkingLevelMap
+  de?: string; // default effort word (reasoning.default_effort), label only (#593 B10)
   im?: 0 | 1; // accepts image input (architecture.input_modalities)
 }
 
 /** Bumped when CompactModelInfo gains a field; an older cache file is refetched. */
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 
 interface PricingCache {
   version?: number;
@@ -287,6 +288,7 @@ function compactifyModels(models: ParsedModel[]): Record<string, CompactModelInf
       t: model.supportsTools ? 1 : 0,
       re: model.reasoningMetadata ? 1 : 0,
       tlm: model.thinkingLevelMap,
+      ...(model.defaultEffort ? { de: model.defaultEffort } : {}),
       im: model.inputModalities.includes("image") ? 1 : 0,
     };
   }

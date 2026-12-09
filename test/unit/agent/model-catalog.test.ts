@@ -22,7 +22,7 @@ const FIXTURES: Fixture[] = [
       },
       top_provider: { max_completion_tokens: 8_192 },
       supported_parameters: ["tools", "reasoning"],
-      reasoning: { supported_efforts: ["low", "High", "unknown"] },
+      reasoning: { supported_efforts: ["low", "High", "unknown"], default_effort: "High" },
     },
     expected: {
       id: "moonshotai/kimi-k2.6",
@@ -34,6 +34,7 @@ const FIXTURES: Fixture[] = [
       supportsReasoning: true,
       reasoningMetadata: true,
       thinkingLevelMap: { low: "low", high: "High" } as ParsedModel["thinkingLevelMap"],
+      defaultEffort: "High",
     },
   },
   {
@@ -55,6 +56,7 @@ const FIXTURES: Fixture[] = [
       // Pricing keeps its old heuristic: supports_reasoning alone is not metadata.
       reasoningMetadata: false,
       thinkingLevelMap: null,
+      defaultEffort: null,
     },
   },
   {
@@ -74,6 +76,7 @@ const FIXTURES: Fixture[] = [
       supportsReasoning: true,
       reasoningMetadata: true,
       thinkingLevelMap: { medium: "medium" } as ParsedModel["thinkingLevelMap"],
+      defaultEffort: null,
     },
   },
   {
@@ -89,6 +92,7 @@ const FIXTURES: Fixture[] = [
       supportsReasoning: false,
       reasoningMetadata: false,
       thinkingLevelMap: null,
+      defaultEffort: null,
     },
   },
 ];
