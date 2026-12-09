@@ -110,8 +110,10 @@
     "VAULT-tool-path-prototype-key",
     "WIRE-l1-root-endpoint-api",
     "WIRE-l2-no-usage-after-stream-options-400",
+    "WIRE-l3-timeout-not-retried",
     "WIRE-l4-no-finish-reason",
     "WIRE-l5-content-array",
-    "WIRE-l6-choice-without-message"
+    "WIRE-l6-choice-without-message",
+    "WIRE-sc2-retry-after-ignored"
   ]
 }
