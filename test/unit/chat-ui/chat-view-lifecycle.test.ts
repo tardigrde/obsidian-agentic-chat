@@ -213,7 +213,8 @@ describe("ChatView async lifecycle", () => {
     let sessionToken = "session-a";
     const sendPrompt = vi.fn(async () => {});
     const reportSessionChanged = vi.fn();
-    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0 };
+    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0, setSelectionRange: vi.fn() };
+    const renderOutgoingUserMessage = vi.fn();
     const view = chatViewHarness({
       app: {},
       activeNotePath: null,
@@ -221,8 +222,11 @@ describe("ChatView async lifecycle", () => {
       activeTabIndex: 0,
       inputEl,
       clearEmptyState: vi.fn(),
-      renderOutgoingUserMessage: vi.fn(),
+      renderOutgoingUserMessage,
       showServiceError: vi.fn(),
+      // Restoring the unsent text goes through the composer, which syncs chrome and hides the menu (#579).
+      syncChrome: vi.fn(),
+      menu: { hide: vi.fn() },
     }) as ChatViewHarness;
     const service: FakeService = {
       // Sampled right before the context build: another session takes over
@@ -247,6 +251,49 @@ describe("ChatView async lifecycle", () => {
     expect(reportSessionChanged).toHaveBeenCalledTimes(1);
     // The send did not happen, so its text is back in the composer.
     expect(inputEl.value).toBe("stale prompt");
+    // And no bubble was rendered for a send that never started (#579).
+    expect(renderOutgoingUserMessage).not.toHaveBeenCalled();
+  });
+
+  it("renders the outgoing bubble only when the service accepts the send (#579)", async () => {
+    let onAccepted: (() => void) | undefined;
+    // A blocked service resolves without invoking the acceptance callback.
+    const sendPrompt = vi.fn(async (_prompt: string, _images: unknown[], _token?: string, accepted?: () => void) => {
+      onAccepted = accepted;
+    });
+    const renderOutgoingUserMessage = vi.fn();
+    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0, setSelectionRange: vi.fn() };
+    const view = chatViewHarness({
+      app: {},
+      activeNotePath: null,
+      closed: false,
+      activeTabIndex: 0,
+      inputEl,
+      clearEmptyState: vi.fn(),
+      renderOutgoingUserMessage,
+      renderChips: vi.fn(),
+      showServiceError: vi.fn(),
+      syncChrome: vi.fn(),
+      menu: { hide: vi.fn() },
+    }) as ChatViewHarness;
+    const service: FakeService = {
+      queuedUserTexts: vi.fn(() => []),
+      getMessages: vi.fn(() => []),
+      isPathIgnored: vi.fn(() => false),
+      supportsImages: vi.fn(() => false),
+      getSessionToken: () => "session-a",
+      reportSessionChanged: vi.fn(),
+      initialize: vi.fn(async () => {}),
+      sendPrompt,
+    };
+    view.tabs = [chatTab(service)];
+
+    await view.sendPrompt("hello there");
+
+    expect(renderOutgoingUserMessage).not.toHaveBeenCalled();
+    onAccepted?.();
+    expect(renderOutgoingUserMessage).toHaveBeenCalledTimes(1);
+    expect(renderOutgoingUserMessage).toHaveBeenCalledWith("hello there", [], []);
   });
 
   it("sends the first prompt when a fresh service creates its session during initialization", async () => {
@@ -313,7 +360,7 @@ describe("ChatView async lifecycle", () => {
     let sessionToken = "session-a";
     const steerPrompt = vi.fn(async () => {});
     const reportSessionChanged = vi.fn();
-    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0 };
+    const inputEl = { value: "", style: {} as Record<string, string>, scrollHeight: 0, setSelectionRange: vi.fn() };
     const view = chatViewHarness({
       app: {},
       activeNotePath: null,
@@ -323,6 +370,9 @@ describe("ChatView async lifecycle", () => {
       clearEmptyState: vi.fn(),
       showServiceError: vi.fn(),
       statusEl: { setText: vi.fn() },
+      // Restoring the undelivered steering goes through the composer (#579).
+      syncChrome: vi.fn(),
+      menu: { hide: vi.fn() },
     }) as ChatViewHarness & {
       steerActiveTurn: (text: string) => Promise<void>;
       statusEl: { setText: ReturnType<typeof vi.fn> };

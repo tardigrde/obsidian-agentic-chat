@@ -253,7 +253,8 @@ describe("ChatView retry", () => {
     await view.retryLast();
 
     expect(sendPrompt).toHaveBeenCalledTimes(1);
-    expect(sendPrompt).toHaveBeenCalledWith("what is in this picture?", [IMAGE], "session-a");
+    // The bubble renders from the acceptance callback, so the retry passes one (#579).
+    expect(sendPrompt).toHaveBeenCalledWith("what is in this picture?", [IMAGE], "session-a", expect.any(Function));
   });
 
   it("does not send a retry into a session swapped while truncate is pending", async () => {

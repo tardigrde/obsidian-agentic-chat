@@ -20,6 +20,8 @@ export interface ChatTurnComposerPort {
   pushHistory(text: string): void;
   clearQueuedPrompt(): void;
   endEditing(restoreDraft: boolean): void;
+  /** Restore text through the composer (chrome sync, caret, autogrow), never by writing the field directly (#579). */
+  setComposerValueQuiet(value: string): void;
   readonly editIndex: number | null;
 }
 
@@ -252,13 +254,15 @@ export class ChatTurn {
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
         accepted = true;
+        // The bubble renders only on acceptance (#579): a blocked send (no key, spend cap,
+        // session changed) must leave no bubble and no pending slot in the transcript counter.
+        // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
+        if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);
         if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
       };
       if (kind === "send") {
-        // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
-        this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);
         await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);
       } else {
         this.deps.statusEl().setText("Queued for the active turn.");
@@ -281,10 +285,8 @@ export class ChatTurn {
    */
   private restoreUnsentText(tab: ChatTab, text: string): void {
     if (!this.deps.isLiveTab(tab)) return;
-    const input = this.deps.inputEl();
-    if (input.value.trim() !== "") return;
-    input.value = text;
-    autoGrow(input);
+    if (this.deps.inputEl().value.trim() !== "") return;
+    this.deps.composer().setComposerValueQuiet(text);
   }
 
   /** Re-run the conversation's last user turn (inline "Ask again" action). */
@@ -336,9 +338,11 @@ export class ChatTurn {
       return;
     }
     this.deps.clearEmptyState();
-    // A retried image turn shows the same thumbnails it sends (#250).
-    this.deps.renderOutgoingUserMessage(display, [], images);
-    await service.sendPrompt(prompt, images, sessionToken);
+    // A retried image turn shows the same thumbnails it sends (#250). The bubble renders only
+    // on acceptance, like a blocked send (#579): a refused retry leaves no bubble or counter slot.
+    await service.sendPrompt(prompt, images, sessionToken, () => {
+      if (this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(display, [], images);
+    });
     if (!this.deps.isLiveTab(tab)) return;
     this.deps.showServiceError();
   }
