@@ -87,11 +87,14 @@ export function createEditTool(
         normalizeMutablePath(isIgnored, pluginsFolder, raw);
         const { path, file } = getVisibleVaultFile(app, isIgnored, raw);
         const result = applyExactEditsPartial(await app.vault.cachedRead(file), edits as Parameters<typeof applyExactEditsPartial>[1]);
-        // Some edits may fail and others apply (partial apply stays); a call where none applies cannot work.
+        // A batch that only partly applies refuses whole: the approval card carries
+        // no diff for it, so the user cannot review a partial change (V2).
         // The reason names no file text (the edit result's "closest line" hints quote the note).
-        if (result.applied.length === 0) {
+        if (result.failed.length > 0) {
           const kinds = [...new Set(result.failed.map((failure) => editFailureKind(failure.error)))].join("; ");
-          return `None of the ${edits.length} edit(s) can be applied to ${path}: ${kinds}. Read the file again, then retry with text that is in it exactly once.`;
+          return result.applied.length === 0
+            ? `None of the ${edits.length} edit(s) can be applied to ${path}: ${kinds}. Read the file again, then retry with text that is in it exactly once.`
+            : `${result.failed.length} of ${edits.length} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then retry with text that is in it exactly once.`;
         }
         return null;
       } catch (error) {
