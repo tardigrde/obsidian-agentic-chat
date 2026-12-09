@@ -1,0 +1,294 @@
+/**
+ * Loopback translator between the plugin's completions requests and a
+ * Responses-only endpoint (the Meta API during its free-token week).
+ *
+ * The plugin speaks chat-completions to this proxy; the proxy speaks
+ * Responses upstream. The real API key lives only in this process: the
+ * plugin settings get a placeholder, and this server binds loopback
+ * only, unlike the fixture servers, because it forwards a billed key.
+ * Translation is a whitelist: the endpoint rejects unknown parameters
+ * with 400, so only mapped fields cross.
+ */
+
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+export interface MetaProxy {
+  /** Base URL for the plugin settings, including the `/v1` path. */
+  url: string;
+  port: number;
+  close: () => Promise<void>;
+}
+
+export interface MetaProxyOptions {
+  apiKey: string;
+  /** Full upstream endpoint, for example `https://api.meta.ai/v1/responses`. */
+  upstreamUrl: string;
+  model: string;
+  fetchImpl?: typeof fetch;
+  port?: number;
+}
+
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 180_000;
+const REASONING_EFFORTS = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (isRecord(part) && typeof part["text"] === "string" ? part["text"] : ""))
+    .join("");
+}
+
+function userContent(content: unknown): Array<Record<string, unknown>> {
+  if (typeof content === "string") return [{ type: "input_text", text: content }];
+  if (!Array.isArray(content)) return [];
+  const parts: Array<Record<string, unknown>> = [];
+  for (const part of content) {
+    if (!isRecord(part)) continue;
+    if (part["type"] === "text" && typeof part["text"] === "string") {
+      parts.push({ type: "input_text", text: part["text"] });
+    } else if (part["type"] === "image_url" && isRecord(part["image_url"]) && typeof part["image_url"]["url"] === "string") {
+      parts.push({ type: "input_image", image_url: part["image_url"]["url"] });
+    }
+  }
+  return parts;
+}
+
+function functionCallItem(call: unknown, fallbackId: string): Record<string, unknown> | undefined {
+  if (!isRecord(call)) return undefined;
+  const fn = isRecord(call["function"]) ? call["function"] : call;
+  const name = typeof fn["name"] === "string" ? fn["name"] : undefined;
+  if (!name) return undefined;
+  const args = fn["arguments"];
+  return {
+    type: "function_call",
+    call_id: typeof call["id"] === "string" ? call["id"] : fallbackId,
+    name,
+    arguments: typeof args === "string" ? args : JSON.stringify(args ?? {}),
+  };
+}
+
+/** Map one completions request body to a Responses request body. Throws on a malformed body. */
+export function completionsToResponses(body: unknown): Record<string, unknown> {
+  if (!isRecord(body)) throw new Error("request body must be a JSON object");
+  const messages = Array.isArray(body["messages"]) ? body["messages"] : [];
+  const input: Array<Record<string, unknown>> = [];
+  messages.forEach((message, at) => {
+    if (!isRecord(message)) return;
+    const role = message["role"];
+    if (role === "system" || role === "developer") {
+      input.push({ role, content: [{ type: "input_text", text: textOf(message["content"]) }] });
+    } else if (role === "user") {
+      input.push({ role: "user", content: userContent(message["content"]) });
+    } else if (role === "assistant") {
+      const text = textOf(message["content"]);
+      if (text) input.push({ role: "assistant", content: [{ type: "output_text", text }] });
+      const calls = Array.isArray(message["tool_calls"]) ? message["tool_calls"] : [];
+      calls.forEach((call, index) => {
+        const item = functionCallItem(call, `call_${at}_${index}`);
+        if (item) input.push(item);
+      });
+    } else if (role === "tool" || role === "function") {
+      input.push({
+        type: "function_call_output",
+        call_id: typeof message["tool_call_id"] === "string" ? message["tool_call_id"] : String(message["name"] ?? ""),
+        output: textOf(message["content"]),
+      });
+    }
+  });
+
+  const tools: Array<Record<string, unknown>> = [];
+  for (const tool of Array.isArray(body["tools"]) ? body["tools"] : []) {
+    if (!isRecord(tool) || tool["type"] !== "function") continue;
+    const fn = isRecord(tool["function"]) ? tool["function"] : tool;
+    if (typeof fn["name"] !== "string") continue;
+    tools.push({
+      type: "function",
+      name: fn["name"],
+      ...(typeof fn["description"] === "string" ? { description: fn["description"] } : {}),
+      ...(isRecord(fn["parameters"]) ? { parameters: fn["parameters"] } : {}),
+    });
+  }
+
+  const toolChoice = ((): unknown => {
+    const choice = body["tool_choice"];
+    if (typeof choice === "string") return choice;
+    if (isRecord(choice) && choice["type"] === "function") {
+      const fn = isRecord(choice["function"]) ? choice["function"] : choice;
+      if (typeof fn["name"] === "string") return { type: "function", name: fn["name"] };
+    }
+    return undefined;
+  })();
+
+  const effort = typeof body["reasoning_effort"] === "string" ? body["reasoning_effort"] : undefined;
+  const maxTokens = typeof body["max_tokens"] === "number" ? body["max_tokens"] : body["max_completion_tokens"];
+  return {
+    model: typeof body["model"] === "string" ? body["model"] : "",
+    input,
+    stream: false,
+    ...(tools.length > 0 ? { tools } : {}),
+    ...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
+    ...(typeof body["temperature"] === "number" ? { temperature: body["temperature"] } : {}),
+    ...(typeof body["top_p"] === "number" ? { top_p: body["top_p"] } : {}),
+    ...(effort !== undefined && REASONING_EFFORTS.has(effort) ? { reasoning: { effort } } : {}),
+    ...(typeof maxTokens === "number" && maxTokens > 0 ? { max_output_tokens: maxTokens } : {}),
+  };
+}
+
+/** Map one Responses JSON body back to a completions body the plugin library reads. */
+export function responsesToCompletions(doc: unknown, requestedModel: string): Record<string, unknown> {
+  if (!isRecord(doc)) throw new Error("upstream answer must be a JSON object");
+  const textParts: string[] = [];
+  const toolCalls: Array<Record<string, unknown>> = [];
+  for (const item of Array.isArray(doc["output"]) ? doc["output"] : []) {
+    if (!isRecord(item)) continue;
+    if (item["type"] === "message") {
+      for (const part of Array.isArray(item["content"]) ? item["content"] : []) {
+        if (isRecord(part) && typeof part["text"] === "string") textParts.push(part["text"]);
+      }
+    } else if (item["type"] === "function_call") {
+      const mapped = functionCallItem(
+        { id: item["call_id"], function: { name: item["name"], arguments: item["arguments"] } },
+        typeof item["id"] === "string" ? item["id"] : "call_upstream",
+      );
+      if (mapped) {
+        toolCalls.push({
+          id: mapped["call_id"],
+          type: "function",
+          function: { name: mapped["name"], arguments: mapped["arguments"] },
+        });
+      }
+    }
+  }
+  const usage = isRecord(doc["usage"]) ? doc["usage"] : {};
+  const promptTokens = typeof usage["input_tokens"] === "number" ? usage["input_tokens"] : 0;
+  const completionTokens = typeof usage["output_tokens"] === "number" ? usage["output_tokens"] : 0;
+  const totalTokens = typeof usage["total_tokens"] === "number" ? usage["total_tokens"] : promptTokens + completionTokens;
+  const text = textParts.join("");
+  return {
+    id: typeof doc["id"] === "string" ? doc["id"] : "chatcmpl-meta-proxy",
+    object: "chat.completion",
+    created: Math.floor(Date.now() / 1000),
+    model: typeof doc["model"] === "string" ? doc["model"] : requestedModel,
+    choices: [
+      {
+        index: 0,
+        message: {
+          role: "assistant",
+          content: toolCalls.length > 0 && !text ? null : text,
+          ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+        },
+        finish_reason:
+          toolCalls.length > 0 ? "tool_calls" : doc["status"] === "incomplete" ? "length" : "stop",
+      },
+    ],
+    usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: totalTokens },
+  };
+}
+
+function sendJson(response: ServerResponse, status: number, doc: unknown): void {
+  const body = JSON.stringify(doc);
+  response.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+  response.end(body);
+}
+
+function sendError(response: ServerResponse, status: number, message: string): void {
+  sendJson(response, status, { error: { message, type: "proxy_error" } });
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > MAX_BODY_BYTES) throw new Error("request body too large");
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export function startMetaProxy(options: MetaProxyOptions): Promise<MetaProxy> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const server = createServer((request, response) => {
+    void handle(request, response).catch(() => {
+      if (!response.headersSent) sendError(response, 500, "Meta proxy failed.");
+    });
+  });
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (request.method === "GET" && url.pathname.endsWith("/models")) {
+      sendJson(response, 200, {
+        object: "list",
+        data: [{ id: options.model, object: "model", created: 0, owned_by: "meta-proxy" }],
+      });
+      return;
+    }
+    if (request.method !== "POST" || !url.pathname.endsWith("/chat/completions")) {
+      sendError(response, 404, "Not found.");
+      return;
+    }
+    let completions: Record<string, unknown>;
+    try {
+      completions = completionsToResponses(JSON.parse(await readBody(request)) as unknown);
+    } catch (error) {
+      sendError(response, 400, error instanceof Error ? error.message : "Bad request body.");
+      return;
+    }
+    let upstream: Response;
+    try {
+      upstream = await fetchImpl(options.upstreamUrl, {
+        method: "POST",
+        headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify(completions),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+    } catch {
+      sendError(response, 502, "Upstream request failed.");
+      return;
+    }
+    const text = await upstream.text();
+    if (!upstream.ok) {
+      try {
+        const doc = JSON.parse(text) as Record<string, unknown>;
+        sendJson(response, upstream.status, isRecord(doc["error"]) ? { error: doc["error"] } : doc);
+      } catch {
+        sendError(response, upstream.status, "Upstream error.");
+      }
+      return;
+    }
+    try {
+      const model = typeof completions["model"] === "string" ? completions["model"] : options.model;
+      sendJson(response, 200, responsesToCompletions(JSON.parse(text) as unknown, model));
+    } catch {
+      sendError(response, 502, "Upstream answer was not a Responses body.");
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port ?? 0, "127.0.0.1", () => {
+      server.removeListener("error", reject);
+      const { port } = server.address() as AddressInfo;
+      let closing: Promise<void> | undefined;
+      resolve({
+        url: `http://127.0.0.1:${port}/v1`,
+        port,
+        close: () => {
+          closing ??= new Promise<void>((done) => {
+            server.close(() => done());
+            server.closeAllConnections();
+          });
+          return closing;
+        },
+      });
+    });
+  });
+}

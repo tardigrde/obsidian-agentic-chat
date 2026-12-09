@@ -57,6 +57,8 @@ export interface ToolUsePlan {
   fixtureBaseUrl?: string;
   /** MCP endpoint of the local fake MCP server; absent when no case needs it. */
   mcpFixtureUrl?: string;
+  /** Loopback translator base URL for a Responses-only endpoint; absent = OpenRouter. The real key never crosses into the plan. */
+  providerBaseUrl?: string;
   /**
    * Cases with the generated vault and the fixture URL already expanded. Each
    * case carries its effective `thinkingLevel` (a case pin wins over the run level).

@@ -14,7 +14,7 @@ import { MUTATING_TOOLS } from "../../src/tools/tool-contracts";
 import type { VaultSize } from "./vault-generator";
 
 export const TOOL_USE_SUITE_VERSION = 1;
-export const TOOL_USE_ALLOWED_MODELS = ["deepseek/deepseek-v4.1-flash"] as const;
+export const TOOL_USE_ALLOWED_MODELS = ["deepseek/deepseek-v4.1-flash", "muse-ember-1.1"] as const;
 const CASE_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
 export type ToolUseModel = (typeof TOOL_USE_ALLOWED_MODELS)[number];

@@ -327,6 +327,9 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       provider: string;
       openrouterApiKey: string;
       openrouterModel: string;
+      openaiCompatibleApiKey: string;
+      openaiCompatibleBaseUrl: string;
+      openaiCompatibleModel: string;
       ignoredGlobs: string;
       approval: { mutating: string; perTool: Record<string, string> };
       privacy: { allowFallbacks: boolean; denyDataCollection: boolean; requireZDR: boolean };
@@ -334,9 +337,18 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
       plugins: { enabled: Record<string, boolean>; mcpState: Record<string, Record<string, unknown>> };
     };
-    settings.provider = "openrouter";
-    settings.openrouterApiKey = config.apiKey;
-    settings.openrouterModel = config.model;
+    if (config.providerBaseUrl) {
+      // Responses-only endpoint behind the loopback translator: the key here
+      // is a placeholder; the proxy in the runner process holds the real one.
+      settings.provider = "openai-compatible";
+      settings.openaiCompatibleApiKey = config.apiKey;
+      settings.openaiCompatibleBaseUrl = config.providerBaseUrl;
+      settings.openaiCompatibleModel = config.model;
+    } else {
+      settings.provider = "openrouter";
+      settings.openrouterApiKey = config.apiKey;
+      settings.openrouterModel = config.model;
+    }
     // Sampling is fixed in the plugin now. The reasoning level comes from the
     // plan, per run (see applyCaseSettings), so a comparison names the level it used.
     settings.approval.mutating = "allow";
@@ -398,6 +410,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
   }, {
     pluginId: PLUGIN_ID,
     apiKey,
+    providerBaseUrl: plan.providerBaseUrl ?? null,
     model: plan.model,
     mcpServers: plan.mcpFixtureUrl ? [fixtureMcpServer(plan.mcpFixtureUrl)] : [],
     overridableKeys: topLevelSettingKeys(plan.cases),
