@@ -52,8 +52,8 @@
     "claim": "NONE",
     "bug": "A send that fails (no key, spend cap, session swap) no longer restores the prompt, so the user's message is lost, and a newly typed draft is overwritten.",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (input.value.trim() !== \"\") return;",
-    "new": "    if (input.value.trim() === \"\") return;"
+    "old": "    if (this.deps.inputEl().value.trim() !== \"\") return;",
+    "new": "    if (this.deps.inputEl().value.trim() === \"\") return;"
   },
   {
     "id": "UI-turn-flush-while-streaming",
