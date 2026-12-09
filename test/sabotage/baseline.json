@@ -24,6 +24,7 @@
     "LOOP-any-error-hint",
     "MCP-http-with-port",
     "MCP-loopback-prefix",
+    "MODEL-catalog-default-effort-dropped",
     "MODEL-effort-invented-levels",
     "MODEL-llamacpp-rejected-effort",
     "MODEL-lmstudio-unknown-no",

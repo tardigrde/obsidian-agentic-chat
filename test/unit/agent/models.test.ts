@@ -7,6 +7,7 @@ import {
   listOpenAICompatibleModels,
   listOpenRouterModels,
   ModelListError,
+  thinkingChoiceLabel,
   thinkingChoices,
   type ModelConfig,
 } from "../../../src/llm/models";
@@ -140,6 +141,39 @@ describe("thinkingChoices", () => {
     clearPricingCacheForTests();
     expect(thinkingChoices(config({ provider: "openai-compatible", modelId: "my-custom" }))).toEqual(["default", "low", "medium", "high"]);
     expect(thinkingChoices(config({ provider: "ollama", modelId: "qwen3" }))).toEqual(["default", "low", "medium", "high"]);
+  });
+});
+
+describe("thinkingChoiceLabel", () => {
+  it("labels the default choice with the catalog default_effort (#593 B10)", () => {
+    seedPricingCacheForTests({
+      "vendor/catalog-default": catalogRow("vendor/catalog-default", { re: 1, tlm: { off: "none", low: "low", high: "high" } as never, de: "High" }),
+    });
+    expect(thinkingChoiceLabel(config({ modelId: "vendor/catalog-default" }), "default")).toBe("default (high)");
+    clearPricingCacheForTests();
+  });
+
+  it("does not label a catalog default_effort that is not an offered level (#593 B10)", () => {
+    seedPricingCacheForTests({
+      "vendor/catalog-default": catalogRow("vendor/catalog-default", { re: 1, tlm: { off: "none", low: "low", high: "high" } as never, de: "max" }),
+    });
+    expect(thinkingChoiceLabel(config({ modelId: "vendor/catalog-default" }), "default")).toBe("default");
+    clearPricingCacheForTests();
+  });
+
+  it("ignores a cached default that is not a string, or is the off word (#593 B10)", () => {
+    // A hand-edited cache file can hold a non-string de; the label path must not throw.
+    seedPricingCacheForTests({
+      "vendor/catalog-default": catalogRow("vendor/catalog-default", { re: 1, tlm: { off: "none", low: "low", high: "high" } as never, de: 5 as never }),
+    });
+    expect(thinkingChoiceLabel(config({ modelId: "vendor/catalog-default" }), "default")).toBe("default");
+    clearPricingCacheForTests();
+
+    seedPricingCacheForTests({
+      "vendor/catalog-default": catalogRow("vendor/catalog-default", { re: 1, tlm: { off: "none", low: "low", high: "high" } as never, de: "none" }),
+    });
+    expect(thinkingChoiceLabel(config({ modelId: "vendor/catalog-default" }), "default")).toBe("default");
+    clearPricingCacheForTests();
   });
 });
 
