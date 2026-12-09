@@ -45,6 +45,7 @@
     "PATH-outside-vault-allowed",
     "PATH-plugins-folder-children",
     "PLUGINS-b1-builtins-no-deprecation",
+    "PLUGINS-builtins-count-all-skills",
     "PLUGINS-legacy-skills-prefix-match",
     "PLUGINS-reenables-disabled-package",
     "PLUGINS-token-replayed-on-url-change",

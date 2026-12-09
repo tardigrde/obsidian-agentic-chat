@@ -7,6 +7,7 @@ import { FolderSuggestModal } from "./ui/folder-suggest";
 import { InstallPluginModal, noticeInstallResult } from "./ui/install-plugin-modal";
 import { NewSkillModal } from "./ui/new-skill-modal";
 import type { SettingsTabHost } from "./settings-tab-host";
+import { builtinSkills } from "./skills/builtin-skills";
 import { showErrorNotice, showNotice } from "./ui/notifications";
 
 export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
@@ -158,8 +159,10 @@ export function pluginRowDefinition(
     main.createDiv({ cls: "agentic-chat-plugin-name", text: plugin.name });
 
     const status = plugin.enabled ? plugin.auditStatus : "disabled";
+    // The builtins row carries every built-in skill; count only those offered under the current web setting (#580 N3).
+    const skillCount = plugin.builtin ? builtinSkills(settings.web.enabled).length : plugin.skills.length;
     const typeCounts =
-      `${plugin.skills.length} skill${plugin.skills.length === 1 ? "" : "s"}, ` +
+      `${skillCount} skill${skillCount === 1 ? "" : "s"}, ` +
       `${plugin.mcpServers.length} MCP server${plugin.mcpServers.length === 1 ? "" : "s"}`;
     const meta = main.createDiv({ cls: "agentic-chat-plugin-meta" });
     meta.createSpan({ text: `${plugin.builtin ? "Ships with the plugin" : plugin.rootPath} — ${status}, ${typeCounts}` });
