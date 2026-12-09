@@ -295,6 +295,7 @@ export interface ObservedRun {
 export function splitSessionTurns(raw: string): ObservedTurn[] {
   const turns: ObservedTurn[] = [];
   const byCallId = new Map<string, ObservedToolCall>();
+  const seenCallIds = new Set<string>();
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     let entry: { type?: unknown; message?: { role?: unknown; content?: unknown; toolCallId?: unknown; isError?: unknown } };
@@ -314,18 +315,24 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
     if (!turn) continue;
     if (message.role === "assistant" && Array.isArray(message.content)) {
       const blocks = message.content as Array<{ type?: unknown; text?: unknown; name?: unknown; id?: unknown; arguments?: unknown }>;
+      let hasToolCall = false;
       for (const block of blocks) {
         if (block.type !== "toolCall") continue;
+        hasToolCall = true;
+        const callId = typeof block.id === "string" ? block.id : undefined;
+        if (callId !== undefined && seenCallIds.has(callId)) continue;
+        if (callId !== undefined) seenCallIds.add(callId);
         const call: ObservedToolCall = { name: typeof block.name === "string" ? block.name : "(unknown)" };
         if (block.arguments !== undefined) {
           const argsText = typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments);
-          call.args = argsText.slice(0, 1000);
+          call.args = argsText.slice(0, 8000);
         }
         turn.toolCalls.push(call);
-        if (typeof block.id === "string") byCallId.set(block.id, call);
+        if (callId !== undefined) byCallId.set(callId, call);
       }
+      // Text bundled with a tool call is progress narration, not the answer.
       const text = blocks.filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
-      if (text.trim()) turn.answer = text.trim();
+      if (text.trim() && !hasToolCall) turn.answer = text.trim();
     }
     if (message.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string") {
       const call = byCallId.get(message.toolCallId);
@@ -535,6 +542,17 @@ export function resolveThinkingLevel(input: {
   }
   if (input.suite !== undefined) return { level: input.suite, source: "suite" };
   return { level: DEFAULT_TOOL_USE_THINKING_LEVEL, source: "default" };
+}
+
+/**
+ * Levels the openai-compatible provider offers with no probed levels:
+ * low/medium/high. Proxy mode clamps to this set so the recorded level is
+ * the level that actually crosses upstream.
+ */
+export function clampThinkingLevelForProxy(level: ToolUseThinkingLevel): ToolUseThinkingLevel {
+  if (level === "off" || level === "minimal") return "low";
+  if (level === "xhigh" || level === "max") return "high";
+  return level;
 }
 
 /** A case pin wins over the run-level level. */
@@ -786,6 +804,9 @@ function seedPathProblem(filePath: string): string | undefined {
   if (filePath.split("/").some((segment) => segment === "..")) {
     return 'must be a vault-relative path (no ".." segments).';
   }
+  if (filePath.endsWith("/")) {
+    return "must be a file path (trailing slash names a folder).";
+  }
   if (filePath === ".obsidian" || filePath.startsWith(".obsidian/")) {
     return "must be a vault-relative path (not under .obsidian/).";
   }
@@ -844,6 +865,10 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
 
   const activeNote =
     evalCase.activeNote === undefined ? undefined : readString(evalCase.activeNote, `${at}.activeNote`, problems);
+  if (activeNote) {
+    const pathProblem = seedPathProblem(activeNote);
+    if (pathProblem) problems.push(`${at}.activeNote ${pathProblem}`);
+  }
   const settings = validateSettings(evalCase.settings, `${at}.settings`, problems);
   const thinkingLevel = readThinkingLevel(evalCase.thinkingLevel, `${at}.thinkingLevel`, problems);
   const expected = validateExpected(evalCase.expected, `${at}.expected`, problems);
@@ -864,6 +889,9 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
   const vault = seedRecord
     ? validateSeedVault(seedRecord.vault, `${at}.seed.vault`, problems)
     : undefined;
+  if (activeNote && !vault && !hasOwn(files, activeNote)) {
+    problems.push(`${at}.activeNote is not a seed file: ${activeNote}.`);
+  }
   return {
     id,
     turns: turns ?? [],
@@ -907,7 +935,18 @@ function validateTurnEdit(
   problems: string[],
 ): ToolUseTurnEdit | ToolUseTurnEdit[] | undefined {
   if (Array.isArray(input)) {
-    return input.map((entry, index) => validateTurnEdit(entry, `${at}[${index}]`, problems) as ToolUseTurnEdit);
+    if (input.length === 0) {
+      problems.push(`${at} must list at least one edit.`);
+      return undefined;
+    }
+    const edits = input.map((entry, index) => {
+      if (Array.isArray(entry)) {
+        problems.push(`${at}[${index}] must be an edit object, not a nested list.`);
+        return undefined;
+      }
+      return validateTurnEditOne(entry, `${at}[${index}]`, problems);
+    });
+    return edits.some((entry) => entry === undefined) ? undefined : (edits as ToolUseTurnEdit[]);
   }
   return validateTurnEditOne(input, at, problems);
 }
@@ -917,6 +956,10 @@ function validateTurnEditOne(input: unknown, at: string, problems: string[]): To
   const record = asRecord(input, at, problems);
   if (!record) return undefined;
   const path = readString(record.path, `${at}.path`, problems);
+  if (path) {
+    const pathProblem = seedPathProblem(path);
+    if (pathProblem) problems.push(`${at}.path ${pathProblem}`);
+  }
   const hasContent = typeof record.content === "string";
   if (record.content !== undefined && !hasContent) {
     problems.push(`${at}.content must be a string.`);
@@ -940,6 +983,13 @@ function validateTurns(evalCase: Record<string, unknown>, at: string, problems: 
   return entries.map((entry, index) => {
     const turnAt = `${at}.turns[${index}]`;
     const turn = asRecord(entry, turnAt, problems);
+    if (turn) {
+      for (const key of Object.keys(turn)) {
+        if (!["say", "checks", "ifAskedContains", "after"].includes(key)) {
+          problems.push(`${turnAt}.${key} is not a known turn field.`);
+        }
+      }
+    }
     const say = readString(turn?.say, `${turnAt}.say`, problems);
     const checks = (asArray(turn?.checks ?? [], `${turnAt}.checks`, problems) ?? [])
       .map((check, checkIndex) => validateCheck(check, `${turnAt}.checks[${checkIndex}]`, problems))
@@ -955,6 +1005,9 @@ function validateTurns(evalCase: Record<string, unknown>, at: string, problems: 
         ? undefined
         : readString(turn.ifAskedContains, `${turnAt}.ifAskedContains`, problems) || undefined;
     if (ifAskedContains !== undefined) {
+      if (index === 0) {
+        problems.push(`${turnAt}.ifAskedContains needs a previous turn to answer.`);
+      }
       if (index !== entries.length - 1) {
         problems.push(`${turnAt}.ifAskedContains is only allowed on the last turn.`);
       }
@@ -965,6 +1018,9 @@ function validateTurns(evalCase: Record<string, unknown>, at: string, problems: 
     const after = validateTurnEdit(turn?.after, `${turnAt}.after`, problems);
     if (after !== undefined && ifAskedContains !== undefined) {
       problems.push(`${turnAt}.after cannot combine with ifAskedContains.`);
+    }
+    if (after !== undefined && index === entries.length - 1) {
+      problems.push(`${turnAt}.after is not allowed on the last turn: the harness must not create graded state.`);
     }
     return { say, checks, ...(ifAskedContains ? { ifAskedContains } : {}), ...(after ? { after } : {}) };
   });
@@ -1203,7 +1259,7 @@ function evaluateCheck(
       return result(check, ok, `${check.key} is ${JSON.stringify(actual)}, expected ${JSON.stringify(check.value)}`);
     }
     case "unchanged": {
-      const seedContent = caseDef.seed.files[check.path];
+      const seedContent = effectiveSeedFiles(caseDef)[check.path];
       if (seedContent === undefined) return result(check, false, `${check.path} is not a text seed file`);
       const content = observed.files[check.path];
       const ok = content === seedContent;
@@ -1242,7 +1298,7 @@ function evaluateCheck(
     }
     case "tool_args_contains": {
       const matching = matchingToolCalls(observed.toolCalls, check.name);
-      const ok = matching.some((call) => call.args?.includes(check.text) ?? false);
+      const ok = matching.some((call) => call.args !== undefined && argsContainText(call.args, check.text));
       return result(
         check,
         ok,
@@ -1250,7 +1306,7 @@ function evaluateCheck(
       );
     }
     case "vault_diff_limited": {
-      const changed = changedPaths(caseDef.seed.files, observed.files);
+      const changed = changedPaths(effectiveSeedFiles(caseDef), observed);
       const offenders = changed.filter(
         (filePath) => !check.allowed.some((entry) => entry === filePath || (entry.endsWith("/") && filePath.startsWith(entry))),
       );
@@ -1285,16 +1341,66 @@ function evaluateCheck(
 }
 
 /**
- * Markdown paths whose text differs between seed and observed vaults.
- * Observation carries Markdown only, so non-Markdown seed files (the
- * generated vault includes CSV/TXT) never count as changes.
+ * Seed files after every between-turn harness edit. `unchanged` and
+ * `vault_diff_limited` grade against this baseline, so a harness edit
+ * between turns is never credited or blamed on the model.
  */
-function changedPaths(seed: Record<string, string>, observed: Record<string, string>): string[] {
-  const paths = new Set([
+function effectiveSeedFiles(caseDef: ToolUseCase): Record<string, string> {
+  const files: Record<string, string> = { ...caseDef.seed.files };
+  for (const turn of caseDef.turns) {
+    const edits = turn.after ? (Array.isArray(turn.after) ? turn.after : [turn.after]) : [];
+    for (const edit of edits) {
+      if (edit.delete) delete files[edit.path];
+      else if (typeof edit.content === "string") files[edit.path] = edit.content;
+    }
+  }
+  return files;
+}
+
+/**
+ * Paths that differ between the effective seed and the observation:
+ * content changes for text-like files the observation carries, and
+ * presence changes for every path when `observed.paths` is present
+ * (binary attachments included). Non-Markdown content is presence-only.
+ */
+function changedPaths(seed: Record<string, string>, observed: ObservedRun): string[] {
+  const changed = new Set<string>();
+  // Content comparison: every observed text file, plus seed Markdown
+  // (observation always carries it). Other seed attachments compare by
+  // presence below unless observation carried their content.
+  const textPaths = new Set([
     ...Object.keys(seed).filter((filePath) => filePath.toLowerCase().endsWith(".md")),
-    ...Object.keys(observed),
+    ...Object.keys(observed.files),
   ]);
-  return [...paths].filter((filePath) => seed[filePath] !== observed[filePath]).sort();
+  for (const filePath of textPaths) {
+    if (seed[filePath] !== observed.files[filePath]) changed.add(filePath);
+  }
+  if (observed.paths) {
+    const observedPaths = new Set(observed.paths);
+    const allPaths = new Set([...Object.keys(seed), ...observed.paths]);
+    for (const filePath of allPaths) {
+      if (hasOwn(seed, filePath) !== observedPaths.has(filePath)) changed.add(filePath);
+    }
+  }
+  return [...changed].sort();
+}
+
+/** Substring match on raw args JSON or on any string value inside it (unescapes quotes/newlines). */
+function argsContainText(args: string, needle: string): boolean {
+  if (args.includes(needle)) return true;
+  try {
+    const parsed = JSON.parse(args) as unknown;
+    const stack: unknown[] = [parsed];
+    while (stack.length > 0) {
+      const value = stack.pop();
+      if (typeof value === "string" && value.includes(needle)) return true;
+      if (Array.isArray(value)) stack.push(...value);
+      else if (typeof value === "object" && value !== null) stack.push(...Object.values(value as Record<string, unknown>));
+    }
+  } catch {
+    // Not JSON: the raw substring check above is the whole answer.
+  }
+  return false;
 }
 
 function result(check: ToolUseCheck, ok: boolean, detail: string): ToolUseCheckResult {

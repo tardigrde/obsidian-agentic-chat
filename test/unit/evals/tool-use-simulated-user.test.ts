@@ -172,7 +172,7 @@ describe("trajectory and vault-diff grading", () => {
 });
 
 describe("vault_diff_limited seed universe", () => {
-  it("ignores non-Markdown seed files observation never returns", () => {
+  it("grades a seed CSV by presence when observation carries no CSV content", () => {
     const suite = validateToolUseSuite(
       suiteWith({
         seed: { files: { "Note.md": "# Note\n\nHello.\n", "Data.csv": "a,b\n" } },
@@ -181,7 +181,7 @@ describe("vault_diff_limited seed universe", () => {
     );
     const observed: ObservedRun = {
       files: { "Note.md": "# Note\n\nHello.\n" },
-      paths: ["Note.md"],
+      paths: ["Note.md", "Data.csv"],
       frontmatter: {},
       links: {},
       unresolvedLinks: {},
@@ -190,4 +190,217 @@ describe("vault_diff_limited seed universe", () => {
     };
     expect(gradeRun(suite.cases[0], observed).ok).toBe(true);
   });
+});
+
+describe("simulated-user validation hardening", () => {
+  it("rejects after on the last turn, conditional first turn, unknown turn keys, and unsafe paths", () => {
+    expect(() =>
+      validateToolUseSuite(suiteWith({ turns: [{ say: "Go.", checks: [], after: { path: "B.md", content: "x" } }] })),
+    ).toThrow(/last turn/);
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({ turns: [{ say: "short?", checks: [], ifAskedContains: "which" }] }),
+      ),
+    ).toThrow(/previous turn/);
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({
+          turns: [
+            { say: "Go.", checks: [] },
+            { say: "short?", checks: [], ifAskContains: "which" },
+          ],
+        }),
+      ),
+    ).toThrow(/not a known turn field/);
+    for (const path of ["../evil.md", "/abs.md", ".obsidian/app.json", "Folder/"]) {
+      expect(() =>
+        validateToolUseSuite(
+          suiteWith({
+            turns: [
+              { say: "Go.", checks: [], after: { path, content: "x" } },
+              { say: "Next.", checks: [] },
+            ],
+          }),
+        ),
+      ).toThrow(/must be a/);
+    }
+    expect(() => validateToolUseSuite(suiteWith({ activeNote: "Missing.md" }))).toThrow(/activeNote is not a seed file/);
+    expect(() =>
+      validateToolUseSuite(
+        suiteWith({
+          turns: [
+            { say: "Go.", checks: [], after: [] },
+            { say: "Next.", checks: [] },
+          ],
+        }),
+      ),
+    ).toThrow(/at least one edit/);
+  });
+
+  it("grades unchanged against the between-turn baseline, not the original seed", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({
+        turns: [
+          { say: "Read it.", checks: [], after: { path: "Note.md", content: "# Note\n\nHarness edit.\n" } },
+          { say: "Confirm.", checks: [] },
+        ],
+        checks: [{ type: "unchanged", path: "Note.md" }],
+      }),
+    );
+    const observed: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHarness edit.\n" },
+      paths: ["Note.md"],
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [],
+      answer: "",
+      turns: [
+        { toolCalls: [], answer: "" },
+        { toolCalls: [], answer: "" },
+      ],
+    };
+    expect(gradeRun(suite.cases[0], observed).ok).toBe(true);
+  });
+
+  it("vault_diff flags a created text file and a deleted seed file via paths", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({
+        seed: { files: { "Note.md": "# Note\n\nHello.\n", "Data.csv": "a,b\n" } },
+        checks: [{ type: "vault_diff_limited", allowed: ["Note.md"] }],
+      }),
+    );
+    const base: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHello.\n", "Data.csv": "a,b\n" },
+      paths: ["Note.md", "Data.csv"],
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [],
+      answer: "",
+    };
+    expect(gradeRun(suite.cases[0], base).ok).toBe(true);
+    const created = gradeRun(suite.cases[0], {
+      ...base,
+      files: { ...base.files, "evil.txt": "x" },
+      paths: [...(base.paths ?? []), "evil.txt"],
+    });
+    expect(created.ok).toBe(false);
+    expect(created.checks[0].detail).toContain("evil.txt");
+    const deleted = gradeRun(suite.cases[0], {
+      ...base,
+      files: { "Note.md": "# Note\n\nHello.\n" },
+      paths: ["Note.md"],
+    });
+    expect(deleted.ok).toBe(false);
+    expect(deleted.checks[0].detail).toContain("Data.csv");
+  });
+
+  it("tool_args_contains matches escaped needles and needles past 1000 chars", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({
+        checks: [
+          { type: "tool_args_contains", name: "edit", text: 'say "hi"\nnow' },
+          { type: "tool_args_contains", name: "write", text: "NEEDLE-END" },
+        ],
+      }),
+    );
+    const observed: ObservedRun = {
+      files: { "Note.md": "# Note\n\nHello.\n" },
+      paths: ["Note.md"],
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [
+        { name: "edit", args: JSON.stringify({ path: "Note.md", oldText: 'say "hi"\nnow' }) },
+        { name: "write", args: JSON.stringify({ path: "N.md", content: "x".repeat(2000) + "NEEDLE-END" }) },
+      ],
+      answer: "",
+    };
+    expect(gradeRun(suite.cases[0], observed).ok).toBe(true);
+  });
+
+  it("splitSessionTurns dedupes call ids and ignores progress text bundled with calls", () => {
+    const raw = [
+      JSON.stringify({ type: "message", message: { role: "user", content: "Fix it" } }),
+      JSON.stringify({
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Working on it." },
+            { type: "toolCall", id: "c1", name: "edit", arguments: { path: "Note.md" } },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: "message",
+        message: {
+          role: "assistant",
+          content: [{ type: "toolCall", id: "c1", name: "edit", arguments: { path: "Note.md" } }],
+        },
+      }),
+    ].join("\n");
+    const turns = splitSessionTurns(raw);
+    expect(turns[0].toolCalls).toHaveLength(1);
+    expect(turns[0].answer).toBe("");
+  });
+
+  it("parseRunRecord preserves tool-call args", async () => {
+    const { parseRunRecord } = await import("../../../scripts/eval/tool-use-plan");
+    const record = parseRunRecord(
+      {
+        caseId: "demo.case",
+        run: 1,
+        ms: 1,
+        usage: {},
+        modelCalls: 1,
+        observed: {
+          files: {},
+          frontmatter: {},
+          links: {},
+          unresolvedLinks: {},
+          toolCalls: [{ name: "edit", args: "{\"path\":\"Note.md\"}" }],
+          answer: "",
+        },
+      },
+      "record.json",
+    );
+    expect(record.observed.toolCalls[0].args).toContain("Note.md");
+  });
+});
+
+describe("product-defaults dry run", () => {
+  it("prints thinking off for --product-defaults and clamps minimal in proxy mode", () => {
+    const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
+    const run = (extra: string[]) =>
+      spawnSync(process.execPath, ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "core-responses", "--dry-run", ...extra], {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          AGENTIC_CHAT_API_KEY: "",
+          AGENTIC_CHAT_THINKING_LEVEL: "",
+        },
+      });
+    const defaults = run(["--product-defaults"]);
+    expect(defaults.stderr, defaults.stderr).toBe("");
+    expect(defaults.stdout).toContain("Thinking level: off");
+
+    const clamped = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "core-responses", "--dry-run", "--thinking-level", "minimal"],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          AGENTIC_CHAT_API_KEY: "",
+          AGENTIC_CHAT_THINKING_LEVEL: "",
+          AGENTIC_CHAT_BASE_URL: "https://host.example/v1/responses/",
+        },
+      },
+    );
+    expect(clamped.stdout).toContain("Thinking level: low");
+  }, 60_000);
 });

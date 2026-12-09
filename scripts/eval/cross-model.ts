@@ -19,6 +19,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function passRateOf(entry: Record<string, unknown>): number | undefined {
+  // Nothing executed is missing data, not a 0% model failure.
+  if (entry["executed"] === 0) return undefined;
   if (typeof entry["passRate"] === "number" && Number.isFinite(entry["passRate"])) return entry["passRate"];
   const passed = entry["passed"];
   const executed = entry["executed"];
@@ -30,7 +32,10 @@ function ratesByCase(input: unknown): Map<string, number | undefined> {
   const rates = new Map<string, number | undefined>();
   if (!isRecord(input) || !Array.isArray(input["cases"])) return rates;
   for (const entry of input["cases"]) {
-    if (isRecord(entry) && typeof entry["id"] === "string") rates.set(entry["id"], passRateOf(entry));
+    // First occurrence wins; the CLI rejects duplicates outright.
+    if (isRecord(entry) && typeof entry["id"] === "string" && !rates.has(entry["id"])) {
+      rates.set(entry["id"], passRateOf(entry));
+    }
   }
   return rates;
 }

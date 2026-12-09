@@ -130,27 +130,45 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     await $('[data-ac="empty"]').waitForExist({ timeout: 30_000 });
     // The simulated user starts from a note: vague prompts ("fix this note") need it open.
     if (evalCase.activeNote) await openActiveNote(evalCase.activeNote);
+    else await resetActiveLeaf();
     // One user message per turn; the next is sent only after the agent is idle.
-    for (const turn of evalCase.turns) {
+    for (let turnIndex = 0; turnIndex < evalCase.turns.length; turnIndex += 1) {
+      const turn = evalCase.turns[turnIndex];
       // A conditional last turn is the scripted reply to a clarifying question:
-      // send it only when the model actually asked.
+      // send it only when the model actually asked (text or ask-user card).
       if (turn.ifAskedContains) {
-        const last = (await lastAssistantText()).toLowerCase();
-        if (!last.includes(turn.ifAskedContains.toLowerCase())) continue;
+        const asked = (await previousTurnText()).toLowerCase();
+        if (!asked.includes(turn.ifAskedContains.toLowerCase())) continue;
       }
       const bubbles = await assistantBubbleCount();
       await sendPrompt(turn.say);
       // Wait for this turn's reply to start: a slow provider can take more
-      // than 30 s. An ask-user card ends the run (nobody can answer it).
+      // than 30 s. In proxy mode the first bubble appears only after the
+      // whole non-streaming call returns, so allow the full turn timeout.
       await browser.waitUntil(async () => (await assistantBubbleCount()) > bubbles, {
-        timeout: 60_000,
+        timeout: plan.providerBaseUrl ? plan.turn.timeoutMs : 60_000,
         timeoutMsg: "the turn did not start",
       });
-      if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) break;
+      if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) {
+        // An ask-user card: answer it only when the next turn is the scripted
+        // reply and the card question matches. The model then continues the
+        // same turn; the conditional turn is consumed, not sent again.
+        const next = evalCase.turns[turnIndex + 1];
+        const cardText = (await askUserText()).toLowerCase();
+        if (next?.ifAskedContains && cardText.includes(next.ifAskedContains.toLowerCase())) {
+          await answerAskUserCard(next.say);
+          turnIndex += 1;
+          if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) break;
+        } else {
+          break;
+        }
+      }
       // Between-turn event: the vault changes while the user is away (a file
       // lands in the inbox, a note is edited elsewhere) before the next say.
       if (turn.after) {
-        for (const edit of Array.isArray(turn.after) ? turn.after : [turn.after]) await applyTurnEdit(edit);
+        const edits = Array.isArray(turn.after) ? turn.after : [turn.after];
+        for (const edit of edits) await applyTurnEdit(edit);
+        await settleAfterEdits(edits);
       }
     }
     await endTurn();
@@ -496,6 +514,12 @@ async function observeVault(): Promise<VaultObservation> {
     const markdown = app.vault.getMarkdownFiles();
     const files: Record<string, string> = {};
     for (const file of markdown) files[file.path] = await app.vault.read(file);
+    // Text attachments count for vault-diff grading; binaries stay presence-only via paths.
+    for (const file of app.vault.getFiles()) {
+      if (/\.(txt|csv|json)$/i.test(file.path) && file.stat.size < 262_144) {
+        files[file.path] = await app.vault.read(file);
+      }
+    }
 
     const readCache = () => {
       const resolved = app.metadataCache.resolvedLinks as Record<string, Record<string, number>>;
@@ -550,13 +574,10 @@ function observeSession(raw: string): SessionObservation {
   const observedLevel = observedThinkingLevel(raw);
   const billedUsd = billedCostUsd(raw);
   const turns = splitSessionTurns(raw);
-  // The analyzer keeps names and error flags; arguments come from the split
-  // turns, aligned by call order.
-  const flatArgs = turns.flatMap((turn) => turn.toolCalls);
-  const toolCalls = (file?.toolCalls ?? []).map((call, index) => {
-    const withArgs = flatArgs[index];
-    return withArgs?.name === call.name && withArgs.args ? { ...call, args: withArgs.args } : call;
-  });
+  // Split turns carry names, arguments, and error flags in execution order;
+  // the analyzer list is only a cross-check now.
+  const splitCalls = turns.flatMap((turn) => turn.toolCalls);
+  const toolCalls = splitCalls.length > 0 ? splitCalls : (file?.toolCalls ?? []);
   return {
     toolCalls,
     answer: file?.finalAssistantText ?? "",
@@ -687,10 +708,61 @@ async function assistantBubbleCount(): Promise<number> {
   return (await $$('[data-ac="assistant-message"]')).length;
 }
 
-async function lastAssistantText(): Promise<string> {
-  const bubbles = await $$('[data-ac="assistant-message"]');
-  if (bubbles.length === 0) return "";
-  return bubbles[bubbles.length - 1].getText();
+ /** Text of the previous turn: every assistant bubble and ask-user card after the last user message. */
+async function previousTurnText(): Promise<string> {
+  return browser.execute(() => {
+    const nodes = [...document.querySelectorAll('[data-ac="user-message"], [data-ac="assistant-message"], [data-ac="ask-user"]')];
+    let start = 0;
+    nodes.forEach((node, index) => {
+      if (node.getAttribute("data-ac") === "user-message") start = index + 1;
+    });
+    return nodes.slice(start).map((node) => node.textContent ?? "").join("\n");
+  });
+}
+
+async function askUserText(): Promise<string> {
+  const card = await $('[data-ac="ask-user"]');
+  if (!(await card.isExisting().catch(() => false))) return "";
+  return card.getText();
+}
+
+/** Answer the open ask-user card with the scripted reply (same mechanics as the dogfood helper). */
+async function answerAskUserCard(answer: string): Promise<void> {
+  await browser.execute((value) => {
+    const prompt = document.querySelector<HTMLElement>('[data-ac="ask-user"]');
+    const textarea = prompt?.querySelector<HTMLTextAreaElement>('[data-ac="ask-input"]');
+    const submit = prompt?.querySelector<HTMLButtonElement>('[data-ac="ask-submit"]');
+    if (!textarea || !submit) throw new Error("ask_user prompt controls are not mounted");
+    textarea.value = value;
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    submit.click();
+  }, answer);
+  await $('[data-ac="ask-user"]').waitForExist({ reverse: true, timeout: 10_000 });
+}
+
+/** No active note this case: hand focus back to the chat leaf so a prior case cannot leak context. */
+async function resetActiveLeaf(): Promise<void> {
+  await browser.executeObsidian(({ app }) => {
+    const chatLeaves = app.workspace.getLeavesOfType("agentic-chat-chat-view");
+    const chatLeaf = chatLeaves[0];
+    if (chatLeaf) app.workspace.setActiveLeaf(chatLeaf, { focus: false });
+  });
+}
+
+/** Let the metadata cache catch up with between-turn edits before the next turn reads them. */
+async function settleAfterEdits(edits: Array<{ path: string; content?: string; delete?: boolean }>): Promise<void> {
+  for (const edit of edits) {
+    await browser
+      .waitUntil(
+        async () =>
+          browser.executeObsidian(({ app }, target) => {
+            const file = app.vault.getAbstractFileByPath(target);
+            return file === null || app.metadataCache.getFileCache(file as never) !== undefined;
+          }, edit.path),
+        { timeout: 5_000, timeoutMsg: `metadata cache did not settle for ${edit.path}` },
+      )
+      .catch(() => undefined);
+  }
 }
 
 /** Open a seeded note as the active note, so the chat context points at it. */

@@ -29,3 +29,32 @@ describe("cross-model rows", () => {
     expect(text).toContain("Disagreements: 1");
   });
 });
+
+describe("cross-model edge branches", () => {
+  it("treats executed:0 as missing, not 0%", () => {
+    const rows = crossModelRows(
+      { cases: [{ id: "a", passRate: 0, executed: 0 }] },
+      { cases: [{ id: "a", passRate: 1, executed: 3 }] },
+    );
+    expect(rows[0].basePassRate).toBeUndefined();
+    expect(rows[0].flag).toBe("one-sided");
+  });
+
+  it("flags both-fail and keeps the first duplicate id", () => {
+    const rows = crossModelRows(
+      { cases: [{ id: "a", passRate: 0.1 }, { id: "a", passRate: 1 }] },
+      { cases: [{ id: "a", passRate: 0.2 }] },
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].flag).toBe("both fail");
+    expect(rows[0].basePassRate).toBe(0.1);
+  });
+
+  it("flags an exact 0.4 diff as disagrees and prefers passRate over counts", () => {
+    const rows = crossModelRows(
+      { cases: [{ id: "a", passRate: 0.9, passed: 1, executed: 10 }] },
+      { cases: [{ id: "a", passed: 5, executed: 10 }] },
+    );
+    expect(rows[0]).toMatchObject({ basePassRate: 0.9, candidatePassRate: 0.5, flag: "disagrees" });
+  });
+});

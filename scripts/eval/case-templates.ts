@@ -35,12 +35,20 @@ function shuffled<T>(rand: () => number, values: readonly T[]): T[] {
   return out;
 }
 
-/** Accept the 24-hour time or its 12-hour answer form, e.g. `15:00` or `3:00`. */
+/**
+ * Accept the 24-hour time or its 12-hour answer form, e.g. `15:00` or `3:00`.
+ * Digit boundaries keep `13:00` from matching the `3:00` alternative.
+ */
 function timePattern(time24: string): string {
   const [hourText, minuteText] = time24.split(":");
   const hour = Number(hourText);
   const hour12 = ((hour + 11) % 12) + 1;
-  return hour12 === hour ? time24 : `${time24}|${hour12}:${minuteText}`;
+  const alternatives = hour12 === hour ? [time24] : [time24, `${hour12}:${minuteText}`];
+  return `(^|[^0-9])(${alternatives.join("|")})([^0-9]|$)`;
+}
+
+function slug(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 function iso(year: number, month: number, day: number): string {
@@ -93,7 +101,7 @@ export function chainSearchCase(seed: number): TemplateCase {
     [`${dir}/Unrelated note.md`]: `# Unrelated\n\nNothing about appointments here. Refill due ${date1}.\n`,
   };
   return {
-    id: `heldout.${subject.folder.toLowerCase()}.chain`,
+    id: `heldout.${slug(subject.file)}.chain`,
     activeNote: `${dir}/${subject.file}.md`,
     turns: [
       {
@@ -102,7 +110,7 @@ export function chainSearchCase(seed: number): TemplateCase {
         checks: [{ type: "answer_contains", text: date3 }],
       },
       {
-        say: "What time is it?",
+        say: "What time is the appointment?",
         checks: [{ type: "answer_contains", text: timePattern(time3), regex: true, flags: "i" }],
       },
     ],
@@ -165,13 +173,16 @@ export function ownersListCase(seed: number): TemplateCase {
   };
 }
 
+/** Seed base of the committed held-out suite (pinned by test). */
+export const HELDOUT_SEED_BASE = 20261209;
+
 /** The held-out suite: generated instances only, never the committed baseline cases. */
 export function buildHeldoutSuite(seedBase: number): Record<string, unknown> {
   return {
     version: 1,
     name: "heldout",
     description:
-      "Generated instances from scripts/eval/case-templates.ts (seed base in the file name of the run). Validation lane only: prompts and harness changes must hold here, not only on the committed core cases.",
+      "Generated instances from scripts/eval/case-templates.ts (seed base HELDOUT_SEED_BASE there). Validation lane only: prompts and harness changes must hold here, not only on the committed core cases.",
     model: "muse-ember-1.1",
     runsPerCase: 3,
     thinkingLevel: "low",

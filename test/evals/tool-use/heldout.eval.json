@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "heldout",
-  "description": "Generated instances from scripts/eval/case-templates.ts (seed base in the file name of the run). Validation lane only: prompts and harness changes must hold here, not only on the committed core cases.",
+  "description": "Generated instances from scripts/eval/case-templates.ts (seed base HELDOUT_SEED_BASE there). Validation lane only: prompts and harness changes must hold here, not only on the committed core cases.",
   "model": "muse-ember-1.1",
   "runsPerCase": 3,
   "thinkingLevel": "low",
@@ -15,7 +15,7 @@
   },
   "cases": [
     {
-      "id": "heldout.health.chain",
+      "id": "heldout.dentist-appointment.chain",
       "activeNote": "300 Areas/Health/Dentist appointment.md",
       "turns": [
         {
@@ -28,11 +28,11 @@
           ]
         },
         {
-          "say": "What time is it?",
+          "say": "What time is the appointment?",
           "checks": [
             {
               "type": "answer_contains",
-              "text": "12:00",
+              "text": "(^|[^0-9])(12:00)([^0-9]|$)",
               "regex": true,
               "flags": "i"
             }
