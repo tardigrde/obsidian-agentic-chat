@@ -48,6 +48,8 @@ export interface ToolUsePlan {
   /** Run-level reasoning level and where it came from (cli, env, suite, default). */
   thinkingLevel: ToolUseThinkingLevel;
   thinkingLevelSource: ThinkingLevelSource;
+  /** Sampling temperature to pin; null = product default (no eval pin, the product-defaults lane). Absent = EVAL_TEMPERATURE. */
+  temperature?: number | null;
   budget: ToolUseBudgetCaps;
   turn: ToolUseTurnLimits;
   prices: RunPricing;

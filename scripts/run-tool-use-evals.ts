@@ -81,6 +81,7 @@ const USAGE = `Usage:
                     one shared budget). All runs of a case stay on one instance. The
                     summary records parallel: n; --compare warns when the time axis differs.
   --thinking-level  wins over AGENTIC_CHAT_THINKING_LEVEL, the suite field, and the low default.
+  --product-defaults  runs at product defaults: thinking off and no eval temperature pin.
   --compare         reads two summary.json or baseline files and prints the differences.
   --significance    adds a case-level bootstrap section to --compare; --exclude drops
                     cases from that section only.
@@ -100,6 +101,7 @@ interface CliArgs {
   envFile?: string;
   maxUsd?: number;
   thinkingLevel?: string;
+  productDefaults: boolean;
   dryRun: boolean;
   writeBaseline: boolean;
   compare?: [baseline: string, candidate: string];
@@ -143,6 +145,7 @@ function parseCliArgs(argv: string[]): CliArgs {
       "env-file": { type: "string" },
       "max-usd": { type: "string" },
       "thinking-level": { type: "string" },
+      "product-defaults": { type: "boolean" },
       "dry-run": { type: "boolean" },
       "write-baseline": { type: "boolean" },
       compare: { type: "boolean" },
@@ -178,6 +181,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     envFile: values["env-file"],
     maxUsd: values["max-usd"] === undefined ? undefined : nonNegativeNumber(values["max-usd"], "--max-usd"),
     thinkingLevel: values["thinking-level"],
+    productDefaults: values["product-defaults"] === true,
     dryRun: values["dry-run"] === true,
     writeBaseline: values["write-baseline"] === true,
     compare: values.compare ? [positionals[0], positionals[1]] : undefined,
@@ -250,7 +254,7 @@ async function main(): Promise<void> {
   // Load the env file before the dry run, so its printed level is the level a live run uses.
   loadEnvFile(args.envFile);
   const thinking = resolveThinkingLevel({
-    cli: args.thinkingLevel,
+    cli: args.thinkingLevel ?? (args.productDefaults ? "off" : undefined),
     env: process.env.AGENTIC_CHAT_THINKING_LEVEL?.trim() || undefined,
     suite: suite.thinkingLevel,
   });
@@ -315,6 +319,7 @@ async function main(): Promise<void> {
       runsPerCase,
       thinkingLevel: thinking.level,
       thinkingLevelSource: thinking.source,
+      ...(args.productDefaults ? { temperature: null } : {}),
       budget,
       turn: suite.turn,
       prices,

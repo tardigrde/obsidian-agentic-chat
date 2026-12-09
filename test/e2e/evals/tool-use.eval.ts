@@ -254,12 +254,13 @@ async function installFixtureOrigin(baseUrl: string | undefined): Promise<void> 
   }, origin);
 }
 
-/** Pin sampling at the documented eval temperature; only the e2e build reads it. */
+/** Pin sampling at the documented eval temperature; only the e2e build reads it. Null skips the pin (product-defaults lane). */
 async function installEvalTemperature(): Promise<void> {
+  if (plan.temperature === null) return;
   await browser.execute((temperature) => {
     const target = globalThis as { __AGENTIC_CHAT_EVAL_TEMPERATURE__?: number };
     target.__AGENTIC_CHAT_EVAL_TEMPERATURE__ = temperature;
-  }, EVAL_TEMPERATURE);
+  }, plan.temperature ?? EVAL_TEMPERATURE);
 }
 
 /**

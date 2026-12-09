@@ -18,6 +18,7 @@
     "eval:ab": "node --import tsx scripts/eval-ab.ts",
     "eval:explain": "node --import tsx scripts/eval-explain.ts",
     "eval:significance": "node --import tsx scripts/run-tool-use-evals.ts --compare --significance",
+    "eval:matrix": "node --import tsx scripts/eval-matrix.ts",
     "fixture:serve": "tsx scripts/eval/fixture-server.ts",
     "fixture:mcp": "tsx scripts/eval/fixture-mcp-server.ts",
     "docs:dev": "vitepress dev docs",
