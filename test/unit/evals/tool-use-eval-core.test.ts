@@ -1226,7 +1226,9 @@ describe("tool-use eval core", () => {
     const empty = runCompare(["--compare", "--significance", oldBaseline, oldBaseline]);
     expect(empty.status, empty.stderr).toBe(1);
     expect(empty.stderr).toContain("no case has a usable passAllK on both sides");
-  });
+    // Four cold `tsx` CLI spawns: the default 5s test timeout starves under
+    // full-suite load (seen in the 2026-12-09 check lane), not in isolation.
+  }, 30_000);
 
   describe("thinking level in the runner", () => {
     function runRunner(argv: string[], env: Record<string, string> = {}) {
