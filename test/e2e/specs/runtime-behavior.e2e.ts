@@ -349,8 +349,8 @@ describe("agentic-chat runtime behavior", function () {
 
     await sendPrompt("new prompt should repin transcript");
 
-    // The repin rides on the accepted bubble render (#579), which follows the service
-    // preflight, so wait for the pinned state instead of counting animation frames.
+    // The repin fires on the send attempt (#579), after the prompt context is built,
+    // so wait for the pinned state instead of counting animation frames.
     await browser.waitUntil(
       async () =>
         await browser.execute(async () => {

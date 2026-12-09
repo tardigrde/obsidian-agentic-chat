@@ -253,11 +253,13 @@ export class ChatTurn {
       tab.state.lastSentDisplay = text;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
-        accepted = true;
         // The bubble renders only on acceptance (#579): a blocked send (no key, spend cap,
         // session changed) must leave no bubble and no pending slot in the transcript counter.
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
+        // Render before marking acceptance: a render failure leaves the send unaccepted, so the
+        // text restores in the finally below instead of vanishing with a turn that never ran.
         if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);
+        accepted = true;
         if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
