@@ -19,6 +19,7 @@
     "DELETE-default-recursive",
     "DELETE-guard-private",
     "EDIT-batch-overlap-by-one",
+    "EDIT-mixed-batch-passes-precheck",
     "EDIT-overlap-by-one",
     "EDIT-overlapping-repeat-match",
     "ERRORS-network-request-failed",
