@@ -3,7 +3,7 @@
   "name": "core-meta",
   "description": "Same 12 cases as core.eval.json on muse-ember-1.1 through the loopback Meta proxy (scripts/eval/meta-proxy.ts). Baseline and cost axis stay separate from the DeepSeek core baseline: price is zero on the free quota, so the token and call caps guard the spend.",
   "model": "muse-ember-1.1",
-  "runsPerCase": 3,
+  "runsPerCase": 5,
   "thinkingLevel": "low",
   "budget": {
     "maxUsd": 5,
