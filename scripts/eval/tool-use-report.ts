@@ -283,10 +283,14 @@ export function formatCaseThinking(entry: Partial<CaseThinking>): string {
   return `${requested} (observed ${shown}${mismatches > 0 ? `; ${mismatches} mismatch(es)` : ""})`;
 }
 
-/** One baseline file per suite name, for example `core.json`. */
-export function baselineFileName(suiteName: string): string {
+/** One baseline file per suite name, for example `core.json`. The `standard` suite runs on several models, so its baselines carry a model suffix (`standard-<model>.json`). */
+export function baselineFileName(suiteName: string, model?: string): string {
   const slug = suiteName.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
   if (!slug) throw new Error(`The suite name cannot be used as a baseline file name: ${JSON.stringify(suiteName)}`);
+  if (slug === "standard" && model) {
+    const modelSlug = model.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (modelSlug) return `${slug}-${modelSlug}.json`;
+  }
   return `${slug}.json`;
 }
 

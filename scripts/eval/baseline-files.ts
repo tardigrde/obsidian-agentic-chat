@@ -37,7 +37,7 @@ export function writeBaselineFiles(options: {
   const refusal = baselineRefusal(options.summary, options.plannedRunCount, options.suite);
   if (refusal) throw new Error(`Refusing to write baseline: ${refusal}`);
   const dir = options.dir ?? BASELINE_DIR;
-  const fileName = baselineFileName(options.summary.suite.name);
+  const fileName = baselineFileName(options.summary.suite.name, options.summary.model);
   const baseline = toBaseline(options.summary, { date: options.date, gitHead: options.gitHead });
   const latest = path.join(dir, fileName);
   const historyDir = path.join(dir, fileName.replace(/\.json$/, ""));
@@ -89,8 +89,8 @@ function finishDate(summary: ToolUseSummary): Date {
 }
 
 /** History files of one suite, oldest first. */
-export function readBaselineHistory(suiteName: string, dir = BASELINE_DIR): ToolUseBaseline[] {
-  const historyDir = path.join(dir, baselineFileName(suiteName).replace(/\.json$/, ""));
+export function readBaselineHistory(suiteName: string, model?: string, dir = BASELINE_DIR): ToolUseBaseline[] {
+  const historyDir = path.join(dir, baselineFileName(suiteName, model).replace(/\.json$/, ""));
   if (!existsSync(historyDir)) return [];
   return readdirSync(historyDir)
     .filter((name) => name.endsWith(".json"))
