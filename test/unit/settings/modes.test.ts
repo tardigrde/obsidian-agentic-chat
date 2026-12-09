@@ -7,6 +7,7 @@ import {
   validateModeTransition,
 } from "../../../src/agent/modes";
 import { type ApprovalSettings } from "../../../src/agent/approval";
+import { resolveToolPolicy } from "../../../src/agent/approval-policy";
 
 const allow: ApprovalSettings = { mutating: "allow", perTool: {} };
 
@@ -39,6 +40,17 @@ describe("resolveModePolicy", () => {
 
   it("yolo still allows read-only tools", () => {
     expect(resolveModePolicy("yolo", allow, "grep").policy).toBe("allow");
+  });
+
+  it("yolo + global mutating deny blocks an MCP tool whose server is Ask, not just vault writes (APPR-11)", () => {
+    const decision = resolveToolPolicy({
+      family: "mcp",
+      mode: "yolo",
+      approval: { mutating: "deny", perTool: {} },
+      toolName: "mcp__docs__search",
+      serverApproval: "ask",
+    });
+    expect(decision.policy).toBe("deny");
   });
 });
 
