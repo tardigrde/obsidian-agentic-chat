@@ -75,6 +75,7 @@ describe("tool precheck: a call that cannot work shows no approval card", () => 
     });
     expect(mixed).toMatchObject({ block: true });
     expect(mixed?.reason).toContain("1 of 2 edit(s) cannot be applied to a.md");
+    expect(mixed?.reason).toContain("fix the edits and retry");
     expect(mixed?.reason).not.toContain("hello world");
     expect(requests).toHaveLength(0);
   });

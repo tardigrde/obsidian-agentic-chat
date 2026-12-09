@@ -93,8 +93,8 @@ export function createEditTool(
         if (result.failed.length > 0) {
           const kinds = [...new Set(result.failed.map((failure) => editFailureKind(failure.error)))].join("; ");
           return result.applied.length === 0
-            ? `None of the ${edits.length} edit(s) can be applied to ${path}: ${kinds}. Read the file again, then retry with text that is in it exactly once.`
-            : `${result.failed.length} of ${edits.length} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then retry with text that is in it exactly once.`;
+            ? `None of the ${edits.length} edit(s) can be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`
+            : `${result.failed.length} of ${edits.length} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`;
         }
         return null;
       } catch (error) {

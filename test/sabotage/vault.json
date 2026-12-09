@@ -103,7 +103,7 @@
     "fix": "bdea44a7 (#617)",
     "bug": "A mixed edit batch passes precheck and reaches the approval card with no diff, so the user approves a partial change they cannot review (#577 V2).",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "            : `${result.failed.length} of ${edits.length} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then retry with text that is in it exactly once.`;",
+    "old": "            : `${result.failed.length} of ${edits.length} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`;",
     "new": "            : null;"
   }
 ]
