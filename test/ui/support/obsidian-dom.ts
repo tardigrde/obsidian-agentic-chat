@@ -413,6 +413,10 @@ export class ToggleComponent {
     if (notify) void this.changed?.(on);
     return this;
   }
+  setTooltip(tooltip: string): this {
+    this.toggleEl.setAttribute("aria-label", tooltip);
+    return this;
+  }
   setDisabled(disabled: boolean): this {
     this.toggleEl.classList.toggle("is-disabled", disabled);
     return this;

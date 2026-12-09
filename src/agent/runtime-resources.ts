@@ -99,7 +99,6 @@ export async function loadAgentRuntimeResources(
         enabledPlugins: settings.plugins.enabled,
       }),
       settings.plugins.enabled,
-      settings.web.enabled,
     );
   const skills = await loadRuntimeSkills(app, settings, plugins);
   const subagents = loadSubagents();

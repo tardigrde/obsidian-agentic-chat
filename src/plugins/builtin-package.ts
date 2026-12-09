@@ -15,11 +15,7 @@ export const BUILTIN_PACKAGE_NAME = "builtins";
  * copies, unless the user edited one) and the row names its path and says to
  * move an edited skill to `my-skills` before deleting the folder.
  */
-export function withBuiltinPackage(
-  plugins: readonly LoadedPlugin[],
-  enabled: Readonly<Record<string, boolean>>,
-  webEnabled: boolean,
-): LoadedPlugin[] {
+export function withBuiltinPackage(plugins: readonly LoadedPlugin[], enabled: Readonly<Record<string, boolean>>): LoadedPlugin[] {
   const leftovers = plugins.filter((plugin) => plugin.name === BUILTIN_PACKAGE_NAME);
   if (leftovers.length > 0) deprecated("plugins-legacy-builtins-folder");
   const row: LoadedPlugin = {
@@ -29,8 +25,8 @@ export function withBuiltinPackage(
     enabled: enabled[BUILTIN_PACKAGE_NAME] !== false,
     builtin: true,
     manifestProblem: null,
-    // The skills offered under the current web setting, so counts match what the runtime offers.
-    skills: builtinSkills(webEnabled),
+    // Every built-in; the runtime drops the web-only ones while web access is off.
+    skills: builtinSkills(true),
     skillReports: [],
     mcpValidation: null,
     mcpServers: [],

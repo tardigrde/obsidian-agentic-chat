@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { withBuiltinPackage } from "../../../src/plugins/builtin-package";
 import { builtinSkills, DEEP_RESEARCH_SKILL, INSTALL_PLUGIN_SKILL, SELF_KNOWLEDGE_SKILL } from "../../../src/skills/builtin-skills";
 
 describe("builtinSkills", () => {
@@ -11,16 +10,6 @@ describe("builtinSkills", () => {
   it("adds deep-research when web access is on", () => {
     const skills = builtinSkills(true);
     expect(skills.map((skill) => skill.name)).toEqual(["self-knowledge", "deep-research", "install-plugin"]);
-  });
-
-  it("carries only the offered skills on the builtins row while web access is off (#580 N3)", () => {
-    const row = withBuiltinPackage([], {}, false).find((plugin) => plugin.name === "builtins");
-    expect(row?.skills.map((skill) => skill.name)).toEqual(["self-knowledge", "install-plugin"]);
-  });
-
-  it("carries every built-in skill on the builtins row while web access is on (#580 N3)", () => {
-    const row = withBuiltinPackage([], {}, true).find((plugin) => plugin.name === "builtins");
-    expect(row?.skills.map((skill) => skill.name)).toEqual(["self-knowledge", "deep-research", "install-plugin"]);
   });
 
   it("ships every built-in skill as a built-in file, not a vault path", () => {
