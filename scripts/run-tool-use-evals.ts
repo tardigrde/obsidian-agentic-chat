@@ -13,7 +13,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { startFixtureServer, type FixtureServer } from "./eval/fixture-server";
-import { startMetaProxy, type MetaProxy } from "./eval/meta-proxy";
+import { startResponsesProxy, type ResponsesProxy } from "./eval/responses-proxy";
 import { startFixtureMcpServer, type FixtureMcpServer } from "./eval/fixture-mcp-server";
 import { BASELINE_DIR, writeBaselineFiles, writeBaselineFromSummary } from "./eval/baseline-files";
 import { inhibitSleep } from "./eval/run-loop";
@@ -59,9 +59,19 @@ const DEFAULT_SUITE = `${SUITE_DIR}/core.eval.json`;
 const DEFAULT_OUT_ROOT = "logs/eval-runs";
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
 const SPEC_PATH = "./test/e2e/evals/tool-use.eval.ts";
-/** The Responses-only eval model: the plugin reaches it through the loopback Meta proxy, never with the real key. */
-const META_PROXY_MODEL = "muse-ember-1.1";
-const META_PROXY_PLACEHOLDER_KEY = "eval-meta-proxy-local";
+/**
+ * Responses-only endpoints are reached through the loopback Responses proxy,
+ * never with the real key in the spec vault. The trigger is generic: a base
+ * URL ending in `/responses` (see `responsesProxyUpstream`).
+ */
+const RESPONSES_PROXY_PLACEHOLDER_KEY = "eval-responses-proxy-local";
+
+/** The Responses endpoint to proxy to, when `AGENTIC_CHAT_BASE_URL` names one. */
+function responsesProxyUpstream(): string | undefined {
+  const configured = process.env.AGENTIC_CHAT_BASE_URL?.trim();
+  if (!configured || !configured.endsWith("/responses")) return undefined;
+  return configured;
+}
 /** Obsidian start-up and teardown, on top of the per-run turn timeouts. */
 const SPEC_OVERHEAD_MS = 120_000;
 const MIN_SPEC_TIMEOUT_MS = 10 * 60 * 1000;
@@ -287,10 +297,10 @@ async function main(): Promise<void> {
   await assertFreshResultsDir(resultsDir);
   const apiKey = readApiKey();
   const startedAt = new Date();
-  // The Meta model has no OpenRouter price row and bills nothing on the free
-  // quota, so its table price is zero and the token/call caps guard the spend.
-  const metaProxyMode = suite.model === META_PROXY_MODEL;
-  const prices: RunPricing = metaProxyMode
+  // A Responses-only endpoint has no OpenRouter price row, so its table price
+  // is zero and the token/call caps guard the spend.
+  const responsesUpstream = responsesProxyUpstream();
+  const prices: RunPricing = responsesUpstream
     ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     : await fetchPricing(suite.model);
   const vaultPath = await createVault(outDir);
@@ -300,16 +310,12 @@ async function main(): Promise<void> {
   // URL through the plan; a run that does not need one starts no server.
   let fixture: FixtureServer | undefined;
   let mcpFixture: FixtureMcpServer | undefined;
-  let metaProxy: MetaProxy | undefined;
+  let responsesProxy: ResponsesProxy | undefined;
   try {
     if (needsFixture(cases)) fixture = await startFixtureServer();
     if (needsMcpFixture(cases)) mcpFixture = await startFixtureMcpServer();
-    if (metaProxyMode) {
-      const configured = process.env.AGENTIC_CHAT_BASE_URL?.trim();
-      const upstreamUrl = !configured || configured.endsWith("/responses")
-        ? configured || "https://api.meta.ai/v1/responses"
-        : `${configured.replace(/\/+$/, "")}/responses`;
-      metaProxy = await startMetaProxy({ apiKey, model: suite.model, upstreamUrl });
+    if (responsesUpstream) {
+      responsesProxy = await startResponsesProxy({ apiKey, model: suite.model, upstreamUrl: responsesUpstream });
     }
     const plan: ToolUsePlan = {
       version: TOOL_USE_PLAN_VERSION,
@@ -325,7 +331,7 @@ async function main(): Promise<void> {
       prices,
       gitHead: gitHead(),
       ...fixturePlanFields(cases, { web: fixture?.url, mcp: mcpFixture?.url }),
-      ...(metaProxy ? { providerBaseUrl: metaProxy.url } : {}),
+      ...(responsesProxy ? { providerBaseUrl: responsesProxy.url } : {}),
       cases: expandFixturePlaceholders(cases, fixture?.url),
       runs: planRuns(cases, runsPerCase),
     };
@@ -345,7 +351,7 @@ async function main(): Promise<void> {
       vaultPath,
       resultsDir,
       // In proxy mode the spec vault never sees the real key; the proxy injects it upstream.
-      apiKey: metaProxy ? META_PROXY_PLACEHOLDER_KEY : apiKey,
+      apiKey: responsesProxy ? RESPONSES_PROXY_PLACEHOLDER_KEY : apiKey,
       turnTimeoutMs: suite.turn.timeoutMs,
     });
 
@@ -381,7 +387,7 @@ async function main(): Promise<void> {
       console.log(`History: ${written.history}`);
     }
   } finally {
-    await Promise.all([fixture?.close(), mcpFixture?.close(), metaProxy?.close()]);
+    await Promise.all([fixture?.close(), mcpFixture?.close(), responsesProxy?.close()]);
   }
 }
 

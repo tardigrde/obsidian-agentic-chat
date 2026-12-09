@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "name": "core-meta",
-  "description": "Core scenarios life-like edition: same seeds as core.eval.json plus scripted multi-turn, denial, and clarification cases on muse-ember-1.1 through the loopback Meta proxy (scripts/eval/meta-proxy.ts). Baseline and cost axis stay separate from the DeepSeek core baseline: price is zero on the free quota, so the token and call caps guard the spend.",
+  "name": "core-responses",
+  "description": "Core scenarios life-like edition: same seeds as core.eval.json plus scripted multi-turn, denial, and clarification cases. Runs through the loopback Responses proxy (scripts/eval/responses-proxy.ts) when AGENTIC_CHAT_BASE_URL ends in /responses. Baseline and cost axis stay separate from the DeepSeek core baseline: price is zero in proxy mode, so the token and call caps guard the spend.",
   "model": "muse-ember-1.1",
   "runsPerCase": 5,
   "thinkingLevel": "low",

@@ -1,6 +1,6 @@
 /**
  * Loopback translator between the plugin's completions requests and a
- * Responses-only endpoint (the Meta API during its free-token week).
+ * Responses-only endpoint (any vendor that serves only `POST /v1/responses`).
  *
  * The plugin speaks chat-completions to this proxy; the proxy speaks
  * Responses upstream. The real API key lives only in this process: the
@@ -13,16 +13,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-export interface MetaProxy {
+export interface ResponsesProxy {
   /** Base URL for the plugin settings, including the `/v1` path. */
   url: string;
   port: number;
   close: () => Promise<void>;
 }
 
-export interface MetaProxyOptions {
+export interface ResponsesProxyOptions {
   apiKey: string;
-  /** Full upstream endpoint, for example `https://api.meta.ai/v1/responses`. */
+  /** Full upstream Responses endpoint, for example `https://host/v1/responses`. */
   upstreamUrl: string;
   model: string;
   fetchImpl?: typeof fetch;
@@ -172,7 +172,7 @@ export function responsesToCompletions(doc: unknown, requestedModel: string): Re
   const totalTokens = typeof usage["total_tokens"] === "number" ? usage["total_tokens"] : promptTokens + completionTokens;
   const text = textParts.join("");
   return {
-    id: typeof doc["id"] === "string" ? doc["id"] : "chatcmpl-meta-proxy",
+    id: typeof doc["id"] === "string" ? doc["id"] : "chatcmpl-responses-proxy",
     object: "chat.completion",
     created: Math.floor(Date.now() / 1000),
     model: typeof doc["model"] === "string" ? doc["model"] : requestedModel,
@@ -214,11 +214,11 @@ async function readBody(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export function startMetaProxy(options: MetaProxyOptions): Promise<MetaProxy> {
+export function startResponsesProxy(options: ResponsesProxyOptions): Promise<ResponsesProxy> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => {
-      if (!response.headersSent) sendError(response, 500, "Meta proxy failed.");
+      if (!response.headersSent) sendError(response, 500, "Responses proxy failed.");
     });
   });
 
@@ -227,7 +227,7 @@ export function startMetaProxy(options: MetaProxyOptions): Promise<MetaProxy> {
     if (request.method === "GET" && url.pathname.endsWith("/models")) {
       sendJson(response, 200, {
         object: "list",
-        data: [{ id: options.model, object: "model", created: 0, owned_by: "meta-proxy" }],
+        data: [{ id: options.model, object: "model", created: 0, owned_by: "responses-proxy" }],
       });
       return;
     }

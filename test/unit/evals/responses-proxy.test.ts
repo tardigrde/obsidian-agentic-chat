@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   completionsToResponses,
   responsesToCompletions,
-  startMetaProxy,
-  type MetaProxy,
-} from "../../../scripts/eval/meta-proxy";
+  startResponsesProxy,
+  type ResponsesProxy,
+} from "../../../scripts/eval/responses-proxy";
 
-let proxy: MetaProxy | undefined;
+let proxy: ResponsesProxy | undefined;
 
 afterEach(async () => {
   await proxy?.close();
@@ -123,7 +123,7 @@ describe("responsesToCompletions", () => {
   });
 });
 
-describe("startMetaProxy", () => {
+describe("startResponsesProxy", () => {
   it("injects the real key upstream and answers models locally", async () => {
     const upstream = vi.fn(async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
@@ -140,7 +140,7 @@ describe("startMetaProxy", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     });
-    proxy = await startMetaProxy({
+    proxy = await startResponsesProxy({
       apiKey: "real-secret-key",
       model: "muse-ember-1.1",
       upstreamUrl: "https://upstream.example/v1/responses",

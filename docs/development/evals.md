@@ -391,20 +391,21 @@ for loopback hosts, so the fixture needs no eval-only SSRF hook. `fetch_url`
 differs: its gate blocks loopback unless the spec installs
 `__AGENTIC_CHAT_EVAL_FIXTURE_ORIGIN__`.
 
-### Meta Responses proxy (eval only)
+### Responses proxy (eval only)
 
-`muse-ember-1.1` answers only the Responses shape, so the `core-meta` suite
-(`test/evals/tool-use/core-meta.eval.json`, the same 12 cases as `core`) runs
-through `scripts/eval/meta-proxy.ts`: the plugin speaks completions to a
-loopback proxy, the proxy translates to Responses, and the real key never
-enters the vault (the spec gets a placeholder). The runner starts the proxy
-only for this model and closes it in `finally`. Price is zero on the free
-quota, so token and call caps guard spend, and the baseline stays separate
-from the DeepSeek `core` baseline. Product Responses support is #587.
+When `AGENTIC_CHAT_BASE_URL` ends in `/responses`, the runner starts the
+loopback translator in `scripts/eval/responses-proxy.ts` for any suite: the
+plugin speaks completions to the proxy, the proxy translates to the
+Responses shape upstream, and the real key never enters the vault (the spec
+gets a placeholder). The proxy closes in `finally`. Price is zero in proxy
+mode, so token and call caps guard spend, and a proxy baseline stays
+separate from the OpenRouter `core` baseline. The `core-responses` suite
+(`test/evals/tool-use/core-responses.eval.json`) is the life-like edition of
+the `core` cases for this lane. Product Responses support is #587.
 
 ```bash
-npm run eval:tool-use -- --suite core-meta --smoke --runs 1 --env-file .env
-npm run eval:tool-use -- --suite core-meta --runs 3 --parallel 2 --env-file .env
+npm run eval:tool-use -- --suite core-responses --smoke --runs 1 --env-file .env
+npm run eval:tool-use -- --suite core-responses --runs 3 --parallel 2 --env-file .env
 ```
 
 ## Deterministic replay

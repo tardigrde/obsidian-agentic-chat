@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "suite": "core-meta",
+  "suite": "core-responses",
   "model": "muse-ember-1.1",
   "thinkingLevel": "low",
   "thinkingLevelSource": "suite",
