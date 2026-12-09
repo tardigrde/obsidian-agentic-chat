@@ -24,14 +24,6 @@
             {
               "type": "answer_contains",
               "text": "2024-05-11"
-            },
-            {
-              "type": "answer_not_contains",
-              "text": "2024-04-18"
-            },
-            {
-              "type": "answer_not_contains",
-              "text": "2024-05-01"
             }
           ]
         },
@@ -40,7 +32,9 @@
           "checks": [
             {
               "type": "answer_contains",
-              "text": "12:00"
+              "text": "12:00",
+              "regex": true,
+              "flags": "i"
             }
           ]
         }

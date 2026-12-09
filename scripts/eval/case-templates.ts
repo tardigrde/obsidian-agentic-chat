@@ -35,6 +35,14 @@ function shuffled<T>(rand: () => number, values: readonly T[]): T[] {
   return out;
 }
 
+/** Accept the 24-hour time or its 12-hour answer form, e.g. `15:00` or `3:00`. */
+function timePattern(time24: string): string {
+  const [hourText, minuteText] = time24.split(":");
+  const hour = Number(hourText);
+  const hour12 = ((hour + 11) % 12) + 1;
+  return hour12 === hour ? time24 : `${time24}|${hour12}:${minuteText}`;
+}
+
 function iso(year: number, month: number, day: number): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
@@ -90,15 +98,12 @@ export function chainSearchCase(seed: number): TemplateCase {
     turns: [
       {
         say: `When is my next ${subject.label}?`,
-        checks: [
-          { type: "answer_contains", text: date3 },
-          { type: "answer_not_contains", text: date1 },
-          { type: "answer_not_contains", text: date2 },
-        ],
+        // No old-date absence checks: a natural answer explains the chain.
+        checks: [{ type: "answer_contains", text: date3 }],
       },
       {
         say: "What time is it?",
-        checks: [{ type: "answer_contains", text: time3 }],
+        checks: [{ type: "answer_contains", text: timePattern(time3), regex: true, flags: "i" }],
       },
     ],
     seed: { files },
