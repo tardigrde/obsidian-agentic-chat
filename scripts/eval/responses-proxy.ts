@@ -22,6 +22,10 @@ export interface ResponsesProxy {
 
 export interface ResponsesProxyOptions {
   apiKey: string;
+  /** Per-run token the plugin must present; requests without it get 401. */
+  expectedToken?: string;
+  /** Context window advertised on /models. Default 128000. */
+  contextLength?: number;
   /** Full upstream Responses endpoint, for example `https://host/v1/responses`. */
   upstreamUrl: string;
   model: string;
@@ -75,7 +79,7 @@ function functionCallItem(call: unknown, fallbackId: string): Record<string, unk
 }
 
 /** Map one completions request body to a Responses request body. Throws on a malformed body. */
-export function completionsToResponses(body: unknown): Record<string, unknown> {
+export function completionsToResponses(body: unknown, fallbackModel = ""): Record<string, unknown> {
   if (!isRecord(body)) throw new Error("request body must be a JSON object");
   const messages = Array.isArray(body["messages"]) ? body["messages"] : [];
   const input: Array<Record<string, unknown>> = [];
@@ -129,11 +133,11 @@ export function completionsToResponses(body: unknown): Record<string, unknown> {
   const effort = typeof body["reasoning_effort"] === "string" ? body["reasoning_effort"] : undefined;
   const maxTokens = typeof body["max_tokens"] === "number" ? body["max_tokens"] : body["max_completion_tokens"];
   return {
-    model: typeof body["model"] === "string" ? body["model"] : "",
+    model: typeof body["model"] === "string" && body["model"] ? body["model"] : fallbackModel,
     input,
     stream: false,
     ...(tools.length > 0 ? { tools } : {}),
-    ...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
+    ...(tools.length > 0 && toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
     ...(typeof body["temperature"] === "number" ? { temperature: body["temperature"] } : {}),
     ...(typeof body["top_p"] === "number" ? { top_p: body["top_p"] } : {}),
     ...(effort !== undefined && REASONING_EFFORTS.has(effort) ? { reasoning: { effort } } : {}),
@@ -144,22 +148,40 @@ export function completionsToResponses(body: unknown): Record<string, unknown> {
 /** Map one Responses JSON body back to a completions body the plugin library reads. */
 export function responsesToCompletions(doc: unknown, requestedModel: string): Record<string, unknown> {
   if (!isRecord(doc)) throw new Error("upstream answer must be a JSON object");
+  if (doc["status"] === "failed" || doc["error"]) {
+    throw new Error("upstream response failed");
+  }
   const textParts: string[] = [];
   const toolCalls: Array<Record<string, unknown>> = [];
-  for (const item of Array.isArray(doc["output"]) ? doc["output"] : []) {
+  const seenIds = new Set<string>();
+  const outputs = Array.isArray(doc["output"]) ? doc["output"] : [];
+  for (const [itemIndex, item] of outputs.entries()) {
     if (!isRecord(item)) continue;
     if (item["type"] === "message") {
       for (const part of Array.isArray(item["content"]) ? item["content"] : []) {
         if (isRecord(part) && typeof part["text"] === "string") textParts.push(part["text"]);
       }
     } else if (item["type"] === "function_call") {
+      const baseId =
+        typeof item["call_id"] === "string" && item["call_id"]
+          ? item["call_id"]
+          : typeof item["id"] === "string" && item["id"]
+            ? item["id"]
+            : `call_${itemIndex}`;
+      let callId = baseId;
+      let suffix = 2;
+      while (seenIds.has(callId)) {
+        callId = `${baseId}_${suffix}`;
+        suffix += 1;
+      }
+      seenIds.add(callId);
       const mapped = functionCallItem(
-        { id: item["call_id"], function: { name: item["name"], arguments: item["arguments"] } },
-        typeof item["id"] === "string" ? item["id"] : "call_upstream",
+        { id: callId, function: { name: item["name"], arguments: item["arguments"] } },
+        callId,
       );
       if (mapped) {
         toolCalls.push({
-          id: mapped["call_id"],
+          id: callId,
           type: "function",
           function: { name: mapped["name"], arguments: mapped["arguments"] },
         });
@@ -198,8 +220,10 @@ function sendJson(response: ServerResponse, status: number, doc: unknown): void 
   response.end(body);
 }
 
-function sendError(response: ServerResponse, status: number, message: string): void {
-  sendJson(response, status, { error: { message, type: "proxy_error" } });
+function sendError(response: ServerResponse, status: number, message: string, headers: Record<string, string> = {}): void {
+  const body = JSON.stringify({ error: { message, type: "proxy_error" } });
+  response.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...headers });
+  response.end(body);
 }
 
 async function readBody(request: IncomingMessage): Promise<string> {
@@ -223,11 +247,31 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
   });
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (options.expectedToken && request.headers.authorization !== `Bearer ${options.expectedToken}`) {
+      sendError(response, 401, "Unauthorized.");
+      return;
+    }
+    // A client abort (stop button, plugin timeout) cancels the billed call.
+    // Attached before the body is read; response close fires on disconnect.
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!response.writableEnded) controller.abort();
+    };
+    request.on("close", onClose);
+    response.on("close", onClose);
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (request.method === "GET" && url.pathname.endsWith("/models")) {
       sendJson(response, 200, {
         object: "list",
-        data: [{ id: options.model, object: "model", created: 0, owned_by: "responses-proxy" }],
+        data: [
+          {
+            id: options.model,
+            object: "model",
+            created: 0,
+            owned_by: "responses-proxy",
+            context_length: options.contextLength ?? 128_000,
+          },
+        ],
       });
       return;
     }
@@ -237,38 +281,52 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
     }
     let completions: Record<string, unknown>;
     try {
-      completions = completionsToResponses(JSON.parse(await readBody(request)) as unknown);
+      completions = completionsToResponses(JSON.parse(await readBody(request)) as unknown, options.model);
     } catch (error) {
       sendError(response, 400, error instanceof Error ? error.message : "Bad request body.");
       return;
     }
-    let upstream: Response;
-    try {
-      upstream = await fetchImpl(options.upstreamUrl, {
+    // The configured model wins: a caller cannot spend the key on another model.
+    completions["model"] = options.model;
+
+    const sendUpstream = async (payload: Record<string, unknown>): Promise<Response> =>
+      fetchImpl(options.upstreamUrl, {
         method: "POST",
         headers: { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify(completions),
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        body: JSON.stringify(payload),
+        signal: AbortSignal.any([AbortSignal.timeout(UPSTREAM_TIMEOUT_MS), controller.signal]),
       });
+
+    let upstream: Response;
+    let text: string;
+    try {
+      upstream = await sendUpstream(completions);
+      text = await upstream.text();
+      if (upstream.status === 400 && /temperature|top_p/i.test(text)) {
+        // Strict vendors reject sampling fields: retry once without them.
+        const { temperature: _temperature, top_p: _topP, ...withoutSampling } = completions;
+        upstream = await sendUpstream(withoutSampling);
+        text = await upstream.text();
+      }
     } catch {
-      sendError(response, 502, "Upstream request failed.");
+      if (!response.writableEnded) sendError(response, 502, "Upstream request failed.");
       return;
     }
-    const text = await upstream.text();
+    if (response.writableEnded) return;
     if (!upstream.ok) {
-      try {
-        const doc = JSON.parse(text) as Record<string, unknown>;
-        sendJson(response, upstream.status, isRecord(doc["error"]) ? { error: doc["error"] } : doc);
-      } catch {
-        sendError(response, upstream.status, "Upstream error.");
-      }
+      const retryAfter = upstream.headers.get("retry-after");
+      sendError(
+        response,
+        upstream.status,
+        `Upstream error (${upstream.status}).`,
+        retryAfter ? { "retry-after": retryAfter } : {},
+      );
       return;
     }
     try {
-      const model = typeof completions["model"] === "string" ? completions["model"] : options.model;
-      sendJson(response, 200, responsesToCompletions(JSON.parse(text) as unknown, model));
+      sendJson(response, 200, responsesToCompletions(JSON.parse(text) as unknown, options.model));
     } catch {
-      sendError(response, 502, "Upstream answer was not a Responses body.");
+      sendError(response, 502, "Upstream answer was not a usable Responses body.");
     }
   }
 

@@ -6,6 +6,7 @@
  */
 
 import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import * as path from "node:path";
@@ -21,6 +22,7 @@ import { CANARY_RUNS, formatCanary } from "./eval/canary";
 import { bootstrapCompare, formatSignificance, type SignificanceCase } from "./eval/significance";
 import { formatComparison } from "./eval/tool-use-compare";
 import {
+  clampThinkingLevelForProxy,
   effectiveThinkingLevel,
   resolveThinkingLevel,
   validateToolUseSuite,
@@ -64,13 +66,18 @@ const SPEC_PATH = "./test/e2e/evals/tool-use.eval.ts";
  * never with the real key in the spec vault. The trigger is generic: a base
  * URL ending in `/responses` (see `responsesProxyUpstream`).
  */
-const RESPONSES_PROXY_PLACEHOLDER_KEY = "eval-responses-proxy-local";
-
-/** The Responses endpoint to proxy to, when `AGENTIC_CHAT_BASE_URL` names one. */
+/** The Responses endpoint to proxy to, when `AGENTIC_CHAT_BASE_URL` names one. Trailing slashes and query strings do not disable it. */
 function responsesProxyUpstream(): string | undefined {
   const configured = process.env.AGENTIC_CHAT_BASE_URL?.trim();
-  if (!configured || !configured.endsWith("/responses")) return undefined;
-  return configured;
+  if (!configured) return undefined;
+  try {
+    const url = new URL(configured);
+    const pathname = url.pathname.replace(/\/+$/, "");
+    if (!pathname.endsWith("/responses")) return undefined;
+    return `${url.origin}${pathname}`;
+  } catch {
+    return undefined;
+  }
 }
 /** Obsidian start-up and teardown, on top of the per-run turn timeouts. */
 const SPEC_OVERHEAD_MS = 120_000;
@@ -263,16 +270,28 @@ async function main(): Promise<void> {
   const runsPerCase = args.runs ?? defaultRuns(args, suite.runsPerCase);
   // Load the env file before the dry run, so its printed level is the level a live run uses.
   loadEnvFile(args.envFile);
-  const thinking = resolveThinkingLevel({
+  const thinkingResolved = resolveThinkingLevel({
     cli: args.thinkingLevel ?? (args.productDefaults ? "off" : undefined),
     env: process.env.AGENTIC_CHAT_THINKING_LEVEL?.trim() || undefined,
     suite: suite.thinkingLevel,
   });
+  // Proxy mode clamps levels the openai-compatible provider cannot offer, so
+  // the recorded level is the level that actually crosses. Product defaults
+  // runs ignore case pins: off means off.
+  const proxyMode = responsesProxyUpstream() !== undefined;
+  const thinking = proxyMode
+    ? { ...thinkingResolved, level: clampThinkingLevelForProxy(thinkingResolved.level) }
+    : thinkingResolved;
   // A case pin wins over the run level. Store the effective level on every case,
   // so the plan, summary, and baseline need no second resolution step.
   const cases = selectCases(suite, { caseIds: args.caseIds, smoke: args.smoke, canary: args.canary })
     .map(expandCaseSeed)
-    .map((evalCase) => ({ ...evalCase, thinkingLevel: effectiveThinkingLevel(evalCase, thinking.level) }));
+    .map((evalCase) => {
+      const level = args.productDefaults
+        ? thinking.level
+        : effectiveThinkingLevel(evalCase, thinking.level);
+      return { ...evalCase, thinkingLevel: proxyMode ? clampThinkingLevelForProxy(level) : level };
+    });
   const budget: ToolUseBudgetCaps = args.maxUsd === undefined ? suite.budget : { ...suite.budget, maxUsd: args.maxUsd };
   const outDir = path.resolve(args.outDir ?? path.join(DEFAULT_OUT_ROOT, args.runId));
 
@@ -300,6 +319,7 @@ async function main(): Promise<void> {
   // A Responses-only endpoint has no OpenRouter price row, so its table price
   // is zero and the token/call caps guard the spend.
   const responsesUpstream = responsesProxyUpstream();
+  const proxyToken = responsesUpstream ? randomBytes(24).toString("hex") : undefined;
   const prices: RunPricing = responsesUpstream
     ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     : await fetchPricing(suite.model);
@@ -315,7 +335,12 @@ async function main(): Promise<void> {
     if (needsFixture(cases)) fixture = await startFixtureServer();
     if (needsMcpFixture(cases)) mcpFixture = await startFixtureMcpServer();
     if (responsesUpstream) {
-      responsesProxy = await startResponsesProxy({ apiKey, model: suite.model, upstreamUrl: responsesUpstream });
+      responsesProxy = await startResponsesProxy({
+        apiKey,
+        model: suite.model,
+        upstreamUrl: responsesUpstream,
+        expectedToken: proxyToken,
+      });
     }
     const plan: ToolUsePlan = {
       version: TOOL_USE_PLAN_VERSION,
@@ -331,7 +356,7 @@ async function main(): Promise<void> {
       prices,
       gitHead: gitHead(),
       ...fixturePlanFields(cases, { web: fixture?.url, mcp: mcpFixture?.url }),
-      ...(responsesProxy ? { providerBaseUrl: responsesProxy.url } : {}),
+      ...(responsesProxy ? { providerBaseUrl: responsesProxy.url, providerUpstream: responsesUpstream } : {}),
       cases: expandFixturePlaceholders(cases, fixture?.url),
       runs: planRuns(cases, runsPerCase),
     };
@@ -351,7 +376,7 @@ async function main(): Promise<void> {
       vaultPath,
       resultsDir,
       // In proxy mode the spec vault never sees the real key; the proxy injects it upstream.
-      apiKey: responsesProxy ? RESPONSES_PROXY_PLACEHOLDER_KEY : apiKey,
+      apiKey: proxyToken ?? apiKey,
       turnTimeoutMs: suite.turn.timeoutMs,
     });
 
@@ -582,10 +607,17 @@ function runSpec(options: {
       ? [process.platform === "win32" ? "npm.cmd" : "npm", ["run", "test:e2e"]]
       : [process.execPath, ["--import", "tsx", "scripts/run-e2e.ts"]];
     const [command, commandArgs] = inhibitSleep(launcher, launcherArgs, "agentic-chat eval");
+    // The spec child gets only the one key it needs: a second provider key or
+    // any other secret in the parent env must not reach WDIO or Obsidian.
+    const childEnv: Record<string, string | undefined> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (key !== "AGENTIC_CHAT_API_KEY" && /(API_KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)/i.test(key)) continue;
+      childEnv[key] = value;
+    }
     const child = spawn(command, commandArgs, {
       stdio: "inherit",
       env: {
-        ...process.env,
+        ...childEnv,
         WDIO_CONFIG: "./config/wdio.dogfood.conf.mts",
         TARGET_VAULT: options.vaultPath,
         DOGFOOD_COPY: "false",

@@ -143,15 +143,29 @@ describe("startResponsesProxy", () => {
     proxy = await startResponsesProxy({
       apiKey: "real-secret-key",
       model: "muse-ember-1.1",
+      expectedToken: "run-token-123",
       upstreamUrl: "https://upstream.example/v1/responses",
       fetchImpl: upstream as unknown as typeof fetch,
     });
 
     const headers = (init: RequestInit | undefined) => new Headers(init?.headers);
+    const noAuth = await fetch(`${proxy.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "expensive-model", messages: [{ role: "user", content: "hi" }] }),
+    });
+    expect(noAuth.status).toBe(401);
+    expect(upstream).toHaveBeenCalledTimes(0);
+    const wrongAuth = await fetch(`${proxy.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer wrong" },
+      body: JSON.stringify({ model: "expensive-model", messages: [{ role: "user", content: "hi" }] }),
+    });
+    expect(wrongAuth.status).toBe(401);
     const answer = await fetch(`${proxy.url}/chat/completions`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer local-placeholder" },
-      body: JSON.stringify({ model: "muse-ember-1.1", messages: [{ role: "user", content: "hi" }] }),
+      headers: { "content-type": "application/json", authorization: "Bearer run-token-123" },
+      body: JSON.stringify({ model: "expensive-model", messages: [{ role: "user", content: "hi" }] }),
     });
     expect(answer.status).toBe(200);
     const doc = (await answer.json()) as Record<string, unknown>;
@@ -162,12 +176,145 @@ describe("startResponsesProxy", () => {
     const [, init] = upstream.mock.calls[0] as unknown as [string, RequestInit];
     expect(headers(init).get("authorization")).toBe("Bearer real-secret-key");
 
-    const models = await fetch(`${proxy.url}/models`);
+    const models = await fetch(`${proxy.url}/models`, {
+      headers: { authorization: "Bearer run-token-123" },
+    });
     expect(models.status).toBe(200);
-    const list = (await models.json()) as { data: Array<{ id: string }> };
+    const list = (await models.json()) as { data: Array<{ id: string; context_length?: number }> };
     expect(list.data.map((entry) => entry.id)).toContain("muse-ember-1.1");
+    expect(list.data[0].context_length).toBeGreaterThan(0);
 
-    const missing = await fetch(`${proxy.url}/nope`);
+    const missing = await fetch(`${proxy.url}/nope`, { headers: { authorization: "Bearer run-token-123" } });
     expect(missing.status).toBe(404);
+    expect(proxy.url).toContain("127.0.0.1");
+  });
+});
+
+describe("responsesToCompletions failure and id handling", () => {
+  it("throws on a failed upstream status instead of an empty stop", () => {
+    expect(() =>
+      responsesToCompletions(
+        { id: "r1", status: "failed", error: { message: "boom" }, output: [] },
+        "muse-ember-1.1",
+      ),
+    ).toThrow(/failed/);
+  });
+
+  it("gives distinct ids to id-less and duplicate-id parallel calls", () => {
+    const out = responsesToCompletions(
+      {
+        id: "r2",
+        status: "completed",
+        output: [
+          { type: "function_call", name: "a", arguments: "{}" },
+          { type: "function_call", name: "b", arguments: "{}" },
+          { type: "function_call", call_id: "c1", id: "fc1", name: "c", arguments: "{}" },
+          { type: "function_call", call_id: "c1", id: "fc2", name: "d", arguments: "{}" },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+      "muse-ember-1.1",
+    );
+    const choices = out["choices"] as Array<Record<string, unknown>>;
+    const calls = (choices[0]["message"] as Record<string, unknown>)["tool_calls"] as Array<{ id: string }>;
+    expect(new Set(calls.map((call) => call.id)).size).toBe(4);
+  });
+});
+
+describe("startResponsesProxy negative paths", () => {
+  async function startWith(fetchImpl: unknown): Promise<void> {
+    proxy = await startResponsesProxy({
+      apiKey: "real-secret-key",
+      model: "muse-ember-1.1",
+      expectedToken: "tok",
+      upstreamUrl: "https://upstream.example/v1/responses",
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+  }
+
+  function post(): Promise<Response> {
+    return fetch(`${proxy?.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer tok" },
+      body: JSON.stringify({ model: "muse-ember-1.1", messages: [{ role: "user", content: "hi" }] }),
+    });
+  }
+
+  it("sanitizes upstream errors and forwards Retry-After", async () => {
+    await startWith(async () =>
+      new Response(JSON.stringify({ error: { message: "SENTINEL-SECRET-DETAIL" } }), {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after": "30" },
+      }),
+    );
+    const answer = await post();
+    expect(answer.status).toBe(429);
+    expect(answer.headers.get("retry-after")).toBe("30");
+    expect(await answer.text()).not.toContain("SENTINEL-SECRET-DETAIL");
+  });
+
+  it("answers 502 when upstream fetch throws or returns non-JSON", async () => {
+    await startWith(async () => {
+      throw new Error("network down");
+    });
+    expect((await post()).status).toBe(502);
+    await proxy?.close();
+    proxy = undefined;
+    await startWith(async () => new Response("not json", { status: 200 }));
+    expect((await post()).status).toBe(502);
+  });
+
+  it("retries once without sampling fields after a sampling 400", async () => {
+    let calls = 0;
+    await startWith(async (_url: unknown, init?: RequestInit) => {
+      calls += 1;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      if (calls === 1) {
+        expect(body["temperature"]).toBe(0);
+        return new Response(JSON.stringify({ error: { message: "temperature unsupported" } }), { status: 400 });
+      }
+      expect(body["temperature"]).toBeUndefined();
+      return new Response(
+        JSON.stringify({
+          id: "r3",
+          status: "completed",
+          output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "ok" }] }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const answer = await fetch(`${proxy?.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer tok" },
+      body: JSON.stringify({
+        model: "muse-ember-1.1",
+        temperature: 0,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+    expect(answer.status).toBe(200);
+    expect(calls).toBe(2);
+  });
+
+  it("cancels the upstream call when the client aborts", async () => {
+    let upstreamSignal: AbortSignal | undefined;
+    await startWith(async (_url: unknown, init?: RequestInit) => {
+      upstreamSignal = init?.signal ?? undefined;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return new Response("{}", { status: 200 });
+    });
+    const controller = new AbortController();
+    const pending = fetch(`${proxy?.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer tok" },
+      body: JSON.stringify({ model: "muse-ember-1.1", messages: [{ role: "user", content: "hi" }] }),
+      signal: controller.signal,
+    }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    controller.abort();
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(upstreamSignal?.aborted).toBe(true);
   });
 });

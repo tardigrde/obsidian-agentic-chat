@@ -61,6 +61,8 @@ export interface ToolUsePlan {
   mcpFixtureUrl?: string;
   /** Loopback translator base URL for a Responses-only endpoint; absent = OpenRouter. The real key never crosses into the plan. */
   providerBaseUrl?: string;
+  /** Upstream Responses endpoint (origin + path, no key) when proxied, so runs stay attributable. */
+  providerUpstream?: string;
   /**
    * Cases with the generated vault and the fixture URL already expanded. Each
    * case carries its effective `thinkingLevel` (a case pin wins over the run level).
@@ -317,7 +319,7 @@ function toolCalls(input: unknown): ObservedToolCall[] {
   return input.filter(isRecord).map((call) => ({
     name: typeof call.name === "string" ? call.name : "(unknown)",
     isError: call.isError === true,
-    ...(typeof call.args === "string" ? { args: call.args.slice(0, 1000) } : {}),
+    ...(typeof call.args === "string" ? { args: call.args.slice(0, 8000) } : {}),
   }));
 }
 
