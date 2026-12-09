@@ -45,6 +45,24 @@
     "new": "body.choices.some((choice: unknown) => !isRecord(choice))"
   },
   {
+    "id": "WIRE-sc2-retry-after-ignored",
+    "claim": "NONE",
+    "fix": "4060f41e (#614)",
+    "bug": "a 429 Retry-After is dropped, so the retry fires after the default backoff instead of the server delay (#575 SC-2)",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "    if (classified.retryAfterMs === undefined && outcome.retryAfterMs !== undefined) return { ...classified, retryAfterMs: outcome.retryAfterMs };\n",
+    "new": ""
+  },
+  {
+    "id": "WIRE-l3-timeout-not-retried",
+    "claim": "NONE",
+    "fix": "4060f41e (#614)",
+    "bug": "a request timeout stays classified as aborted, so the turn ends error with no retry (#575 L3)",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "  return { ...classified, class: \"transient\", retryable: true, message };",
+    "new": "  return classified;"
+  },
+  {
     "id": "SESSION-d1-rewrite-drops-side-entries",
     "claim": "NONE",
     "fix": "71a498e3 (#563)",
