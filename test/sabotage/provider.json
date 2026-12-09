@@ -52,6 +52,7 @@
   {
     "id": "MODEL-catalog-default-effort-dropped",
     "claim": "OPEN-10",
+    "fix": "a7fb2e07 (#616)",
     "bug": "The catalog default_effort is dropped, so the effort knob labels a catalog model plain 'default' although the catalog names its default effort level.",
     "path": "src/llm/models.ts",
     "old": "    ...(defaultLevel ? { defaultLevel } : {}),",
