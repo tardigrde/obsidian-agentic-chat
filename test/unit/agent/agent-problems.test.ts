@@ -63,6 +63,11 @@ describe("agent problems (#578 SC-4)", () => {
     expect(unreportedStoppedChildren(problems, otherRun)).toHaveLength(1);
   });
 
+  it("counts a run recorded twice once", () => {
+    const stopped = stoppedChildProblem(report("aborted")) as StoppedChildProblem;
+    expect(stoppedChildrenUsage([stopped, { ...stopped }], []).cost.total).toBeCloseTo(0.25, 10);
+  });
+
   it("ignores a stopped-child problem without its ids", () => {
     expect(unreportedStoppedChildren([{ category: "child_aborted", childId: "sa-1" }], [])).toEqual([]);
   });

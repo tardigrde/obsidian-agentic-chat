@@ -75,7 +75,13 @@ export function unreportedStoppedChildren(problems: readonly AgentProblem[], mes
     const report = message.role === "user" ? parseSubagentReport(messageText(message)) : null;
     if (report) reported.add(runKey(report.toolCallId, report.childId));
   }
-  return problems.filter(isStoppedChild).filter((problem) => !reported.has(runKey(problem.toolCallId, problem.childId)));
+  // One count per run: a run recorded twice (or reported) counts once at most.
+  return problems.filter(isStoppedChild).filter((problem) => {
+    const key = runKey(problem.toolCallId, problem.childId);
+    if (reported.has(key)) return false;
+    reported.add(key);
+    return true;
+  });
 }
 
 /** The spend of stopped children not yet counted through their report. */
