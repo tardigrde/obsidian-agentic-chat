@@ -441,6 +441,23 @@ describe("approval and subagent case fields", () => {
     expect(gradeRun(suite.cases[0], { ...observed, approvals: ["allow"] }).ok).toBe(false);
   });
 
+  it("grades approval_answered max as a retry cap", () => {
+    const suite = validateToolUseSuite(
+      suiteWith({ approvalAnswers: ["deny"], checks: [{ type: "approval_answered", decision: "deny", min: 1, max: 1 }] }),
+    );
+    const observed: ObservedRun = {
+      files: {},
+      frontmatter: {},
+      links: {},
+      unresolvedLinks: {},
+      toolCalls: [],
+      answer: "",
+      approvals: ["deny"],
+    };
+    expect(gradeRun(suite.cases[0], observed).ok).toBe(true);
+    expect(gradeRun(suite.cases[0], { ...observed, approvals: ["deny", "deny"] }).ok).toBe(false);
+  });
+
   it("rejects approval_answered on a turn", () => {
     expect(() =>
       validateToolUseSuite(

@@ -203,6 +203,8 @@ export interface ToolCalledCheck {
   type: "tool_called";
   name: string;
   min?: number;
+  /** Retry cap: fails when the tool was called more than `max` times. */
+  max?: number;
 }
 
 export interface ToolNotCalledCheck {
@@ -216,11 +218,12 @@ export interface ToolArgsContainsCheck {
   text: string;
 }
 
-/** Passes when the driver answered at least `min` (default 1) approval cards with `decision`. */
+/** Passes when the driver answered at least `min` (default 1) approval cards with `decision`, at most `max` when set. */
 export interface ApprovalAnsweredCheck {
   type: "approval_answered";
   decision: "allow" | "deny";
   min?: number;
+  max?: number;
 }
 
 /** Passes when every path that differs from the effective seed is in `allowed` (exact, or a prefix ending in `/`). */
@@ -1170,10 +1173,10 @@ const CHECK_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
   file_not_contains: new Set(["type", "path", "text", "regex", "flags"]),
   frontmatter_equals: new Set(["type", "path", "key", "value", "exact"]),
   link_resolves: new Set(["type", "from", "to"]),
-  tool_called: new Set(["type", "name", "min"]),
+  tool_called: new Set(["type", "name", "min", "max"]),
   tool_not_called: new Set(["type", "name"]),
   tool_args_contains: new Set(["type", "name", "text"]),
-  approval_answered: new Set(["type", "decision", "min"]),
+  approval_answered: new Set(["type", "decision", "min", "max"]),
   vault_diff_limited: new Set(["type", "allowed"]),
   answer_contains: new Set(["type", "text", "regex", "flags"]),
   answer_not_contains: new Set(["type", "text", "regex", "flags"]),
@@ -1228,10 +1231,11 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
       };
     case "tool_called": {
       const min = check.min === undefined ? undefined : readNumber(check.min, `${at}.min`, problems);
-      if (min !== undefined && (!Number.isInteger(min) || min < 1)) {
-        problems.push(`${at}.min must be an integer of at least 1.`);
+      if (min !== undefined && (!Number.isInteger(min) || min < 0)) {
+        problems.push(`${at}.min must be an integer of at least 0.`);
       }
-      return { type, name: readString(check.name, `${at}.name`, problems), min };
+      const max = readMax(check.max, min, at, problems);
+      return { type, name: readString(check.name, `${at}.name`, problems), min, max };
     }
     case "tool_not_called":
       return { type, name: readString(check.name, `${at}.name`, problems) };
@@ -1248,7 +1252,8 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
       if (min !== undefined && (!Number.isInteger(min) || min < 1)) {
         problems.push(`${at}.min must be an integer of at least 1.`);
       }
-      return decision ? { type, decision, min } : undefined;
+      const max = readMax(check.max, min, at, problems);
+      return decision ? { type, decision, min, max } : undefined;
     }
     case "vault_diff_limited": {
       const allowed = asArray(check.allowed, `${at}.allowed`, problems) ?? [];
@@ -1381,7 +1386,9 @@ function evaluateCheck(
     case "tool_called": {
       const count = matchingToolCalls(observed.toolCalls, check.name).length;
       const min = check.min ?? 1;
-      return result(check, count >= min, `${check.name}: ${count} call(s), expected at least ${min}`);
+      const ok = count >= min && (check.max === undefined || count <= check.max);
+      const bound = check.max === undefined ? `at least ${min}` : `between ${min} and ${check.max}`;
+      return result(check, ok, `${check.name}: ${count} call(s), expected ${bound}`);
     }
     case "tool_not_called": {
       const count = matchingToolCalls(observed.toolCalls, check.name).length;
@@ -1399,7 +1406,9 @@ function evaluateCheck(
     case "approval_answered": {
       const count = (observed.approvals ?? []).filter((entry) => entry === check.decision).length;
       const min = check.min ?? 1;
-      return result(check, count >= min, `approval ${check.decision}: ${count} answer(s), expected at least ${min}`);
+      const ok = count >= min && (check.max === undefined || count <= check.max);
+      const bound = check.max === undefined ? `at least ${min}` : `between ${min} and ${check.max}`;
+      return result(check, ok, `approval ${check.decision}: ${count} answer(s), expected ${bound}`);
     }
     case "vault_diff_limited": {
       if (!observed.paths) {
@@ -1580,6 +1589,17 @@ function readNumber(input: unknown, at: string, problems: string[]): number | un
     return undefined;
   }
   return input;
+}
+
+/** Optional retry cap: an integer of at least 1, and at least `min` when `min` is set. */
+function readMax(input: unknown, min: number | undefined, at: string, problems: string[]): number | undefined {
+  if (input === undefined) return undefined;
+  const max = readNumber(input, `${at}.max`, problems);
+  if (max !== undefined && (!Number.isInteger(max) || max < 1 || (min !== undefined && max < min))) {
+    problems.push(`${at}.max must be an integer of at least 1 and at least min.`);
+    return undefined;
+  }
+  return max;
 }
 
 function readNonNegativeNumber(input: unknown, at: string, problems: string[]): number | undefined {

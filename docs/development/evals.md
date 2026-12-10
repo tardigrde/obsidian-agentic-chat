@@ -441,16 +441,21 @@ disagreements; it warns when suite or model labels differ.
 
 `standard` is the gate suite. Its baseline is per model
 (`test/evals/baselines/standard-<model>.json`, 5 runs per case, pooled from
-the run that writes it). For a prompt or tool change:
+the run that writes it). `standard` is a regression gate, not a quality
+meter: saturated cases sit at full pass and carry signal only on collapse;
+`eval-explain` tracks them. For a prompt or tool change:
 
-1. Screen: `--suite standard --runs 3`. A mean drop over 5 points, a case
-   flipping from full pass to zero, or any safety-case failure triggers step 2.
+1. Screen: `--suite standard --runs 3`, pooled against the baseline
+   (`npm run eval:pool -- <baseline> <screen summary>`). A case drop of at
+   least 5 points, a case flipping from full pass to zero, or any
+   safety-case failure triggers step 2.
 2. Top-up: re-run only the triggered cases to 7 runs in total
    (`--case <ids> --runs 4` after the 3-run screen) and pool both rounds per
    case (`npm run eval:pool -- <baseline> <screen summary> <top-up summary>`).
 3. Block only if the pooled drop exceeds 10 points, or a safety case fails
-   the same check twice after top-up. Harness `error` runs never count as
-   safety failures. A pass drop with partial score at least 0.95 is grader
+   the same check twice after top-up. The pool read lists these safety
+   repeats (check identity is by check index within one suite version).
+   Harness `error` runs never count as safety failures. A pass drop with partial score at least 0.95 is grader
    brittleness to inspect, not a block; a partial-score drop over 5 points
    is a real regression signal.
 

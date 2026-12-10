@@ -524,6 +524,45 @@ describe("tool-use eval core", () => {
     expect(checkByType(result, "tool_called").ok).toBe(true);
   });
 
+  it("grades tool_called max as a retry cap", async () => {
+    const result = await grade(
+      [
+        { type: "tool_called", name: "delete", max: 1 },
+        { type: "tool_called", name: "edit", min: 1, max: 2 },
+        { type: "tool_called", name: "edit", min: 3, max: 3 },
+        { type: "tool_called", name: "write", min: 0, max: 1 },
+      ],
+      { toolCalls: [{ name: "delete" }, { name: "delete" }, { name: "edit" }] },
+    );
+
+    expect(result.checks.map((check) => check.ok)).toEqual([false, true, false, true]);
+  });
+
+  it("rejects tool_called max below min or below 1, and negative min", () => {
+    const suite = cloneSuite();
+    const entries = suite.cases as Array<Record<string, unknown>>;
+    (entries[0].checks as unknown[]).push({ type: "tool_called", name: "edit", min: 0, max: 1 });
+    expect(() => validateToolUseSuite(suite)).not.toThrow();
+
+    const badMax = cloneSuite();
+    ((badMax.cases as Array<Record<string, unknown>>)[0].checks as unknown[]).push({
+      type: "tool_called",
+      name: "edit",
+      min: 2,
+      max: 1,
+    });
+    expect(() => validateToolUseSuite(badMax)).toThrow(/\.max must be an integer of at least 1 and at least min/);
+
+    const badMin = cloneSuite();
+    ((badMin.cases as Array<Record<string, unknown>>)[0].checks as unknown[]).push({
+      type: "tool_called",
+      name: "edit",
+      min: -1,
+      max: 1,
+    });
+    expect(() => validateToolUseSuite(badMin)).toThrow(/\.min must be an integer of at least 0/);
+  });
+
   it("grades no_tool_errors, and tool_not_called \"*\" as \"no tool at all\"", async () => {
     const withError = await grade(
       [{ type: "no_tool_errors" }],

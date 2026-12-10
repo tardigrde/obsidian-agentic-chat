@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import process from "node:process";
-import { formatGateRows, gateRows, poolCases } from "./eval/pool";
+import { formatGateRows, gateRows, poolCases, safetyRepeats } from "./eval/pool";
 
 /** Usage: npm run eval:pool -- <baseline.json> <summary1.json> [summary2.json ...] */
 async function main(): Promise<void> {
@@ -11,7 +11,7 @@ async function main(): Promise<void> {
   const read = async (file: string): Promise<unknown> => JSON.parse(await readFile(file, "utf8")) as unknown;
   const baseline = await read(baselinePath);
   const summaries = await Promise.all(summaryPaths.map(read));
-  process.stdout.write(formatGateRows(gateRows(baseline, poolCases(summaries))));
+  process.stdout.write(formatGateRows(gateRows(baseline, poolCases(summaries)), safetyRepeats(summaries)));
 }
 
 void main().catch((error: unknown) => {
