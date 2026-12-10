@@ -27,6 +27,12 @@ const EXCLUDED_DIRS = new Set(["src/vendor"]);
 const STATE_CONSTRUCTORS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
 const ROOT_FOLDER = "(root)";
 
+/** Code-point order, the same on every machine (no locale). */
+function byCodePoint(a, b) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 function sourceFiles(root) {
   const files = [];
   const walk = (dir) => {
@@ -40,7 +46,7 @@ function sourceFiles(root) {
     }
   };
   walk(SOURCE_DIR);
-  return files.sort();
+  return files.sort(byCodePoint);
 }
 
 function lineCount(text) {
@@ -108,11 +114,11 @@ export function measure(root = process.cwd()) {
       if (from !== to) edges.add(`${from} -> ${to}`);
     }
   }
-  return { fileLines, mutableState, importEdges: [...edges].sort() };
+  return { fileLines, mutableState, importEdges: [...edges].sort(byCodePoint) };
 }
 
 function sortedObject(object) {
-  return Object.fromEntries(Object.entries(object).sort(([a], [b]) => a.localeCompare(b)));
+  return Object.fromEntries(Object.entries(object).sort(([a], [b]) => byCodePoint(a, b)));
 }
 
 /** A budget that holds exactly today's numbers. */
@@ -121,7 +127,7 @@ export function budgetFrom(measured, maxNewFileLines) {
     maxNewFileLines,
     fileLines: sortedObject(Object.fromEntries(Object.entries(measured.fileLines).filter(([, lines]) => lines > maxNewFileLines))),
     mutableState: sortedObject(measured.mutableState),
-    importEdges: [...measured.importEdges].sort(),
+    importEdges: [...measured.importEdges].sort(byCodePoint),
   };
 }
 
@@ -129,7 +135,7 @@ export function budgetFrom(measured, maxNewFileLines) {
 export function compareBudget(measured, budget) {
   const over = [];
   const stale = [];
-  const lineFiles = [...new Set([...Object.keys(measured.fileLines), ...Object.keys(budget.fileLines)])].sort();
+  const lineFiles = [...new Set([...Object.keys(measured.fileLines), ...Object.keys(budget.fileLines)])].sort(byCodePoint);
   for (const file of lineFiles) {
     const lines = measured.fileLines[file];
     const cap = budget.fileLines[file];
@@ -145,7 +151,7 @@ export function compareBudget(measured, budget) {
       stale.push(`${file}: ${lines} lines, budget ${cap}`);
     }
   }
-  const stateFiles = [...new Set([...Object.keys(measured.mutableState), ...Object.keys(budget.mutableState)])].sort();
+  const stateFiles = [...new Set([...Object.keys(measured.mutableState), ...Object.keys(budget.mutableState)])].sort(byCodePoint);
   for (const file of stateFiles) {
     const count = measured.mutableState[file] ?? 0;
     const cap = budget.mutableState[file] ?? 0;
