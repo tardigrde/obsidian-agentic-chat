@@ -28,3 +28,5 @@ test/e2e/vault/.obsidian/
 NEXT.md
 .stryker-tmp/
 .vitest/
+# tear pbt failure database (test/tear trial); replay tokens stay out of git
+.tear-failures/
