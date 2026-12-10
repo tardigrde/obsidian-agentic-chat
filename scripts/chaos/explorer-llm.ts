@@ -25,7 +25,9 @@ export type ChatRequest = {
   apiKey: string;
   model: string;
   messages: ChatMessage[];
+  /** http backend only (default 1200). The opencode backend rejects it (#426 item 22). */
   maxTokens?: number;
+  /** http backend only (default 0.7). The opencode backend rejects it (#426 item 22). */
   temperature?: number;
   timeoutMs?: number;
   json?: boolean;

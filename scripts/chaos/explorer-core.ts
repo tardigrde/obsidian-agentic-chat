@@ -273,7 +273,8 @@ export function actionRef(action: ExplorerAction): string | undefined {
 /**
  * Match an option by trimmed, case-insensitive text first, then by exact value.
  * A disabled option never matches: a real user cannot pick it.
- * The driver inlines this logic because `browser.execute` cannot close over it.
+ * The chaos driver reads the options in the page and matches here in Node, so
+ * this function is the only matcher (#426 item 18).
  */
 export function matchSelectOption(
   options: Array<{ text: string; value: string; disabled?: boolean }>,

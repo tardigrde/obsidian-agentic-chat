@@ -40,6 +40,7 @@ import {
   waitForAgenticChatSetting,
   waitForMcpAddRow,
 } from "../support/settings-ui";
+import { lastApprovalOutcome, waitForApprovalSettled } from "../support/chat";
 import { mark, writeMetrics } from "../support/record";
 import { runExplorer, type ExplorerOutcome } from "./explorer-driver";
 import {
@@ -268,6 +269,10 @@ async function waitForStableAnswer(previous: string, timeoutMs: number): Promise
 
 async function approveIfPresent(timeoutMs: number, allowed: boolean): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
+  const pendingState = async (): Promise<string | null> =>
+    await browser.execute(
+      () => document.querySelector('[data-ac="approval"]:not(.is-resolved)')?.getAttribute("data-ac-state") ?? null,
+    );
   while (Date.now() < deadline) {
     const modal = await $('[data-ac="approval"]:not(.is-resolved)');
     if (await modal.isExisting()) {
@@ -276,39 +281,44 @@ async function approveIfPresent(timeoutMs: number, allowed: boolean): Promise<bo
         const allow = await modal.$('[data-ac="approval-allow"]');
         if (await allow.isExisting()) {
           await allow.click();
+          // A click is not a result: the settled outcome must say allowed
+          // (#426 item 20, mirrored from the deny branch).
+          await waitForApprovalSettled(10_000);
+          const outcome = await lastApprovalOutcome();
+          if (outcome !== "allowed" && outcome !== "always") {
+            throw new Error(`approval settled as "${outcome}", not allowed`);
+          }
           return true;
         }
       } else {
-        const clicked = await browser.execute(() => {
-          const modalEl = document.querySelector<HTMLElement>('[data-ac="approval"]:not(.is-resolved)');
-          if (!modalEl) return false;
-          const buttons = Array.from(modalEl.querySelectorAll<HTMLButtonElement>("button"));
-          const deny = buttons.find((button) => button.innerText.trim() === "Deny");
-          if (deny) {
-            deny.click();
-            return true;
-          }
-          return false;
-        });
-        if (!clicked) continue;
-        await browser.pause(200);
-        const confirmed = await browser.execute(() => {
-          const modalEl = document.querySelector<HTMLElement>('[data-ac="approval"]:not(.is-resolved)');
-          if (!modalEl) return false;
-          const buttons = Array.from(modalEl.querySelectorAll<HTMLButtonElement>("button"));
-          const confirm = buttons.find((button) => button.innerText.trim() === "Confirm deny");
-          if (confirm) {
-            confirm.click();
-            return true;
-          }
-          return false;
-        });
-        if (!confirmed) {
-          // Some builds deny in one click; treat the disappearing card as success.
-          await browser.pause(200);
-          const stillOpen = await $('[data-ac="approval"]:not(.is-resolved)').isExisting();
-          if (!stillOpen) return true;
+        const deny = await modal.$('[data-ac="approval-deny"]');
+        if (!(await deny.isExisting())) {
+          await browser.pause(500);
           continue;
+        }
+        await deny.click();
+        // Deny arms a confirm step in this UI. Wait for the armed state (or
+        // an immediate settle), then confirm through the same button.
+        await browser
+          .waitUntil(
+            async () => {
+              const state = await pendingState();
+              return state === "deny-armed" || state === null;
+            },
+            { timeout: 5_000, interval: 100 },
+          )
+          .catch(() => undefined);
+        if ((await pendingState()) === "deny-armed") {
+          const armed = await $('[data-ac="approval"]:not(.is-resolved)');
+          const confirm = await armed.$('[data-ac="approval-deny"]');
+          if (await confirm.isExisting()) await confirm.click();
+        }
+        await waitForApprovalSettled(10_000);
+        // Not a disappearing card: the recorded outcome must say denied. The
+        // step row keeps that record after the card leaves (#426 item 20).
+        const outcome = await lastApprovalOutcome();
+        if (outcome !== "denied") {
+          throw new Error(`approval settled as "${outcome}", not denied`);
         }
         return true;
       }

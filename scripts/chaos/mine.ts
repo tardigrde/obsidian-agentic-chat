@@ -123,8 +123,9 @@ export async function mineRun(options: MineOptions): Promise<{ report: MinerRepo
       json: true,
       backend: options.backend ?? "http",
       headers: llmHeaders(options.llm, `chaos-mine-${path.basename(runDir)}`),
-      maxTokens,
-      temperature: 0.2,
+      // The opencode backend rejects these fields (#426 item 22); the prompt
+      // controls the reply shape there.
+      ...(options.backend === "opencode" ? {} : { maxTokens, temperature: 0.2 }),
       timeoutMs: 300_000,
       messages,
     });

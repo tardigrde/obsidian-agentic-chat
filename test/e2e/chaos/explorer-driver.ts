@@ -10,6 +10,7 @@ import {
   explorerUserPrompt,
   formatObservation,
   loopVerdict,
+  matchSelectOption,
   parseExplorerDecision,
   parseKeyChord,
   refWindow,
@@ -491,40 +492,57 @@ async function perform(
     }
     case "select": {
       await elementFor(decision.ref);
-      // The page script inlines matchSelectOption from explorer-core.ts: a
-      // browser.execute callback cannot close over an imported helper. Keep the
-      // text-then-value match and the disabled rule in sync with that helper.
-      const result = (await browser.execute(
-        (ref, wanted) => {
+      // The page script only reads the options. Matching runs here in Node
+      // through matchSelectOption (explorer-core), the one matcher the
+      // tooling tests pin (#426 item 18); a browser.execute callback cannot
+      // close over it, so the match must not live in the page script.
+      const read = (await browser.execute((ref) => {
+        const node = document.querySelector<HTMLSelectElement>(`[data-chaos-ref="${ref}"]`);
+        if (!node) return { ok: false, error: `ref ${ref} is gone; the view changed` };
+        if (node.tagName.toLowerCase() !== "select") return { ok: false, error: "not a <select>; use click" };
+        if (node.disabled) return { ok: false, error: "the dropdown is disabled" };
+        return {
+          ok: true,
+          options: Array.from(node.options).map((option) => ({
+            text: (option.textContent ?? "").replace(/\s+/g, " ").trim(),
+            value: option.value,
+            disabled: option.disabled,
+          })),
+        };
+      }, decision.ref)) as
+        | { ok: true; options: Array<{ text: string; value: string; disabled: boolean }> }
+        | { ok: false; error: string };
+      if (!read.ok) throw new Error(read.error);
+      const index = matchSelectOption(read.options, decision.option);
+      if (index < 0) {
+        const target = decision.option.trim().toLowerCase();
+        const blocked = read.options.find(
+          (option) => option.disabled && (option.text.toLowerCase() === target || option.value === decision.option),
+        );
+        throw new Error(
+          blocked
+            ? `option "${blocked.text}" is disabled`
+            : `no option "${decision.option}"; options: ${read.options.map((option) => option.text).join("|")}`,
+        );
+      }
+      const chosen = read.options[index];
+      const applied = (await browser.execute(
+        (ref, value) => {
           const node = document.querySelector<HTMLSelectElement>(`[data-chaos-ref="${ref}"]`);
           if (!node) return { ok: false, error: `ref ${ref} is gone; the view changed` };
           if (node.tagName.toLowerCase() !== "select") return { ok: false, error: "not a <select>; use click" };
           if (node.disabled) return { ok: false, error: "the dropdown is disabled" };
-          const options = Array.from(node.options).map((option) => ({
-            text: (option.textContent ?? "").replace(/\s+/g, " ").trim(),
-            value: option.value,
-            disabled: option.disabled,
-          }));
-          const target = wanted.trim().toLowerCase();
-          let index = options.findIndex((option) => !option.disabled && option.text.toLowerCase() === target);
-          if (index < 0) index = options.findIndex((option) => !option.disabled && option.value === wanted);
-          if (index < 0) {
-            const blocked = options.find((option) => option.text.toLowerCase() === target || option.value === wanted);
-            if (blocked) return { ok: false, error: `option "${blocked.text}" is disabled` };
-            return { ok: false, error: `no option "${wanted}"; options: ${options.map((option) => option.text).join("|")}` };
-          }
-          const option = options[index];
-          node.value = option.value;
+          node.value = value;
           node.dispatchEvent(new Event("input", { bubbles: true }));
           node.dispatchEvent(new Event("change", { bubbles: true }));
-          return { ok: true, text: option.text };
+          return { ok: true };
         },
         decision.ref,
-        decision.option,
-      )) as { ok: boolean; error?: string; text?: string };
+        chosen.value,
+      )) as { ok: boolean; error?: string };
       await browser.pause(400);
-      if (!result.ok) throw new Error(result.error ?? "select failed");
-      return `selected "${result.text}"`;
+      if (!applied.ok) throw new Error(applied.error ?? "select failed");
+      return `selected "${chosen.text}"`;
     }
     case "type": {
       const element = await elementFor(decision.ref);
@@ -887,7 +905,8 @@ export async function runExplorer(context: ExplorerContext): Promise<ExplorerOut
           model: plan.model,
           json: true,
           backend: plan.backend ?? "http",
-          maxTokens: 2_000,
+          // The opencode backend rejects maxTokens (#426 item 22).
+          ...(plan.backend === "opencode" ? {} : { maxTokens: 2_000 }),
           headers: llmHeaders(plan.llm, `chaos-explore-${plan.seed}`),
           messages: [
             { role: "system", content: system },
