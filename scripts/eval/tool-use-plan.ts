@@ -333,6 +333,7 @@ function toolCalls(input: unknown): ObservedToolCall[] {
     name: typeof call.name === "string" ? call.name : "(unknown)",
     isError: call.isError === true,
     ...(typeof call.args === "string" ? { args: call.args.slice(0, 8000) } : {}),
+    ...(typeof call.result === "string" ? { result: call.result.slice(0, 8000) } : {}),
   }));
 }
 
