@@ -37,7 +37,21 @@ export function writeBaselineFiles(options: {
   const refusal = baselineRefusal(options.summary, options.plannedRunCount, options.suite);
   if (refusal) throw new Error(`Refusing to write baseline: ${refusal}`);
   const dir = options.dir ?? BASELINE_DIR;
-  const fileName = baselineFileName(options.summary.suite.name);
+  const fileName = baselineFileName(options.summary.suite.name, options.summary.model);
+  const latestPath = path.join(dir, fileName);
+  if (existsSync(latestPath)) {
+    let existingModel: unknown;
+    try {
+      existingModel = (JSON.parse(readFileSync(latestPath, "utf8")) as { model?: unknown }).model;
+    } catch {
+      throw new Error(`Refusing to write baseline: ${latestPath} is not a readable baseline file.`);
+    }
+    if (typeof existingModel === "string" && existingModel !== options.summary.model) {
+      throw new Error(
+        `Refusing to write baseline: ${latestPath} belongs to model ${existingModel}, this run is ${options.summary.model}.`,
+      );
+    }
+  }
   const baseline = toBaseline(options.summary, { date: options.date, gitHead: options.gitHead });
   const latest = path.join(dir, fileName);
   const historyDir = path.join(dir, fileName.replace(/\.json$/, ""));
@@ -70,6 +84,12 @@ export function writeBaselineFromSummary(options: {
   const suitePath = options.suitePath ?? plan.suite.path;
   if (!existsSync(suitePath)) throw new Error(`suite file not found: ${suitePath}; pass --suite`);
   const suite = validateToolUseSuite(JSON.parse(readFileSync(suitePath, "utf8"))); // NOSONAR:S8707 -- local dev CLI: the path is the developer's own argument on their own machine.
+  if (plan.model !== summary.model) {
+    throw new Error(`summary was not produced by this plan: plan model ${plan.model} != summary model ${summary.model}.`);
+  }
+  if (plan.suite.name !== summary.suite.name) {
+    throw new Error(`summary was not produced by this plan: plan suite ${plan.suite.name} != summary suite ${summary.suite.name}.`);
+  }
   const gitHead = plan.gitHead ?? summary.gitHead ?? options.gitHead;
   if (!gitHead) throw new Error("the run recorded no git head; pass --git-head <sha>");
   return writeBaselineFiles({
@@ -89,8 +109,8 @@ function finishDate(summary: ToolUseSummary): Date {
 }
 
 /** History files of one suite, oldest first. */
-export function readBaselineHistory(suiteName: string, dir = BASELINE_DIR): ToolUseBaseline[] {
-  const historyDir = path.join(dir, baselineFileName(suiteName).replace(/\.json$/, ""));
+export function readBaselineHistory(suiteName: string, dir = BASELINE_DIR, model?: string): ToolUseBaseline[] {
+  const historyDir = path.join(dir, baselineFileName(suiteName, model).replace(/\.json$/, ""));
   if (!existsSync(historyDir)) return [];
   return readdirSync(historyDir)
     .filter((name) => name.endsWith(".json"))

@@ -13,13 +13,14 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { startFixtureServer, type FixtureServer } from "./eval/fixture-server";
-import { startFixtureMcpServer, type FixtureMcpServer } from "./eval/fixture-mcp-server";
+import { startFixtureMcpServer } from "./eval/fixture-mcp-server";
 import { BASELINE_DIR, writeBaselineFiles, writeBaselineFromSummary } from "./eval/baseline-files";
 import { inhibitSleep } from "./eval/run-loop";
 import { CANARY_RUNS, formatCanary } from "./eval/canary";
 import { bootstrapCompare, formatSignificance, type SignificanceCase } from "./eval/significance";
 import { formatComparison } from "./eval/tool-use-compare";
 import {
+  TOOL_USE_ALLOWED_MODELS,
   effectiveThinkingLevel,
   resolveThinkingLevel,
   validateToolUseSuite,
@@ -58,6 +59,27 @@ const DEFAULT_SUITE = `${SUITE_DIR}/core.eval.json`;
 const DEFAULT_OUT_ROOT = "logs/eval-runs";
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
 const SPEC_PATH = "./test/e2e/evals/tool-use.eval.ts";
+const RESPONSES_TRANSPORT = "product Responses API (openai-compatible, zero table prices: only billed cost counts toward maxUsd)";
+/**
+ * The Responses endpoint the product should call, when `AGENTIC_CHAT_BASE_URL`
+ * names one (path ends in `/responses`). The spec then configures the
+ * product's own OpenAI-compatible provider with the Responses API format, as a
+ * user would. Any other value (for example OpenRouter's base URL, set for other
+ * live tooling) leaves the eval on OpenRouter with table prices.
+ */
+function responsesEndpoint(): string | undefined {
+  const configured = process.env.AGENTIC_CHAT_BASE_URL?.trim();
+  if (!configured) return undefined;
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    throw new Error("AGENTIC_CHAT_BASE_URL is not a valid URL (value hidden); set it to the full Responses endpoint, for example https://host/v1/responses.");
+  }
+  const pathname = url.pathname.replace(/\/+$/, "");
+  if (!pathname.toLowerCase().endsWith("/responses")) return undefined;
+  return `${url.origin}${pathname}`;
+}
 /** Obsidian start-up and teardown, on top of the per-run turn timeouts. */
 const SPEC_OVERHEAD_MS = 120_000;
 const MIN_SPEC_TIMEOUT_MS = 10 * 60 * 1000;
@@ -77,6 +99,8 @@ const USAGE = `Usage:
                     one shared budget). All runs of a case stay on one instance. The
                     summary records parallel: n; --compare warns when the time axis differs.
   --thinking-level  wins over AGENTIC_CHAT_THINKING_LEVEL, the suite field, and the low default.
+  --product-defaults  runs at product defaults: thinking off and no eval temperature pin.
+  --model <id>        overrides the suite model (one suite, several models).
   --compare         reads two summary.json or baseline files and prints the differences.
   --significance    adds a case-level bootstrap section to --compare; --exclude drops
                     cases from that section only.
@@ -96,6 +120,8 @@ interface CliArgs {
   envFile?: string;
   maxUsd?: number;
   thinkingLevel?: string;
+  productDefaults: boolean;
+  model?: string;
   dryRun: boolean;
   writeBaseline: boolean;
   compare?: [baseline: string, candidate: string];
@@ -139,6 +165,8 @@ function parseCliArgs(argv: string[]): CliArgs {
       "env-file": { type: "string" },
       "max-usd": { type: "string" },
       "thinking-level": { type: "string" },
+      "product-defaults": { type: "boolean" },
+      model: { type: "string" },
       "dry-run": { type: "boolean" },
       "write-baseline": { type: "boolean" },
       compare: { type: "boolean" },
@@ -162,6 +190,9 @@ function parseCliArgs(argv: string[]): CliArgs {
   if (!values.compare && positionals.length > 0) throw new Error(`Unexpected argument: ${positionals[0]}`);
   const caseIds = (values.case ?? []).flatMap((value) => value.split(",")).map((id) => id.trim()).filter(Boolean);
   assertSelectors({ ...values, caseCount: caseIds.length });
+  if ((values.compare || values["write-baseline-from"]) && values.model !== undefined) {
+    throw new Error("--model only applies to live and dry runs, not --compare or --write-baseline-from.");
+  }
   return {
     suite: suitePathOf(values.suite),
     caseIds,
@@ -174,6 +205,8 @@ function parseCliArgs(argv: string[]): CliArgs {
     envFile: values["env-file"],
     maxUsd: values["max-usd"] === undefined ? undefined : nonNegativeNumber(values["max-usd"], "--max-usd"),
     thinkingLevel: values["thinking-level"],
+    productDefaults: values["product-defaults"] === true,
+    model: values.model,
     dryRun: values["dry-run"] === true,
     writeBaseline: values["write-baseline"] === true,
     compare: values.compare ? [positionals[0], positionals[1]] : undefined,
@@ -186,8 +219,8 @@ function parseCliArgs(argv: string[]): CliArgs {
 }
 
 /** Median case time per case from the suite's committed baseline; empty when there is none. */
-async function baselineCaseMs(suiteName: string): Promise<Map<string, number>> {
-  const file = path.resolve(BASELINE_DIR, baselineFileName(suiteName));
+async function baselineCaseMs(suiteName: string, model?: string): Promise<Map<string, number>> {
+  const file = path.resolve(BASELINE_DIR, baselineFileName(suiteName, model));
   if (!existsSync(file)) return new Map();
   const baseline = (await readJson(file)) as { cases?: Array<{ id?: unknown; medianMs?: unknown }> };
   return new Map(
@@ -242,11 +275,15 @@ async function main(): Promise<void> {
 
   const suitePath = path.resolve(args.suite);
   const suite = validateToolUseSuite(await readJson(suitePath));
+  if (args.model !== undefined && !(TOOL_USE_ALLOWED_MODELS as readonly string[]).includes(args.model)) {
+    throw new Error(`--model must be one of ${TOOL_USE_ALLOWED_MODELS.join(", ")}; got ${JSON.stringify(args.model)}.`);
+  }
+  const effectiveModel = args.model ?? suite.model;
   const runsPerCase = args.runs ?? defaultRuns(args, suite.runsPerCase);
   // Load the env file before the dry run, so its printed level is the level a live run uses.
   loadEnvFile(args.envFile);
   const thinking = resolveThinkingLevel({
-    cli: args.thinkingLevel,
+    cli: args.thinkingLevel ?? (args.productDefaults ? "off" : undefined),
     env: process.env.AGENTIC_CHAT_THINKING_LEVEL?.trim() || undefined,
     suite: suite.thinkingLevel,
   });
@@ -254,7 +291,11 @@ async function main(): Promise<void> {
   // so the plan, summary, and baseline need no second resolution step.
   const cases = selectCases(suite, { caseIds: args.caseIds, smoke: args.smoke, canary: args.canary })
     .map(expandCaseSeed)
-    .map((evalCase) => ({ ...evalCase, thinkingLevel: effectiveThinkingLevel(evalCase, thinking.level) }));
+    // Product-defaults runs ignore case pins: off means off.
+    .map((evalCase) => ({
+      ...evalCase,
+      thinkingLevel: args.productDefaults ? thinking.level : effectiveThinkingLevel(evalCase, thinking.level),
+    }));
   const budget: ToolUseBudgetCaps = args.maxUsd === undefined ? suite.budget : { ...suite.budget, maxUsd: args.maxUsd };
   const outDir = path.resolve(args.outDir ?? path.join(DEFAULT_OUT_ROOT, args.runId));
 
@@ -262,14 +303,15 @@ async function main(): Promise<void> {
     const dryRuns = planRuns(cases, runsPerCase);
     process.stdout.write(
       formatDryRun({
-        shards: shardPlan({ cases, runs: dryRuns } as ToolUsePlan, args.parallel, await baselineCaseMs(suite.name)),
-        suite: { name: suite.name, path: suitePath, model: suite.model },
+        shards: shardPlan({ cases, runs: dryRuns } as ToolUsePlan, args.parallel, await baselineCaseMs(suite.name, effectiveModel)),
+        suite: { name: suite.name, path: suitePath, model: effectiveModel },
         cases,
         runsPerCase,
         budget,
         turn: suite.turn,
         outDir,
         thinking,
+        transport: responsesEndpoint() ? RESPONSES_TRANSPORT : undefined,
       }),
     );
     return;
@@ -279,34 +321,47 @@ async function main(): Promise<void> {
   await assertFreshResultsDir(resultsDir);
   const apiKey = readApiKey();
   const startedAt = new Date();
-  const prices = await fetchPricing(suite.model);
+  // A Responses endpoint has no OpenRouter price row: table prices are zero,
+  // so only a cost the endpoint bills (billedUsd) counts toward maxUsd; the
+  // token and call caps still stop the run.
+  const endpoint = responsesEndpoint();
+  const prices: RunPricing = endpoint
+    ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    : await fetchPricing(effectiveModel).catch((error: unknown) => {
+        throw new Error(
+          `${errorMessage(error)} If this model lives on a Responses endpoint, set AGENTIC_CHAT_BASE_URL to the endpoint ending in /responses.`,
+        );
+      });
+  if (endpoint) console.log(`Transport: ${RESPONSES_TRANSPORT}.`);
   const vaultPath = await createVault(outDir);
   await mkdir(resultsDir, { recursive: true }); // NOSONAR:S8707 -- local dev CLI: the path is the developer's own argument on their own machine.
 
   // The fixture servers live only for this run. A case that needs one gets its
   // URL through the plan; a run that does not need one starts no server.
   let fixture: FixtureServer | undefined;
-  let mcpFixture: FixtureMcpServer | undefined;
   try {
     if (needsFixture(cases)) fixture = await startFixtureServer();
-    if (needsMcpFixture(cases)) mcpFixture = await startFixtureMcpServer();
+    // The MCP fixture is per shard (withShardMcpFixture): ticket state must
+    // never cross shards, or one shard's per-run reset wipes another's writes.
     const plan: ToolUsePlan = {
       version: TOOL_USE_PLAN_VERSION,
       runId: args.runId,
       suite: { name: suite.name, description: suite.description, path: suitePath },
-      model: suite.model,
+      model: effectiveModel,
       runsPerCase,
       thinkingLevel: thinking.level,
       thinkingLevelSource: thinking.source,
+      ...(args.productDefaults ? { temperature: null } : {}),
       budget,
       turn: suite.turn,
       prices,
       gitHead: gitHead(),
-      ...fixturePlanFields(cases, { web: fixture?.url, mcp: mcpFixture?.url }),
+      ...fixturePlanFields(cases, { web: fixture?.url }),
+      ...(endpoint ? { responsesEndpoint: endpoint } : {}),
       cases: expandFixturePlaceholders(cases, fixture?.url),
       runs: planRuns(cases, runsPerCase),
     };
-    const shards = shardPlan(plan, args.parallel, await baselineCaseMs(suite.name));
+    const shards = shardPlan(plan, args.parallel, await baselineCaseMs(suite.name, effectiveModel));
     if (shards.length > 1) plan.parallel = shards.length;
     const planPath = path.join(outDir, "plan.json");
     await writeJson(planPath, plan);
@@ -316,7 +371,14 @@ async function main(): Promise<void> {
     console.log(`Plan: ${planPath}`);
     console.log(`Run: ${plan.cases.length} case(s) x ${runsPerCase} run(s) = ${plan.runs.length} run(s)`);
 
-    const specExitCode = await runShards(shards, { outDir, planPath, vaultPath, resultsDir, apiKey, turnTimeoutMs: suite.turn.timeoutMs });
+    const specExitCode = await runShards(shards, {
+      outDir,
+      planPath,
+      vaultPath,
+      resultsDir,
+      apiKey,
+      turnTimeoutMs: suite.turn.timeoutMs,
+    });
 
     // The runs that finished cost real money, so a spec that died half-way
     // still gets a summary. Its missing runs are reported as harness errors.
@@ -329,7 +391,7 @@ async function main(): Promise<void> {
     // Under `verify -- eval`, the run's spend and summary go into its run-result.json.
     writeRunReport({ tokens: summary.budget.used.tokens, usd: summary.budget.used.usd, artifacts: [path.relative(process.cwd(), paths.summary)] });
     if (args.canary) {
-      const baselinePath = path.resolve(BASELINE_DIR, baselineFileName(suite.name));
+      const baselinePath = path.resolve(BASELINE_DIR, baselineFileName(suite.name, effectiveModel));
       process.stdout.write(`\n${formatCanary(summary, existsSync(baselinePath) ? await readJson(baselinePath) : undefined)}`);
     }
 
@@ -350,7 +412,7 @@ async function main(): Promise<void> {
       console.log(`History: ${written.history}`);
     }
   } finally {
-    await Promise.all([fixture?.close(), mcpFixture?.close()]);
+    await fixture?.close();
   }
 }
 
@@ -494,6 +556,21 @@ async function assertFreshResultsDir(resultsDir: string): Promise<void> {
 }
 
 /**
+ * Run one shard against its own MCP fixture server. Ticket state is per
+ * server, and the spec resets it before every MCP run; with one shared
+ * server, a parallel shard's reset would wipe this shard's ticket writes.
+ */
+export async function withShardMcpFixture<T>(plan: ToolUsePlan, run: (plan: ToolUsePlan) => Promise<T>): Promise<T> {
+  if (!needsMcpFixture(plan.cases)) return run(plan);
+  const server = await startFixtureMcpServer();
+  try {
+    return await run({ ...plan, mcpFixtureUrl: server.url });
+  } finally {
+    await server.close();
+  }
+}
+
+/**
  * One instance runs the whole plan the way it always did (`npm run test:e2e`
  * builds the bundle, then WDIO). With --parallel the bundle is built once and
  * each shard gets its own plan file and vault; run-e2e.ts gives each its own
@@ -506,18 +583,23 @@ async function runShards(
   const timeoutFor = (plan: ToolUsePlan) =>
     Math.max(MIN_SPEC_TIMEOUT_MS, plannedTurnCount(plan) * options.turnTimeoutMs + SPEC_OVERHEAD_MS);
   if (shards.length === 1) {
-    return runSpec({ ...options, timeoutMs: timeoutFor(shards[0]), build: true });
+    return withShardMcpFixture(shards[0], async (plan) => {
+      await writeJson(options.planPath, plan);
+      return runSpec({ ...options, timeoutMs: timeoutFor(plan), build: true });
+    });
   }
   const built = await runCommand(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:e2e"]);
   if (built !== 0) return built;
   const codes = await Promise.all(
-    shards.map(async (shard) => {
-      const planPath = path.join(options.outDir, `plan.shard-${shard.shard}.json`);
-      await writeJson(planPath, shard);
-      const vaultPath = await createVault(options.outDir, `vault-${shard.shard}`);
-      console.log(`Instance ${shard.shard}: ${shard.cases.length} case(s), ${shard.runs.length} run(s), vault ${vaultPath}`);
-      return runSpec({ ...options, planPath, vaultPath, timeoutMs: timeoutFor(shard), build: false });
-    }),
+    shards.map(async (shard) =>
+      withShardMcpFixture(shard, async (planWithFixture) => {
+        const planPath = path.join(options.outDir, `plan.shard-${shard.shard}.json`);
+        await writeJson(planPath, planWithFixture);
+        const vaultPath = await createVault(options.outDir, `vault-${shard.shard}`);
+        console.log(`Instance ${shard.shard}: ${shard.cases.length} case(s), ${shard.runs.length} run(s), vault ${vaultPath}`);
+        return runSpec({ ...options, planPath, vaultPath, timeoutMs: timeoutFor(planWithFixture), build: false });
+      }),
+    ),
   );
   return codes.find((code) => code !== 0) ?? 0;
 }

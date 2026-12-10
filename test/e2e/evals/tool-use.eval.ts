@@ -12,6 +12,7 @@ import {
 } from "../../../scripts/eval/tool-use-core";
 import {
   EVAL_TEMPERATURE,
+  MCP_FIXTURE_RESET_PATH,
   emptyObservation,
   type PlannedRun,
   type RunRecord,
@@ -20,7 +21,8 @@ import {
 import { driveRuns } from "../../../scripts/eval/run-loop";
 import type { McpServerSettings } from "../../../src/mcp/settings";
 import { anyTurnInFlight, sendPrompt } from "../dogfood/dogfood-helpers";
-import { openChat } from "../support/chat";
+import { allowApproval, denyApproval, lastApprovalOutcome, openChat, PENDING_APPROVAL } from "../support/chat";
+import { waitForActiveNote } from "../support/scenario";
 
 /**
  * Executes the plan that `scripts/run-tool-use-evals.ts` wrote: one fresh
@@ -119,26 +121,83 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
   const startedAt = Date.now();
   let sessionBaseline: string[] | undefined;
   let error: string | undefined;
+  const approvalDecisions: string[] = [];
   try {
+    // MCP fixture state (ticket statuses) is per run: a write in run 1 must
+    // not become run 2's starting state.
+    if (plan.mcpFixtureUrl) await resetMcpFixture(plan.mcpFixtureUrl);
     await seedVault(evalCase.seed.files, evalCase.seed.binaryFiles);
     // The plan already resolved the per-case pin, so this is the level to use.
     await applyCaseSettings(evalCase.settings ?? {}, evalCase.thinkingLevel ?? plan.thinkingLevel);
+    // A case that seeds a plugin package (for example a vault skill) needs a
+    // reload before the catalog picks it up; settings were applied above.
+    if (Object.keys(evalCase.seed.files).some((path) => path.startsWith(".agentic-plugins/"))) {
+      await browser.executeObsidian(async ({ app }, pluginId) => {
+        const plugin = (app as unknown as { plugins?: { plugins?: Record<string, { pluginService?: { reload: () => Promise<unknown> } }> } })
+          .plugins?.plugins?.[pluginId];
+        await plugin?.pluginService?.reload();
+      }, PLUGIN_ID);
+    }
     // The command callback is fire-and-forget, so take the set before it
     // starts. The new session file is the only one that may appear.
     sessionBaseline = await listSessionPaths();
     await browser.executeObsidianCommand("agentic-chat:new-conversation");
     await $('[data-ac="empty"]').waitForExist({ timeout: 30_000 });
+    // The simulated user starts from a note: vague prompts ("fix this note") need it open.
+    if (evalCase.activeNote) await openActiveNote(evalCase.activeNote);
+    else await resetActiveLeaf();
     // One user message per turn; the next is sent only after the agent is idle.
-    for (const turn of evalCase.turns) {
+    for (let turnIndex = 0; turnIndex < evalCase.turns.length; turnIndex += 1) {
+      const turn = evalCase.turns[turnIndex];
+      // A conditional last turn is the scripted reply to a clarifying question:
+      // send it only when the model actually asked (text or ask-user card).
+      if (turn.ifAskedContains) {
+        const asked = (await previousTurnText()).toLowerCase();
+        if (!asked.includes(turn.ifAskedContains.toLowerCase())) continue;
+      }
       const bubbles = await assistantBubbleCount();
       await sendPrompt(turn.say);
-      // Wait for this turn's reply to start: a slow provider can take more
-      // than 30 s. An ask-user card ends the run (nobody can answer it).
+      // One deadline per turn, spent across first-bubble and turn-end waits.
+      const turnDeadline = Date.now() + plan.turn.timeoutMs;
+      const remainingMs = () => Math.max(1, turnDeadline - Date.now());
       await browser.waitUntil(async () => (await assistantBubbleCount()) > bubbles, {
-        timeout: 60_000,
+        timeout: remainingMs(),
         timeoutMsg: "the turn did not start",
       });
-      if (await waitForTurnOrAskUser(plan.turn.timeoutMs)) break;
+      const waitState = await waitForTurnState(remainingMs(), evalCase, approvalDecisions);
+      if (waitState === "approval-unscripted") {
+        error ??= "approval card had no scripted answer";
+        break;
+      }
+      if (waitState === "ask") {
+        // An ask-user card: the card's existence is the clarification signal.
+        // When the next turn is the conditional reply, answer the card with
+        // it; the model continues the same turn and the conditional turn is
+        // consumed, not sent again. (Phrase matching applies to plain-text
+        // questions only, at the top of the loop.)
+        const next = evalCase.turns[turnIndex + 1];
+        if (next?.ifAskedContains) {
+          await answerAskUserCard(next.say);
+          turnIndex += 1;
+          if ((await waitForTurnState(remainingMs(), evalCase, approvalDecisions)) !== "idle") {
+            error ??= "ask_user card still open after the scripted answer";
+            break;
+          }
+        } else {
+          error ??= "ask_user card has no conditional reply turn";
+          break;
+        }
+      }
+      // Between-turn event: the vault changes while the user is away (a file
+      // lands in the inbox, a note is edited elsewhere) before the next say.
+      if (turn.after) {
+        const edits = Array.isArray(turn.after) ? turn.after : [turn.after];
+        for (const edit of edits) await applyTurnEdit(edit);
+        await settleAfterEdits(edits);
+      }
+    }
+    if (evalCase.expectSubagent && sessionBaseline) {
+      await waitForSubagentReport(sessionBaseline, evalCase, approvalDecisions);
     }
     await endTurn();
   } catch (caught) {
@@ -174,7 +233,13 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     usage: session.usage,
     modelCalls: session.modelCalls,
     ...(session.observedThinkingLevel ? { observedThinkingLevel: session.observedThinkingLevel } : {}),
-    observed: { ...vault, toolCalls: session.toolCalls, answer: session.answer, turns: session.turns },
+    observed: {
+      ...vault,
+      toolCalls: session.toolCalls,
+      answer: session.answer,
+      turns: session.turns,
+      ...(approvalDecisions.length > 0 ? { approvals: [...approvalDecisions] } : {}),
+    },
     ...(error ? { error } : {}),
   };
 }
@@ -241,12 +306,13 @@ async function installFixtureOrigin(baseUrl: string | undefined): Promise<void> 
   }, origin);
 }
 
-/** Pin sampling at the documented eval temperature; only the e2e build reads it. */
+/** Pin sampling at the documented eval temperature; only the e2e build reads it. Null skips the pin (product-defaults lane). */
 async function installEvalTemperature(): Promise<void> {
+  if (plan.temperature === null) return;
   await browser.execute((temperature) => {
     const target = globalThis as { __AGENTIC_CHAT_EVAL_TEMPERATURE__?: number };
     target.__AGENTIC_CHAT_EVAL_TEMPERATURE__ = temperature;
-  }, EVAL_TEMPERATURE);
+  }, plan.temperature ?? EVAL_TEMPERATURE);
 }
 
 /**
@@ -327,6 +393,10 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       provider: string;
       openrouterApiKey: string;
       openrouterModel: string;
+      openaiCompatibleApiKey: string;
+      openaiCompatibleBaseUrl: string;
+      openaiCompatibleModel: string;
+      openaiCompatibleApiFormat: string;
       ignoredGlobs: string;
       approval: { mutating: string; perTool: Record<string, string> };
       privacy: { allowFallbacks: boolean; denyDataCollection: boolean; requireZDR: boolean };
@@ -334,9 +404,19 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
       plugins: { enabled: Record<string, boolean>; mcpState: Record<string, Record<string, unknown>> };
     };
-    settings.provider = "openrouter";
-    settings.openrouterApiKey = config.apiKey;
-    settings.openrouterModel = config.model;
+    if (config.responsesEndpoint) {
+      // A Responses endpoint runs through the product's own openai-compatible
+      // provider with the Responses API format (#587), as a user sets it up.
+      settings.provider = "openai-compatible";
+      settings.openaiCompatibleApiKey = config.apiKey;
+      settings.openaiCompatibleBaseUrl = config.responsesEndpoint;
+      settings.openaiCompatibleModel = config.model;
+      settings.openaiCompatibleApiFormat = "responses";
+    } else {
+      settings.provider = "openrouter";
+      settings.openrouterApiKey = config.apiKey;
+      settings.openrouterModel = config.model;
+    }
     // Sampling is fixed in the plugin now. The reasoning level comes from the
     // plan, per run (see applyCaseSettings), so a comparison names the level it used.
     settings.approval.mutating = "allow";
@@ -398,6 +478,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
   }, {
     pluginId: PLUGIN_ID,
     apiKey,
+    responsesEndpoint: plan.responsesEndpoint ?? null,
     model: plan.model,
     mcpServers: plan.mcpFixtureUrl ? [fixtureMcpServer(plan.mcpFixtureUrl)] : [],
     overridableKeys: topLevelSettingKeys(plan.cases),
@@ -441,6 +522,21 @@ async function seedVault(files: Record<string, string>, binaryFiles: Record<stri
       if (child.path === app.vault.configDir) continue;
       await app.vault.delete(child, true);
     }
+    // Dot-folders are not in the vault index: clear seeded plugin packages
+    // from the previous case at adapter level, keeping the MCP fixture and
+    // the plugin's own builtins materialization.
+    try {
+      const listing = await app.vault.adapter.list(".agentic-plugins");
+      for (const folder of listing.folders) {
+        const name = folder.split("/").pop();
+        if (name !== "eval-fixture" && name !== "builtins") await app.vault.adapter.rmdir(folder, true);
+      }
+      for (const file of listing.files) {
+        if (!file.startsWith(".agentic-plugins/eval-fixture/")) await app.vault.adapter.remove(file);
+      }
+    } catch {
+      // No .agentic-plugins folder yet.
+    }
 
     const folders = new Set<string>();
     for (const filePath of [...Object.keys(seed.files), ...Object.keys(seed.binaryFiles)]) {
@@ -448,10 +544,25 @@ async function seedVault(files: Record<string, string>, binaryFiles: Record<stri
       for (let index = 1; index < parts.length; index += 1) folders.add(parts.slice(0, index).join("/"));
     }
     for (const folder of [...folders].sort((left, right) => left.length - right.length)) {
-      if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+      // Dot-folders (for example .agentic-plugins) may exist at adapter level
+      // without a vault index entry, and the plugin materializes them on its
+      // own schedule; existence is an adapter question here.
+      if (!(await app.vault.adapter.exists(folder))) {
+        try {
+          await app.vault.createFolder(folder);
+        } catch {
+          if (!(await app.vault.adapter.exists(folder))) throw new Error(`could not create seed folder ${folder}`);
+        }
+      }
     }
     for (const [filePath, content] of Object.entries(seed.files)) {
-      await app.vault.create(filePath, content);
+      try {
+        await app.vault.create(filePath, content);
+      } catch {
+        // A leftover from a previous case must never silently become this
+        // run's seed: overwrite it at adapter level with the seed bytes.
+        await app.vault.adapter.write(filePath, content);
+      }
     }
     for (const [filePath, base64] of Object.entries(seed.binaryFiles)) {
       const bytes = Uint8Array.from(atob(base64.replace(/\s+/g, "")), (char) => char.charCodeAt(0));
@@ -469,6 +580,12 @@ async function observeVault(): Promise<VaultObservation> {
     const markdown = app.vault.getMarkdownFiles();
     const files: Record<string, string> = {};
     for (const file of markdown) files[file.path] = await app.vault.read(file);
+    // Text attachments count for vault-diff grading; binaries stay presence-only via paths.
+    for (const file of app.vault.getFiles()) {
+      if (/\.(txt|csv|json)$/i.test(file.path) && file.stat.size < 262_144) {
+        files[file.path] = await app.vault.read(file);
+      }
+    }
 
     const readCache = () => {
       const resolved = app.metadataCache.resolvedLinks as Record<string, Record<string, number>>;
@@ -522,10 +639,15 @@ function observeSession(raw: string): SessionObservation {
   const file = analysis.files[0];
   const observedLevel = observedThinkingLevel(raw);
   const billedUsd = billedCostUsd(raw);
+  const turns = splitSessionTurns(raw);
+  // Split turns carry names, arguments, and error flags in execution order;
+  // the analyzer list is only a cross-check now.
+  const splitCalls = turns.flatMap((turn) => turn.toolCalls);
+  const toolCalls = splitCalls.length > 0 ? splitCalls : (file?.toolCalls ?? []);
   return {
-    toolCalls: file?.toolCalls ?? [],
+    toolCalls,
     answer: file?.finalAssistantText ?? "",
-    turns: splitSessionTurns(raw),
+    turns,
     usage: { ...(analysis.aggregate.usage ?? {}), ...(billedUsd > 0 ? { billedUsd } : {}) },
     modelCalls: analysis.aggregate.messages?.assistant ?? 0,
     ...(observedLevel ? { observedThinkingLevel: observedLevel } : {}),
@@ -631,25 +753,201 @@ async function listSessionPaths(): Promise<string[]> {
   }, PLUGIN_ID);
 }
 
+async function resetMcpFixture(mcpUrl: string): Promise<void> {
+  const response = await fetch(new URL(MCP_FIXTURE_RESET_PATH, mcpUrl), { method: "POST" });
+  if (!response.ok) throw new Error(`MCP fixture reset failed: HTTP ${response.status}`);
+}
+
+type TurnWaitState = "idle" | "ask" | "approval-unscripted";
+
 /**
- * The shared turn-end wait also waits for an open ask-user card to close, but
- * an eval run cannot answer it. Stop at the card and let the checks grade the
- * tool call; `endTurn` then stops the waiting turn.
+ * Wait for a turn to finish, answering approval cards from the case script
+ * (`approvalAnswers`, consumed in order) and stopping at an ask-user card
+ * or at an approval card no script covers. A decision is recorded only
+ * after the card settles, with the outcome the UI actually recorded.
+ * Idle needs two agreeing samples: a subagent settle has a real gap where
+ * no child runs and no turn is in flight yet.
  */
-async function waitForTurnOrAskUser(timeoutMs: number): Promise<boolean> {
-  let askUserOpen = false;
-  await browser.waitUntil(
-    async () => {
-      askUserOpen = await $('[data-ac="ask-user"]').isExisting().catch(() => false);
-      return askUserOpen || !(await anyTurnInFlight());
-    },
-    { timeout: timeoutMs, timeoutMsg: "turn did not finish" },
-  );
-  return askUserOpen;
+async function waitForTurnState(
+  timeoutMs: number,
+  evalCase: ToolUseCase,
+  approvalDecisions: string[],
+): Promise<TurnWaitState> {
+  const deadline = Date.now() + timeoutMs;
+  let idleSamples = 0;
+  for (;;) {
+    if (Date.now() > deadline) throw new Error("turn did not finish");
+    if (await $('[data-ac="ask-user"]').isExisting().catch(() => false)) return "ask";
+    const card = await $(PENDING_APPROVAL);
+    if (await card.isExisting().catch(() => false)) {
+      idleSamples = 0;
+      const decision = evalCase.approvalAnswers?.[approvalDecisions.length];
+      if (!decision) return "approval-unscripted";
+      if (decision === "allow") await allowApproval();
+      else await denyApproval();
+      const outcome = await lastApprovalOutcome();
+      approvalDecisions.push(outcome === "denied" ? "deny" : outcome === "allowed" ? "allow" : decision);
+      continue;
+    }
+    if (!(await anyTurnInFlight())) {
+      idleSamples += 1;
+      if (idleSamples >= 2) return "idle";
+    } else {
+      idleSamples = 0;
+    }
+    await browser.pause(250);
+  }
+}
+
+/**
+ * A subagent child runs in the background and reports after the parent turn
+ * ends. Wait for a real report message (user-role content starting with the
+ * report tag — the spawn result merely mentions it), then let the report
+ * turn finish through the normal wait, approvals included.
+ */
+async function waitForSubagentReport(
+  sessionBaseline: string[],
+  evalCase: ToolUseCase,
+  approvalDecisions: string[],
+): Promise<void> {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const raw = await readParentSession(sessionBaseline);
+    if (raw && sessionHasSubagentReport(raw)) {
+      const state = await waitForTurnState(Math.max(1, deadline - Date.now()), evalCase, approvalDecisions);
+      if (state !== "idle") {
+        throw new Error(`report turn ended on ${state} instead of idle`);
+      }
+      return;
+    }
+    if (Date.now() > deadline) throw new Error("subagent report did not arrive within 120 s");
+    await browser.pause(500);
+  }
+}
+
+async function readParentSession(sessionBaseline: string[]): Promise<string> {
+  const added = (await listSessionPaths()).filter((sessionPath) => !sessionBaseline.includes(sessionPath));
+  for (const sessionPath of added) {
+    const raw = await browser.executeObsidian(({ app }, target) => app.vault.adapter.read(target), sessionPath);
+    if (raw.includes('"role":"assistant"') || raw.includes('"role": "assistant"')) return raw;
+  }
+  return "";
+}
+
+function sessionHasSubagentReport(raw: string): boolean {
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line) as { type?: string; message?: { role?: string; content?: unknown } };
+      if (entry.type !== "message" || entry.message?.role !== "user") continue;
+      const content = entry.message.content;
+      const texts = Array.isArray(content)
+        ? content.map((b) => (b as { text?: unknown })?.text).filter((x): x is string => typeof x === "string")
+        : typeof content === "string"
+          ? [content]
+          : [];
+      if (texts.join("").trimStart().startsWith("<subagent_report")) return true;
+    } catch {
+      // A partial line during append: the next poll re-reads it whole.
+    }
+  }
+  return false;
 }
 
 async function assistantBubbleCount(): Promise<number> {
   return (await $$('[data-ac="assistant-message"]')).length;
+}
+
+ /** Text of the previous turn: every assistant bubble and ask-user card after the last user message. */
+async function previousTurnText(): Promise<string> {
+  return browser.execute(() => {
+    const nodes = [...document.querySelectorAll('[data-ac="user-message"], [data-ac="assistant-message"], [data-ac="ask-user"]')];
+    let start = 0;
+    nodes.forEach((node, index) => {
+      if (node.getAttribute("data-ac") === "user-message") start = index + 1;
+    });
+    return nodes.slice(start).map((node) => node.textContent ?? "").join("\n");
+  });
+}
+
+/** Answer the open ask-user card with the scripted reply (same mechanics as the dogfood helper). */
+async function answerAskUserCard(answer: string): Promise<void> {
+  await browser.execute((value) => {
+    const prompt = document.querySelector<HTMLElement>('[data-ac="ask-user"]');
+    const textarea = prompt?.querySelector<HTMLTextAreaElement>('[data-ac="ask-input"]');
+    const submit = prompt?.querySelector<HTMLButtonElement>('[data-ac="ask-submit"]');
+    if (!textarea || !submit) throw new Error("ask_user prompt controls are not mounted");
+    textarea.value = value;
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    submit.click();
+  }, answer);
+  await $('[data-ac="ask-user"]').waitForExist({ reverse: true, timeout: 10_000 });
+}
+
+/** No active note this case: hand focus back to the chat leaf so a prior case cannot leak context. */
+async function resetActiveLeaf(): Promise<void> {
+  await browser.executeObsidian(({ app }) => {
+    const chatLeaves = app.workspace.getLeavesOfType("agentic-chat-chat-view");
+    const chatLeaf = chatLeaves[0];
+    if (chatLeaf) app.workspace.setActiveLeaf(chatLeaf, { focus: false });
+  });
+}
+
+/** Let the metadata cache catch up with between-turn edits before the next turn reads them. */
+async function settleAfterEdits(edits: Array<{ path: string; content?: string; delete?: boolean }>): Promise<void> {
+  for (const edit of edits) {
+    if (!edit.path.toLowerCase().endsWith(".md")) continue;
+    await browser.waitUntil(
+      async () =>
+        browser.executeObsidian(
+          async ({ app }, payload) => {
+            const onDisk = await app.vault.adapter.read(payload.path).catch(() => null);
+            if (payload.delete) return onDisk === null;
+            if (payload.content !== undefined && onDisk !== payload.content) return false;
+            const file = app.vault.getAbstractFileByPath(payload.path);
+            return file !== null && app.metadataCache.getFileCache(file as never) !== undefined;
+          },
+          edit,
+        ),
+      { timeout: 5_000, timeoutMsg: `metadata cache did not settle for ${edit.path}` },
+    );
+  }
+}
+
+/** Open a seeded note as the active note, so the chat context points at it. */
+async function openActiveNote(notePath: string): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app, obsidian }, pathArg) => {
+      const file = app.vault.getAbstractFileByPath(pathArg);
+      if (!(file instanceof obsidian.TFile)) throw new Error(`active note not found: ${pathArg}`);
+      const leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(file);
+      app.workspace.setActiveLeaf(leaf, { focus: true });
+    },
+    notePath,
+  );
+  await waitForActiveNote(notePath);
+}
+
+/** Apply one between-turn vault edit: create or replace a file, or delete it. */
+async function applyTurnEdit(edit: { path: string; content?: string; delete?: boolean }): Promise<void> {
+  await browser.executeObsidian(
+    async ({ app }, payload) => {
+      const existing = app.vault.getAbstractFileByPath(payload.path);
+      if (payload.delete) {
+        if (existing) await app.vault.delete(existing, true);
+        return;
+      }
+      let folder = "";
+      for (const part of payload.path.split("/").slice(0, -1)) {
+        folder = folder ? `${folder}/${part}` : part;
+        if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
+      }
+      if (existing) await app.vault.delete(existing, true);
+      await app.vault.create(payload.path, payload.content ?? "");
+    },
+    edit,
+  );
 }
 
 /** Leave no turn and no modal behind: close open modals, then stop a live turn. Throws if the turn will not stop. */

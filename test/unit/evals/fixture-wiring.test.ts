@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ToolUseCase } from "../../../scripts/eval/tool-use-core";
-import { expandFixturePlaceholders, needsFixture } from "../../../scripts/eval/tool-use-plan";
+import { expandFixturePlaceholders, needsFixture, type ToolUsePlan } from "../../../scripts/eval/tool-use-plan";
+import { withShardMcpFixture } from "../../../scripts/run-tool-use-evals";
 
 const CORE_SUITE_PATH = path.join(process.cwd(), "test/evals/tool-use/core.eval.json");
 const FIXTURE_MARKER = ", fixture server";
@@ -152,4 +153,28 @@ describe("fixture wiring in the tool-use runner", () => {
     expect(regressionLines.filter((line) => line.includes(FIXTURE_MARKER))).toEqual([webLine]);
   });
 
+});
+
+describe("per-shard MCP fixture", () => {
+  const planWithMcp = { cases: [{ settings: { "mcp.enabled": true } }] } as unknown as ToolUsePlan;
+
+  it("passes a plan without MCP cases through unchanged", async () => {
+    const plain = { cases: [] } as unknown as ToolUsePlan;
+    await expect(withShardMcpFixture(plain, async (plan) => plan)).resolves.toBe(plain);
+  });
+
+  it("gives concurrent shards distinct fixture URLs", async () => {
+    const urls: string[] = [];
+    await Promise.all([
+      withShardMcpFixture(planWithMcp, async (plan) => {
+        urls.push(plan.mcpFixtureUrl ?? "");
+      }),
+      withShardMcpFixture(planWithMcp, async (plan) => {
+        urls.push(plan.mcpFixtureUrl ?? "");
+      }),
+    ]);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toBeTruthy();
+    expect(new Set(urls).size).toBe(2);
+  });
 });

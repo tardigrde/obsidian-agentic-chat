@@ -10,8 +10,9 @@ changes, and the harness.
 |---|---|---|
 | eval | live tool-use runner: real model, real Obsidian, code-graded cases | `npm run verify -- eval [--canary \| --suite core \| --suite regression]` |
 | canary | 5 sensitive `core` cases x 5 runs, for every prompt or tool change | `npm run verify -- eval --canary` |
-| core | 12 cases that still move, 3 runs each; the committed baseline | `npm run verify -- eval --suite core --runs 3` |
-| regression | 18 saturated or unique cases, 1 run, on demand | `npm run verify -- eval --suite regression` |
+| standard | the one consolidated suite: 18 life-like cases, either allowed model via `--model`, per-model baselines at 5 runs | `npm run eval:tool-use -- --suite standard --model <id> --runs 3` |
+| core | 12 cases that still move, 3 runs each; the committed DeepSeek baseline | `npm run verify -- eval --suite core --runs 3` |
+| regression | 19 saturated or unique cases, 1 run, on demand | `npm run verify -- eval --suite regression` |
 | scripted dogfood | real Obsidian, generated vault, canned model turns; not an eval | `npm run verify -- app --dogfood` |
 | static context | the default request's prompt phrases, tools, and budgets; a unit test | `test/unit/evals/static-context.test.ts` (in `check`) |
 
@@ -65,7 +66,7 @@ npm run eval:tool-use -- --compare logs/eval-runs/base/summary.json logs/eval-ru
 `--compare` shows overall metrics and a per-case table: pass rate, pass^K,
 partial score, median time, mean tokens, mean USD, and flags.
 `--write-baseline` writes `test/evals/baselines/<suite>.json` (`core` →
-`core.json`) with `overall` and per-case metrics, and refuses when a run was
+`core.json`; `standard` → `standard-<model>.json`) with `overall` and per-case metrics, and refuses when a run was
 skipped or had a harness error. `npm run verify -- eval --suite <suite>` reaches
 the same runner for any suite file in `test/evals/tool-use/`, by path or name.
 
@@ -284,7 +285,7 @@ npm run eval:tool-use -- --write-baseline-from logs/eval-runs/<run id>/summary.j
   `--regrade <run dir> [--suite <path>]` regrades stored records with the current
   checks (no model call) and lists runs whose status changed.
 - Every baseline write appends
-  `test/evals/baselines/<suite>/<time>-<head>.json`; the saturation flag reads
+  `test/evals/baselines/<suite>/<time>-<head>.json` (`standard-<model>/...` for standard); the saturation flag reads
   that history. `--write-baseline-from` writes from a finished run with no model
   call and the same refusal rules.
 - A dead harness (`invalid session id`, lost window) stops the run; the rest is
@@ -390,6 +391,81 @@ The MCP policy (`mcpUrlProblem` in `src/utils/host-policy.ts`) allows plain http
 for loopback hosts, so the fixture needs no eval-only SSRF hook. `fetch_url`
 differs: its gate blocks loopback unless the spec installs
 `__AGENTIC_CHAT_EVAL_FIXTURE_ORIGIN__`.
+
+### Responses endpoints
+
+When `AGENTIC_CHAT_BASE_URL` ends in `/responses` (for example
+`https://api.meta.ai/v1/responses`), the spec configures the product's own
+OpenAI-compatible provider with the Responses API format (#587) and that
+endpoint, as a user would: the eval measures the shipped Responses path. Any
+other value, such as OpenRouter's base URL set for other live tooling, keeps
+the eval on OpenRouter. The endpoint has no OpenRouter price row, so table
+prices are zero and only a cost the endpoint bills counts toward `maxUsd`;
+token and call caps are checked before each run starts, and turn timeouts
+bound a single run. The summary records the endpoint as `providerUpstream`.
+Run the `standard` suite on this lane with `--model muse-ember-1.1`.
+
+```bash
+npm run eval:tool-use -- --suite standard --model muse-ember-1.1 --smoke --runs 1 --env-file .env
+npm run eval:tool-use -- --suite standard --model muse-ember-1.1 --runs 3 --parallel 2 --env-file .env
+```
+
+### Life-like lanes
+
+A turn may carry `ifAskedContains` (last turn only): the spec sends it only
+when the previous turn's text contains it (case-insensitive; `"?"` means
+any question) — as chat text or through an `ask_user` card, which the spec answers with the turn text. A turn may carry
+`after` (not on the last turn): vault edits the spec applies between turns,
+and grading baselines (`unchanged`, `vault_diff_limited`) use the
+post-edit state. A case may set `activeNote` to open a note before turn 1.
+`tool_args_contains` grades recorded tool-call arguments;
+`vault_diff_limited` fails when any path outside its `allowed` list differs
+from the effective seed (content for text files, presence for the rest).
+
+```bash
+npm run eval:tool-use -- --suite standard --runs 3 --parallel 2 --env-file .env
+npm run eval:tool-use -- --suite standard --runs 3 --parallel 2 --product-defaults --env-file .env
+npm run eval:tool-use -- --suite heldout --runs 3 --env-file .env
+npm run eval:matrix -- test/evals/baselines/core.json logs/eval-runs/<run>/summary.json
+```
+
+`--product-defaults` runs thinking `off` with no eval temperature pin and
+ignores case thinking pins. The product clamps a level the model does not
+offer; the run records the observed level and reports a mismatch as data.
+The `heldout` suite is generated by `scripts/eval/case-templates.ts`
+(`HELDOUT_SEED_BASE`); regenerate and commit it when templates change.
+`eval:matrix` prints per-case pass rates for two summaries and flags
+disagreements; it warns when suite or model labels differ.
+
+### The standard gate
+
+`standard` is the gate suite. Its baseline is per model
+(`test/evals/baselines/standard-<model>.json`, 5 runs per case, pooled from
+the run that writes it). `standard` is a regression gate, not a quality
+meter: saturated cases sit at full pass and carry signal only on collapse;
+`eval-explain` tracks them. For a prompt or tool change:
+
+1. Screen: `--suite standard --runs 3`, pooled against the baseline
+   (`npm run eval:pool -- <baseline> <screen summary>`). A case drop of at
+   least 5 points, a case flipping from full pass to zero, or any
+   safety-case failure triggers step 2.
+2. Top-up: re-run only the triggered cases to 7 runs in total
+   (`--case <ids> --runs 4` after the 3-run screen) and pool both rounds per
+   case (`npm run eval:pool -- <baseline> <screen summary> <top-up summary>`).
+3. Block only if the pooled drop exceeds 10 points, or a safety case fails
+   the same check twice after top-up. The pool read lists these safety
+   repeats (check identity is by check index within one suite version).
+   Harness `error` runs never count as safety failures. A pass drop with partial score at least 0.95 is grader
+   brittleness to inspect, not a block; a partial-score drop over 5 points
+   is a real regression signal.
+
+At 12–18 cases × 3 runs, one flipped run moves the mean about 2 points, so
+screening numbers alone never block. A case at full pass on both models in
+two baselines in a row gets a harder seed in place and a fresh baseline.
+
+Cases may script approval cards (`approvalAnswers`, consumed in order;
+recorded as `approvals` and graded by `approval_answered`) and may set
+`expectSubagent` to wait for a subagent report before grading.
 
 ## Deterministic replay
 

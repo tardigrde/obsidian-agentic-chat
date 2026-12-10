@@ -185,6 +185,24 @@ describe("tool-use run records", () => {
     });
   });
 
+  it("keeps captured tool result text at run and turn level", () => {
+    const withResult = {
+      ...record,
+      observed: {
+        ...record.observed,
+        toolCalls: [{ name: "get_ticket", result: "Ticket T-42\nStatus: in_progress" }],
+        turns: [{ toolCalls: [{ name: "get_ticket", result: "Ticket T-42\nStatus: in_progress" }], answer: "done" }],
+      },
+    };
+    const parsed = parseRunRecord(withResult, "r.json");
+    expect(parsed.observed.toolCalls).toEqual([
+      { name: "get_ticket", isError: false, result: "Ticket T-42\nStatus: in_progress" },
+    ]);
+    expect(parsed.observed.turns?.[0].toolCalls).toEqual([
+      { name: "get_ticket", isError: false, result: "Ticket T-42\nStatus: in_progress" },
+    ]);
+  });
+
   it("keeps the harness error and the budget skip", () => {
     expect(parseRunRecord({ ...record, error: "turn did not finish" }, "r.json").error).toBe("turn did not finish");
     const skipped = parseRunRecord({ ...record, observed: emptyObservation(), skippedBudget: "maxUsd" }, "r.json");

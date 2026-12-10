@@ -306,7 +306,7 @@ export const lanes = {
     let suitePath = path.join(TOOL_USE_SUITE_DIR, "core.eval.json");
     if (suite) {
       const resolved = resolveToolUseSuite(suite.value);
-      if (!resolved) throw new Error(`verify eval: --suite ${suite.value} is not a suite in ${TOOL_USE_SUITE_DIR} (core, regression)`);
+      if (!resolved) throw new Error(`verify eval: --suite ${suite.value} is not a suite in ${TOOL_USE_SUITE_DIR} (any <name>.eval.json there)`);
       suitePath = resolved;
       args.splice(suite.index, suite.inline ? 1 : 2);
     }
@@ -371,7 +371,7 @@ Lanes: ${LANE_NAMES.join(", ")}
                     A recorded run (video, keyframes, metrics) of one scenario in
                     test/e2e/probe/scenarios. Must execute a test.
   live [spec...]    Real model calls. Local only; needs AGENTIC_CHAT_API_KEY.
-  eval [args]       Live tool-use evals (--suite core|regression, --canary, --runs N,
+  eval [args]       Live tool-use evals (--suite <name>, --canary, --runs N,
                     --parallel N). No arguments: print the core plan, no model call.
   explore [--mode explore|smoke] [--live] [--charter c]
                     Chaos explore in a throwaway vault (smoke: a dry run, the

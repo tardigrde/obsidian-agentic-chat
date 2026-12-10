@@ -82,6 +82,10 @@ export interface ToolUseSummary {
   prices: RunPricing;
   /** The commit the run measured (from the plan). */
   gitHead?: string;
+  /** Sampling lane: eval temperature pin, or product defaults (no pin). */
+  temperatureMode?: "pinned" | "product-default";
+  /** Responses endpoint the product called (no key), for provenance. */
+  providerUpstream?: string;
   /** Obsidian instances that ran side by side; absent = 1. Time per case depends on it. */
   parallel?: number;
   budget: {
@@ -104,6 +108,8 @@ export interface ToolUseBaseline {
   prices: RunPricing;
   date: string;
   gitHead: string;
+  temperatureMode?: "pinned" | "product-default";
+  providerUpstream?: string;
   /** Obsidian instances that ran side by side; absent = 1. */
   parallel?: number;
   overall: OverallSummary;
@@ -214,6 +220,8 @@ export function buildSummary(
     durationMs: timing.finishedAt.getTime() - timing.startedAt.getTime(),
     prices: plan.prices,
     ...(plan.gitHead ? { gitHead: plan.gitHead } : {}),
+    temperatureMode: plan.temperature === null ? "product-default" : "pinned",
+    ...(plan.responsesEndpoint ? { providerUpstream: plan.responsesEndpoint } : {}),
     ...(plan.parallel && plan.parallel > 1 ? { parallel: plan.parallel } : {}),
     budget: { caps: plan.budget, used: tracker.totals(), exceeded: tracker.exceeded() },
     overall: summarizeOverall(cases),
@@ -232,6 +240,8 @@ export function toBaseline(summary: ToolUseSummary, stamp: { date: Date; gitHead
     prices: summary.prices,
     date: stamp.date.toISOString(),
     gitHead: stamp.gitHead,
+    ...(summary.temperatureMode ? { temperatureMode: summary.temperatureMode } : {}),
+    ...(summary.providerUpstream ? { providerUpstream: summary.providerUpstream } : {}),
     ...(summary.parallel ? { parallel: summary.parallel } : {}),
     overall: summary.overall,
     cases: summary.cases.map((entry) => ({
@@ -283,10 +293,15 @@ export function formatCaseThinking(entry: Partial<CaseThinking>): string {
   return `${requested} (observed ${shown}${mismatches > 0 ? `; ${mismatches} mismatch(es)` : ""})`;
 }
 
-/** One baseline file per suite name, for example `core.json`. */
-export function baselineFileName(suiteName: string): string {
+/** One baseline file per suite name, for example `core.json`. The `standard` suite runs on several models, so its baselines carry a model suffix (`standard-<model>.json`). */
+export function baselineFileName(suiteName: string, model?: string): string {
   const slug = suiteName.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
   if (!slug) throw new Error(`The suite name cannot be used as a baseline file name: ${JSON.stringify(suiteName)}`);
+  if (slug === "standard" && model) {
+    const modelSlug = model.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!modelSlug) throw new Error(`The model name cannot be used as a baseline file name: ${JSON.stringify(model)}`);
+    return `${slug}-${modelSlug}.json`;
+  }
   return `${slug}.json`;
 }
 
@@ -411,6 +426,8 @@ export interface DryRunPlan {
   turn: ToolUsePlan["turn"];
   outDir: string;
   thinking: { level: ToolUseThinkingLevel; source: ThinkingLevelSource };
+  /** Transport line for a Responses endpoint; absent = OpenRouter with table prices. */
+  transport?: string;
   /** Per-instance split for `--parallel`; absent or one shard = one instance. */
   shards?: ReadonlyArray<{ cases: readonly { id: string }[]; runs: readonly unknown[] }>;
 }
@@ -434,6 +451,7 @@ export function formatDryRun(plan: DryRunPlan): string {
     `Suite: ${plan.suite.path}`,
     `Model: ${plan.suite.model}`,
     `Thinking level: ${plan.thinking.level} (${plan.thinking.source})`,
+    ...(plan.transport ? [`Transport: ${plan.transport}`] : []),
     `Cases: ${plan.cases.length}; ${plan.cases.length} case(s) x ${plan.runsPerCase} run(s) = ${runs} run(s)`,
     ...plan.cases.map((evalCase) => {
       const seedFiles = Object.keys(evalCase.seed.files).length;

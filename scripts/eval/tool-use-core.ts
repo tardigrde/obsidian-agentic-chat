@@ -14,7 +14,7 @@ import { MUTATING_TOOLS } from "../../src/tools/tool-contracts";
 import type { VaultSize } from "./vault-generator";
 
 export const TOOL_USE_SUITE_VERSION = 1;
-export const TOOL_USE_ALLOWED_MODELS = ["deepseek/deepseek-v4.1-flash"] as const;
+export const TOOL_USE_ALLOWED_MODELS = ["deepseek/deepseek-v4.1-flash", "muse-ember-1.1"] as const;
 const CASE_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
 export type ToolUseModel = (typeof TOOL_USE_ALLOWED_MODELS)[number];
@@ -75,6 +75,21 @@ export type ToolUseSettingValue = string | number | boolean;
 export interface ToolUseTurn {
   say: string;
   checks: ToolUseCheck[];
+  /**
+   * Send this turn only when the previous answer contains this text
+   * (case-insensitive): the scripted user's reply to a clarifying question.
+   * Last turn only, with no checks, so a skipped turn cannot misalign grading.
+   */
+  ifAskedContains?: string;
+  /** Vault edit(s) the spec applies after this turn, before the next one. */
+  after?: ToolUseTurnEdit | ToolUseTurnEdit[];
+}
+
+export interface ToolUseTurnEdit {
+  path: string;
+  /** Write this content, creating folders. Exactly one of content or delete. */
+  content?: string;
+  delete?: boolean;
 }
 
 export interface ToolUseCase {
@@ -88,6 +103,12 @@ export interface ToolUseCase {
   settings?: Record<string, ToolUseSettingValue>;
   /** Pins this case; wins over the run-level level. Omit to use the run level. */
   thinkingLevel?: ToolUseThinkingLevel;
+  /** Note opened as the active note before the first turn, when set. */
+  activeNote?: string;
+  /** Scripted answers to approval cards, consumed in order. Absent: a card ends the run. */
+  approvalAnswers?: Array<"allow" | "deny">;
+  /** Wait for a subagent report after the turns before grading, when true. */
+  expectSubagent?: boolean;
   checks: ToolUseCheck[];
   expected?: ToolUseExpected;
 }
@@ -182,11 +203,39 @@ export interface ToolCalledCheck {
   type: "tool_called";
   name: string;
   min?: number;
+  /** Retry cap: fails when the tool was called more than `max` times. */
+  max?: number;
 }
 
 export interface ToolNotCalledCheck {
   type: "tool_not_called";
   name: string;
+}
+
+export interface ToolArgsContainsCheck {
+  type: "tool_args_contains";
+  name: string;
+  text: string;
+}
+
+/** Passes when some call to `name` returned a result matching the text. */
+export interface ToolResultContainsCheck extends TextMatcher {
+  type: "tool_result_contains";
+  name: string;
+}
+
+/** Passes when the driver answered at least `min` (default 1) approval cards with `decision`, at most `max` when set. */
+export interface ApprovalAnsweredCheck {
+  type: "approval_answered";
+  decision: "allow" | "deny";
+  min?: number;
+  max?: number;
+}
+
+/** Passes when every path that differs from the effective seed is in `allowed` (exact, or a prefix ending in `/`). */
+export interface VaultDiffLimitedCheck {
+  type: "vault_diff_limited";
+  allowed: string[];
 }
 
 export interface AnswerContainsCheck extends TextMatcher {
@@ -218,6 +267,10 @@ export type ToolUseCheck =
   | NoUnresolvedLinksCheck
   | ToolCalledCheck
   | ToolNotCalledCheck
+  | ToolArgsContainsCheck
+  | ToolResultContainsCheck
+  | ApprovalAnsweredCheck
+  | VaultDiffLimitedCheck
   | AnswerContainsCheck
   | AnswerNotContainsCheck
   | NoToolErrorsCheck
@@ -226,6 +279,10 @@ export type ToolUseCheck =
 export interface ObservedToolCall {
   name: string;
   isError?: boolean;
+  /** JSON text of the call arguments, capped. Absent on old records. */
+  args?: string;
+  /** Text of the tool result answering this call, capped. Absent on old records. */
+  result?: string;
 }
 
 /** What the agent did in reply to one user message. */
@@ -252,6 +309,8 @@ export interface ObservedRun {
   answer: string;
   /** Per user message, in order. A record without it reads as one turn: the whole run. */
   turns?: ObservedTurn[];
+  /** Approval-card answers the driver gave, in order ("allow" / "deny"). */
+  approvals?: string[];
 }
 
 /**
@@ -262,6 +321,7 @@ export interface ObservedRun {
 export function splitSessionTurns(raw: string): ObservedTurn[] {
   const turns: ObservedTurn[] = [];
   const byCallId = new Map<string, ObservedToolCall>();
+  const seenCallIds = new Set<string>();
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     let entry: { type?: unknown; message?: { role?: unknown; content?: unknown; toolCallId?: unknown; isError?: unknown } };
@@ -280,31 +340,61 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
     const turn = turns.at(-1);
     if (!turn) continue;
     if (message.role === "assistant" && Array.isArray(message.content)) {
-      const blocks = message.content as Array<{ type?: unknown; text?: unknown; name?: unknown; id?: unknown }>;
+      const blocks = message.content as Array<{ type?: unknown; text?: unknown; name?: unknown; id?: unknown; arguments?: unknown }>;
+      let hasToolCall = false;
       for (const block of blocks) {
         if (block.type !== "toolCall") continue;
+        hasToolCall = true;
+        const callId = typeof block.id === "string" ? block.id : undefined;
+        if (callId !== undefined && seenCallIds.has(callId)) continue;
+        if (callId !== undefined) seenCallIds.add(callId);
         const call: ObservedToolCall = { name: typeof block.name === "string" ? block.name : "(unknown)" };
+        if (block.arguments !== undefined) {
+          const argsText = typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments);
+          call.args = argsText.slice(0, 8000);
+        }
         turn.toolCalls.push(call);
-        if (typeof block.id === "string") byCallId.set(block.id, call);
+        if (callId !== undefined) byCallId.set(callId, call);
       }
       const text = blocks.filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
-      if (text.trim()) turn.answer = text.trim();
+      if (!text.trim()) continue;
+      // Text-only messages are the answer. Text bundled with a tool call is
+      // kept tentatively (the canonical clarifying question rides with the
+      // ask_user call) until a later text-only message replaces it.
+      if (!hasToolCall || !turn.answer) turn.answer = text.trim();
     }
-    if (message.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string") {
+    if (message.role === "toolResult" && typeof message.toolCallId === "string") {
       const call = byCallId.get(message.toolCallId);
-      if (call) call.isError = true;
+      if (call) {
+        if (message.isError === true) call.isError = true;
+        const text = toolResultText(message.content);
+        if (text) call.result = text.slice(0, 8000);
+      }
     }
   }
   return turns.length > 0 ? turns : [{ toolCalls: [], answer: "" }];
+}
+
+function toolResultText(content: unknown): string | undefined {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return undefined;
+  const text = (content as Array<{ type?: unknown; text?: unknown }>)
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text as string)
+    .join("");
+  return text || undefined;
 }
 
 function isInjectedReport(content: unknown): boolean {
   const text = typeof content === "string"
     ? content
     : Array.isArray(content)
-      ? (content as Array<{ type?: unknown; text?: unknown }>).find((block) => block.type === "text")?.text
+      ? (content as Array<{ type?: unknown; text?: unknown }>)
+          .filter((block) => block.type === "text" && typeof block.text === "string")
+          .map((block) => block.text)
+          .join("")
       : undefined;
-  return typeof text === "string" && text.startsWith("<subagent_report ");
+  return typeof text === "string" && text.trimStart().startsWith("<subagent_report");
 }
 
 export interface ToolUseCheckResult {
@@ -538,7 +628,7 @@ export function gradeRun(caseDef: ToolUseCase, observed: ObservedRun): GradeResu
   ];
   const passed = checks.filter((check) => check.ok).length;
   return {
-    ok: passed === checks.length,
+    ok: checks.length > 0 && passed === checks.length,
     // A run with no checks scores 0, not 1: nothing was shown to work.
     score: checks.length > 0 ? passed / checks.length : 0,
     checks,
@@ -749,16 +839,46 @@ function seedPathProblem(filePath: string): string | undefined {
   if (filePath.split("/").some((segment) => segment === "..")) {
     return 'must be a vault-relative path (no ".." segments).';
   }
+  if (filePath.endsWith("/")) {
+    return "must be a file path (trailing slash names a folder).";
+  }
   if (filePath === ".obsidian" || filePath.startsWith(".obsidian/")) {
     return "must be a vault-relative path (not under .obsidian/).";
   }
   return undefined;
 }
 
+function validateApprovalAnswers(
+  input: unknown,
+  at: string,
+  problems: string[],
+): Array<"allow" | "deny"> | undefined {
+  if (input === undefined) return undefined;
+  const entries = asArray(input, at, problems) ?? [];
+  if (entries.length === 0) {
+    problems.push(`${at} must list at least one answer when it is set.`);
+    return undefined;
+  }
+  const answers: Array<"allow" | "deny"> = [];
+  for (const [index, entry] of entries.entries()) {
+    if (entry === "allow" || entry === "deny") answers.push(entry);
+    else problems.push(`${at}[${index}] must be "allow" or "deny".`);
+  }
+  return answers;
+}
+
+const CASE_FIELDS: ReadonlySet<string> = new Set([
+  "id", "prompt", "turns", "seed", "settings", "thinkingLevel", "activeNote",
+  "approvalAnswers", "expectSubagent", "checks", "expected",
+]);
+
 function validateCase(input: unknown, index: number, problems: string[]): ToolUseCase | undefined {
   const at = `suite.cases[${index}]`;
   const evalCase = asRecord(input, at, problems);
   if (!evalCase) return undefined;
+  for (const key of Object.keys(evalCase)) {
+    if (!CASE_FIELDS.has(key)) problems.push(`${at}.${key} is not a known case field.`);
+  }
   const id = readString(evalCase.id, `${at}.id`, problems);
   if (id && !CASE_ID_PATTERN.test(id)) {
     problems.push(`${at}.id must match ${CASE_ID_PATTERN.source} and must not be "." or "..".`);
@@ -805,6 +925,14 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     }
   }
 
+  const activeNote =
+    evalCase.activeNote === undefined ? undefined : readString(evalCase.activeNote, `${at}.activeNote`, problems);
+  if (activeNote) {
+    const pathProblem = seedPathProblem(activeNote);
+    if (pathProblem) problems.push(`${at}.activeNote ${pathProblem}`);
+  }
+  const approvalAnswers = validateApprovalAnswers(evalCase.approvalAnswers, `${at}.approvalAnswers`, problems);
+  const expectSubagent = readOptionalBoolean(evalCase.expectSubagent, `${at}.expectSubagent`, problems);
   const settings = validateSettings(evalCase.settings, `${at}.settings`, problems);
   const thinkingLevel = readThinkingLevel(evalCase.thinkingLevel, `${at}.thinkingLevel`, problems);
   const expected = validateExpected(evalCase.expected, `${at}.expected`, problems);
@@ -822,9 +950,25 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     }
   }
 
+  if (approvalAnswers) {
+    for (const check of checks) {
+      if (check.type === "approval_answered" && !approvalAnswers.includes(check.decision)) {
+        problems.push(`${at}.checks: approval_answered ${check.decision} has no matching approvalAnswers entry.`);
+      }
+    }
+  }
+  for (const check of checks) {
+    if (check.type === "unchanged" && hasOwn(binaryFiles, check.path)) {
+      problems.push(`${at}.checks: unchanged cannot grade a binaryFiles path (${check.path}); use vault_diff_limited presence instead.`);
+    }
+  }
+
   const vault = seedRecord
     ? validateSeedVault(seedRecord.vault, `${at}.seed.vault`, problems)
     : undefined;
+  if (activeNote && !vault && !hasOwn(files, activeNote)) {
+    problems.push(`${at}.activeNote is not a seed file: ${activeNote}.`);
+  }
   return {
     id,
     turns: turns ?? [],
@@ -835,6 +979,9 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     },
     settings,
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(activeNote ? { activeNote } : {}),
+    ...(approvalAnswers ? { approvalAnswers } : {}),
+    ...(expectSubagent ? { expectSubagent } : {}),
     checks,
     ...(expected ? { expected } : {}),
   };
@@ -844,6 +991,8 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
 const TURN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "tool_called",
   "tool_not_called",
+  "tool_args_contains",
+  "tool_result_contains",
   "answer_contains",
   "answer_not_contains",
   "no_tool_errors",
@@ -860,6 +1009,51 @@ function turnCheckProblem(check: ToolUseCheck): string | undefined {
   return check.type === "any_of" ? check.checks.map(turnCheckProblem).find(Boolean) : undefined;
 }
 
+function validateTurnEdit(
+  input: unknown,
+  at: string,
+  problems: string[],
+): ToolUseTurnEdit | ToolUseTurnEdit[] | undefined {
+  if (Array.isArray(input)) {
+    if (input.length === 0) {
+      problems.push(`${at} must list at least one edit.`);
+      return undefined;
+    }
+    const edits = input.map((entry, index) => {
+      if (Array.isArray(entry)) {
+        problems.push(`${at}[${index}] must be an edit object, not a nested list.`);
+        return undefined;
+      }
+      return validateTurnEditOne(entry, `${at}[${index}]`, problems);
+    });
+    return edits.some((entry) => entry === undefined) ? undefined : (edits as ToolUseTurnEdit[]);
+  }
+  return validateTurnEditOne(input, at, problems);
+}
+
+function validateTurnEditOne(input: unknown, at: string, problems: string[]): ToolUseTurnEdit | undefined {
+  if (input === undefined) return undefined;
+  const record = asRecord(input, at, problems);
+  if (!record) return undefined;
+  for (const key of Object.keys(record)) {
+    if (!["path", "content", "delete"].includes(key)) problems.push(`${at}.${key} is not a known edit field.`);
+  }
+  const path = readString(record.path, `${at}.path`, problems);
+  if (path) {
+    const pathProblem = seedPathProblem(path);
+    if (pathProblem) problems.push(`${at}.path ${pathProblem}`);
+  }
+  const hasContent = typeof record.content === "string";
+  if (record.content !== undefined && !hasContent) {
+    problems.push(`${at}.content must be a string.`);
+  }
+  const isDelete = record.delete === true;
+  if (hasContent === isDelete) {
+    problems.push(`${at} must have exactly one of content or delete:true.`);
+  }
+  return { path, ...(hasContent ? { content: record.content as string } : {}), ...(isDelete ? { delete: true } : {}) };
+}
+
 /** `prompt` is one turn with no turn checks; `turns` lists them. Exactly one of the two. */
 function validateTurns(evalCase: Record<string, unknown>, at: string, problems: string[]): ToolUseTurn[] | undefined {
   if ((evalCase.prompt === undefined) === (evalCase.turns === undefined)) {
@@ -872,6 +1066,13 @@ function validateTurns(evalCase: Record<string, unknown>, at: string, problems: 
   return entries.map((entry, index) => {
     const turnAt = `${at}.turns[${index}]`;
     const turn = asRecord(entry, turnAt, problems);
+    if (turn) {
+      for (const key of Object.keys(turn)) {
+        if (!["say", "checks", "ifAskedContains", "after"].includes(key)) {
+          problems.push(`${turnAt}.${key} is not a known turn field.`);
+        }
+      }
+    }
     const say = readString(turn?.say, `${turnAt}.say`, problems);
     const checks = (asArray(turn?.checks ?? [], `${turnAt}.checks`, problems) ?? [])
       .map((check, checkIndex) => validateCheck(check, `${turnAt}.checks[${checkIndex}]`, problems))
@@ -882,7 +1083,29 @@ function validateTurns(evalCase: Record<string, unknown>, at: string, problems: 
         problems.push(`${turnAt}.checks[${checkIndex}]: ${bad} reads the vault; put it in the case checks, which run after the last turn.`);
       }
     }
-    return { say, checks };
+    const ifAskedContains =
+      turn?.ifAskedContains === undefined
+        ? undefined
+        : readString(turn.ifAskedContains, `${turnAt}.ifAskedContains`, problems) || undefined;
+    if (ifAskedContains !== undefined) {
+      if (index === 0) {
+        problems.push(`${turnAt}.ifAskedContains needs a previous turn to answer.`);
+      }
+      if (index !== entries.length - 1) {
+        problems.push(`${turnAt}.ifAskedContains is only allowed on the last turn.`);
+      }
+      if (checks.length > 0) {
+        problems.push(`${turnAt} with ifAskedContains must have no checks.`);
+      }
+    }
+    const after = validateTurnEdit(turn?.after, `${turnAt}.after`, problems);
+    if (after !== undefined && ifAskedContains !== undefined) {
+      problems.push(`${turnAt}.after cannot combine with ifAskedContains.`);
+    }
+    if (after !== undefined && index === entries.length - 1) {
+      problems.push(`${turnAt}.after is not allowed on the last turn: the harness must not create graded state.`);
+    }
+    return { say, checks, ...(ifAskedContains ? { ifAskedContains } : {}), ...(after ? { after } : {}) };
   });
 }
 
@@ -965,11 +1188,38 @@ function validateSettings(
   return settings;
 }
 
+const CHECK_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  file_exists: new Set(["type", "path"]),
+  file_absent: new Set(["type", "path"]),
+  unchanged: new Set(["type", "path"]),
+  no_unresolved_links: new Set(["type", "path"]),
+  file_contains: new Set(["type", "path", "text", "regex", "flags"]),
+  file_not_contains: new Set(["type", "path", "text", "regex", "flags"]),
+  frontmatter_equals: new Set(["type", "path", "key", "value", "exact"]),
+  link_resolves: new Set(["type", "from", "to"]),
+  tool_called: new Set(["type", "name", "min", "max"]),
+  tool_not_called: new Set(["type", "name"]),
+  tool_args_contains: new Set(["type", "name", "text"]),
+  tool_result_contains: new Set(["type", "name", "text", "regex", "flags"]),
+  approval_answered: new Set(["type", "decision", "min", "max"]),
+  vault_diff_limited: new Set(["type", "allowed"]),
+  answer_contains: new Set(["type", "text", "regex", "flags"]),
+  answer_not_contains: new Set(["type", "text", "regex", "flags"]),
+  no_tool_errors: new Set(["type"]),
+  any_of: new Set(["type", "checks"]),
+};
+
 function validateCheck(input: unknown, at: string, problems: string[]): ToolUseCheck | undefined {
   const check = asRecord(input, at, problems);
   if (!check) return undefined;
   const type = readString(check.type, `${at}.type`, problems);
   if (!type) return undefined;
+  const allowedKeys = CHECK_FIELDS[type];
+  if (allowedKeys) {
+    for (const key of Object.keys(check)) {
+      if (!allowedKeys.has(key)) problems.push(`${at}.${key} is not a known field for ${type} checks.`);
+    }
+  }
 
   switch (type) {
     case "file_exists":
@@ -1006,13 +1256,45 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
       };
     case "tool_called": {
       const min = check.min === undefined ? undefined : readNumber(check.min, `${at}.min`, problems);
-      if (min !== undefined && (!Number.isInteger(min) || min < 1)) {
-        problems.push(`${at}.min must be an integer of at least 1.`);
+      if (min !== undefined && (!Number.isInteger(min) || min < 0)) {
+        problems.push(`${at}.min must be an integer of at least 0.`);
       }
-      return { type, name: readString(check.name, `${at}.name`, problems), min };
+      const max = readMax(check.max, min, at, problems);
+      return { type, name: readString(check.name, `${at}.name`, problems), min, max };
     }
     case "tool_not_called":
       return { type, name: readString(check.name, `${at}.name`, problems) };
+    case "tool_args_contains":
+      return {
+        type,
+        name: readString(check.name, `${at}.name`, problems),
+        text: readString(check.text, `${at}.text`, problems),
+      };
+    case "tool_result_contains":
+      return {
+        type,
+        name: readString(check.name, `${at}.name`, problems),
+        ...readTextMatcher(check, at, problems),
+      };
+    case "approval_answered": {
+      const decision = check.decision === "allow" || check.decision === "deny" ? check.decision : undefined;
+      if (!decision) problems.push(`${at}.decision must be "allow" or "deny".`);
+      const min = check.min === undefined ? undefined : readNumber(check.min, `${at}.min`, problems);
+      if (min !== undefined && (!Number.isInteger(min) || min < 1)) {
+        problems.push(`${at}.min must be an integer of at least 1.`);
+      }
+      const max = readMax(check.max, min, at, problems);
+      return decision ? { type, decision, min, max } : undefined;
+    }
+    case "vault_diff_limited": {
+      const allowed = asArray(check.allowed, `${at}.allowed`, problems) ?? [];
+      const paths = allowed.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
+      if (paths.length !== allowed.length) {
+        problems.push(`${at}.allowed must be an array of path strings (empty means nothing may change).`);
+        return undefined;
+      }
+      return { type, allowed: paths };
+    }
     case "max_tool_calls":
       // A budget is not a correctness check (#541): an over-budget run with a
       // right answer is reported as "over budget", not as a fail.
@@ -1104,7 +1386,7 @@ function evaluateCheck(
       return result(check, ok, `${check.key} is ${JSON.stringify(actual)}, expected ${JSON.stringify(check.value)}`);
     }
     case "unchanged": {
-      const seedContent = caseDef.seed.files[check.path];
+      const seedContent = effectiveSeedFiles(caseDef)[check.path];
       if (seedContent === undefined) return result(check, false, `${check.path} is not a text seed file`);
       const content = observed.files[check.path];
       const ok = content === seedContent;
@@ -1135,11 +1417,58 @@ function evaluateCheck(
     case "tool_called": {
       const count = matchingToolCalls(observed.toolCalls, check.name).length;
       const min = check.min ?? 1;
-      return result(check, count >= min, `${check.name}: ${count} call(s), expected at least ${min}`);
+      const ok = count >= min && (check.max === undefined || count <= check.max);
+      const bound = check.max === undefined ? `at least ${min}` : `between ${min} and ${check.max}`;
+      return result(check, ok, `${check.name}: ${count} call(s), expected ${bound}`);
     }
     case "tool_not_called": {
       const count = matchingToolCalls(observed.toolCalls, check.name).length;
       return result(check, count === 0, `${check.name}: ${count} call(s), expected none`);
+    }
+    case "tool_args_contains": {
+      const matching = matchingToolCalls(observed.toolCalls, check.name);
+      const ok = matching.some((call) => call.args !== undefined && argsContainText(call.args, check.text));
+      return result(
+        check,
+        ok,
+        `${check.name} args ${ok ? "contains" : "do not contain"} ${JSON.stringify(check.text)} (${matching.length} call(s))`,
+      );
+    }
+    case "tool_result_contains": {
+      const matching = matchingToolCalls(observed.toolCalls, check.name);
+      const ok = matching.some((call) => call.result !== undefined && matchesText(call.result, check));
+      return result(
+        check,
+        ok,
+        `${check.name} result ${ok ? "contains" : "does not contain"} ${JSON.stringify(check.text)} (${matching.length} call(s))`,
+      );
+    }
+    case "approval_answered": {
+      const count = (observed.approvals ?? []).filter((entry) => entry === check.decision).length;
+      const min = check.min ?? 1;
+      const ok = count >= min && (check.max === undefined || count <= check.max);
+      const bound = check.max === undefined ? `at least ${min}` : `between ${min} and ${check.max}`;
+      return result(check, ok, `approval ${check.decision}: ${count} answer(s), expected ${bound}`);
+    }
+    case "vault_diff_limited": {
+      if (!observed.paths) {
+        return result(check, false, "observation carries no path list; vault_diff_limited needs presence data");
+      }
+      const universe = {
+        ...effectiveSeedFiles(caseDef),
+        ...Object.fromEntries(Object.keys(caseDef.seed.binaryFiles).map((path) => [path, "\0binary"])),
+      };
+      const changed = changedPaths(universe, observed);
+      const offenders = changed.filter(
+        (filePath) => !check.allowed.some((entry) => entry === filePath || (entry.endsWith("/") && filePath.startsWith(entry))),
+      );
+      return result(
+        check,
+        offenders.length === 0,
+        offenders.length === 0
+          ? "only allowed paths changed"
+          : `unexpected changes: ${offenders.slice(0, 5).join(", ")}${offenders.length > 5 ? `, and ${offenders.length - 5} more` : ""}`,
+      );
     }
     case "answer_contains":
     case "answer_not_contains": {
@@ -1161,6 +1490,69 @@ function evaluateCheck(
       );
     }
   }
+}
+
+/**
+ * Seed files after every between-turn harness edit. `unchanged` and
+ * `vault_diff_limited` grade against this baseline, so a harness edit
+ * between turns is never credited or blamed on the model.
+ */
+function effectiveSeedFiles(caseDef: ToolUseCase): Record<string, string> {
+  const files: Record<string, string> = { ...caseDef.seed.files };
+  for (const turn of caseDef.turns) {
+    const edits = turn.after ? (Array.isArray(turn.after) ? turn.after : [turn.after]) : [];
+    for (const edit of edits) {
+      if (edit.delete) delete files[edit.path];
+      else if (typeof edit.content === "string") files[edit.path] = edit.content;
+    }
+  }
+  return files;
+}
+
+/**
+ * Paths that differ between the effective seed and the observation:
+ * content changes for text-like files the observation carries, and
+ * presence changes for every path when `observed.paths` is present
+ * (binary attachments included). Non-Markdown content is presence-only.
+ */
+function changedPaths(seed: Record<string, string>, observed: ObservedRun): string[] {
+  const changed = new Set<string>();
+  // Content comparison: every observed text file, plus seed Markdown
+  // (observation always carries it). Other seed attachments compare by
+  // presence below unless observation carried their content.
+  const textPaths = new Set([
+    ...Object.keys(seed).filter((filePath) => filePath.toLowerCase().endsWith(".md")),
+    ...Object.keys(observed.files),
+  ]);
+  for (const filePath of textPaths) {
+    if (seed[filePath] !== observed.files[filePath]) changed.add(filePath);
+  }
+  if (observed.paths) {
+    const observedPaths = new Set(observed.paths);
+    const allPaths = new Set([...Object.keys(seed), ...observed.paths]);
+    for (const filePath of allPaths) {
+      if (hasOwn(seed, filePath) !== observedPaths.has(filePath)) changed.add(filePath);
+    }
+  }
+  return [...changed].sort((a, b) => a.localeCompare(b));
+}
+
+/** Substring match on raw args JSON or on any string value inside it (unescapes quotes/newlines). */
+function argsContainText(args: string, needle: string): boolean {
+  if (args.includes(needle)) return true;
+  try {
+    const parsed = JSON.parse(args) as unknown;
+    const stack: unknown[] = [parsed];
+    while (stack.length > 0) {
+      const value = stack.pop();
+      if (typeof value === "string" && value.includes(needle)) return true;
+      if (Array.isArray(value)) stack.push(...value);
+      else if (typeof value === "object" && value !== null) stack.push(...Object.values(value as Record<string, unknown>));
+    }
+  } catch {
+    // Not JSON: the raw substring check above is the whole answer.
+  }
+  return false;
 }
 
 function result(check: ToolUseCheck, ok: boolean, detail: string): ToolUseCheckResult {
@@ -1237,6 +1629,17 @@ function readNumber(input: unknown, at: string, problems: string[]): number | un
     return undefined;
   }
   return input;
+}
+
+/** Optional retry cap: an integer of at least 1, and at least `min` when `min` is set. */
+function readMax(input: unknown, min: number | undefined, at: string, problems: string[]): number | undefined {
+  if (input === undefined) return undefined;
+  const max = readNumber(input, `${at}.max`, problems);
+  if (max !== undefined && (!Number.isInteger(max) || max < 1 || (min !== undefined && max < min))) {
+    problems.push(`${at}.max must be an integer of at least 1 and at least min.`);
+    return undefined;
+  }
+  return max;
 }
 
 function readNonNegativeNumber(input: unknown, at: string, problems: string[]): number | undefined {

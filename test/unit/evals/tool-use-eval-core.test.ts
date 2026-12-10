@@ -88,7 +88,7 @@ async function grade(
     frontmatter?: Record<string, Record<string, unknown>>;
     links?: Record<string, string[]>;
     unresolvedLinks?: Record<string, string[]>;
-    toolCalls?: Array<{ name: string; isError?: boolean }>;
+    toolCalls?: Array<{ name: string; isError?: boolean; result?: string }>;
     answer?: string;
   },
   seedFiles: Record<string, string> = {},
@@ -522,6 +522,58 @@ describe("tool-use eval core", () => {
 
     expect(MUTATING_TOOLS.size).toBeGreaterThan(0);
     expect(checkByType(result, "tool_called").ok).toBe(true);
+  });
+
+  it("grades tool_called max as a retry cap", async () => {
+    const result = await grade(
+      [
+        { type: "tool_called", name: "delete", max: 1 },
+        { type: "tool_called", name: "edit", min: 1, max: 2 },
+        { type: "tool_called", name: "edit", min: 3, max: 3 },
+        { type: "tool_called", name: "write", min: 0, max: 1 },
+      ],
+      { toolCalls: [{ name: "delete" }, { name: "delete" }, { name: "edit" }] },
+    );
+
+    expect(result.checks.map((check) => check.ok)).toEqual([false, true, false, true]);
+  });
+
+  it("grades tool_result_contains against captured results", async () => {
+    const result = await grade(
+      [
+        { type: "tool_result_contains", name: "get_ticket", text: "in_progress" },
+        { type: "tool_result_contains", name: "get_ticket", text: "Status: open" },
+        { type: "tool_result_contains", name: "read", text: "in_progress" },
+      ],
+      { toolCalls: [{ name: "get_ticket", result: "Ticket T-42\nStatus: in_progress" }] },
+    );
+
+    expect(result.checks.map((check) => check.ok)).toEqual([true, false, false]);
+  });
+
+  it("rejects tool_called max below min or below 1, and negative min", () => {
+    const suite = cloneSuite();
+    const entries = suite.cases as Array<Record<string, unknown>>;
+    (entries[0].checks as unknown[]).push({ type: "tool_called", name: "edit", min: 0, max: 1 });
+    expect(() => validateToolUseSuite(suite)).not.toThrow();
+
+    const badMax = cloneSuite();
+    ((badMax.cases as Array<Record<string, unknown>>)[0].checks as unknown[]).push({
+      type: "tool_called",
+      name: "edit",
+      min: 2,
+      max: 1,
+    });
+    expect(() => validateToolUseSuite(badMax)).toThrow(/\.max must be an integer of at least 1 and at least min/);
+
+    const badMin = cloneSuite();
+    ((badMin.cases as Array<Record<string, unknown>>)[0].checks as unknown[]).push({
+      type: "tool_called",
+      name: "edit",
+      min: -1,
+      max: 1,
+    });
+    expect(() => validateToolUseSuite(badMin)).toThrow(/\.min must be an integer of at least 0/);
   });
 
   it("grades no_tool_errors, and tool_not_called \"*\" as \"no tool at all\"", async () => {
@@ -1226,7 +1278,9 @@ describe("tool-use eval core", () => {
     const empty = runCompare(["--compare", "--significance", oldBaseline, oldBaseline]);
     expect(empty.status, empty.stderr).toBe(1);
     expect(empty.stderr).toContain("no case has a usable passAllK on both sides");
-  });
+    // Four cold `tsx` CLI spawns: the default 5s test timeout starves under
+    // full-suite load (seen in the 2026-12-09 check lane), not in isolation.
+  }, 30_000);
 
   describe("thinking level in the runner", () => {
     function runRunner(argv: string[], env: Record<string, string> = {}) {
@@ -1509,6 +1563,26 @@ describe("splitSessionTurns", () => {
       line({ role: "assistant", content: [{ type: "text", text: "\nMira Kovacs\n" }] }),
     ].join("\n");
     expect(splitSessionTurns(raw)[0].answer).toBe("Mira Kovacs");
+  });
+
+  it("captures tool result text on the call it answers", () => {
+    const raw = [
+      line({ role: "user", content: "read ticket" }),
+      line({
+        role: "assistant",
+        content: [{ type: "toolCall", id: "c1", name: "get_ticket", arguments: { ticket_id: "T-42" } }],
+      }),
+      line({
+        role: "toolResult",
+        toolCallId: "c1",
+        isError: false,
+        content: [{ type: "text", text: "Ticket T-42\nStatus: in_progress" }],
+      }),
+      line({ role: "assistant", content: [{ type: "text", text: "done" }] }),
+    ].join("\n");
+    expect(splitSessionTurns(raw)[0].toolCalls).toEqual([
+      { name: "get_ticket", args: '{"ticket_id":"T-42"}', result: "Ticket T-42\nStatus: in_progress" },
+    ]);
   });
 
   it("reads a trace with no user message as one empty turn", () => {

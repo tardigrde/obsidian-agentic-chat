@@ -24,6 +24,7 @@ const MAX_TOOL_SCHEMA_TOKENS = 1850;
 const MAX_SYSTEM_PROMPT_CHARS = 4900;
 
 const PROMPT_PHRASES = [
+  "progress text alone ends the turn",
   "Context hygiene",
   "Do not re-read",
   "treat it as a denied action",

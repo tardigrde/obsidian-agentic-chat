@@ -21,6 +21,9 @@ import {
 } from "./tool-use-core";
 import { generateVault } from "./vault-generator";
 
+/** POST here (same origin as the MCP fixture) to restore its per-run state, such as ticket statuses. */
+export const MCP_FIXTURE_RESET_PATH = "/reset";
+
 export const TOOL_USE_PLAN_VERSION = 1;
 
 /** Replaced in a case prompt by the base URL of this run's fixture server. */
@@ -48,6 +51,8 @@ export interface ToolUsePlan {
   /** Run-level reasoning level and where it came from (cli, env, suite, default). */
   thinkingLevel: ToolUseThinkingLevel;
   thinkingLevelSource: ThinkingLevelSource;
+  /** Sampling temperature to pin; null = product default (no eval pin, the product-defaults lane). Absent = EVAL_TEMPERATURE. */
+  temperature?: number | null;
   budget: ToolUseBudgetCaps;
   turn: ToolUseTurnLimits;
   prices: RunPricing;
@@ -55,8 +60,10 @@ export interface ToolUsePlan {
   gitHead?: string;
   /** Base URL of the local fixture server; absent when no case needs it. */
   fixtureBaseUrl?: string;
-  /** MCP endpoint of the local fake MCP server; absent when no case needs it. */
+  /** MCP endpoint of the local fake MCP server; absent when no case needs it. Its state resets per run (`MCP_FIXTURE_RESET_PATH`). */
   mcpFixtureUrl?: string;
+  /** Responses endpoint (origin + path, no key) the product calls through its openai-compatible provider; absent = OpenRouter. */
+  responsesEndpoint?: string;
   /**
    * Cases with the generated vault and the fixture URL already expanded. Each
    * case carries its effective `thinkingLevel` (a case pin wins over the run level).
@@ -172,10 +179,19 @@ export function expandCaseSeed(evalCase: ToolUseCase): ToolUseCase {
   const vaultSeed = evalCase.seed.vault;
   if (!vaultSeed) return evalCase;
   const generated = generateVault(vaultSeed.size, vaultSeed.seed);
+  const files = { ...generated.files, ...evalCase.seed.files };
+  for (const binaryPath of Object.keys(evalCase.seed.binaryFiles)) {
+    if (binaryPath in generated.files && !(binaryPath in evalCase.seed.files)) {
+      throw new Error(`case ${evalCase.id}: binaryFiles path ${binaryPath} collides with a generated vault file.`);
+    }
+  }
+  if (evalCase.activeNote && !(evalCase.activeNote in files)) {
+    throw new Error(`case ${evalCase.id}: activeNote ${evalCase.activeNote} is not in the expanded seed.`);
+  }
   return {
     ...evalCase,
     seed: {
-      files: { ...generated.files, ...evalCase.seed.files },
+      files,
       binaryFiles: evalCase.seed.binaryFiles,
     },
   };
@@ -273,6 +289,9 @@ export function parseRunRecord(input: unknown, at: string): RunRecord {
       unresolvedLinks: linkMap(observed.unresolvedLinks),
       toolCalls: toolCalls(observed.toolCalls),
       answer: typeof observed.answer === "string" ? observed.answer : "",
+      ...(Array.isArray(observed.approvals)
+        ? { approvals: stringList(observed.approvals).filter((entry) => entry === "allow" || entry === "deny") }
+        : {}),
       ...(Array.isArray(observed.turns)
         ? {
             // A broken entry keeps its place, so turn N is still graded against turn N.
@@ -313,6 +332,8 @@ function toolCalls(input: unknown): ObservedToolCall[] {
   return input.filter(isRecord).map((call) => ({
     name: typeof call.name === "string" ? call.name : "(unknown)",
     isError: call.isError === true,
+    ...(typeof call.args === "string" ? { args: call.args.slice(0, 8000) } : {}),
+    ...(typeof call.result === "string" ? { result: call.result.slice(0, 8000) } : {}),
   }));
 }
 
