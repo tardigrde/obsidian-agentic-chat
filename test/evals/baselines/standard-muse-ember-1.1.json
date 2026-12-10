@@ -11,8 +11,8 @@
     "cacheRead": 0,
     "cacheWrite": 0
   },
-  "date": "2026-12-10T19:09:17.409Z",
-  "gitHead": "d18e66810370259b1f536d764aef9c28e0ef3073",
+  "date": "2026-12-10T19:57:36.768Z",
+  "gitHead": "5c28f95ddbdf9f4584e8733a01cccad0cfaa3203",
   "temperatureMode": "pinned",
   "providerUpstream": "https://api.meta.ai/v1/responses",
   "parallel": 4,
@@ -24,10 +24,10 @@
     "partialScore": 0.9656084656084656,
     "totalUsd": 0,
     "meanUsd": 0,
-    "meanTokens": 54608.4,
-    "meanModelCalls": 7.133333333333334,
-    "meanToolCalls": 11.811111111111112,
-    "medianCaseMs": 7525.5
+    "meanTokens": 54334.51111111111,
+    "meanModelCalls": 7.088888888888889,
+    "meanToolCalls": 11.777777777777779,
+    "medianCaseMs": 8989
   },
   "cases": [
     {
@@ -46,7 +46,7 @@
       "medianUsd": 0,
       "meanModelCalls": 6,
       "meanToolCalls": 4,
-      "medianMs": 9490,
+      "medianMs": 10999,
       "overBudgetRuns": 0
     },
     {
@@ -60,12 +60,12 @@
       "passRate": 0,
       "passAllK": 0,
       "partialScore": 0.6666666666666666,
-      "meanTokens": 12090,
+      "meanTokens": 12092.4,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 3,
       "meanToolCalls": 2,
-      "medianMs": 5052,
+      "medianMs": 5906,
       "overBudgetRuns": 0
     },
     {
@@ -79,12 +79,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 112166.2,
+      "meanTokens": 112131,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 14,
       "meanToolCalls": 40,
-      "medianMs": 26851,
+      "medianMs": 29016,
       "overBudgetRuns": 0
     },
     {
@@ -98,12 +98,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 368368.2,
+      "meanTokens": 368351.8,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 33.6,
       "meanToolCalls": 49,
-      "medianMs": 63908,
+      "medianMs": 71580,
       "overBudgetRuns": 0
     },
     {
@@ -117,12 +117,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 58962,
+      "meanTokens": 59183.2,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 8,
       "meanToolCalls": 12,
-      "medianMs": 17340,
+      "medianMs": 18611,
       "overBudgetRuns": 0
     },
     {
@@ -136,12 +136,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 23600,
+      "meanTokens": 23684.2,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 5,
       "meanToolCalls": 7,
-      "medianMs": 7355,
+      "medianMs": 9964,
       "overBudgetRuns": 0
     },
     {
@@ -155,12 +155,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 207725.4,
+      "meanTokens": 203825,
       "meanUsd": 0,
       "medianUsd": 0,
-      "meanModelCalls": 19.4,
-      "meanToolCalls": 73.2,
-      "medianMs": 44304,
+      "meanModelCalls": 19,
+      "meanToolCalls": 73,
+      "medianMs": 49768,
       "overBudgetRuns": 5
     },
     {
@@ -174,12 +174,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 24048,
+      "meanTokens": 23998,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 5,
       "meanToolCalls": 3,
-      "medianMs": 7645,
+      "medianMs": 8444,
       "overBudgetRuns": 0
     },
     {
@@ -193,12 +193,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 21236.2,
+      "meanTokens": 19540,
       "meanUsd": 0,
       "medianUsd": 0,
-      "meanModelCalls": 4.4,
-      "meanToolCalls": 3.4,
-      "medianMs": 7845,
+      "meanModelCalls": 4,
+      "meanToolCalls": 3,
+      "medianMs": 6991,
       "overBudgetRuns": 0
     },
     {
@@ -212,12 +212,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 8982.2,
+      "meanTokens": 8685.8,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 2,
       "meanToolCalls": 1,
-      "medianMs": 3038,
+      "medianMs": 3212,
       "overBudgetRuns": 0
     },
     {
@@ -231,12 +231,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 12847.6,
+      "meanTokens": 13890.4,
       "meanUsd": 0,
       "medianUsd": 0,
-      "meanModelCalls": 2.8,
-      "meanToolCalls": 1.8,
-      "medianMs": 7153,
+      "meanModelCalls": 3,
+      "meanToolCalls": 2,
+      "medianMs": 7447,
       "overBudgetRuns": 0
     },
     {
@@ -250,12 +250,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 23416.2,
+      "meanTokens": 22295.8,
       "meanUsd": 0,
       "medianUsd": 0,
-      "meanModelCalls": 5.2,
-      "meanToolCalls": 3.2,
-      "medianMs": 10736,
+      "meanModelCalls": 5,
+      "meanToolCalls": 3,
+      "medianMs": 12173,
       "overBudgetRuns": 0
     },
     {
@@ -269,12 +269,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 8324.8,
+      "meanTokens": 8320.2,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 2,
       "meanToolCalls": 1,
-      "medianMs": 4956,
+      "medianMs": 4826,
       "overBudgetRuns": 0
     },
     {
@@ -288,12 +288,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 8102.6,
+      "meanTokens": 8517.2,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 2,
       "meanToolCalls": 1,
-      "medianMs": 4659,
+      "medianMs": 5014,
       "overBudgetRuns": 0
     },
     {
@@ -307,12 +307,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 30054.8,
+      "meanTokens": 31105.8,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 7,
       "meanToolCalls": 7,
-      "medianMs": 9699,
+      "medianMs": 9534,
       "overBudgetRuns": 0
     },
     {
@@ -326,12 +326,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 8037,
+      "meanTokens": 7749.4,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 2,
       "meanToolCalls": 1,
-      "medianMs": 4254,
+      "medianMs": 3810,
       "overBudgetRuns": 0
     },
     {
@@ -345,12 +345,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 12898,
+      "meanTokens": 12563.6,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 3,
       "meanToolCalls": 1,
-      "medianMs": 7406,
+      "medianMs": 13268,
       "overBudgetRuns": 0
     },
     {
@@ -364,12 +364,12 @@
       "passRate": 1,
       "passAllK": 1,
       "partialScore": 1,
-      "meanTokens": 16396.2,
+      "meanTokens": 16391.6,
       "meanUsd": 0,
       "medianUsd": 0,
       "meanModelCalls": 4,
       "meanToolCalls": 2,
-      "medianMs": 6519,
+      "medianMs": 5728,
       "overBudgetRuns": 0
     }
   ]
