@@ -191,7 +191,7 @@
   {
     "id": "MONEY-sc4-stopped-child-spend-lost",
     "claim": "NONE",
-    "fix": "cd812c6 (#TBD)",
+    "fix": "cd812c6 (#632)",
     "bug": "a stopped subagent's spend lives only in memory, so a reload or a closed tab drops it from the conversation total and the spend cap",
     "path": "src/agent/agent-service.ts",
     "old": "          recordStoppedChild(report, this.sessionManager, this.sessionState);\n",
