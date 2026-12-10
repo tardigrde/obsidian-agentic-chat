@@ -187,5 +187,14 @@
     "path": "src/tools/subagent-tool.ts",
     "old": "      if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);\n",
     "new": ""
+  },
+  {
+    "id": "MONEY-sc4-stopped-child-spend-lost",
+    "claim": "NONE",
+    "fix": "cd812c6 (#TBD)",
+    "bug": "a stopped subagent's spend lives only in memory, so a reload or a closed tab drops it from the conversation total and the spend cap",
+    "path": "src/agent/agent-service.ts",
+    "old": "          recordStoppedChild(report, this.sessionManager, this.sessionState);\n",
+    "new": ""
   }
 ]
