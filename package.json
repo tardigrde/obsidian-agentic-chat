@@ -155,7 +155,7 @@
   },
   "overrides": {
     "vitepress": {
-      "vite": "6.4.6"
+      "vite": "8.4.2"
     },
     "minimatch@>=7 <11.0.1": "^11.0.1"
   },
