@@ -83,6 +83,7 @@ export function staticSteps() {
   return [
     step("secret scan", NODE, ["scripts/check-secrets.mjs"]),
     step("circular dependencies", NODE, ["scripts/check-cycles.mjs"]),
+    step("complexity budget", NODE, ["scripts/check-complexity.mjs"]),
     step("typecheck", NODE, [TSC7, "-noEmit"]),
     step("e2e typecheck", NODE, [TSC7, "-p", "config/tsconfig.e2e.json", "--noEmit"]),
     step("scripts typecheck", NODE, [TSC7, "-p", "config/tsconfig.eslint.json", "--noEmit"]),

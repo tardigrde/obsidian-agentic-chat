@@ -47,6 +47,7 @@
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:css-tokens": "node scripts/check-css-tokens.mjs",
     "check:cycles": "node scripts/check-cycles.mjs",
+    "check:complexity": "node scripts/check-complexity.mjs",
     "logs:prune": "node scripts/logs-prune.mjs",
     "tests:status": "node scripts/tests-status.mjs",
     "factory:stats": "node scripts/factory-stats.mjs",
