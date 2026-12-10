@@ -31,8 +31,8 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # @earendil-works/pi-* require node >=22.19 (tested on 24.24.0).
-          node-version: "24.24.0"
+          # @earendil-works/pi-* require node >=22.19 (tested on 24).
+          node-version: "24"
           cache: npm
 
       - name: Install dependencies
@@ -203,7 +203,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.24.0"
+          node-version: "24"
           cache: npm
 
       - name: Install dependencies
