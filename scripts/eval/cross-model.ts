@@ -43,7 +43,7 @@ function ratesByCase(input: unknown): Map<string, number | undefined> {
 export function crossModelRows(base: unknown, candidate: unknown): CrossModelRow[] {
   const baseRates = ratesByCase(base);
   const candidateRates = ratesByCase(candidate);
-  const ids = [...new Set([...baseRates.keys(), ...candidateRates.keys()])].sort();
+  const ids = [...new Set([...baseRates.keys(), ...candidateRates.keys()])].sort((a, b) => a.localeCompare(b));
   return ids.map((id) => {
     const basePassRate = baseRates.get(id);
     const candidatePassRate = candidateRates.get(id);

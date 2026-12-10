@@ -292,7 +292,11 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
   });
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const presented = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? "")?.[1];
+    // Manual parse, no regex: a pattern over the client header is a scan risk.
+    const authorization = request.headers.authorization ?? "";
+    const presented = authorization.toLowerCase().startsWith("bearer ")
+      ? authorization.slice("bearer ".length).trim()
+      : undefined;
     if (presented !== options.expectedToken) {
       sendError(response, 401, "Unauthorized.");
       return;

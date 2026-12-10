@@ -1498,7 +1498,7 @@ function changedPaths(seed: Record<string, string>, observed: ObservedRun): stri
       if (hasOwn(seed, filePath) !== observedPaths.has(filePath)) changed.add(filePath);
     }
   }
-  return [...changed].sort();
+  return [...changed].sort((a, b) => a.localeCompare(b));
 }
 
 /** Substring match on raw args JSON or on any string value inside it (unescapes quotes/newlines). */
