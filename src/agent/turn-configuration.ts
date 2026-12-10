@@ -1,10 +1,9 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Model } from "@earendil-works/pi-ai";
 import type { ThinkingChoice } from "../constants";
 import type { AgenticChatSettings } from "../settings-schema";
 import { activeModelConfig, activeModelId } from "../settings-schema";
 import { capabilitiesGeneration } from "../llm/capability-store";
-import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type ModelConfig } from "../llm/models";
+import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type AgentModel, type ModelConfig } from "../llm/models";
 import type { ModelCapabilities } from "../llm/capabilities";
 import {
   normalizeModelOverride,
@@ -69,7 +68,7 @@ export class AgentTurnConfiguration {
    */
   getActiveThinkingLevels(): ThinkingChoice[] {
     const config = this.modelConfigForTurn(this.getSettings());
-    const key = JSON.stringify([config.provider, config.modelId, config.ollamaBaseUrl, config.openaiCompatibleBaseUrl]);
+    const key = JSON.stringify([config.provider, config.modelId, config.ollamaBaseUrl, config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat]);
     const generation = capabilitiesGeneration();
     if (this.cachedLevels?.key === key && this.cachedLevels.generation === generation) return this.cachedLevels.levels;
     const levels = this.resolveSupportedThinkingLevels(config);
@@ -81,7 +80,7 @@ export class AgentTurnConfiguration {
     return resolveModelConfigForTurn(activeModelConfig(settings), this.modelOverride);
   }
 
-  buildModelForTurn(settings: AgenticChatSettings = this.getSettings()): Model<"openai-completions"> {
+  buildModelForTurn(settings: AgenticChatSettings = this.getSettings()): AgentModel {
     return buildModel(this.modelConfigForTurn(settings), this.thinkingChoiceForTurn(settings));
   }
 

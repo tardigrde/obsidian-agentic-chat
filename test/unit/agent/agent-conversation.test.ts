@@ -20,6 +20,7 @@ function model(modelId = "openai/gpt-4o-mini") {
     privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: false },
     ollamaBaseUrl: "http://localhost:11434",
     openaiCompatibleBaseUrl: "http://localhost:3000/api",
+    openaiCompatibleApiFormat: "chat-completions",
   });
 }
 

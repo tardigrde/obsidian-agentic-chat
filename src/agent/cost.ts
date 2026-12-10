@@ -1,7 +1,7 @@
-import type { Model } from "@earendil-works/pi-ai";
+import type { AgentModel } from "../llm/models";
 
-/** Per-million-token pricing as carried on a pi-ai model. */
-type ModelCost = Model<"openai-completions">["cost"];
+/** Per-million-token pricing as carried on a pi-ai model (either wire format). */
+type ModelCost = AgentModel["cost"];
 
 /** A pre-send estimate of the next request's size and cost. */
 export interface RequestCostEstimate {

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
+import { AgentStreamRuntime, payloadKeysDroppedBy, rejectedFieldIn, withoutRejectedFields } from "../../../src/agent/stream-runtime";
+import { classifyError } from "../../../src/agent/error-classifier";
 import {
   capabilitiesGeneration,
   configureCapabilityProbe,
@@ -15,7 +16,7 @@ import {
   resetCapabilityStoreForTests,
   serverRoot,
 } from "../../../src/llm/capability-store";
-import { modelCapabilities, resolveTurnModel, thinkingChoices, type ModelConfig } from "../../../src/llm/models";
+import { buildModel, modelCapabilities, resolveTurnModel, thinkingChoices, type ModelConfig } from "../../../src/llm/models";
 import { createModelFetch } from "../../../src/llm/openai-compatible-request";
 import { clearPricingCacheForTests } from "../../../src/llm/pricing-cache";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
@@ -29,13 +30,15 @@ const ollamaShow = readFileSync("test/fixtures/capabilities/ollama-show.json", "
 const done = `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
 
 function gatewayConfig(modelId: string, overrides: Partial<ModelConfig> = {}): ModelConfig {
+  const { openaiCompatibleApiFormat = "chat-completions", ...rest } = overrides;
   return {
     provider: "openai-compatible",
     modelId,
     privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true },
     ollamaBaseUrl: "http://localhost:11434",
     openaiCompatibleBaseUrl: BASE,
-    ...overrides,
+    openaiCompatibleApiFormat,
+    ...rest,
   };
 }
 
@@ -132,7 +135,7 @@ describe("reasoning effort on an OpenAI-compatible gateway (LiteLLM)", () => {
     expect(gateway.chats).toHaveLength(2);
     expect(gateway.body(0)).toHaveProperty("reasoning_effort", "high");
     expect(gateway.body(1)).not.toHaveProperty("reasoning_effort");
-    expect(rejectedFields("openai-compatible", BASE, "my-custom").has("reasoning_effort")).toBe(true);
+    expect(rejectedFields("openai-compatible", BASE, "my-custom", "openai-completions").has("reasoning_effort")).toBe(true);
 
     await turn(gateway, config, "high");
     expect(gateway.chats).toHaveLength(3);
@@ -278,10 +281,10 @@ describe("capability store isolation (shared per plugin instance, keyed per gate
     expect(gatewayCapabilities("openai-compatible", "https://a.example/v1", "gpt-reasoner")?.levels).toEqual(["minimal", "low", "medium", "high"]);
     expect(gatewayCapabilities("openai-compatible", "https://b.example/v1", "gpt-reasoner")?.levels).toBeUndefined();
 
-    markRejectedField("openai-compatible", "https://a.example/v1", "gpt-reasoner", "reasoning_effort");
-    expect(rejectedFields("openai-compatible", "https://a.example/v1", "gpt-reasoner").has("reasoning_effort")).toBe(true);
-    expect(rejectedFields("openai-compatible", "https://b.example/v1", "gpt-reasoner").size).toBe(0);
-    expect(rejectedFields("openai-compatible", "https://a.example/v1", "other").size).toBe(0);
+    markRejectedField("openai-compatible", "https://a.example/v1", "gpt-reasoner", "openai-completions", "reasoning_effort");
+    expect(rejectedFields("openai-compatible", "https://a.example/v1", "gpt-reasoner", "openai-completions").has("reasoning_effort")).toBe(true);
+    expect(rejectedFields("openai-compatible", "https://b.example/v1", "gpt-reasoner", "openai-completions").size).toBe(0);
+    expect(rejectedFields("openai-compatible", "https://a.example/v1", "other", "openai-completions").size).toBe(0);
 
     closeB();
     tabA.mockClear();
@@ -322,5 +325,58 @@ describe("capability cache file", () => {
     ]);
     await new Promise((resolve) => setTimeout(resolve, 120));
     expect(Object.keys(JSON.parse(disk).entries)).toHaveLength(2);
+  });
+});
+
+describe("rejected reasoning on a Responses gateway (#587 S7)", () => {
+  // The Meta 400 measured for `none` on muse-ember-1.1 (issue Facts): it names
+  // `reasoning_effort`, not the Responses payload field `reasoning`.
+  const META_400 =
+    "400 reasoning_effort 'none' is not supported for model 'muse-ember-1.1'. Supported values: [minimal, low, medium, high, xhigh, max]";
+
+  it("drops reasoning and include from a Responses payload, and leaves completions payloads alone", () => {
+    const classified = classifyError(new Error(META_400));
+    expect(rejectedFieldIn(classified, new Set(), "openai-responses")).toBe("reasoning");
+    expect(rejectedFieldIn(classified, new Set(["reasoning"]), "openai-responses")).toBeUndefined();
+    expect(rejectedFieldIn(classified, new Set(), "openai-completions")).toBe("reasoning_effort");
+
+    const payload = { model: "muse-ember-1.1", reasoning: { effort: "high" }, include: ["reasoning.encrypted_content"], stream: true };
+    expect(withoutRejectedFields(payload, new Set(["reasoning"]), "openai-responses")).toEqual({ model: "muse-ember-1.1", stream: true });
+    expect(withoutRejectedFields(payload, new Set(["reasoning_effort"]), "openai-completions")).toEqual(payload);
+    expect(payloadKeysDroppedBy("reasoning", "openai-responses")).toEqual(["reasoning", "include"]);
+  });
+
+  it("matches case-insensitively, searches the untruncated detail, and only fires for a field actually sent", () => {
+    const shouting = classifyError(new Error("400 Reasoning is not supported by this endpoint"));
+    expect(rejectedFieldIn(shouting, new Set(), "openai-responses")).toBe("reasoning");
+
+    // The word sits past the 500-char display slice; the detail keeps it matchable.
+    const longBody = classifyError(new Error(`400 unsupported value ${"x".repeat(600)} param reasoning`));
+    expect(rejectedFieldIn(longBody, new Set(), "openai-responses")).toBe("reasoning");
+
+    // A Default turn sent no reasoning field: a 400 merely mentioning it must not drop it sticky.
+    const meta = classifyError(new Error(META_400));
+    expect(rejectedFieldIn(meta, new Set(), "openai-responses", new Set(["model", "input", "stream"]))).toBeUndefined();
+    expect(rejectedFieldIn(meta, new Set(), "openai-responses", new Set(["model", "reasoning", "include"]))).toBe("reasoning");
+  });
+
+  it("keeps a completions rejection away from the Responses model for the same gateway, and back (#587 S7)", () => {
+    const responses = gatewayConfig("muse-ember-1.1", { openaiCompatibleApiFormat: "responses" });
+
+    markRejectedField("openai-compatible", BASE, "muse-ember-1.1", "openai-completions", "reasoning_effort");
+    expect(buildModel(responses).reasoning).toBe(true);
+    expect(thinkingChoices(responses)).toEqual(["default", "low", "medium", "high"]);
+    expect(rejectedFields("openai-compatible", BASE, "muse-ember-1.1", "openai-responses").size).toBe(0);
+
+    const generation = capabilitiesGeneration();
+    markRejectedField("openai-compatible", BASE, "muse-ember-1.1", "openai-responses", "reasoning");
+    // The mark bumps the generation, so a cached thinking-level list cannot go stale.
+    expect(capabilitiesGeneration()).toBeGreaterThan(generation);
+    expect(buildModel(responses).reasoning).toBe(false);
+    expect(thinkingChoices(responses)).toEqual(["off"]);
+    // The completions model only loses its effort flag, as before.
+    const completions = buildModel(gatewayConfig("muse-ember-1.1"));
+    expect(completions.reasoning).toBe(true);
+    expect((completions.compat as { supportsReasoningEffort?: boolean } | undefined)?.supportsReasoningEffort).toBe(false);
   });
 });

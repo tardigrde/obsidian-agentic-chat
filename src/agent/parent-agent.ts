@@ -8,7 +8,7 @@ import {
   type StreamFn,
   type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
-import type { Model } from "@earendil-works/pi-ai";
+import type { AgentModel } from "../llm/models";
 import { toLlmMessages } from "./stop-notice";
 
 type BeforeToolCall = NonNullable<AgentOptions["beforeToolCall"]>;
@@ -20,7 +20,7 @@ type FinishTurn = NonNullable<AgentOptions["finishTurn"]>;
 export interface ParentAgentOptions {
   streamFn: StreamFn;
   systemPrompt: string;
-  model: Model<"openai-completions">;
+  model: AgentModel;
   thinkingLevel: ThinkingLevel;
   tools: AgentTool[];
   messages: AgentMessage[];

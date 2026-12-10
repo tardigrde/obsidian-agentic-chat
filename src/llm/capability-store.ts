@@ -199,16 +199,39 @@ async function requestJson(fetcher: WebFetcher, url: string, headers: Record<str
   }
 }
 
-/** Remember that the provider rejected a request field for this model; later requests leave it out. */
-export function markRejectedField(provider: string, baseUrl: string, modelId: string, field: string): void {
-  const key = cacheKey(provider, baseUrl, modelId);
+/**
+ * Remember that the provider rejected a request field for this model on one
+ * API format; later requests on that format leave it out. The probe cache key
+ * above stays format-free (capabilities do not depend on the format); the
+ * rejected-field key adds the API, so a rejection under Chat Completions never
+ * changes the Responses model for the same gateway and model (#587).
+ */
+/**
+ * The rejected-field token for a Responses gateway that refused the
+ * `reasoning` payload field (#587). One name for the retry drop
+ * (`stream-runtime`), the menu (`thinkingChoices`), and the built model
+ * (`buildModel`), so the three can never disagree.
+ */
+export const RESPONSES_REASONING_TOKEN = "reasoning";
+
+export function markRejectedField(provider: string, baseUrl: string, modelId: string, api: string, field: string): void {
+  const key = rejectedKey(provider, baseUrl, modelId, api);
   const fields = rejected.get(key) ?? new Set<string>();
+  if (fields.has(field)) return;
   fields.add(field);
   rejected.set(key, fields);
+  // A rejection changes what the model offers (a Responses model built after
+  // it stops offering thinking levels): bump the generation so cached level
+  // lists and the UI catch up, as after a probe lands.
+  changed();
 }
 
-export function rejectedFields(provider: string, baseUrl: string, modelId: string): ReadonlySet<string> {
-  return rejected.get(cacheKey(provider, baseUrl, modelId)) ?? new Set();
+export function rejectedFields(provider: string, baseUrl: string, modelId: string, api: string): ReadonlySet<string> {
+  return rejected.get(rejectedKey(provider, baseUrl, modelId, api)) ?? new Set();
+}
+
+function rejectedKey(provider: string, baseUrl: string, modelId: string, api: string): string {
+  return `${cacheKey(provider, baseUrl, modelId)}|${api}`;
 }
 
 /** Load the saved answers; returns how many were added. */

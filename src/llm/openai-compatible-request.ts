@@ -9,6 +9,8 @@ import {
   type StreamOptions,
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
+import { applyOpenRouterReportedCost, isOpenRouterModel, type OpenRouterUsageAccounting } from "@earendil-works/pi-ai/utils/openrouter-cost";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
 import { isRecord } from "../utils/records";
 
@@ -24,21 +26,28 @@ type FetchFunction = typeof fetch;
  * A fetcher answers a network failure with status 0; real `fetch` throws a
  * `TypeError` there, which is what the client and the retry policy expect.
  */
-export function createModelFetch(fetcher: WebFetcher = createObsidianFetcher()): FetchFunction {
+export function createModelFetch(
+  fetcher: WebFetcher = createObsidianFetcher(),
+  api: "openai-completions" | "openai-responses" = "openai-completions",
+): FetchFunction {
+  const isResponses = api === "openai-responses";
   return async (input, init) => {
     const response = await fetcher(
       {
         url: typeof input === "string" || input instanceof URL ? input.toString() : input.url,
         method: init?.method === "GET" ? "GET" : "POST",
         headers: headersRecord(init?.headers),
-        body: typeof init?.body === "string" ? oneAnswerBody(init.body) : undefined,
+        // Chat Completions forces one JSON answer (usage always arrives); Responses
+        // keeps `stream: true`: `response.completed` always carries usage, and the
+        // library parses the SSE body the fetcher returns whole (#587).
+        body: typeof init?.body === "string" ? (isResponses ? init.body : oneAnswerBody(init.body)) : undefined,
       },
       init?.signal ?? undefined,
     );
     if (!response.status) throw new TypeError(`Network request failed: ${response.text || "no response"}`);
     // The library always asks for a stream. A gateway that ignores that and sends one JSON completion
     // is read as a stream of one chunk, so the turn still works.
-    const json = response.status === 200 ? completionAsStream(response.text) : undefined;
+    const json = response.status === 200 ? (isResponses ? responsesAsStream(response.text) : completionAsStream(response.text)) : undefined;
     if (json && "problem" in json) {
       // 1.1 failed here. Without a finish_reason check an empty "answer" would hide
       // the gateway's error; 422 shows it and is neither retried nor billed twice.
@@ -83,7 +92,7 @@ function completionAsStream(text: string): { sse: string } | { problem: string }
   if (!text.trimStart().startsWith("{")) return undefined;
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
     return undefined;
   }
@@ -107,6 +116,69 @@ function completionAsStream(text: string): { sse: string } | { problem: string }
   });
   const chunk = { ...body, object: "chat.completion.chunk", choices };
   return { sse: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n` };
+}
+
+/** Status words pi-ai's Responses parser accepts; anything else is rewritten to `completed`. */
+const RESPONSE_STATUSES = new Set(["completed", "incomplete", "failed", "cancelled", "in_progress", "queued"]);
+
+/**
+ * One output item, normalized for pi-ai's parser: the library throws on a
+ * non-record item, on string `content`/`summary`, and on decoded-object tool
+ * `arguments` (the completions converter accepts that shape; so does this).
+ * Unknown items become an inert stub so `output_index` alignment is kept.
+ */
+function normalizeOutputItem(item: unknown): Record<string, unknown> {
+  if (!isRecord(item)) return { type: "unknown" };
+  const next = { ...item };
+  if (next.type === "message" && typeof next.content === "string") next.content = [{ type: "output_text", text: next.content }];
+  if (next.type === "reasoning") {
+    if (typeof next.summary === "string") next.summary = [{ type: "summary_text", text: next.summary }];
+    if (typeof next.content === "string") next.content = [{ type: "summary_text", text: next.content }];
+  }
+  if (next.type === "function_call" && typeof next.arguments !== "string") next.arguments = JSON.stringify(next.arguments ?? "");
+  return next;
+}
+
+/**
+ * A 200 body read for the Responses client: a real SSE stream (`event:` /
+ * `data:` lines) passes through unchanged; one JSON `response` object (a
+ * gateway that ignores `stream: true`) becomes the SSE events the library
+ * reads — `response.created`, one added/done pair per output item, then the
+ * terminal event for its status, carrying the whole response (and its usage).
+ * The status is whitelisted to the words the library accepts, and output
+ * items are normalized, so one malformed item cannot lose a valid answer.
+ * Any other JSON is a problem to show, as for completions. Undefined: not
+ * JSON at all, so the library reads (and fails on) the body itself. Event
+ * names follow pi-ai's `processResponsesStream`.
+ */
+function responsesAsStream(text: string): { sse: string } | { problem: string } | undefined {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("event:") || trimmed.startsWith("data:")) return undefined;
+  // The body beats the header: a JSON object is one response (or an error to
+  // show) even when a sloppy gateway labels it `text/event-stream`.
+  if (!trimmed.startsWith("{")) return undefined;
+  let body: unknown;
+  try {
+    body = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(body)) return undefined;
+  if (body.object !== "response") {
+    const error = isRecord(body.error) && typeof body.error.message === "string" ? body.error.message : undefined;
+    return { problem: error ?? "The gateway answered 200 without a response." };
+  }
+  if (!Array.isArray(body.output)) return { problem: "The gateway answered 200 without a response output." };
+  const status = typeof body.status === "string" && RESPONSE_STATUSES.has(body.status) ? body.status : "completed";
+  const response: Record<string, unknown> = { ...body, status, output: body.output.map(normalizeOutputItem) };
+  const events: Array<Record<string, unknown>> = [{ type: "response.created", response }];
+  (response.output as Array<Record<string, unknown>>).forEach((item, index) => {
+    events.push({ type: "response.output_item.added", output_index: index, item });
+    events.push({ type: "response.output_item.done", output_index: index, item });
+  });
+  const terminal = status === "incomplete" ? "response.incomplete" : status === "failed" || status === "cancelled" ? "response.failed" : "response.completed";
+  events.push({ type: terminal, response });
+  return { sse: events.map((event) => `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`).join("") };
 }
 
 /** A string, or the text of an array of content parts. */
@@ -153,6 +225,168 @@ export function obsidianOpenAICompletionsApi(): ProviderStreams {
   };
 }
 
+/**
+ * The `openai-responses` API for a Responses gateway (#587): the library's
+ * own Responses client over `requestUrl`, with the same base-URL guard and
+ * unknown-cap rule as completions. On an OpenRouter host the billed cost
+ * replaces the catalog estimate: pi-ai's Responses client does not apply
+ * `applyOpenRouterReportedCost` (its Completions client does), so the raw
+ * `usage` of the terminal event is captured per request here and applied to
+ * the final message. Remove this wrapper when pi-ai's `openai-responses`
+ * client applies the reported cost itself — applying twice is idempotent
+ * (the helper assigns the total), so either order is safe in between.
+ */
+export function obsidianOpenAIResponsesApi(): ProviderStreams {
+  const base = openAIResponsesApi();
+  const defaultFetch = createModelFetch(undefined, "openai-responses");
+  return {
+    stream: (model, context, options) =>
+      responsesStream(model, options, defaultFetch, (opts) => base.stream(model, context, opts)),
+    streamSimple: (model, context, options) =>
+      responsesStream(model, options, defaultFetch, (opts) => base.streamSimple(model, context, opts)),
+  };
+}
+
+function responsesStream(
+  model: Model<Api>,
+  options: StreamOptions | SimpleStreamOptions | undefined,
+  defaultFetch: FetchFunction,
+  run: (options: StreamOptions | SimpleStreamOptions) => AssistantMessageEventStream,
+): AssistantMessageEventStream {
+  // The capture is per request, so parallel subagent turns never share it.
+  const captured: { reported?: OpenRouterUsageAccounting } = {};
+  const billed = isOpenRouterModel(model);
+  const fetch = billed ? capturingFetch(options?.fetch ?? defaultFetch, captured) : (options?.fetch ?? defaultFetch);
+  const inner = guarded(model, () => run(gatewayOptions(model, { ...options, fetch }, defaultFetch)));
+  return billed ? billedCostStream(model, inner, captured) : inner;
+}
+
+/**
+ * Wrap a fetch so the terminal event's raw `usage` (with OpenRouter's billed
+ * cost) is kept for this request. The clone read is raced against the abort
+ * signal: production fetches return the whole body at once, but a caller
+ * passing a real streaming fetch must not wait for EOF here — on abort the
+ * capture is simply skipped and the catalog estimate stands.
+ */
+function capturingFetch(fetchImpl: FetchFunction, captured: { reported?: OpenRouterUsageAccounting }): FetchFunction {
+  return async (input, init) => {
+    const response = await fetchImpl(input, init);
+    try {
+      captured.reported = reportedCostFromBody(await readWithAbort(response.clone().text(), init?.signal ?? undefined)) ?? captured.reported;
+    } catch {
+      // An unreadable (or aborted) body keeps the catalog estimate; the turn itself still runs.
+    }
+    return response;
+  };
+}
+
+function readWithAbort(read: Promise<string>, signal?: AbortSignal): Promise<string> {
+  if (!signal) return read;
+  const abortError = (): Error => (signal.reason instanceof Error ? signal.reason : new Error("Aborted"));
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<string>((resolve, reject) => {
+    const onAbort = (): void => reject(abortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    read.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
+/**
+ * The raw OpenRouter accounting of a Responses body: the terminal event's
+ * `usage`, or a lone JSON response's. SSE events are assembled from their
+ * `data:` lines (a gateway may split one event over several lines, as the
+ * SDK joins them), and a `response.failed` terminal counts too: a failed
+ * turn can still be billed.
+ */
+function reportedCostFromBody(text: string): OpenRouterUsageAccounting | undefined {
+  let reported: OpenRouterUsageAccounting | undefined;
+  const consider = (usage: unknown): void => {
+    if (isRecord(usage) && "cost" in usage) reported = usage as unknown as OpenRouterUsageAccounting;
+  };
+  const considerEvent = (event: unknown): void => {
+    if (
+      isRecord(event) &&
+      (event.type === "response.completed" || event.type === "response.incomplete" || event.type === "response.failed") &&
+      isRecord(event.response)
+    ) {
+      consider(event.response.usage);
+    }
+  };
+  let dataLines: string[] = [];
+  const flush = (): void => {
+    if (dataLines.length === 0) return;
+    const data = dataLines.join("\n").trim();
+    dataLines = [];
+    if (!data || data === "[DONE]") return;
+    try {
+      considerEvent(JSON.parse(data));
+    } catch {
+      // A non-JSON event is not an accounting record.
+    }
+  };
+  for (const line of text.split("\n")) {
+    if (line.startsWith("data:")) dataLines.push(line.slice(5));
+    else if (line === "") flush();
+  }
+  flush();
+  if (reported) return reported;
+  try {
+    const body: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
+    if (isRecord(body) && body.object === "response") consider(body.usage);
+  } catch {
+    // Not one JSON response either.
+  }
+  return reported;
+}
+
+/**
+ * Apply the billed cost to the final message before the `done` event and the
+ * result go out. Idempotent: the helper assigns the total. The final message
+ * is captured from the `done`/`error` event itself, so the wrapper never
+ * depends on `inner.result()` settling; any throw ends the outer stream with
+ * an error event instead of hanging the turn (pi-ai's own forwarding wrapper
+ * guards the same way).
+ */
+function billedCostStream(
+  model: Model<Api>,
+  inner: AssistantMessageEventStream,
+  captured: { reported?: OpenRouterUsageAccounting },
+): AssistantMessageEventStream {
+  const outer = createAssistantMessageEventStream();
+  void (async () => {
+    let final: AssistantMessage | undefined;
+    try {
+      for await (const event of inner) {
+        if (event.type === "done") {
+          final = event.message;
+          if (captured.reported) applyOpenRouterReportedCost(event.message.usage, captured.reported);
+        } else if (event.type === "error") {
+          final = event.error;
+        }
+        outer.push(event);
+      }
+      final ??= await inner.result();
+    } catch (error) {
+      if (!final) {
+        final = syntheticErrorMessage(model, error instanceof Error ? error.message : String(error));
+        outer.push({ type: "error", reason: "error", error: final });
+      }
+    }
+    if (captured.reported) applyOpenRouterReportedCost(final.usage, captured.reported);
+    outer.end(final);
+  })();
+  return outer;
+}
+
 function gatewayOptions<T extends StreamOptions | SimpleStreamOptions>(
   model: Model<Api>,
   options: T | undefined,
@@ -167,7 +401,7 @@ function gatewayOptions<T extends StreamOptions | SimpleStreamOptions>(
     onPayload: async (payload: unknown, payloadModel: Model<Api>) => {
       const next = (await onPayload?.(payload, payloadModel)) ?? payload;
       if (model.maxTokens > 0 || !isRecord(next)) return next;
-      const { max_tokens: _maxTokens, max_completion_tokens: _maxCompletionTokens, ...rest } = next;
+      const { max_tokens: _maxTokens, max_completion_tokens: _maxCompletionTokens, max_output_tokens: _maxOutputTokens, ...rest } = next;
       return rest;
     },
   } as T;
@@ -190,7 +424,15 @@ function guarded(model: Model<Api>, run: () => AssistantMessageEventStream): Ass
 
 function errorStream(model: Model<Api>, errorMessage: string): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
-  const message: AssistantMessage = {
+  const message = syntheticErrorMessage(model, errorMessage);
+  stream.push({ type: "error", reason: "error", error: message });
+  stream.end(message);
+  return stream;
+}
+
+/** An empty assistant message carrying one error, in the shape the library streams emit. */
+function syntheticErrorMessage(model: Model<Api>, errorMessage: string): AssistantMessage {
+  return {
     role: "assistant",
     content: [],
     api: model.api,
@@ -208,9 +450,6 @@ function errorStream(model: Model<Api>, errorMessage: string): AssistantMessageE
     errorMessage,
     timestamp: Date.now(),
   };
-  stream.push({ type: "error", reason: "error", error: message });
-  stream.end(message);
-  return stream;
 }
 
 function isHttpUrl(value: string): boolean {

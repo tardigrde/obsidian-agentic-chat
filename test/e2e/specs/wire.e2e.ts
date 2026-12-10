@@ -87,4 +87,27 @@ describe("wire tier: a fake gateway at the wire", function () {
     expect(session).toContain("I wrote the note.");
     await expect($('[data-ac="messages"]')).toHaveText(expect.stringContaining("I wrote the note."));
   });
+
+  it("runs a tool call over the Responses API and shows the tokens (release bundle)", async function () {
+    const gateway = await useGateway(
+      [tool("write", { path: "Wire/ResponsesNote.md", content: "written over Responses" }, { id: "call_w1" }), text("I wrote the note over Responses.")],
+      { apiFormat: "responses" },
+    );
+    await sendPrompt("write the note");
+    await waitForApproval(30_000);
+    expect(await noteExists("Wire/ResponsesNote.md")).toBe(false);
+    await allowApproval();
+    await waitForTranscript("I wrote the note over Responses.", 30_000);
+    await waitForIdle();
+    expect(await readNote("Wire/ResponsesNote.md")).toBe("written over Responses");
+    expect(gateway.chatRequests.map((request) => request.path)).toEqual(["/v1/responses", "/v1/responses"]);
+    expect(gateway.chatRequests[0]?.body?.stream).toBe(true);
+    const input = gateway.chatRequests[1]?.body?.input as Array<{ type: string; call_id?: string }> | undefined;
+    expect(input?.some((item) => item.type === "function_call_output" && item.call_id === "call_w1")).toBe(true);
+    // Each fake turn reports 100 + 20 tokens; the meta row shows the session totals and their priced cost.
+    // 200 input x $0.00001 + 40 output x $0.00002 = $0.0028.
+    expect(await lastTurnMeta()).toMatch(/240 tokens · \$0\.0028/);
+    const session = await sessionJsonl();
+    expect(session).toContain('"api":"openai-responses"');
+  });
 });

@@ -50,6 +50,13 @@ local base is:
 http://localhost:3000/api
 ```
 
+Most gateways speak Chat Completions. Some endpoints offer only the Responses
+API (`POST /responses`, for example `https://api.meta.ai/v1/responses`): set
+**API format** to **Responses** for those. Pasting the full `/responses` (or
+`/chat/completions`) endpoint into the Base URL field switches the format for
+you. On an OpenRouter base URL the recorded cost is OpenRouter's billed cost
+in both formats.
+
 Then paste the gateway bearer token and the model id that the gateway exposes.
 
 ## Thinking level

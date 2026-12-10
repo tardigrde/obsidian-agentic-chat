@@ -36,7 +36,9 @@ and [Daily usage](docs/guide/usage.md).
    [OpenRouter key](https://openrouter.ai/keys). The default,
    `deepseek/deepseek-v4.1-flash`, is what the eval suite runs on: cheap, fast,
    and good at tool use. Prefer local? Pick **Ollama** or an
-   **OpenAI-compatible** gateway ([setup](docs/guide/setup.md)).
+   **OpenAI-compatible** gateway ([setup](docs/guide/setup.md)) — Chat
+   Completions, or the Responses API (**API format: Responses**) for an
+   endpoint that offers only `POST /responses`.
 3. **Chat.** Click the ribbon icon (or run *Agentic Chat: Open chat*), open a
    note, and try:
 

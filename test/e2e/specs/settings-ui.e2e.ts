@@ -36,6 +36,7 @@ interface SettingsSnapshot {
   provider: string;
   openrouterApiKey: string;
   openaiCompatibleBaseUrl: string;
+  openaiCompatibleApiFormat: string;
   openaiCompatibleApiKey: string;
   openaiCompatibleModel: string;
   approval: { mutating: string; perTool: Record<string, string> };
@@ -96,6 +97,7 @@ async function resetSettingsForUiSpec(): Promise<void> {
       provider: string;
       openrouterApiKey: string;
       openaiCompatibleBaseUrl: string;
+      openaiCompatibleApiFormat: string;
       openaiCompatibleApiKey: string;
       openaiCompatibleModel: string;
       approval: { mutating: string; perTool: Record<string, string> };
@@ -128,6 +130,7 @@ async function resetSettingsForUiSpec(): Promise<void> {
     settings.provider = "openrouter";
     settings.openrouterApiKey = "";
     settings.openaiCompatibleBaseUrl = "https://api.openai.com/v1";
+    settings.openaiCompatibleApiFormat = "chat-completions";
     settings.openaiCompatibleApiKey = "";
     settings.openaiCompatibleModel = "";
     settings.approval = { mutating: "ask", perTool: {} };
@@ -296,6 +299,59 @@ describe("agentic-chat settings UI", function () {
       expect(storedAfter.openaiCompatibleApiKey).toBeUndefined();
       expect("openaiCompatibleApiKey" in storedAfter).toBe(false);
     }
+  });
+
+  it("shows the API format only for OpenAI-compatible, persists Responses, and a pasted endpoint switches it (#587)", async function () {
+    await selectSettingsTab("Models");
+    await setSettingSelect("Model provider", "openrouter");
+    await waitForSetting("OpenRouter API key");
+    expect(await readSettingsBodyText()).not.toContain("API format");
+
+    await setSettingSelect("Model provider", "openai-compatible");
+    await waitForSetting("API format");
+    await setSettingSelect("API format", "chat-completions");
+    await waitForAgenticChatSetting((settings) => {
+      const snapshot = settings as unknown as SettingsSnapshot;
+      return snapshot.openaiCompatibleApiFormat === "chat-completions";
+    }, "Chat Completions was not the starting API format");
+
+    // A pasted /responses endpoint switches the format, and the dropdown shows it.
+    await setSettingText("Base URL", "https://api.meta.ai/v1/responses");
+    await waitForAgenticChatSetting((settings) => {
+      const snapshot = settings as unknown as SettingsSnapshot;
+      return snapshot.openaiCompatibleApiFormat === "responses";
+    }, "A pasted /responses base URL did not switch the API format to Responses");
+    await browser.waitUntil(async () => (await readSettingSelect("API format")) === "responses", {
+      timeout: 5_000,
+      timeoutMsg: "The API format dropdown did not switch to Responses after the paste",
+    });
+
+    // Choosing Chat Completions persists; a pasted /chat/completions endpoint keeps it.
+    await setSettingSelect("API format", "chat-completions");
+    await waitForAgenticChatSetting((settings) => {
+      const snapshot = settings as unknown as SettingsSnapshot;
+      return snapshot.openaiCompatibleApiFormat === "chat-completions";
+    }, "Choosing Chat Completions did not persist");
+    await setSettingText("Base URL", "https://llm.example/v1/chat/completions");
+    await browser.waitUntil(async () => (await readSettingSelect("API format")) === "chat-completions", {
+      timeout: 5_000,
+      timeoutMsg: "The API format dropdown did not stay on Chat Completions after the paste",
+    });
+
+    // Back to Responses by endpoint, and the stored data.json carries the new key.
+    await setSettingText("Base URL", "https://api.meta.ai/v1/responses");
+    await waitForAgenticChatSetting((settings) => {
+      const snapshot = settings as unknown as SettingsSnapshot;
+      return snapshot.openaiCompatibleApiFormat === "responses";
+    }, "A pasted /responses base URL did not switch the API format back to Responses");
+    await browser.waitUntil(async () => (await readStoredData()).openaiCompatibleApiFormat === "responses", {
+      timeout: 5_000,
+      timeoutMsg: "data.json did not carry openaiCompatibleApiFormat=responses",
+    });
+    expect((await readStoredData()).openaiCompatibleApiFormat).toBe("responses");
+
+    await setSettingSelect("Model provider", "openrouter");
+    await waitForSetting("OpenRouter API key");
   });
 
   it("shows one approval row per tool with the real default label", async function () {

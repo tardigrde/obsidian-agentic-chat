@@ -15,6 +15,8 @@ let close: (() => Promise<void>) | undefined;
 export interface UseGatewayOptions {
   /** The base path of the OpenAI-compatible URL. */
   basePath?: string;
+  /** The OpenAI-compatible API format (`chat-completions` default, or `responses` #587). */
+  apiFormat?: "chat-completions" | "responses";
   /** The mutating-tool policy. */
   approval?: "ask" | "allow" | "deny";
   /** Start a new chat after the setup. Default true. */
@@ -33,12 +35,13 @@ export async function useGateway(turns: GatewayTurn[], options: UseGatewayOption
       }).plugins.plugins["agentic-chat"];
       plugin.settings.provider = "openai-compatible";
       plugin.settings.openaiCompatibleBaseUrl = args.baseUrl;
+      plugin.settings.openaiCompatibleApiFormat = args.apiFormat;
       plugin.settings.openaiCompatibleModel = "fake-model";
       plugin.settings.openaiCompatibleApiKey = "wire-key";
       plugin.settings.approval = { ...plugin.settings.approval, mutating: args.approval, perTool: {} };
       await plugin.saveSettings();
     },
-    { baseUrl: `${served.origin}${options.basePath ?? "/v1"}`, approval: options.approval ?? "ask" },
+    { baseUrl: `${served.origin}${options.basePath ?? "/v1"}`, apiFormat: options.apiFormat ?? "chat-completions", approval: options.approval ?? "ask" },
   );
   // Scripted turns from another spec would replace the wire: drop them, then start a new chat.
   await browser.execute(() => {

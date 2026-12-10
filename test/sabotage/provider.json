@@ -57,5 +57,37 @@
     "path": "src/llm/models.ts",
     "old": "    ...(defaultLevel ? { defaultLevel } : {}),",
     "new": "    ...(defaultLevel ? {} : {}),"
+  },
+  {
+    "id": "RESPONSES-default-sends-effort",
+    "claim": "NONE",
+    "bug": "The Default thinking choice sends a reasoning effort (`none`) on the Responses path, so every Default turn on a gateway that rejects `none` (Meta) fails with HTTP 400 instead of sending no reasoning field.",
+    "path": "src/llm/models.ts",
+    "old": "  const map: ThinkingLevelMap = { off: choice === \"off\" && support.offValue ? support.offValue : null };",
+    "new": "  const map: ThinkingLevelMap = { off: support.offValue ?? \"none\" };"
+  },
+  {
+    "id": "RESPONSES-fetch-forces-one-answer",
+    "claim": "NONE",
+    "bug": "The Responses fetch forces `stream: false` like Chat Completions, so the request no longer asks for the SSE stream the Responses client is built for: streaming-only Responses gateways fail every turn, and a gateway that honours `stream: false` is rescued only by the JSON-response converter.",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "        body: typeof init?.body === \"string\" ? (isResponses ? init.body : oneAnswerBody(init.body)) : undefined,",
+    "new": "        body: typeof init?.body === \"string\" ? oneAnswerBody(init.body) : undefined,"
+  },
+  {
+    "id": "RESPONSES-billed-cost-skipped",
+    "claim": "NONE",
+    "bug": "The Responses wrapper skips OpenRouter's billed cost, so an OpenRouter host over /responses records the catalog estimate (measured 3.7x too low) and the spend cap stops the turn far too late.",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "      captured.reported = reportedCostFromBody(await readWithAbort(response.clone().text(), init?.signal ?? undefined)) ?? captured.reported;",
+    "new": "      captured.reported = captured.reported;"
+  },
+  {
+    "id": "RESPONSES-rejected-key-no-api",
+    "claim": "NONE",
+    "bug": "The rejected-field key leaves out the API format, so a field rejected under Chat Completions also disables the same field on Responses (and the reverse) for the same gateway and model.",
+    "path": "src/llm/capability-store.ts",
+    "old": "  return `${cacheKey(provider, baseUrl, modelId)}|${api}`;",
+    "new": "  return cacheKey(provider, baseUrl, modelId);"
   }
 ]

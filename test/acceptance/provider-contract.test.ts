@@ -253,3 +253,192 @@ describe.each(TRANSPORTS)("provider contract: retry timing, %s", (_name, setting
     expect(run.answer.stopReason).toBe("stop");
   });
 });
+
+/** A Responses gateway on the loopback wire (#587): API format Responses, base `…/v1`. */
+const RESPONSES_SETTINGS = {
+  openaiCompatibleApiFormat: "responses" as const,
+  openaiCompatibleBaseUrl: "http://127.0.0.1:4010/v1",
+  openaiCompatibleModel: "fake-model",
+};
+
+describe("provider contract: Responses gateway (#587)", () => {
+  it("answers a text turn over /responses with stream kept, and records the usage", async () => {
+    const run = await runWireTurn({
+      turns: [text("Hello from Responses.", { usage: { prompt_tokens: 1200, completion_tokens: 80 } })],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.answer).toEqual({ text: "Hello from Responses.", stopReason: "stop" });
+    expect(run.usage.input).toBe(1200);
+    expect(run.usage.output).toBe(80);
+    const [request] = run.gateway.chatRequests;
+    expect(request?.path).toBe("/v1/responses");
+    expect(request?.headers.authorization).toBe("Bearer test-key");
+    expect(request?.body?.stream).toBe(true);
+    expect(request?.body).not.toHaveProperty("max_output_tokens");
+    // The headline Meta case: the Default choice sends no reasoning field at all.
+    expect(request?.body).not.toHaveProperty("reasoning");
+    expect(request?.body).not.toHaveProperty("include");
+    expect(run.sessionText).toContain('"api":"openai-responses"');
+  });
+
+  it("runs a tool call, then replays function_call_output and the reasoning item on turn two", async () => {
+    const run = await runWireTurn({
+      turns: [tool("current_time", { timezone: "UTC" }, { reasoning: "checking the time" }), text("It is noon in UTC.")],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.answer.text).toBe("It is noon in UTC.");
+    expect(run.gateway.chatRequests).toHaveLength(2);
+    const input = run.gateway.chatRequests[1]?.body?.input as Array<Record<string, unknown>>;
+    expect(input.some((item) => item.type === "function_call_output" && item.call_id === "call_1")).toBe(true);
+    expect(input.some((item) => item.type === "reasoning" && item.id === "rs_1")).toBe(true);
+  });
+
+  it("replays encrypted reasoning backfilled from the terminal response when the done item omits it", async () => {
+    const run = await runWireTurn({
+      turns: [
+        tool("current_time", { timezone: "UTC" }, { reasoning: "checking the time", quirks: { reasoningDoneWithoutEncrypted: true } }),
+        text("It is noon in UTC."),
+      ],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.answer.text).toBe("It is noon in UTC.");
+    const input = run.gateway.chatRequests[1]?.body?.input as Array<Record<string, unknown>>;
+    const reasoning = input.find((item) => item.type === "reasoning");
+    expect(reasoning?.encrypted_content).toBe("enc-1");
+  });
+
+  it("reads one JSON response from a gateway that ignores stream: true", async () => {
+    const run = await runWireTurn({
+      turns: [text("json only", { quirks: { jsonOnly: true }, usage: { prompt_tokens: 300, completion_tokens: 30 } })],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.gateway.chatRequests[0]?.body?.stream).toBe(true);
+    expect(run.answer.text).toBe("json only");
+    expect(run.usage.input).toBe(300);
+    expect(run.usage.output).toBe(30);
+  });
+
+  it("response.incomplete keeps the partial text and stops for length", async () => {
+    const run = await runWireTurn({
+      turns: [text("truncated answer", { quirks: { incomplete: true } })],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.answer.text).toBe("truncated answer");
+    expect(run.answer.stopReason).toBe("length");
+  });
+
+  it("response.failed shows the gateway's error message", async () => {
+    const run = await runWireTurn({
+      turns: [text("never shown", { quirks: { failed: true } })],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.answer.errorMessage).toMatch(/failed the response/);
+  });
+
+  it("an SSE error event shows its message, not an empty answer", async () => {
+    const run = await runWireTurn({
+      turns: [
+        {
+          kind: "raw",
+          status: 200,
+          contentType: "text/event-stream",
+          body: 'event: error\ndata: {"type":"error","code":"server_error","message":"stream exploded"}\n\n',
+        },
+      ],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.answer.errorMessage).toMatch(/stream exploded/);
+  });
+
+  it("a stream with no terminal event fails with a visible error, never an empty answer", async () => {
+    const run = await runWireTurn({
+      turns: [
+        text("partial", { quirks: { noCompleted: true } }),
+        text("partial", { quirks: { noCompleted: true } }),
+        text("partial", { quirks: { noCompleted: true } }),
+      ],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.answer.errorMessage).toMatch(/terminal response event/);
+  });
+
+  it("a 400 naming reasoning retries once without reasoning and include, and the next turn sends neither", async () => {
+    const run = await runWireTurn({
+      turns: [tool("current_time", { timezone: "UTC" }), text("done")],
+      gateway: { rejectField: "reasoning" },
+      settings: { ...RESPONSES_SETTINGS, thinkingLevel: "high" },
+    });
+    expect(run.answer.text).toBe("done");
+    const [first, second, third] = run.gateway.chatRequests;
+    expect(run.gateway.chatRequests).toHaveLength(3);
+    expect(first?.body).toHaveProperty("reasoning");
+    expect(second?.body).not.toHaveProperty("reasoning");
+    expect(second?.body).not.toHaveProperty("include");
+    expect(third?.body).not.toHaveProperty("reasoning");
+    expect(third?.body).not.toHaveProperty("include");
+  });
+
+  it("a 401 is shown and not retried", async () => {
+    const run = await runWireTurn({
+      turns: [fail(401, JSON.stringify({ error: { message: "Invalid API key" } }))],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.gateway.chatRequests).toHaveLength(1);
+    expect(run.gateway.chatRequests[0]?.path).toBe("/v1/responses");
+    expect(run.answer.errorMessage).toMatch(/Invalid API key|401/);
+  });
+
+  it("a 429 with Retry-After is retried and the second answer is shown", async () => {
+    const run = await runWireTurn({
+      turns: [fail(429, JSON.stringify({ error: { message: "rate limited" } }), { "retry-after": "0" }), text("after the limit")],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.gateway.chatRequests).toHaveLength(2);
+    expect(run.gateway.chatRequests.map((request) => request.path)).toEqual(["/v1/responses", "/v1/responses"]);
+    expect(run.answer.text).toBe("after the limit");
+  });
+
+  it("a 500 before any content is retried, then the error is shown", async () => {
+    const busy = () => fail(500, JSON.stringify({ error: { message: "busy" } }));
+    const run = await runWireTurn({ turns: [busy(), busy(), busy()], settings: RESPONSES_SETTINGS });
+    expect(run.gateway.chatRequests).toHaveLength(3);
+    expect(run.gateway.chatRequests.every((request) => request.path === "/v1/responses")).toBe(true);
+    expect(run.answer.errorMessage).toMatch(/busy|500/);
+  });
+
+  it("a network failure (status 0) is retried, then the error is shown", async () => {
+    const down = () => fail(0, "");
+    const run = await runWireTurn({ turns: [down(), down(), down()], settings: RESPONSES_SETTINGS });
+    expect(run.gateway.chatRequests).toHaveLength(3);
+    expect(run.gateway.chatRequests.every((request) => request.path === "/v1/responses")).toBe(true);
+    expect(run.answer.errorMessage).toBeTruthy();
+  });
+
+  it("on an OpenRouter host the recorded cost is the billed cost, not the catalog estimate (#587 S8)", async () => {
+    const run = await runWireTurn({
+      turns: [text("billed", { usage: { prompt_tokens: 1000, completion_tokens: 100, cost: 0.00123, isByok: false } })],
+      settings: {
+        openaiCompatibleApiFormat: "responses",
+        openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1",
+        openaiCompatibleModel: "deepseek/deepseek-v4.1-flash-1017",
+      },
+    });
+    expect(run.gateway.chatRequests[0]?.path).toBe("/api/v1/responses");
+    expect(run.answer.text).toBe("billed");
+    expect(run.usage.cost.total).toBeCloseTo(0.00123, 12);
+  });
+});
+
+describe("provider contract: billed cost regression guard (completions)", () => {
+  it("an OpenRouter completions answer records the billed cost, not the catalog estimate (#587 case 11)", async () => {
+    const run = await runWireTurn({
+      turns: [text("billed", { usage: { prompt_tokens: 1000, completion_tokens: 100, cost: 0.00123, isByok: false } })],
+      settings: {
+        openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1",
+        openaiCompatibleModel: "deepseek/deepseek-v4.1-flash-1017",
+      },
+    });
+    expect(run.answer.text).toBe("billed");
+    expect(run.usage.cost.total).toBeCloseTo(0.00123, 12);
+  });
+});

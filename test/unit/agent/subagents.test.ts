@@ -20,19 +20,20 @@ import {
   type SubagentReport,
   type SubagentToolDeps,
 } from "../../../src/tools/subagent-tool";
-import { buildModel } from "../../../src/llm/models";
+import { buildModel, type AgentModel } from "../../../src/llm/models";
 import { formatSubagentReport } from "../../../src/agent/subagent-reports";
 import { filterChildTools } from "../../../src/agent/subagent-runtime";
 import { createReplayStreamController, replayTextTurn, replayToolCallTurn } from "../../../src/agent/replay-stream";
 import { lastAssistantText } from "../../../src/tools/subagent-tool";
 import { createVaultTools } from "../../../src/tools/vault-tools";
 
-const TEST_MODEL: Model<"openai-completions"> = buildModel({
+const TEST_MODEL: AgentModel = buildModel({
   provider: "openrouter",
   modelId: "test/model",
   privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: true },
   ollamaBaseUrl: "http://localhost:11434",
   openaiCompatibleBaseUrl: "http://localhost:3000/api",
+  openaiCompatibleApiFormat: "chat-completions",
 });
 
 /** A child stream that returns a fixed assistant reply with usage, no network. */

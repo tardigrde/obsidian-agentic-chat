@@ -8,6 +8,8 @@ export interface ClassifiedError {
   status?: number;
   retryAfterMs?: number;
   message: string;
+  /** The untruncated body behind `message`, for matching (the rejected-field retry), never for display. */
+  detail?: string;
 }
 
 export const INITIAL_BACKOFF_MS = 500;
@@ -72,25 +74,26 @@ function classifyStatus(
 ): ClassifiedError {
   const retryAfterMs = getRetryAfterMsFromHeaders(headers, nowMs);
   const message = `HTTP ${status}${bodyText ? `: ${bodyText.slice(0, 500)}` : ""}`;
+  const detail = bodyText ? { detail: bodyText } : {};
   if (status === 0) {
     return { class: "transient", retryable: true, status, retryAfterMs, message: bodyText || "network error" };
   }
   if (status === 408 || status === 409 || status === 425 || status === 429) {
-    return { class: "transient", retryable: true, status, retryAfterMs, message };
+    return { class: "transient", retryable: true, status, retryAfterMs, message, ...detail };
   }
   if (status >= 500 && status <= 599) {
-    return { class: "transient", retryable: true, status, retryAfterMs, message };
+    return { class: "transient", retryable: true, status, retryAfterMs, message, ...detail };
   }
   if (status === 400 && bodyText && /server connection error|temporar|timeout|upstream|network/i.test(bodyText)) {
-    return { class: "transient", retryable: true, status, retryAfterMs, message };
+    return { class: "transient", retryable: true, status, retryAfterMs, message, ...detail };
   }
   if (status === 401 || status === 403 || status === 404 || status === 402 || status === 405 || status === 422) {
-    return { class: "permanent", retryable: false, status, retryAfterMs, message };
+    return { class: "permanent", retryable: false, status, retryAfterMs, message, ...detail };
   }
   if (status >= 400 && status < 500) {
-    return { class: "permanent", retryable: false, status, retryAfterMs, message };
+    return { class: "permanent", retryable: false, status, retryAfterMs, message, ...detail };
   }
-  return { class: "permanent", retryable: false, status, retryAfterMs, message };
+  return { class: "permanent", retryable: false, status, retryAfterMs, message, ...detail };
 }
 
 export function classifyHttpResponse(
@@ -136,7 +139,11 @@ function errorText(error: unknown): string {
 }
 
 function classifyFromStatusText(rawMessage: string, nowMs: number): ClassifiedError | undefined {
-  const statusMatch = /(?:http\s+(\d{3})|status\s+(?:code\s+)?(\d{3})|(\d{3})\s+status\s+code|^\s*([45]\d{2})\b)/i.exec(rawMessage);
+  // Also `provider API error (429): …`: pi-ai prefixes Responses errors that
+  // way, where Completions errors start with the bare status (#587). The
+  // colon after the parenthesized status keeps prose like `(429)` in a
+  // message body from classifying as an HTTP status.
+  const statusMatch = /(?:http\s+(\d{3})|status\s+(?:code\s+)?(\d{3})|(\d{3})\s+status\s+code|API error\s*\(\s*([45]\d{2})\s*\)\s*:|^\s*([45]\d{2})\b)/i.exec(rawMessage);
   const statusStr = statusMatch?.slice(1).find((value) => value !== undefined);
   if (!statusStr) return undefined;
   const status = Number.parseInt(statusStr, 10);

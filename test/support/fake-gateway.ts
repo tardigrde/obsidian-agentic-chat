@@ -40,6 +40,10 @@ export interface GatewayResponse {
 export interface Usage {
   prompt_tokens: number;
   completion_tokens: number;
+  /** OpenRouter-style billed cost (`usage.cost` with `is_byok` / `cost_details`). */
+  cost?: number;
+  isByok?: boolean;
+  costDetails?: { upstream_inference_cost: number | null; upstream_inference_prompt_cost: number; upstream_inference_completions_cost: number };
 }
 
 /** How a gateway breaks the happy shape. Each one is a real gateway behavior. */
@@ -58,6 +62,14 @@ export interface Quirks {
   objectArguments?: boolean;
   /** JSON body: a choice without `message`. */
   noMessage?: boolean;
+  /** Responses only: the stream ends `response.incomplete` (max output tokens). */
+  incomplete?: boolean;
+  /** Responses only: the stream ends with no terminal event at all. */
+  noCompleted?: boolean;
+  /** Responses only: the stream ends `response.failed` with an error. */
+  failed?: boolean;
+  /** Responses only: the reasoning `output_item.done` omits `encrypted_content`; only the terminal response carries it. */
+  reasoningDoneWithoutEncrypted?: boolean;
 }
 
 /**
@@ -125,6 +137,8 @@ export const fail = (status: number, body: string, headers?: Record<string, stri
 export interface GatewayOptions {
   /** Paths that serve chat completions. Anything else is a 404 (a wrong base URL). */
   chatPaths?: string[];
+  /** Paths that serve the Responses API (`POST /responses`); turns answer in that shape. */
+  responsesPaths?: string[];
   /** The `/models` list; `pricing` is per token, as OpenRouter-style gateways send it. */
   models?: Array<{ id: string; context_length?: number; pricing?: { prompt: string; completion: string } }>;
   /** Reject a request whose body has this field with a 400 naming it, every time. */
@@ -136,6 +150,7 @@ const realSetTimeout = globalThis.setTimeout;
 const realClearTimeout = globalThis.clearTimeout;
 
 const DEFAULT_CHAT_PATHS = ["/v1/chat/completions", "/api/v1/chat/completions", "/chat/completions"];
+const DEFAULT_RESPONSES_PATHS = ["/v1/responses", "/api/v1/responses", "/responses"];
 
 export class FakeGateway {
   readonly requests: GatewayRequest[] = [];
@@ -151,9 +166,9 @@ export class FakeGateway {
     this.turns = [...turns];
   }
 
-  /** The chat requests only (not `/models` probes). */
+  /** The chat requests only (not `/models` probes): completions and Responses alike. */
   get chatRequests(): GatewayRequest[] {
-    const chat = this.options.chatPaths ?? DEFAULT_CHAT_PATHS;
+    const chat = [...(this.options.chatPaths ?? DEFAULT_CHAT_PATHS), ...(this.options.responsesPaths ?? DEFAULT_RESPONSES_PATHS)];
     return this.requests.filter((request) => chat.includes(request.path));
   }
 
@@ -207,7 +222,8 @@ export class FakeGateway {
     if (recorded.method === "GET" && url.pathname.endsWith("/models")) {
       return json(200, { object: "list", data: this.options.models ?? [] });
     }
-    if (recorded.method !== "POST" || !(this.options.chatPaths ?? DEFAULT_CHAT_PATHS).includes(url.pathname)) {
+    const isResponses = (this.options.responsesPaths ?? DEFAULT_RESPONSES_PATHS).includes(url.pathname);
+    if (recorded.method !== "POST" || !(isResponses || (this.options.chatPaths ?? DEFAULT_CHAT_PATHS).includes(url.pathname))) {
       return { status: 404, headers: { "content-type": "text/plain" }, text: "404 page not found" };
     }
     const field = this.options.rejectField;
@@ -229,6 +245,7 @@ export class FakeGateway {
     const includeUsage = wantsStream ? !quirks.noStreamUsage && isRecord(body?.stream_options) : true;
     const model = typeof body?.model === "string" ? body.model : "fake-model";
     if (turn.breakAfter !== undefined && !wantsStream) throw new Error("fake gateway: breakAfter needs a streaming request (stream: true)");
+    if (isResponses) return wantsStream ? responsesSse(turn, model, quirks, turn.breakAfter) : json(200, responsesBody(turn, model, quirks));
     return wantsStream ? sse(turn, model, includeUsage, quirks, turn.breakAfter) : completion(turn, model, includeUsage, quirks);
   }
 }
@@ -286,10 +303,133 @@ function sse(turn: ContentTurn, model: string, includeUsage: boolean, quirks: Qu
   return { status: 200, headers: { "content-type": "text/event-stream" }, text };
 }
 
-function usageBody(usage: Usage | undefined): Record<string, number> {
+function usageBody(usage: Usage | undefined): Record<string, unknown> {
   const prompt = usage?.prompt_tokens ?? 100;
   const completionTokens = usage?.completion_tokens ?? 20;
-  return { prompt_tokens: prompt, completion_tokens: completionTokens, total_tokens: prompt + completionTokens };
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completionTokens,
+    total_tokens: prompt + completionTokens,
+    ...(usage?.cost !== undefined ? { cost: usage.cost, is_byok: usage.isByok ?? false, cost_details: usage.costDetails ?? null } : {}),
+  };
+}
+
+/** The Responses `response` object for a turn: output items in Responses names, usage in Responses names (#587). */
+function responsesBody(turn: ContentTurn, model: string, quirks: Quirks): Record<string, unknown> {
+  const { text: content, calls } = parts(turn);
+  const output: Array<Record<string, unknown>> = [];
+  if (turn.reasoning) {
+    output.push({
+      type: "reasoning",
+      id: `rs_${output.length + 1}`,
+      summary: [{ type: "summary_text", text: turn.reasoning }],
+      encrypted_content: `enc-${output.length + 1}`,
+    });
+  }
+  if (content !== undefined) {
+    output.push({
+      type: "message",
+      id: `msg_${output.length + 1}`,
+      role: "assistant",
+      status: "completed",
+      content: [{ type: "output_text", text: content, annotations: [] }],
+    });
+  }
+  for (const [at, call] of calls.entries()) {
+    output.push({
+      type: "function_call",
+      id: `fc_${output.length + 1}`,
+      call_id: call.id ?? `call_${at + 1}`,
+      name: call.name,
+      arguments: JSON.stringify(call.args),
+      status: "completed",
+    });
+  }
+  const prompt = turn.usage?.prompt_tokens ?? 100;
+  const completionTokens = turn.usage?.completion_tokens ?? 20;
+  const usage: Record<string, unknown> = {
+    input_tokens: prompt,
+    output_tokens: completionTokens,
+    total_tokens: prompt + completionTokens,
+    input_tokens_details: { cached_tokens: 0 },
+    output_tokens_details: { reasoning_tokens: 0 },
+    ...(turn.usage?.cost !== undefined
+      ? { cost: turn.usage.cost, is_byok: turn.usage.isByok ?? false, cost_details: turn.usage.costDetails ?? null }
+      : {}),
+  };
+  const status = quirks.failed ? "failed" : quirks.incomplete ? "incomplete" : "completed";
+  return {
+    id: "resp_fake",
+    object: "response",
+    status,
+    model,
+    output,
+    usage,
+    ...(status === "incomplete" ? { incomplete_details: { reason: "max_output_tokens" } } : {}),
+    ...(status === "failed" ? { error: { code: "server_error", message: "the gateway failed the response" } } : {}),
+  };
+}
+
+/** Split a delta payload into a few chunks (real gateways never send it whole). */
+function splitChunks(text: string): string[] {
+  if (text.length <= 1) return text ? [text] : [];
+  const parts = Math.min(3, text.length);
+  const size = Math.ceil(text.length / parts);
+  const chunks: string[] = [];
+  for (let at = 0; at < text.length; at += size) chunks.push(text.slice(at, at + size));
+  return chunks;
+}
+
+/** The `output_item.added` form of an item: same ids, empty payload, in progress. */
+function runningItem(item: Record<string, unknown>): Record<string, unknown> {
+  if (item.type === "message") return { ...item, status: "in_progress", content: [] };
+  if (item.type === "function_call") return { ...item, status: "in_progress", arguments: "" };
+  if (item.type === "reasoning") return { ...item, summary: [] };
+  return item;
+}
+
+/** A Responses SSE stream: created, per-item added/delta/done, then the terminal event (unless the quirk drops it). */
+function responsesSse(turn: ContentTurn, model: string, quirks: Quirks, breakAt?: number): GatewayResponse {
+  const final = responsesBody(turn, model, quirks);
+  const output = final.output as Array<Record<string, unknown>>;
+  const events: Array<Record<string, unknown>> = [
+    { type: "response.created", response: { ...final, status: "in_progress", output: [] } },
+    { type: "response.in_progress", response: { ...final, status: "in_progress", output: [] } },
+  ];
+  output.forEach((item, index) => {
+    events.push({ type: "response.output_item.added", output_index: index, item: runningItem(item) });
+    // Deltas arrive in several chunks, as real gateways split them; the done
+    // item still carries the whole payload, which pi-ai folds over the deltas.
+    if (item.type === "message") {
+      const text = (item.content as Array<{ text: string }>)[0]?.text ?? "";
+      for (const delta of splitChunks(text)) {
+        events.push({ type: "response.output_text.delta", output_index: index, content_index: 0, delta });
+      }
+    } else if (item.type === "function_call") {
+      for (const delta of splitChunks(String(item.arguments ?? ""))) {
+        events.push({
+          type: "response.function_call_arguments.delta",
+          output_index: index,
+          call_id: item.call_id,
+          name: item.name,
+          delta,
+        });
+      }
+    } else if (item.type === "reasoning") {
+      const text = (item.summary as Array<{ text: string }>)[0]?.text ?? "";
+      for (const delta of splitChunks(text)) {
+        events.push({ type: "response.reasoning_summary_text.delta", output_index: index, delta });
+      }
+    }
+    const doneItem =
+      item.type === "reasoning" && quirks.reasoningDoneWithoutEncrypted ? Object.fromEntries(Object.entries(item).filter(([key]) => key !== "encrypted_content")) : item;
+    events.push({ type: "response.output_item.done", output_index: index, item: doneItem });
+  });
+  if (quirks.failed) events.push({ type: "response.failed", response: final });
+  else if (!quirks.noCompleted) events.push({ type: quirks.incomplete ? "response.incomplete" : "response.completed", response: final });
+  const list = breakAt === undefined ? events : events.slice(0, breakAt);
+  const text = list.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+  return { status: 200, headers: { "content-type": "text/event-stream" }, text };
 }
 
 function json(status: number, value: unknown): GatewayResponse {

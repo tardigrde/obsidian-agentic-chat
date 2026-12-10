@@ -10,7 +10,7 @@ import {
 import type { AgenticChatHost } from "./plugin-host";
 import { createMcpServerState } from "./mcp/settings";
 import { reconcileMovedMcpServers } from "./mcp/server-state";
-import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL } from "./llm/models";
+import { apiFormatFromBaseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL } from "./llm/models";
 import type { LoadedPlugin } from "./plugins/loader";
 import { indexControls, normalizeControlValue } from "./settings-controls";
 import { secretInputDef } from "./settings-definition-kit";
@@ -143,11 +143,22 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   async setControlValue(key: string, value: unknown): Promise<void> {
     // One gate for every key (#286): trim text, reject unknown enums and wrong types, clamp numbers.
     const next = normalizeControlValue(this.controlFor(key), value, this.getControlValue(key));
+    // A pasted `/responses` or `/chat/completions` endpoint names its format
+    // (#587): switch it in the same write, and redraw so the API format
+    // dropdown shows the switch. Only a real switch redraws, so typing the
+    // rest of a URL never rebuilds the tab under the cursor.
+    let formatSwitched = false;
     await this.plugin.settingsStore.update((settings) => {
       switch (key) {
-        case "openaiCompatibleBaseUrl":
+        case "openaiCompatibleBaseUrl": {
           settings.openaiCompatibleBaseUrl = controlText(next).trim() || DEFAULT_OPENAI_COMPATIBLE_BASE_URL;
+          const format = apiFormatFromBaseUrl(settings.openaiCompatibleBaseUrl);
+          if (format && format !== settings.openaiCompatibleApiFormat) {
+            settings.openaiCompatibleApiFormat = format;
+            formatSwitched = true;
+          }
           break;
+        }
         case "ollamaBaseUrl":
           settings.ollamaBaseUrl = controlText(next).trim() || DEFAULT_OLLAMA_BASE_URL;
           break;
@@ -155,7 +166,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
           this.writeControlValue(settings, key, next);
       }
     });
-    if (CONTROL_KEYS_THAT_REDRAW.has(key)) this.redraw();
+    if (formatSwitched || CONTROL_KEYS_THAT_REDRAW.has(key)) this.redraw();
   }
 
   /** The declarative control for a key, including rows the current settings hide. */
