@@ -569,8 +569,11 @@ export function resolveThinkingLevel(input: {
  * the level that actually crosses upstream.
  */
 export function clampThinkingLevelForProxy(level: ToolUseThinkingLevel): ToolUseThinkingLevel {
+  // off/minimal clamp to low: the openai-compatible provider does not offer
+  // them unprobed. xhigh/max pass through: the plugin's own map clamps them
+  // to high on the wire, and the Responses proxy re-applies the requested
+  // effort upstream (effortOverride), so the recorded level stays honest.
   if (level === "off" || level === "minimal") return "low";
-  if (level === "xhigh" || level === "max") return "high";
   return level;
 }
 

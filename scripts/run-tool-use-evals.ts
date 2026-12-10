@@ -367,6 +367,9 @@ async function main(): Promise<void> {
         expectedToken: proxyToken,
         maxRequests: suite.budget.maxModelCalls,
         maxTokens: suite.budget.maxTokens,
+        ...(thinkingResolved.level === "xhigh" || thinkingResolved.level === "max"
+          ? { effortOverride: thinkingResolved.level }
+          : {}),
       });
       console.log(
         "Transport: Responses proxy (zero prices: maxUsd cannot trip; token/call caps enforced in the proxy).",

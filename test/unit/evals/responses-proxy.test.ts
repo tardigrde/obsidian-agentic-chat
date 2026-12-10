@@ -413,3 +413,40 @@ describe("proxy hardening (adversarial review)", () => {
     expect(plain.status).toBe(415);
   });
 });
+
+describe("effortOverride", () => {
+  it("forces the requested reasoning effort upstream", async () => {
+    const upstream = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      expect(body["reasoning"]).toEqual({ effort: "xhigh" });
+      return new Response(
+        JSON.stringify({
+          id: "r",
+          status: "completed",
+          output: [{ type: "message", content: [{ type: "output_text", text: "ok" }] }],
+          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    proxy = await startResponsesProxy({
+      apiKey: "real-secret-key",
+      model: "muse-ember-1.1",
+      expectedToken: "tok",
+      effortOverride: "xhigh",
+      upstreamUrl: "https://upstream.example/v1/responses",
+      fetchImpl: upstream as unknown as typeof fetch,
+    });
+    const answer = await fetch(`${proxy.url}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer tok" },
+      body: JSON.stringify({
+        model: "muse-ember-1.1",
+        reasoning_effort: "high",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("x-proxy-effort")).toBe("xhigh");
+  });
+});

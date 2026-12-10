@@ -30,6 +30,8 @@ export interface ResponsesProxyOptions {
   maxRequests?: number;
   /** Upstream token cap (input+output from Responses usage) for this proxy's lifetime. */
   maxTokens?: number;
+  /** Reasoning effort to force upstream (the plugin clamps xhigh/max to high on the wire). */
+  effortOverride?: string;
   /** Context window advertised on /models. Default 128000. */
   contextLength?: number;
   /** Full upstream Responses endpoint, for example `https://host/v1/responses`. */
@@ -345,6 +347,9 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
       delete completions["temperature"];
       delete completions["top_p"];
     }
+    if (options.effortOverride) {
+      completions["reasoning"] = { effort: options.effortOverride };
+    }
     if (
       (options.maxRequests !== undefined && requestsUsed >= options.maxRequests) ||
       (options.maxTokens !== undefined && tokensUsed >= options.maxTokens)
@@ -420,7 +425,17 @@ export function startResponsesProxy(options: ResponsesProxyOptions): Promise<Res
       const mapped = responsesToCompletions(doc, options.model);
       const usage = (mapped["usage"] ?? {}) as { total_tokens?: unknown };
       if (typeof usage.total_tokens === "number") tokensUsed += usage.total_tokens;
-      sendJson(response, 200, mapped, samplingDropped ? { "x-proxy-sampling": "dropped" } : {});
+      sendJson(
+        response,
+        200,
+        mapped,
+        samplingDropped || options.effortOverride
+          ? {
+              ...(samplingDropped ? { "x-proxy-sampling": "dropped" } : {}),
+              ...(options.effortOverride ? { "x-proxy-effort": options.effortOverride } : {}),
+            }
+          : {},
+      );
     } catch {
       sendError(response, 502, "Upstream answer was not a usable Responses body.");
     }
