@@ -40,6 +40,7 @@
     "MONEY-ledger-overwrite",
     "MONEY-report-usage-ignored",
     "MONEY-sc1-subagent-past-cap",
+    "MONEY-sc4-compacted-child-double-count",
     "MONEY-sc4-stopped-child-spend-lost",
     "MONEY-session-drops-child-usage",
     "MONEY-stopped-child-cost",

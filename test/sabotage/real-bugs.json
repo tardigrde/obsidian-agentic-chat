@@ -189,6 +189,15 @@
     "new": ""
   },
   {
+    "id": "MONEY-sc4-compacted-child-double-count",
+    "claim": "NONE",
+    "fix": "e388155 (#632)",
+    "bug": "after compaction folds a stopped child's report, the summary and the problem entry both count its spend, so the conversation total and the spend cap overcount",
+    "path": "src/agent/agent-problems.ts",
+    "old": "    if (compacted.has(subagentRunKey(problem.toolCallId, problem.childId))) continue;\n",
+    "new": ""
+  },
+  {
     "id": "MONEY-sc4-stopped-child-spend-lost",
     "claim": "NONE",
     "fix": "cd812c6 (#632)",
