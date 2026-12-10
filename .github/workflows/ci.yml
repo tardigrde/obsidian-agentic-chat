@@ -31,8 +31,8 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # @earendil-works/pi-* require node >=22.19 (tested on 24).
-          node-version: "24"
+          # @earendil-works/pi-* require node >=22.19 (tested on 24.24.0).
+          node-version: "24.24.0"
           cache: npm
 
       - name: Install dependencies
@@ -94,7 +94,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tardigrde/ci-image:24.23.0@sha256:9717280b9f860648655184513261a27ec22893a9ac8052c86f7c46dd7db4ca73
+      image: ghcr.io/tardigrde/ci-image:24.24.0@sha256:0e2bc3a32f2a093614ebfa9f39f7dd5547a00019561e5659787dac6cad624ca1
     permissions:
       contents: read
     timeout-minutes: 30
@@ -203,7 +203,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           cache: npm
 
       - name: Install dependencies
@@ -219,7 +219,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tardigrde/ci-image:24.23.0@sha256:9717280b9f860648655184513261a27ec22893a9ac8052c86f7c46dd7db4ca73
+      image: ghcr.io/tardigrde/ci-image:24.24.0@sha256:0e2bc3a32f2a093614ebfa9f39f7dd5547a00019561e5659787dac6cad624ca1
     permissions:
       contents: read
     timeout-minutes: 30

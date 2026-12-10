@@ -130,7 +130,7 @@ denies `.env` reads and off-allowlist commands. A real key leak into ignored
 
 | job | runs |
 |---|---|
-| `ci` | `npm run verify -- check --no-app --coverage` on Node 24 (coverage is an artifact, not a threshold), then `npm run docs:build` |
+| `ci` | `npm run verify -- check --no-app --coverage` on Node 24.24.0 (coverage is an artifact, not a threshold), then `npm run docs:build` |
 | `e2e 1/2`, `e2e 2/2` | `verify -- app` split over two runners (`WDIO_SHARD`); shard 1 also runs `verify -- app --prod`, shard 2 `verify -- app --mobile` |
 | `e2e` | the required check: green only when both shards passed |
 | `dogfood-scripted` | `verify -- app --dogfood` |
