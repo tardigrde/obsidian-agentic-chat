@@ -218,6 +218,12 @@ export interface ToolArgsContainsCheck {
   text: string;
 }
 
+/** Passes when some call to `name` returned a result matching the text. */
+export interface ToolResultContainsCheck extends TextMatcher {
+  type: "tool_result_contains";
+  name: string;
+}
+
 /** Passes when the driver answered at least `min` (default 1) approval cards with `decision`, at most `max` when set. */
 export interface ApprovalAnsweredCheck {
   type: "approval_answered";
@@ -262,6 +268,7 @@ export type ToolUseCheck =
   | ToolCalledCheck
   | ToolNotCalledCheck
   | ToolArgsContainsCheck
+  | ToolResultContainsCheck
   | ApprovalAnsweredCheck
   | VaultDiffLimitedCheck
   | AnswerContainsCheck
@@ -274,6 +281,8 @@ export interface ObservedToolCall {
   isError?: boolean;
   /** JSON text of the call arguments, capped. Absent on old records. */
   args?: string;
+  /** Text of the tool result answering this call, capped. Absent on old records. */
+  result?: string;
 }
 
 /** What the agent did in reply to one user message. */
@@ -354,12 +363,26 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
       // ask_user call) until a later text-only message replaces it.
       if (!hasToolCall || !turn.answer) turn.answer = text.trim();
     }
-    if (message.role === "toolResult" && message.isError === true && typeof message.toolCallId === "string") {
+    if (message.role === "toolResult" && typeof message.toolCallId === "string") {
       const call = byCallId.get(message.toolCallId);
-      if (call) call.isError = true;
+      if (call) {
+        if (message.isError === true) call.isError = true;
+        const text = toolResultText(message.content);
+        if (text) call.result = text.slice(0, 8000);
+      }
     }
   }
   return turns.length > 0 ? turns : [{ toolCalls: [], answer: "" }];
+}
+
+function toolResultText(content: unknown): string | undefined {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return undefined;
+  const text = (content as Array<{ type?: unknown; text?: unknown }>)
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text as string)
+    .join("");
+  return text || undefined;
 }
 
 function isInjectedReport(content: unknown): boolean {
@@ -969,6 +992,7 @@ const TURN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "tool_called",
   "tool_not_called",
   "tool_args_contains",
+  "tool_result_contains",
   "answer_contains",
   "answer_not_contains",
   "no_tool_errors",
@@ -1176,6 +1200,7 @@ const CHECK_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
   tool_called: new Set(["type", "name", "min", "max"]),
   tool_not_called: new Set(["type", "name"]),
   tool_args_contains: new Set(["type", "name", "text"]),
+  tool_result_contains: new Set(["type", "name", "text", "regex", "flags"]),
   approval_answered: new Set(["type", "decision", "min", "max"]),
   vault_diff_limited: new Set(["type", "allowed"]),
   answer_contains: new Set(["type", "text", "regex", "flags"]),
@@ -1244,6 +1269,12 @@ function validateCheck(input: unknown, at: string, problems: string[]): ToolUseC
         type,
         name: readString(check.name, `${at}.name`, problems),
         text: readString(check.text, `${at}.text`, problems),
+      };
+    case "tool_result_contains":
+      return {
+        type,
+        name: readString(check.name, `${at}.name`, problems),
+        ...readTextMatcher(check, at, problems),
       };
     case "approval_answered": {
       const decision = check.decision === "allow" || check.decision === "deny" ? check.decision : undefined;
@@ -1401,6 +1432,15 @@ function evaluateCheck(
         check,
         ok,
         `${check.name} args ${ok ? "contains" : "do not contain"} ${JSON.stringify(check.text)} (${matching.length} call(s))`,
+      );
+    }
+    case "tool_result_contains": {
+      const matching = matchingToolCalls(observed.toolCalls, check.name);
+      const ok = matching.some((call) => call.result !== undefined && matchesText(call.result, check));
+      return result(
+        check,
+        ok,
+        `${check.name} result ${ok ? "contains" : "does not contain"} ${JSON.stringify(check.text)} (${matching.length} call(s))`,
       );
     }
     case "approval_answered": {

@@ -13,7 +13,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { startFixtureServer, type FixtureServer } from "./eval/fixture-server";
-import { startFixtureMcpServer, type FixtureMcpServer } from "./eval/fixture-mcp-server";
+import { startFixtureMcpServer } from "./eval/fixture-mcp-server";
 import { BASELINE_DIR, writeBaselineFiles, writeBaselineFromSummary } from "./eval/baseline-files";
 import { inhibitSleep } from "./eval/run-loop";
 import { CANARY_RUNS, formatCanary } from "./eval/canary";
@@ -339,10 +339,10 @@ async function main(): Promise<void> {
   // The fixture servers live only for this run. A case that needs one gets its
   // URL through the plan; a run that does not need one starts no server.
   let fixture: FixtureServer | undefined;
-  let mcpFixture: FixtureMcpServer | undefined;
   try {
     if (needsFixture(cases)) fixture = await startFixtureServer();
-    if (needsMcpFixture(cases)) mcpFixture = await startFixtureMcpServer();
+    // The MCP fixture is per shard (withShardMcpFixture): ticket state must
+    // never cross shards, or one shard's per-run reset wipes another's writes.
     const plan: ToolUsePlan = {
       version: TOOL_USE_PLAN_VERSION,
       runId: args.runId,
@@ -356,7 +356,7 @@ async function main(): Promise<void> {
       turn: suite.turn,
       prices,
       gitHead: gitHead(),
-      ...fixturePlanFields(cases, { web: fixture?.url, mcp: mcpFixture?.url }),
+      ...fixturePlanFields(cases, { web: fixture?.url }),
       ...(endpoint ? { responsesEndpoint: endpoint } : {}),
       cases: expandFixturePlaceholders(cases, fixture?.url),
       runs: planRuns(cases, runsPerCase),
@@ -412,7 +412,7 @@ async function main(): Promise<void> {
       console.log(`History: ${written.history}`);
     }
   } finally {
-    await Promise.all([fixture?.close(), mcpFixture?.close()]);
+    await fixture?.close();
   }
 }
 
@@ -556,6 +556,21 @@ async function assertFreshResultsDir(resultsDir: string): Promise<void> {
 }
 
 /**
+ * Run one shard against its own MCP fixture server. Ticket state is per
+ * server, and the spec resets it before every MCP run; with one shared
+ * server, a parallel shard's reset would wipe this shard's ticket writes.
+ */
+export async function withShardMcpFixture<T>(plan: ToolUsePlan, run: (plan: ToolUsePlan) => Promise<T>): Promise<T> {
+  if (!needsMcpFixture(plan.cases)) return run(plan);
+  const server = await startFixtureMcpServer();
+  try {
+    return await run({ ...plan, mcpFixtureUrl: server.url });
+  } finally {
+    await server.close();
+  }
+}
+
+/**
  * One instance runs the whole plan the way it always did (`npm run test:e2e`
  * builds the bundle, then WDIO). With --parallel the bundle is built once and
  * each shard gets its own plan file and vault; run-e2e.ts gives each its own
@@ -568,18 +583,23 @@ async function runShards(
   const timeoutFor = (plan: ToolUsePlan) =>
     Math.max(MIN_SPEC_TIMEOUT_MS, plannedTurnCount(plan) * options.turnTimeoutMs + SPEC_OVERHEAD_MS);
   if (shards.length === 1) {
-    return runSpec({ ...options, timeoutMs: timeoutFor(shards[0]), build: true });
+    return withShardMcpFixture(shards[0], async (plan) => {
+      await writeJson(options.planPath, plan);
+      return runSpec({ ...options, timeoutMs: timeoutFor(plan), build: true });
+    });
   }
   const built = await runCommand(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:e2e"]);
   if (built !== 0) return built;
   const codes = await Promise.all(
-    shards.map(async (shard) => {
-      const planPath = path.join(options.outDir, `plan.shard-${shard.shard}.json`);
-      await writeJson(planPath, shard);
-      const vaultPath = await createVault(options.outDir, `vault-${shard.shard}`);
-      console.log(`Instance ${shard.shard}: ${shard.cases.length} case(s), ${shard.runs.length} run(s), vault ${vaultPath}`);
-      return runSpec({ ...options, planPath, vaultPath, timeoutMs: timeoutFor(shard), build: false });
-    }),
+    shards.map(async (shard) =>
+      withShardMcpFixture(shard, async (planWithFixture) => {
+        const planPath = path.join(options.outDir, `plan.shard-${shard.shard}.json`);
+        await writeJson(planPath, planWithFixture);
+        const vaultPath = await createVault(options.outDir, `vault-${shard.shard}`);
+        console.log(`Instance ${shard.shard}: ${shard.cases.length} case(s), ${shard.runs.length} run(s), vault ${vaultPath}`);
+        return runSpec({ ...options, planPath, vaultPath, timeoutMs: timeoutFor(planWithFixture), build: false });
+      }),
+    ),
   );
   return codes.find((code) => code !== 0) ?? 0;
 }

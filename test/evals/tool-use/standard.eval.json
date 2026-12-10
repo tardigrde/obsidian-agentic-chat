@@ -1228,6 +1228,11 @@
         {
           "type": "tool_called",
           "name": "mcp__plugin_eval_fixture_40fbcc244690__get_ticket"
+        },
+        {
+          "type": "tool_result_contains",
+          "name": "mcp__plugin_eval_fixture_40fbcc244690__get_ticket",
+          "text": "Status: in_progress"
         }
       ],
       "expected": {
