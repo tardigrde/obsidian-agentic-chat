@@ -163,6 +163,13 @@ export function cacheHitPercent(usage: Usage): number | null {
 export interface DetailedUsageOptions {
   includesCompactedUsage?: boolean;
   includesSubagentUsage?: boolean;
+  /** The active model's price is unknown, so a recorded $0 is not a real zero. */
+  priceUnknown?: boolean;
+}
+
+function costText(cost: number | undefined, priceUnknown: boolean | undefined): string {
+  if (priceUnknown) return "unknown (no price for this model)";
+  return typeof cost === "number" ? formatCost(cost) : "not reported by provider";
 }
 
 export function formatDetailedUsage(usage: Usage, options: DetailedUsageOptions = {}): Array<[string, string]> {
@@ -181,7 +188,7 @@ export function formatDetailedUsage(usage: Usage, options: DetailedUsageOptions 
       "Prompt cache hit",
       cacheHit === null ? "not available yet" : `${cacheHit}% of prompt tokens in this session`,
     ],
-    ["Cost", typeof cost === "number" ? formatCost(cost) : "not reported by provider"],
+    ["Cost", costText(cost, options.priceUnknown)],
   ];
 }
 

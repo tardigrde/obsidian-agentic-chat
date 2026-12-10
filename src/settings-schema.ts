@@ -3,8 +3,10 @@ import { THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
 import {
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   DEFAULT_OLLAMA_BASE_URL,
+  healApiFormat,
   healProviderId,
   type ModelConfig,
+  type OpenAICompatibleApiFormat,
   type PrivacySettings,
   type ProviderId,
 } from "./llm/models";
@@ -81,6 +83,14 @@ export interface AgenticChatSettings {
   ollamaBaseUrl: string;
   ollamaModel: string;
   openaiCompatibleBaseUrl: string;
+  /**
+   * Wire format of the OpenAI-compatible gateway (#587): `chat-completions`
+   * (`POST /chat/completions`, the default) or `responses` (`POST /responses`)
+   * for an endpoint that offers only the Responses shape. A pasted
+   * `/responses` or `/chat/completions` base URL switches it (see
+   * `apiFormatFromBaseUrl` in llm/models). A 1.x contract: do not rename.
+   */
+  openaiCompatibleApiFormat: OpenAICompatibleApiFormat;
   /** Secret id in Obsidian secretStorage. */
   openaiCompatibleApiKeySecretId: string;
   /**
@@ -188,6 +198,7 @@ export const DEFAULT_SETTINGS: AgenticChatSettings = {
   ollamaBaseUrl: DEFAULT_OLLAMA_BASE_URL,
   ollamaModel: "llama3.1",
   openaiCompatibleBaseUrl: DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+  openaiCompatibleApiFormat: "chat-completions",
   openaiCompatibleApiKeySecretId: OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
   openaiCompatibleApiKey: "",
   openaiCompatibleModel: "",
@@ -292,6 +303,7 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
       OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
     ),
     openaiCompatibleContextWindow: healContextWindow(stored?.openaiCompatibleContextWindow),
+    openaiCompatibleApiFormat: healApiFormat(stored?.openaiCompatibleApiFormat),
     privacy: { ...DEFAULT_SETTINGS.privacy, ...(stored?.privacy ?? {}) },
     approval: keepUnknownKeys(stored?.approval, healApprovalSettings(stored?.approval), ["workingDirs"]),
     notifications: { ...DEFAULT_SETTINGS.notifications, ...stored?.notifications },
@@ -618,6 +630,7 @@ export function activeModelConfig(settings: AgenticChatSettings): ModelConfig {
     privacy: settings.privacy,
     ollamaBaseUrl: settings.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL,
     openaiCompatibleBaseUrl: settings.openaiCompatibleBaseUrl || DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+    openaiCompatibleApiFormat: settings.openaiCompatibleApiFormat,
     openaiCompatibleContextWindow: settings.openaiCompatibleContextWindow,
   };
 }

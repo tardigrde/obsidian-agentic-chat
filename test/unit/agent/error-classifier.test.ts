@@ -98,6 +98,19 @@ describe("error-classifier", () => {
     expect(classified.status).toBe(429);
   });
 
+  it("classifies a parenthesized provider status (`provider API error (429): …`, the Responses format #587) as transient", () => {
+    const classified = classifyError(new Error('openai-compatible API error (429): {"error":{"message":"rate limited"}}'));
+    expect(classified).toMatchObject({ class: "transient", retryable: true, status: 429 });
+    const badRequest = classifyError(new Error("openai-compatible API error (400): Unrecognized request argument supplied: reasoning"));
+    expect(badRequest).toMatchObject({ class: "permanent", retryable: false, status: 400 });
+  });
+
+  it("does not read a parenthesized number in prose as an HTTP status (#587 review m4)", () => {
+    const classified = classifyError(new Error("token budget (429) exceeded for this response"));
+    expect(classified.status).toBeUndefined();
+    expect(classified.retryable).toBe(false);
+  });
+
   it("classifies 401 from error message as permanent", () => {
     const err = new Error("OpenAI-compatible request failed (status 401): Unauthorized");
     const classified = classifyError(err);

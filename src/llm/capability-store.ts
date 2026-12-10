@@ -151,17 +151,17 @@ async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvid
   const key = probeEnv.apiKey(provider);
   const headers: Record<string, string> = key ? { Authorization: `Bearer ${key}` } : {};
   const getJson = (url: string, body?: object) => requestJson(fetcher, url, headers, body);
-  const base = baseUrl.replace(/\/+$/, "");
+  const base = trimTrailingSlashes(baseUrl);
   if (provider === "ollama") {
-    const show = await getJson(`${base}/api/show`, { model: modelId });
+    const show = await getJson(joinUrlPath(base, "/api/show"), { model: modelId });
     return [{ source: "Ollama /api/show", answer: parseOllamaShow(show) }];
   }
   const root = serverRoot(base);
   const [group, list, lmStudio, props] = await Promise.all([
-    getJson(`${root}/model_group/info?model_group=${encodeURIComponent(modelId)}`),
-    getJson(`${base}/models`),
-    getJson(`${root}/api/v1/models`),
-    getJson(`${root}/props`),
+    getJson(joinUrlPath(root, `/model_group/info?model_group=${encodeURIComponent(modelId)}`)),
+    getJson(joinUrlPath(base, "/models")),
+    getJson(joinUrlPath(root, "/api/v1/models")),
+    getJson(joinUrlPath(root, "/props")),
   ]);
   return [
     { source: "LiteLLM /model_group/info", answer: parseLiteLLMModelGroup(group, modelId) },
@@ -171,9 +171,43 @@ async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvid
   ];
 }
 
-/** The server root under an OpenAI-style API base: `/v1` and `/api` are stripped. */
+/** Trim trailing slashes without a backtracking regex (Sonar super-linear on long slash runs). */
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end -= 1;
+  return value.slice(0, end);
+}
+
+/**
+ * Append a path suffix to a base URL that may carry a query (a pasted
+ * endpoint like `…/v1?api-version=…`): the suffix joins the pathname and the
+ * query stays last, instead of string concatenation landing after the `?`.
+ * A query on the suffix merges after any base query.
+ */
+export function joinUrlPath(base: string, suffix: string): string {
+  const cleanBase = trimTrailingSlashes(base);
+  try {
+    const url = new URL(cleanBase);
+    const qIndex = suffix.indexOf("?");
+    const suffixPath = qIndex >= 0 ? suffix.slice(0, qIndex) : suffix;
+    const suffixQuery = qIndex >= 0 ? suffix.slice(qIndex + 1) : "";
+    url.pathname = `${trimTrailingSlashes(url.pathname)}${suffixPath.startsWith("/") ? suffixPath : `/${suffixPath}`}`;
+    if (suffixQuery) url.search = url.search ? `${url.search}&${suffixQuery}` : `?${suffixQuery}`;
+    return url.toString();
+  } catch {
+    return `${cleanBase}${suffix.startsWith("/") ? suffix : `/${suffix}`}`;
+  }
+}
+
+/** The server root under an OpenAI-style API base: `/v1` and `/api` are stripped from the pathname. */
 export function serverRoot(base: string): string {
-  return base.replace(/\/(v1|api)$/i, "");
+  try {
+    const url = new URL(base);
+    const path = trimTrailingSlashes(url.pathname).replace(/\/(v1|api)$/i, "");
+    return `${url.origin}${path}${url.search}${url.hash}`;
+  } catch {
+    return trimTrailingSlashes(base).replace(/\/(v1|api)$/i, "");
+  }
 }
 
 async function requestJson(fetcher: WebFetcher, url: string, headers: Record<string, string>, body?: object): Promise<unknown> {
@@ -199,16 +233,41 @@ async function requestJson(fetcher: WebFetcher, url: string, headers: Record<str
   }
 }
 
-/** Remember that the provider rejected a request field for this model; later requests leave it out. */
-export function markRejectedField(provider: string, baseUrl: string, modelId: string, field: string): void {
-  const key = cacheKey(provider, baseUrl, modelId);
+/**
+ * The rejected-field token for a Responses gateway that refused the
+ * `reasoning` payload field (#587). One name for the retry drop
+ * (`stream-runtime`), the menu (`thinkingChoices`), and the built model
+ * (`buildModel`), so the three can never disagree.
+ */
+export const RESPONSES_REASONING_TOKEN = "reasoning";
+
+/**
+ * Remember that the provider rejected a request field for this model on one
+ * API format; later requests on that format leave it out. The probe cache key
+ * above stays format-free (capabilities do not depend on the format); the
+ * rejected-field key adds the API, so a rejection under Chat Completions never
+ * changes the Responses model for the same gateway and model (#587). Returns
+ * true only the first time a field is recorded, so callers can notice once.
+ */
+export function markRejectedField(provider: string, baseUrl: string, modelId: string, api: string, field: string): boolean {
+  const key = rejectedKey(provider, baseUrl, modelId, api);
   const fields = rejected.get(key) ?? new Set<string>();
+  if (fields.has(field)) return false;
   fields.add(field);
   rejected.set(key, fields);
+  // A rejection changes what the model offers (a Responses model built after
+  // it stops offering thinking levels): bump the generation so cached level
+  // lists and the UI catch up, as after a probe lands.
+  changed();
+  return true;
 }
 
-export function rejectedFields(provider: string, baseUrl: string, modelId: string): ReadonlySet<string> {
-  return rejected.get(cacheKey(provider, baseUrl, modelId)) ?? new Set();
+export function rejectedFields(provider: string, baseUrl: string, modelId: string, api: string): ReadonlySet<string> {
+  return rejected.get(rejectedKey(provider, baseUrl, modelId, api)) ?? new Set();
+}
+
+function rejectedKey(provider: string, baseUrl: string, modelId: string, api: string): string {
+  return `${cacheKey(provider, baseUrl, modelId)}|${api}`;
 }
 
 /** Load the saved answers; returns how many were added. */

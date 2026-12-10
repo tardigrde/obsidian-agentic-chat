@@ -6,7 +6,6 @@ import { buildSummaryMessage, estimateContextUsage } from "../../../src/agent/co
 import {
   agentCompactionCount,
   agentContextReadout,
-  agentNextCostEstimate,
   agentSessionUsage,
   agentSupportsImages,
 } from "../../../src/agent/service-readouts";
@@ -141,21 +140,6 @@ describe("agent service readouts", () => {
 
   it("counts compaction summaries in the active transcript", () => {
     expect(agentCompactionCount({ messages: [buildSummaryMessage("summary", 1), assistant(2)] })).toBe(1);
-  });
-
-  it("estimates next cost with the fixed output reserve and system prompt", () => {
-    const estimate = agentNextCostEstimate({
-      messages: [{ role: "user", content: "x".repeat(400), timestamp: 1 }],
-      model: model(),
-      settings: DEFAULT_SETTINGS,
-      systemPrompt: "system",
-      tools: [],
-    });
-
-    // 115 transcript tokens + 2 system-prompt tokens; the output budget is separate.
-    expect(estimate?.inputTokens).toBe(117);
-    expect(estimate?.outputTokens).toBe(1_000);
-    expect(estimate?.usd).toBeGreaterThan(0);
   });
 
   it("reports image support from the active model input modalities", () => {

@@ -42,13 +42,23 @@ Ollama requests stay on your device unless your own setup routes them elsewhere.
 
 Choose **OpenAI-compatible** for OpenWebUI, LM Studio, vLLM, llama.cpp, Chutes,
 or Venice.ai. Set the base URL to the path that serves `/chat/completions`, for
-example `http://localhost:1234/v1` for LM Studio; a URL with no path gets
-`/api`. For OpenWebUI, the site root and the API base both work. The default
-local base is:
+example `http://localhost:1234/v1` for LM Studio; a bare URL gets `/api` for
+Chat Completions. For OpenWebUI, the site root and the API base both work. The
+default local base is:
 
 ```text
 http://localhost:3000/api
 ```
+
+Most gateways speak Chat Completions. Some endpoints offer only the Responses
+API (`POST /responses`, for example `https://api.meta.ai/v1/responses`): set
+**API format** to **Responses** for those, and enter the full API base (for
+example `http://localhost:3000/api`) — a bare root does not get `/api` added
+for Responses. Pasting the full `/responses` (or `/chat/completions`)
+endpoint into the Base URL field switches the format for you. An OpenRouter
+URL under OpenAI-compatible does not send the OpenRouter privacy routing
+(zero data retention, deny data collection); use the OpenRouter provider for
+that.
 
 Then paste the gateway bearer token and the model id that the gateway exposes.
 

@@ -1,7 +1,7 @@
 import { createModels, createProvider, type Models, type ProviderAuth } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
-import { obsidianOpenAICompletionsApi } from "./openai-compatible-request";
+import { obsidianOpenAICompletionsApi, obsidianOpenAIResponsesApi } from "./openai-compatible-request";
 
 /**
  * Auth for self-configured providers: the plugin always passes the key (when
@@ -22,8 +22,11 @@ function passthroughAuth(name: string): ProviderAuth {
  * the provider that owns the model:
  * - `openrouter`: built-in provider, real SSE streaming via fetch.
  * - `ollama`: OpenAI-compatible endpoint, real SSE streaming via fetch.
- * - `openai-compatible`: self-hosted gateways, the same OpenAI client over
- *   Obsidian's `requestUrl` (no renderer CORS problem; the answer arrives whole).
+ * - `openai-compatible`: self-hosted gateways, the same OpenAI clients over
+ *   Obsidian's `requestUrl` (no renderer CORS problem; the answer arrives
+ *   whole). One provider id serves both wire formats (#587): the `api` map
+ *   dispatches on `model.api` — Chat Completions, or Responses when the user
+ *   picks that API format in settings.
  *
  * Base URLs and API keys arrive per request (baked into the `Model` built by
  * `buildModel()` and passed via stream options), so the collection is static
@@ -31,6 +34,10 @@ function passthroughAuth(name: string): ProviderAuth {
  */
 export function createAgentModels(): Models {
   const models = createModels();
+  // The built-in OpenRouter provider speaks Chat Completions only. Responses
+  // on OpenRouter is #624; it must keep the privacy routing (zdr,
+  // data_collection), which pi-ai sends only on Completions — the
+  // OpenAI-compatible provider with an OpenRouter URL does not send it.
   models.setProvider(openrouterProvider());
   models.setProvider(
     createProvider({
@@ -47,7 +54,10 @@ export function createAgentModels(): Models {
       name: "OpenAI-compatible",
       auth: passthroughAuth("OpenAI-compatible gateway"),
       models: [],
-      api: obsidianOpenAICompletionsApi(),
+      api: {
+        "openai-completions": obsidianOpenAICompletionsApi(),
+        "openai-responses": obsidianOpenAIResponsesApi(),
+      },
     }),
   );
   return models;

@@ -17,7 +17,7 @@ import {
   type AgenticChatSettings,
 } from "../settings-schema";
 import { createModelFetch } from "../llm/openai-compatible-request";
-import { markRejectedField, rejectedFields } from "../llm/capability-store";
+import { markRejectedField, rejectedFields, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
 import {
@@ -67,23 +67,75 @@ type StreamAttemptOutcome = StreamAttemptResult | StreamAttemptFailure;
 interface RetryPlan {
   classified: ClassifiedError;
   delay: number;
+  /** A rejected-field retry: dropping a refused field is not a network retry, so it spends no attempt budget. */
+  free?: boolean;
 }
 
-/** Optional request fields a provider may refuse; a 400 naming one retries without it. */
-const DROPPABLE_FIELDS = ["reasoning_effort", "stream_options"] as const;
+/**
+ * Optional request fields a provider may refuse, per API format: a 400 naming
+ * the match word retries without the payload keys it drops. The stored token
+ * is the match word; `withoutRejectedFields` deletes the real payload keys.
+ */
+const DROPPABLE_BY_API: Readonly<Record<string, ReadonlyArray<{ match: string; drop: readonly string[] }>>> = {
+  "openai-completions": [
+    { match: "reasoning_effort", drop: ["reasoning_effort"] },
+    { match: "stream_options", drop: ["stream_options"] },
+  ],
+  // A Responses 400 may name the payload field (`reasoning`) or the effort word
+  // (`reasoning_effort 'none' is not supported`, measured on Meta #587): both
+  // contain "reasoning". Dropping `reasoning` also drops `include`, which only
+  // asks for encrypted reasoning content the turn then does not need. A gateway
+  // that refuses `include` itself names only that field, so it comes first.
+  "openai-responses": [
+    { match: "include", drop: ["include"] },
+    { match: RESPONSES_REASONING_TOKEN, drop: ["reasoning", "include"] },
+  ],
+};
 
-/** The droppable field a 400 names, when it is not dropped already. */
-export function rejectedFieldIn(classified: ClassifiedError, alreadyDropped: ReadonlySet<string>): string | undefined {
-  const status = classified.status ?? Number(/^\s*(\d{3})\b/.exec(classified.message)?.[1]);
+function droppableFor(api: string): ReadonlyArray<{ match: string; drop: readonly string[] }> {
+  return DROPPABLE_BY_API[api] ?? DROPPABLE_BY_API["openai-completions"];
+}
+
+/** The payload keys dropping one token removes, on this API. */
+export function payloadKeysDroppedBy(token: string, api: string): readonly string[] {
+  return droppableFor(api).find((entry) => entry.match === token)?.drop ?? [token];
+}
+
+/**
+ * The droppable token a 400 names for this API, when it is not dropped already.
+ * Matching is case-insensitive over the message and its untruncated detail.
+ * When the sent payload's keys are known, a token counts only if dropping it
+ * would remove a key that was actually sent — a 400 that merely mentions
+ * reasoning (about replayed history, on a Default turn that sent none) must
+ * not drop the field for the rest of the session.
+ */
+export function rejectedFieldIn(
+  classified: ClassifiedError,
+  alreadyDropped: ReadonlySet<string>,
+  api: string,
+  payloadKeys?: ReadonlySet<string>,
+): string | undefined {
+  const status =
+    classified.status ??
+    Number(/^\s*([45]\d{2})\b/.exec(classified.message)?.[1] ?? /API error\s*\(\s*([45]\d{2})\s*\)\s*:/i.exec(classified.message)?.[1]);
   if (status !== 400) return undefined;
-  return DROPPABLE_FIELDS.find((field) => classified.message.includes(field) && !alreadyDropped.has(field));
+  const haystack = `${classified.message}\n${classified.detail ?? ""}`.toLowerCase();
+  return droppableFor(api).find(
+    (entry) =>
+      haystack.includes(entry.match.toLowerCase()) &&
+      !alreadyDropped.has(entry.match) &&
+      (!payloadKeys || entry.drop.some((key) => payloadKeys.has(key))),
+  )?.match;
 }
 
-/** Leave out the fields this model refused before. */
-function withoutRejectedFields(payload: unknown, fields: ReadonlySet<string>): unknown {
+/** Leave out the payload fields this model refused before, on this API. */
+export function withoutRejectedFields(payload: unknown, fields: ReadonlySet<string>, api: string): unknown {
   if (fields.size === 0 || typeof payload !== "object" || payload === null) return payload;
   const next = { ...(payload as Record<string, unknown>) };
-  for (const field of fields) delete next[field];
+  for (const token of fields) {
+    const entry = droppableFor(api).find((candidate) => candidate.match === token);
+    for (const key of entry ? entry.drop : [token]) delete next[key];
+  }
   return next;
 }
 
@@ -148,6 +200,8 @@ export interface AgentStreamRuntimeOptions {
   getSettings: () => AgenticChatSettings;
   streamFn?: StreamFn;
   streamSimpleFn?: StreamSimpleFn;
+  /** Called once when a gateway first refuses a request field for a model (the thinking-off notice). */
+  onRejectedField?: (model: Model<Api>, token: string) => void;
 }
 
 /** Set by `scripts/build.mjs`: true only in the e2e build, never in a release. */
@@ -176,10 +230,12 @@ export class AgentStreamRuntime {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly injectedStreamFn?: StreamFn;
   private readonly streamSimpleFn: StreamSimpleFn;
+  private readonly onRejectedField?: (model: Model<Api>, token: string) => void;
 
   constructor(options: AgentStreamRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.injectedStreamFn = options.streamFn;
+    this.onRejectedField = options.onRejectedField;
     this.streamSimpleFn =
       options.streamSimpleFn ?? ((model, context, streamOptions) => sharedAgentModels().streamSimple(model, context, streamOptions));
   }
@@ -197,17 +253,25 @@ export class AgentStreamRuntime {
         headers: { "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE, ...(options?.headers) },
       };
       const onPayload = options?.onPayload;
-      streamOptions.onPayload = async (payload, payloadModel) =>
-        withoutRejectedFields(
-          (await onPayload?.(payload, payloadModel)) ?? payload,
-          rejectedFields(model.provider, model.baseUrl, model.id),
-        );
+      // The keys of the last payload actually sent, so a rejected-field retry
+      // only fires for a field that was in it (see rejectedFieldIn).
+      const seenPayload: { keys?: ReadonlySet<string> } = {};
+      streamOptions.onPayload = async (payload, payloadModel) => {
+        const next = (await onPayload?.(payload, payloadModel)) ?? payload;
+        if (typeof next === "object" && next !== null) seenPayload.keys = new Set(Object.keys(next));
+        return withoutRejectedFields(next, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api);
+      };
       // A configured proxy carries every remote model request (OpenRouter and
-      // self-hosted gateways); local Ollama stays direct.
+      // self-hosted gateways); local Ollama stays direct. The fetch speaks the
+      // model's own API format (#587): a Responses model keeps `stream: true`
+      // and reads a lone JSON response through the Responses converter.
       if (settings.network.proxyUrl && model.provider !== "ollama") {
-        streamOptions.fetch = createModelFetch(createProxiedFetcher(settings.network));
+        streamOptions.fetch = createModelFetch(
+          createProxiedFetcher(settings.network),
+          model.api === "openai-responses" ? "openai-responses" : "openai-completions",
+        );
       }
-      return this.wrapStreamSimpleWithRetry(model, context, streamOptions, options?.signal);
+      return this.wrapStreamSimpleWithRetry(model, context, streamOptions, options?.signal, seenPayload);
     };
   }
 
@@ -216,11 +280,12 @@ export class AgentStreamRuntime {
     context: TranscriptContext,
     streamOptions: SimpleStreamOptions,
     signal?: AbortSignal,
+    seenPayload: { keys?: ReadonlySet<string> } = {},
   ): AssistantMessageEventStream {
     const maxRetries = Math.max(0, Math.floor(streamOptions.maxRetries ?? 0));
     if (maxRetries === 0) return this.streamSimpleFn(model, context, streamOptions);
     const outer = createAssistantMessageEventStream();
-    void this.runStreamWithRetries(model, context, streamOptions, signal, maxRetries, outer);
+    void this.runStreamWithRetries(model, context, streamOptions, signal, maxRetries, outer, seenPayload);
     return outer;
   }
 
@@ -231,6 +296,7 @@ export class AgentStreamRuntime {
     signal: AbortSignal | undefined,
     maxRetries: number,
     outer: AssistantMessageEventStream,
+    seenPayload: { keys?: ReadonlySet<string> },
   ): Promise<void> {
     // A stop that came before the request (the spend cap stops a turn between model calls) sends nothing.
     if (signal?.aborted) {
@@ -240,13 +306,13 @@ export class AgentStreamRuntime {
     let attempt = 0;
     for (;;) {
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);
-      const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, signal);
+      const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, signal, seenPayload.keys);
       if (!plan) {
         this.finishAttempt(outer, outcome, model, signal);
         return;
       }
       if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal))) return;
-      attempt += 1;
+      if (!plan.free) attempt += 1;
     }
   }
 
@@ -311,16 +377,25 @@ export class AgentStreamRuntime {
     maxRetries: number,
     streamOptions: SimpleStreamOptions,
     signal?: AbortSignal,
+    payloadKeys?: ReadonlySet<string>,
   ): RetryPlan | undefined {
     const classified = this.classifyOutcome(outcome, signal);
     if (!classified) return undefined;
-    const field = outcome.hadContent || signal?.aborted || attempt >= maxRetries
-      ? undefined
-      : rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id));
+    // A billed failed attempt is never retried: the retry would pay for a
+    // second generation and discard the first attempt's billed cost.
+    if (outcome.kind === "result" && outcome.result.usage?.cost.totalFromProvider === true) return undefined;
+    // A rejected-field retry is free (it spends no attempt budget and is
+    // bounded by the droppable tokens: once marked, a token never fires
+    // again), so it is allowed even on the last attempt.
+    const field =
+      outcome.hadContent || signal?.aborted
+        ? undefined
+        : rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api, payloadKeys);
     if (field) {
       // Retry at once without it, and leave it out for this model from now on.
-      markRejectedField(model.provider, model.baseUrl, model.id, field);
-      return { classified, delay: 0 };
+      const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field);
+      if (first && field === RESPONSES_REASONING_TOKEN) this.onRejectedField?.(model, field);
+      return { classified, delay: 0, free: true };
     }
     if (!shouldRetryStreamError(classified, outcome.hadContent, attempt, maxRetries, signal)) return undefined;
     const delay = backoffDelayMs(attempt, classified.retryAfterMs);

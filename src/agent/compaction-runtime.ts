@@ -1,6 +1,6 @@
 import { sumSubagentResultUsage } from "./session-usage";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { contentText, normalizeContext, type Model, type Usage } from "@earendil-works/pi-ai";
+import { contentText, normalizeContext, type Usage } from "@earendil-works/pi-ai";
 import type { AgenticChatSettings } from "../settings-schema";
 import {
   activeModelConfig,
@@ -9,8 +9,7 @@ import {
   DEFAULT_REQUEST_TIMEOUT_MS,
 } from "../settings-schema";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { resolveTurnModel } from "../llm/models";
-import { sharedAgentModels } from "../llm/providers";
+import { resolveTurnModel, type AgentModel } from "../llm/models";
 import type { SessionBinding } from "./session-actions";
 import { addUsage, emptyUsage, sumAssistantUsage } from "./usage";
 import {
@@ -176,7 +175,8 @@ type SummaryResult =
 export interface AgentCompactionRuntimeOptions {
   getSettings: () => AgenticChatSettings;
   session: CompactionTarget;
-  buildStreamFn?: () => StreamFn;
+  /** The turn stream function (retries, proxy, rejected fields). Required: compaction must never bypass it. */
+  buildStreamFn: () => StreamFn;
   summarize?: SummarizeFn;
 }
 
@@ -196,9 +196,7 @@ export class AgentCompactionRuntime {
   constructor(options: AgentCompactionRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.session = options.session;
-    this.buildStreamFn =
-      options.buildStreamFn ??
-      (() => (model, context, streamOptions) => sharedAgentModels().streamSimple(model, context, streamOptions));
+    this.buildStreamFn = options.buildStreamFn;
     this.injectedSummarize = options.summarize;
   }
 
@@ -494,7 +492,7 @@ function serializeToolResultMessage(content: Parameters<typeof contentText>[0]):
 
 async function generateSummaryWithStream(
   currentMessages: AgentMessage[],
-  model: Model<"openai-completions">,
+  model: AgentModel,
   streamFn: StreamFn,
   reserveTokens: number,
   apiKey: string,

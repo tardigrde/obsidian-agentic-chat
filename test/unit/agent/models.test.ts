@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   agentThinkingLevel,
+  apiFormatFromBaseUrl,
   buildModel,
   clampThinkingChoice,
   formatContextWindow,
+  healApiFormat,
   listOpenAICompatibleModels,
   listOpenRouterModels,
   ModelListError,
+  normalizeOpenAICompatibleApiBaseUrl,
   thinkingChoiceLabel,
   thinkingChoices,
+  type AgentModel,
   type ModelConfig,
 } from "../../../src/llm/models";
 import { clearPricingCacheForTests, seedPricingCacheForTests, type CompactModelInfo } from "../../../src/llm/pricing-cache";
@@ -26,8 +30,20 @@ function config(overrides: Partial<ModelConfig>): ModelConfig {
     privacy: PRIVACY,
     ollamaBaseUrl: "http://localhost:11434",
     openaiCompatibleBaseUrl: "http://localhost:3000/api",
+    openaiCompatibleApiFormat: "chat-completions",
     ...overrides,
   };
+}
+
+/** The compat fields tests read, whichever API the model speaks. */
+function compatOf(model: AgentModel): {
+  openRouterRouting?: { allow_fallbacks: boolean; data_collection?: string; zdr?: boolean };
+  supportsReasoningEffort?: boolean;
+  supportsUsageInStreaming?: boolean;
+  supportsDeveloperRole?: boolean;
+  supportsMaxOutputTokens?: boolean;
+} {
+  return (model.compat ?? {}) as ReturnType<typeof compatOf>;
 }
 
 describe("buildModel — OpenRouter", () => {
@@ -35,7 +51,7 @@ describe("buildModel — OpenRouter", () => {
     const model = buildModel(config({}));
     expect(model.api).toBe("openai-completions");
     expect(model.provider).toBe("openrouter");
-    expect(model.compat?.openRouterRouting).toEqual({
+    expect(compatOf(model).openRouterRouting).toEqual({
       allow_fallbacks: false,
       data_collection: "deny",
       zdr: true,
@@ -44,7 +60,7 @@ describe("buildModel — OpenRouter", () => {
 
   it("omits deny/zdr when the privacy toggles are off", () => {
     const model = buildModel(config({ privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true } }));
-    expect(model.compat?.openRouterRouting).toEqual({ allow_fallbacks: true });
+    expect(compatOf(model).openRouterRouting).toEqual({ allow_fallbacks: true });
   });
 
   it("starts at zero cost until the live pricing cache is populated", () => {
@@ -94,7 +110,7 @@ describe("buildModel — OpenRouter", () => {
     const model = buildModel(config({ modelId: "made-up/model" }));
     expect(model.baseUrl).toContain("openrouter.ai/api/v1");
     expect(model.cost.input).toBe(0);
-    expect(model.compat?.openRouterRouting?.data_collection).toBe("deny");
+    expect(compatOf(model).openRouterRouting?.data_collection).toBe("deny");
   });
 });
 
@@ -183,7 +199,7 @@ describe("buildModel thinking map", () => {
     const model = buildModel(config({ provider: "openai-compatible", modelId: "my-custom" }), "default");
     expect(model.reasoning).toBe(true);
     expect(model.thinkingLevelMap).toMatchObject({ off: null, low: "low", medium: "medium", high: "high", minimal: null, xhigh: null, max: null });
-    expect(model.compat?.supportsReasoningEffort).toBe(true);
+    expect(compatOf(model).supportsReasoningEffort).toBe(true);
   });
 
   it("sends the word the catalog lists for a level, not our level name (OpenRouter \"High\")", () => {
@@ -324,6 +340,7 @@ describe("listOpenAICompatibleModels", () => {
     const captured: { url?: string } = {};
     const models = await listOpenAICompatibleModels("key", {
       baseUrl: "https://llm.example/api/",
+      apiFormat: "chat-completions",
       fetchImpl: (async (url: string) => {
         captured.url = String(url);
         return {
@@ -357,6 +374,7 @@ describe("listOpenAICompatibleModels", () => {
     const captured: { url?: string } = {};
     await listOpenAICompatibleModels("key", {
       baseUrl: "https://llm.example/api/chat/completions",
+      apiFormat: "chat-completions",
       fetchImpl: (async (url: string) => {
         captured.url = String(url);
         return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
@@ -366,10 +384,39 @@ describe("listOpenAICompatibleModels", () => {
     expect(captured.url).toBe("https://llm.example/api/models");
   });
 
+  it("lists models before the query of a pasted endpoint URL that carries one (#625 agent review)", async () => {
+    const captured: { url?: string } = {};
+    await listOpenAICompatibleModels("key", {
+      baseUrl: "https://host.example/v1/responses?api-version=2025-01-01",
+      apiFormat: "responses",
+      fetchImpl: (async (url: string) => {
+        captured.url = String(url);
+        return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
+      }) as unknown as typeof fetch,
+    });
+
+    expect(captured.url).toBe("https://host.example/v1/models?api-version=2025-01-01");
+  });
+
+  it("lists models from the root of a pasted /responses endpoint (#587 S9)", async () => {
+    const captured: { url?: string } = {};
+    await listOpenAICompatibleModels("key", {
+      baseUrl: "https://api.meta.ai/v1/responses",
+      apiFormat: "responses",
+      fetchImpl: (async (url: string) => {
+        captured.url = String(url);
+        return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
+      }) as unknown as typeof fetch,
+    });
+
+    expect(captured.url).toBe("https://api.meta.ai/v1/models");
+  });
+
   it("treats a bare gateway root as an OpenWebUI API root", async () => {
     const captured: { url?: string } = {};
     await listOpenAICompatibleModels("key", {
       baseUrl: "https://openwebui.example.com/",
+      apiFormat: "chat-completions",
       fetchImpl: (async (url: string) => {
         captured.url = String(url);
         return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
@@ -386,7 +433,7 @@ describe("buildModel — Ollama", () => {
     expect(model.provider).toBe("ollama");
     expect(model.baseUrl).toBe("http://localhost:11434/v1");
     expect(model.cost.input).toBe(0);
-    expect(model.compat?.openRouterRouting).toBeUndefined();
+    expect(compatOf(model).openRouterRouting).toBeUndefined();
   });
 });
 
@@ -402,9 +449,9 @@ describe("buildModel — OpenAI-compatible", () => {
     expect(model.provider).toBe("openai-compatible");
     expect(model.baseUrl).toBe("http://localhost:3000/api");
     expect(model.cost.input).toBe(0);
-    expect(model.compat?.openRouterRouting).toBeUndefined();
+    expect(compatOf(model).openRouterRouting).toBeUndefined();
     // Usage arrives in the stream's last chunk; the request asks for it.
-    expect(model.compat?.supportsUsageInStreaming).toBe(true);
+    expect(compatOf(model).supportsUsageInStreaming).toBe(true);
   });
 
   it("normalizes a bare OpenWebUI root to its API base", () => {
@@ -512,5 +559,130 @@ describe("buildModel — OpenAI-compatible", () => {
     ).toBe(0);
 
     clearPricingCacheForTests();
+  });
+});
+
+describe("API format heal and base URL suffix (#587 S1-S2)", () => {
+  it("heals only the two API formats", () => {
+    expect(healApiFormat("responses")).toBe("responses");
+    expect(healApiFormat("chat-completions")).toBe("chat-completions");
+    expect(healApiFormat("foo")).toBe("chat-completions");
+    expect(healApiFormat(42)).toBe("chat-completions");
+    expect(healApiFormat(undefined)).toBe("chat-completions");
+  });
+
+  it("names the format a pasted endpoint carries, and none for a plain root", () => {
+    expect(apiFormatFromBaseUrl("https://api.meta.ai/v1/responses")).toBe("responses");
+    expect(apiFormatFromBaseUrl("https://api.meta.ai/v1/responses/")).toBe("responses");
+    expect(apiFormatFromBaseUrl("https://api.meta.ai/v1/Responses")).toBe("responses");
+    expect(apiFormatFromBaseUrl("https://llm.example/v1/chat/completions")).toBe("chat-completions");
+    expect(apiFormatFromBaseUrl("https://llm.example/v1/chat/completions/")).toBe("chat-completions");
+    expect(apiFormatFromBaseUrl("https://llm.example/v1")).toBeUndefined();
+    expect(apiFormatFromBaseUrl("https://llm.example/v1/responses-extra")).toBeUndefined();
+    expect(apiFormatFromBaseUrl("")).toBeUndefined();
+  });
+
+  it("reads only the pathname: a query names nothing, a real query on an endpoint still counts", () => {
+    expect(apiFormatFromBaseUrl("https://host.example/v1/responses?api-version=2025-01-01")).toBe("responses");
+    expect(apiFormatFromBaseUrl("https://host.example/v1?next=/responses")).toBeUndefined();
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/v1/responses?api-version=2025-01-01", "chat-completions")).toBe(
+      "https://host.example/v1?api-version=2025-01-01",
+    );
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/v1?next=/responses", "chat-completions")).toBe("https://host.example/v1?next=/responses");
+  });
+
+  it("keeps userinfo from a pasted endpoint URL (#625 review)", () => {
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://u:p@h.example/v1/chat/completions", "chat-completions")).toBe("https://u:p@h.example/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://u:p@h.example/v1/responses", "responses")).toBe("https://u:p@h.example/v1");
+  });
+
+  it("strips a pasted endpoint suffix and keeps its own root (no /api added)", () => {
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/responses", "chat-completions")).toBe("https://api.meta.ai/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/responses/", "chat-completions")).toBe("https://api.meta.ai/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/Responses", "chat-completions")).toBe("https://api.meta.ai/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/responses", "chat-completions")).toBe("https://host.example");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/chat/completions", "chat-completions")).toBe("https://host.example");
+  });
+});
+
+describe("buildModel — OpenAI-compatible Responses format (#587 S6)", () => {
+  it("builds an openai-responses model with the Responses compat for a Responses gateway", () => {
+    clearPricingCacheForTests();
+    const model = buildModel(
+      config({
+        provider: "openai-compatible",
+        modelId: "muse-ember-1.1",
+        openaiCompatibleBaseUrl: "https://api.meta.ai/v1/responses",
+        openaiCompatibleApiFormat: "responses",
+      }),
+    );
+    expect(model.api).toBe("openai-responses");
+    expect(model.provider).toBe("openai-compatible");
+    expect(model.baseUrl).toBe("https://api.meta.ai/v1");
+    // Only the developer-role flag differs from the library defaults.
+    expect(compatOf(model)).toEqual({ supportsDeveloperRole: false });
+    // Unknown context and price stay unknown, as for a completions gateway.
+    expect(model.contextWindow).toBe(0);
+    expect(model.maxTokens).toBe(0);
+    expect(model.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+  });
+
+  it("keeps the completions model unchanged for the chat-completions format", () => {
+    clearPricingCacheForTests();
+    const model = buildModel(
+      config({
+        provider: "openai-compatible",
+        modelId: "my-custom",
+        openaiCompatibleBaseUrl: "http://localhost:3000/api",
+        openaiCompatibleApiFormat: "chat-completions",
+      }),
+    );
+    expect(model.api).toBe("openai-completions");
+    expect(compatOf(model)).toMatchObject({ supportsDeveloperRole: false, supportsUsageInStreaming: true });
+  });
+
+  it("keeps a bare root bare for a Responses gateway (no /api rewrite)", () => {
+    clearPricingCacheForTests();
+    const model = buildModel(
+      config({
+        provider: "openai-compatible",
+        modelId: "muse-ember-1.1",
+        openaiCompatibleBaseUrl: "https://host.example",
+        openaiCompatibleApiFormat: "responses",
+      }),
+    );
+    expect(model.baseUrl).toBe("https://host.example");
+    // The model list follows the same root.
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example", "responses")).toBe("https://host.example");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example", "chat-completions")).toBe("https://host.example/api");
+  });
+
+  it("offers default, low, medium, high and no off for an unknown Responses gateway model", () => {
+    clearPricingCacheForTests();
+    expect(
+      thinkingChoices(
+        config({
+          provider: "openai-compatible",
+          modelId: "muse-ember-1.1",
+          openaiCompatibleBaseUrl: "https://api.meta.ai/v1",
+          openaiCompatibleApiFormat: "responses",
+        }),
+      ),
+    ).toEqual(["default", "low", "medium", "high"]);
+  });
+
+  it("maps Default to no reasoning field on a Responses model (off is null)", () => {
+    clearPricingCacheForTests();
+    const model = buildModel(
+      config({
+        provider: "openai-compatible",
+        modelId: "muse-ember-1.1",
+        openaiCompatibleBaseUrl: "https://api.meta.ai/v1",
+        openaiCompatibleApiFormat: "responses",
+      }),
+      "default",
+    );
+    expect(model.reasoning).toBe(true);
+    expect(model.thinkingLevelMap?.off).toBeNull();
   });
 });

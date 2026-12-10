@@ -295,7 +295,11 @@ export async function makeGatewayService(options: GatewayServiceOptions): Promis
   if (provider === "openai-compatible") {
     // The price comes from the gateway's `/models` row, as in the real app: probe it before the first turn.
     configureCapabilityProbe({ fetcher: () => createObsidianFetcher(), apiKey: () => "test-key" });
-    await refreshCapabilities("openai-compatible", normalizeOpenAICompatibleApiBaseUrl(settings.openaiCompatibleBaseUrl), settings.openaiCompatibleModel);
+    await refreshCapabilities(
+      "openai-compatible",
+      normalizeOpenAICompatibleApiBaseUrl(settings.openaiCompatibleBaseUrl, settings.openaiCompatibleApiFormat),
+      settings.openaiCompatibleModel,
+    );
   }
   let mode: AgentMode = options.mode ?? "safe";
   const adapter = options.adapter ?? new MemoryAdapter();

@@ -8,6 +8,8 @@ export interface ClassifiedError {
   status?: number;
   retryAfterMs?: number;
   message: string;
+  /** The untruncated body behind `message`, for matching (the rejected-field retry), never for display. */
+  detail?: string;
 }
 
 export const INITIAL_BACKOFF_MS = 500;
@@ -72,25 +74,26 @@ function classifyStatus(
 ): ClassifiedError {
   const retryAfterMs = getRetryAfterMsFromHeaders(headers, nowMs);
   const message = `HTTP ${status}${bodyText ? `: ${bodyText.slice(0, 500)}` : ""}`;
+  const detail = bodyText ? { detail: bodyText } : {};
   if (status === 0) {
     return { class: "transient", retryable: true, status, retryAfterMs, message: bodyText || "network error" };
   }
   if (status === 408 || status === 409 || status === 425 || status === 429) {
-    return { class: "transient", retryable: true, status, retryAfterMs, message };
+    return { class: "transient", retryable: true, status, retryAfterMs, message, ...detail };
   }
   if (status >= 500 && status <= 599) {
-    return { class: "transient", retryable: true, status, retryAfterMs, message };
+    return { class: "transient", retryable: true, status, retryAfterMs, message, ...detail };
   }
   if (status === 400 && bodyText && /server connection error|temporar|timeout|upstream|network/i.test(bodyText)) {
-    return { class: "transient", retryable: true, status, retryAfterMs, message };
+    return { class: "transient", retryable: true, status, retryAfterMs, message, ...detail };
   }
   if (status === 401 || status === 403 || status === 404 || status === 402 || status === 405 || status === 422) {
-    return { class: "permanent", retryable: false, status, retryAfterMs, message };
+    return { class: "permanent", retryable: false, status, retryAfterMs, message, ...detail };
   }
   if (status >= 400 && status < 500) {
-    return { class: "permanent", retryable: false, status, retryAfterMs, message };
+    return { class: "permanent", retryable: false, status, retryAfterMs, message, ...detail };
   }
-  return { class: "permanent", retryable: false, status, retryAfterMs, message };
+  return { class: "permanent", retryable: false, status, retryAfterMs, message, ...detail };
 }
 
 export function classifyHttpResponse(
@@ -135,13 +138,29 @@ function errorText(error: unknown): string {
   return errorMessage(error);
 }
 
+/**
+ * Status spellings in provider error text, tried in order. The `API error
+ * (NNN):` form is pi-ai's Responses prefix (#587); its colon keeps prose
+ * like `(429)` in a message body from classifying as an HTTP status.
+ */
+const STATUS_TEXT_PATTERNS: readonly RegExp[] = [
+  /http\s+(\d{3})/i,
+  /status\s+(?:code\s+)?(\d{3})/i,
+  /(\d{3})\s+status\s+code/i,
+  /API error\s*\(\s*([45]\d{2})\s*\)\s*:/i,
+  /^\s*([45]\d{2})\b/,
+];
+
 function classifyFromStatusText(rawMessage: string, nowMs: number): ClassifiedError | undefined {
-  const statusMatch = /(?:http\s+(\d{3})|status\s+(?:code\s+)?(\d{3})|(\d{3})\s+status\s+code|^\s*([45]\d{2})\b)/i.exec(rawMessage);
-  const statusStr = statusMatch?.slice(1).find((value) => value !== undefined);
-  if (!statusStr) return undefined;
-  const status = Number.parseInt(statusStr, 10);
-  if (!Number.isFinite(status)) return undefined;
-  return classifyStatus(status, rawMessage, undefined, nowMs);
+  // The earliest spelling in the text wins, as with one combined regex.
+  let best: { index: number; status: number } | undefined;
+  for (const pattern of STATUS_TEXT_PATTERNS) {
+    const match = pattern.exec(rawMessage);
+    if (!match?.[1]) continue;
+    const status = Number.parseInt(match[1], 10);
+    if (Number.isFinite(status) && (best === undefined || match.index < best.index)) best = { index: match.index, status };
+  }
+  return best ? classifyStatus(best.status, rawMessage, undefined, nowMs) : undefined;
 }
 
 /** The one retry decision for a classified error; engines add only their own streaming guards. */
@@ -164,6 +183,10 @@ function classifyFromMessageText(rawMessage: string): ClassifiedError {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   if (/network error|network request failed|connection error|fetch failed|econnreset|econnrefused|etimedout|enotfound|eai_again|upstream|temporar|server connection error/i.test(lower)) {
+    return { class: "transient", retryable: true, message: rawMessage };
+  }
+  // In-band transient failures (an SSE `error` event on a 200 stream carries no HTTP status).
+  if (/overloaded|rate.?limit|server_error|server error|try again|capacity/i.test(lower)) {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   if (/unauthorized|forbidden|not found|invalid api key|authentication/i.test(lower)) {

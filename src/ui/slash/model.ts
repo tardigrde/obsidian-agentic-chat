@@ -37,6 +37,7 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
         : (
             await listOpenAICompatibleModels(apiKey, {
               baseUrl: settings.openaiCompatibleBaseUrl,
+              apiFormat: settings.openaiCompatibleApiFormat,
               fetchImpl,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
             })

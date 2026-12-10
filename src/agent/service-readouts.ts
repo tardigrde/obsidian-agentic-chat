@@ -1,13 +1,11 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import type { AgenticChatSettings } from "../settings-schema";
-import type { RequestCostEstimate } from "./cost";
 import { sumSessionUsage } from "./session-usage";
 import {
   compactionCount,
   contextOverheadTokens,
   contextReadout,
-  estimateNextCostReadout,
   expectedOutputTokens,
   type ContextLoadParts,
   type ContextOverheadCounter,
@@ -28,11 +26,6 @@ type AgentContextReadoutInput = Pick<
   "messages" | "model" | "settings" | "systemPrompt" | "tools"
 > & { parts?: ContextLoadParts };
 type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" | "subagentUsage">;
-type AgentNextCostReadoutInput = Pick<
-  AgentServiceReadoutInput,
-  "messages" | "model" | "settings" | "systemPrompt" | "tools"
->;
-
 export function agentContextReadout(
   input: AgentContextReadoutInput,
   counter?: ContextOverheadCounter,
@@ -65,15 +58,6 @@ export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
 
 export function agentCompactionCount(input: Pick<AgentServiceReadoutInput, "messages">): number {
   return compactionCount(input.messages);
-}
-
-export function agentNextCostEstimate(input: AgentNextCostReadoutInput): RequestCostEstimate | undefined {
-  return estimateNextCostReadout({
-    messages: input.messages,
-    model: input.model,
-    systemPrompt: input.systemPrompt,
-    tools: input.tools,
-  });
 }
 
 export function agentSupportsImages(model: Model<Api> | undefined): boolean {

@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, type AgenticChatSettings } from "../../../src/settings-schema";
-import { buildModel } from "../../../src/llm/models";
+import { buildModel, type AgentModel } from "../../../src/llm/models";
 import { AgentStreamRuntime, type StreamSimpleFn } from "../../../src/agent/stream-runtime";
 import type { WebFetcher, WebHttpRequest } from "../../../src/tools/web-fetch";
 import { withFakeClock } from "../../support/fake-clock";
@@ -20,6 +20,28 @@ vi.mock("../../../src/mcp/fetcher", async (importOriginal) => ({
   // The proxy fetcher records the request and answers like a gateway.
   createProxiedFetcher: (): WebFetcher => async (request) => {
     proxied.requests.push(request);
+    if (request.url.endsWith("/responses")) {
+      const item = { type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text: "ok", annotations: [] }] };
+      const response = {
+        id: "resp_1",
+        object: "response",
+        status: "completed",
+        model: "m",
+        output: [item],
+        usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } },
+      };
+      const events = [
+        { type: "response.created", response: { ...response, status: "in_progress", output: [] } },
+        { type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress", content: [] } },
+        { type: "response.output_item.done", output_index: 0, item },
+        { type: "response.completed", response },
+      ];
+      return {
+        status: 200,
+        text: events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+        headers: { "content-type": "text/event-stream" },
+      };
+    }
     const done = { id: "c", object: "chat.completion.chunk", model: "m", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] };
     return { status: 200, text: `data: ${JSON.stringify(done)}\n\ndata: [DONE]\n\n`, headers: { "content-type": "text/event-stream" } };
   },
@@ -38,23 +60,25 @@ function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSett
   };
 }
 
-function openRouterModel(): Model<"openai-completions"> {
+function openRouterModel(): AgentModel {
   return buildModel({
     provider: "openrouter",
     modelId: "openai/gpt-4o-mini",
     privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: false },
     ollamaBaseUrl: "http://localhost:11434",
     openaiCompatibleBaseUrl: "http://localhost:3000/api",
+    openaiCompatibleApiFormat: "chat-completions",
   });
 }
 
-function openAICompatibleModel(): Model<"openai-completions"> {
+function openAICompatibleModel(): AgentModel {
   return buildModel({
     provider: "openai-compatible",
     modelId: "local/model",
     privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: false },
     ollamaBaseUrl: "http://localhost:11434",
     openaiCompatibleBaseUrl: "http://localhost:3000/api",
+    openaiCompatibleApiFormat: "chat-completions",
   });
 }
 
@@ -239,6 +263,7 @@ describe("AgentStreamRuntime", () => {
       privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true },
       ollamaBaseUrl: "http://localhost:11434",
       openaiCompatibleBaseUrl: "",
+      openaiCompatibleApiFormat: "chat-completions",
     });
 
     for (const model of [openRouterModel(), openAICompatibleModel(), ollama]) {
@@ -263,5 +288,111 @@ describe("AgentStreamRuntime", () => {
 
     expect(JSON.parse(proxied.requests[0]?.body ?? "{}")).toMatchObject({ reasoning: { effort: "high" }, provider: { zdr: true } });
     expect(message.errorMessage).toBeUndefined();
+  });
+
+  it("a rejected-field retry is free: two transient failures first do not spend it (#587 review m7)", async () => {
+    const script = [
+      "503: Service Unavailable",
+      "503: Service Unavailable",
+      '400: {"error":{"message":"Unrecognized request argument supplied: reasoning_effort"}}',
+      undefined,
+    ];
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      const errorMessage = script[Math.min(calls, script.length - 1)];
+      calls += 1;
+      const inner = stream();
+      queueMicrotask(() => {
+        if (errorMessage !== undefined) {
+          inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage } as never);
+        } else {
+          inner.push({
+            type: "done",
+            reason: "stop",
+            message: { role: "assistant", content: [{ type: "text", text: "recovered" }], stopReason: "stop" },
+          } as never);
+          inner.end({ role: "assistant", content: [{ type: "text", text: "recovered" }], stopReason: "stop" } as never);
+        }
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const { value: message } = await withFakeClock(async () => {
+      const result = await runtime.buildStreamFn()(openAICompatibleModel(), normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] }), {
+        apiKey: "k",
+        maxRetries: 2,
+      });
+      return await result.result();
+    });
+    expect(calls).toBe(4);
+    expect(message.errorMessage).toBeUndefined();
+  });
+
+  it("notices a refused reasoning field only once per model (#625 review)", async () => {
+    const notified: string[] = [];
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      const failFirst = calls === 1;
+      queueMicrotask(() => {
+        if (failFirst) {
+          inner.end({
+            role: "assistant",
+            content: [],
+            stopReason: "error",
+            errorMessage: '400: {"error":{"message":"reasoning_effort \'none\' is not supported for model"}}',
+          } as never);
+        } else {
+          inner.end({ role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" } as never);
+        }
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({
+      getSettings: () => settings(),
+      streamSimpleFn,
+      onRejectedField: (model, token) => notified.push(`${model.id}:${token}`),
+    });
+    const model = buildModel({
+      provider: "openai-compatible",
+      modelId: "notice-model",
+      privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true },
+      ollamaBaseUrl: "http://localhost:11434",
+      openaiCompatibleBaseUrl: "https://llm.example/v1",
+      openaiCompatibleApiFormat: "responses",
+    });
+    const context = normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] });
+    const first = await runtime.buildStreamFn()(model, context, { apiKey: "k", maxRetries: 2 });
+    await first.result();
+    const second = await runtime.buildStreamFn()(model, context, { apiKey: "k", maxRetries: 2 });
+    await second.result();
+    expect(notified).toEqual(["notice-model:reasoning"]);
+  });
+
+  it("sends a Responses model through the proxy asking for one JSON answer (#587)", async () => {
+    proxied.requests.length = 0;
+    const runtime = new AgentStreamRuntime({
+      getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "" } }),
+    });
+    const model = buildModel({
+      provider: "openai-compatible",
+      modelId: "muse-ember-1.1",
+      privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true },
+      ollamaBaseUrl: "http://localhost:11434",
+      openaiCompatibleBaseUrl: "https://llm.example/v1",
+      openaiCompatibleApiFormat: "responses",
+    });
+
+    const result = await runtime.buildStreamFn()(model, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] }), {
+      apiKey: "test-key",
+      reasoning: "high",
+    });
+    const message = await result.result();
+
+    expect(proxied.requests[0]?.url).toBe("https://llm.example/v1/responses");
+    expect(JSON.parse(proxied.requests[0]?.body ?? "{}")).toMatchObject({ stream: false, reasoning: { effort: "high" } });
+    expect(message.errorMessage).toBeUndefined();
+    expect(message.content).toEqual([expect.objectContaining({ type: "text", text: "ok" })]);
   });
 });

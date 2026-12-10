@@ -195,6 +195,27 @@ describe("settings — OpenAI-compatible provider", () => {
     expect(merged.provider).toBe(DEFAULT_SETTINGS.provider);
   });
 
+  it("defaults the API format to chat-completions and keeps responses (#587)", () => {
+    expect(DEFAULT_SETTINGS.openaiCompatibleApiFormat).toBe("chat-completions");
+    expect(mergeSettings(undefined).openaiCompatibleApiFormat).toBe("chat-completions");
+    expect(mergeSettings({ openaiCompatibleApiFormat: "responses" }).openaiCompatibleApiFormat).toBe("responses");
+    expect(mergeSettings({ openaiCompatibleApiFormat: "chat-completions" }).openaiCompatibleApiFormat).toBe("chat-completions");
+  });
+
+  it("heals an unknown API format to chat-completions (#587)", () => {
+    for (const bad of ["foo", 42, null, true]) {
+      expect(mergeSettings({ openaiCompatibleApiFormat: bad as never }).openaiCompatibleApiFormat).toBe("chat-completions");
+    }
+    expect(mergeSettings({} as never).openaiCompatibleApiFormat).toBe("chat-completions");
+  });
+
+  it("keeps the API format through a save and load round trip (#587)", () => {
+    const once = mergeSettings({ openaiCompatibleApiFormat: "responses" });
+    expect(mergeSettings(once).openaiCompatibleApiFormat).toBe("responses");
+    const settings = { ...DEFAULT_SETTINGS, provider: "openai-compatible" as const, openaiCompatibleApiFormat: "responses" as const };
+    expect(activeModelConfig(settings).openaiCompatibleApiFormat).toBe("responses");
+  });
+
   it("offers OpenAI-compatible gateway presets for common local and hosted gateways", () => {
     expect(OPENAI_COMPATIBLE_PRESETS.map((preset) => preset.id)).toEqual([
       "openwebui",
@@ -215,11 +236,13 @@ describe("settings — OpenAI-compatible provider", () => {
   });
 
   it("applies OpenAI-compatible presets without changing provider transport shape", () => {
-    const settings = { ...DEFAULT_SETTINGS };
+    const settings = { ...DEFAULT_SETTINGS, openaiCompatibleApiFormat: "responses" as const };
     expect(applyOpenAICompatiblePreset(settings, "llama-cpp")).toBe(true);
     expect(settings).toMatchObject({
       provider: "openai-compatible",
       openaiCompatibleBaseUrl: "http://localhost:8080/v1",
+      // Every preset is a chat-completions gateway (#587 S3).
+      openaiCompatibleApiFormat: "chat-completions",
       openrouterModel: DEFAULT_SETTINGS.openrouterModel,
       ollamaBaseUrl: DEFAULT_SETTINGS.ollamaBaseUrl,
     });

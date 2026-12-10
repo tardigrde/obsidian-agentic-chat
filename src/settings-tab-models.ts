@@ -1,5 +1,12 @@
 import { type SettingDefinitionItem } from "obsidian";
-import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL, listOpenRouterModels } from "./llm/models";
+import {
+  apiFormatFromBaseUrl,
+  DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+  DEFAULT_OLLAMA_BASE_URL,
+  listOpenRouterModels,
+  OPENAI_COMPATIBLE_API_FORMATS,
+  type OpenAICompatibleApiFormat,
+} from "./llm/models";
 import { createFetchFromWebFetcher, createProxiedFetcher } from "./mcp/fetcher";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import {
@@ -102,8 +109,17 @@ export function applyOpenAICompatiblePreset(settings: AgenticChatSettings, prese
   if (!preset) return false;
   settings.provider = "openai-compatible";
   settings.openaiCompatibleBaseUrl = preset.baseUrl;
+  // The preset's own URL names its format (today every preset is Chat
+  // Completions); derive it, never hardcode, so a future Responses preset works.
+  settings.openaiCompatibleApiFormat = apiFormatFromBaseUrl(preset.baseUrl) ?? "chat-completions";
   return true;
 }
+
+/** The API format dropdown labels, keyed by the stored setting value (#587). */
+const API_FORMAT_LABELS: Record<OpenAICompatibleApiFormat, string> = {
+  "chat-completions": "Chat Completions",
+  responses: "Responses",
+};
 
 export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   const items: SettingDefinitionItem[] = [
@@ -272,9 +288,18 @@ export function openAICompatibleDefinitions(
       // Neutral: the placeholder can be read as the field's name, so it must
       // not look like a saved value (chaos A16).
       placeholder: "https://gateway.example.com/v1",
-      desc: "Base URL for an OpenAI chat-completions compatible gateway. Bare OpenWebUI roots are resolved to /api.",
+      desc: "Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api for Chat Completions; with Responses, enter the full API base (for example http://localhost:3000/api).",
       validate: validateRequiredHttpUrl,
     }),
+    controlDef(
+      "API format",
+      {
+        type: "dropdown",
+        key: "openaiCompatibleApiFormat",
+        options: Object.fromEntries(OPENAI_COMPATIBLE_API_FORMATS.map((format) => [format, API_FORMAT_LABELS[format]])),
+      },
+      "Chat Completions (POST /chat/completions) fits most gateways. Choose Responses for an endpoint that offers only POST /responses.",
+    ),
     host.secretInputDef({
       name: "API key",
       desc: "Bearer token for the configured OpenAI-compatible gateway.",

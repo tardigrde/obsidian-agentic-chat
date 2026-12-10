@@ -55,7 +55,11 @@ export function showUsage(ctx: SlashContext): void {
   ctx.renderInfoMessage(
     "Usage",
     usage.totalTokens > 0
-      ? formatDetailedUsage(usage, { includesCompactedUsage: true, includesSubagentUsage: true })
+      ? formatDetailedUsage(usage, {
+          includesCompactedUsage: true,
+          includesSubagentUsage: true,
+          priceUnknown: ctx.service.isSessionPriceUnknown(),
+        })
       : [["Usage", "No usage recorded yet for this conversation."]],
   );
 }

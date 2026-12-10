@@ -10,7 +10,8 @@
 | OpenRouter model | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL | `http://localhost:11434` | No API key needed. |
 | Ollama model | `llama3.1` | The tag must support tools. |
-| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions`, streamed as server-sent events (as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do) or as one JSON answer; a bare gateway root resolves to `/api`. |
+| OpenAI-compatible base URL | `http://localhost:3000/api` | Must serve `/chat/completions` (or `/responses` with API format Responses), streamed as server-sent events (as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do) or as one JSON answer; a bare gateway root resolves to `/api` for Chat Completions (with Responses, enter the full API base). A pasted `/chat/completions` or `/responses` endpoint is accepted and sets the API format. An OpenRouter URL here does not send the OpenRouter privacy routing; use the OpenRouter provider for that. |
+| OpenAI-compatible API format | `chat-completions` | `chat-completions` (`POST /chat/completions`) fits most gateways; `responses` (`POST /responses`) for an endpoint that offers only the Responses shape. |
 | Context window (tokens), OpenAI-compatible only | `0` (auto-detect) | Asks the gateway first (LiteLLM `/model_group/info`, `/models`, LM Studio, llama.cpp), then matches the same model slug in the OpenRouter catalog (exact or unambiguous suffix); an unknown window disables auto-compaction. |
 | Deny prompt logging and training | on | OpenRouter only; providers that do not store or train on prompts. |
 | Require zero data retention | on | OpenRouter only; zero-retention endpoints. |

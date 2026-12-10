@@ -9,6 +9,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime, type SummarizeFn } from "../../../src/agent/compaction-runtime";
+import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../../../src/agent/compaction";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { parseSessionEntries } from "../../../src/session/jsonl";
@@ -68,7 +69,7 @@ async function setup(
   const runtime = new AgentCompactionRuntime({
     getSettings: () => options.settings ?? settings(),
     session: managerCompactionTarget(manager),
-    buildStreamFn: options.buildStreamFn,
+    buildStreamFn: options.buildStreamFn ?? (() => new AgentStreamRuntime({ getSettings: () => options.settings ?? settings() }).buildStreamFn()),
     summarize: options.summarize === null ? undefined : options.summarize ?? (async () => "Summary of earlier turns."),
   });
   return { adapter, manager, runtime, path: info.path };

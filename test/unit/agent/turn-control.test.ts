@@ -16,6 +16,7 @@ const BASE_CONFIG: ModelConfig = {
   privacy: { denyDataCollection: true, requireZDR: false, allowFallbacks: false },
   ollamaBaseUrl: "http://localhost:11434",
   openaiCompatibleBaseUrl: "http://localhost:3000/api",
+  openaiCompatibleApiFormat: "chat-completions",
 };
 
 describe("turn control", () => {

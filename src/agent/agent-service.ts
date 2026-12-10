@@ -23,12 +23,11 @@ import { errorMessage } from "../utils/errors";
 import { type ObsidianSessionManager, type SessionDefaults, type SessionInfo } from "../session/session-manager";
 import { type Subagent } from "./subagents";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
-import type { RequestCostEstimate } from "./cost";
+import { isPriceUnknown } from "./cost";
 import {
   agentCompactionCount,
   agentContextOverheadTokens,
   agentContextReadout,
-  agentNextCostEstimate,
   agentSessionUsage,
   agentSupportsImages,
 } from "./service-readouts";
@@ -166,6 +165,9 @@ export class AgentService {
    * that never runs hands them back to the composer. Never dropped.
    */
   private readonly heldSteers: AgentMessage[] = [];
+  /** Once-per-conversation keys for the unknown-price and thinking-refused notices. */
+  private readonly priceUnknownNoticed = new Set<string>();
+  private readonly thinkingRefusedNoticed = new Set<string>();
   private readonly promptTurns: AgentPromptTurnRuntime;
   private disposal: Promise<void> | null = null;
 
@@ -201,6 +203,7 @@ export class AgentService {
     this.streams = new AgentStreamRuntime({
       getSettings: this.getSettings,
       streamFn: options.streamFn,
+      onRejectedField: (model) => this.noticeThinkingRefused(model),
     });
     this.sessionEvents = new AgentSessionEventRecorder(sessionManager);
     this.turns = new AgentTurnConfiguration({ getSettings: this.getSettings });
@@ -585,23 +588,56 @@ export class AgentService {
   }
 
   /**
-   * Estimated size and cost of the next request (transcript + composed system
-   * prompt + active tool schemas + assumed output), for a pre-send readout.
-   * Undefined when the model has no pricing (unknown model or local Ollama) so
-   * the UI can omit a meaningless "$0".
+   * True when this conversation's cost is unknown rather than $0: the active
+   * model has no price and no turn was billed by the provider. The composer
+   * shows `$?` for it (never `$0.00`, which reads as free like Ollama).
    */
-  estimateNextCost(): RequestCostEstimate | undefined {
-    const model = this.agent?.state.model;
-    const settings = this.getSettings();
-    // Count the full next request, not just the transcript: the first-turn
-    // estimate used to include only the system prompt, and never the tools.
-    return agentNextCostEstimate({
-      messages: this.getMessages(),
-      model,
-      settings,
-      systemPrompt: this.runtimeResources.composeSystemPrompt(settings, this.getActiveModelId()),
-      tools: this.agent?.state.tools ?? [],
-    });
+  isSessionPriceUnknown(): boolean {
+    if (!isPriceUnknown(this.turns.buildModelForTurn())) return false;
+    if (this.hasBilledTurn()) return false;
+    // A session that already recorded a priced total keeps showing it; `$?`
+    // is for a conversation whose cost has never been counted at all.
+    return (this.getSessionUsage().cost?.total ?? 0) === 0;
+  }
+
+  private hasBilledTurn(): boolean {
+    return this.getMessages().some((m) => m.role === "assistant" && m.usage?.cost.totalFromProvider === true);
+  }
+
+  /**
+   * Warn once per chat and model when a spend cap is set but cannot count
+   * this model's cost. Keyed by provider+model (stable from the first send,
+   * unlike the session id/token, which change when the first turn creates
+   * the session); this service instance is one chat view.
+   */
+  private noticePriceUnknownCaps(): void {
+    const { costCapUsd, totalCapUsd } = this.getSettings().notifications;
+    if (!(costCapUsd > 0 || totalCapUsd > 0)) return;
+    if (!isPriceUnknown(this.turns.buildModelForTurn()) || this.hasBilledTurn()) return;
+    const key = `${this.getSettings().provider}|${this.getActiveModelId()}`;
+    if (this.priceUnknownNoticed.has(key)) return;
+    this.priceUnknownNoticed.add(key);
+    try {
+      showNotice(
+        `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`,
+      );
+    } catch {
+      // Headless tests / no DOM.
+    }
+  }
+
+  /** Tell the user once when a gateway refusal turns thinking off for a model (sticky until restart). */
+  private noticeThinkingRefused(model: { provider: string; baseUrl: string; id: string; api: string }): void {
+    const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;
+    if (this.thinkingRefusedNoticed.has(key)) return;
+    this.thinkingRefusedNoticed.add(key);
+    try {
+      showNotice(
+        `Agentic Chat: The gateway refused the thinking setting for ${model.id}; thinking is off for this model until Obsidian restarts.`,
+      );
+    } catch {
+      // Headless tests / no DOM.
+    }
   }
 
   /** End this chat's "Allow in this chat" grants (a switch to Safe mode). */
@@ -638,6 +674,7 @@ export class AgentService {
     const trimmed = prompt.trim();
     if (!trimmed) return;
     const attached = images && images.length > 0 ? images : undefined;
+    this.noticePriceUnknownCaps();
     this.reports.resume();
     await this.runPrompt((agent) => {
       // Reports that waited (a Stop drained them) go ahead of the user's message.

@@ -11,6 +11,7 @@ import {
   type AgenticChatSettings,
 } from "../../../src/settings-schema";
 import type { WebFetcher, WebHttpRequest } from "../../../src/tools/web-fetch";
+import { addAssistantModelAttributes, addAssistantUsageAttributes, type MutableSpan } from "../../../src/observability/spans";
 
 describe("observability settings and OTLP export", () => {
   it("builds Langfuse OTLP requests without a built-in endpoint", () => {
@@ -367,3 +368,56 @@ function otlpStringAttribute(
 ): string | undefined {
   return attributes?.find((attribute) => attribute.key === key)?.value.stringValue;
 }
+
+describe("span usage attributes (#625 review)", () => {
+  function span(): MutableSpan {
+    return { traceId: "t", spanId: "s", name: "gen", startMs: 0, attributes: {} };
+  }
+
+  function assistant(over: Partial<AssistantMessage> = {}): AssistantMessage {
+    return {
+      role: "assistant",
+      content: [],
+      api: "openai-responses",
+      provider: "openai-compatible",
+      model: "muse-ember-1.1",
+      usage: {
+        input: 10,
+        output: 5,
+        cacheRead: 2,
+        cacheWrite: 0,
+        reasoning: 3,
+        totalTokens: 17,
+        cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 0.001, totalFromProvider: true },
+      },
+      stopReason: "stop",
+      timestamp: 1,
+      ...over,
+    };
+  }
+
+  it("records the wire format, reasoning tokens, and a total-only provider cost", () => {
+    const s = span();
+    const message = assistant();
+    addAssistantModelAttributes(s, message, "metadata");
+    addAssistantUsageAttributes(s, message);
+    expect(s.attributes["agentic.api"]).toBe("openai-responses");
+    expect(JSON.parse(String(s.attributes["langfuse.observation.usage_details"]))).toMatchObject({ reasoning: 3 });
+    expect(JSON.parse(String(s.attributes["langfuse.observation.cost_details"]))).toEqual({ total: 0.001 });
+  });
+
+  it("keeps the full cost split for a catalog estimate", () => {
+    const s = span();
+    addAssistantUsageAttributes(
+      s,
+      assistant({ usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 } } }),
+    );
+    expect(JSON.parse(String(s.attributes["langfuse.observation.cost_details"]))).toEqual({
+      input: 1,
+      output: 2,
+      cacheRead: 3,
+      cacheWrite: 4,
+      total: 10,
+    });
+  });
+});

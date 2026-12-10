@@ -6,8 +6,9 @@ import { buildSummaryMessage, estimateContextUsage } from "../../../src/agent/co
 import {
   compactionCount,
   contextFraction,
-  estimateNextCostReadout,
+  estimateContextLoad,
 } from "../../../src/agent/readouts";
+import { isPriceUnknown } from "../../../src/agent/cost";
 import { estimateToolDefinitionTokens } from "../../../src/agent/tool-schema-tokens";
 
 function assistant(inputTokens: number, text = "ok"): AgentMessage {
@@ -110,15 +111,9 @@ describe("agent readouts", () => {
       }),
     ).toBeCloseTo(0.1239, 10);
 
-    const estimate = estimateNextCostReadout({
-      messages,
-      model: model({ input: 1, output: 10, cacheRead: 0, cacheWrite: 0 }),
-      systemPrompt,
-      tools: [READ_TOOL],
-    });
+    const load = estimateContextLoad({ messages, systemPrompt, tools: [READ_TOOL], reserveTokens: 1_000 });
     // Input excludes the reserve; the old first-turn value was 200 (100 + prompt only).
-    expect(estimate?.inputTokens).toBe(239);
-    expect(estimate?.outputTokens).toBe(1_000);
+    expect(load.inputTokens).toBe(239);
   });
 
   it("counts loaded skill bodies because they are part of the composed system prompt", () => {
@@ -143,8 +138,8 @@ describe("agent readouts", () => {
       systemPrompt: "s".repeat(350),
     };
 
-    const withoutTools = estimateNextCostReadout({ ...base, tools: [] });
-    const withTools = estimateNextCostReadout({ ...base, tools: [READ_TOOL] });
+    const withoutTools = estimateContextLoad({ messages, systemPrompt: base.systemPrompt, tools: [], reserveTokens: 1_000 });
+    const withTools = estimateContextLoad({ messages, systemPrompt: base.systemPrompt, tools: [READ_TOOL], reserveTokens: 1_000 });
     const toolSchemaTokens = estimateToolDefinitionTokens([READ_TOOL]);
 
     expect(toolSchemaTokens).toBe(39);
@@ -153,18 +148,6 @@ describe("agent readouts", () => {
     expect(withoutTools?.inputTokens).toBe(700);
     expect(withTools?.inputTokens).toBe(739);
     expect((withTools?.inputTokens ?? 0) - (withoutTools?.inputTokens ?? 0)).toBe(39);
-  });
-
-  it("counts the response reserve as output tokens for the next request", () => {
-    const estimate = estimateNextCostReadout({
-      messages: [{ role: "user", content: "x".repeat(400), timestamp: 1 }],
-      model: model({ input: 1, output: 10, cacheRead: 0, cacheWrite: 0 }),
-      systemPrompt: "system",
-      tools: [],
-    });
-
-    expect(estimate?.outputTokens).toBe(1_000);
-    expect(estimate?.usd).toBeGreaterThan(0);
   });
 
   it("counts automatic compaction summary messages", () => {
@@ -177,27 +160,10 @@ describe("agent readouts", () => {
     expect(compactionCount(messages)).toBe(2);
   });
 
-  it("returns an unknown-marker for models with no cached pricing", () => {
-    const result = estimateNextCostReadout({
-      messages: [{ role: "user", content: "hello", timestamp: 1 }],
-      model: model({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
-      systemPrompt: "system",
-      tools: [READ_TOOL],
-    });
-    expect(result).toBeDefined();
-    expect(result?.usd).toBe(0);
-    expect(result?.isUnknown).toBe(true);
-  });
-
-  it("uses the fixed output reserve when estimating next request cost", () => {
-    const estimate = estimateNextCostReadout({
-      messages: [{ role: "user", content: "x".repeat(400), timestamp: 1 }],
-      model: model({ input: 1, output: 10, cacheRead: 0, cacheWrite: 0 }),
-      systemPrompt: "system",
-      tools: [],
-    });
-
-    expect(estimate?.outputTokens).toBe(1_000);
-    expect(estimate?.usd).toBeGreaterThan(0);
+  it("marks a model with no pricing as price-unknown, and Ollama as known-free", () => {
+    expect(isPriceUnknown(model({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }))).toBe(true);
+    expect(isPriceUnknown(model({ input: 1, output: 10, cacheRead: 0, cacheWrite: 0 }))).toBe(false);
+    expect(isPriceUnknown({ ...model({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }), provider: "ollama" })).toBe(false);
+    expect(isPriceUnknown(undefined)).toBe(false);
   });
 });
