@@ -238,3 +238,31 @@ export function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> 
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
+
+/** An answer the retry loop can judge: its HTTP status (0 = no answer), headers, and body. */
+export interface StatusAnswer {
+  status: number;
+  headers?: Record<string, string>;
+  text?: string;
+}
+
+/**
+ * The retry loop for a request that returns its status instead of throwing (web
+ * search). The retry decision and the Retry-After parse are the shared ones
+ * above; the caller picks its waits. A Retry-After header replaces the wait, up
+ * to `maxRetryAfterMs`.
+ */
+export async function retryTransientStatus<T extends StatusAnswer>(
+  send: () => Promise<T>,
+  options: { delaysMs: readonly number[]; maxRetryAfterMs?: number; signal?: AbortSignal },
+): Promise<T> {
+  let answer = await send();
+  for (const delay of options.delaysMs) {
+    const classified = classifyHttpResponse(answer.status, answer.headers, answer.text);
+    if (!classified.retryable) break;
+    const retryAfter = classified.retryAfterMs;
+    await sleepWithAbort(retryAfter === undefined ? delay : Math.min(retryAfter, options.maxRetryAfterMs ?? MAX_RETRY_AFTER_MS), options.signal);
+    answer = await send();
+  }
+  return answer;
+}

@@ -28,6 +28,8 @@ export interface SubagentRuntimeOptions {
   getResources: () => AgentRuntimeResources;
   buildStreamFn: () => StreamFn;
   recordUsage: (usage: Usage, dispatchId: string) => void;
+  /** Why no child may start now (a reached spend cap), or undefined. */
+  spendCapReason?: () => string | undefined;
   webFetch: WebFetcher;
   artifactStore?: ToolArtifactStoreLike;
   toolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
@@ -47,6 +49,7 @@ export class AgentSubagentRuntime {
   private readonly getResources: () => AgentRuntimeResources;
   private readonly buildStreamFn: () => StreamFn;
   private readonly recordUsage: (usage: Usage, dispatchId: string) => void;
+  private readonly spendCapReason: (() => string | undefined) | undefined;
   private readonly webFetch: WebFetcher;
   private readonly artifactStore: ToolArtifactStoreLike | undefined;
   private readonly toolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
@@ -62,6 +65,7 @@ export class AgentSubagentRuntime {
     this.getResources = options.getResources;
     this.buildStreamFn = options.buildStreamFn;
     this.recordUsage = options.recordUsage;
+    this.spendCapReason = options.spendCapReason;
     this.webFetch = options.webFetch;
     this.artifactStore = options.artifactStore;
     this.toolCalls = options.toolCalls;
@@ -73,6 +77,7 @@ export class AgentSubagentRuntime {
       getSubagents: () => this.getResources().subagents,
       createChildAgent: (subagent) => this.createChildAgent(subagent),
       recordUsage: this.recordUsage,
+      spendCapReason: this.spendCapReason,
       maxParallel: () => DEFAULT_PARALLEL_SUBAGENTS,
       registry: this.registry,
       artifactStore: this.artifactStore,

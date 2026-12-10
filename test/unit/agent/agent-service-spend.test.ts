@@ -146,6 +146,29 @@ describe("AgentService", () => {
     expect(messages.some((message) => Boolean((message as { errorMessage?: string }).errorMessage))).toBe(false);
   });
 
+  it("a reply that crosses the cap starts no subagent and bills no child request (SC-1, #578)", async () => {
+    const calls = ["c1", "c2"].map((id) => ({ name: "subagent", args: { agent: "explorer", task: `task ${id}` }, id }));
+    const { service, settings, gateway } = await makeGatewayService({
+      turns: [tools(calls, { usage: USAGE }), text("child must not run", { usage: USAGE }), text("child must not run", { usage: USAGE })],
+    });
+    settings.notifications.costCapUsd = 0.01;
+
+    await service.sendPrompt("Use two subagents");
+    // A started child runs in the background: wait until none runs before counting requests.
+    await vi.waitFor(() => expect(service.hasRunningSubagents()).toBe(false));
+
+    // Only the parent's reply was billed: no child model request was made.
+    expect(gateway.chatRequests).toHaveLength(1);
+    expect(service.getSessionUsage().cost?.total).toBeCloseTo(SPENT, 6);
+    // Each call has a result that says why nothing started.
+    const results = service.getMessages().filter((message) => message.role === "toolResult") as Array<{ isError: boolean; content: Array<{ text?: string }> }>;
+    expect(results).toHaveLength(2);
+    for (const result of results) {
+      expect(result.isError).toBe(true);
+      expect(result.content.map((part) => part.text ?? "").join("")).toMatch(/Spend cap of \$0\.01 reached/);
+    }
+  });
+
   it("warns once when a spend cap cannot count an unpriced model (#625 agent review)", async () => {
     const { Notice } = await import("obsidian");
     const instances = (Notice as unknown as { instances: Array<{ message: string }> }).instances;

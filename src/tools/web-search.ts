@@ -4,6 +4,7 @@ import { throwIfAborted, type WebFetcher, type WebHttpRequest } from "./web-fetc
 import { untrustedToolResult } from "./result";
 import { asRecord } from "../utils/records";
 import { plainTextFromHtml } from "../utils/html-entities";
+import { retryTransientStatus } from "../agent/error-classifier";
 
 /** Supported search backends. Tavily/Brave need an API key; SearXNG needs a URL. */
 export type WebSearchProvider = "tavily" | "brave" | "searxng";
@@ -25,11 +26,11 @@ export interface WebSearchConfig {
   /** Default number of results to return. */
   maxResults: number;
   fetcher: WebFetcher;
-  /** Waits before each retry of a 429/5xx answer (U4 #14); tests pass short ones. */
+  /** Waits before each retry of a transient answer (429, 5xx, no answer; U4 #14); tests pass short ones. */
   retryDelaysMs?: readonly number[];
 }
 
-/** Retry a rate-limited or failing search after these waits; `Retry-After` wins when shorter than 30 s. */
+/** Retry a transient search answer after these waits; a `Retry-After` header replaces the wait, up to 30 s. */
 export const SEARCH_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000, 8_000];
 const MAX_RETRY_AFTER_MS = 30_000;
 
@@ -44,37 +45,6 @@ function serialized<T>(provider: WebSearchProvider, run: () => Promise<T>): Prom
     if (providerQueues.get(provider) === next) providerQueues.delete(provider);
   }).catch(() => undefined);
   return next;
-}
-
-function retryable(status: number): boolean {
-  return status === 429 || status >= 500;
-}
-
-function retryAfterMs(headers: Record<string, string> | undefined): number | null {
-  const value = headers?.["retry-after"];
-  if (!value) return null;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? Math.min(Math.max(0, date - Date.now()), MAX_RETRY_AFTER_MS) : null;
-}
-
-function wait(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error("Request was aborted."));
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      window.clearTimeout(timer);
-      reject(new Error("Request was aborted."));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 export interface WebSearchResult {
@@ -193,15 +163,9 @@ export function createWebSearchTool(config: WebSearchConfig): AgentTool<typeof S
       throwIfAborted(signal);
       const request = adapter.buildRequest(query, maxResults, config);
       const delays = config.retryDelaysMs ?? SEARCH_RETRY_DELAYS_MS;
-      const response = await serialized(config.provider, async () => {
-        let answer = await config.fetcher(request, signal);
-        for (const delay of delays) {
-          if (!retryable(answer.status)) break;
-          await wait(retryAfterMs(answer.headers) ?? delay, signal);
-          answer = await config.fetcher(request, signal);
-        }
-        return answer;
-      });
+      const response = await serialized(config.provider, () =>
+        retryTransientStatus(() => config.fetcher(request, signal), { delaysMs: delays, maxRetryAfterMs: MAX_RETRY_AFTER_MS, signal }),
+      );
       if (response.status === 0) {
         throw new Error(`web_search failed via ${config.provider}: ${response.text || "network error"}.`);
       }

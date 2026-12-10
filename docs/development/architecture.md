@@ -32,6 +32,24 @@ handlers need), `agent/action-audit-types.ts` and `agent/checkpoint-types.ts`
 (secret-id constants). Fix a cycle by moving the shared type or helper, not by
 adding an entry.
 
+## Complexity budget
+
+`npm run check:complexity` (in `verify -- check` and CI) holds three numbers
+for `src/` in `config/complexity-budget.json` (#595). Each can only go down:
+
+- **File lines.** A new file may have 500 lines; a file already over that keeps
+  its own cap.
+- **Module-level mutable state.** A top-level `let`/`var`, or an empty
+  `new Map()`/`Set`/`WeakMap`/`WeakSet`. Keep state on an instance the caller
+  owns.
+- **Import edges between `src/` folders** (`ui -> agent`; files directly in
+  `src/` are `(root)`). A new edge is a new dependency direction.
+
+Over the budget fails: make the change smaller or split the file. Raising a
+number needs the owner's ok in the PR. Under the budget fails too, until you
+lock the gain in with `npm run check:complexity -- --tighten`, which only
+lowers.
+
 ## Active session
 
 `ObsidianSessionManager` owns `sessionFile`, the entry log, append, rewrite, and

@@ -33,9 +33,10 @@ function totalCapMessage(input: { totalCapUsd?: number; totalSpentUsd?: number }
   );
 }
 
-export function promptRunBlockReason(input: PromptRunPreflight): string | undefined {
-  if (input.isStreaming) return "The agent is already responding.";
-  if (!input.hasApiKey) return `Add a ${input.provider} API key in plugin settings before sending a prompt.`;
+export type SpendCapInput = Omit<SpendCapEnforcementInput, "isStreaming">;
+
+/** The one check before new spend starts (a prompt, a subagent): the reached cap and how to raise it. */
+export function spendCapBlockReason(input: SpendCapInput): string | undefined {
   if (input.spendCapUsd > 0 && input.sessionCostUsd >= input.spendCapUsd) {
     return (
       `Spend cap of ${formatUsd(input.spendCapUsd)} reached for this conversation. ` +
@@ -44,6 +45,12 @@ export function promptRunBlockReason(input: PromptRunPreflight): string | undefi
   }
   if (totalCapReached(input)) return totalCapMessage(input);
   return undefined;
+}
+
+export function promptRunBlockReason(input: PromptRunPreflight): string | undefined {
+  if (input.isStreaming) return "The agent is already responding.";
+  if (!input.hasApiKey) return `Add a ${input.provider} API key in plugin settings before sending a prompt.`;
+  return spendCapBlockReason(input);
 }
 
 export function spendCapAbortReason(input: SpendCapEnforcementInput): string | undefined {
