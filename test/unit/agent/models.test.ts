@@ -384,6 +384,20 @@ describe("listOpenAICompatibleModels", () => {
     expect(captured.url).toBe("https://llm.example/api/models");
   });
 
+  it("lists models before the query of a pasted endpoint URL that carries one (#625 agent review)", async () => {
+    const captured: { url?: string } = {};
+    await listOpenAICompatibleModels("key", {
+      baseUrl: "https://host.example/v1/responses?api-version=2025-01-01",
+      apiFormat: "responses",
+      fetchImpl: (async (url: string) => {
+        captured.url = String(url);
+        return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
+      }) as unknown as typeof fetch,
+    });
+
+    expect(captured.url).toBe("https://host.example/v1/models?api-version=2025-01-01");
+  });
+
   it("lists models from the root of a pasted /responses endpoint (#587 S9)", async () => {
     const captured: { url?: string } = {};
     await listOpenAICompatibleModels("key", {

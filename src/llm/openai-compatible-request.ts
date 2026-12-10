@@ -116,7 +116,6 @@ function completionAsStream(text: string): { sse: string } | { problem: string }
   return { sse: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n` };
 }
 
-/** Status words pi-ai's Responses parser accepts; anything else is rewritten to `completed`. */
 /**
  * Content/summary parts for pi-ai's parser: pi-ai calls `.map` on them
  * without a guard, so a string becomes one part, a non-array becomes no
@@ -125,9 +124,12 @@ function completionAsStream(text: string): { sse: string } | { problem: string }
 function normalizeParts(parts: unknown, kind: "output_text" | "summary_text"): Array<Record<string, unknown>> {
   if (typeof parts === "string") return [{ type: kind, text: parts }];
   if (!Array.isArray(parts)) return [];
-  return parts.flatMap((part) =>
-    typeof part === "string" ? [{ type: kind, text: part }] : isRecord(part) ? [part] : [],
-  );
+  return parts.flatMap((part) => normalizePart(part, kind));
+}
+
+function normalizePart(part: unknown, kind: "output_text" | "summary_text"): Array<Record<string, unknown>> {
+  if (typeof part === "string") return [{ type: kind, text: part }];
+  return isRecord(part) ? [part] : [];
 }
 
 /**
@@ -184,17 +186,11 @@ function responsesAsStream(text: string): { sse: string } | { problem: string } 
   const rawStatus = typeof body.status === "string" ? body.status : undefined;
   const output = Array.isArray(body.output) ? body.output.map(normalizeOutputItem) : [];
   if (rawStatus === "failed" || (errorMessage !== undefined && body.object !== "response")) {
-    const error = isRecord(body.error) ? body.error : { code: "failed", message: errorMessage ?? "The gateway failed the response." };
-    const response: Record<string, unknown> = { ...body, object: "response", status: "failed", output, error };
-    return { sse: toSse([{ type: "response.created", response }, { type: "response.failed", response }]) };
+    return { sse: failedResponseSse(body, output, errorMessage, toSse) };
   }
-  if (rawStatus === "queued" || rawStatus === "in_progress") {
-    return { problem: `The gateway answered before the response was finished (status ${rawStatus}).` };
-  }
-  if (!Array.isArray(body.output)) return { problem: "The gateway answered 200 without a response output." };
-  const knownStatus = rawStatus === "completed" || rawStatus === "incomplete" || rawStatus === "cancelled";
-  if (!knownStatus && output.length === 0) return { problem: "The gateway answered 200 without a response output." };
-  const status = knownStatus ? rawStatus : "completed";
+  const problem = unfinishedProblem(body, rawStatus, output);
+  if (problem) return { problem };
+  const status = acceptedStatus(rawStatus);
   const response: Record<string, unknown> = {
     ...body,
     status,
@@ -213,6 +209,48 @@ function responsesAsStream(text: string): { sse: string } | { problem: string } 
   });
   events.push({ type: terminal, response });
   return { sse: toSse(events) };
+}
+
+/** The `response.created` + `response.failed` SSE for a failed/error body, carrying its error and usage. */
+function failedResponseSse(
+  body: Record<string, unknown>,
+  output: Array<Record<string, unknown>>,
+  errorMessage: string | undefined,
+  toSse: (events: Array<Record<string, unknown>>) => string,
+): string {
+  const error = isRecord(body.error) ? body.error : { code: "failed", message: errorMessage ?? "The gateway failed the response." };
+  const response: Record<string, unknown> = { ...body, object: "response", status: "failed", output, error };
+  return toSse([
+    { type: "response.created", response },
+    { type: "response.failed", response },
+  ]);
+}
+
+/**
+ * Why a body is not a finished answer, or undefined when it is one: still
+ * queued/in progress, no output array, or an unknown status with no output
+ * to show (treating those as completed would save an empty answer as done).
+ */
+function unfinishedProblem(
+  body: Record<string, unknown>,
+  rawStatus: string | undefined,
+  output: Array<Record<string, unknown>>,
+): string | undefined {
+  if (rawStatus === "queued" || rawStatus === "in_progress") {
+    return `The gateway answered before the response was finished (status ${rawStatus}).`;
+  }
+  if (!Array.isArray(body.output)) return "The gateway answered 200 without a response output.";
+  if (!isAcceptedStatus(rawStatus) && output.length === 0) return "The gateway answered 200 without a response output.";
+  return undefined;
+}
+
+function isAcceptedStatus(status: string | undefined): status is "completed" | "incomplete" | "cancelled" {
+  return status === "completed" || status === "incomplete" || status === "cancelled";
+}
+
+/** The status pi-ai accepts for a finished body; unknown/missing statuses read as completed. */
+function acceptedStatus(rawStatus: string | undefined): "completed" | "incomplete" | "cancelled" {
+  return isAcceptedStatus(rawStatus) ? rawStatus : "completed";
 }
 
 /** A string, or the text of an array of content parts. */

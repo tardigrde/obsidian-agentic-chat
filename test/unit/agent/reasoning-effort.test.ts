@@ -8,6 +8,7 @@ import {
   configureCapabilityProbe,
   gatewayCapabilities,
   HIT_TTL_MS,
+  joinUrlPath,
   markRejectedField,
   MISS_TTL_MS,
   onCapabilitiesChanged,
@@ -260,6 +261,18 @@ describe("the capability probe", () => {
     expect(serverRoot("https://llm.example/v1")).toBe("https://llm.example");
     expect(serverRoot("http://localhost:3000/api")).toBe("http://localhost:3000");
     expect(serverRoot("https://llm.example/litellm")).toBe("https://llm.example/litellm");
+    // A query on the base stays after the stripped pathname, not lost or glued to the path.
+    expect(serverRoot("https://llm.example/v1?api-version=2025-01-01")).toBe("https://llm.example?api-version=2025-01-01");
+  });
+
+  it("joins suffix paths before any base query (#625 agent review)", () => {
+    expect(joinUrlPath("https://llm.example/v1?api-version=2025-01-01", "/models")).toBe(
+      "https://llm.example/v1/models?api-version=2025-01-01",
+    );
+    expect(joinUrlPath("https://llm.example/v1?api-version=2025-01-01", "/model_group/info?model_group=m1")).toBe(
+      "https://llm.example/v1/model_group/info?api-version=2025-01-01&model_group=m1",
+    );
+    expect(joinUrlPath("https://llm.example/v1/", "/models")).toBe("https://llm.example/v1/models");
   });
 });
 

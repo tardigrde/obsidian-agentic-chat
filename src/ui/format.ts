@@ -167,6 +167,11 @@ export interface DetailedUsageOptions {
   priceUnknown?: boolean;
 }
 
+function costText(cost: number | undefined, priceUnknown: boolean | undefined): string {
+  if (priceUnknown) return "unknown (no price for this model)";
+  return typeof cost === "number" ? formatCost(cost) : "not reported by provider";
+}
+
 export function formatDetailedUsage(usage: Usage, options: DetailedUsageOptions = {}): Array<[string, string]> {
   const promptTokens = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
   const cacheHit = cacheHitPercent(usage);
@@ -183,7 +188,7 @@ export function formatDetailedUsage(usage: Usage, options: DetailedUsageOptions 
       "Prompt cache hit",
       cacheHit === null ? "not available yet" : `${cacheHit}% of prompt tokens in this session`,
     ],
-    ["Cost", options.priceUnknown ? "unknown (no price for this model)" : typeof cost === "number" ? formatCost(cost) : "not reported by provider"],
+    ["Cost", costText(cost, options.priceUnknown)],
   ];
 }
 

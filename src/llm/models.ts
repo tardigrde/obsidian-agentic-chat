@@ -3,7 +3,7 @@ import { type Model, type OpenRouterRouting, type ThinkingLevelMap } from "@eare
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { requestUrl } from "obsidian";
 import { FALLBACK_LEVELS, mergeCapabilities, type CapabilityAnswer, type CapabilitySource, type ModelCapabilities } from "./capabilities";
-import { gatewayCapabilities, rejectedFields, RESPONSES_REASONING_TOKEN } from "./capability-store";
+import { gatewayCapabilities, joinUrlPath, rejectedFields, RESPONSES_REASONING_TOKEN, trimTrailingSlashes } from "./capability-store";
 import { findCatalogModel, type CompactModelInfo } from "./pricing-cache";
 import { parseModelsPayload } from "./model-catalog";
 import { withTimeout } from "../utils/async";
@@ -371,7 +371,7 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
 }
 
 function normalizeBaseUrl(value: string, fallback: string): string {
-  return (value.trim() || fallback).replace(/\/+$/, "");
+  return trimTrailingSlashes(value.trim() || fallback);
 }
 
 export function buildOpenRouterRouting(privacy: PrivacySettings): OpenRouterRouting {
@@ -523,12 +523,12 @@ export async function listOpenAICompatibleModels(
 }
 
 function openAICompatibleModelsUrl(baseUrl: string, apiFormat: OpenAICompatibleApiFormat): string {
-  return `${normalizeOpenAICompatibleApiBaseUrl(baseUrl, apiFormat)}/models`;
+  return joinUrlPath(normalizeOpenAICompatibleApiBaseUrl(baseUrl, apiFormat), "/models");
 }
 
 /** The endpoint suffix a path ends with, and the path without it (trailing slashes ignored). */
 function endpointSuffix(path: string): { path: string; format?: OpenAICompatibleApiFormat } {
-  const trimmed = path.replace(/\/+$/, "");
+  const trimmed = trimTrailingSlashes(path);
   const lower = trimmed.toLowerCase();
   if (lower.endsWith("/responses")) return { path: trimmed.slice(0, -"/responses".length), format: "responses" };
   if (lower.endsWith("/chat/completions")) return { path: trimmed.slice(0, -"/chat/completions".length), format: "chat-completions" };
@@ -570,11 +570,11 @@ export function normalizeOpenAICompatibleApiBaseUrl(baseUrl: string, apiFormat: 
       // Rewrite the pathname in place (never `url.origin`, which would drop
       // any `user:password@` the pasted endpoint carried).
       url.pathname = suffix.path || "/";
-      return url.toString().replace(/\/+$/, "");
+      return trimTrailingSlashes(url.toString());
     }
     if (apiFormat !== "responses" && (url.pathname === "" || url.pathname === "/")) {
       url.pathname = "/api";
-      return url.toString().replace(/\/+$/, "");
+      return trimTrailingSlashes(url.toString());
     }
     return base;
   } catch {
