@@ -84,8 +84,12 @@ const DROPPABLE_BY_API: Readonly<Record<string, ReadonlyArray<{ match: string; d
   // A Responses 400 may name the payload field (`reasoning`) or the effort word
   // (`reasoning_effort 'none' is not supported`, measured on Meta #587): both
   // contain "reasoning". Dropping `reasoning` also drops `include`, which only
-  // asks for encrypted reasoning content the turn then does not need.
-  "openai-responses": [{ match: RESPONSES_REASONING_TOKEN, drop: ["reasoning", "include"] }],
+  // asks for encrypted reasoning content the turn then does not need. A gateway
+  // that refuses `include` itself names only that field, so it comes first.
+  "openai-responses": [
+    { match: "include", drop: ["include"] },
+    { match: RESPONSES_REASONING_TOKEN, drop: ["reasoning", "include"] },
+  ],
 };
 
 function droppableFor(api: string): ReadonlyArray<{ match: string; drop: readonly string[] }> {
@@ -196,6 +200,8 @@ export interface AgentStreamRuntimeOptions {
   getSettings: () => AgenticChatSettings;
   streamFn?: StreamFn;
   streamSimpleFn?: StreamSimpleFn;
+  /** Called once when a gateway first refuses a request field for a model (the thinking-off notice). */
+  onRejectedField?: (model: Model<Api>, token: string) => void;
 }
 
 /** Set by `scripts/build.mjs`: true only in the e2e build, never in a release. */
@@ -224,10 +230,12 @@ export class AgentStreamRuntime {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly injectedStreamFn?: StreamFn;
   private readonly streamSimpleFn: StreamSimpleFn;
+  private readonly onRejectedField?: (model: Model<Api>, token: string) => void;
 
   constructor(options: AgentStreamRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.injectedStreamFn = options.streamFn;
+    this.onRejectedField = options.onRejectedField;
     this.streamSimpleFn =
       options.streamSimpleFn ?? ((model, context, streamOptions) => sharedAgentModels().streamSimple(model, context, streamOptions));
   }
@@ -373,6 +381,9 @@ export class AgentStreamRuntime {
   ): RetryPlan | undefined {
     const classified = this.classifyOutcome(outcome, signal);
     if (!classified) return undefined;
+    // A billed failed attempt is never retried: the retry would pay for a
+    // second generation and discard the first attempt's billed cost.
+    if (outcome.kind === "result" && outcome.result.usage?.cost.totalFromProvider === true) return undefined;
     // A rejected-field retry is free (it spends no attempt budget and is
     // bounded by the droppable tokens: once marked, a token never fires
     // again), so it is allowed even on the last attempt.
@@ -382,7 +393,8 @@ export class AgentStreamRuntime {
         : rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api, payloadKeys);
     if (field) {
       // Retry at once without it, and leave it out for this model from now on.
-      markRejectedField(model.provider, model.baseUrl, model.id, model.api, field);
+      const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field);
+      if (first && field === RESPONSES_REASONING_TOKEN) this.onRejectedField?.(model, field);
       return { classified, delay: 0, free: true };
     }
     if (!shouldRetryStreamError(classified, outcome.hadContent, attempt, maxRetries, signal)) return undefined;

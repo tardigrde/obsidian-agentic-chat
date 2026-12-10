@@ -17,13 +17,21 @@ export { THINKING_LEVEL_ORDER };
  * when the model can turn reasoning off, then its effort levels. A model that
  * does not reason offers only `off`.
  */
+/**
+ * Whether a Responses gateway rejected the `reasoning` field for this model.
+ * One lookup shared by the menu and the built model, so they can never
+ * disagree about whether thinking is off.
+ */
+function responsesReasoningRejected(config: ModelConfig, baseUrl?: string): boolean {
+  if (config.provider !== "openai-compatible" || config.openaiCompatibleApiFormat !== "responses") return false;
+  const root = baseUrl ?? normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "responses");
+  return rejectedFields(config.provider, root, config.modelId, "openai-responses").has(RESPONSES_REASONING_TOKEN);
+}
+
 export function thinkingChoices(config: ModelConfig): ThinkingChoice[] {
   // A Responses gateway that rejected `reasoning` is built with reasoning off
   // (see buildModel), so the menu mirrors the model and offers only `off` (#587).
-  if (config.provider === "openai-compatible" && config.openaiCompatibleApiFormat === "responses") {
-    const baseUrl = normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "responses");
-    if (rejectedFields(config.provider, baseUrl, config.modelId, "openai-responses").has(RESPONSES_REASONING_TOKEN)) return ["off"];
-  }
+  if (responsesReasoningRejected(config)) return ["off"];
   const support = thinkingSupport(config.provider, modelCapabilities(config));
   if (!support.reasoning) return ["off"];
   return ["default", ...(support.offValue ? (["off"] as const) : []), ...support.levels];
@@ -320,11 +328,10 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
     // A gateway that rejected `reasoning` (the Meta 400 names `reasoning_effort`,
     // see stream-runtime) is built without reasoning, as Chat Completions turns
     // reasoning_effort off through its compat flag (#587).
-    const rejected = rejectedFields(config.provider, baseUrl, config.modelId, "openai-responses");
     const model: Model<"openai-responses"> = {
       ...shared,
       api: "openai-responses",
-      reasoning: support.reasoning && !rejected.has(RESPONSES_REASONING_TOKEN),
+      reasoning: support.reasoning && !responsesReasoningRejected(config, baseUrl),
       provider: config.provider,
       baseUrl,
       cost: shared.cost,
@@ -335,7 +342,6 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
       // compat field stays at the library default.
       compat: {
         supportsDeveloperRole: false,
-        supportsMaxOutputTokens: true,
       },
     };
     return model;
@@ -507,7 +513,7 @@ export async function listOpenAICompatibleModels(
   apiKey: string,
   options: {
     baseUrl: string;
-    apiFormat?: OpenAICompatibleApiFormat;
+    apiFormat: OpenAICompatibleApiFormat;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
   },
@@ -516,15 +522,16 @@ export async function listOpenAICompatibleModels(
   return fetchModelListCatalog(url, apiKey, options);
 }
 
-function openAICompatibleModelsUrl(baseUrl: string, apiFormat?: OpenAICompatibleApiFormat): string {
+function openAICompatibleModelsUrl(baseUrl: string, apiFormat: OpenAICompatibleApiFormat): string {
   return `${normalizeOpenAICompatibleApiBaseUrl(baseUrl, apiFormat)}/models`;
 }
 
 /** The endpoint suffix a path ends with, and the path without it (trailing slashes ignored). */
 function endpointSuffix(path: string): { path: string; format?: OpenAICompatibleApiFormat } {
   const trimmed = path.replace(/\/+$/, "");
-  if (/\/responses$/i.test(trimmed)) return { path: trimmed.slice(0, -"/responses".length), format: "responses" };
-  if (/\/chat\/completions$/i.test(trimmed)) return { path: trimmed.slice(0, -"/chat/completions".length), format: "chat-completions" };
+  const lower = trimmed.toLowerCase();
+  if (lower.endsWith("/responses")) return { path: trimmed.slice(0, -"/responses".length), format: "responses" };
+  if (lower.endsWith("/chat/completions")) return { path: trimmed.slice(0, -"/chat/completions".length), format: "chat-completions" };
   return { path: trimmed };
 }
 
@@ -554,12 +561,17 @@ export function apiFormatFromBaseUrl(baseUrl: string): OpenAICompatibleApiFormat
  * Only the pathname is examined; a query string or hash is preserved. The
  * stored base URL stays as typed; this runs at use time.
  */
-export function normalizeOpenAICompatibleApiBaseUrl(baseUrl: string, apiFormat?: OpenAICompatibleApiFormat): string {
+export function normalizeOpenAICompatibleApiBaseUrl(baseUrl: string, apiFormat: OpenAICompatibleApiFormat): string {
   const base = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL);
   try {
     const url = new URL(base);
     const suffix = endpointSuffix(url.pathname);
-    if (suffix.format) return `${url.origin}${suffix.path}${url.search}${url.hash}`;
+    if (suffix.format) {
+      // Rewrite the pathname in place (never `url.origin`, which would drop
+      // any `user:password@` the pasted endpoint carried).
+      url.pathname = suffix.path || "/";
+      return url.toString().replace(/\/+$/, "");
+    }
     if (apiFormat !== "responses" && (url.pathname === "" || url.pathname === "/")) {
       url.pathname = "/api";
       return url.toString().replace(/\/+$/, "");

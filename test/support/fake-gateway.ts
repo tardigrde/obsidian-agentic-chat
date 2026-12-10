@@ -70,6 +70,8 @@ export interface Quirks {
   failed?: boolean;
   /** Responses only: the reasoning `output_item.done` omits `encrypted_content`; only the terminal response carries it. */
   reasoningDoneWithoutEncrypted?: boolean;
+  /** Responses only: error message of a `failed` response (default "the gateway failed the response"). */
+  failedMessage?: string;
 }
 
 /**
@@ -366,7 +368,7 @@ function responsesBody(turn: ContentTurn, model: string, quirks: Quirks): Record
     output,
     usage,
     ...(status === "incomplete" ? { incomplete_details: { reason: "max_output_tokens" } } : {}),
-    ...(status === "failed" ? { error: { code: "server_error", message: "the gateway failed the response" } } : {}),
+    ...(status === "failed" ? { error: { code: "server_error", message: quirks.failedMessage ?? "the gateway failed the response" } } : {}),
   };
 }
 

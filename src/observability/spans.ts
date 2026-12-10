@@ -93,6 +93,8 @@ export function addAssistantModelAttributes(
 ): void {
   if (message.role !== "assistant") return;
   span.attributes["gen_ai.system"] = message.provider;
+  // One provider id can serve two wire formats (#587): record which one ran.
+  span.attributes["agentic.api"] = message.api;
   span.attributes["gen_ai.request.model"] = message.model;
   span.attributes["langfuse.observation.model.name"] = message.responseModel || message.model;
   span.attributes["agentic.stop_reason"] = message.stopReason;
@@ -111,7 +113,10 @@ export function addAssistantUsageAttributes(span: MutableSpan, message: AgentMes
   span.attributes["gen_ai.usage.total_tokens"] = usage.totalTokens;
   span.attributes["gen_ai.usage.cost"] = usage.cost.total;
   span.attributes["langfuse.observation.usage_details"] = JSON.stringify(usageDetails(usage));
-  span.attributes["langfuse.observation.cost_details"] = JSON.stringify(usage.cost);
+  // A provider-reported total has no honest input/output split: export only the total.
+  span.attributes["langfuse.observation.cost_details"] = JSON.stringify(
+    usage.cost.totalFromProvider ? { total: usage.cost.total } : usage.cost,
+  );
 }
 
 function usageDetails(usage: Usage): Record<string, number> {
@@ -120,6 +125,7 @@ function usageDetails(usage: Usage): Record<string, number> {
     output: usage.output,
     cacheRead: usage.cacheRead,
     cacheWrite: usage.cacheWrite,
+    ...(usage.reasoning ? { reasoning: usage.reasoning } : {}),
     total: usage.totalTokens,
   };
 }

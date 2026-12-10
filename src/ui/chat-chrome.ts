@@ -143,14 +143,20 @@ export class ChatChrome {
     if (error && !service.isStreaming()) this.deps.elements.statusEl().setText("");
   }
 
-  /** The session total in the composer bar, subagents included (U4 #8). */
+  /** The session total in the composer bar, subagents included (U4 #8). An unknown price shows `$?`, never `$0.00`. */
   private syncSessionCost(): void {
-    const usage = this.deps.service().getSessionUsage();
-    const cost = usage.cost?.total ?? 0;
-    const text = formatCost(cost);
+    const service = this.deps.service();
+    const usage = service.getSessionUsage();
+    const priceUnknown = service.isSessionPriceUnknown();
+    const text = priceUnknown ? "$?" : formatCost(usage.cost?.total ?? 0);
     const el = this.deps.elements.sessionCostEl();
     if (el.textContent !== text) el.setText(text);
-    el.setAttr("title", `Session cost ${text} · ${formatTokensCompact(usage.totalTokens ?? 0)} tokens (subagents included)`);
+    el.setAttr(
+      "title",
+      priceUnknown
+        ? `Price unknown for ${activeModelId(this.deps.plugin.settings)}: the spend limits cannot count this conversation · ${formatTokensCompact(usage.totalTokens ?? 0)} tokens (subagents included)`
+        : `Session cost ${text} · ${formatTokensCompact(usage.totalTokens ?? 0)} tokens (subagents included)`,
+    );
   }
 
   /** Context ring + percent in the toolbar; hidden until usage is known. */

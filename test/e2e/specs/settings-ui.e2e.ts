@@ -326,17 +326,20 @@ describe("agentic-chat settings UI", function () {
       timeoutMsg: "The API format dropdown did not switch to Responses after the paste",
     });
 
-    // Choosing Chat Completions persists; a pasted /chat/completions endpoint keeps it.
-    await setSettingSelect("API format", "chat-completions");
-    await waitForAgenticChatSetting((settings) => {
-      const snapshot = settings as unknown as SettingsSnapshot;
-      return snapshot.openaiCompatibleApiFormat === "chat-completions";
-    }, "Choosing Chat Completions did not persist");
+    // A pasted /chat/completions endpoint switches back: the dropdown was Responses,
+    // so only the switch in setControlValue can move it to Chat Completions.
     await setSettingText("Base URL", "https://llm.example/v1/chat/completions");
     await browser.waitUntil(async () => (await readSettingSelect("API format")) === "chat-completions", {
       timeout: 5_000,
-      timeoutMsg: "The API format dropdown did not stay on Chat Completions after the paste",
+      timeoutMsg: "The API format dropdown did not switch to Chat Completions after the paste",
     });
+
+    // Choosing Responses in the dropdown persists.
+    await setSettingSelect("API format", "responses");
+    await waitForAgenticChatSetting((settings) => {
+      const snapshot = settings as unknown as SettingsSnapshot;
+      return snapshot.openaiCompatibleApiFormat === "responses";
+    }, "Choosing Responses in the dropdown did not persist");
 
     // Back to Responses by endpoint, and the stored data.json carries the new key.
     await setSettingText("Base URL", "https://api.meta.ai/v1/responses");

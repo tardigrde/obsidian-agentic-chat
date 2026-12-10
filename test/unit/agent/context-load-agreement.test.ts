@@ -8,6 +8,7 @@ import { agentContextOverheadTokens, agentContextReadout } from "../../../src/ag
 import { estimateToolDefinitionTokens } from "../../../src/agent/tool-schema-tokens";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
+import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { managerCompactionTarget } from "../../helpers/compaction-target";
 
@@ -64,6 +65,7 @@ async function runtime(messages: AgentMessage[] = []): Promise<AgentCompactionRu
   return new AgentCompactionRuntime({
     getSettings: () => settings,
     session: managerCompactionTarget(manager),
+    buildStreamFn: () => new AgentStreamRuntime({ getSettings: () => settings }).buildStreamFn(),
     summarize: async () => "Summary of earlier turns.",
   });
 }

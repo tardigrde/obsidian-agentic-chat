@@ -67,20 +67,12 @@
     "new": "  const map: ThinkingLevelMap = { off: support.offValue ?? \"none\" };"
   },
   {
-    "id": "RESPONSES-fetch-forces-one-answer",
-    "claim": "NONE",
-    "bug": "The Responses fetch forces `stream: false` like Chat Completions, so the request no longer asks for the SSE stream the Responses client is built for: streaming-only Responses gateways fail every turn, and a gateway that honours `stream: false` is rescued only by the JSON-response converter.",
-    "path": "src/llm/openai-compatible-request.ts",
-    "old": "        body: typeof init?.body === \"string\" ? (isResponses ? init.body : oneAnswerBody(init.body)) : undefined,",
-    "new": "        body: typeof init?.body === \"string\" ? oneAnswerBody(init.body) : undefined,"
-  },
-  {
     "id": "RESPONSES-billed-cost-skipped",
     "claim": "NONE",
     "bug": "The Responses wrapper skips OpenRouter's billed cost, so an OpenRouter host over /responses records the catalog estimate (measured 3.7x too low) and the spend cap stops the turn far too late.",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "      captured.reported = reportedCostFromBody(await readWithAbort(response.clone().text(), init?.signal ?? undefined)) ?? captured.reported;",
-    "new": "      captured.reported = captured.reported;"
+    "old": "    captured.reported = data.response.usage as unknown as OpenRouterUsageAccounting;",
+    "new": "    captured.reported = captured.reported;"
   },
   {
     "id": "RESPONSES-rejected-key-no-api",

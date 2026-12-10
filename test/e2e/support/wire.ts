@@ -17,6 +17,8 @@ export interface UseGatewayOptions {
   basePath?: string;
   /** The OpenAI-compatible API format (`chat-completions` default, or `responses` #587). */
   apiFormat?: "chat-completions" | "responses";
+  /** List no priced models: the model's price stays unknown (the `$?` composer case, #625). */
+  unpriced?: boolean;
   /** The mutating-tool policy. */
   approval?: "ask" | "allow" | "deny";
   /** Start a new chat after the setup. Default true. */
@@ -25,7 +27,7 @@ export interface UseGatewayOptions {
 
 export async function useGateway(turns: GatewayTurn[], options: UseGatewayOptions = {}): Promise<FakeGateway> {
   await closeGateway();
-  const gateway = new FakeGateway(turns, { models: PRICED });
+  const gateway = new FakeGateway(turns, { models: options.unpriced ? [] : PRICED });
   const served = await listenGateway(gateway);
   close = served.close;
   await browser.executeObsidian(

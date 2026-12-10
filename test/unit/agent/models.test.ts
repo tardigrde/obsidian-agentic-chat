@@ -340,6 +340,7 @@ describe("listOpenAICompatibleModels", () => {
     const captured: { url?: string } = {};
     const models = await listOpenAICompatibleModels("key", {
       baseUrl: "https://llm.example/api/",
+      apiFormat: "chat-completions",
       fetchImpl: (async (url: string) => {
         captured.url = String(url);
         return {
@@ -373,6 +374,7 @@ describe("listOpenAICompatibleModels", () => {
     const captured: { url?: string } = {};
     await listOpenAICompatibleModels("key", {
       baseUrl: "https://llm.example/api/chat/completions",
+      apiFormat: "chat-completions",
       fetchImpl: (async (url: string) => {
         captured.url = String(url);
         return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
@@ -386,6 +388,7 @@ describe("listOpenAICompatibleModels", () => {
     const captured: { url?: string } = {};
     await listOpenAICompatibleModels("key", {
       baseUrl: "https://api.meta.ai/v1/responses",
+      apiFormat: "responses",
       fetchImpl: (async (url: string) => {
         captured.url = String(url);
         return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
@@ -399,6 +402,7 @@ describe("listOpenAICompatibleModels", () => {
     const captured: { url?: string } = {};
     await listOpenAICompatibleModels("key", {
       baseUrl: "https://openwebui.example.com/",
+      apiFormat: "chat-completions",
       fetchImpl: (async (url: string) => {
         captured.url = String(url);
         return { status: 200, json: async () => ({ data: [] }) } as unknown as Response;
@@ -567,18 +571,23 @@ describe("API format heal and base URL suffix (#587 S1-S2)", () => {
   it("reads only the pathname: a query names nothing, a real query on an endpoint still counts", () => {
     expect(apiFormatFromBaseUrl("https://host.example/v1/responses?api-version=2025-01-01")).toBe("responses");
     expect(apiFormatFromBaseUrl("https://host.example/v1?next=/responses")).toBeUndefined();
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/v1/responses?api-version=2025-01-01")).toBe(
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/v1/responses?api-version=2025-01-01", "chat-completions")).toBe(
       "https://host.example/v1?api-version=2025-01-01",
     );
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/v1?next=/responses")).toBe("https://host.example/v1?next=/responses");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/v1?next=/responses", "chat-completions")).toBe("https://host.example/v1?next=/responses");
+  });
+
+  it("keeps userinfo from a pasted endpoint URL (#625 review)", () => {
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://u:p@h.example/v1/chat/completions", "chat-completions")).toBe("https://u:p@h.example/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://u:p@h.example/v1/responses", "responses")).toBe("https://u:p@h.example/v1");
   });
 
   it("strips a pasted endpoint suffix and keeps its own root (no /api added)", () => {
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/responses")).toBe("https://api.meta.ai/v1");
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/responses/")).toBe("https://api.meta.ai/v1");
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/Responses")).toBe("https://api.meta.ai/v1");
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/responses")).toBe("https://host.example");
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/chat/completions")).toBe("https://host.example");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/responses", "chat-completions")).toBe("https://api.meta.ai/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/responses/", "chat-completions")).toBe("https://api.meta.ai/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://api.meta.ai/v1/Responses", "chat-completions")).toBe("https://api.meta.ai/v1");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/responses", "chat-completions")).toBe("https://host.example");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example/chat/completions", "chat-completions")).toBe("https://host.example");
   });
 });
 
@@ -596,7 +605,8 @@ describe("buildModel — OpenAI-compatible Responses format (#587 S6)", () => {
     expect(model.api).toBe("openai-responses");
     expect(model.provider).toBe("openai-compatible");
     expect(model.baseUrl).toBe("https://api.meta.ai/v1");
-    expect(compatOf(model)).toEqual({ supportsDeveloperRole: false, supportsMaxOutputTokens: true });
+    // Only the developer-role flag differs from the library defaults.
+    expect(compatOf(model)).toEqual({ supportsDeveloperRole: false });
     // Unknown context and price stay unknown, as for a completions gateway.
     expect(model.contextWindow).toBe(0);
     expect(model.maxTokens).toBe(0);
@@ -630,7 +640,7 @@ describe("buildModel — OpenAI-compatible Responses format (#587 S6)", () => {
     expect(model.baseUrl).toBe("https://host.example");
     // The model list follows the same root.
     expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example", "responses")).toBe("https://host.example");
-    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example")).toBe("https://host.example/api");
+    expect(normalizeOpenAICompatibleApiBaseUrl("https://host.example", "chat-completions")).toBe("https://host.example/api");
   });
 
   it("offers default, low, medium, high and no off for an unknown Responses gateway model", () => {

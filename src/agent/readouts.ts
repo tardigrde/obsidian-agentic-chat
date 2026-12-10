@@ -1,14 +1,7 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
-import type { Api, Model } from "@earendil-works/pi-ai";
 import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
-import { isPricingUnknown } from "../llm/pricing-cache";
 import { estimateContextUsage, isSummaryMessage } from "./compaction";
-import {
-  DEFAULT_EXPECTED_OUTPUT_TOKENS,
-  estimateRequestCost,
-  hasPricing,
-  type RequestCostEstimate,
-} from "./cost";
+import { DEFAULT_EXPECTED_OUTPUT_TOKENS } from "./cost";
 import { estimateToolDefinitionTokens } from "./tool-schema-tokens";
 
 export interface ContextLoadInput {
@@ -219,33 +212,4 @@ export function contextFraction(
 
 export function compactionCount(messages: AgentMessage[]): number {
   return messages.filter(isSummaryMessage).length;
-}
-
-export function estimateNextCostReadout(params: {
-  messages: AgentMessage[];
-  model: Model<Api> | undefined;
-  systemPrompt: string;
-  tools?: readonly AgentTool[];
-}): RequestCostEstimate | undefined {
-  const { messages, model, systemPrompt, tools } = params;
-  if (!model) return undefined;
-  const load = estimateContextLoad({
-    messages,
-    systemPrompt,
-    tools,
-    reserveTokens: expectedOutputTokens(),
-  });
-  const estimate = estimateRequestCost({
-    inputTokens: load.inputTokens,
-    outputTokens: load.reserveTokens,
-    cost: model.cost,
-  });
-  if (!hasPricing(model.cost)) {
-    // Ollama is known-free (provider === "ollama"); others with zero cost may be unknown.
-    if (model.provider !== "ollama" && isPricingUnknown(model.provider as "openrouter" | "openai-compatible", model.id)) {
-      return { ...estimate, isUnknown: true };
-    }
-    return undefined;
-  }
-  return estimate;
 }

@@ -209,20 +209,6 @@ describe("settings — OpenAI-compatible provider", () => {
     expect(mergeSettings({} as never).openaiCompatibleApiFormat).toBe("chat-completions");
   });
 
-  it("infers a missing or invalid API format from a stored endpoint base URL (#587 review F1)", () => {
-    expect(mergeSettings({ openaiCompatibleBaseUrl: "https://api.meta.ai/v1/responses" }).openaiCompatibleApiFormat).toBe("responses");
-    expect(
-      mergeSettings({ openaiCompatibleApiFormat: "foo" as never, openaiCompatibleBaseUrl: "https://api.meta.ai/v1/responses" })
-        .openaiCompatibleApiFormat,
-    ).toBe("responses");
-    // A valid stored format always wins over the URL.
-    expect(
-      mergeSettings({ openaiCompatibleApiFormat: "chat-completions", openaiCompatibleBaseUrl: "https://api.meta.ai/v1/responses" })
-        .openaiCompatibleApiFormat,
-    ).toBe("chat-completions");
-    expect(mergeSettings({ openaiCompatibleBaseUrl: "https://llm.example/v1" }).openaiCompatibleApiFormat).toBe("chat-completions");
-  });
-
   it("keeps the API format through a save and load round trip (#587)", () => {
     const once = mergeSettings({ openaiCompatibleApiFormat: "responses" });
     expect(mergeSettings(once).openaiCompatibleApiFormat).toBe("responses");

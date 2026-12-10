@@ -288,7 +288,7 @@ export function openAICompatibleDefinitions(
       // Neutral: the placeholder can be read as the field's name, so it must
       // not look like a saved value (chaos A16).
       placeholder: "https://gateway.example.com/v1",
-      desc: "Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api.",
+      desc: "Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api for Chat Completions; with Responses, enter the full API base (for example http://localhost:3000/api).",
       validate: validateRequiredHttpUrl,
     }),
     controlDef(

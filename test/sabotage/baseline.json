@@ -62,7 +62,6 @@
     "READ-memo-ignores-mtime",
     "RESPONSES-billed-cost-skipped",
     "RESPONSES-default-sends-effort",
-    "RESPONSES-fetch-forces-one-answer",
     "RESPONSES-rejected-key-no-api",
     "RETRY-statuscode",
     "SEARCH-content-private",

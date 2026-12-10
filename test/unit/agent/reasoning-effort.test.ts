@@ -344,6 +344,10 @@ describe("rejected reasoning on a Responses gateway (#587 S7)", () => {
     expect(withoutRejectedFields(payload, new Set(["reasoning"]), "openai-responses")).toEqual({ model: "muse-ember-1.1", stream: true });
     expect(withoutRejectedFields(payload, new Set(["reasoning_effort"]), "openai-completions")).toEqual(payload);
     expect(payloadKeysDroppedBy("reasoning", "openai-responses")).toEqual(["reasoning", "include"]);
+    // A gateway refusing `include` itself names only that field.
+    const includeRefused = classifyError(new Error("400 Unrecognized request argument supplied: include"));
+    expect(rejectedFieldIn(includeRefused, new Set(), "openai-responses", new Set(["include", "reasoning"]))).toBe("include");
+    expect(rejectedFieldIn(includeRefused, new Set(), "openai-responses", new Set(["model", "input"]))).toBeUndefined();
   });
 
   it("matches case-insensitively, searches the untruncated detail, and only fires for a field actually sent", () => {

@@ -34,10 +34,10 @@ function passthroughAuth(name: string): ProviderAuth {
  */
 export function createAgentModels(): Models {
   const models = createModels();
-  // The built-in OpenRouter provider speaks Chat Completions only. OpenRouter
-  // also serves the Responses API (/api/v1/responses); support for it is
-  // wanted later: see #624. Until then, reach it through the
-  // OpenAI-compatible provider with API format Responses (#587).
+  // The built-in OpenRouter provider speaks Chat Completions only. Responses
+  // on OpenRouter is #624; it must keep the privacy routing (zdr,
+  // data_collection), which pi-ai sends only on Completions — the
+  // OpenAI-compatible provider with an OpenRouter URL does not send it.
   models.setProvider(openrouterProvider());
   models.setProvider(
     createProvider({

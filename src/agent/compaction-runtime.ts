@@ -10,7 +10,6 @@ import {
 } from "../settings-schema";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { resolveTurnModel, type AgentModel } from "../llm/models";
-import { AgentStreamRuntime } from "./stream-runtime";
 import type { SessionBinding } from "./session-actions";
 import { addUsage, emptyUsage, sumAssistantUsage } from "./usage";
 import {
@@ -176,7 +175,8 @@ type SummaryResult =
 export interface AgentCompactionRuntimeOptions {
   getSettings: () => AgenticChatSettings;
   session: CompactionTarget;
-  buildStreamFn?: () => StreamFn;
+  /** The turn stream function (retries, proxy, rejected fields). Required: compaction must never bypass it. */
+  buildStreamFn: () => StreamFn;
   summarize?: SummarizeFn;
 }
 
@@ -196,10 +196,7 @@ export class AgentCompactionRuntime {
   constructor(options: AgentCompactionRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.session = options.session;
-    // The fallback goes through the same runtime as a turn (retries, proxy,
-    // rejected fields), never a bare provider call (#587 correctness review).
-    const fallback = new AgentStreamRuntime({ getSettings: options.getSettings });
-    this.buildStreamFn = options.buildStreamFn ?? (() => fallback.buildStreamFn());
+    this.buildStreamFn = options.buildStreamFn;
     this.injectedSummarize = options.summarize;
   }
 

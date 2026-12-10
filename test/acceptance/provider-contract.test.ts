@@ -200,9 +200,10 @@ describe("provider contract: recorded OpenRouter answers (scripts/record-gateway
   });
 });
 
-/** The two transports: Obsidian's requestUrl (OpenAI-compatible) and fetch (OpenRouter). */
+/** The transports: Obsidian's requestUrl (OpenAI-compatible, both wire formats) and fetch (OpenRouter). */
 const TRANSPORTS = [
   ["openai-compatible (requestUrl)", {}],
+  ["openai-compatible Responses (requestUrl)", { openaiCompatibleApiFormat: "responses" as const }],
   ["openrouter (fetch)", { provider: "openrouter" as const }],
 ] as const;
 
@@ -273,7 +274,7 @@ describe("provider contract: Responses gateway (#587)", () => {
     const [request] = run.gateway.chatRequests;
     expect(request?.path).toBe("/v1/responses");
     expect(request?.headers.authorization).toBe("Bearer test-key");
-    expect(request?.body?.stream).toBe(true);
+    expect(request?.body?.stream).toBe(false);
     expect(request?.body).not.toHaveProperty("max_output_tokens");
     // The headline Meta case: the Default choice sends no reasoning field at all.
     expect(request?.body).not.toHaveProperty("reasoning");
@@ -283,10 +284,13 @@ describe("provider contract: Responses gateway (#587)", () => {
 
   it("runs a tool call, then replays function_call_output and the reasoning item on turn two", async () => {
     const run = await runWireTurn({
-      turns: [tool("current_time", { timezone: "UTC" }, { reasoning: "checking the time" }), text("It is noon in UTC.")],
+      turns: [tool("current_time", { timezone: "UTC" }, { reasoning: "checking the time", quirks: { alwaysStream: true } }), text("It is noon in UTC.")],
       settings: RESPONSES_SETTINGS,
     });
     expect(run.answer.text).toBe("It is noon in UTC.");
+    expect(run.gateway.chatRequests[0]?.body?.tools).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: "function", name: "current_time" })]),
+    );
     expect(run.gateway.chatRequests).toHaveLength(2);
     const input = run.gateway.chatRequests[1]?.body?.input as Array<Record<string, unknown>>;
     expect(input.some((item) => item.type === "function_call_output" && item.call_id === "call_1")).toBe(true);
@@ -296,7 +300,7 @@ describe("provider contract: Responses gateway (#587)", () => {
   it("replays encrypted reasoning backfilled from the terminal response when the done item omits it", async () => {
     const run = await runWireTurn({
       turns: [
-        tool("current_time", { timezone: "UTC" }, { reasoning: "checking the time", quirks: { reasoningDoneWithoutEncrypted: true } }),
+        tool("current_time", { timezone: "UTC" }, { reasoning: "checking the time", quirks: { reasoningDoneWithoutEncrypted: true, alwaysStream: true } }),
         text("It is noon in UTC."),
       ],
       settings: RESPONSES_SETTINGS,
@@ -312,7 +316,7 @@ describe("provider contract: Responses gateway (#587)", () => {
       turns: [text("json only", { quirks: { jsonOnly: true }, usage: { prompt_tokens: 300, completion_tokens: 30 } })],
       settings: RESPONSES_SETTINGS,
     });
-    expect(run.gateway.chatRequests[0]?.body?.stream).toBe(true);
+    expect(run.gateway.chatRequests[0]?.body?.stream).toBe(false);
     expect(run.answer.text).toBe("json only");
     expect(run.usage.input).toBe(300);
     expect(run.usage.output).toBe(30);
@@ -320,7 +324,7 @@ describe("provider contract: Responses gateway (#587)", () => {
 
   it("response.incomplete keeps the partial text and stops for length", async () => {
     const run = await runWireTurn({
-      turns: [text("truncated answer", { quirks: { incomplete: true } })],
+      turns: [text("truncated answer", { quirks: { incomplete: true, alwaysStream: true } })],
       settings: RESPONSES_SETTINGS,
     });
     expect(run.answer.text).toBe("truncated answer");
@@ -329,7 +333,7 @@ describe("provider contract: Responses gateway (#587)", () => {
 
   it("response.failed shows the gateway's error message", async () => {
     const run = await runWireTurn({
-      turns: [text("never shown", { quirks: { failed: true } })],
+      turns: [text("never shown", { quirks: { failed: true, alwaysStream: true } })],
       settings: RESPONSES_SETTINGS,
     });
     expect(run.answer.errorMessage).toMatch(/failed the response/);
@@ -353,9 +357,9 @@ describe("provider contract: Responses gateway (#587)", () => {
   it("a stream with no terminal event fails with a visible error, never an empty answer", async () => {
     const run = await runWireTurn({
       turns: [
-        text("partial", { quirks: { noCompleted: true } }),
-        text("partial", { quirks: { noCompleted: true } }),
-        text("partial", { quirks: { noCompleted: true } }),
+        text("partial", { quirks: { noCompleted: true, alwaysStream: true } }),
+        text("partial", { quirks: { noCompleted: true, alwaysStream: true } }),
+        text("partial", { quirks: { noCompleted: true, alwaysStream: true } }),
       ],
       settings: RESPONSES_SETTINGS,
     });
@@ -426,6 +430,43 @@ describe("provider contract: Responses gateway (#587)", () => {
     expect(run.gateway.chatRequests[0]?.path).toBe("/api/v1/responses");
     expect(run.answer.text).toBe("billed");
     expect(run.usage.cost.total).toBeCloseTo(0.00123, 12);
+  });
+
+  it("never retries a billed failed attempt: its cost lands in the session, once (#625 review)", async () => {
+    const run = await runWireTurn({
+      turns: [
+        text("never shown", {
+          usage: { prompt_tokens: 1000, completion_tokens: 100, cost: 0.002, isByok: false },
+          quirks: { failed: true, alwaysStream: true, failedMessage: "upstream connect error or disconnect/reset before headers" },
+        }),
+        text("must not be asked for"),
+      ],
+      settings: {
+        openaiCompatibleApiFormat: "responses",
+        openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1",
+        openaiCompatibleModel: "deepseek/deepseek-v4.1-flash-1017",
+      },
+    });
+    expect(run.gateway.chatRequests).toHaveLength(1);
+    expect(run.answer.errorMessage).toMatch(/upstream connect error/);
+    expect(run.usage.cost.total).toBeCloseTo(0.002, 12);
+  });
+
+  it("retries an in-band streamed error before any content, as the same failure over HTTP would be (#625 review)", async () => {
+    const run = await runWireTurn({
+      turns: [
+        {
+          kind: "raw",
+          status: 200,
+          contentType: "text/event-stream",
+          body: 'event: error\ndata: {"type":"error","code":"server_error","message":"The engine is currently overloaded"}\n\n',
+        },
+        text("after the overload"),
+      ],
+      settings: RESPONSES_SETTINGS,
+    });
+    expect(run.gateway.chatRequests).toHaveLength(2);
+    expect(run.answer.text).toBe("after the overload");
   });
 });
 

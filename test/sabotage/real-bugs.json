@@ -5,7 +5,7 @@
     "fix": "9b2a071f (#562)",
     "bug": "a pasted https://host/chat/completions endpoint is kept whole, so the client appends /chat/completions again (404)",
     "path": "src/llm/models.ts",
-    "old": "    if (suffix.format) return `${url.origin}${suffix.path}${url.search}${url.hash}`;",
+    "old": "    if (suffix.format) {\n      // Rewrite the pathname in place (never `url.origin`, which would drop\n      // any `user:password@` the pasted endpoint carried).\n      url.pathname = suffix.path || \"/\";\n      return url.toString().replace(/\\/+$/, \"\");\n    }",
     "new": ""
   },
   {

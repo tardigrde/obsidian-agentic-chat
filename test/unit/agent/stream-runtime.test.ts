@@ -328,7 +328,49 @@ describe("AgentStreamRuntime", () => {
     expect(message.errorMessage).toBeUndefined();
   });
 
-  it("sends a Responses model through the proxy with stream kept (#587 S5)", async () => {
+  it("notices a refused reasoning field only once per model (#625 review)", async () => {
+    const notified: string[] = [];
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      const failFirst = calls === 1;
+      queueMicrotask(() => {
+        if (failFirst) {
+          inner.end({
+            role: "assistant",
+            content: [],
+            stopReason: "error",
+            errorMessage: '400: {"error":{"message":"reasoning_effort \'none\' is not supported for model"}}',
+          } as never);
+        } else {
+          inner.end({ role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" } as never);
+        }
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({
+      getSettings: () => settings(),
+      streamSimpleFn,
+      onRejectedField: (model, token) => notified.push(`${model.id}:${token}`),
+    });
+    const model = buildModel({
+      provider: "openai-compatible",
+      modelId: "notice-model",
+      privacy: { denyDataCollection: false, requireZDR: false, allowFallbacks: true },
+      ollamaBaseUrl: "http://localhost:11434",
+      openaiCompatibleBaseUrl: "https://llm.example/v1",
+      openaiCompatibleApiFormat: "responses",
+    });
+    const context = normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] });
+    const first = await runtime.buildStreamFn()(model, context, { apiKey: "k", maxRetries: 2 });
+    await first.result();
+    const second = await runtime.buildStreamFn()(model, context, { apiKey: "k", maxRetries: 2 });
+    await second.result();
+    expect(notified).toEqual(["notice-model:reasoning"]);
+  });
+
+  it("sends a Responses model through the proxy asking for one JSON answer (#587)", async () => {
     proxied.requests.length = 0;
     const runtime = new AgentStreamRuntime({
       getSettings: () => settings({ network: { proxyUrl: "http://proxy.example:3128", noProxy: "" } }),
@@ -349,7 +391,7 @@ describe("AgentStreamRuntime", () => {
     const message = await result.result();
 
     expect(proxied.requests[0]?.url).toBe("https://llm.example/v1/responses");
-    expect(JSON.parse(proxied.requests[0]?.body ?? "{}")).toMatchObject({ stream: true, reasoning: { effort: "high" } });
+    expect(JSON.parse(proxied.requests[0]?.body ?? "{}")).toMatchObject({ stream: false, reasoning: { effort: "high" } });
     expect(message.errorMessage).toBeUndefined();
     expect(message.content).toEqual([expect.objectContaining({ type: "text", text: "ok" })]);
   });

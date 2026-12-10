@@ -35,3 +35,13 @@ export function estimateRequestCost(params: {
 export function hasPricing(cost: ModelCost | undefined): boolean {
   return !!cost && ((cost.input ?? 0) > 0 || (cost.output ?? 0) > 0);
 }
+
+/**
+ * True when the model's price is unknown: not Ollama (known-free) and no
+ * catalog or gateway price on the model. A recorded $0 for such a model is
+ * "unknown", never "free" — the composer shows `$?` and spend caps cannot
+ * count the conversation (a billed `totalFromProvider` turn disproves it).
+ */
+export function isPriceUnknown(model: { provider: string; cost: ModelCost | undefined } | undefined): boolean {
+  return !!model && model.provider !== "ollama" && !hasPricing(model.cost);
+}

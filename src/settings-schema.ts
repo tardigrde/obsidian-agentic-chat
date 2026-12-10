@@ -1,7 +1,6 @@
 import { deprecated } from "./deprecations";
 import { THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
 import {
-  apiFormatFromBaseUrl,
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   DEFAULT_OLLAMA_BASE_URL,
   healApiFormat,
@@ -304,9 +303,7 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
       OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
     ),
     openaiCompatibleContextWindow: healContextWindow(stored?.openaiCompatibleContextWindow),
-    // Heal at the load boundary: a stored format wins; a missing or invalid
-    // one is inferred from a pasted-endpoint base URL, else the default (#587).
-    openaiCompatibleApiFormat: healApiFormatFromStored(stored?.openaiCompatibleApiFormat, stored?.openaiCompatibleBaseUrl),
+    openaiCompatibleApiFormat: healApiFormat(stored?.openaiCompatibleApiFormat),
     privacy: { ...DEFAULT_SETTINGS.privacy, ...(stored?.privacy ?? {}) },
     approval: keepUnknownKeys(stored?.approval, healApprovalSettings(stored?.approval), ["workingDirs"]),
     notifications: { ...DEFAULT_SETTINGS.notifications, ...stored?.notifications },
@@ -554,16 +551,6 @@ export function retiredSettingsNotices(stored: unknown): string[] {
 }
 
 
-/**
- * A valid stored API format wins; a missing or invalid one is inferred from
- * the stored base URL (a hand-edited or pre-#587 `data.json` can carry a
- * `/responses` endpoint without the key), else Chat Completions.
- */
-function healApiFormatFromStored(value: unknown, baseUrl: unknown): OpenAICompatibleApiFormat {
-  if (value === "responses" || value === "chat-completions") return value;
-  return (typeof baseUrl === "string" ? apiFormatFromBaseUrl(baseUrl) : undefined) ?? healApiFormat(value);
-}
-
 /** Heal the context-window override: 0 = auto-detect, otherwise a positive integer. */
 function healContextWindow(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
@@ -643,7 +630,7 @@ export function activeModelConfig(settings: AgenticChatSettings): ModelConfig {
     privacy: settings.privacy,
     ollamaBaseUrl: settings.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL,
     openaiCompatibleBaseUrl: settings.openaiCompatibleBaseUrl || DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
-    openaiCompatibleApiFormat: healApiFormat(settings.openaiCompatibleApiFormat),
+    openaiCompatibleApiFormat: settings.openaiCompatibleApiFormat,
     openaiCompatibleContextWindow: settings.openaiCompatibleContextWindow,
   };
 }

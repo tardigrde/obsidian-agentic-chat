@@ -3,6 +3,7 @@ import { afterEach, before, describe, it } from "mocha";
 import { allowApproval, noteExists, readNote, sendPrompt, transcriptText, trashPaths, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
 import { text, tool } from "../../support/fake-gateway";
 import { closeGateway, useGateway } from "../support/wire";
+import { expectUserSees } from "../support/visible";
 
 /**
  * The wire tier (plan B2): no scripted stream. The plugin talks to a fake
@@ -101,7 +102,7 @@ describe("wire tier: a fake gateway at the wire", function () {
     await waitForIdle();
     expect(await readNote("Wire/ResponsesNote.md")).toBe("written over Responses");
     expect(gateway.chatRequests.map((request) => request.path)).toEqual(["/v1/responses", "/v1/responses"]);
-    expect(gateway.chatRequests[0]?.body?.stream).toBe(true);
+    expect(gateway.chatRequests[0]?.body?.stream).toBe(false);
     const input = gateway.chatRequests[1]?.body?.input as Array<{ type: string; call_id?: string }> | undefined;
     expect(input?.some((item) => item.type === "function_call_output" && item.call_id === "call_w1")).toBe(true);
     // Each fake turn reports 100 + 20 tokens; the meta row shows the session totals and their priced cost.
@@ -109,5 +110,38 @@ describe("wire tier: a fake gateway at the wire", function () {
     expect(await lastTurnMeta()).toMatch(/240 tokens · \$0\.0028/);
     const session = await sessionJsonl();
     expect(session).toContain('"api":"openai-responses"');
+  });
+
+  it("shows $? rather than $0.00 in the composer when the Responses model has no price (#625)", async function () {
+    await useGateway([text("Hello from an unpriced gateway.")], { apiFormat: "responses", unpriced: true });
+    await sendPrompt("say hello");
+    await waitForTranscript("Hello from an unpriced gateway.", 30_000);
+    await waitForIdle();
+    await expectUserSees('[data-ac="session-cost"]');
+    const cost = await browser.execute(() => {
+      const el = document.querySelector<HTMLElement>('[data-ac="session-cost"]');
+      return { text: el?.textContent ?? "", title: el?.getAttribute("title") ?? "" };
+    });
+    expect(cost.text).toBe("$?");
+    expect(cost.title).toMatch(/Price unknown/);
+  });
+
+  it("offers no Off in the thinking knob for a Responses gateway model (#625 review)", async function () {
+    await useGateway([text("hi")], { apiFormat: "responses", unpriced: true });
+    await sendPrompt("hello");
+    await waitForTranscript("hi", 30_000);
+    await waitForIdle();
+    await expectUserSees('[data-ac="effort"]');
+    const readEffort = async (): Promise<string> =>
+      (await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="effort"]')?.innerText.trim().toLowerCase() ?? ""));
+    const seen = new Set<string>([await readEffort()]);
+    for (let click = 0; click < 5; click += 1) {
+      const before = await readEffort();
+      await $('[data-ac="effort"]').click();
+      await browser.waitUntil(async () => (await readEffort()) !== before, { timeout: 5_000, timeoutMsg: "the effort knob did not cycle" });
+      seen.add(await readEffort());
+    }
+    expect(seen.has("off")).toBe(false);
+    expect(seen.has("low") && seen.has("medium") && seen.has("high")).toBe(true);
   });
 });

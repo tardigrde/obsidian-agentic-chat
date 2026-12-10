@@ -235,6 +235,12 @@ describe("formatDetailedUsage", () => {
     ]);
   });
 
+  it("reports unknown cost instead of $0 when the price is unknown (#625 review)", () => {
+    expect(
+      formatDetailedUsage(usage({ totalTokens: 100, cost: { total: 0 } as Usage["cost"] }), { priceUnknown: true }).at(-1),
+    ).toEqual(["Cost", "unknown (no price for this model)"]);
+  });
+
   it("distinguishes reported zero cost from missing cost", () => {
     expect(
       formatDetailedUsage(usage({ totalTokens: 100, cost: { total: 0 } as Usage["cost"] })).at(-1),

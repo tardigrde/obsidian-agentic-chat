@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeContext, type Context, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { buildModel, type ModelConfig } from "../../../src/llm/models";
 import { createModelFetch, obsidianOpenAICompletionsApi, obsidianOpenAIResponsesApi } from "../../../src/llm/openai-compatible-request";
-import { estimateNextCostReadout } from "../../../src/agent/readouts";
+import { isPriceUnknown } from "../../../src/agent/cost";
 import { clearPricingCacheForTests, seedPricingCacheForTests } from "../../../src/llm/pricing-cache";
 import type { WebFetcher, WebHttpRequest } from "../../../src/tools/web-fetch";
 
@@ -269,13 +269,13 @@ async function runResponses(m: ReturnType<typeof responsesModel>, context: Conte
 }
 
 describe("OpenAI Responses requests over requestUrl (#587 S5)", () => {
-  it("posts to /responses with stream kept, and reads the text and usage", async () => {
+  it("posts to /responses asking for one JSON answer, and reads the text and usage", async () => {
     clearPricingCacheForTests();
     const rec = responsesRecorder();
     const { result } = await runResponses(responsesModel(), ping, { apiKey: "test-key", fetch: rec.fetch });
     expect(rec.requests[0]?.url).toBe("https://llm.example/v1/responses");
     expect(rec.requests[0]?.headers?.authorization).toBe("Bearer test-key");
-    expect(rec.body()).toMatchObject({ model: "muse-ember-1.1", stream: true });
+    expect(rec.body()).toMatchObject({ model: "muse-ember-1.1", stream: false });
     expect(rec.body()).not.toHaveProperty("max_output_tokens");
     expect(rec.body()).not.toHaveProperty("max_tokens");
     expect(result.errorMessage).toBeUndefined();
@@ -304,17 +304,17 @@ describe("OpenAI Responses requests over requestUrl (#587 S5)", () => {
     expect(result.content).toContainEqual(expect.objectContaining({ type: "toolCall", id: "call_1|fc_1", name: "read", arguments: { path: "a.md" } }));
   });
 
-  it("reads one JSON response from a gateway that ignores stream: true", async () => {
+  it("reads one JSON response through the stream: false path", async () => {
     clearPricingCacheForTests();
     const rec = responsesRecorder(200, JSON.stringify(responseObject([textItem("pong")])));
     const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
-    expect(rec.body()).toMatchObject({ stream: true });
+    expect(rec.body()).toMatchObject({ stream: false });
     expect(result.errorMessage).toBeUndefined();
     expect(result.content).toEqual([expect.objectContaining({ type: "text", text: "pong" })]);
     expect(result.usage).toMatchObject({ input: 10, output: 5, totalTokens: 17 });
   });
 
-  it("reads one JSON tool-call response from a gateway that ignores stream: true", async () => {
+  it("reads one JSON tool-call response through the stream: false path", async () => {
     clearPricingCacheForTests();
     const done = { type: "function_call", id: "fc_1", call_id: "call_1", name: "read", arguments: '{"path":"a.md"}', status: "completed" };
     const rec = responsesRecorder(200, JSON.stringify(responseObject([done])));
@@ -355,6 +355,56 @@ describe("OpenAI Responses requests over requestUrl (#587 S5)", () => {
     const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
     expect(result.errorMessage).toBeUndefined();
     expect(result.content).toEqual([expect.objectContaining({ type: "text", text: "pong" })]);
+  });
+
+  it("fails a queued JSON response as unfinished, not as an empty answer (#625 review)", async () => {
+    clearPricingCacheForTests();
+    const rec = responsesRecorder(200, JSON.stringify({ ...responseObject([]), status: "queued" }));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.content).toEqual([]);
+    expect(result.errorMessage).toContain("before the response was finished (status queued)");
+  });
+
+  it("shows the cancelled message for a cancelled JSON response (#625 review)", async () => {
+    clearPricingCacheForTests();
+    const rec = responsesRecorder(200, JSON.stringify({ ...responseObject([textItem("partial")]), status: "cancelled" }));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toContain("cancelled the response");
+  });
+
+  it("keeps the gateway error text of a failed response with null output (#625 review)", async () => {
+    clearPricingCacheForTests();
+    const body = { id: "resp_1", object: "response", status: "failed", output: null, error: { code: "server_error", message: "model overloaded" } };
+    const rec = responsesRecorder(200, JSON.stringify(body));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toContain("model overloaded");
+  });
+
+  it("accepts a good JSON answer with no object field (#625 review)", async () => {
+    clearPricingCacheForTests();
+    const { object: _object, ...noObject } = responseObject([textItem("pong")]);
+    const rec = responsesRecorder(200, JSON.stringify(noObject));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.content).toEqual([expect.objectContaining({ type: "text", text: "pong" })]);
+  });
+
+  it("survives an object-shaped content part and keeps the valid item after it (#625 review)", async () => {
+    clearPricingCacheForTests();
+    const bad = { type: "message", id: "msg_bad", role: "assistant", status: "completed", content: { bogus: true } };
+    const rec = responsesRecorder(200, JSON.stringify(responseObject([bad, textItem("still readable")])));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.content).toContainEqual(expect.objectContaining({ type: "text", text: "still readable" }));
+  });
+
+  it("defaults missing tool arguments to {} and derives the item id from call_id (#625 review)", async () => {
+    clearPricingCacheForTests();
+    const call = { type: "function_call", call_id: "call_9", name: "read", status: "completed" };
+    const rec = responsesRecorder(200, JSON.stringify(responseObject([call])));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.stopReason).toBe("toolUse");
+    expect(result.content).toContainEqual(expect.objectContaining({ type: "toolCall", id: "call_9|fc_call_9", arguments: {} }));
   });
 
   it("fails the turn on a 200 JSON response with no output, not as an empty answer", async () => {
@@ -481,15 +531,18 @@ describe("OpenAI Responses requests over requestUrl (#587 S5)", () => {
     expect(input.some((item) => item.type === "function_call_output")).toBe(true);
   });
 
-  it("treats a zero-price Responses gateway as unknown cost, never $0 (#587 S8)", () => {
+  it("treats a zero-price Responses gateway as price-unknown, never $0 (#625 review)", () => {
     clearPricingCacheForTests();
-    const estimate = estimateNextCostReadout({
-      messages: [{ role: "user", content: "hi", timestamp: 1 }] as never,
-      model: responsesModel(),
-      systemPrompt: "",
+    expect(isPriceUnknown(responsesModel())).toBe(true);
+    const ollama = buildModel({
+      provider: "ollama",
+      modelId: "llama3.1",
+      privacy,
+      ollamaBaseUrl: "http://localhost:11434",
+      openaiCompatibleBaseUrl: "https://llm.example/v1",
+      openaiCompatibleApiFormat: "chat-completions",
     });
-    expect(estimate?.isUnknown).toBe(true);
-    expect(estimate?.usd).toBe(0);
+    expect(isPriceUnknown(ollama)).toBe(false);
   });
 });
 
@@ -558,6 +611,18 @@ describe("Responses cost on an OpenRouter host (#587 S8)", () => {
     clearPricingCacheForTests();
     expect(result.usage.cost.total).toBeCloseTo(ESTIMATE, 12);
     expect(result.usage.cost.totalFromProvider).not.toBe(true);
+  });
+
+  it("keeps the catalog estimate on look-alike hosts that merely contain the name (#625 review)", async () => {
+    for (const baseUrl of ["https://openrouter.ai.evil.example/v1", "https://gw.example/openrouter.ai/v1"]) {
+      seedPricingCacheForTests({ "vendor/priced": priced } as Parameters<typeof seedPricingCacheForTests>[0]);
+      const m = responsesModel({ modelId: "vendor/priced", openaiCompatibleBaseUrl: baseUrl });
+      const rec = responsesRecorder(200, textSse("pong", { cost: 0.001, is_byok: false, cost_details: null }));
+      const { result } = await runResponses(m, ping, { apiKey: "k", fetch: rec.fetch });
+      expect(result.usage.cost.total).toBeCloseTo(ESTIMATE, 12);
+      expect(result.usage.cost.totalFromProvider).not.toBe(true);
+    }
+    clearPricingCacheForTests();
   });
 
   it("keeps one JSON answer's billed cost too", async () => {

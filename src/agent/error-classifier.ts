@@ -138,17 +138,29 @@ function errorText(error: unknown): string {
   return errorMessage(error);
 }
 
+/**
+ * Status spellings in provider error text, tried in order. The `API error
+ * (NNN):` form is pi-ai's Responses prefix (#587); its colon keeps prose
+ * like `(429)` in a message body from classifying as an HTTP status.
+ */
+const STATUS_TEXT_PATTERNS: readonly RegExp[] = [
+  /http\s+(\d{3})/i,
+  /status\s+(?:code\s+)?(\d{3})/i,
+  /(\d{3})\s+status\s+code/i,
+  /API error\s*\(\s*([45]\d{2})\s*\)\s*:/i,
+  /^\s*([45]\d{2})\b/,
+];
+
 function classifyFromStatusText(rawMessage: string, nowMs: number): ClassifiedError | undefined {
-  // Also `provider API error (429): …`: pi-ai prefixes Responses errors that
-  // way, where Completions errors start with the bare status (#587). The
-  // colon after the parenthesized status keeps prose like `(429)` in a
-  // message body from classifying as an HTTP status.
-  const statusMatch = /(?:http\s+(\d{3})|status\s+(?:code\s+)?(\d{3})|(\d{3})\s+status\s+code|API error\s*\(\s*([45]\d{2})\s*\)\s*:|^\s*([45]\d{2})\b)/i.exec(rawMessage);
-  const statusStr = statusMatch?.slice(1).find((value) => value !== undefined);
-  if (!statusStr) return undefined;
-  const status = Number.parseInt(statusStr, 10);
-  if (!Number.isFinite(status)) return undefined;
-  return classifyStatus(status, rawMessage, undefined, nowMs);
+  // The earliest spelling in the text wins, as with one combined regex.
+  let best: { index: number; status: number } | undefined;
+  for (const pattern of STATUS_TEXT_PATTERNS) {
+    const match = pattern.exec(rawMessage);
+    if (!match?.[1]) continue;
+    const status = Number.parseInt(match[1], 10);
+    if (Number.isFinite(status) && (best === undefined || match.index < best.index)) best = { index: match.index, status };
+  }
+  return best ? classifyStatus(best.status, rawMessage, undefined, nowMs) : undefined;
 }
 
 /** The one retry decision for a classified error; engines add only their own streaming guards. */
@@ -171,6 +183,10 @@ function classifyFromMessageText(rawMessage: string): ClassifiedError {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   if (/network error|network request failed|connection error|fetch failed|econnreset|econnrefused|etimedout|enotfound|eai_again|upstream|temporar|server connection error/i.test(lower)) {
+    return { class: "transient", retryable: true, message: rawMessage };
+  }
+  // In-band transient failures (an SSE `error` event on a 200 stream carries no HTTP status).
+  if (/overloaded|rate.?limit|server_error|server error|try again|capacity/i.test(lower)) {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   if (/unauthorized|forbidden|not found|invalid api key|authentication/i.test(lower)) {
