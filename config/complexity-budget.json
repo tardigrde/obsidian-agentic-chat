@@ -1,7 +1,7 @@
 {
   "maxNewFileLines": 500,
   "fileLines": {
-    "src/agent/agent-service.ts": 1140,
+    "src/agent/agent-service.ts": 1132,
     "src/agent/compaction-runtime.ts": 647,
     "src/agent/tool-call-controller.ts": 544,
     "src/llm/models.ts": 592,
@@ -9,7 +9,7 @@
     "src/mcp/settings.ts": 505,
     "src/plugins/manifest.ts": 574,
     "src/retrieval/document-ingest.ts": 536,
-    "src/session/session-manager.ts": 1005,
+    "src/session/session-manager.ts": 994,
     "src/settings-mcp-section.ts": 918,
     "src/settings-schema.ts": 652,
     "src/tools/subagent-tool.ts": 744,

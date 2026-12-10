@@ -1,0 +1,80 @@
+import { describe, expect, it, vi } from "vitest";
+import { costOf, makeGatewayService } from "../../support/agent-service-harness";
+import { hang, onlyWhen, text, tool } from "../../support/fake-gateway";
+import { parseSessionEntries } from "../../../src/session/jsonl";
+
+const PROMPT = "Use a subagent to map the vault";
+const has = (body: Record<string, unknown> | undefined, needle: string): boolean => JSON.stringify(body ?? {}).includes(needle);
+const PARENT = { prompt_tokens: 10, completion_tokens: 5 };
+const CHILD = { prompt_tokens: 400, completion_tokens: 100 };
+const ANSWER = { prompt_tokens: 30, completion_tokens: 9 };
+
+/** A parent that starts one child; the child bills one call, then its next request never answers. */
+async function startStuckChild() {
+  const tab = await makeGatewayService({
+    turns: [
+      onlyWhen((body) => has(body, PROMPT) && !has(body, "Started subagent"), tool("subagent", { agent: "explorer", task: "map the vault" }, { id: "call-1", usage: PARENT })),
+      onlyWhen((body) => !has(body, PROMPT) && !has(body, "child-c1"), tool("current_time", {}, { id: "child-c1", usage: CHILD })),
+      onlyWhen((body) => !has(body, PROMPT) && has(body, "child-c1"), hang()),
+      onlyWhen((body) => has(body, PROMPT) && has(body, "Started subagent") && !has(body, "Thanks"), text("Started it.", { usage: ANSWER })),
+      onlyWhen((body) => has(body, "Thanks"), text("Understood.", { usage: ANSWER })),
+    ],
+  });
+  await tab.service.sendPrompt(PROMPT);
+  // The child's first call is billed live, while it still runs.
+  await vi.waitFor(() => expect(tab.service.getSessionUsage().cost.total).toBeCloseTo(costOf(PARENT) + costOf(ANSWER) + costOf(CHILD), 10));
+  expect(tab.service.hasRunningSubagents()).toBe(true);
+  return tab;
+}
+
+describe("a stopped subagent (#578 SC-4)", () => {
+  it("keeps its spend in the conversation total after a reload", async () => {
+    const { service, adapter, settings, gateway } = await startStuckChild();
+    const spent = service.getSessionUsage().cost.total;
+    const path = service.getSessionInfo()?.path as string;
+
+    service.abortSubagentChild("sa-1");
+    // Its report waits for the next user message; the session records the stop meanwhile.
+    await vi.waitFor(async () => expect((await adapter.read(path)).includes('"agent_problem"')).toBe(true));
+    expect(service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+    await service.dispose();
+
+    const reloaded = await makeGatewayService({ turns: [], sharedGateway: gateway, adapter, settings });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+    const [problem] = reloaded.service.agentProblems();
+    expect(problem).toMatchObject({ category: "child_aborted", toolCallId: "call-1", childId: "sa-1", agent: "explorer" });
+    expect((problem as { usage?: { costUsd: number } }).usage?.costUsd).toBeCloseTo(costOf(CHILD), 10);
+  });
+
+  it("keeps the spend of a child still running when its tab closes (an Obsidian reload)", async () => {
+    const { service, adapter, settings, gateway } = await startStuckChild();
+    const spent = service.getSessionUsage().cost.total;
+    const path = service.getSessionInfo()?.path as string;
+
+    await service.dispose();
+    await vi.waitFor(async () => expect((await adapter.read(path)).includes('"agent_problem"')).toBe(true));
+
+    const reloaded = await makeGatewayService({ turns: [], sharedGateway: gateway, adapter, settings });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+  });
+
+  it("counts the spend once when the stopped child's report reaches the transcript", async () => {
+    const tab = await startStuckChild();
+    const spent = tab.service.getSessionUsage().cost.total;
+    const path = tab.service.getSessionInfo()?.path as string;
+    tab.service.abortSubagentChild("sa-1");
+    await vi.waitFor(async () => expect((await tab.adapter.read(path)).includes('"agent_problem"')).toBe(true));
+
+    // The next user message carries the waiting report into the transcript.
+    await tab.service.sendPrompt("Thanks");
+    const entries = parseSessionEntries(await tab.adapter.read(path));
+    expect(entries.some((entry) => entry.type === "message" && JSON.stringify(entry.message).includes("<subagent_report"))).toBe(true);
+    expect(tab.service.getSessionUsage().cost.total).toBeCloseTo(spent + costOf(ANSWER), 10);
+
+    const reloaded = await makeGatewayService({ turns: [], sharedGateway: tab.gateway, adapter: tab.adapter, settings: tab.settings });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent + costOf(ANSWER), 10);
+  });
+});

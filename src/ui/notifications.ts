@@ -25,6 +25,22 @@ export function showNotice(message: string, timeoutMs: number = DEFAULT_NOTICE_M
   return new Notice(message, timeoutMs);
 }
 
+/** A toast that never throws: headless tests have no DOM, and the caller already shows the text elsewhere or can do without it. */
+export function tryShowNotice(message: string): void {
+  try {
+    showNotice(message);
+  } catch {
+    // Headless tests / no DOM.
+  }
+}
+
+/** A toast shown once per key: `seen` holds the keys already shown (one set per caller). */
+export function noticeOnce(seen: Set<string>, key: string, message: string): void {
+  if (seen.has(key)) return;
+  seen.add(key);
+  tryShowNotice(message);
+}
+
 /** A toast for an error or a problem the user must act on; it stays longer than an info toast. */
 export function showErrorNotice(message: string, timeoutMs: number = ERROR_NOTICE_MS): Notice {
   return showNotice(message, timeoutMs);

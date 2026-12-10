@@ -25,6 +25,7 @@ import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta, truncateText } from "./format";
 import { parseSubagentReport, reportChildDetails } from "../agent/subagent-reports";
+import { stoppedChildDetails, unreportedStoppedChildren, type AgentProblem } from "../agent/agent-problems";
 import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openSystemUrl } from "../platform/system-browser";
@@ -279,18 +280,22 @@ export class TranscriptView {
   }
 
   dispose(): void {
+    this.resetSegments();
+    if (this.userScrollIntentTimer !== null) window.clearTimeout(this.userScrollIntentTimer);
+    this.userScrollIntentTimer = null;
+  }
+
+  /** Drop every bubble and activity segment (a redraw or the view closing). */
+  private resetSegments(): void {
+    this.destroyMountedBubbles();
     for (const segment of this.allSegments) segment.dispose();
     this.allSegments.clear();
     this.activity?.dispose();
     this.activity = null;
     this.turnSegments = [];
-    this.destroyMountedBubbles();
     this.bubble = null;
-    if (this.userScrollIntentTimer !== null) window.clearTimeout(this.userScrollIntentTimer);
-    this.userScrollIntentTimer = null;
   }
 
-  /** Render an auto-compaction summary as a collapsed, non-editable transcript block. */
   /** The Compact card of the last redraw, for the `/compact` result line. */
   private compactionCard: HTMLElement | null = null;
 
@@ -321,23 +326,17 @@ export class TranscriptView {
    * or "Blocked by your settings" line, and failed count, as the live row did.
    * The session holds every record, so it replaces the live cache, uncapped.
    */
-  renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>): void {
+  renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>, problems: readonly AgentProblem[] = []): void {
     if (approvals) this.approvalOutcomes = new Map(approvals);
-    this.destroyMountedBubbles();
+    this.resetSegments();
     // The DOM is rebuilt, so no earlier local render is pending its message_end.
     // Leaving the count here makes a later externally delivered user message
     // reuse the skipped-render slot and disappear from the transcript.
     this.locallyRenderedUserMessages = 0;
-    for (const segment of this.allSegments) segment.dispose();
-    this.allSegments.clear();
-    this.activity?.dispose();
-    this.activity = null;
-    this.turnSegments = [];
     this.segmentBubbles = [];
     this.turnBubbles = [];
     this.messagesEl.empty();
     this.reportSources.clear();
-    this.bubble = null;
     this.lastBubbleError = undefined;
     this.turnUsage = null;
     const toolResults = collectToolResults(messages);
@@ -383,6 +382,7 @@ export class TranscriptView {
         rendered += 1;
       }
     });
+    for (const stopped of unreportedStoppedChildren(problems, messages)) this.updateSubagent(stopped.toolCallId, stoppedChildDetails(stopped));
     // A replayed "running" row whose child no longer runs can never settle.
     const isRunning = (childId: string) => this.host.isSubagentRunning?.(childId) ?? false;
     for (const segment of this.allSegments) segment.settleOrphanedChildren(isRunning);

@@ -156,6 +156,18 @@ export interface DiagnosticsSessionEntry {
 }
 
 /**
+ * A problem the agent ran into (`src/agent/agent-problems.ts`, #578): one per
+ * entry, with a `category`. Like every non-transcript entry, a rewrite keeps it.
+ */
+export interface AgentProblemSessionEntry {
+  type: "agent_problem";
+  id: string;
+  parentId: string | null;
+  timestamp: string;
+  problem: Record<string, unknown>;
+}
+
+/**
  * Legacy entry written by the removed plan tracker. Kept in the union so old
  * session files still parse and typecheck; the state is ignored on load.
  */
@@ -178,6 +190,7 @@ export type SessionEntry =
   | FileCheckpointSessionEntry
   | CompactionSessionEntry
   | DiagnosticsSessionEntry
+  | AgentProblemSessionEntry
   | LegacyPlanTrackerSessionEntry;
 
 export interface SessionContext {
