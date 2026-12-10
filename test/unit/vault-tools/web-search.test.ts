@@ -161,6 +161,33 @@ describe("web_search tool", () => {
     expect(details.count).toBe(1);
   });
 
+  it("retries a network error like every other outbound request (one retry engine, #595)", async () => {
+    const statuses = [0, 200];
+    let calls = 0;
+    const fetcher: WebFetcher = async () => {
+      const status = statuses[calls] ?? 200;
+      calls += 1;
+      return status === 0
+        ? { status, headers: {}, text: "net::ERR_CONNECTION_RESET" }
+        : { status, headers: {}, text: JSON.stringify({ results: [{ title: "T", url: "https://t.example", content: "c" }] }) };
+    };
+    const tool = createWebSearchTool(baseConfig({ fetcher }));
+    const { details } = await run(tool, { query: "flaky network" });
+    expect(calls).toBe(2);
+    expect(details.count).toBe(1);
+  });
+
+  it("does not retry a permanent error", async () => {
+    let calls = 0;
+    const fetcher: WebFetcher = async () => {
+      calls += 1;
+      return { status: 401, headers: {}, text: "bad key" };
+    };
+    const tool = createWebSearchTool(baseConfig({ fetcher }));
+    await expect(run(tool, { query: "x" })).rejects.toThrow(/HTTP 401/);
+    expect(calls).toBe(1);
+  });
+
   it("U4 #14: snippets and titles are plain text (no <strong>, entities decoded)", async () => {
     const fetcher = stubFetcher({
       text: JSON.stringify({ web: { results: [{ title: "Tom &amp; <strong>Jerry</strong>", url: "https://x.example", description: "The <strong>best</strong> &sect; 3 &mdash; cats" }] } }),

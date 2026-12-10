@@ -39,6 +39,7 @@
     "MONEY-child-output-as-input",
     "MONEY-ledger-overwrite",
     "MONEY-report-usage-ignored",
+    "MONEY-sc1-subagent-past-cap",
     "MONEY-session-drops-child-usage",
     "MONEY-stopped-child-cost",
     "MONEY-total-cap-boundary",

@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   backoffDelayMs,
   classifyError,
   classifyHttpResponse,
   getRetryAfterMsFromHeaders,
   parseRetryAfterMs,
+  retryTransientStatus,
   sleepWithAbort,
 } from "../../../src/agent/error-classifier";
 
@@ -148,5 +149,31 @@ describe("error-classifier", () => {
     // Retry-After 10s should be honored even though max backoff is 8s
     const delay = backoffDelayMs(0, 10000);
     expect(delay).toBeGreaterThanOrEqual(10000);
+  });
+});
+
+describe("retryTransientStatus", () => {
+  it("waits the caller's delay, lets Retry-After replace it up to the caller's cap, and stops on success", async () => {
+    vi.useFakeTimers();
+    try {
+      const answers = [
+        { status: 503 },
+        { status: 429, headers: { "Retry-After": "120" } },
+        { status: 200, text: "ok" },
+      ];
+      const sentAt: number[] = [];
+      const done = retryTransientStatus(
+        async () => {
+          sentAt.push(Date.now());
+          return answers[sentAt.length - 1] ?? { status: 200 };
+        },
+        { delaysMs: [1_000, 3_000, 8_000], maxRetryAfterMs: 30_000 },
+      );
+      await vi.runAllTimersAsync();
+      expect((await done).status).toBe(200);
+      expect(sentAt.slice(1).map((at, index) => at - (sentAt[index] ?? 0))).toEqual([1_000, 30_000]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
