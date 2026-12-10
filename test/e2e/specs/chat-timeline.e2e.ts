@@ -21,6 +21,7 @@ import {
   type ScriptedTurn,
 } from "../support/scripted-stream";
 import { readLastTurnOrder } from "../support/transcript-order";
+import { expectUserSees } from "../support/visible";
 
 /**
  * U4-A (owner, 2026-11-21, second real-vault run): the chat timeline in real
@@ -214,6 +215,49 @@ describe("chat timeline U4-A", function () {
     });
     expect(done).toEqual({ running: false, status: "done", report: true, stop: false, event: "Subagent explorer (sa-1) reported back" });
     await browser.saveScreenshot(`${SHOTS}/u5-subagent-background.png`);
+  });
+
+  it("#578 SC-4: a subagent the user stopped still reads \"Stopped by user\" after a plugin reload", async function () {
+    await installScriptedTurns([
+      turn("sc4-start", [{ type: "toolCall", id: "sc4-sub", name: "subagent", arguments: { agent: "explorer", task: "Survey the vault" } }]),
+      textTurn("sc4-child", "SC4-CHILD never finishes.", { hold: true }),
+      textTurn("sc4-parent", "SC4-PARENT I started the explorer."),
+    ]);
+    // Its own conversation: the reload reopens it, and its row is the only subagent row.
+    await submitComposer("/new");
+    await browser.waitUntil(async () => !(await $('[data-ac="messages"]').getText()).includes("SUB-END"), { timeout: 5_000, timeoutMsg: "/new did not start a new chat" });
+    await submitComposer("survey it");
+    await waitForTranscript("SC4-PARENT I started the explorer.");
+    await waitForIdle();
+    await browser.execute(() => {
+      const row = Array.from(document.querySelectorAll('[data-ac="step"].is-subagent')).at(-1);
+      row?.querySelector<HTMLElement>('[data-ac="subagent-stop"]')?.click();
+    });
+    const statusOf = async () =>
+      await browser.execute(() => {
+        const row = Array.from(document.querySelectorAll('[data-ac="step"].is-subagent')).at(-1);
+        return row?.querySelector(".agentic-chat-subagent-status")?.textContent ?? "";
+      });
+    await browser.waitUntil(async () => (await statusOf()) === "stopped", { timeout: 5_000 });
+
+    await browser.executeObsidian(async ({ app }) => {
+      const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
+      await plugins.disablePlugin("agentic-chat");
+      await plugins.enablePlugin("agentic-chat");
+    });
+    await openChat();
+    await waitForTranscript("SC4-PARENT I started the explorer.");
+    await openLastActivity();
+    await expectUserSees('[data-ac="step"].is-subagent');
+    const after = await browser.execute(() => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
+      row?.querySelector<HTMLElement>(".agentic-chat-step-head")?.click();
+      return { status: row?.querySelector(".agentic-chat-subagent-status")?.textContent, text: row?.innerText ?? "" };
+    });
+    // Without the session record the reloaded row guessed "the chat was reloaded"; the user stopped it.
+    expect(after.status).toBe("stopped");
+    expect(after.text).toContain("Stopped by user");
+    expect(after.text).not.toContain("the chat was reloaded");
   });
 
   it("Stop/Queue: one round button (Stop on an empty draft, Queue with text); Escape stops", async function () {

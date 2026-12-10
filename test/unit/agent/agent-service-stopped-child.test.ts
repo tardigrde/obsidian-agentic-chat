@@ -43,7 +43,7 @@ describe("a stopped subagent (#578 SC-4)", () => {
     await reloaded.service.loadSession(path);
     expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
     const [problem] = reloaded.service.agentProblems();
-    expect(problem).toMatchObject({ category: "child_aborted", toolCallId: "call-1", childId: "sa-1", agent: "explorer" });
+    expect(problem).toMatchObject({ category: "child_aborted", toolCallId: "call-1", childId: "sa-1", agent: "explorer", summary: "Stopped by user" });
     expect((problem as { usage?: { costUsd: number } }).usage?.costUsd).toBeCloseTo(costOf(CHILD), 10);
   });
 
@@ -58,6 +58,8 @@ describe("a stopped subagent (#578 SC-4)", () => {
     const reloaded = await makeGatewayService({ turns: [], sharedGateway: gateway, adapter, settings });
     await reloaded.service.loadSession(path);
     expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+    // The user did not stop it: the row says the chat closed, not "Stopped by user".
+    expect(reloaded.service.agentProblems()[0]).toMatchObject({ summary: "Stopped: the chat was closed or reloaded before it finished." });
   });
 
   it("counts the spend once when the stopped child's report reaches the transcript", async () => {
