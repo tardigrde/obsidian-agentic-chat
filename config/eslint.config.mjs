@@ -116,7 +116,7 @@ export default tseslint.config(
     ],
     languageOptions: {
       parserOptions: {
-        project: ["./config/tsconfig.eslint.json", "./tsconfig.e2e.json"],
+        project: ["./config/tsconfig.eslint.json", "./config/tsconfig.e2e.json"],
         tsconfigRootDir,
       },
     },

@@ -84,7 +84,7 @@ export function staticSteps() {
     step("secret scan", NODE, ["scripts/check-secrets.mjs"]),
     step("circular dependencies", NODE, ["scripts/check-cycles.mjs"]),
     step("typecheck", NODE, [TSC7, "-noEmit"]),
-    step("e2e typecheck", NODE, [TSC7, "-p", "tsconfig.e2e.json", "--noEmit"]),
+    step("e2e typecheck", NODE, [TSC7, "-p", "config/tsconfig.e2e.json", "--noEmit"]),
     step("scripts typecheck", NODE, [TSC7, "-p", "config/tsconfig.eslint.json", "--noEmit"]),
     step("lint", bin("eslint"), ["-c", "config/eslint.config.mjs", "."]),
     step("lint:obsidian", bin("eslint"), ["-c", "config/eslint.obsidian.mjs", "--max-warnings", "0", "src"]),
