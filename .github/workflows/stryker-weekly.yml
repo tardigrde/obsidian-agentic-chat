@@ -32,7 +32,7 @@ jobs:
         run: |
           set -o pipefail
           npm install --no-save --ignore-scripts @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
-          node_modules/.bin/stryker run .stryker/stryker.config.json | tee stryker.txt
+          node_modules/.bin/stryker run config/stryker.config.json | tee stryker.txt
 
       - name: Post the score
         if: always()

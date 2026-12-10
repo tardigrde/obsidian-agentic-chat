@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const config = JSON.parse(readFileSync(path.join(root, "knip.json"), "utf8")) as {
+const config = JSON.parse(readFileSync(path.join(root, "config", "knip.json"), "utf8")) as {
   entry: string[];
   project: string[];
   rules: Record<string, string>;

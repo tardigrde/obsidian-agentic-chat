@@ -45,7 +45,7 @@ working until then; `/doctor` lists every legacy path the current load used.
 - a name in the snapshot that is gone fails, unless an `alias` entry in
   `src/deprecations.ts` lists it (as `<group>:<name>`) and keeps it working;
 - a new name fails until you record it:
-  `CONTRACT_UPDATE=1 npx vitest run test/unit/settings/contract.test.ts`, then commit the
+  `CONTRACT_UPDATE=1 npm test -- test/unit/settings/contract.test.ts`, then commit the
   snapshot;
 - every stored setting value a user could pick must load unchanged.
 

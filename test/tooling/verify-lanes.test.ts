@@ -62,6 +62,15 @@ describe("verify lanes", () => {
     expect(ci).not.toContain("production boot");
     expect(ci).toContain("unit tests + coverage report");
     expect(() => build("check", ["--bogus"])).toThrow(/--no-app/);
+    // Moved configs are passed explicitly; bare discovery no longer finds them at the root.
+    const byLabel = (label: string) => build("check").find((s) => s.label === label);
+    expect(byLabel("unit tests")?.args).toEqual(["run", "--config", "config/vitest.config.ts"]);
+    expect(byLabel("lint")?.args).toEqual(["-c", "config/eslint.config.mjs", "."]);
+    expect(byLabel("knip")?.args).toEqual(["--no-progress", "--config", "config/knip.json"]);
+  });
+
+  it("live lane points vitest at the moved live config", () => {
+    expect(build("live")[0].args).toEqual(["run", "--config", "config/vitest.live.config.ts"]);
   });
 
   it("app resolves bare spec names and has mobile and dogfood modes", () => {
@@ -123,10 +132,19 @@ describe("change lane", () => {
   it("runs several files together, or one name pattern", () => {
     expect(build("change", ["test/a.test.ts", "test/b.test.ts"])[0].args).toEqual([
       "run",
+      "--config",
+      "config/vitest.config.ts",
       "--reporter=default",
       "test/a.test.ts",
       "test/b.test.ts",
     ]);
-    expect(build("change", ["uses", "the", "model"])[0].args).toEqual(["run", "--reporter=default", "-t", "uses the model"]);
+    expect(build("change", ["uses", "the", "model"])[0].args).toEqual([
+      "run",
+      "--config",
+      "config/vitest.config.ts",
+      "--reporter=default",
+      "-t",
+      "uses the model",
+    ]);
   });
 });

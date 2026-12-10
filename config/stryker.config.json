@@ -1,0 +1,38 @@
+{
+  "_comment": "Weekly mutation report for the money and approval modules. A report, never a gate. See docs/development/add-a-test.md.",
+  "testRunner": "vitest",
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ],
+  "mutate": [
+    "src/agent/spend-ledger.ts",
+    "src/agent/approval.ts",
+    "src/agent/approval-policy.ts",
+    "src/agent/modes.ts"
+  ],
+  "reporters": [
+    "clear-text",
+    "json"
+  ],
+  "jsonReporter": {
+    "fileName": "logs/stryker/report.json"
+  },
+  "coverageAnalysis": "perTest",
+  "ignoreStatic": true,
+  "timeoutMS": 20000,
+  "concurrency": 2,
+  "tempDirName": ".stryker-tmp",
+  "ignorePatterns": [
+    ".claude",
+    ".agents",
+    ".github",
+    "logs",
+    "docs",
+    ".obsidian-cache",
+    ".stryker-tmp",
+    "test/e2e"
+  ],
+  "vitest": {
+    "configFile": "config/vitest.config.ts"
+  }
+}

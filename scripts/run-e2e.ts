@@ -11,7 +11,7 @@ import { e2eObsidianVersions } from "./lib/obsidian-version.mjs";
 
 const cacheDir = path.resolve(".obsidian-cache");
 const wdioBin = path.resolve("node_modules/@wdio/cli/bin/wdio.js");
-const wdioConfig = process.env.WDIO_CONFIG?.trim() || "./wdio.conf.mts";
+const wdioConfig = process.env.WDIO_CONFIG?.trim() || "./config/wdio.conf.mts";
 const driverPorts = driverPortCandidates();
 type DriverProcess = ChildProcessByStdio<null, Readable, Readable>;
 

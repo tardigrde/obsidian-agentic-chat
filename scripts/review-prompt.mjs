@@ -29,7 +29,7 @@ ${rules}
 ${readRules}
 Do not edit any repo file. Do not run live chaos, opencode, or any live model call.
 Do not start Obsidian: no e2e, \`verify -- app\`, dogfood, eval, or explore. Allowed:
-\`npm run verify -- check --no-app\`, \`npx vitest\`, \`node scripts/verify-witness.mjs\`, git, and reading files.
+\`npm run verify -- check --no-app\`, \`npx vitest run --config config/vitest.config.ts\`, \`node scripts/verify-witness.mjs\`, git, and reading files.
 ci and e2e already passed at this head; do not re-run the whole suite.
 
 ${readPr}

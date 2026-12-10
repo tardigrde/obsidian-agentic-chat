@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
  */
 
 export const DEPENDABOT_CONFIGS = [".github/dependabot.yml", ".github/dependabot.yaml"];
-export const RENOVATE_CONFIG = "renovate.json";
+export const RENOVATE_CONFIG = ".github/renovate.json";
 
 /** A group name and the package patterns its rule must keep together. */
 export const REQUIRED_GROUPS = [

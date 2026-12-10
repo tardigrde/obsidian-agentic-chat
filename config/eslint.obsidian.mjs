@@ -1,7 +1,7 @@
 /**
  * Scoped ESLint config for the official Obsidian community-plugin checks
  * (https://github.com/obsidianmd/eslint-plugin). Kept separate from the main
- * eslint.config.mjs because the plugin's recommended set enables type-aware
+ * config/eslint.config.mjs because the plugin's recommended set enables type-aware
  * typescript-eslint rules that must run with the project tsconfig over `src`,
  * whereas the main config lints a broader file set (docs, configs) without type
  * info. Run via `npm run lint:obsidian`, which is part of `verify` and CI.

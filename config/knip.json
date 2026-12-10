@@ -9,16 +9,14 @@
     "test/**/*.e2e.ts",
     "test/**/*.dogfood.ts",
     "test/**/*.eval.ts",
-    "config/**/*.mjs",
-    "*.{ts,mts,mjs}"
+    "config/**/*.{mjs,mts,ts}"
   ],
   "project": [
     "src/**/*.ts",
     "!src/vendor/**",
     "scripts/**/*.{ts,mjs}",
     "test/**/*.ts",
-    "config/**/*.{mjs,ts}",
-    "*.{ts,mts,mjs}"
+    "config/**/*.{mjs,mts,ts}"
   ],
   "ignore": [
     "scripts/release-fixtures/**"
@@ -39,5 +37,10 @@
     "types": "off",
     "duplicates": "off",
     "enumMembers": "off"
+  },
+  "webdriver-io": {
+    "config": [
+      "config/wdio.conf.mts"
+    ]
   }
 }

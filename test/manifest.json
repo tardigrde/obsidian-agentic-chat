@@ -221,10 +221,10 @@
         "package.json",
         "package-lock.json",
         "test/manifest.json",
-        "vitest*.config.ts",
-        "wdio*.conf.mts",
+        "config/vitest*.config.ts",
+        "config/wdio*.conf.mts",
         "tsconfig*.json",
-        "eslint.config.mjs"
+        "config/eslint.config.mjs"
       ],
       "needs": {
         "display": false,
@@ -273,7 +273,7 @@
         "styles.css",
         "manifest.json",
         "test/e2e/support/**",
-        "wdio.conf.mts",
+        "config/wdio.conf.mts",
         "scripts/run-e2e.ts",
         "scripts/build-e2e.mjs"
       ],
@@ -304,7 +304,7 @@
         "styles.css",
         "test/e2e/specs/**",
         "test/e2e/support/**",
-        "wdio.conf.mts",
+        "config/wdio.conf.mts",
         "scripts/run-e2e.ts"
       ],
       "needs": {
