@@ -374,7 +374,7 @@ describe("simulated-user validation hardening", () => {
 describe("product-defaults dry run", () => {
   it("prints thinking off for --product-defaults and keeps the level on a Responses endpoint", () => {
     const run = (extra: string[]) =>
-      spawnSync(process.execPath, ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "core-responses", "--dry-run", ...extra], {
+      spawnSync(process.execPath, ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "standard", "--dry-run", ...extra], {
         cwd: process.cwd(),
         encoding: "utf8",
         env: {
@@ -391,7 +391,7 @@ describe("product-defaults dry run", () => {
     // A Responses endpoint runs through the product provider: no eval-side clamp.
     const responses = spawnSync(
       process.execPath,
-      ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "core-responses", "--dry-run", "--thinking-level", "minimal"],
+      ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "standard", "--dry-run", "--thinking-level", "minimal"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

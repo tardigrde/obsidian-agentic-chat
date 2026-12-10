@@ -403,19 +403,18 @@ the eval on OpenRouter. The endpoint has no OpenRouter price row, so table
 prices are zero and only a cost the endpoint bills counts toward `maxUsd`;
 token and call caps are checked before each run starts, and turn timeouts
 bound a single run. The summary records the endpoint as `providerUpstream`.
-The `core-responses` suite (`test/evals/tool-use/core-responses.eval.json`)
-is the life-like edition of the `core` cases for this lane.
+Run the `standard` suite on this lane with `--model muse-ember-1.1`.
 
 ```bash
-npm run eval:tool-use -- --suite core-responses --smoke --runs 1 --env-file .env
-npm run eval:tool-use -- --suite core-responses --runs 3 --parallel 2 --env-file .env
+npm run eval:tool-use -- --suite standard --model muse-ember-1.1 --smoke --runs 1 --env-file .env
+npm run eval:tool-use -- --suite standard --model muse-ember-1.1 --runs 3 --parallel 2 --env-file .env
 ```
 
 ### Life-like lanes
 
 A turn may carry `ifAskedContains` (last turn only): the spec sends it only
-when the previous turn actually asked — as chat text or through an
-`ask_user` card, which the spec answers with the turn text. A turn may carry
+when the previous turn's text contains it (case-insensitive; `"?"` means
+any question) — as chat text or through an `ask_user` card, which the spec answers with the turn text. A turn may carry
 `after` (not on the last turn): vault edits the spec applies between turns,
 and grading baselines (`unchanged`, `vault_diff_limited`) use the
 post-edit state. A case may set `activeNote` to open a note before turn 1.
@@ -424,8 +423,8 @@ post-edit state. A case may set `activeNote` to open a note before turn 1.
 from the effective seed (content for text files, presence for the rest).
 
 ```bash
-npm run eval:tool-use -- --suite core-responses --runs 3 --parallel 2 --env-file .env
-npm run eval:tool-use -- --suite core-responses --runs 3 --parallel 2 --product-defaults --env-file .env
+npm run eval:tool-use -- --suite standard --runs 3 --parallel 2 --env-file .env
+npm run eval:tool-use -- --suite standard --runs 3 --parallel 2 --product-defaults --env-file .env
 npm run eval:tool-use -- --suite heldout --runs 3 --env-file .env
 npm run eval:matrix -- test/evals/baselines/core.json logs/eval-runs/<run>/summary.json
 ```
