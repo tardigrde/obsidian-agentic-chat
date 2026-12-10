@@ -59,6 +59,24 @@ export function subagentDetailsUsage(details: unknown): Usage | undefined {
 }
 
 /**
+ * Total usage to carry onto a new summary: the assistant turns being dropped plus
+ * any usage an earlier summary in the same slice already carried (iterative
+ * compaction), so nothing is lost when the old summary is folded into the new one.
+ */
+export function collectDroppedUsage(messages: AgentMessage[]): Usage {
+  const total = emptyUsage();
+  const assistant = sumAssistantUsage(messages);
+  if (assistant) addUsage(total, assistant);
+  // Subagent dispatches folded into the summary keep their cost too (U4 #8).
+  addUsage(total, sumSubagentResultUsage(messages).usage);
+  for (const message of messages) {
+    const carried = getCompactedUsage(message);
+    if (carried) addUsage(total, carried);
+  }
+  return total;
+}
+
+/**
  * Sum all token/cost usage that belongs to a visible session transcript: the
  * parent's model calls, the subagent dispatches saved in it, usage carried by
  * compaction summaries, and `childUsage` of dispatches still running (not yet

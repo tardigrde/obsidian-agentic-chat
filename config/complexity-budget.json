@@ -2,7 +2,7 @@
   "maxNewFileLines": 500,
   "fileLines": {
     "src/agent/agent-service.ts": 1132,
-    "src/agent/compaction-runtime.ts": 647,
+    "src/agent/compaction-runtime.ts": 628,
     "src/agent/tool-call-controller.ts": 544,
     "src/llm/models.ts": 592,
     "src/mcp/client.ts": 660,

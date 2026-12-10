@@ -14,6 +14,11 @@ const ATTRIBUTE = / ([a-z]+)="([^"]*)"/gu;
 const CLOSING = "\n</subagent_report>";
 const SOURCES_PREFIX = "\n\nVault files read: ";
 
+/** One stopped run's identity: the dispatch call and the child it started. */
+export function subagentRunKey(toolCallId: string, childId: string): string {
+  return `${toolCallId}\n${childId}`;
+}
+
 export interface ParsedSubagentReport {
   childId: string;
   agent: string;

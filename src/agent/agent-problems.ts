@@ -2,7 +2,8 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "../session/jsonl";
 import type { SubagentDetails, SubagentReport } from "../tools/subagent-tool";
-import { messageText, parseSubagentReport } from "./subagent-reports";
+import { collectCompactedChildRuns } from "./compaction";
+import { messageText, parseSubagentReport, subagentRunKey } from "./subagent-reports";
 import { addUsage, emptyUsage } from "./usage";
 
 /**
@@ -62,8 +63,6 @@ function isStoppedChild(problem: AgentProblem): problem is StoppedChildProblem {
   );
 }
 
-const runKey = (toolCallId: string, childId: string): string => `${toolCallId}\n${childId}`;
-
 /**
  * Stopped children whose report is not in the transcript. Once the report
  * lands (it waits for the next user message), the report counts and the
@@ -73,11 +72,11 @@ export function unreportedStoppedChildren(problems: readonly AgentProblem[], mes
   const reported = new Set<string>();
   for (const message of messages) {
     const report = message.role === "user" ? parseSubagentReport(messageText(message)) : null;
-    if (report) reported.add(runKey(report.toolCallId, report.childId));
+    if (report) reported.add(subagentRunKey(report.toolCallId, report.childId));
   }
   // One count per run: a run recorded twice (or reported) counts once at most.
   return problems.filter(isStoppedChild).filter((problem) => {
-    const key = runKey(problem.toolCallId, problem.childId);
+    const key = subagentRunKey(problem.toolCallId, problem.childId);
     if (reported.has(key)) return false;
     reported.add(key);
     return true;
@@ -87,7 +86,10 @@ export function unreportedStoppedChildren(problems: readonly AgentProblem[], mes
 /** The spend of stopped children not yet counted through their report. */
 export function stoppedChildrenUsage(problems: readonly AgentProblem[], messages: readonly AgentMessage[]): Usage {
   const total = emptyUsage();
-  for (const { usage } of unreportedStoppedChildren(problems, messages)) {
+  const compacted = new Set(collectCompactedChildRuns(messages).map((run) => subagentRunKey(run.toolCallId, run.childId)));
+  for (const problem of unreportedStoppedChildren(problems, messages)) {
+    if (compacted.has(subagentRunKey(problem.toolCallId, problem.childId))) continue;
+    const { usage } = problem;
     if (!usage) continue;
     const cost = Number.isFinite(usage.costUsd) ? usage.costUsd : 0;
     addUsage(total, {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { costOf, makeGatewayService } from "../../support/agent-service-harness";
+import { costOf, makeGatewayService, type GatewayServiceOptions } from "../../support/agent-service-harness";
 import { hang, onlyWhen, text, tool } from "../../support/fake-gateway";
 import { parseSessionEntries } from "../../../src/session/jsonl";
 
@@ -8,10 +8,14 @@ const has = (body: Record<string, unknown> | undefined, needle: string): boolean
 const PARENT = { prompt_tokens: 10, completion_tokens: 5 };
 const CHILD = { prompt_tokens: 400, completion_tokens: 100 };
 const ANSWER = { prompt_tokens: 30, completion_tokens: 9 };
+const BILLED_TOKENS = [PARENT, CHILD, ANSWER].reduce((total, usage) => total + usage.prompt_tokens + usage.completion_tokens, 0);
+
+type StartOptions = Pick<GatewayServiceOptions, "summarize" | "provider" | "settings">;
 
 /** A parent that starts one child; the child bills one call, then its next request never answers. */
-async function startStuckChild() {
+async function startStuckChild(options: StartOptions = {}) {
   const tab = await makeGatewayService({
+    ...options,
     turns: [
       onlyWhen((body) => has(body, PROMPT) && !has(body, "Started subagent"), tool("subagent", { agent: "explorer", task: "map the vault" }, { id: "call-1", usage: PARENT })),
       onlyWhen((body) => !has(body, PROMPT) && !has(body, "child-c1"), tool("current_time", {}, { id: "child-c1", usage: CHILD })),
@@ -22,7 +26,7 @@ async function startStuckChild() {
   });
   await tab.service.sendPrompt(PROMPT);
   // The child's first call is billed live, while it still runs.
-  await vi.waitFor(() => expect(tab.service.getSessionUsage().cost.total).toBeCloseTo(costOf(PARENT) + costOf(ANSWER) + costOf(CHILD), 10));
+  await vi.waitFor(() => expect(tab.service.getSessionUsage().totalTokens).toBe(BILLED_TOKENS));
   expect(tab.service.hasRunningSubagents()).toBe(true);
   return tab;
 }
@@ -78,5 +82,28 @@ describe("a stopped subagent (#578 SC-4)", () => {
     const reloaded = await makeGatewayService({ turns: [], sharedGateway: tab.gateway, adapter: tab.adapter, settings: tab.settings });
     await reloaded.service.loadSession(path);
     expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent + costOf(ANSWER), 10);
+  });
+
+  it("counts the spend once after compaction folds the stopped child's report", async () => {
+    const tab = await startStuckChild({
+      summarize: async () => "Summary of earlier turns.",
+      provider: "openrouter",
+      settings: { openrouterModel: "test/compaction-model" },
+    });
+    const path = tab.service.getSessionInfo()?.path as string;
+    tab.service.abortSubagentChild("sa-1");
+    await vi.waitFor(async () => expect((await tab.adapter.read(path)).includes('"agent_problem"')).toBe(true));
+
+    // The report lands, counts once, and the next compaction folds it into a summary.
+    await tab.service.sendPrompt("Thanks");
+    const before = tab.service.getSessionUsage().totalTokens;
+    const compacted = await tab.service.compactNow();
+    expect(compacted.compacted).toBe(true);
+    // The summary carries the report's spend; the problem must not add it again.
+    expect(tab.service.getSessionUsage().totalTokens).toBe(before);
+
+    const reloaded = await makeGatewayService({ turns: [], sharedGateway: tab.gateway, adapter: tab.adapter, settings: tab.settings });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().totalTokens).toBe(before);
   });
 });

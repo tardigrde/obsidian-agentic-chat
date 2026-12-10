@@ -28,8 +28,8 @@
     "claim": "NONE",
     "bug": "subagent spend missing from the conversation total",
     "path": "src/agent/session-usage.ts",
-    "old": "  addUsage(total, sumSubagentResultUsage(messages).usage);\n",
-    "new": ""
+    "old": "  const assistant = sumAssistantUsage(messages);\n  if (assistant) addUsage(total, assistant);\n  addUsage(total, sumSubagentResultUsage(messages).usage);\n",
+    "new": "  const assistant = sumAssistantUsage(messages);\n  if (assistant) addUsage(total, assistant);\n"
   },
   {
     "id": "MONEY-report-usage-ignored",

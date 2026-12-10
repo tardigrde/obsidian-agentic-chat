@@ -8,6 +8,7 @@ import {
   unreportedStoppedChildren,
   type StoppedChildProblem,
 } from "../../../src/agent/agent-problems";
+import { buildSummaryMessage, collectCompactedChildRuns } from "../../../src/agent/compaction";
 import { subagentReportMessage } from "../../../src/agent/subagent-reports";
 import type { SessionEntry } from "../../../src/session/jsonl";
 import type { SubagentReport } from "../../../src/tools/subagent-tool";
@@ -66,6 +67,18 @@ describe("agent problems (#578 SC-4)", () => {
   it("counts a run recorded twice once", () => {
     const stopped = stoppedChildProblem(report("aborted")) as StoppedChildProblem;
     expect(stoppedChildrenUsage([stopped, { ...stopped }], []).cost.total).toBeCloseTo(0.25, 10);
+  });
+
+  it("stops counting a run once a compaction summary carries its report's spend", () => {
+    const stopped = stoppedChildProblem(report("aborted")) as StoppedChildProblem;
+    const summary = (runs: Array<{ toolCallId: string; childId: string }>) => buildSummaryMessage("summary", 1, undefined, undefined, runs);
+    expect(stoppedChildrenUsage([stopped], [summary([{ toolCallId: "call-1", childId: "sa-1" }])]).cost.total).toBe(0);
+    // Another run in the same summary does not release this one.
+    expect(stoppedChildrenUsage([stopped], [summary([{ toolCallId: "call-9", childId: "sa-1" }])]).cost.total).toBeCloseTo(0.25, 10);
+    // The report the summary folded in is recorded for the next compaction too.
+    const folded = summary([{ toolCallId: "call-1", childId: "sa-1" }]);
+    expect(collectCompactedChildRuns([subagentReportMessage(report("aborted"))])).toEqual([{ toolCallId: "call-1", childId: "sa-1" }]);
+    expect(collectCompactedChildRuns([folded])).toEqual([{ toolCallId: "call-1", childId: "sa-1" }]);
   });
 
   it("ignores a stopped-child problem without its ids", () => {
