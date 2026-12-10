@@ -604,12 +604,17 @@ export class AgentService {
     return this.getMessages().some((m) => m.role === "assistant" && m.usage?.cost.totalFromProvider === true);
   }
 
-  /** Warn once per conversation when a spend cap is set but cannot count this model's cost. */
+  /**
+   * Warn once per chat and model when a spend cap is set but cannot count
+   * this model's cost. Keyed by provider+model (stable from the first send,
+   * unlike the session id/token, which change when the first turn creates
+   * the session); this service instance is one chat view.
+   */
   private noticePriceUnknownCaps(): void {
     const { costCapUsd, totalCapUsd } = this.getSettings().notifications;
     if (!(costCapUsd > 0 || totalCapUsd > 0)) return;
     if (!isPriceUnknown(this.turns.buildModelForTurn()) || this.hasBilledTurn()) return;
-    const key = `${this.conversation.info?.id ?? "current"}|${this.getActiveModelId()}`;
+    const key = `${this.getSettings().provider}|${this.getActiveModelId()}`;
     if (this.priceUnknownNoticed.has(key)) return;
     this.priceUnknownNoticed.add(key);
     try {

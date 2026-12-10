@@ -145,4 +145,22 @@ describe("AgentService", () => {
     expect(service.getError()).toMatch(/across all conversations/i);
     expect(messages.some((message) => Boolean((message as { errorMessage?: string }).errorMessage))).toBe(false);
   });
+
+  it("warns once when a spend cap cannot count an unpriced model (#625 agent review)", async () => {
+    const { Notice } = await import("obsidian");
+    const instances = (Notice as unknown as { instances: Array<{ message: string }> }).instances;
+    instances.length = 0;
+    const { service } = await makeGatewayService({
+      turns: [text("ok"), text("ok again")],
+      settings: {
+        openaiCompatibleModel: "unpriced-model",
+        notifications: { ...TOTAL_CAP(0), costCapUsd: 5 },
+      },
+    });
+    await service.sendPrompt("one");
+    await service.sendPrompt("two");
+    const texts = instances.map((notice) => notice.message);
+    expect(texts.filter((text) => text.includes("spend limits cannot stop this conversation"))).toHaveLength(1);
+    expect(texts.some((text) => text.includes("unpriced-model"))).toBe(true);
+  });
 });
