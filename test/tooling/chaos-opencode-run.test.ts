@@ -180,6 +180,39 @@ process.stdout.write(JSON.stringify({ type: "text", part: { type: "text", text: 
     ).rejects.toThrow(/code 1/);
   });
 
+  it("rejects maxTokens instead of silently ignoring it (#426 item 22)", async () => {
+    // A bin that would succeed: the reject must happen before any spawn.
+    process.env.OPENCODE_BIN = fakeBin(okScript);
+    await expect(
+      opencodeComplete(
+        {
+          baseUrl: "opencode://run",
+          apiKey: "",
+          model: "deepseek-v4.1-flash",
+          messages: [{ role: "user", content: "hi" }],
+          maxTokens: 2_000,
+          timeoutMs: 10_000,
+        },
+        1,
+      ),
+    ).rejects.toThrow(/maxTokens/);
+  });
+
+  it("rejects temperature instead of silently ignoring it (#426 item 22)", async () => {
+    process.env.OPENCODE_BIN = fakeBin(okScript);
+    await expect(
+      chatComplete({
+        baseUrl: "opencode://run",
+        apiKey: "",
+        model: "deepseek-v4.1-flash",
+        backend: "opencode",
+        messages: [{ role: "user", content: "hi" }],
+        temperature: 0.2,
+        timeoutMs: 10_000,
+      }),
+    ).rejects.toThrow(/temperature/);
+  });
+
   it("dispatches chatComplete with backend opencode to the CLI", async () => {
     process.env.OPENCODE_BIN = fakeBin(okScript);
     const reply = await chatComplete({

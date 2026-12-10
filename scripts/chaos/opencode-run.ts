@@ -178,8 +178,6 @@ function runOnce(model: string, input: string, timeoutMs: number): Promise<ChatR
   return new Promise<ChatReply>((resolve, reject) => {
     const bin = process.env.OPENCODE_BIN || "opencode";
     const args = OPENCODE_ARGS(model);
-    // maxTokens and temperature are ignored on purpose: `opencode run` has no
-    // flag for them. The prompt controls the reply shape.
     const child = spawn(bin, args, {
       cwd: opencodeWorkDir(),
       env: { ...childEnv(), OPENCODE_CONFIG_CONTENT: OPENCODE_AGENT_CONFIG },
@@ -233,6 +231,18 @@ function runOnce(model: string, input: string, timeoutMs: number): Promise<ChatR
 
 /** `retryBaseMs` is the wait before attempt 2 (doubled for attempt 3); tests pass 0. */
 export async function opencodeComplete(request: ChatRequest, attempts = 2, retryBaseMs = RETRY_BASE_MS): Promise<ChatReply> {
+  // `opencode run` has no flag for these fields. Reject them here, at the one
+  // backend boundary, instead of silently running without the caller's caps
+  // (#426 item 22). The http backend honors both; see ChatRequest.
+  const unsupported = [
+    request.maxTokens !== undefined ? "maxTokens" : undefined,
+    request.temperature !== undefined ? "temperature" : undefined,
+  ].filter((name): name is string => name !== undefined);
+  if (unsupported.length > 0) {
+    throw new Error(
+      `opencode backend does not support ${unsupported.join(" and ")}: \`opencode run\` has no flag for them. Omit them, or use an http backend.`,
+    );
+  }
   const model = qualifiedModel(request.model);
   const input = serializeMessages(request.messages, request.json === true);
   let lastError: unknown;
