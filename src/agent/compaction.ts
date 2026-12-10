@@ -3,6 +3,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import { collectArtifactIdsFromText } from "../artifacts/artifact-references";
 import { textContent } from "../tools/result";
+import { messageText, parseSubagentReport, subagentRunKey } from "./subagent-reports";
 
 /**
  * Auto-compaction configuration. Fractions are of the model's context window.
@@ -42,6 +43,12 @@ export interface CompactionArtifactReference {
 
 export interface CompactionManifest {
   artifacts: CompactionArtifactReference[];
+}
+
+/** A stopped run whose report a summary folds in; its spend moves into `compactedUsage`. */
+export interface CompactedChildRun {
+  toolCallId: string;
+  childId: string;
 }
 
 export function estimateContextUsage(messages: AgentMessage[]): number {
@@ -179,9 +186,11 @@ export function buildSummaryMessage(
   timestamp: number,
   compactedUsage?: Usage,
   compactionManifest?: CompactionManifest,
+  compactedChildRuns?: CompactedChildRun[],
 ): AgentMessage {
   const manifest = compactionManifest && hasCompactionManifestEntries(compactionManifest) ? compactionManifest : undefined;
   const summaryWithManifest = appendCompactionManifest(summary, manifest);
+  const childRuns = compactedChildRuns && compactedChildRuns.length > 0 ? compactedChildRuns : undefined;
   return {
     role: "user",
     content: [
@@ -194,6 +203,9 @@ export function buildSummaryMessage(
     // survives JSONL reload and conversation rewind. See AgentService.getSessionUsage.
     ...(compactedUsage ? { compactedUsage } : {}),
     ...(manifest ? { compactionManifest: manifest } : {}),
+    // A stopped child's report folded in here counts through `compactedUsage`;
+    // its `agent_problem` entry must stop counting (#632).
+    ...(childRuns ? { compactedChildRuns: childRuns } : {}),
   };
 }
 
@@ -201,6 +213,37 @@ export function buildSummaryMessage(
 export function getCompactedUsage(message: AgentMessage): Usage | undefined {
   if (!isSummaryMessage(message)) return undefined;
   return (message as { compactedUsage?: Usage }).compactedUsage ?? undefined;
+}
+
+/** The stopped runs a summary message folded in, if recorded. */
+export function getCompactedChildRuns(message: AgentMessage): CompactedChildRun[] {
+  if (!isSummaryMessage(message)) return [];
+  const runs = (message as { compactedChildRuns?: unknown }).compactedChildRuns;
+  if (!Array.isArray(runs)) return [];
+  return runs.filter(
+    (run): run is CompactedChildRun =>
+      typeof run === "object" &&
+      run !== null &&
+      typeof (run as { toolCallId?: unknown }).toolCallId === "string" &&
+      typeof (run as { childId?: unknown }).childId === "string",
+  );
+}
+
+/**
+ * Every stopped run a compaction summary folds in. The summary carries the
+ * report's usage, so the run must not count through its `agent_problem` entry
+ * too. Pure: the same rule runs on a live turn and after a reload (#632).
+ */
+export function collectCompactedChildRuns(messages: readonly AgentMessage[]): CompactedChildRun[] {
+  const runs = new Map<string, CompactedChildRun>();
+  for (const message of messages) {
+    for (const run of getCompactedChildRuns(message)) runs.set(subagentRunKey(run.toolCallId, run.childId), run);
+    const report = message.role === "user" ? parseSubagentReport(messageText(message)) : null;
+    if (report?.status !== "aborted") continue;
+    const run = { toolCallId: report.toolCallId, childId: report.childId };
+    runs.set(subagentRunKey(run.toolCallId, run.childId), run);
+  }
+  return [...runs.values()];
 }
 
 export function getCompactionManifest(message: AgentMessage): CompactionManifest | undefined {

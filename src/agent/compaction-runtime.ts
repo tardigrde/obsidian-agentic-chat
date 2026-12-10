@@ -1,6 +1,6 @@
-import { sumSubagentResultUsage } from "./session-usage";
+import { collectDroppedUsage } from "./session-usage";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { contentText, normalizeContext, type Usage } from "@earendil-works/pi-ai";
+import { contentText, normalizeContext } from "@earendil-works/pi-ai";
 import type { AgenticChatSettings } from "../settings-schema";
 import {
   activeModelConfig,
@@ -11,14 +11,13 @@ import {
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { resolveTurnModel, type AgentModel } from "../llm/models";
 import type { SessionBinding } from "./session-actions";
-import { addUsage, emptyUsage, sumAssistantUsage } from "./usage";
 import {
   DEFAULT_COMPACTION_CONFIG,
   buildSummaryMessage,
   checkCompactionDue,
+  collectCompactedChildRuns,
   collectCompactionManifest,
   estimateContextUsage,
-  getCompactedUsage,
   isSummaryMessage,
   planCompaction,
   type CompactionConfig,
@@ -284,7 +283,7 @@ export class AgentCompactionRuntime {
     // earlier summary in this slice, so iterative compaction never loses it.
     const dropped = collectDroppedUsage(plan.summarize);
     const manifest = collectCompactionManifest(plan.summarize);
-    const newMessages = [buildSummaryMessage(summary.summary, Date.now(), dropped, manifest), ...plan.keep];
+    const newMessages = [buildSummaryMessage(summary.summary, Date.now(), dropped, manifest, collectCompactedChildRuns(plan.summarize)), ...plan.keep];
     const beforeTokens = estimateContextUsage(messages);
     const afterTokens = estimateContextUsage(newMessages);
     // A summary that is as large as what it replaces would not free context;
@@ -560,24 +559,6 @@ async function generateSummaryWithStream(
       .map((c) => c.text)
       .join("\n"),
   };
-}
-
-/**
- * Total usage to carry onto a new summary: the assistant turns being dropped plus
- * any usage an earlier summary in the same slice already carried (iterative
- * compaction), so nothing is lost when the old summary is folded into the new one.
- */
-function collectDroppedUsage(messages: AgentMessage[]): Usage {
-  const total = emptyUsage();
-  const assistant = sumAssistantUsage(messages);
-  if (assistant) addUsage(total, assistant);
-  // Subagent dispatches folded into the summary keep their cost too (U4 #8).
-  addUsage(total, sumSubagentResultUsage(messages).usage);
-  for (const message of messages) {
-    const carried = getCompactedUsage(message);
-    if (carried) addUsage(total, carried);
-  }
-  return total;
 }
 
 function compactionNoPlanMessage(

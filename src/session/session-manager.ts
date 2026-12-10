@@ -2,6 +2,7 @@
 // https://github.com/lhr0909/pi-obsidian
 import type { ThinkingChoice } from "../constants";
 import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approval-outcomes";
+import { agentProblemsFromEntries, type AgentProblem } from "../agent/agent-problems";
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { collectArtifactIdsFromMessages } from "../artifacts/artifact-references";
@@ -12,6 +13,7 @@ import { normalizeFolderPath } from "../vault/path";
 import { ensureAdapterFolder, removeIfExists, renameOver } from "../vault/storage";
 import {
   type ActionAuditSessionEntry,
+  type AgentProblemSessionEntry,
   type CompactionSessionEntry,
   type DiagnosticsSessionEntry,
   type FileCheckpointSessionEntry,
@@ -297,52 +299,30 @@ export class ObsidianSessionManager {
   }
 
   async appendMessage(message: AgentMessage): Promise<string> {
-    return this.appendEntry<MessageSessionEntry>({
-      type: "message",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: new Date().toISOString(),
-      message,
-    });
+    return this.appendEntry<MessageSessionEntry>({ type: "message", ...this.entryBase(), message });
   }
 
   async appendModelChange(provider: string, modelId: string): Promise<string> {
     return this.appendEntry<ModelChangeSessionEntry>({
       type: "model_change",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: new Date().toISOString(),
+      ...this.entryBase(),
       provider,
       modelId,
     });
   }
 
   async appendThinkingLevelChange(thinkingLevel: ThinkingChoice): Promise<string> {
-    return this.appendEntry<ThinkingLevelChangeSessionEntry>({
-      type: "thinking_level_change",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: new Date().toISOString(),
-      thinkingLevel,
-    });
+    return this.appendEntry<ThinkingLevelChangeSessionEntry>({ type: "thinking_level_change", ...this.entryBase(), thinkingLevel });
   }
 
   async appendSessionName(name: string | undefined): Promise<string> {
-    return this.appendEntry<SessionInfoEntry>({
-      type: "session_info",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: new Date().toISOString(),
-      name,
-    });
+    return this.appendEntry<SessionInfoEntry>({ type: "session_info", ...this.entryBase(), name });
   }
 
   async appendTabLabel(label: string | undefined): Promise<string> {
     return this.appendEntry<TabLabelSessionEntry>({
       type: "tab_label",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: new Date().toISOString(),
+      ...this.entryBase(),
       label: normalizeTabLabel(label),
     });
   }
@@ -350,9 +330,7 @@ export class ObsidianSessionManager {
   async appendActionAuditEvent(event: ActionAuditEvent): Promise<string> {
     return this.appendEntry<ActionAuditSessionEntry>({
       type: "action_audit",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: event.timestamp,
+      ...this.entryBase(event.timestamp),
       event,
     });
   }
@@ -361,21 +339,27 @@ export class ObsidianSessionManager {
   async appendDiagnostics(summary: Record<string, unknown>): Promise<string> {
     return this.appendEntry<DiagnosticsSessionEntry>({
       type: "diagnostics",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: new Date().toISOString(),
+      ...this.entryBase(),
       summary,
     });
+  }
+
+  /** A problem the agent ran into (`agent-problems.ts`). */
+  async appendAgentProblem(problem: Record<string, unknown>): Promise<string> {
+    return this.appendEntry<AgentProblemSessionEntry>({ type: "agent_problem", ...this.entryBase(), problem });
   }
 
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
     return this.appendEntry<FileCheckpointSessionEntry>({
       type: "file_checkpoint",
-      id: createEntryId(this.entries),
-      parentId: this.leafId,
-      timestamp: checkpoint.createdAt,
+      ...this.entryBase(checkpoint.createdAt),
       checkpoint: slimCheckpoint(checkpoint, this.fullCheckpointPaths),
     });
+  }
+
+  /** The id, parent, and time every appended entry starts with. */
+  private entryBase(timestamp = new Date().toISOString()): { id: string; parentId: string | null; timestamp: string } {
+    return { id: createEntryId(this.entries), parentId: this.leafId, timestamp };
   }
 
   /**
@@ -586,6 +570,11 @@ export class ObsidianSessionManager {
   /** One approval record per tool call, from this session's audit events. */
   approvalRecords(): Map<string, ApprovalRecord> {
     return approvalRecordsFromEntries(this.entries);
+  }
+
+  /** The problems this session recorded (`agent-problems.ts`). */
+  agentProblems(): AgentProblem[] {
+    return agentProblemsFromEntries(this.entries);
   }
 
   buildSessionContext(): SessionContext {

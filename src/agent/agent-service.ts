@@ -55,6 +55,7 @@ import { AgentConversationCompaction, type ManualCompactionResult } from "./conv
 import { AgentSteeringQueue } from "./steering-queue";
 import { messageText, parseSubagentReport, SubagentReportDelivery } from "./subagent-reports";
 import type { SubagentDetails } from "../tools/subagent-tool";
+import { recordStoppedChild, type AgentProblem } from "./agent-problems";
 import { conversationMessages } from "./conversation-messages";
 import {
   AgentServiceListeners,
@@ -78,7 +79,7 @@ import {
   summarizeAgentEvent,
   type AgentRuntimeDiagnostics,
 } from "./diagnostics";
-import { showNotice } from "../ui/notifications";
+import { noticeOnce, tryShowNotice } from "../ui/notifications";
 export type { ToolApprovalRequest } from "./tool-call-controller";
 
 export type { SummarizeFn } from "./compaction-runtime";
@@ -269,7 +270,10 @@ export class AgentService {
       },
       background: {
         onChildUpdate: (toolCallId, details) => this.listeners.emitSubagentUpdate(toolCallId, details),
-        deliverReport: (report) => this.reports.deliver(report),
+        deliverReport: (report) => {
+          recordStoppedChild(report, this.sessionManager, this.sessionState);
+          this.reports.deliver(report);
+        },
       },
     });
     this.reports = new SubagentReportDelivery({
@@ -538,7 +542,13 @@ export class AgentService {
     return agentSessionUsage({
       messages: this.getMessages(),
       subagentUsage: this.sessionState.subagentUsage,
+      problems: this.sessionManager.agentProblems(),
     });
+  }
+
+  /** The problems this session recorded: a stopped child's row reads its spend and stop reason after a reload. */
+  agentProblems(): AgentProblem[] {
+    return this.sessionManager.agentProblems();
   }
 
   /** Number of times this session has been auto-compacted (for one-shot UI notices). */
@@ -617,29 +627,15 @@ export class AgentService {
     if (!(costCapUsd > 0 || totalCapUsd > 0)) return;
     if (!isPriceUnknown(this.turns.buildModelForTurn()) || this.hasBilledTurn()) return;
     const key = `${this.getSettings().provider}|${this.getActiveModelId()}`;
-    if (this.priceUnknownNoticed.has(key)) return;
-    this.priceUnknownNoticed.add(key);
-    try {
-      showNotice(
-        `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`,
-      );
-    } catch {
-      // Headless tests / no DOM.
-    }
+    const text = `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`;
+    noticeOnce(this.priceUnknownNoticed, key, text);
   }
 
   /** Tell the user once when a gateway refusal turns thinking off for a model (sticky until restart). */
   private noticeThinkingRefused(model: { provider: string; baseUrl: string; id: string; api: string }): void {
     const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;
-    if (this.thinkingRefusedNoticed.has(key)) return;
-    this.thinkingRefusedNoticed.add(key);
-    try {
-      showNotice(
-        `Agentic Chat: The gateway refused the thinking setting for ${model.id}; thinking is off for this model until Obsidian restarts.`,
-      );
-    } catch {
-      // Headless tests / no DOM.
-    }
+    const text = `Agentic Chat: The gateway refused the thinking setting for ${model.id}; thinking is off for this model until Obsidian restarts.`;
+    noticeOnce(this.thinkingRefusedNoticed, key, text);
   }
 
   /** End this chat's "Allow in this chat" grants (a switch to Safe mode). */
@@ -898,8 +894,8 @@ export class AgentService {
 
   private async disposeAfterStop(): Promise<void> {
     if (this.conversation.isDisposed) return;
-    // A child belongs to its tab's agent: closing the tab stops it.
-    this.subagents.registry.abortAll();
+    // A child belongs to its tab's agent: closing the tab stops it (its row says why after a reload).
+    this.subagents.registry.abortAll("Stopped: the chat was closed or reloaded before it finished.");
     try {
       await this.conversation.stopRunningTurn();
     } catch {
@@ -1050,11 +1046,7 @@ export class AgentService {
     await this.sessionEvents.recordMessageEnd(message);
     this.listeners.emitEvent({ type: "message_start", message });
     this.listeners.emitEvent({ type: "message_end", message });
-    try {
-      showNotice(text);
-    } catch {
-      // Headless tests / no DOM — chat bubble above already carries the note.
-    }
+    tryShowNotice(text); // The chat bubble above already carries the note.
   }
 
   private recordRecentEvent(event: AgentEvent): void {

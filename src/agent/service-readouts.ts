@@ -2,6 +2,8 @@ import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import type { AgenticChatSettings } from "../settings-schema";
 import { sumSessionUsage } from "./session-usage";
+import { stoppedChildrenUsage, type AgentProblem } from "./agent-problems";
+import { addUsage } from "./usage";
 import {
   compactionCount,
   contextOverheadTokens,
@@ -25,7 +27,7 @@ type AgentContextReadoutInput = Pick<
   AgentServiceReadoutInput,
   "messages" | "model" | "settings" | "systemPrompt" | "tools"
 > & { parts?: ContextLoadParts };
-type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" | "subagentUsage">;
+type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" | "subagentUsage"> & { problems?: readonly AgentProblem[] };
 export function agentContextReadout(
   input: AgentContextReadoutInput,
   counter?: ContextOverheadCounter,
@@ -53,7 +55,10 @@ export function agentContextOverheadTokens(
 }
 
 export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
-  return sumSessionUsage(input.messages, input.subagentUsage);
+  const total = sumSessionUsage(input.messages, input.subagentUsage);
+  // A stopped child's spend, recorded in the session until its report lands (#578 SC-4).
+  if (input.problems) addUsage(total, stoppedChildrenUsage(input.problems, input.messages));
+  return total;
 }
 
 export function agentCompactionCount(input: Pick<AgentServiceReadoutInput, "messages">): number {
