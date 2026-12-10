@@ -84,7 +84,7 @@ export interface ToolUseSummary {
   gitHead?: string;
   /** Sampling lane: eval temperature pin, or product defaults (no pin). */
   temperatureMode?: "pinned" | "product-default";
-  /** Responses upstream endpoint when proxied (no key), for provenance. */
+  /** Responses endpoint the product called (no key), for provenance. */
   providerUpstream?: string;
   /** Obsidian instances that ran side by side; absent = 1. Time per case depends on it. */
   parallel?: number;
@@ -221,7 +221,7 @@ export function buildSummary(
     prices: plan.prices,
     ...(plan.gitHead ? { gitHead: plan.gitHead } : {}),
     temperatureMode: plan.temperature === null ? "product-default" : "pinned",
-    ...(plan.providerUpstream ? { providerUpstream: plan.providerUpstream } : {}),
+    ...(plan.responsesEndpoint ? { providerUpstream: plan.responsesEndpoint } : {}),
     ...(plan.parallel && plan.parallel > 1 ? { parallel: plan.parallel } : {}),
     budget: { caps: plan.budget, used: tracker.totals(), exceeded: tracker.exceeded() },
     overall: summarizeOverall(cases),
@@ -426,7 +426,7 @@ export interface DryRunPlan {
   turn: ToolUsePlan["turn"];
   outDir: string;
   thinking: { level: ToolUseThinkingLevel; source: ThinkingLevelSource };
-  /** Transport line for proxy mode; absent = direct OpenRouter pricing. */
+  /** Transport line for a Responses endpoint; absent = OpenRouter with table prices. */
   transport?: string;
   /** Per-instance split for `--parallel`; absent or one shard = one instance. */
   shards?: ReadonlyArray<{ cases: readonly { id: string }[]; runs: readonly unknown[] }>;

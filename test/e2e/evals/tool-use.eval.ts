@@ -12,6 +12,7 @@ import {
 } from "../../../scripts/eval/tool-use-core";
 import {
   EVAL_TEMPERATURE,
+  MCP_FIXTURE_RESET_PATH,
   emptyObservation,
   type PlannedRun,
   type RunRecord,
@@ -122,6 +123,9 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
   let error: string | undefined;
   const approvalDecisions: string[] = [];
   try {
+    // MCP fixture state (ticket statuses) is per run: a write in run 1 must
+    // not become run 2's starting state.
+    if (plan.mcpFixtureUrl) await resetMcpFixture(plan.mcpFixtureUrl);
     await seedVault(evalCase.seed.files, evalCase.seed.binaryFiles);
     // The plan already resolved the per-case pin, so this is the level to use.
     await applyCaseSettings(evalCase.settings ?? {}, evalCase.thinkingLevel ?? plan.thinkingLevel);
@@ -392,6 +396,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       openaiCompatibleApiKey: string;
       openaiCompatibleBaseUrl: string;
       openaiCompatibleModel: string;
+      openaiCompatibleApiFormat: string;
       ignoredGlobs: string;
       approval: { mutating: string; perTool: Record<string, string> };
       privacy: { allowFallbacks: boolean; denyDataCollection: boolean; requireZDR: boolean };
@@ -399,13 +404,14 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
       plugins: { enabled: Record<string, boolean>; mcpState: Record<string, Record<string, unknown>> };
     };
-    if (config.providerBaseUrl) {
-      // Responses-only endpoint behind the loopback translator: the key here
-      // is a placeholder; the proxy in the runner process holds the real one.
+    if (config.responsesEndpoint) {
+      // A Responses endpoint runs through the product's own openai-compatible
+      // provider with the Responses API format (#587), as a user sets it up.
       settings.provider = "openai-compatible";
       settings.openaiCompatibleApiKey = config.apiKey;
-      settings.openaiCompatibleBaseUrl = config.providerBaseUrl;
+      settings.openaiCompatibleBaseUrl = config.responsesEndpoint;
       settings.openaiCompatibleModel = config.model;
+      settings.openaiCompatibleApiFormat = "responses";
     } else {
       settings.provider = "openrouter";
       settings.openrouterApiKey = config.apiKey;
@@ -472,7 +478,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
   }, {
     pluginId: PLUGIN_ID,
     apiKey,
-    providerBaseUrl: plan.providerBaseUrl ?? null,
+    responsesEndpoint: plan.responsesEndpoint ?? null,
     model: plan.model,
     mcpServers: plan.mcpFixtureUrl ? [fixtureMcpServer(plan.mcpFixtureUrl)] : [],
     overridableKeys: topLevelSettingKeys(plan.cases),
@@ -745,6 +751,11 @@ async function listSessionPaths(): Promise<string[]> {
     const listing = await adapter.list(sessionsDir);
     return listing.files.filter((file) => file.endsWith(".jsonl"));
   }, PLUGIN_ID);
+}
+
+async function resetMcpFixture(mcpUrl: string): Promise<void> {
+  const response = await fetch(new URL(MCP_FIXTURE_RESET_PATH, mcpUrl), { method: "POST" });
+  if (!response.ok) throw new Error(`MCP fixture reset failed: HTTP ${response.status}`);
 }
 
 type TurnWaitState = "idle" | "ask" | "approval-unscripted";

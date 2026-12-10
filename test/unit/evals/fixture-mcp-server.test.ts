@@ -3,6 +3,7 @@ import { McpHttpClient } from "../../../src/mcp/client";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
 import type { WebFetcher } from "../../../src/tools/web-fetch";
 import { startFixtureMcpServer, type FixtureMcpServer } from "../../../scripts/eval/fixture-mcp-server";
+import { MCP_FIXTURE_RESET_PATH } from "../../../scripts/eval/tool-use-plan";
 
 const servers: FixtureMcpServer[] = [];
 let nextId = 1;
@@ -315,5 +316,23 @@ describe("fake MCP server", () => {
     expect((updated.content?.[0] as { text: string }).text).toContain("in_progress");
     const reread = await client.callTool("get_ticket", { ticketId: "T-42" });
     expect((reread.content?.[0] as { text: string }).text).toContain("Status: in_progress");
+  });
+
+  it("keeps ticket state per server and restores it on the per-run reset", async () => {
+    const first = await start({ toolCount: 30 });
+    const second = await start({ toolCount: 30 });
+    const call = (server: FixtureMcpServer, name: string, args: Record<string, unknown>) =>
+      rpc(server, { jsonrpc: "2.0", id: nextId++, method: "tools/call", params: { name, arguments: args } });
+    const status = async (server: FixtureMcpServer) =>
+      (await call(server, "get_ticket", { ticketId: "T-42" })).body.result?.content?.[0]?.text ?? "";
+
+    await call(first, "update_ticket_status", { ticketId: "T-42", status: "closed" });
+    expect(await status(first)).toContain("Status: closed");
+    // Another server (another runner invocation or test) starts clean.
+    expect(await status(second)).toContain("Status: open");
+
+    const reset = await fetch(new URL(MCP_FIXTURE_RESET_PATH, first.url), { method: "POST" });
+    expect(reset.status).toBe(204);
+    expect(await status(first)).toContain("Status: open");
   });
 });

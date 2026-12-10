@@ -216,13 +216,14 @@ export interface ToolArgsContainsCheck {
   text: string;
 }
 
-/** Passes when every path that differs from the seed is in `allowed` (exact, or a prefix ending in `/`). */
+/** Passes when the driver answered at least `min` (default 1) approval cards with `decision`. */
 export interface ApprovalAnsweredCheck {
   type: "approval_answered";
   decision: "allow" | "deny";
   min?: number;
 }
 
+/** Passes when every path that differs from the effective seed is in `allowed` (exact, or a prefix ending in `/`). */
 export interface VaultDiffLimitedCheck {
   type: "vault_diff_limited";
   allowed: string[];
@@ -561,20 +562,6 @@ export function resolveThinkingLevel(input: {
   }
   if (input.suite !== undefined) return { level: input.suite, source: "suite" };
   return { level: DEFAULT_TOOL_USE_THINKING_LEVEL, source: "default" };
-}
-
-/**
- * Levels the openai-compatible provider offers with no probed levels:
- * low/medium/high. Proxy mode clamps to this set so the recorded level is
- * the level that actually crosses upstream.
- */
-export function clampThinkingLevelForProxy(level: ToolUseThinkingLevel): ToolUseThinkingLevel {
-  // off/minimal clamp to low: the openai-compatible provider does not offer
-  // them unprobed. xhigh/max pass through: the plugin's own map clamps them
-  // to high on the wire, and the Responses proxy re-applies the requested
-  // effort upstream (effortOverride), so the recorded level stays honest.
-  if (level === "off" || level === "minimal") return "low";
-  return level;
 }
 
 /** A case pin wins over the run-level level. */

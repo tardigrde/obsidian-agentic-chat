@@ -21,6 +21,9 @@ import {
 } from "./tool-use-core";
 import { generateVault } from "./vault-generator";
 
+/** POST here (same origin as the MCP fixture) to restore its per-run state, such as ticket statuses. */
+export const MCP_FIXTURE_RESET_PATH = "/reset";
+
 export const TOOL_USE_PLAN_VERSION = 1;
 
 /** Replaced in a case prompt by the base URL of this run's fixture server. */
@@ -57,12 +60,10 @@ export interface ToolUsePlan {
   gitHead?: string;
   /** Base URL of the local fixture server; absent when no case needs it. */
   fixtureBaseUrl?: string;
-  /** MCP endpoint of the local fake MCP server; absent when no case needs it. */
+  /** MCP endpoint of the local fake MCP server; absent when no case needs it. Its state resets per run (`MCP_FIXTURE_RESET_PATH`). */
   mcpFixtureUrl?: string;
-  /** Loopback translator base URL for a Responses-only endpoint; absent = OpenRouter. The real key never crosses into the plan. */
-  providerBaseUrl?: string;
-  /** Upstream Responses endpoint (origin + path, no key) when proxied, so runs stay attributable. */
-  providerUpstream?: string;
+  /** Responses endpoint (origin + path, no key) the product calls through its openai-compatible provider; absent = OpenRouter. */
+  responsesEndpoint?: string;
   /**
    * Cases with the generated vault and the fixture URL already expanded. Each
    * case carries its effective `thinkingLevel` (a case pin wins over the run level).

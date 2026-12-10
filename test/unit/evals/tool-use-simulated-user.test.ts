@@ -372,7 +372,7 @@ describe("simulated-user validation hardening", () => {
 });
 
 describe("product-defaults dry run", () => {
-  it("prints thinking off for --product-defaults and clamps minimal in proxy mode", () => {
+  it("prints thinking off for --product-defaults and keeps the level on a Responses endpoint", () => {
     const run = (extra: string[]) =>
       spawnSync(process.execPath, ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "core-responses", "--dry-run", ...extra], {
         cwd: process.cwd(),
@@ -388,7 +388,8 @@ describe("product-defaults dry run", () => {
     expect(defaults.stderr, defaults.stderr).toBe("");
     expect(defaults.stdout).toContain("Thinking level: off");
 
-    const clamped = spawnSync(
+    // A Responses endpoint runs through the product provider: no eval-side clamp.
+    const responses = spawnSync(
       process.execPath,
       ["--import", "tsx", "scripts/run-tool-use-evals.ts", "--suite", "core-responses", "--dry-run", "--thinking-level", "minimal"],
       {
@@ -402,7 +403,9 @@ describe("product-defaults dry run", () => {
         },
       },
     );
-    expect(clamped.stdout).toContain("Thinking level: low");
+    expect(responses.stderr, responses.stderr).toBe("");
+    expect(responses.stdout).toContain("Thinking level: minimal");
+    expect(responses.stdout).toContain("Transport: product Responses API");
   }, 60_000);
 });
 
@@ -561,11 +564,5 @@ describe("adversarial-review hardening", () => {
       }),
     ].join("\n");
     expect(splitSessionTurns(raw)[0].answer).toContain("Which folder");
-  });
-
-  it("spawn env for the defaults dry run clears the proxy base URL", async () => {
-    const { readFileSync } = await import("node:fs");
-    const source = readFileSync("test/unit/evals/tool-use-simulated-user.test.ts", "utf8");
-    expect(source).toContain('AGENTIC_CHAT_BASE_URL: ""');
   });
 });

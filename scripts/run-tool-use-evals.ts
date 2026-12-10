@@ -6,7 +6,6 @@
  */
 
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import * as path from "node:path";
@@ -14,7 +13,6 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { startFixtureServer, type FixtureServer } from "./eval/fixture-server";
-import { startResponsesProxy, type ResponsesProxy } from "./eval/responses-proxy";
 import { startFixtureMcpServer, type FixtureMcpServer } from "./eval/fixture-mcp-server";
 import { BASELINE_DIR, writeBaselineFiles, writeBaselineFromSummary } from "./eval/baseline-files";
 import { inhibitSleep } from "./eval/run-loop";
@@ -23,7 +21,6 @@ import { bootstrapCompare, formatSignificance, type SignificanceCase } from "./e
 import { formatComparison } from "./eval/tool-use-compare";
 import {
   TOOL_USE_ALLOWED_MODELS,
-  clampThinkingLevelForProxy,
   effectiveThinkingLevel,
   resolveThinkingLevel,
   validateToolUseSuite,
@@ -62,13 +59,15 @@ const DEFAULT_SUITE = `${SUITE_DIR}/core.eval.json`;
 const DEFAULT_OUT_ROOT = "logs/eval-runs";
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
 const SPEC_PATH = "./test/e2e/evals/tool-use.eval.ts";
+const RESPONSES_TRANSPORT = "product Responses API (openai-compatible, zero table prices: only billed cost counts toward maxUsd)";
 /**
- * Responses-only endpoints are reached through the loopback Responses proxy,
- * never with the real key in the spec vault. The trigger is generic: a base
- * URL ending in `/responses` (see `responsesProxyUpstream`).
+ * The Responses endpoint the product should call, when `AGENTIC_CHAT_BASE_URL`
+ * names one (path ends in `/responses`). The spec then configures the
+ * product's own OpenAI-compatible provider with the Responses API format, as a
+ * user would. Any other value (for example OpenRouter's base URL, set for other
+ * live tooling) leaves the eval on OpenRouter with table prices.
  */
-/** The Responses endpoint to proxy to, when `AGENTIC_CHAT_BASE_URL` names one. Trailing slashes and query strings do not disable it. */
-function responsesProxyUpstream(): string | undefined {
+function responsesEndpoint(): string | undefined {
   const configured = process.env.AGENTIC_CHAT_BASE_URL?.trim();
   if (!configured) return undefined;
   let url: URL;
@@ -283,28 +282,20 @@ async function main(): Promise<void> {
   const runsPerCase = args.runs ?? defaultRuns(args, suite.runsPerCase);
   // Load the env file before the dry run, so its printed level is the level a live run uses.
   loadEnvFile(args.envFile);
-  const thinkingResolved = resolveThinkingLevel({
+  const thinking = resolveThinkingLevel({
     cli: args.thinkingLevel ?? (args.productDefaults ? "off" : undefined),
     env: process.env.AGENTIC_CHAT_THINKING_LEVEL?.trim() || undefined,
     suite: suite.thinkingLevel,
   });
-  // Proxy mode clamps levels the openai-compatible provider cannot offer, so
-  // the recorded level is the level that actually crosses. Product defaults
-  // runs ignore case pins: off means off.
-  const proxyMode = responsesProxyUpstream() !== undefined;
-  const thinking = proxyMode
-    ? { ...thinkingResolved, level: clampThinkingLevelForProxy(thinkingResolved.level) }
-    : thinkingResolved;
   // A case pin wins over the run level. Store the effective level on every case,
   // so the plan, summary, and baseline need no second resolution step.
   const cases = selectCases(suite, { caseIds: args.caseIds, smoke: args.smoke, canary: args.canary })
     .map(expandCaseSeed)
-    .map((evalCase) => {
-      const level = args.productDefaults
-        ? thinking.level
-        : effectiveThinkingLevel(evalCase, thinking.level);
-      return { ...evalCase, thinkingLevel: proxyMode ? clampThinkingLevelForProxy(level) : level };
-    });
+    // Product-defaults runs ignore case pins: off means off.
+    .map((evalCase) => ({
+      ...evalCase,
+      thinkingLevel: args.productDefaults ? thinking.level : effectiveThinkingLevel(evalCase, thinking.level),
+    }));
   const budget: ToolUseBudgetCaps = args.maxUsd === undefined ? suite.budget : { ...suite.budget, maxUsd: args.maxUsd };
   const outDir = path.resolve(args.outDir ?? path.join(DEFAULT_OUT_ROOT, args.runId));
 
@@ -320,9 +311,7 @@ async function main(): Promise<void> {
         turn: suite.turn,
         outDir,
         thinking,
-        transport: responsesProxyUpstream()
-          ? "Responses proxy (zero prices: maxUsd cannot trip; token/call caps enforced in the proxy)"
-          : undefined,
+        transport: responsesEndpoint() ? RESPONSES_TRANSPORT : undefined,
       }),
     );
     return;
@@ -332,22 +321,18 @@ async function main(): Promise<void> {
   await assertFreshResultsDir(resultsDir);
   const apiKey = readApiKey();
   const startedAt = new Date();
-  // A Responses-only endpoint has no OpenRouter price row, so its table price
-  // is zero and the token/call caps guard the spend.
-  const responsesUpstream = responsesProxyUpstream();
-  if (effectiveModel === "muse-ember-1.1" && !responsesUpstream) {
-    throw new Error(
-      "muse-ember-1.1 is a Responses-only model: set AGENTIC_CHAT_BASE_URL to its endpoint ending in /responses (for example https://api.meta.ai/v1/responses) so the runner starts the proxy.",
-    );
-  }
-  const proxyToken = responsesUpstream ? randomBytes(24).toString("hex") : "";
-  const prices: RunPricing = responsesUpstream
+  // A Responses endpoint has no OpenRouter price row: table prices are zero,
+  // so only a cost the endpoint bills (billedUsd) counts toward maxUsd; the
+  // token and call caps still stop the run.
+  const endpoint = responsesEndpoint();
+  const prices: RunPricing = endpoint
     ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     : await fetchPricing(effectiveModel).catch((error: unknown) => {
         throw new Error(
-          `${errorMessage(error)} If this model lives on a Responses-only endpoint, set AGENTIC_CHAT_BASE_URL to the endpoint ending in /responses.`,
+          `${errorMessage(error)} If this model lives on a Responses endpoint, set AGENTIC_CHAT_BASE_URL to the endpoint ending in /responses.`,
         );
       });
+  if (endpoint) console.log(`Transport: ${RESPONSES_TRANSPORT}.`);
   const vaultPath = await createVault(outDir);
   await mkdir(resultsDir, { recursive: true }); // NOSONAR:S8707 -- local dev CLI: the path is the developer's own argument on their own machine.
 
@@ -355,26 +340,9 @@ async function main(): Promise<void> {
   // URL through the plan; a run that does not need one starts no server.
   let fixture: FixtureServer | undefined;
   let mcpFixture: FixtureMcpServer | undefined;
-  let responsesProxy: ResponsesProxy | undefined;
   try {
     if (needsFixture(cases)) fixture = await startFixtureServer();
     if (needsMcpFixture(cases)) mcpFixture = await startFixtureMcpServer();
-    if (responsesUpstream) {
-      responsesProxy = await startResponsesProxy({
-        apiKey,
-        model: effectiveModel,
-        upstreamUrl: responsesUpstream,
-        expectedToken: proxyToken,
-        maxRequests: suite.budget.maxModelCalls,
-        maxTokens: suite.budget.maxTokens,
-        ...(thinkingResolved.level === "xhigh" || thinkingResolved.level === "max"
-          ? { effortOverride: thinkingResolved.level }
-          : {}),
-      });
-      console.log(
-        "Transport: Responses proxy (zero prices: maxUsd cannot trip; token/call caps enforced in the proxy).",
-      );
-    }
     const plan: ToolUsePlan = {
       version: TOOL_USE_PLAN_VERSION,
       runId: args.runId,
@@ -389,7 +357,7 @@ async function main(): Promise<void> {
       prices,
       gitHead: gitHead(),
       ...fixturePlanFields(cases, { web: fixture?.url, mcp: mcpFixture?.url }),
-      ...(responsesProxy ? { providerBaseUrl: responsesProxy.url, providerUpstream: responsesUpstream } : {}),
+      ...(endpoint ? { responsesEndpoint: endpoint } : {}),
       cases: expandFixturePlaceholders(cases, fixture?.url),
       runs: planRuns(cases, runsPerCase),
     };
@@ -408,8 +376,7 @@ async function main(): Promise<void> {
       planPath,
       vaultPath,
       resultsDir,
-      // In proxy mode the spec vault never sees the real key; the proxy injects it upstream.
-      apiKey: proxyToken || apiKey,
+      apiKey,
       turnTimeoutMs: suite.turn.timeoutMs,
     });
 
@@ -445,7 +412,7 @@ async function main(): Promise<void> {
       console.log(`History: ${written.history}`);
     }
   } finally {
-    await Promise.all([fixture?.close(), mcpFixture?.close(), responsesProxy?.close()]);
+    await Promise.all([fixture?.close(), mcpFixture?.close()]);
   }
 }
 
@@ -619,7 +586,7 @@ async function runShards(
 
 function runCommand(command: string, commandArgs: string[]): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawn(command, commandArgs, { stdio: "inherit", env: filteredChildEnv(false) });
+    const child = spawn(command, commandArgs, { stdio: "inherit" });
     child.on("exit", (code) => resolve(code ?? 1));
     child.on("error", () => resolve(1));
   });
@@ -640,13 +607,10 @@ function runSpec(options: {
       ? [process.platform === "win32" ? "npm.cmd" : "npm", ["run", "test:e2e"]]
       : [process.execPath, ["--import", "tsx", "scripts/run-e2e.ts"]];
     const [command, commandArgs] = inhibitSleep(launcher, launcherArgs, "agentic-chat eval");
-    // The spec child gets only the one key it needs: a second provider key or
-    // any other secret in the parent env must not reach WDIO or Obsidian.
-    const childEnv = filteredChildEnv(true);
     const child = spawn(command, commandArgs, {
       stdio: "inherit",
       env: {
-        ...childEnv,
+        ...process.env,
         WDIO_CONFIG: "./config/wdio.dogfood.conf.mts",
         TARGET_VAULT: options.vaultPath,
         DOGFOOD_COPY: "false",
@@ -664,36 +628,6 @@ function runSpec(options: {
       resolve(1);
     });
   });
-}
-
-/**
- * Parent env minus secrets and code-execution variables, for child
- * processes. `AGENTIC_CHAT_API_KEY` survives only when `keepApiKey` is set
- * (the spec overwrites it right after). Credentialed proxy userinfo is
- * stripped; the proxy host itself stays (a corporate proxy may be the
- * only route outside proxy mode).
- */
-function filteredChildEnv(keepApiKey: boolean): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key === "AGENTIC_CHAT_API_KEY" && !keepApiKey) continue;
-    if (key !== "AGENTIC_CHAT_API_KEY" && /(API_KEY|APIKEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY|_KEY$|_AUTH|AUTH_|COOKIE|KUBECONFIG)/i.test(key)) continue;
-    if (["NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH"].includes(key)) continue;
-    if (value !== undefined && /(^|_)(HTTP|HTTPS|ALL)_PROXY$/i.test(key)) {
-      try {
-        const url = new URL(value);
-        url.username = "";
-        url.password = "";
-        env[key] = url.toString();
-        continue;
-      } catch {
-        // Not a URL: drop the variable rather than forward credentials.
-        continue;
-      }
-    }
-    env[key] = value;
-  }
-  return env;
 }
 
 /** The WDIO control plane and the fixture server are on loopback; keep them off any proxy. */

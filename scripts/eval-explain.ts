@@ -7,7 +7,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
-import { readBaselineHistory, saturatedCases, SATURATION_STREAK } from "./eval/baseline-files";
+import { BASELINE_DIR, readBaselineHistory, saturatedCases, SATURATION_STREAK } from "./eval/baseline-files";
 import { explainRun } from "./eval/explain";
 import { formatRegrade, loadSuiteCases, regradeRun } from "./eval/regrade";
 
@@ -31,7 +31,7 @@ if (values.help || (!values.saturation && positionals.length !== 1)) {
 } else if (values.saturation) {
   const suite = positionals[0] ?? "core";
   if (suite === "standard") {
-    const baseDir = path.join(process.cwd(), "test/evals/baselines");
+    const baseDir = path.resolve(BASELINE_DIR);
     const dirs = existsSync(baseDir)
       ? readdirSync(baseDir, { withFileTypes: true })
           .filter((entry) => entry.isDirectory() && entry.name.startsWith("standard-"))

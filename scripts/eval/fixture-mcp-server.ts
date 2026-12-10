@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { MCP_FIXTURE_RESET_PATH } from "./tool-use-plan";
 import {
   JSON_CONTENT_TYPE,
   TEXT_CONTENT_TYPE,
@@ -398,15 +399,24 @@ function sortValue(value: unknown): unknown {
   return value;
 }
 
-/** A few tools return fixed records; the rest echo their arguments, so every call is deterministic. */
-/** Ticket state for the session: writes persist so a follow-up read sees them. */
-const TICKETS = new Map<string, { status: string; summary: string }>([
-  ["T-42", { status: "open", summary: "Printer is offline on floor 3." }],
-]);
+type Tickets = Map<string, { status: string; summary: string }>;
 
+/** One server's state: its tools, and tickets whose writes persist until the next reset (one eval run). */
+interface FixtureState {
+  tools: readonly FixtureTool[];
+  tickets: Tickets;
+}
+
+function resetTickets(tickets: Tickets): void {
+  tickets.clear();
+  tickets.set("T-42", { status: "open", summary: "Printer is offline on floor 3." });
+}
+
+/** A few tools return fixed records; the rest echo their arguments, so every call is deterministic. */
 function toolResult(
   name: string,
   args: Record<string, unknown>,
+  tickets: Tickets,
 ): { content: Array<{ type: "text"; text: string }>; isError?: boolean } {
   let text: string;
   switch (name) {
@@ -422,7 +432,7 @@ function toolResult(
     }
     case "get_ticket": {
       const id = stringArg(args, "ticketId") || "T-1";
-      const ticket = TICKETS.get(id);
+      const ticket = tickets.get(id);
       if (!ticket) {
         return { content: [{ type: "text", text: `Ticket ${id} not found.` }], isError: true };
       }
@@ -432,7 +442,7 @@ function toolResult(
     case "update_ticket_status": {
       const id = stringArg(args, "ticketId") || "T-42";
       const status = stringArg(args, "status") || "open";
-      const ticket = TICKETS.get(id);
+      const ticket = tickets.get(id);
       if (!ticket) {
         return { content: [{ type: "text", text: `Ticket ${id} not found.` }], isError: true };
       }
@@ -504,7 +514,7 @@ function replyInitialize(response: ServerResponse, id: number | string, params: 
 function replyToolCall(
   response: ServerResponse,
   id: number | string,
-  tools: readonly FixtureTool[],
+  { tools, tickets }: FixtureState,
   params: Record<string, unknown>,
 ): void {
   const name = typeof params.name === "string" ? params.name : "";
@@ -516,10 +526,10 @@ function replyToolCall(
     sendJsonRpcError(response, id, -32602, `Unknown tool: ${name}`);
     return;
   }
-  sendJsonRpcResult(response, id, toolResult(name, asRecord(params.arguments)));
+  sendJsonRpcResult(response, id, toolResult(name, asRecord(params.arguments), tickets));
 }
 
-async function handlePost(request: IncomingMessage, response: ServerResponse, tools: readonly FixtureTool[]): Promise<void> {
+async function handlePost(request: IncomingMessage, response: ServerResponse, state: FixtureState): Promise<void> {
   const message = await readJsonRequest(request, response);
   if (!message) return;
   const method = typeof message.method === "string" ? message.method : "";
@@ -544,10 +554,10 @@ async function handlePost(request: IncomingMessage, response: ServerResponse, to
       sendJsonRpcResult(response, id, {});
       return;
     case "tools/list":
-      sendJsonRpcResult(response, id, { tools });
+      sendJsonRpcResult(response, id, { tools: state.tools });
       return;
     case "tools/call":
-      replyToolCall(response, id, tools, params);
+      replyToolCall(response, id, state, params);
       return;
     default:
       sendJsonRpcError(response, id, -32601, `Method not found: ${method}`);
@@ -557,10 +567,15 @@ async function handlePost(request: IncomingMessage, response: ServerResponse, to
 async function handleRequest(
   request: IncomingMessage,
   response: ServerResponse,
-  tools: readonly FixtureTool[],
+  state: FixtureState,
 ): Promise<void> {
   const url = requestUrl(request, response);
   if (!url) return;
+  if (url.pathname === MCP_FIXTURE_RESET_PATH && request.method === "POST") {
+    resetTickets(state.tickets);
+    send(response, 204, TEXT_CONTENT_TYPE, "");
+    return;
+  }
   if (url.pathname !== ENDPOINT) {
     send(response, 404, TEXT_CONTENT_TYPE, "Not Found\n");
     return;
@@ -571,17 +586,13 @@ async function handleRequest(
     send(response, 405, TEXT_CONTENT_TYPE, "Method Not Allowed\n", { allow: "POST" });
     return;
   }
-  await handlePost(request, response, tools);
+  await handlePost(request, response, state);
 }
 
 export function startFixtureMcpServer(options: FixtureMcpServerOptions = {}): Promise<FixtureMcpServer> {
-  // Ticket state resets per server (per runner invocation). Within one
-  // invocation it persists across cases and parallel shards by design;
-  // cases must not assert a ticket's initial status after a write case ran.
-  TICKETS.clear();
-  TICKETS.set("T-42", { status: "open", summary: "Printer is offline on floor 3." });
-  const tools = buildTools(options.toolCount ?? DEFAULT_TOOL_COUNT);
-  return startLocalHttpServer((request, response) => handleRequest(request, response, tools), {
+  const state: FixtureState = { tools: buildTools(options.toolCount ?? DEFAULT_TOOL_COUNT), tickets: new Map() };
+  resetTickets(state.tickets);
+  return startLocalHttpServer((request, response) => handleRequest(request, response, state), {
     port: options.port,
     path: ENDPOINT,
   });
