@@ -252,6 +252,8 @@ export interface SubagentToolDeps {
    * model call, so the spend cap sees a running fan-out (U4 #9).
    */
   recordUsage?: (usage: Usage, dispatchId: string) => void;
+  /** Why no child may start now (a reached spend cap): a start or continue is refused before it bills (SC-1). */
+  spendCapReason?: () => string | undefined;
   /** How many children run at once; defaults to {@link DEFAULT_PARALLEL_SUBAGENTS}. */
   maxParallel?: () => number;
   /** Per-service registry. Omit only for standalone tools that need no external stop. */
@@ -375,6 +377,8 @@ export function createSubagentTool(
         }
       }
       if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
+      const capReason = deps.spendCapReason?.();
+      if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);
       const max = limit();
       if (registry.runningCount >= max) {
         throw new Error(

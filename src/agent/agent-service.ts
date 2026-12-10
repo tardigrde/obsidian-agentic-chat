@@ -32,7 +32,7 @@ import {
   agentSupportsImages,
 } from "./service-readouts";
 import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
-import { normalizeSteeringText, spendCapAbortReason } from "./turn-control";
+import { normalizeSteeringText, spendCapAbortReason, spendCapBlockReason, type SpendCapInput } from "./turn-control";
 import { CapStopGate } from "./cap-stop";
 import { AgentTurnConfiguration } from "./turn-configuration";
 import { AgentConversation } from "./conversation";
@@ -258,6 +258,8 @@ export class AgentService {
         this.recordSpend(usage.cost?.total ?? 0);
         this.enforceSpendCap();
       },
+      // A reply that crossed the cap still runs its tools: a subagent call starts no child (SC-1, #578).
+      spendCapReason: () => spendCapBlockReason(this.spendCapInput()),
       webFetch: this.webFetch,
       artifactStore: options.artifactStore,
       // Deferred: the controller is constructed next and shares this runtime's registry.
@@ -1001,16 +1003,23 @@ export class AgentService {
    * the cap, so a long tool-use turn can't blow past it. The pre-send check in
    * `runPrompt` stops new turns; this stops a turn already underway.
    */
+  private spendCapInput(): SpendCapInput {
+    const { notifications, spendLedger } = this.getSettings();
+    return {
+      spendCapUsd: notifications.costCapUsd,
+      sessionCostUsd: this.getSessionUsage().cost?.total ?? 0,
+      totalCapUsd: notifications.totalCapUsd,
+      totalSpentUsd: ledgerSpent(spendLedger),
+    };
+  }
+
   private enforceSpendCap(): void {
     const agent = this.agent;
     const childrenRunning = this.subagents.registry.runningCount > 0;
     const reason = spendCapAbortReason({
       // Background children spend while no parent turn runs (U5 #1).
       isStreaming: (agent?.state.isStreaming ?? false) || childrenRunning,
-      spendCapUsd: this.getSettings().notifications.costCapUsd,
-      sessionCostUsd: this.getSessionUsage().cost?.total ?? 0,
-      totalCapUsd: this.getSettings().notifications.totalCapUsd,
-      totalSpentUsd: ledgerSpent(this.getSettings().spendLedger),
+      ...this.spendCapInput(),
     });
     if (!reason) return;
     // Children spend model tokens: they stop at once.
