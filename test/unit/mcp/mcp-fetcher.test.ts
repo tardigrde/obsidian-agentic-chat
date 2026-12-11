@@ -379,7 +379,7 @@ describe("fetchHttpsViaHttpProxy (tunnel path)", () => {
       const pending = fetchWithMcpTimeout(hungFetcher, { url: "https://mcp.example.com/rpc" }, "test", controller.signal, 30_000);
       controller.abort();
       let outcome = "hung";
-      const settled = pending.then(
+      void pending.then(
         () => {
           outcome = "resolved";
         },
@@ -388,7 +388,6 @@ describe("fetchHttpsViaHttpProxy (tunnel path)", () => {
         },
       );
       await vi.advanceTimersByTimeAsync(1);
-      await settled;
       expect(outcome).toBe("Aborted.");
     } finally {
       vi.useRealTimers();
