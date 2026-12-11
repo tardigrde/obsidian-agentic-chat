@@ -25,7 +25,10 @@ export function resolvePolicy(settings: ApprovalSettings, toolName: string): App
   return MUTATING_TOOLS.has(toolName) ? settings.mutating : "allow";
 }
 
-const VALID_POLICIES: ReadonlySet<string> = new Set(["allow", "ask", "deny"]);
+/** Every approval policy, in the order the settings show them. */
+export const APPROVAL_POLICIES: readonly ApprovalPolicy[] = ["allow", "ask", "deny"];
+
+const VALID_POLICIES: ReadonlySet<string> = new Set(APPROVAL_POLICIES);
 
 function isApprovalPolicy(value: unknown): value is ApprovalPolicy {
   return typeof value === "string" && VALID_POLICIES.has(value);

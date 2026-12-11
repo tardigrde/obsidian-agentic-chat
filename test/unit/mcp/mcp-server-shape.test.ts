@@ -5,11 +5,11 @@ import {
   createMcpServerSettings,
   createMcpServerState,
   healMcpServerState,
-  healMcpSettings,
   mcpServerStateFromServer,
   type McpServerSettings,
   type McpServerState,
 } from "../../../src/mcp/settings";
+import { mergeSettings } from "../../../src/settings-schema";
 
 /** The 12 client-owned fields the two shapes share. */
 const SHARED_KEYS = [
@@ -162,7 +162,7 @@ describe("MCP server shape round-trip", () => {
       enabledTools: [],
       disabledTools: [],
     });
-    expect(healMcpSettings({})).toEqual({
+    expect(mergeSettings({ mcp: {} } as never).mcp).toEqual({
       enabled: false,
       proxyUrl: "",
       noProxy: "localhost,127.0.0.1,::1",

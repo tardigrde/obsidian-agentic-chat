@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { App, SettingControl } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
-import { normalizeControlValue } from "../../../src/settings-controls";
-import { PROVIDERS, DEFAULT_SETTINGS } from "../../../src/settings-schema";
+import { normalizeWrite } from "../../../src/settings-engine";
+import { PROVIDERS, DEFAULT_SETTINGS, settingsField } from "../../../src/settings-schema";
 
 type Settings = typeof DEFAULT_SETTINGS;
 
@@ -160,15 +160,41 @@ describe("setControlValue normalization (#286)", () => {
     expect(settings.observability.authHeaderName).toBe("X-OTel-Token");
   });
 
-  it("normalizeControlValue is a pure per-control rule", () => {
-    const dropdown: SettingControl = { type: "dropdown", key: "k", options: { a: "A" } };
-    const slider: SettingControl = { type: "slider", key: "k", min: 1, max: 5, step: 1 };
-    expect(normalizeControlValue(dropdown, "b", "a")).toBe("a");
-    expect(normalizeControlValue(dropdown, "a", "x")).toBe("a");
-    expect(normalizeControlValue(slider, 9, 3)).toBe(5);
-    expect(normalizeControlValue(slider, Number.NaN, 3)).toBe(3);
-    expect(normalizeControlValue({ type: "text", key: "k" }, "  v \n", "")).toBe("v");
-    expect(normalizeControlValue(undefined, 4, "s")).toBe("s");
+  it("normalizeWrite is a pure per-field rule", () => {
+    const provider = settingsField("provider")!;
+    const sampleRate = settingsField("observability.sampleRate")!;
+    const model = settingsField("ollamaModel")!;
+    expect(normalizeWrite(provider, "bogus", "ollama")).toBe("ollama");
+    expect(normalizeWrite(provider, "openrouter", "ollama")).toBe("openrouter");
+    expect(normalizeWrite(sampleRate, 900, 3)).toBe(100);
+    expect(normalizeWrite(sampleRate, Number.NaN, 3)).toBe(3);
+    expect(normalizeWrite(model, "  v \n", "")).toBe("v");
+    expect(normalizeWrite(model, 4, "s")).toBe("s");
+  });
+
+  it("builds every rendered control from its schema field: same options and the same range", () => {
+    for (const control of controls) {
+      const field = settingsField(control.key);
+      expect(field, `${control.key} has a schema field`).toBeDefined();
+      if (control.type === "dropdown") {
+        expect(field?.kind).toBe("enum");
+        expect(Object.keys(control.options)).toEqual(field?.kind === "enum" ? [...field.values] : []);
+      }
+      if (control.type === "slider" || control.type === "number") {
+        expect(field?.kind).toBe("number");
+        if (field?.kind === "number") expect([control.min, control.max]).toEqual([field.min, field.max]);
+      }
+      if (control.type === "toggle") expect(field?.kind).toBe("bool");
+      if (control.type === "text") expect(field?.kind).toBe("text");
+    }
+  });
+
+  it("never writes a key the schema does not know", async () => {
+    const { tab, settings } = makeHarness();
+    await tab.setControlValue("approval.perTool", { write: "allow" });
+    await tab.setControlValue("notAKey", "x");
+    expect(settings.approval.perTool).toEqual({});
+    expect(settings).not.toHaveProperty("notAKey");
   });
 
   it("keeps the empty base URL fallback", async () => {

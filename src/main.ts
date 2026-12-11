@@ -19,6 +19,7 @@ import {
   DEFAULT_SETTINGS,
   mergeSettings,
   retiredSettingsNotices,
+  settingsLoadProblems,
   SettingsVersionError,
 } from "./settings-schema";
 import { AgentService, type ToolApprovalRequest } from "./agent/agent-service";
@@ -313,6 +314,15 @@ export default class AgenticChatPlugin extends Plugin {
     }
     this.settingsStore.replace(this.settings);
     hydrateSettingsSecrets(this.settings, withUnmigratedSecrets(this.secretStore, unmigrated));
+    // A stored value the settings tab would refuse is kept when its default would
+    // widen access (an allowlist, ignored paths) or switch a gateway: say so.
+    const loadProblems = settingsLoadProblems(this.settings, this.app.vault.configDir);
+    if (loadProblems.length > 0) {
+      showNotice(
+        `Agentic Chat: these settings were kept as stored, but the settings tab would refuse them. Fix them in Settings → Agentic Chat. ${loadProblems.join(" ")}`,
+        0,
+      );
+    }
     if (legacySkillFolders.length > 0) {
       deprecated("skills-legacy-folders");
       // Run the migration before persisting the new schema: if it fails we

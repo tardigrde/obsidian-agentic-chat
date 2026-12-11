@@ -1,7 +1,7 @@
 import { deprecationsInUse, resetDeprecationsInUse } from "../../../src/deprecations";
 import { describe, expect, it } from "vitest";
 import { MemorySecretStore, settingsForStorage } from "../../../src/secrets/secret-store";
-import { DEFAULT_SETTINGS, mergeSettings } from "../../../src/settings-schema";
+import { DEFAULT_SETTINGS, mergeSettings, settingsField } from "../../../src/settings-schema";
 
 type Json = Record<string, unknown>;
 type Leaf = { path: string[]; value: unknown };
@@ -75,7 +75,10 @@ describe("mergeSettings heals every primitive leaf", () => {
       const stored = structuredClone(DEFAULT_SETTINGS) as unknown as Json;
       write(stored, leaf.path, wrongType(leaf.value));
       const merged = mergeSettings(stored as never) as unknown as Json;
-      expect(read(merged, leaf.path), `${name} <- ${typeof wrongType(leaf.value)}`).toBe(leaf.value);
+      // A field may name a narrower value for a corrupt one (a sample rate exports nothing).
+      const field = settingsField(name);
+      const expected = field?.kind === "number" && field.corrupt !== undefined ? field.corrupt : leaf.value;
+      expect(read(merged, leaf.path), `${name} <- ${typeof wrongType(leaf.value)}`).toBe(expected);
     });
   }
 

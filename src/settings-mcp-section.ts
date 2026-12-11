@@ -23,6 +23,7 @@ import {
   block,
   controlDef,
   copyToClipboard,
+  fieldControl,
   headingRow,
   renderItemsInto,
   proxyUrlControlDef,
@@ -32,7 +33,7 @@ import {
   validatedTextRow,
   warning,
 } from "./settings-definition-kit";
-import { validateNoProxy, validateServerId, validateServerName, validateToolGlobs } from "./settings-validation";
+import { validateServerId, validateServerName, validateToolGlobs } from "./settings-validation";
 import {
   clearMcpSecretSlots,
   nextMcpServerId,
@@ -98,7 +99,7 @@ export class McpSettingsSection {
       ),
       controlDef(
         "Enable MCP",
-        { type: "toggle", key: "mcp.enabled" },
+        fieldControl("mcp.enabled"),
         "Discover and register tools from configured HTTPS MCP servers.",
       ),
       block(
@@ -215,7 +216,6 @@ export class McpSettingsSection {
         key: "mcp.noProxy",
         placeholder: DEFAULT_PROXY_SETTINGS.noProxy,
         desc: "Comma-separated hosts/domains that bypass the MCP proxy.",
-        validate: validateNoProxy,
         extra: { visible: proxyVisible },
       }),
     ];

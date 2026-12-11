@@ -1,13 +1,15 @@
 import type { SettingDefinitionItem } from "obsidian";
-import { validatedTextRow } from "./settings-definition-kit";
-import { validateIgnoreRules } from "./settings-validation";
+import { validatedControlRow } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
 import type { SettingsTabHost } from "./settings-tab-host";
 
-export function ignoredFileDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
+export function ignoredFileDefinitions(_settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   return [
-    validatedTextRow({
+    // A rule the matcher would drop must not look saved: the field's check rejects it at once.
+    validatedControlRow(host, {
       name: "Ignored paths",
+      key: "ignoredGlobs",
+      context: () => ({ configDir: host.app.vault.configDir }),
       desc:
         "Private rules, separated by commas or new lines. A path glob or name (Private/, *.secret.md, private), " +
         "a tag (#private, nested tags too), or a property (private=true; private= for any value). " +
@@ -17,13 +19,6 @@ export function ignoredFileDefinitions(settings: AgenticChatSettings, host: Sett
       multiline: true,
       rows: 6,
       cls: "agentic-chat-system-prompt",
-      get: () => settings.ignoredGlobs,
-      // A rule the matcher would drop must not look saved: reject it at once.
-      validate: (raw) => validateIgnoreRules(raw, host.app.vault.configDir),
-      set: async (raw) => {
-        settings.ignoredGlobs = raw;
-        await host.save();
-      },
     }),
   ];
 }

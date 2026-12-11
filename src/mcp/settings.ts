@@ -1,12 +1,5 @@
-import type { ApprovalPolicy } from "../agent/approval";
-import {
-  DEFAULT_PROXY_SETTINGS,
-  MCP_PROXY_CREDENTIALS_SECRET_ID,
-  type StoredProxySettings,
-  normalizeNoProxy,
-  normalizeProxyUrl,
-  proxySecretIdSetting,
-} from "../network/proxy";
+import { APPROVAL_POLICIES, type ApprovalPolicy } from "../agent/approval";
+import type { StoredProxySettings } from "../network/proxy";
 import { ensureMcpScopeRefs, mcpSecretId } from "../secrets/secret-ids";
 import { isValidHttpHeaderName } from "./http-headers";
 import { mcpUrlProblem } from "../utils/host-policy";
@@ -116,13 +109,6 @@ export interface McpOAuthSettings {
   scope: string;
 }
 
-export const DEFAULT_MCP_SETTINGS: McpSettings = {
-  enabled: false,
-  ...DEFAULT_PROXY_SETTINGS,
-  proxyCredentialsSecretId: MCP_PROXY_CREDENTIALS_SECRET_ID,
-  proxyCredentials: "",
-};
-
 export const DEFAULT_MCP_OAUTH_SETTINGS: McpOAuthSettings = {
   clientId: "",
   clientSecretSecretId: "",
@@ -141,16 +127,6 @@ export const DEFAULT_MCP_OAUTH_SETTINGS: McpOAuthSettings = {
   expiresAt: 0,
   scope: "",
 };
-
-export function healMcpSettings(stored: Partial<McpSettings> | null | undefined): McpSettings {
-  return {
-    enabled: stored?.enabled === true,
-    proxyUrl: normalizeProxyUrl(stored?.proxyUrl),
-    noProxy: normalizeNoProxy(stored?.noProxy),
-    proxyCredentialsSecretId: proxySecretIdSetting(stored?.proxyCredentialsSecretId, MCP_PROXY_CREDENTIALS_SECRET_ID),
-    proxyCredentials: "",
-  };
-}
 
 /** `heal` normalizes persisted/raw input; `copy` mirrors a live record unchanged. */
 type McpServerBuildMode = "heal" | "copy";
@@ -266,7 +242,7 @@ export function healMcpServerState(
     stored && typeof stored === "object" && !Array.isArray(stored)
       ? (stored as { [key: string]: unknown })
       : null;
-  return {
+  const healed: McpServerState = {
     ...buildMcpServer(ownedInput(record ?? {}, stored?.enabled === true), {
       id: healedId,
       mode: "heal",
@@ -275,7 +251,20 @@ export function healMcpServerState(
     }),
     ...(typeof record?.lastUrl === "string" && record.lastUrl.trim() ? { lastUrl: record.lastUrl.trim() } : {}),
   };
+  // Keys a newer 1.x wrote are kept, so a downgrade and a save lose nothing.
+  // Known keys (healed above, even when absent) and legacy spellings are not.
+  const unknown: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record ?? {})) {
+    if (!MCP_STATE_KEYS.has(key)) unknown[key] = value;
+  }
+  return { ...unknown, ...healed };
 }
+
+/** Every key a server state record may hold, including the pre-S5 snake_case globs. */
+const MCP_STATE_KEYS: ReadonlySet<string> = new Set([
+  "enabled", "approval", "authType", "authHeaderName", "authHeaderValueSecretId", "authHeaderValue", "oauth", "knownTools",
+  "enabledTools", "disabledTools", "enabled_tools", "disabled_tools", "pendingOAuthChallenge", "pendingOAuthResourceUrl", "lastUrl",
+]);
 
 export function createMcpServerState(id: string, overrides: Partial<McpServerState> = {}): McpServerState {
   const healedId = normalizeMcpServerId(id);
@@ -434,7 +423,7 @@ export function mcpServerAuthProblem(server: McpServerSettings): string {
 }
 
 function healApproval(value: ApprovalPolicy | undefined): ApprovalPolicy {
-  return value === "allow" || value === "ask" || value === "deny" ? value : "ask";
+  return value && APPROVAL_POLICIES.includes(value) ? value : "ask";
 }
 
 function healHeaderMap(value: unknown): Record<string, string> {

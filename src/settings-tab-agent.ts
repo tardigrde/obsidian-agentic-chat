@@ -1,6 +1,6 @@
 import type { SettingDefinitionItem } from "obsidian";
 import { type ApprovalPolicy, type ApprovalSettings, setPerToolApproval } from "./agent/approval";
-import { boundedNumberRow, controlDef, headingRow, row } from "./settings-definition-kit";
+import { controlDef, fieldControl, fieldNumberRow, headingRow, row } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
 import { TOOL_CATALOG } from "./tools/tool-catalog";
 import type { SettingsTabHost } from "./settings-tab-host";
@@ -37,7 +37,7 @@ export function agentDefinitions(_settings: AgenticChatSettings, _host: Settings
     headingRow("Context window"),
     controlDef(
       "Auto-compaction",
-      { type: "toggle", key: "compaction.enabled" },
+      fieldControl("compaction.enabled"),
       "Summarize older turns automatically as the context window fills, so long conversations don't hit the " +
         "model limit or spike cost.",
     ),
@@ -48,11 +48,9 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
   const items: SettingDefinitionItem[] = [
     controlDef(
       "Before mutating tools",
-      {
-        type: "dropdown",
-        key: "approval.mutating",
-        options: { allow: "Allow automatically", ask: "Ask each time", deny: "Deny (read-only mode)" },
-      },
+      fieldControl("approval.mutating", {
+        labels: { allow: "Allow automatically", ask: "Ask each time", deny: "Deny (read-only mode)" },
+      }),
       "Gate tools that change the vault. Read-only tools always run. 'Ask' shows a confirm dialog.",
     ),
   ];
@@ -96,60 +94,32 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
   return items;
 }
 
-/** Upper bound for the cost rows: far above any real budget, so a typo like 1e21 is caught. */
-const MAX_COST_USD = 1_000_000;
-
-export function notificationDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
-  const save = (): Promise<void> => host.save();
+export function notificationDefinitions(_settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   return [
     controlDef(
       "Background notifications",
-      { type: "toggle", key: "notifications.enabled" },
+      fieldControl("notifications.enabled"),
       "Show toasts for background signals (agent finished while you're elsewhere, context window filling, cost cap). Errors always show.",
     ),
-    boundedNumberRow({
+    fieldNumberRow(host, "notifications.costAlertUsd", {
       name: "Cost alert (USD)",
       emptyValue: 0,
       desc: "Notify once when a conversation's cost crosses this amount. 0 disables.",
-      min: 0,
-      max: MAX_COST_USD,
-      decimals: true,
-      get: () => settings.notifications.costAlertUsd,
-      set: async (value) => {
-        settings.notifications.costAlertUsd = value;
-        await save();
-      },
     }),
-    boundedNumberRow({
+    fieldNumberRow(host, "notifications.costCapUsd", {
       name: "Spend cap per conversation (USD)",
       emptyValue: 0,
       desc:
         "Block new turns, and stop a turn already running, once this conversation's cost reaches this amount. " +
         "0 turns the cap off. Applies only to models with known pricing.",
-      min: 0,
-      max: MAX_COST_USD,
-      decimals: true,
-      get: () => settings.notifications.costCapUsd,
-      set: async (value) => {
-        settings.notifications.costCapUsd = value;
-        await save();
-      },
     }),
-    boundedNumberRow({
+    fieldNumberRow(host, "notifications.totalCapUsd", {
       name: "Spend cap, all conversations (USD)",
       emptyValue: 0,
       desc:
         "Block new turns, and stop a turn already running, once the total across all conversations reaches this amount. " +
         "The total counts from the first turn after you update the plugin, and never resets. 0 turns the cap off. " +
         "Applies only to models with known pricing.",
-      min: 0,
-      max: MAX_COST_USD,
-      decimals: true,
-      get: () => settings.notifications.totalCapUsd,
-      set: async (value) => {
-        settings.notifications.totalCapUsd = value;
-        await save();
-      },
     }),
   ];
 }

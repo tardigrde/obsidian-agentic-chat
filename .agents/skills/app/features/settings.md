@@ -19,6 +19,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SET-11 | A number typed in settings outside its allowed range is clamped, and a note beside the field says what was saved. | agreed 2026-12-04 | `test/e2e/specs/settings-ui.e2e.ts#says so when a typed number is out of range, and clamps the field (SET-11)`, `test/unit/settings/settings-bounded-number.test.ts#clamps a value above the max, saves it, rewrites the field and says why` |
 | SET-12 | An upgrade from 1.1.0 loads `data.json` without losing a secret or a retired-setting notice. | agreed 2026-12-08 | `test/acceptance/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` |
 | SET-13 | For an OpenAI-compatible gateway I can choose the API format (Chat Completions or Responses); pasting a `/responses` or `/chat/completions` base URL switches it, and the choice is saved. | draft | `test/e2e/specs/settings-ui.e2e.ts#shows the API format only for OpenAI-compatible, persists Responses, and a pasted endpoint switches it (#587)`; `test/unit/settings/settings.test.ts#defaults the API format to chat-completions and keeps responses (#587)` |
+| SET-14 | A stored allowed-hosts or ignored-paths value the plugin cannot read is kept as stored, never widened to "every host" or "nothing hidden", and a notice at start names it. | draft | `test/e2e/specs/settings-migration.e2e.ts#keeps an allowlist it cannot read and tells the user, instead of allowing every host`; `test/unit/settings/settings-schema.test.ts#names a kept allowlist and too-long ignored paths in the load notice` |
 
 ## Sub-features
 
@@ -90,7 +91,7 @@ await closeAgenticChatSettings();
 | Approval: working directories section removed | `src/settings-tab-agent.ts#approvalDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#removes the working-directory section and still saves approval controls` | `covered` |
 | Web: enable, provider, key, allowlist; results and fetch limits are fixed | `src/settings-tab-web.ts#webDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists web access settings through the Advanced tab` | `covered` |
 | Web: download_file saves a file; asks in Safe mode (U7 #10) | `src/tools/web-download.ts#createWebDownloadTool` | `test/unit/vault-tools/web-download.test.ts#saves the bytes into the vault, creating the folder, and points at import_document` (unit only) | `partial` |
-| Web: allowed hosts | `src/settings-tab-web.ts#name: "Allowed hosts"` | no committed check | `NONE` |
+| Web: allowed hosts | `src/settings-tab-web.ts#name: "Allowed hosts"` | `test/e2e/specs/settings-migration.e2e.ts#keeps an allowlist it cannot read and tells the user, instead of allowing every host` (load only) | `partial` |
 | MCP tools: enable and add a server | `src/settings-mcp-section.ts#definitions` | `test/e2e/specs/settings-ui.e2e.ts#generates a plugin package and persists its MCP server through the Advanced tab` | `covered` |
 | Observability with Langfuse | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#persists observability settings through the Advanced tab` | `covered` |
 | Observability: generic OTLP auth header | `src/settings-tab-web.ts#observabilityDefinitions` | `test/e2e/specs/settings-migration.e2e.ts#loads existing data.json, heals legacy fields, and migrates plaintext secrets` (migration only) | `partial` |
@@ -108,7 +109,7 @@ await closeAgenticChatSettings();
 | Models: Gateway preset | `src/settings-tab-models.ts#row("Gateway preset"` | no committed check | `NONE` |
 | Models: Context window (tokens) | `src/settings-tab-models.ts#name: "Context window (tokens)"` | no committed check | `NONE` |
 | Ignored files: Ignored paths | `src/settings-tab-ignored-files.ts#name: "Ignored paths"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder (Advanced) and ignored globs (Agent)` | `covered` |
-| Retired settings keys drop on load (sampling, timeout, retries, prompt, thresholds, web limits, mode) | `src/settings-schema.ts#RETIRED_SETTING_KEYS` | `test/acceptance/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` (unit only) | `partial` |
+| Retired settings keys drop on load (sampling, timeout, retries, prompt, thresholds, web limits, mode) | `src/settings-schema.ts#RETIRED_SETTINGS` | `test/acceptance/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` (unit only) | `partial` |
 
 ## Gotchas
 

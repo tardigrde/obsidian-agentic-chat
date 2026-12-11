@@ -51,7 +51,7 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
           const check = (save: boolean): void => {
             const result = validatePluginsFolder(text.getValue());
             note.setText(result.ok ? "" : result.message);
-            if (result.ok && save) void setPluginsFolder(settings, text.getValue().trim(), host);
+            if (result.ok && save) void setPluginsFolder(text.getValue().trim(), host);
           };
           text.inputEl.addEventListener("input", () => check(false));
           text.inputEl.addEventListener("change", () => check(true));
@@ -66,7 +66,7 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
                 showErrorNotice(result.message);
                 return;
               }
-              void setPluginsFolder(settings, path, host);
+              void setPluginsFolder(path, host);
             }).open();
           }),
         );
@@ -76,16 +76,11 @@ export function pluginDefinitions(settings: AgenticChatSettings, host: SettingsT
   return items;
 }
 
-export async function setPluginsFolder(
-  settings: AgenticChatSettings,
-  value: string,
-  host: SettingsTabHost,
-): Promise<void> {
-  settings.plugins.folder = value;
+export async function setPluginsFolder(value: string, host: SettingsTabHost): Promise<void> {
   host.plugin.pluginService.invalidate();
   host.invalidatePluginLoad();
-  await host.save();
-  host.redraw();
+  // The schema check (settings-spec.ts) refuses a folder outside the vault; the write redraws the tab.
+  await host.setControlValue("plugins.folder", value);
 }
 
 export function pluginListDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
