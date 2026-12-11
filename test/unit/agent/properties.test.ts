@@ -1,7 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type ApprovalPolicy, type ApprovalSettings } from "../../../src/agent/approval";
-import { resolveModePolicy, type AgentMode } from "../../../src/agent/modes";
+import { resolveToolPolicy } from "../../../src/agent/approval-policy";
+import type { AgentMode } from "../../../src/agent/modes";
 import { emptySpendLedger, healSpendLedger, ledgerSpent, recordSpend } from "../../../src/agent/spend-ledger";
 import { MUTATING_TOOLS } from "../../../src/tools/tool-contracts";
 
@@ -18,18 +19,18 @@ const policy = fc.constantFrom<ApprovalPolicy>("allow", "ask", "deny");
 const mode = fc.constantFrom<AgentMode>("safe", "yolo");
 const toolName = fc.constantFrom("read", "write", "edit", "delete", "rename", "search", "subagent", "made_up_tool");
 const approval = fc.record({
-  mutating: policy,
   perTool: fc.dictionary(toolName, policy),
 }) as fc.Arbitrary<ApprovalSettings>;
 
+const resolveModePolicy = (selected: AgentMode, settings: ApprovalSettings, tool: string) =>
+  resolveToolPolicy({ family: "vault", mode: selected, approval: settings, toolName: tool, args: {} });
+
 describe("approval: the order of the rules holds for every setting", () => {
-  it("YOLO never turns a global mutating deny into allow", () => {
+  it("YOLO never turns a Deny row into allow", () => {
     fc.assert(
       fc.property(approval, toolName, (settings, tool) => {
-        const withDeny = { ...settings, mutating: "deny" as const };
-        const yolo = resolveModePolicy("yolo", withDeny, tool).policy;
-        const safe = resolveModePolicy("safe", withDeny, tool).policy;
-        expect(yolo).toBe(safe);
+        const withDeny = { perTool: { ...settings.perTool, [tool]: "deny" as const } };
+        expect(resolveModePolicy("yolo", withDeny, tool).policy).toBe("deny");
       }),
       RUNS,
     );

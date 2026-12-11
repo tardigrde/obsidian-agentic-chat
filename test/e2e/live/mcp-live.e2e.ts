@@ -68,7 +68,7 @@ async function configurePlugin(config: McpE2EConfig): Promise<boolean> {
       provider: string;
       openrouterApiKey: string;
       mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
+      approval: { perTool: Record<string, string> };
       web: { enabled: boolean };
       mcp: {
         enabled: boolean;
@@ -79,7 +79,6 @@ async function configurePlugin(config: McpE2EConfig): Promise<boolean> {
     };
     settings.provider = "openrouter";
     settings.openrouterApiKey = "e2e-scripted-key";
-    settings.approval.mutating = "ask";
     settings.approval.perTool = {};
     settings.web.enabled = false;
     settings.mcp = {

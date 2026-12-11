@@ -107,7 +107,7 @@ async function deleteFromHistory(firstMessage: string): Promise<void> {
 
 describe("session delete across tabs", function () {
   before(async function () {
-    await useGateway([text("Tab zero answer."), text("Tab one answer."), text("Tab one keeps going."), text("Tab one after clear.")], { approval: "allow" });
+    await useGateway([text("Tab zero answer."), text("Tab one answer."), text("Tab one keeps going."), text("Tab one after clear.")]);
   });
 
   after(async function () {

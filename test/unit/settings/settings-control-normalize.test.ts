@@ -81,7 +81,6 @@ describe("setControlValue normalization (#286)", () => {
     expect(keys).toEqual(
       expect.arrayContaining([
         "provider",
-        "approval.mutating",
         "observability.backend",
         "observability.payloadMode",
         "observability.authHeaderName",

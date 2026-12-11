@@ -37,10 +37,11 @@ See [Choosing a model](./models.md).
 
 ## Safe and YOLO modes
 
-**YOLO** auto-approves most mutating tools until you switch back to **Safe**,
-which follows your approval settings. Read-only mode (**Deny** before mutating
-tools) and a per-tool **Ask** or **Deny** still apply in YOLO, and a recursive folder delete still asks unless the delete tool
-is set to Allow.
+**Safe** asks before every change. **YOLO** auto-approves changes until you
+switch back to **Safe**. A per-tool or MCP server **Ask** or **Deny** still
+applies in YOLO, and a recursive folder delete still asks unless the delete tool
+is set to Allow. To keep the agent from changing anything, set the change tools
+to **Deny** under **Agent > Approval gates > Per-tool overrides**.
 
 ## Sessions and long chats
 

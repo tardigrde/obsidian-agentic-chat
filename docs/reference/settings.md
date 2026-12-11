@@ -33,8 +33,7 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Before mutating tools <!-- key: approval.mutating --> | `ask` | Global allow, ask, or deny for vault-changing tools. |
-| Per-tool overrides | default | One row per built-in tool: allow, ask, or deny. A recursive delete always asks unless allowed per tool. **Default** shows what an unset tool follows: read-only allows, mutating follows the global policy. Deny wins, including over YOLO; so does the global Deny (read-only mode). |
+| Per-tool overrides | default | One row per built-in tool: allow, ask, or deny. **Default** shows what an unset tool follows: a read-only tool runs; a tool that changes the vault asks in Safe and runs in YOLO. A row wins over the mode, so a **Deny** holds in YOLO too. A recursive delete always asks unless the delete row is Allow. There is no global setting for all tools ([ADR 0017](../adr/0017-one-permission-posture.md)). |
 
 ### Spend limits
 

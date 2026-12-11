@@ -40,7 +40,7 @@ export async function configureLivePlugin(options: {
 }): Promise<void> {
   const configured = await browser.executeObsidian(async ({ app }, liveConfig) => {
     const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
+      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void>; setMode?: (mode: string) => boolean }> };
     }).plugins?.plugins?.["agentic-chat"];
     if (!plugin?.settings) return false;
     const settings = plugin.settings as {
@@ -50,8 +50,6 @@ export async function configureLivePlugin(options: {
       openaiCompatibleModel: string;
       openrouterApiKey: string;
       openrouterModel: string;
-      mode: string;
-      approval: { mutating: string };
     };
     settings.provider = liveConfig.provider ?? "openai-compatible";
     if (settings.provider === "openrouter") {
@@ -62,8 +60,9 @@ export async function configureLivePlugin(options: {
       settings.openaiCompatibleBaseUrl = liveConfig.baseUrl;
       settings.openaiCompatibleModel = liveConfig.model;
     }
-    settings.approval.mutating = "allow";
     await plugin.saveSettings?.();
+    // The dogfood runs without approval cards: YOLO (runtime only, ADR 0017).
+    plugin.setMode?.("yolo");
     return true;
   }, options);
 

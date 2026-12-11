@@ -26,7 +26,6 @@ export interface AgentRuntimeDiagnostics {
   thinkingLevel: ThinkingChoice;
   mode: string;
   approval: {
-    mutating: string;
     perToolOverrides: number;
   };
   tools: string[];
@@ -95,7 +94,6 @@ export function buildRuntimeDiagnostics(options: BuildRuntimeDiagnosticsOptions)
     thinkingLevel: options.thinkingLevel,
     mode: options.mode,
     approval: {
-      mutating: settings.approval.mutating,
       perToolOverrides: Object.keys(settings.approval.perTool).length,
     },
     tools: options.tools.map((tool) => tool.name),

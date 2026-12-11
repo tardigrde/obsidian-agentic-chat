@@ -3,18 +3,18 @@
     "id": "APPR-yolo-read-only",
     "claim": "NONE",
     "fix": "7ec25d5f (#561)",
-    "bug": "YOLO turns a global mutating Deny (read-only mode) into allow, so a write runs although the user set the vault read-only.",
-    "path": "src/agent/modes.ts",
-    "old": "mode === \"yolo\" && approval.mutating === \"ask\" ? { ...approval, mutating: \"allow\" } : approval;",
-    "new": "mode === \"yolo\" && approval.mutating !== \"ask\" ? { ...approval, mutating: \"allow\" } : approval;"
+    "bug": "YOLO lifts a Deny row (per tool or MCP server) to allow, so a tool runs although the user set it to Deny.",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  return mode === \"yolo\" && policy === \"ask\" ? \"allow\" : policy;",
+    "new": "  return mode === \"yolo\" && policy !== \"allow\" ? \"allow\" : policy;"
   },
   {
     "id": "APPR-recursive-delete-ask",
     "claim": "NONE",
-    "bug": "Recursive-delete escalation now keys on deny instead of allow: under mutating-allow/YOLO a whole-tree delete runs without a card, and a Deny becomes an approvable prompt.",
+    "bug": "Recursive-delete escalation now keys on deny instead of allow: in YOLO a whole-tree delete runs without a card, and a Deny becomes an approvable prompt.",
     "path": "src/agent/approval-policy.ts",
-    "old": "    policy === \"allow\" &&",
-    "new": "    policy === \"deny\" &&"
+    "old": "  if (isRecursiveDeleteArgs(query.args) && policy === \"allow\" && perTool !== \"allow\") return { policy: \"ask\" };",
+    "new": "  if (isRecursiveDeleteArgs(query.args) && policy === \"deny\" && perTool !== \"allow\") return { policy: \"ask\" };"
   },
   {
     "id": "APPR-denied-tool-still-offered",
@@ -29,8 +29,8 @@
     "claim": "NONE",
     "bug": "Per-tool Allow/Ask/Deny overrides on MCP tools are ignored, so a server-level Ask or a per-tool Deny no longer blocks the call.",
     "path": "src/agent/approval-policy.ts",
-    "old": "  const policy = perTool ?? yoloServerBase;",
-    "new": "  const policy = yoloServerBase ?? perTool;"
+    "old": "  const policy = getPerToolApproval(query.approval, query.toolName) ?? lift(query.serverApproval ?? \"ask\", query.mode);",
+    "new": "  const policy = lift(query.serverApproval ?? \"ask\", query.mode);"
   },
   {
     "id": "APPR-subagent-ask",
@@ -96,5 +96,21 @@
     "path": "src/agent/tool-call-controller.ts",
     "old": "    const refused = this.isDeniedByPolicy(context.toolCall.name, context.args)\n      ? null\n      : await this.refusedChange(context.toolCall.name, context.args);",
     "new": "    const refused = await this.refusedChange(context.toolCall.name, context.args);"
+  },
+  {
+    "id": "APPR-global-deny-overwrites-rows",
+    "claim": "APPR-14",
+    "bug": "Turning a stored global Deny into rows overwrites the rows the user set, so a tool the user allowed on purpose is denied after the update.",
+    "path": "src/settings-schema.ts",
+    "old": "    if (!APPROVAL_POLICIES.includes(perTool[tool] as ApprovalPolicy)) perTool[tool] = \"deny\";",
+    "new": "    perTool[tool] = \"deny\";"
+  },
+  {
+    "id": "APPR-global-allow-notice-for-all",
+    "claim": "SET-15",
+    "bug": "The notice about the removed global allow shows for every stored value, so a user who never allowed every change is told their setting was removed.",
+    "path": "src/settings-schema.ts",
+    "old": "      value === \"allow\"\n        ? [",
+    "new": "      value !== undefined\n        ? ["
   }
 ]

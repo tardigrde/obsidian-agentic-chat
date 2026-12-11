@@ -35,7 +35,7 @@ describe("delete falls back when the system trash does nothing", function () {
       if (!app.vault.getAbstractFileByPath(path)) await app.vault.create(path, "delete me");
     }, NOTE);
     await setTrashOption("system");
-    await useGateway([tool("delete", { path: NOTE }, { id: "e2e-delete-note" }), text("Delete finished.")], { approval: "allow" });
+    await useGateway([tool("delete", { path: NOTE }, { id: "e2e-delete-note" }), text("Delete finished.")], { mode: "yolo" });
   });
 
   after(async function () {

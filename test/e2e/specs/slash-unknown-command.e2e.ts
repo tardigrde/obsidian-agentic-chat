@@ -14,7 +14,7 @@ describe("unknown slash command", function () {
 
   before(async function () {
     // One reply on the wire. If the typo reached the model, the gateway would record a request for it.
-    gateway = await useGateway([text("The model got the path.")], { approval: "allow" });
+    gateway = await useGateway([text("The model got the path.")]);
   });
 
   after(async function () {

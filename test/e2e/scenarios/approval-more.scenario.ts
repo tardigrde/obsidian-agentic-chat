@@ -87,9 +87,9 @@ export const stopAtCard: Scenario = {
 };
 
 export const autoAllowPolicy: Scenario = {
-  id: "APPR-allow-policy-no-card",
-  claims: [],
-  approval: "allow",
+  id: "APPR-per-tool-allow-no-card",
+  claims: ["APPR-13"],
+  settings: { approval: { perTool: { write: "allow" } } },
   vault: {},
   turns: [tool("write", { path: "Scenario/Auto.md", content: "auto" }, { id: "call_p1" }), text("Written without asking.")],
   act: async () => {
@@ -105,9 +105,9 @@ export const autoAllowPolicy: Scenario = {
 };
 
 export const denyPolicy: Scenario = {
-  id: "APPR-deny-policy-blocks",
+  id: "APPR-deny-row-blocks",
   claims: [],
-  approval: "deny",
+  settings: { approval: { perTool: { write: "deny" } } },
   vault: {},
   turns: [tool("write", { path: "Scenario/Blocked.md", content: "blocked" }, { id: "call_b1" }), text("The write is blocked by policy.")],
   act: async () => {

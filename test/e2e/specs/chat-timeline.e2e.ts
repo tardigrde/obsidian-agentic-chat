@@ -55,7 +55,7 @@ describe("chat timeline U4-A", function () {
       for (const path of notes) if (!app.vault.getAbstractFileByPath(path)) await app.vault.create(path, `# ${path}\n\nBody.\n`);
     }, { folder: FOLDER, notes: NOTES });
     await installScriptedTurns([]);
-    await configureScriptedPlugin("allow");
+    await configureScriptedPlugin("yolo");
     await openChat();
   });
 
@@ -141,7 +141,7 @@ describe("chat timeline U4-A", function () {
   });
 
   it("U4 #4: an approval waits below the block, then becomes a line on its row", async function () {
-    await configureScriptedPlugin("ask");
+    await configureScriptedPlugin("safe");
     await installScriptedTurns([
       toolTurn("w1", "u4-w1", "write", { path: WRITE_PATH, content: "# Written" }),
       textTurn("w2", "WRITE-END written."),
@@ -173,7 +173,7 @@ describe("chat timeline U4-A", function () {
       return (line?.getClientRects().length ?? 0) > 0;
     });
     expect(opened).toBe(true);
-    await configureScriptedPlugin("allow");
+    await configureScriptedPlugin("yolo");
   });
 
   it("U5 #1-#3: a subagent runs in the background; the turn ends, the row keeps running, the report starts a turn", async function () {

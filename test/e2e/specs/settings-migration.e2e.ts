@@ -80,7 +80,7 @@ interface MigrationState {
     openaiCompatibleBaseUrl: string;
     openaiCompatibleApiKey: string;
     openaiCompatibleModel: string;
-    approval: { mutating: string; perTool: Record<string, string> };
+    approval: { perTool: Record<string, string> };
     web: { enabled: boolean; searchProvider: string; searchApiKey: string; searxngUrl: string };
     observability: {
       enabled: boolean;
@@ -186,10 +186,8 @@ describe("agentic-chat settings migration", function () {
     expect(state.settings.openaiCompatibleApiKey).toBe("legacy-openai-compatible-key");
     expect(state.settings.openaiCompatibleModel).toBe("legacy/model");
     expect("mode" in state.settings).toBe(false);
-    expect(state.settings.approval).toMatchObject({
-      mutating: "ask",
-      perTool: { write: "allow" },
-    });
+    // The retired global policy is dropped (ADR 0017); the per-tool row stays.
+    expect(state.settings.approval).toEqual({ perTool: { write: "allow" } });
     // The legacy approval.workingDirs value ("Notes") is dropped, not carried.
     expect("workingDirs" in state.settings.approval).toBe(false);
     expect(state.settings.web).toMatchObject({
@@ -238,6 +236,7 @@ describe("agentic-chat settings migration", function () {
     const storedApproval = objectAt(state.stored, "approval");
     expect(storedApproval.workingDirs).toBeUndefined();
     expect("workingDirs" in storedApproval).toBe(false);
+    expect("mutating" in storedApproval).toBe(false);
     const storedObs = objectAt(state.stored, "observability");
     expect(storedObs.langfusePublicKey).toBeUndefined();
     expect(storedObs.langfuseSecretKey).toBeUndefined();
@@ -273,5 +272,40 @@ describe("agentic-chat settings migration", function () {
     const state = await readMigrationState();
     expect((state.settings as unknown as { web: { allowedHosts: string } }).web.allowedHosts).toBe("intranet/docs");
     await $('[data-e2e="settings-load-problem"]').click();
+  });
+
+  // ADR 0017: the global "Before mutating tools" policy is retired.
+  it("asks again after a stored global allow, and says once how to allow a tool on purpose", async function () {
+    await installLegacyDataAndReloadPlugin({ approval: { mutating: "allow", perTool: {} } });
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() => {
+          const notice = [...document.querySelectorAll<HTMLElement>(".notice")].find((element) =>
+            element.textContent?.includes('"Allow automatically" for vault changes was removed.'),
+          );
+          if (notice) notice.dataset.e2e = "global-allow-retired";
+          return Boolean(notice);
+        }),
+      { timeout: 10_000, timeoutMsg: "no notice says the global allow was removed" },
+    );
+    await expectUserSees('[data-e2e="global-allow-retired"]');
+    const state = await readMigrationState();
+    expect(state.settings.approval).toEqual({ perTool: {} });
+    expect("mutating" in objectAt(state.stored, "approval")).toBe(false);
+    await $('[data-e2e="global-allow-retired"]').click();
+  });
+
+  it("turns a stored global deny into Deny rows that the settings show", async function () {
+    await installLegacyDataAndReloadPlugin({ approval: { mutating: "deny", perTool: { edit: "allow" } } });
+    await browser.waitUntil(
+      async () => {
+        const stored = (await readMigrationState()).stored;
+        return !("mutating" in objectAt(stored, "approval"));
+      },
+      { timeout: 10_000, timeoutMsg: "data.json still holds the global policy" },
+    );
+    const state = await readMigrationState();
+    expect(state.settings.approval.perTool).toMatchObject({ write: "deny", delete: "deny", rename: "deny", edit: "allow" });
+    expect(objectAt(state.stored, "approval").perTool).toMatchObject({ write: "deny", edit: "allow" });
   });
 });

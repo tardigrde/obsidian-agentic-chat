@@ -73,10 +73,6 @@ describe("a stored value the settings tab refuses", () => {
   it("heals a plugins folder with an empty part to the default", () => {
     expect(mergeSettings({ plugins: { folder: "agents//plugins" } } as never).plugins.folder).toBe(DEFAULT_SETTINGS.plugins.folder);
   });
-
-  it("heals an unknown mutating-tools policy to ask, which the dropdown can show", () => {
-    expect(mergeSettings({ approval: { mutating: "sometimes", perTool: {} } } as never).approval.mutating).toBe("ask");
-  });
 });
 
 describe("data a newer 1.x wrote", () => {
