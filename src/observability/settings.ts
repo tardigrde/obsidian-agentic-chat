@@ -1,11 +1,5 @@
-import {
-  DEFAULT_PROXY_SETTINGS,
-  OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
-  type StoredProxySettings,
-  normalizeNoProxy,
-  normalizeProxyUrl,
-  proxySecretIdSetting,
-} from "../network/proxy";
+import type { StoredProxySettings } from "../network/proxy";
+import { validateHttpEndpoint } from "../settings-validation";
 
 export const OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID = "agentic-chat-langfuse-public-key";
 export const OBSERVABILITY_LANGFUSE_SECRET_KEY_SECRET_ID = "agentic-chat-langfuse-secret-key";
@@ -50,62 +44,10 @@ export interface ObservabilitySettings extends StoredProxySettings {
   authHeaderValue: string;
 }
 
-export const DEFAULT_OBSERVABILITY_SETTINGS: ObservabilitySettings = {
-  enabled: false,
-  backend: "langfuse",
-  endpoint: "",
-  ...DEFAULT_PROXY_SETTINGS,
-  proxyCredentialsSecretId: OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
-  proxyCredentials: "",
-  sampleRate: 100,
-  payloadMode: "metadata",
-  langfusePublicKeySecretId: OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID,
-  langfusePublicKey: "",
-  langfuseSecretKeySecretId: OBSERVABILITY_LANGFUSE_SECRET_KEY_SECRET_ID,
-  langfuseSecretKey: "",
-  authHeaderName: "",
-  authHeaderValueSecretId: OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID,
-  authHeaderValue: "",
-};
-
-const OBSERVABILITY_BACKENDS = new Set<ObservabilityBackend>(["langfuse", "otlp"]);
-const OBSERVABILITY_PAYLOAD_MODES = new Set<ObservabilityPayloadMode>(["metadata", "redacted-previews", "full-content"]);
-
-export function healObservabilitySettings(
-  stored: Partial<ObservabilitySettings> | null | undefined,
-): ObservabilitySettings {
-  return {
-    ...DEFAULT_OBSERVABILITY_SETTINGS,
-    enabled: stored?.enabled === true,
-    backend: healBackend(stored?.backend),
-    endpoint: normalizeObservabilityEndpoint(stored?.endpoint),
-    proxyUrl: normalizeProxyUrl(stored?.proxyUrl),
-    noProxy: normalizeNoProxy(stored?.noProxy),
-    proxyCredentialsSecretId: proxySecretIdSetting(
-      stored?.proxyCredentialsSecretId,
-      OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
-    ),
-    proxyCredentials: "",
-    sampleRate: clampSampleRate(stored?.sampleRate),
-    payloadMode: healPayloadMode(stored?.payloadMode),
-    langfusePublicKeySecretId: stringSetting(
-      stored?.langfusePublicKeySecretId,
-      OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID,
-    ),
-    langfusePublicKey: "",
-    langfuseSecretKeySecretId: stringSetting(
-      stored?.langfuseSecretKeySecretId,
-      OBSERVABILITY_LANGFUSE_SECRET_KEY_SECRET_ID,
-    ),
-    langfuseSecretKey: "",
-    authHeaderName: stringSetting(stored?.authHeaderName, ""),
-    authHeaderValueSecretId: stringSetting(
-      stored?.authHeaderValueSecretId,
-      OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID,
-    ),
-    authHeaderValue: "",
-  };
-}
+/** The export backends; the settings schema heals an unknown value to the first. */
+export const OBSERVABILITY_BACKENDS: readonly ObservabilityBackend[] = ["langfuse", "otlp"];
+/** How much text may leave the vault; the settings schema heals an unknown value to metadata. */
+export const OBSERVABILITY_PAYLOAD_MODES: readonly ObservabilityPayloadMode[] = ["metadata", "redacted-previews", "full-content"];
 
 export function normalizeLangfuseOtlpTraceEndpoint(baseUrl: string): string {
   const normalized = normalizeObservabilityEndpoint(baseUrl);
@@ -115,36 +57,9 @@ export function normalizeLangfuseOtlpTraceEndpoint(baseUrl: string): string {
   return `${normalized}/api/public/otel/v1/traces`;
 }
 
-function healBackend(value: unknown): ObservabilityBackend {
-  return OBSERVABILITY_BACKENDS.has(value as ObservabilityBackend)
-    ? (value as ObservabilityBackend)
-    : DEFAULT_OBSERVABILITY_SETTINGS.backend;
-}
-
-function healPayloadMode(value: unknown): ObservabilityPayloadMode {
-  return OBSERVABILITY_PAYLOAD_MODES.has(value as ObservabilityPayloadMode)
-    ? (value as ObservabilityPayloadMode)
-    : DEFAULT_OBSERVABILITY_SETTINGS.payloadMode;
-}
-
-function clampSampleRate(value: unknown): number {
-  const numeric = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(numeric)) return DEFAULT_OBSERVABILITY_SETTINGS.sampleRate;
-  return Math.min(100, Math.max(0, Math.round(numeric)));
-}
-
-function normalizeObservabilityEndpoint(value: unknown): string {
-  const raw = stringSetting(value, "");
-  if (!raw) return "";
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
-    return parsed.toString().replace(/\/+$/, "");
-  } catch {
-    return "";
-  }
-}
-
-function stringSetting(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value.trim() : fallback;
+/** The canonical endpoint: an http(s) URL without trailing slashes, or "" when it is not one. */
+export function normalizeObservabilityEndpoint(value: string): string {
+  const raw = value.trim();
+  if (!raw || !validateHttpEndpoint(raw).ok) return "";
+  return new URL(raw).toString().replace(/\/+$/, "");
 }

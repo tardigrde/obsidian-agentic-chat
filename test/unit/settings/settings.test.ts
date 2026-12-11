@@ -12,7 +12,6 @@ import {
 } from "../../../src/settings-schema";
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL } from "../../../src/llm/models";
 import {
-  DEFAULT_MCP_SETTINGS,
   createMcpServerSettings,
   normalizeMcpServerId,
 } from "../../../src/mcp/settings";
@@ -159,7 +158,8 @@ describe("settings — OpenAI-compatible provider", () => {
 
   it("heals the context-window override to 0 for missing or malformed values", () => {
     expect(mergeSettings({ openaiCompatibleContextWindow: -5 }).openaiCompatibleContextWindow).toBe(0);
-    expect(mergeSettings({ openaiCompatibleContextWindow: 1.7 }).openaiCompatibleContextWindow).toBe(1);
+    // A whole-number field rounds, on load as in the settings field (#595).
+    expect(mergeSettings({ openaiCompatibleContextWindow: 1.7 }).openaiCompatibleContextWindow).toBe(2);
     expect(mergeSettings({ openaiCompatibleContextWindow: "big" as unknown as number }).openaiCompatibleContextWindow).toBe(0);
     expect(mergeSettings({ openaiCompatibleContextWindow: 32_000 }).openaiCompatibleContextWindow).toBe(32_000);
   });
@@ -308,7 +308,7 @@ describe("normalizeSecretId", () => {
 
 describe("mergeSettings — MCP", () => {
   it("defaults MCP off with no servers", () => {
-    expect(mergeSettings(null).mcp).toEqual(DEFAULT_MCP_SETTINGS);
+    expect(mergeSettings(null).mcp).toEqual(DEFAULT_SETTINGS.mcp);
   });
 
   it("creates blank MCP servers disabled until an endpoint is entered", () => {

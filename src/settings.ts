@@ -1,7 +1,6 @@
 import {
   App,
   PluginSettingTab,
-  type SettingControl,
   type SettingDefinitionGroup,
   type SettingDefinitionItem,
   type SettingDefinitionPage,
@@ -10,9 +9,9 @@ import {
 import type { AgenticChatHost } from "./plugin-host";
 import { createMcpServerState } from "./mcp/settings";
 import { reconcileMovedMcpServers } from "./mcp/server-state";
-import { apiFormatFromBaseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL, DEFAULT_OLLAMA_BASE_URL } from "./llm/models";
+import { apiFormatFromBaseUrl } from "./llm/models";
 import type { LoadedPlugin } from "./plugins/loader";
-import { indexControls, normalizeControlValue } from "./settings-controls";
+import { normalizeWrite } from "./settings-engine";
 import { secretInputDef } from "./settings-definition-kit";
 import { McpSettingsSection } from "./settings-mcp-section";
 import { agentDefinitions, approvalDefinitions, notificationDefinitions } from "./settings-tab-agent";
@@ -21,7 +20,7 @@ import { modelsDefinitions } from "./settings-tab-models";
 import { pluginDefinitions } from "./settings-tab-plugins";
 import { ignoredFileDefinitions } from "./settings-tab-ignored-files";
 import { observabilityDefinitions, webDefinitions } from "./settings-tab-web";
-import { PROVIDERS, type AgenticChatSettings } from "./settings-schema";
+import { settingsField, type AgenticChatSettings } from "./settings-schema";
 import { SETTINGS_TABS, type SettingsSectionId, type SettingsTabId } from "./settings-tabs";
 
 export {
@@ -30,11 +29,6 @@ export {
   openAICompatiblePresetForBaseUrl,
   type OpenAICompatiblePreset,
 } from "./settings-tab-models";
-
-/** Text controls always arrive as strings; ignore malformed values from a stale caller. */
-function controlText(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
 
 /** First heading of each section, so the declarative group keeps the old visible order. */
 const SECTION_HEADINGS: Record<SettingsSectionId, string> = {
@@ -48,24 +42,6 @@ const SECTION_HEADINGS: Record<SettingsSectionId, string> = {
   plugins: "Agent plugins",
   "ignored-files": "Ignored files",
 };
-
-/** Controls whose value changes the set of rows, so the definitions must be rebuilt. */
-const CONTROL_KEYS_THAT_REDRAW = new Set([
-  "provider",
-  "web.enabled",
-  "web.searchProvider",
-  "mcp.enabled",
-  "observability.enabled",
-  "observability.backend",
-  "plugins.folder",
-  // Saving a proxy URL moves its user:pass@ to secret storage: show the URL
-  // without them and the "credentials are stored" note (#471).
-  "network.proxyUrl",
-  "mcp.proxyUrl",
-  "observability.proxyUrl",
-  // The per-tool "Default (…)" labels follow the global policy.
-  "approval.mutating",
-]);
 
 export class AgenticChatSettingTab extends PluginSettingTab {
   constructor(
@@ -109,15 +85,8 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    return this.buildDefinitions(this.plugin.settings);
-  }
-
-  /**
-   * Every page built against `settings`. Builders read only this argument, so
-   * indexing a hypothetical configuration never touches the live settings.
-   */
-  private buildDefinitions(settings: AgenticChatSettings): SettingDefinitionItem[] {
-    const pages = this.tabs.map((tab) => {
+    const settings = this.plugin.settings;
+    return this.tabs.map((tab) => {
       const page: SettingDefinitionPage & { id: string } = {
         type: "page",
         id: tab.id,
@@ -126,9 +95,6 @@ export class AgenticChatSettingTab extends PluginSettingTab {
       };
       return page;
     });
-    // Merge, not replace: a row hidden now (e.g. web.searchProvider while web is off) keeps its schema.
-    indexControls(pages, this.controlIndex);
-    return pages;
   }
 
   getControlValue(key: string): unknown {
@@ -140,61 +106,42 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     return value;
   }
 
+  /**
+   * The one write path for a settings row (#286, #595). The settings schema
+   * (settings-spec.ts) checks the value: a wrong type, an unknown option, or
+   * text its check refuses keeps the stored value; numbers are rounded and
+   * clamped; text is trimmed. A key the schema does not know is not written.
+   */
   async setControlValue(key: string, value: unknown): Promise<void> {
-    // One gate for every key (#286): trim text, reject unknown enums and wrong types, clamp numbers.
-    const next = normalizeControlValue(this.controlFor(key), value, this.getControlValue(key));
+    const field = settingsField(key);
+    if (!field) {
+      console.warn(`Agentic chat: no settings field for ${key}`);
+      return;
+    }
+    const next = normalizeWrite(field, value, this.getControlValue(key), this.fieldContext());
     // A pasted `/responses` or `/chat/completions` endpoint names its format
     // (#587): switch it in the same write, and redraw so the API format
     // dropdown shows the switch. Only a real switch redraws, so typing the
     // rest of a URL never rebuilds the tab under the cursor.
     let formatSwitched = false;
     await this.plugin.settingsStore.update((settings) => {
-      switch (key) {
-        case "openaiCompatibleBaseUrl": {
-          settings.openaiCompatibleBaseUrl = controlText(next).trim() || DEFAULT_OPENAI_COMPATIBLE_BASE_URL;
-          const format = apiFormatFromBaseUrl(settings.openaiCompatibleBaseUrl);
-          if (format && format !== settings.openaiCompatibleApiFormat) {
-            settings.openaiCompatibleApiFormat = format;
-            formatSwitched = true;
-          }
-          break;
-        }
-        case "ollamaBaseUrl":
-          settings.ollamaBaseUrl = controlText(next).trim() || DEFAULT_OLLAMA_BASE_URL;
-          break;
-        default:
-          this.writeControlValue(settings, key, next);
+      this.writeControlValue(settings, key, next);
+      if (key !== "openaiCompatibleBaseUrl") return;
+      const format = apiFormatFromBaseUrl(settings.openaiCompatibleBaseUrl);
+      if (format && format !== settings.openaiCompatibleApiFormat) {
+        settings.openaiCompatibleApiFormat = format;
+        formatSwitched = true;
       }
     });
-    if (formatSwitched || CONTROL_KEYS_THAT_REDRAW.has(key)) this.redraw();
+    // A field marked `redraw` shows or hides rows; a proxy URL save moves its
+    // user:pass@ to secret storage and shows the "credentials are stored" note (#471).
+    if (formatSwitched || ("redraw" in field && field.redraw)) this.redraw();
   }
 
-  /** The declarative control for a key, including rows the current settings hide. */
-  private controlFor(key: string): SettingControl | undefined {
-    if (!this.controlIndex.has(key)) this.getSettingDefinitions();
-    if (!this.controlIndex.has(key) && !this.hiddenControlsIndexed) this.indexHiddenControls();
-    return this.controlIndex.get(key);
-  }
-
-  /**
-   * Index rows the live settings hide (web or observability off, another
-   * provider's fields) by building the definitions once per provider against a
-   * clone with every section on. The clone is only read for control schemas;
-   * its rows are never rendered.
-   */
-  private indexHiddenControls(): void {
-    this.hiddenControlsIndexed = true;
-    for (const provider of PROVIDERS) {
-      for (const backend of ["langfuse", "otlp"] as const) {
-        const shadow = structuredClone(this.plugin.settings);
-        shadow.provider = provider;
-        shadow.web.enabled = true;
-        shadow.web.searchProvider = "searxng";
-        shadow.observability.enabled = true;
-        shadow.observability.backend = backend;
-        this.buildDefinitions(shadow);
-      }
-    }
+  /** The vault config folder for checks that need it (ignored paths). Absent in a bare test harness. */
+  private fieldContext(): { configDir?: string } {
+    const app = this.app as App | undefined;
+    return { configDir: app?.vault?.configDir };
   }
 
   private writeControlValue(settings: AgenticChatSettings, key: string, value: unknown): void {
@@ -296,9 +243,6 @@ export class AgenticChatSettingTab extends PluginSettingTab {
 
   readonly tabs = SETTINGS_TABS;
   private pluginsLoadedOnce = false;
-  /** Declarative controls by key, refreshed by getSettingDefinitions(); the schema setControlValue validates against. */
-  private readonly controlIndex = new Map<string, SettingControl>();
-  private hiddenControlsIndexed = false;
   private mcpSectionInstance: McpSettingsSection | undefined;
   private externallyDeletedPlugins: LoadedPlugin[] = [];
   private externalDeleteCheckRunning = false;

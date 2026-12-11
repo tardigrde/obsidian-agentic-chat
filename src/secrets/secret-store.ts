@@ -14,18 +14,10 @@ import {
   mcpSecretId,
   normalizeSecretId,
 } from "./secret-ids";
-import {
-  MCP_PROXY_CREDENTIALS_SECRET_ID,
-  NETWORK_PROXY_CREDENTIALS_SECRET_ID,
-  OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
-  splitProxyUserinfo,
-} from "../network/proxy";
-import {
-  OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID,
-  OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID,
-  OBSERVABILITY_LANGFUSE_SECRET_KEY_SECRET_ID,
-  type ObservabilitySettings,
-} from "../observability/settings";
+import { splitProxyUserinfo } from "../network/proxy";
+import type { ObservabilitySettings } from "../observability/settings";
+import { type SecretSlot, secretSlotsFrom } from "../settings-engine";
+import { SETTINGS_SPEC } from "../settings-spec";
 
 export {
   MCP_SECRET_SLOTS,
@@ -102,60 +94,15 @@ export class MemorySecretStore implements SecretStore {
   }
 }
 
-type SettingsSecretSlot = {
-  readonly valuePath: readonly string[];
-  readonly secretIdPath: readonly string[];
-  readonly defaultSecretId: string;
-};
+type SettingsSecretSlot = SecretSlot;
 
-export const SETTINGS_SECRET_SLOTS: readonly SettingsSecretSlot[] = [
-  {
-    valuePath: ["openrouterApiKey"],
-    secretIdPath: ["openrouterApiKeySecretId"],
-    defaultSecretId: OPENROUTER_API_KEY_SECRET_ID,
-  },
-  {
-    valuePath: ["openaiCompatibleApiKey"],
-    secretIdPath: ["openaiCompatibleApiKeySecretId"],
-    defaultSecretId: OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
-  },
-  {
-    valuePath: ["web", "searchApiKey"],
-    secretIdPath: ["web", "searchApiKeySecretId"],
-    defaultSecretId: WEB_SEARCH_API_KEY_SECRET_ID,
-  },
-  {
-    valuePath: ["observability", "langfusePublicKey"],
-    secretIdPath: ["observability", "langfusePublicKeySecretId"],
-    defaultSecretId: OBSERVABILITY_LANGFUSE_PUBLIC_KEY_SECRET_ID,
-  },
-  {
-    valuePath: ["observability", "langfuseSecretKey"],
-    secretIdPath: ["observability", "langfuseSecretKeySecretId"],
-    defaultSecretId: OBSERVABILITY_LANGFUSE_SECRET_KEY_SECRET_ID,
-  },
-  {
-    valuePath: ["observability", "authHeaderValue"],
-    secretIdPath: ["observability", "authHeaderValueSecretId"],
-    defaultSecretId: OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID,
-  },
-  // Proxy userinfo (#471): settingsForStorage moves it out of the URL first.
-  {
-    valuePath: ["network", "proxyCredentials"],
-    secretIdPath: ["network", "proxyCredentialsSecretId"],
-    defaultSecretId: NETWORK_PROXY_CREDENTIALS_SECRET_ID,
-  },
-  {
-    valuePath: ["mcp", "proxyCredentials"],
-    secretIdPath: ["mcp", "proxyCredentialsSecretId"],
-    defaultSecretId: MCP_PROXY_CREDENTIALS_SECRET_ID,
-  },
-  {
-    valuePath: ["observability", "proxyCredentials"],
-    secretIdPath: ["observability", "proxyCredentialsSecretId"],
-    defaultSecretId: OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID,
-  },
-];
+/**
+ * Every settings secret with its id field and default id. Built from the
+ * settings schema (settings-spec.ts `secret` and `secretId` fields), so the
+ * load, the save, and the defaults read one list. Proxy userinfo (#471):
+ * settingsForStorage moves it out of the URL before these slots run.
+ */
+export const SETTINGS_SECRET_SLOTS: readonly SettingsSecretSlot[] = secretSlotsFrom(SETTINGS_SPEC);
 
 /** Settings scopes whose `proxyUrl` may carry `user:pass@` the user typed. */
 const PROXY_SCOPES = ["network", "mcp", "observability"] as const;

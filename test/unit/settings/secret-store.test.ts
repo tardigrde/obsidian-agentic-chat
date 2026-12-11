@@ -16,8 +16,9 @@ import { effectiveProxy, proxyConnectionUrl, splitProxyUserinfo } from "../../..
 import { AgenticChatSettingTab } from "../../../src/settings";
 
 describe("secret storage migration", () => {
-  it("keeps top-level secret handling in one registry", () => {
-    expect(SETTINGS_SECRET_SLOTS.map((slot) => slot.valuePath.join("."))).toEqual([
+  it("keeps top-level secret handling in one registry, built from the settings schema", () => {
+    // The 9 slots the hand-written list held before #595; the schema must yield the same set.
+    expect(SETTINGS_SECRET_SLOTS.map((slot) => slot.valuePath.join(".")).sort()).toEqual([
       "openrouterApiKey",
       "openaiCompatibleApiKey",
       "web.searchApiKey",
@@ -27,7 +28,11 @@ describe("secret storage migration", () => {
       "network.proxyCredentials",
       "mcp.proxyCredentials",
       "observability.proxyCredentials",
-    ]);
+    ].sort());
+    for (const slot of SETTINGS_SECRET_SLOTS) {
+      expect(slot.secretIdPath.slice(0, -1), slot.valuePath.join(".")).toEqual(slot.valuePath.slice(0, -1));
+      expect(slot.defaultSecretId, slot.valuePath.join(".")).toMatch(/^agentic-chat-/);
+    }
   });
 
   it("moves plaintext credentials to the secret store and stores only references in data", () => {

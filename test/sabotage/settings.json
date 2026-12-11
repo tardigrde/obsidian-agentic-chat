@@ -3,9 +3,9 @@
     "id": "SETTINGS-thinking-off-kept",
     "claim": "OPEN-10",
     "bug": "An upgrade from a pre-1.2 OpenAI-compatible or Ollama setup keeps the old 'off' thinking level instead of default, silently disabling reasoning.",
-    "path": "src/settings-schema.ts",
-    "old": "  if (value === \"off\" && stored?.thinkingDefaultMigrated !== true && (stored?.provider === \"openai-compatible\" || stored?.provider === \"ollama\")) {",
-    "new": "  if (value === \"off\" && stored?.thinkingDefaultMigrated === true && (stored?.provider === \"openai-compatible\" || stored?.provider === \"ollama\")) {"
+    "path": "src/settings-spec.ts",
+    "old": "  if (raw === \"off\" && stored.thinkingDefaultMigrated !== true && (stored.provider === \"openai-compatible\" || stored.provider === \"ollama\")) {",
+    "new": "  if (raw === \"off\" && stored.thinkingDefaultMigrated === true && (stored.provider === \"openai-compatible\" || stored.provider === \"ollama\")) {"
   },
   {
     "id": "SETTINGS-notice-leaks-url-query",
@@ -38,5 +38,23 @@
     "path": "src/settings-mcp-edits.ts",
     "old": "    if (policy) setPerToolApproval(settings.approval, nextLocalName, policy);",
     "new": "    if (policy === \"ask\") setPerToolApproval(settings.approval, nextLocalName, policy);"
+  },
+  {
+    "id": "SETTINGS-allowlist-load-fails-open",
+    "claim": "NONE",
+    "fix": "14f8e8ef (#639)",
+    "bug": "A stored web allowlist the load cannot read heals to empty, which allows every public host for web fetch and download.",
+    "path": "src/settings-spec.ts",
+    "old": "      onInvalid: \"keep\",\n      normalize: normalizeAllowedHosts,",
+    "new": "      onInvalid: \"default\",\n      normalize: normalizeAllowedHosts,"
+  },
+  {
+    "id": "SETTINGS-number-out-of-range-kept",
+    "claim": "NONE",
+    "fix": "14f8e8ef (#639)",
+    "bug": "A stored spend cap above the settings-field maximum loads unclamped, so the load and the settings tab disagree on the cap.",
+    "path": "src/settings-engine.ts",
+    "old": "  return Math.min(field.max, Math.max(field.min, whole));",
+    "new": "  return Math.max(field.min, whole);"
   }
 ]

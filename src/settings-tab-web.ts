@@ -1,10 +1,9 @@
 import type { SettingDefinitionItem } from "obsidian";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import type { ObservabilityBackend, ObservabilityPayloadMode } from "./observability/settings";
-import { controlDef, proxyUrlControlDef, validatedControlRow, validatedTextRow, warning } from "./settings-definition-kit";
-import { validateAllowedHosts, validateHttpEndpoint, validateNoProxy } from "./settings-validation";
+import { controlDef, fieldControl, proxyUrlControlDef, validatedControlRow, warning } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
-import { WEB_SEARCH_PROVIDER_LABELS, WEB_SEARCH_PROVIDERS } from "./tools/web-search";
+import { WEB_SEARCH_PROVIDER_LABELS } from "./tools/web-search";
 import { normalizeAllowedHosts } from "./tools/web-allowlist";
 import type { SettingsTabHost } from "./settings-tab-host";
 
@@ -29,7 +28,7 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
     ),
     controlDef(
       "Enable web search & fetch",
-      { type: "toggle", key: "web.enabled" },
+      fieldControl("web.enabled"),
       "Give the agent web_search, fetch_url and download_file tools. When off, the agent has no web tools (MCP servers are separate).",
     ),
   ];
@@ -39,11 +38,7 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
   items.push(
     controlDef(
       "Search provider",
-      {
-        type: "dropdown",
-        key: "web.searchProvider",
-        options: Object.fromEntries(WEB_SEARCH_PROVIDERS.map((provider) => [provider, WEB_SEARCH_PROVIDER_LABELS[provider]])),
-      },
+      fieldControl("web.searchProvider", { labels: WEB_SEARCH_PROVIDER_LABELS }),
       "Backend for web_search. Tavily and Brave need an API key; SearXNG needs a self-hosted instance URL.",
     ),
   );
@@ -52,7 +47,7 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
     items.push(
       controlDef(
         "SearXNG instance URL",
-        { type: "text", key: "web.searxngUrl", placeholder: "https://searx.example.com" },
+        fieldControl("web.searxngUrl", { placeholder: "https://searx.example.com" }),
         "Base URL of your SearXNG instance, e.g. https://searx.example.com. The JSON API must be enabled.",
       ),
     );
@@ -79,18 +74,13 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
   }
 
   items.push(
-    validatedTextRow({
+    validatedControlRow(host, {
       name: "Allowed hosts",
-      get: () => settings.web.allowedHosts,
-      set: async (raw) => {
-        settings.web.allowedHosts = normalizeAllowedHosts(raw);
-        await host.save();
-      },
+      key: "web.allowedHosts",
       desc:
         "Optional comma-separated host suffixes for fetch_url and download_file. Empty allows any public host. " +
         'Example: example.com, *.wikipedia.org — blocks other hosts with "Blocked by allowlist".',
       placeholder: "example.com, *.wikipedia.org",
-      validate: validateAllowedHosts,
       canonical: normalizeAllowedHosts,
     }),
   );
@@ -110,7 +100,7 @@ export function observabilityDefinitions(
     ),
     controlDef(
       "Enable observability",
-      { type: "toggle", key: "observability.enabled" },
+      fieldControl("observability.enabled"),
       "Export OTLP/HTTP traces for agent turns. Leave off for the default no-telemetry behavior.",
     ),
   ];
@@ -120,16 +110,7 @@ export function observabilityDefinitions(
   items.push(
     controlDef(
       "Backend",
-      {
-        type: "dropdown",
-        key: "observability.backend",
-        options: Object.fromEntries(
-          (Object.keys(OBSERVABILITY_BACKEND_LABELS) as ObservabilityBackend[]).map((backend) => [
-            backend,
-            OBSERVABILITY_BACKEND_LABELS[backend],
-          ]),
-        ),
-      },
+      fieldControl("observability.backend", { labels: OBSERVABILITY_BACKEND_LABELS }),
       "Langfuse configures OTLP headers for Langfuse ingestion; generic OTLP accepts a direct /v1/traces endpoint.",
     ),
     validatedControlRow(host, {
@@ -141,26 +122,16 @@ export function observabilityDefinitions(
         settings.observability.backend === "langfuse"
           ? "Corporate/self-hosted Langfuse base URL. The plugin posts to /api/public/otel/v1/traces."
           : "Full OTLP HTTP/JSON traces endpoint, usually ending in /v1/traces.",
-      validate: validateHttpEndpoint,
     }),
     controlDef(
       "Payload detail",
-      {
-        type: "dropdown",
-        key: "observability.payloadMode",
-        options: Object.fromEntries(
-          (Object.keys(OBSERVABILITY_PAYLOAD_LABELS) as ObservabilityPayloadMode[]).map((mode) => [
-            mode,
-            OBSERVABILITY_PAYLOAD_LABELS[mode],
-          ]),
-        ),
-      },
+      fieldControl("observability.payloadMode", { labels: OBSERVABILITY_PAYLOAD_LABELS }),
       "Metadata only sends timings, model ids, token/cost totals, tool names, approvals, and errors. " +
         "Text modes send prompt/answer text to the configured backend.",
     ),
     controlDef(
       "Sample rate",
-      { type: "slider", key: "observability.sampleRate", min: 0, max: 100, step: 1 },
+      fieldControl("observability.sampleRate", { slider: true }),
       "Percentage of agent turns to export.",
     ),
     proxyUrlControlDef(
@@ -174,7 +145,6 @@ export function observabilityDefinitions(
       key: "observability.noProxy",
       placeholder: DEFAULT_PROXY_SETTINGS.noProxy,
       desc: "Comma-separated hosts/domains that bypass the observability proxy.",
-      validate: validateNoProxy,
     }),
   );
 
@@ -215,7 +185,7 @@ export function observabilityDefinitions(
   items.push(
     controlDef(
       "Auth header name",
-      { type: "text", key: "observability.authHeaderName", placeholder: "Authorization" },
+      fieldControl("observability.authHeaderName", { placeholder: "Authorization" }),
       "Optional header name for a generic OTLP backend, e.g. Authorization.",
     ),
     host.secretInputDef({

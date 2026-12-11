@@ -4,33 +4,25 @@ import {
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   DEFAULT_OLLAMA_BASE_URL,
   listOpenRouterModels,
-  OPENAI_COMPATIBLE_API_FORMATS,
   type OpenAICompatibleApiFormat,
 } from "./llm/models";
 import { createProxiedFetcher } from "./mcp/fetcher";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import {
   apiKeyWarning,
-  boundedNumberRow,
   controlDef,
+  fieldControl,
+  fieldNumberRow,
   headingRow,
   proxyUrlControlDef,
   row,
   validatedControlRow,
 } from "./settings-definition-kit";
-import {
-  PROVIDERS,
-  PROVIDER_LABELS,
-  type AgenticChatSettings,
-} from "./settings-schema";
+import { PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
 import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
 import type { SettingsTabHost } from "./settings-tab-host";
-import { validateNoProxy, validateRequiredHttpUrl } from "./settings-validation";
 import { showErrorNotice } from "./ui/notifications";
-
-/** Far above any real model window (the largest today is about 10M), so a typo is caught. */
-const MAX_CONTEXT_WINDOW_TOKENS = 100_000_000;
 
 export interface OpenAICompatiblePreset {
   id: string;
@@ -125,11 +117,7 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
   const items: SettingDefinitionItem[] = [
     controlDef(
       "Model provider",
-      {
-        type: "dropdown",
-        key: "provider",
-        options: Object.fromEntries(PROVIDERS.map((provider) => [provider, PROVIDER_LABELS[provider]])),
-      },
+      fieldControl("provider", { labels: PROVIDER_LABELS }),
       "OpenRouter with privacy routing, local Ollama, or any OpenAI-compatible gateway.",
     ),
   ];
@@ -155,7 +143,6 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
       key: "network.noProxy",
       placeholder: DEFAULT_PROXY_SETTINGS.noProxy,
       desc: "Comma-separated hosts/domains that bypass the plugin proxy.",
-      validate: validateNoProxy,
     }),
   );
   return items;
@@ -186,8 +173,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
             .setPlaceholder("deepseek/deepseek-v4.1-flash")
             .setValue(settings.openrouterModel)
             .onChange(async (value) => {
-              settings.openrouterModel = value.trim();
-              await host.save();
+              await host.setControlValue("openrouterModel", value);
             }),
         )
         .addButton((button) =>
@@ -208,8 +194,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
                 .filter((model) => model.supportsTools)
                 .sort((a, b) => a.id.localeCompare(b.id));
               new ModelSuggestModal(host.app, models, (model) => {
-                settings.openrouterModel = model.id;
-                host.refresh();
+                void host.setControlValue("openrouterModel", model.id).then(() => host.redraw());
               }).open();
             } catch (error) {
               showErrorNotice(`Agentic chat: ${errorMessage(error)}`);
@@ -222,17 +207,17 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
     headingRow("Provider data policy"),
     controlDef(
       "Deny prompt logging and training",
-      { type: "toggle", key: "privacy.denyDataCollection" },
+      fieldControl("privacy.denyDataCollection"),
       'Only route to providers that do not store or train on prompts (data policy "deny").',
     ),
     controlDef(
       "Require zero data retention",
-      { type: "toggle", key: "privacy.requireZDR" },
+      fieldControl("privacy.requireZDR"),
       "On by default. Only route to ZDR endpoints; some models may have no compliant provider — pick another model or use Ollama.",
     ),
     controlDef(
       "Allow provider fallbacks",
-      { type: "toggle", key: "privacy.allowFallbacks" },
+      fieldControl("privacy.allowFallbacks"),
       "Let OpenRouter fall back to other still-compliant providers when the preferred one is down.",
     ),
   ];
@@ -245,11 +230,10 @@ export function ollamaDefinitions(host: SettingsTabHost): SettingDefinitionItem[
       key: "ollamaBaseUrl",
       placeholder: DEFAULT_OLLAMA_BASE_URL,
       desc: "Base URL of your local Ollama server. The OpenAI-compatible endpoint is derived as <url>/v1.",
-      validate: validateRequiredHttpUrl,
     }),
     controlDef(
       "Model",
-      { type: "text", key: "ollamaModel", placeholder: "llama3.1" },
+      fieldControl("ollamaModel", { placeholder: "llama3.1" }),
       "An installed Ollama model tag, e.g. llama3.1 or qwen2.5-coder.",
     ),
   ];
@@ -289,15 +273,10 @@ export function openAICompatibleDefinitions(
       // not look like a saved value (chaos A16).
       placeholder: "https://gateway.example.com/v1",
       desc: "Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api for Chat Completions; with Responses, enter the full API base (for example http://localhost:3000/api).",
-      validate: validateRequiredHttpUrl,
     }),
     controlDef(
       "API format",
-      {
-        type: "dropdown",
-        key: "openaiCompatibleApiFormat",
-        options: Object.fromEntries(OPENAI_COMPATIBLE_API_FORMATS.map((format) => [format, API_FORMAT_LABELS[format]])),
-      },
+      fieldControl("openaiCompatibleApiFormat", { labels: API_FORMAT_LABELS }),
       "Chat Completions (POST /chat/completions) fits most gateways. Choose Responses for an endpoint that offers only POST /responses.",
     ),
     host.secretInputDef({
@@ -316,27 +295,16 @@ export function openAICompatibleDefinitions(
     }),
     controlDef(
       "Model",
-      {
-        type: "text",
-        key: "openaiCompatibleModel",
-        placeholder: activePreset?.modelPlaceholder ?? "qwen2.5-coder",
-      },
+      fieldControl("openaiCompatibleModel", { placeholder: activePreset?.modelPlaceholder ?? "qwen2.5-coder" }),
       "Model id exposed by the configured gateway.",
     ),
-    boundedNumberRow({
+    fieldNumberRow(host, "openaiCompatibleContextWindow", {
       name: "Context window (tokens)",
       emptyValue: 0,
       desc:
         "Optional. 0 auto-detects from the OpenRouter catalog for the same model slug (best effort). " +
         "Set the real value (e.g. 128000) if your gateway exposes a different window than " +
         "OpenRouter; this drives the context bar and auto-compaction.",
-      min: 0,
-      max: MAX_CONTEXT_WINDOW_TOKENS,
-      get: () => settings.openaiCompatibleContextWindow,
-      set: async (value) => {
-        settings.openaiCompatibleContextWindow = value;
-        await host.save();
-      },
     }),
   ];
 }

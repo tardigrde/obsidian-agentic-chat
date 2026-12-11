@@ -1,5 +1,6 @@
 import { $, browser, expect } from "@wdio/globals";
 import { describe, it } from "mocha";
+import { expectUserSees } from "../support/visible";
 
 const PLUGIN_ID = "agentic-chat";
 const SECRET_IDS = {
@@ -101,7 +102,7 @@ interface MigrationState {
   secrets: Record<string, string>;
 }
 
-async function installLegacyDataAndReloadPlugin(): Promise<void> {
+async function installLegacyDataAndReloadPlugin(data: unknown = LEGACY_SETTINGS): Promise<void> {
   await browser.executeObsidian(
     async ({ app }, payload) => {
       const pluginApi = (app as unknown as {
@@ -126,7 +127,7 @@ async function installLegacyDataAndReloadPlugin(): Promise<void> {
     {
       pluginId: PLUGIN_ID,
       secretIds: Object.values(SECRET_IDS),
-      dataJson: JSON.stringify(LEGACY_SETTINGS, null, 2),
+      dataJson: JSON.stringify(data, null, 2),
     },
   );
 }
@@ -251,5 +252,26 @@ describe("agentic-chat settings migration", function () {
 
     await browser.executeObsidianCommand("agentic-chat:open-chat");
     await $('[data-ac="view"]').waitForExist();
+  });
+
+  // #595: a stored allowlist the load cannot read used to load as empty, which
+  // allows every public host. It now stays as stored, and a notice names it.
+  it("keeps an allowlist it cannot read and tells the user, instead of allowing every host", async function () {
+    await installLegacyDataAndReloadPlugin({ web: { enabled: true, allowedHosts: "intranet/docs" } });
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() => {
+          const notice = [...document.querySelectorAll<HTMLElement>(".notice")].find((element) =>
+            element.textContent?.includes('Allowed hosts: "intranet/docs" is not a host name'),
+          );
+          if (notice) notice.dataset.e2e = "settings-load-problem";
+          return Boolean(notice);
+        }),
+      { timeout: 10_000, timeoutMsg: "no notice names the allowlist the load kept" },
+    );
+    await expectUserSees('[data-e2e="settings-load-problem"]');
+    const state = await readMigrationState();
+    expect((state.settings as unknown as { web: { allowedHosts: string } }).web.allowedHosts).toBe("intranet/docs");
+    await $('[data-e2e="settings-load-problem"]').click();
   });
 });

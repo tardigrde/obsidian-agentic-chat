@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
-import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
+import { normalizeWrite } from "../../../src/settings-engine";
+import { DEFAULT_SETTINGS, settingsField } from "../../../src/settings-schema";
 import { ignoredFileDefinitions } from "../../../src/settings-tab-ignored-files";
 import { McpSettingsSection } from "../../../src/settings-mcp-section";
 import { notificationDefinitions } from "../../../src/settings-tab-agent";
@@ -56,14 +57,28 @@ function mount(items: unknown[], name: string) {
   };
 }
 
+function read(root: unknown, key: string): unknown {
+  return key.split(".").reduce<unknown>((value, part) => (value as Record<string, unknown> | undefined)?.[part], root);
+}
+
+function write(root: unknown, key: string, value: unknown): void {
+  const parts = key.split(".");
+  const parent = read(root, parts.slice(0, -1).join(".") || "") as Record<string, unknown>;
+  (parts.length === 1 ? (root as Record<string, unknown>) : parent)[parts[parts.length - 1]] = value;
+}
+
 function hostFor(settings: typeof DEFAULT_SETTINGS) {
   const saves: number[] = [];
   const host = {
     app: { vault: { configDir: ".obsidian" } } as unknown as App,
     plugin: { settings },
     save: async () => { saves.push(1); },
-    getControlValue: () => "",
-    setControlValue: async () => undefined,
+    getControlValue: (key: string) => read(settings, key),
+    // The real gate rule: a row writes only what the schema field accepts.
+    setControlValue: async (key: string, value: unknown) => {
+      const field = settingsField(key);
+      if (field) write(settings, key, normalizeWrite(field, value, read(settings, key), { configDir: ".obsidian" }));
+    },
     redraw: () => undefined,
     secretInputDef: () => ({ name: "key" }),
   };
