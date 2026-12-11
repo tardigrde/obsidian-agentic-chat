@@ -21,6 +21,8 @@ to the wrapper in `test/tear/`, which preloads the Obsidian mock (see
 npm run test:tear            # session model test, 200 runs
 npm run test:tear:plant-bug  # same test with the planted bug on; must fail
 npm run test:tear:concurrent # overlapping appends; masked by issue #633
+npm run test:tear:settings   # SettingsStore notify ordering; masked known bug
+npm run test:tear:steering   # steering conservation over a real AgentService
 ```
 
 The property trial is a normal Vitest file, so the usual lane runs it:
@@ -65,6 +67,88 @@ sequential agent loop. Severity and fix timing are the owner's call.
   bespoke wiring to maintain.
 - Maturity: the tear repo was created on 2026-12-10, is at 0.3.0, and has
   no release tags. APIs can still break.
+
+## Phase 2 (2026-12-11): the wide hunt
+
+Method: 10 read-only slice agents proposed ~47 candidates. I deduped to
+~29 model behaviours and ~16 property rules. Five stress-test agents then
+tried to kill each survivor against existing coverage and harness limits.
+What remains below is implemented in this branch. Live bugs are witnessed
+with `it.fails` (Vitest) or `knownBug` (tear) so the suite stays green and
+flips loud when fixed. No new issues were filed for phase 2, per owner
+instruction; fix order is the owner's call.
+
+### Verified live bugs (each fails on current code, first-hand)
+
+| # | Bug | Witness |
+|---|---|---|
+| 1 | Two writers on one session file: rename lost on stale rewrite; stale rename append empties the context; delete + late append leaves a headerless ghost file | `test/unit/session/tear-trial-session-witnesses.test.ts` (3 cases × 2 rename modes) |
+| 2 | `continueRecentSession` rethrows ENOENT when the newest session vanishes between list and load | same file |
+| 3 | Checkpoint slimming: a create (`before: null`) marks the path seen, so the first real body is slimmed away | same file |
+| 4 | JSONL missing parent silently truncates context. A parent cycle hangs `getEntryPath` forever (probe-verified; not asserted — a synchronous hang cannot fail cleanly in a test) | same file (missing-parent case) |
+| 5 | Settings heal: `sampleRate` wrong-type coercion bypasses heal; group spreads persist index junk keys; future `toString` keys dropped by `key in healed` | `test/unit/settings/tear-pbt-settings.test.ts` |
+| 6 | ReadMemo: identical-range re-read after external edit returns the stale pointer; `set_properties` never invalidates (subagents unrescued: fresh memo, no modify listener) | `test/unit/vault-tools/tear-trial-readmemo.test.ts` |
+| 7 | Skill args: mixed body corrupts currency (`$10` → empty when `$1` also present) | `test/unit/plugins-skills/tear-trial-skill-args.test.ts` |
+| 8 | MCP `tools/call` retried method-blind after execution (503/timeout-after-execute) → duplicate remote execution | `test/unit/mcp/tear-trial-mcp-witnesses.test.ts` |
+| 9 | MCP `tools/list` pagination: cycling cursor returns silent partial/duplicated list after 20 pages | same file |
+| 10 | MCP handshake: first caller's abort signal fails every waiter's handshake | same file |
+| 11 | Rejected-field overlap: turn B fails permanently when turn A learns the drop first (two-field learning also eats the whole retry budget, by code reading) | `test/unit/agent/tear-trial-stream-witnesses.test.ts` |
+| 12 | Cut stream mid-arguments executes with repair-parsed arguments on openai-compatible/Ollama shapes (`supportsFinishReason: false` + JSON repair). Complete-call execution there is L4 by design and pinned as a decision record | `test/acceptance/tear-trial-cut-stream.test.ts` |
+| 13 | SettingsStore listeners observe a value no successful save persisted yet (class contract, src/settings-store.ts:6-9) | `test/tear/settings-store.tear.ts` (masked 62/100 runs; shrunk: save, save, release) |
+| 14 | `isPluginInternalPath` is case-sensitive (case variants pass); layered deny limits severity | `test/unit/vault-tools/tear-pbt-vault.test.ts` |
+| 15 | Tool-output escape identity breaks for payloads containing the literal placeholder text (needs NUL bytes; exotic) | same file |
+
+From stress-test probes, not implemented as tests: exact-edit edges
+(bare `[REDACTED]` throws, same-start tie-break depends on input order,
+extra placeholders leak literally into output).
+
+### Clean results (rules hold today)
+
+- Steering conservation tear model (`test/tear/steering.tear.ts`): PASS
+  60/60 runs, 600 steps. Full `AgentService` runs under Bun with the
+  existing preload (plus a `window` shim). The first shrunk failure in
+  this test was a host-contract error (sendPrompt while in flight is
+  refused by design), fixed in the host, not in `src/`.
+- Properties PASS: line-diff reconstruction + compact window, exact-edit
+  partition/span/splice invariants (placeholder-free), tool-output
+  identity (minus the placeholder literal), frontmatter scalar round-trip,
+  WWW-Authenticate serialize/parse + never-throws, cross-family approval
+  ladder vs hand oracle, Stop during retry backoff.
+- Tool classification enumeration PASS with `import_document`/`artifact`
+  pinned non-mutating. Owner decision pending: they write persistent
+  vault files yet escape the global mutating slider and ride in read-only
+  subagent tool lists; the self-test oracle disagrees.
+
+### Killed or deferred, with reasons
+
+- All UI tear model tests (transcript order, composer queue, tab drafts,
+  approval cards, slash menu): Bun has no DOM and Vitest `ui` already
+  covers these deterministically. Tab-draft close-active sequence is the
+  one small Vitest gap left.
+- Context dedupe model: 545 lines of unit tests already witness the
+  claimed bug; a sequence oracle would re-implement the builder.
+- Approval controller lifecycle (stop latch in parallel batches, grants,
+  late settlement): covered, or production-unreachable (approval cards
+  always settle on abort before any new turn).
+- Subagent report exactly-once: exhaustively unit-covered; host oracle
+  would duplicate the existing fake.
+- Undo pending-capture interleavings: prod-unreachable — every undoable
+  tool is `executionMode: "sequential"`, slash commands refuse while
+  streaming.
+- Spend-cap timing: covered including exact-cap boundary; two cheap hand
+  tests noted (reply-2 crossing, cap-stranded steer drain assertion).
+- Iterative compaction conservation: stress probe passes (usage carry and
+  manifest survive second compaction + reload).
+- Settings version gate: documented legacy heal; future versions are
+  numeric and correctly refused.
+- OAuth 3-way refresh flights: composition of tested transitions.
+- MCP SSE demux as tear: oracle would invent server semantics.
+- Deferred: vault mutating-sequence oracle (host completion ~200 lines;
+  build on the ReadMemo host if wanted), `completionAsStream` generated
+  completions (private functions; historical shapes pinned), a
+  `sumSessionUsage` dispatch+report double-count shape (code reading
+  suggests production shapes cannot produce it; `dispatchIds` is computed
+  but unused by `sumSessionUsage` — owner may confirm).
 
 ## Recommendation
 

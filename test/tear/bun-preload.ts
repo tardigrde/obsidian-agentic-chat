@@ -14,6 +14,10 @@ declare const Bun: {
 
 const mockUrl = new URL("../mocks/obsidian.ts", import.meta.url).href;
 
+// Vitest's setup adds this shim; Bun has no `window`, and agent/MCP code
+// calls window.setTimeout at runtime.
+(globalThis as { window?: unknown }).window ??= globalThis;
+
 Bun.plugin({
   name: "obsidian-mock",
   setup(build) {
