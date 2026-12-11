@@ -50,7 +50,7 @@ function skillFiles(dir: string): Record<string, string> {
 async function configureLive(config: { apiKey: string; baseUrl: string; model: string }): Promise<boolean> {
   return await browser.executeObsidian(async ({ app }, live) => {
     const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown> & { approval: { mutating: string; perTool: Record<string, string> } } & Record<string, string | boolean>; saveSettings?: () => Promise<void> }> };
+      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown> & { approval: { perTool: Record<string, string> } } & Record<string, string | boolean>; saveSettings?: () => Promise<void>; setMode?: (mode: string) => boolean }> };
     }).plugins?.plugins?.["agentic-chat"];
     if (!plugin?.settings) return false;
     const settings = plugin.settings;
@@ -58,10 +58,10 @@ async function configureLive(config: { apiKey: string; baseUrl: string; model: s
     settings.openaiCompatibleApiKey = live.apiKey;
     settings.openaiCompatibleBaseUrl = live.baseUrl;
     settings.openaiCompatibleModel = live.model;
-    // The vault area never asks for a recursive delete; every other write is allowed.
-    settings.approval.mutating = "allow";
+    // The vault area never asks for a recursive delete; YOLO (runtime only, ADR 0017) allows every other write.
     settings.approval.perTool = {};
     await plugin.saveSettings?.();
+    plugin.setMode?.("yolo");
     return true;
   }, config);
 }
