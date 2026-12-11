@@ -35,7 +35,8 @@ import { ObsidianSessionManager, SessionWriteRegistry } from "./session/session-
 import { initPricingCache } from "./llm/pricing-cache";
 import { configureCapabilityProbe } from "./llm/capability-store";
 import { createProxiedFetcher } from "./mcp/fetcher";
-import { createObsidianFetcher } from "./tools/web-fetch";
+import { createObsidianBinaryFetcher, createObsidianFetcher } from "./tools/web-fetch";
+import { createImportBytesFetcher } from "./plugins/import/url-source";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
 import { ChatView } from "./ui/chat-view";
 import { selectedLines, type LineRange } from "./ui/context-attachments";
@@ -75,6 +76,7 @@ export default class AgenticChatPlugin extends Plugin {
     this.app,
     () => this.settings,
     () => this.saveSettings(),
+    () => createImportBytesFetcher(createObsidianBinaryFetcher()),
   );
 
   async onload(): Promise<void> {

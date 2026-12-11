@@ -1,4 +1,3 @@
-import { requestUrl } from "obsidian";
 import {
   ARCHIVE_LIMITS,
   extractArchive,
@@ -171,36 +170,43 @@ function archiveKindFromPath(pathname: string): ArchiveKind | undefined {
   return undefined;
 }
 
-/** Fetcher used by URL imports; production wraps Obsidian's requestUrl. */
+/** Fetcher used by URL imports; production wraps Obsidian's requestUrl via {@link createImportBytesFetcher}. */
 export interface ImportBytesFetcher {
   fetchBytes(url: string): Promise<{ status: number; bytes: Uint8Array | undefined; contentType: string | undefined }>;
 }
 
-/** Production byte fetcher over Obsidian's `requestUrl` (mobile-safe, no CORS). */
-export function createObsidianBytesFetcher(): ImportBytesFetcher {
-  const fetcher: ImportBytesFetcher = {
+/** Structural match for `WebBinaryFetcher`, keeping `plugins/` free of a `tools/` import edge. */
+export type BinaryHttpFetcher = (request: {
+  url: string;
+  method?: "GET" | "POST";
+  headers?: Record<string, string>;
+}) => Promise<{
+  status: number;
+  bytes: ArrayBuffer;
+  headers: Record<string, string>;
+  errorText?: string;
+}>;
+
+/** Byte fetcher over a shared binary HTTP fetcher with download size enforcement. */
+export function createImportBytesFetcher(binaryFetcher: BinaryHttpFetcher): ImportBytesFetcher {
+  return {
     fetchBytes: async (url: string) => {
-      const response = await requestUrl({ url, throw: false });
+      const response = await binaryFetcher({ url, method: "GET" });
+      if (response.status === 0) {
+        throw new Error(response.errorText || `Failed to download ${url}.`);
+      }
       const headers = response.headers ?? {};
-      const declared = Number.parseInt(
-        typeof headers["content-length"] === "string" ? headers["content-length"] : "",
-        10,
-      );
+      const declared = Number.parseInt(headers["content-length"] ?? "", 10);
       if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) {
         throw new Error(
           `Refusing to download ${url}: server declares ${declared} bytes, over the ${MAX_DOWNLOAD_BYTES} byte limit.`,
         );
       }
-      let bytes: Uint8Array | undefined;
-      try {
-        if (response.arrayBuffer) bytes = new Uint8Array(response.arrayBuffer);
-      } catch {
-        bytes = undefined;
-      }
+      const bytes = response.bytes.byteLength > 0 ? new Uint8Array(response.bytes) : undefined;
       if (bytes && bytes.length > MAX_DOWNLOAD_BYTES) {
         throw new Error(`Refusing to use ${url}: ${bytes.length} bytes exceeds the ${MAX_DOWNLOAD_BYTES} byte limit.`);
       }
-      const contentType = typeof headers["content-type"] === "string" ? headers["content-type"] : undefined;
+      const contentType = headers["content-type"];
       return {
         status: response.status,
         bytes,
@@ -208,7 +214,6 @@ export function createObsidianBytesFetcher(): ImportBytesFetcher {
       };
     },
   };
-  return fetcher;
 }
 
 export interface ResolvedSource {

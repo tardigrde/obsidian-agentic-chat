@@ -1,4 +1,129 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
+import { withTimeout } from "../utils/async";
+
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const DEFAULT_LIST_TIMEOUT_MS = 30_000;
+
+export interface OpenRouterModelInfo {
+  id: string;
+  name: string;
+  contextLength: number | null;
+  supportsTools: boolean;
+  supportsReasoning?: boolean;
+}
+
+export class ModelListError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = "ModelListError";
+  }
+}
+
+export interface ModelListFetchOptions {
+  fetcher?: WebFetcher;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+class RequestTimeoutError extends Error {}
+
+function isAbortError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
+}
+
+function webFetcherFromFetch(fetchImpl: typeof fetch): WebFetcher {
+  return async (request, signal) => {
+    const response = await fetchImpl(request.url, { headers: request.headers, signal });
+    // Support test doubles that mock only `response.json()` without `response.text()`.
+    const text =
+      typeof response.text === "function"
+        ? await response.text()
+        : typeof response.json === "function"
+          ? JSON.stringify(await response.json()) ?? ""
+          : "";
+    return { status: response.status, text, headers: {} };
+  };
+}
+
+/**
+ * Fetch the live OpenRouter catalog for the model browser. The privacy filters
+ * mirror the active routing so the browser never offers a model the routing
+ * can't reach (which would 404 at request time): `zdr: true` restricts to
+ * zero-data-retention endpoints and `denyDataCollection: true` restricts to
+ * providers with a `deny` data policy.
+ */
+export async function listOpenRouterModels(
+  apiKey: string,
+  options?: {
+    baseUrl?: string;
+    fetcher?: WebFetcher;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    zdr?: boolean;
+    denyDataCollection?: boolean;
+  },
+): Promise<OpenRouterModelInfo[]> {
+  const baseUrl = (options?.baseUrl ?? OPENROUTER_BASE_URL).replace(/\/$/, "");
+  const query = new URLSearchParams();
+  if (options?.zdr) query.set("zdr", "true");
+  if (options?.denyDataCollection) query.set("data_collection", "deny");
+  const suffix = query.toString();
+  const queryPart = suffix ? `?${suffix}` : "";
+  return fetchModelListCatalog(`${baseUrl}/models${queryPart}`, apiKey, options);
+}
+
+/**
+ * Fetch and normalize an OpenAI-style `/models` catalog through the shared
+ * {@link WebFetcher} boundary (defaulting to Obsidian's `requestUrl`) and `withTimeout`.
+ */
+export async function fetchModelListCatalog(
+  url: string,
+  apiKey: string,
+  options?: ModelListFetchOptions,
+): Promise<OpenRouterModelInfo[]> {
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_LIST_TIMEOUT_MS;
+  const fetcher = options?.fetcher ?? (options?.fetchImpl ? webFetcherFromFetch(options.fetchImpl) : createObsidianFetcher());
+  const controller = new AbortController();
+  let status: number;
+  let text: string;
+  try {
+    const response = await withTimeout(
+      fetcher({ url, method: "GET", headers: { Authorization: `Bearer ${apiKey}` } }, controller.signal),
+      timeoutMs,
+      () => {
+        controller.abort();
+        return new RequestTimeoutError();
+      },
+    );
+    status = response.status;
+    text = response.text;
+  } catch (error) {
+    if (error instanceof RequestTimeoutError || isAbortError(error)) {
+      throw new ModelListError("Timed out while listing models.", 408);
+    }
+    throw new ModelListError(`Failed to list models: ${(error as Error).message}`);
+  }
+  if (status === 0) {
+    throw new ModelListError(`Failed to list models: ${text || "network error"}`);
+  }
+  if (status < 200 || status >= 300) {
+    throw new ModelListError(`Failed to list models (status ${status}).`, status);
+  }
+  let payload: unknown;
+  try {
+    payload = text ? (JSON.parse(text) as unknown) : undefined;
+  } catch (error) {
+    throw new ModelListError(`Failed to list models: ${(error as Error).message}`);
+  }
+  return (parseModelsPayload(payload) ?? []).map((model) => ({
+    id: model.id,
+    name: model.name,
+    contextLength: model.contextLength,
+    supportsTools: model.supportsTools,
+    supportsReasoning: model.supportsReasoning,
+  }));
+}
 
 /** Normalized model fields from one OpenRouter-style `/models` payload. */
 export interface ParsedModel {

@@ -7,7 +7,7 @@ import {
   OPENAI_COMPATIBLE_API_FORMATS,
   type OpenAICompatibleApiFormat,
 } from "./llm/models";
-import { createFetchFromWebFetcher, createProxiedFetcher } from "./mcp/fetcher";
+import { createProxiedFetcher } from "./mcp/fetcher";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import {
   apiKeyWarning,
@@ -202,7 +202,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
                 await listOpenRouterModels(settings.openrouterApiKey, {
                   zdr: settings.privacy.requireZDR,
                   denyDataCollection: settings.privacy.denyDataCollection,
-                  fetchImpl: createFetchFromWebFetcher(createProxiedFetcher(settings.network)),
+                  fetcher: createProxiedFetcher(settings.network),
                 })
               )
                 .filter((model) => model.supportsTools)

@@ -12,7 +12,9 @@ import {
 import { isHostAllowedByAllowlist } from "./web-allowlist";
 import { untrustedToolResult } from "./result";
 import { errorMessage } from "../utils/errors";
+import { throwIfAborted, withAbortSignal } from "../utils/async";
 import { isPrivateNetworkHost } from "../utils/host-policy";
+export { throwIfAborted };
 export { isHostAllowedByAllowlist, normalizeAllowedHosts } from "./web-allowlist";
 
 /** A minimal HTTP request the web tools issue. */
@@ -475,24 +477,6 @@ function clampCharLimit(requested: number | undefined, fallback: number): number
 /** Cap offsets to non-negative integer positions in the extracted text. */
 function clampOffset(requested: number | undefined): number {
   return Number.isFinite(requested) && (requested as number) > 0 ? Math.floor(requested as number) : 0;
-}
-
-/** Throw when a tool run has already been cancelled. */
-export function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new Error("Aborted.");
-}
-
-function withAbortSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  throwIfAborted(signal);
-  let abortListener: (() => void) | undefined;
-  const abortPromise = new Promise<T>((_, reject) => {
-    abortListener = () => reject(new Error("Aborted."));
-    signal.addEventListener("abort", abortListener, { once: true });
-  });
-  return Promise.race([promise, abortPromise]).finally(() => {
-    if (abortListener) signal.removeEventListener("abort", abortListener);
-  });
 }
 
 function isAbortError(error: unknown): boolean {
