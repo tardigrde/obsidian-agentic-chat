@@ -157,8 +157,8 @@ function readPath(root: unknown, path: readonly string[]): unknown {
 function storedText(field: TextField, raw: unknown): string | undefined {
   if (typeof raw === "string") return raw;
   if (raw === undefined || field.onInvalid !== "keep") return undefined;
-  const list = Array.isArray(raw) && raw.length > 0 && raw.every((item) => typeof item === "string");
-  return list ? (raw as string[]).join("\n") : UNREADABLE_TEXT;
+  if (!Array.isArray(raw) || raw.length === 0 || !raw.every((item) => typeof item === "string")) return UNREADABLE_TEXT;
+  return raw.join("\n");
 }
 
 /**
