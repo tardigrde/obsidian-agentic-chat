@@ -21,7 +21,10 @@ const shown = (value: string): string => (value.length > 40 ? `${value.slice(0, 
 
 /** Allowed hosts: hosts or `*.domain` only. An empty field is fine (it allows any public host). */
 export function validateAllowedHosts(raw: string): Validation {
-  for (const token of raw.split(/[,\s]+/).map((part) => part.trim()).filter(Boolean)) {
+  const tokens = raw.split(/[,\s]+/).map((part) => part.trim()).filter(Boolean);
+  // Only separators would save as empty, which allows every public host.
+  if (raw.trim() && tokens.length === 0) return fail("The list has no host name. Use example.com or *.example.com, or clear the field to allow every public host. Not saved.");
+  for (const token of tokens) {
     if (!/^(?:\*|(?:\*\.|\.)?[a-z0-9]+(?:-+[a-z0-9]+)*(?:\.[a-z0-9]+(?:-+[a-z0-9]+)*)*)$/i.test(token)) {
       return fail(`"${shown(token)}" is not a host name. Use example.com or *.example.com: no port, scheme or path. Not saved.`);
     }

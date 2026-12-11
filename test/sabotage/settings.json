@@ -42,7 +42,7 @@
   {
     "id": "SETTINGS-allowlist-load-fails-open",
     "claim": "NONE",
-    "fix": "PENDING",
+    "fix": "14f8e8ef (#639)",
     "bug": "A stored web allowlist the load cannot read heals to empty, which allows every public host for web fetch and download.",
     "path": "src/settings-spec.ts",
     "old": "      onInvalid: \"keep\",\n      normalize: normalizeAllowedHosts,",
@@ -51,7 +51,7 @@
   {
     "id": "SETTINGS-number-out-of-range-kept",
     "claim": "NONE",
-    "fix": "PENDING",
+    "fix": "14f8e8ef (#639)",
     "bug": "A stored spend cap above the settings-field maximum loads unclamped, so the load and the settings tab disagree on the cap.",
     "path": "src/settings-engine.ts",
     "old": "  return Math.min(field.max, Math.max(field.min, whole));",

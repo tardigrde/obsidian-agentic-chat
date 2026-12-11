@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fieldAt, forEachField, healField, normalizeWrite } from "../../../src/settings-engine";
+import { fieldAt, forEachField, healField, normalizeWrite, UNREADABLE_TEXT } from "../../../src/settings-engine";
 import { DEFAULT_SETTINGS, mergeSettings, settingsLoadProblems } from "../../../src/settings-schema";
 import { type FieldSpec, SETTINGS_SPEC } from "../../../src/settings-spec";
 import { isHostAllowedByAllowlist } from "../../../src/tools/web-allowlist";
@@ -80,7 +80,9 @@ describe("the load and the settings tab apply one rule per field", () => {
         const kept = field.kind === "text" && field.onInvalid === "keep" && field.validate && !field.validate(loaded as string, {}).ok;
         if (kept) {
           // Kept on purpose (the default would widen access): the notice names it.
-          expect(loaded, `${key} <- ${String(raw)}`).toBe(raw);
+          // Text stays as stored; anything else is a list joined by lines or the placeholder.
+          if (typeof raw === "string") expect(loaded, `${key} <- ${raw}`).toBe(raw);
+          else expect(loaded, `${key} <- ${JSON.stringify(raw)}`).toBe(UNREADABLE_TEXT);
           continue;
         }
         expect(normalizeWrite(field, loaded, SENTINEL), `${key} <- ${JSON.stringify(raw)}`).toEqual(loaded);

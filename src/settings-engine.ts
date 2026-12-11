@@ -6,6 +6,7 @@ import {
   type FieldSpec,
   type NumberField,
   type SettingsGroupSpec,
+  type TextField,
   isFieldSpec,
 } from "./settings-spec";
 
@@ -83,11 +84,13 @@ export function healField(field: FieldSpec, raw: unknown, stored: Readonly<Json>
       if (typeof raw === "number" && Number.isFinite(raw)) return clampNumber(field, raw);
       return raw === undefined ? field.default : (field.corrupt ?? field.default);
     case "text": {
-      if (typeof raw !== "string") return field.default;
-      if (field.emptyMeansDefault && !raw.trim()) return field.default;
-      if (field.onInvalid && field.validate && !field.validate(raw, {}).ok) return field.onInvalid === "keep" ? raw : field.default;
+      const text = storedText(field, raw);
+      if (text === undefined) return field.default;
+      if (text === UNREADABLE_TEXT) return text;
+      if (field.emptyMeansDefault && !text.trim()) return field.default;
+      if (field.onInvalid && field.validate && !field.validate(text, {}).ok) return field.onInvalid === "keep" ? text : field.default;
       // Without its own normalizer a text value is trimmed, as the write gate trims it.
-      return field.normalize ? field.normalize(raw) : raw.trim();
+      return field.normalize ? field.normalize(text) : text.trim();
     }
     case "map":
       return field.heal(raw);
@@ -146,6 +149,25 @@ function readPath(root: unknown, path: readonly string[]): unknown {
   return value;
 }
 
+/**
+ * The text a stored value holds. A keep field must not fall back to a default
+ * that widens access: a list of strings is read as one rule per line, and any
+ * other non-text value becomes the placeholder. `undefined` means "use the default".
+ */
+function storedText(field: TextField, raw: unknown): string | undefined {
+  if (typeof raw === "string") return raw;
+  if (raw === undefined || field.onInvalid !== "keep") return undefined;
+  const list = Array.isArray(raw) && raw.length > 0 && raw.every((item) => typeof item === "string");
+  return list ? (raw as string[]).join("\n") : UNREADABLE_TEXT;
+}
+
+/**
+ * What a keep field loads when data.json holds no text for it (null, an object).
+ * It fails the allowlist and URL checks, so it allows no host and calls no
+ * gateway; as an ignore rule it matches no real file.
+ */
+export const UNREADABLE_TEXT = "<unreadable stored value>";
+
 /** A validator note without its "not saved" tail, which does not fit a load. */
 function loadMessage(message: string): string {
   return message.replace(/\s*[^.]*\b(?:saved|stays)\b[^.]*\.\s*$/i, "").trim();
@@ -161,6 +183,10 @@ export function storedValueProblems(spec: SettingsGroupSpec, settings: unknown, 
     if (field.kind !== "text" || field.onInvalid !== "keep" || !field.validate) return;
     const value = readPath(settings, path);
     if (typeof value !== "string") return;
+    if (value === UNREADABLE_TEXT) {
+      problems.push(`${field.label ?? path.join(".")}: the stored value is not text, so it was replaced with ${UNREADABLE_TEXT}`);
+      return;
+    }
     const result = field.validate(value, context);
     if (!result.ok) problems.push(`${field.label ?? path.join(".")}: ${loadMessage(result.message)}`);
   });

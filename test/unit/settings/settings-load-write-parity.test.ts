@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
-import { DEFAULT_SETTINGS, mergeSettings } from "../../../src/settings-schema";
+import { DEFAULT_SETTINGS, mergeSettings, settingsLoadProblems } from "../../../src/settings-schema";
+import { isHostAllowedByAllowlist } from "../../../src/tools/web-allowlist";
 
 /**
  * #595 schema-driven settings: the load (heal) and the settings tab (write gate)
@@ -92,5 +93,42 @@ describe("a load never sends more off-device", () => {
     expect(mergeSettings({ observability: { enabled: true, sampleRate: "" } } as never).observability.sampleRate).toBe(0);
     expect(mergeSettings({ observability: { enabled: true, sampleRate: null } } as never).observability.sampleRate).toBe(0);
     expect(mergeSettings({ observability: { enabled: true } } as never).observability.sampleRate).toBe(100);
+  });
+});
+
+describe("a stored value that is not text, or a list with no host (review of #639)", () => {
+  const allows = (allowlist: string, host: string) => isHostAllowedByAllowlist(host, allowlist);
+
+  it("never loads a non-text allowlist as empty (every host), and the start notice names it", () => {
+    for (const raw of [null, {}, [], 5, { hosts: "a.com" }]) {
+      const merged = mergeSettings({ web: { enabled: true, allowedHosts: raw } } as never);
+      expect(allows(merged.web.allowedHosts, "evil.example"), JSON.stringify(raw)).toBe(false);
+      expect(settingsLoadProblems(merged).join("\n"), JSON.stringify(raw)).toMatch(/Allowed hosts/);
+    }
+  });
+
+  it("reads a stored list of host names as the allowlist", () => {
+    const merged = mergeSettings({ web: { allowedHosts: ["Corp.example.com", "*.wiki.org"] } } as never);
+    expect(merged.web.allowedHosts).toBe("corp.example.com,*.wiki.org");
+    expect(settingsLoadProblems(merged)).toEqual([]);
+  });
+
+  it("names non-text ignored paths and a non-text base URL in the start notice", () => {
+    const merged = mergeSettings({ ignoredGlobs: null, openaiCompatibleBaseUrl: { url: "https://g.example/v1" } } as never);
+    const notice = settingsLoadProblems(merged).join("\n");
+    expect(notice).toMatch(/Ignored paths/);
+    expect(notice).toMatch(/base URL/i);
+    expect(merged.openaiCompatibleBaseUrl).not.toBe(DEFAULT_SETTINGS.openaiCompatibleBaseUrl);
+  });
+
+  it("refuses an allowlist with no host name, so a reload cannot turn it into every host", async () => {
+    for (const raw of [",", " , ", ",,\n"]) {
+      const merged = mergeSettings({ web: { enabled: true, allowedHosts: raw } } as never);
+      expect(allows(merged.web.allowedHosts, "evil.example"), JSON.stringify(raw)).toBe(false);
+      expect(settingsLoadProblems(merged).join("\n")).toMatch(/Allowed hosts/);
+    }
+    const settings = mergeSettings({ web: { allowedHosts: "a.example" } } as never);
+    await tabFor(settings).setControlValue("web.allowedHosts", ",");
+    expect(settings.web.allowedHosts).toBe("a.example");
   });
 });

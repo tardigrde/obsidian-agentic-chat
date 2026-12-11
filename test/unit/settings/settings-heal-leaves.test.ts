@@ -2,6 +2,7 @@ import { deprecationsInUse, resetDeprecationsInUse } from "../../../src/deprecat
 import { describe, expect, it } from "vitest";
 import { MemorySecretStore, settingsForStorage } from "../../../src/secrets/secret-store";
 import { DEFAULT_SETTINGS, mergeSettings, settingsField } from "../../../src/settings-schema";
+import { UNREADABLE_TEXT } from "../../../src/settings-engine";
 
 type Json = Record<string, unknown>;
 type Leaf = { path: string[]; value: unknown };
@@ -77,7 +78,10 @@ describe("mergeSettings heals every primitive leaf", () => {
       const merged = mergeSettings(stored as never) as unknown as Json;
       // A field may name a narrower value for a corrupt one (a sample rate exports nothing).
       const field = settingsField(name);
-      const expected = field?.kind === "number" && field.corrupt !== undefined ? field.corrupt : leaf.value;
+      // A keep field (allowlist, ignored paths, base URL) loads a placeholder the notice names.
+      const expected = field?.kind === "number" && field.corrupt !== undefined
+        ? field.corrupt
+        : field?.kind === "text" && field.onInvalid === "keep" ? UNREADABLE_TEXT : leaf.value;
       expect(read(merged, leaf.path), `${name} <- ${typeof wrongType(leaf.value)}`).toBe(expected);
     });
   }
@@ -93,7 +97,8 @@ describe("mergeSettings heals every primitive leaf", () => {
     } as never);
 
     expect(merged.thinkingLevel).toBe(DEFAULT_SETTINGS.thinkingLevel);
-    expect(merged.ignoredGlobs).toBe(DEFAULT_SETTINGS.ignoredGlobs);
+    // A list of rules is read as one rule per line: dropping it would unhide Private/.
+    expect(merged.ignoredGlobs).toBe("Private/");
     expect(merged.openrouterModel).toBe(DEFAULT_SETTINGS.openrouterModel);
     expect(merged.ollamaModel).toBe(DEFAULT_SETTINGS.ollamaModel);
     expect(merged.notifications).toEqual(DEFAULT_SETTINGS.notifications);
