@@ -11,6 +11,7 @@ import {
 } from "../../../src/mcp/fetcher";
 import type { WebFetcher, WebHttpRequest } from "../../../src/tools/web-fetch";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "../../../src/mcp/http-headers";
+import { fetchWithMcpTimeout } from "../../../src/mcp/http";
 
 describe("MCP proxy fetcher", () => {
   it("uses an HTTP proxy for HTTPS MCP requests unless no_proxy matches", () => {
@@ -368,5 +369,29 @@ describe("fetchHttpsViaHttpProxy (tunnel path)", () => {
     expect(response.status).toBe(0);
     expect(response.text).toMatch(/could not load Node net\/tls modules/);
     delete (window as unknown as { require?: unknown }).require;
+  });
+
+  it("rejects immediately when aborted mid-flight even if the fetcher ignores signal", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const hungFetcher: WebFetcher = () => new Promise(() => undefined);
+      const pending = fetchWithMcpTimeout(hungFetcher, { url: "https://mcp.example.com/rpc" }, "test", controller.signal, 30_000);
+      controller.abort();
+      let outcome = "hung";
+      const settled = pending.then(
+        () => {
+          outcome = "resolved";
+        },
+        (error: unknown) => {
+          outcome = error instanceof Error ? error.message : String(error);
+        },
+      );
+      await vi.advanceTimersByTimeAsync(1);
+      await settled;
+      expect(outcome).toBe("Aborted.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -333,6 +333,23 @@ describe("listOpenRouterModels", () => {
       ({ ok: true, status: 200, json: async () => null }) as unknown as Response) as unknown as typeof fetch;
     await expect(listOpenRouterModels("key", { fetchImpl: nullFetch })).resolves.toEqual([]);
   });
+
+  it("supports a WebFetcher directly and wraps status-0 network errors", async () => {
+    const models = await listOpenRouterModels("key", {
+      fetcher: async () => ({
+        status: 200,
+        text: JSON.stringify({ data: [{ id: "openai/gpt-5", name: "GPT-5", context_length: 128_000 }] }),
+        headers: {},
+      }),
+    });
+    expect(models[0]?.id).toBe("openai/gpt-5");
+
+    await expect(
+      listOpenRouterModels("key", {
+        fetcher: async () => ({ status: 0, text: "connection refused", headers: {} }),
+      }),
+    ).rejects.toMatchObject({ name: "ModelListError", message: "Failed to list models: connection refused" });
+  });
 });
 
 describe("listOpenAICompatibleModels", () => {

@@ -376,6 +376,24 @@ describe("PluginService.installFromSource", () => {
     const plugins = await service.reload();
     expect(plugins[0]?.skills.map((s) => s.name)).toEqual(["x"]);
   });
+
+  it("createImportBytesFetcher enforces size limits and surfaces status-0 errors", async () => {
+    const { createImportBytesFetcher } = await import("../../../src/plugins/import/url-source");
+    const networkFailure = createImportBytesFetcher(async () => ({
+      status: 0,
+      bytes: new ArrayBuffer(0),
+      headers: {},
+      errorText: "offline",
+    }));
+    await expect(networkFailure.fetchBytes("https://example.com/a.tgz")).rejects.toThrow("offline");
+
+    const oversized = createImportBytesFetcher(async () => ({
+      status: 200,
+      bytes: new ArrayBuffer(0),
+      headers: { "content-length": String(999_999_999) },
+    }));
+    await expect(oversized.fetchBytes("https://example.com/a.tgz")).rejects.toThrow(/byte limit/);
+  });
 });
 
 describe("built-in skills are served from code (U4 #12)", () => {
