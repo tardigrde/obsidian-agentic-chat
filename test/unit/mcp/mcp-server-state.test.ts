@@ -67,7 +67,6 @@ describe("pruneMcpState", () => {
     return {
       plugins: { mcpState: Object.fromEntries(ids.map((id) => [id, state(id)])) },
       approval: {
-        mutating: "ask",
         perTool: Object.fromEntries(ids.map((id) => [`mcp__${id}__tool`, "allow" as const])),
       },
     };

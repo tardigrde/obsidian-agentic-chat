@@ -28,7 +28,7 @@ describe("U4-B composer bar: session cost and private chip", function () {
       if (!app.vault.getAbstractFileByPath(note)) await app.vault.create(note, "# Note\n\nshort note");
       if (!app.vault.getAbstractFileByPath(privateNote)) await app.vault.create(privateNote, "# Diary\n\nDIARY-BODY");
     }, { folder: FOLDER, note: NOTE, privateNote: PRIVATE_NOTE });
-    await useGateway([], { approval: "allow" });
+    await useGateway([]);
   });
 
   after(async function () {
@@ -51,8 +51,6 @@ describe("U4-B composer bar: session cost and private chip", function () {
         // The child's report may reach the parent as one more request: it costs nothing here.
         onlyWhen((body) => has(body, PROMPT) && has(body, "Started subagent"), text("Noted.", { usage: { prompt_tokens: 0, completion_tokens: 0 } })),
       ],
-      // A new chat: the price the gateway lists is read when a chat starts.
-      { approval: "allow" },
     );
     await submitComposer("delegate and count");
     await waitForTranscript("COST-END done.");
@@ -90,7 +88,7 @@ describe("U4-B composer bar: session cost and private chip", function () {
     mkdirSync(SHOTS, { recursive: true });
     await browser.saveScreenshot(`${SHOTS}/u4b-composer-bar.png`);
 
-    const gateway = await useGateway([text("PRIVATE-END nothing from the diary.")], { approval: "allow", newConversation: false });
+    const gateway = await useGateway([text("PRIVATE-END nothing from the diary.")], { newConversation: false });
     await submitComposer("summarize this note");
     await waitForTranscript("PRIVATE-END");
     await waitForIdle();
@@ -118,7 +116,7 @@ describe("U4-B composer bar: session cost and private chip", function () {
           text("CAP-MUST-NOT-RUN", paid(0.001)),
         ],
         // A clean chat (an earlier test leaves its own error bubble behind), and the price the gateway lists is read when it starts.
-        { approval: "allow" },
+        {},
       );
       await submitComposer("read the note twice");
       await browser.waitUntil(

@@ -71,7 +71,7 @@ describe("UI v2 design tokens and restyle", function () {
 
   before(async function () {
     originalTheme = await browser.execute(() => (document.body.classList.contains("theme-dark") ? "dark" : "light"));
-    await useGateway([text("Here is the answer with a meta line.", { usage: META_USAGE })], { approval: "allow" });
+    await useGateway([text("Here is the answer with a meta line.", { usage: META_USAGE })]);
   });
 
   afterEach(async function () {
@@ -312,7 +312,7 @@ describe("UI v2 empty state and chat type in a wide pane", function () {
     );
 
   before(async function () {
-    await useGateway([text("A plain answer for the type check.\n\n| Note | Status |\n|---|---|\n| Test Note 1 | done |\n\nRun `vault_inspect` next.")], { approval: "allow" });
+    await useGateway([text("A plain answer for the type check.\n\n| Note | Status |\n|---|---|\n| Test Note 1 | done |\n\nRun `vault_inspect` next.")]);
     const original = await browser.execute(() => ({ windowWidth: window.outerWidth, windowHeight: window.outerHeight }));
     if ((await browser.execute(() => window.innerWidth)) < 1300) {
       if (!(await resizeWindow(1400, Math.max(original.windowHeight, 800)))) {

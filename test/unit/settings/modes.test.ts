@@ -2,14 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MODE,
   MODES,
-  resolveModePolicy,
   resolveModeTransition,
   validateModeTransition,
 } from "../../../src/agent/modes";
-import { type ApprovalSettings } from "../../../src/agent/approval";
 import { resolveToolPolicy } from "../../../src/agent/approval-policy";
 
-const allow: ApprovalSettings = { mutating: "allow", perTool: {} };
+const vault = (mode: "safe" | "yolo", perTool: Record<string, "allow" | "ask" | "deny">, toolName: string) =>
+  resolveToolPolicy({ family: "vault", mode, approval: { perTool }, toolName, args: {} }).policy;
 
 describe("MODES", () => {
   it("defaults to safe and exposes only Safe and YOLO", () => {
@@ -18,39 +17,32 @@ describe("MODES", () => {
   });
 });
 
-describe("resolveModePolicy", () => {
-  it("safe mode defers entirely to the approval policy", () => {
-    expect(resolveModePolicy("safe", allow, "write").policy).toBe("allow");
-    expect(resolveModePolicy("safe", { mutating: "ask", perTool: {} }, "edit").policy).toBe("ask");
-    expect(resolveModePolicy("safe", { mutating: "deny", perTool: {} }, "write").policy).toBe("deny");
-    expect(resolveModePolicy("safe", { mutating: "ask", perTool: {} }, "read").policy).toBe("allow");
+describe("the mode in the approval ladder (ADR 0017)", () => {
+  it("safe asks before a change and runs a read", () => {
+    expect(vault("safe", {}, "write")).toBe("ask");
+    expect(vault("safe", {}, "edit")).toBe("ask");
+    expect(vault("safe", {}, "read")).toBe("allow");
   });
 
-  it("yolo turns a mutating ask into allow but keeps the global deny (read-only mode)", () => {
-    expect(resolveModePolicy("yolo", { mutating: "deny", perTool: {} }, "write").policy).toBe("deny");
-    expect(resolveModePolicy("yolo", { mutating: "ask", perTool: {} }, "edit").policy).toBe("allow");
+  it("yolo turns a change tool's ask into allow, but a per-tool Deny still wins (APPR-11)", () => {
+    expect(vault("yolo", {}, "edit")).toBe("allow");
+    expect(vault("yolo", { write: "deny" }, "write")).toBe("deny");
   });
 
-  it("yolo mode still honors an explicit per-tool deny (per-tool override wins)", () => {
-    const decision = resolveModePolicy("yolo", { mutating: "allow", perTool: { write: "deny" } }, "write");
-    expect(decision.policy).toBe("deny");
-    // A per-tool ask is also respected under yolo.
-    expect(resolveModePolicy("yolo", { mutating: "allow", perTool: { edit: "ask" } }, "edit").policy).toBe("ask");
+  it("yolo mode still honors an explicit per-tool ask (per-tool override wins)", () => {
+    expect(vault("yolo", { edit: "ask" }, "edit")).toBe("ask");
   });
 
   it("yolo still allows read-only tools", () => {
-    expect(resolveModePolicy("yolo", allow, "grep").policy).toBe("allow");
+    expect(vault("yolo", {}, "grep")).toBe("allow");
   });
 
-  it("yolo + global mutating deny blocks an MCP tool whose server is Ask, not just vault writes (APPR-11)", () => {
-    const decision = resolveToolPolicy({
-      family: "mcp",
-      mode: "yolo",
-      approval: { mutating: "deny", perTool: {} },
-      toolName: "mcp__docs__search",
-      serverApproval: "ask",
-    });
-    expect(decision.policy).toBe("deny");
+  it("yolo keeps an MCP server Deny and an MCP per-tool Deny (APPR-11)", () => {
+    const mcp = (serverApproval: "ask" | "deny", perTool: Record<string, "deny">) =>
+      resolveToolPolicy({ family: "mcp", mode: "yolo", approval: { perTool }, toolName: "mcp__docs__search", serverApproval });
+    expect(mcp("deny", {}).policy).toBe("deny");
+    expect(mcp("ask", { mcp__docs__search: "deny" }).policy).toBe("deny");
+    expect(mcp("ask", {}).policy).toBe("allow");
   });
 });
 

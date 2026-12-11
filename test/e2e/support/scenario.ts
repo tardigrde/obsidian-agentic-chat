@@ -25,7 +25,6 @@ export interface Scenario {
   claims: string[];
   /** Notes that exist before the turn (path to content). */
   vault?: Record<string, string>;
-  approval?: "ask" | "allow" | "deny";
   /** Deep-merged into the plugin settings before the run, for example `{ notifications: { costCapUsd: 0.01 } }`. Keys are the ones in `src/settings-schema.ts`. */
   settings?: Record<string, unknown>;
   /** The agent mode. Not a setting: the runner calls `plugin.setMode` after the setup and before `act`. */
@@ -78,7 +77,7 @@ export async function chatLeafCount(): Promise<number> {
   return await browser.executeObsidian(({ app }, viewType) => app.workspace.getLeavesOfType(viewType).length, CHAT_VIEW);
 }
 
-export async function configureWire(baseUrl: string, options: { approval: "ask" | "allow" | "deny"; ignoredGlobs: string; settings?: Record<string, unknown> }): Promise<void> {
+export async function configureWire(baseUrl: string, options: { ignoredGlobs: string; settings?: Record<string, unknown> }): Promise<void> {
   await browser.executeObsidian(
     async ({ app }, args) => {
       const plugin = (app as unknown as {
@@ -89,7 +88,7 @@ export async function configureWire(baseUrl: string, options: { approval: "ask" 
       plugin.settings.openaiCompatibleModel = "fake-model";
       plugin.settings.openaiCompatibleApiKey = "wire-key";
       plugin.settings.ignoredGlobs = args.ignoredGlobs;
-      plugin.settings.approval = { ...plugin.settings.approval, mutating: args.approval, perTool: {} };
+      plugin.settings.approval = { ...plugin.settings.approval, perTool: {} };
       // The merge runs in the app, so it is written out here (the page cannot import the test helper).
       const merge = (target: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> => {
         const out = { ...target };
@@ -211,7 +210,7 @@ export async function runScenario(scenario: Scenario): Promise<void> {
   const served = await listenGateway(gateway);
   try {
     if (scenario.vault) await writeNotes(scenario.vault);
-    await configureWire(`${served.origin}/v1`, { approval: scenario.approval ?? "ask", ignoredGlobs: scenario.ignoredGlobs ?? "", settings: scenario.settings });
+    await configureWire(`${served.origin}/v1`, { ignoredGlobs: scenario.ignoredGlobs ?? "", settings: scenario.settings });
     keepSnapshot = [];
     await resetAppState();
     if (scenario.mode && scenario.mode !== "safe") await setAgentMode(scenario.mode);

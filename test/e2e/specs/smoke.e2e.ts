@@ -116,7 +116,7 @@ async function closeSessionList(): Promise<void> {
 
 describe("agentic-chat smoke", function () {
   before(async function () {
-    await configureScriptedPlugin("ask");
+    await configureScriptedPlugin("safe");
     // The service reads ignored globs and the scripted-turn hook when it
     // starts, so both are set before the chat opens.
     await setIgnoredGlobs("Private/");
@@ -294,7 +294,7 @@ describe("agentic-chat smoke", function () {
   });
 
   it("asks before a write: Allow writes and /undo removes it, Deny writes nothing", async function () {
-    await configureScriptedPlugin("ask");
+    await configureScriptedPlugin("safe");
     await trashPaths([WRITE_PATH, DENIED_PATH]);
     await installScriptedTurns([
       toolTurn("write call", "smoke-write", "write", { path: WRITE_PATH, content: "smoke write ok" }),
@@ -349,7 +349,7 @@ describe("agentic-chat smoke", function () {
       expect(await readSettingText("Base URL")).toBe(SMOKE_BASE_URL);
     } finally {
       await closeAgenticChatSettings();
-      await configureScriptedPlugin("ask");
+      await configureScriptedPlugin("safe");
     }
   });
 

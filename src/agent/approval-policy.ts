@@ -1,13 +1,14 @@
 import type { AgenticChatSettings } from "../settings-schema";
 import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
+import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
-import { resolveModePolicy, type AgentMode } from "./modes";
+import type { AgentMode } from "./modes";
 
 /**
- * One resolver for every tool-family ladder: vault tools, MCP tools, and
- * subagent dispatch. Pure: every input that the ladders used to read from
- * settings arrives explicitly.
+ * The one ladder for every tool family (ADR 0017): the tool's own row, then
+ * the MCP server row, then the mode (Safe asks, YOLO allows). Pure: every
+ * input arrives explicitly.
  */
 
 interface BasePolicyQuery {
@@ -96,44 +97,25 @@ export function isToolDenied(toolName: string, mode: AgentMode, settings: Policy
   return resolveNamedToolPolicy(toolName, mode, settings).policy === "deny";
 }
 
+/** The mode's answer to an `ask` that no row set: YOLO allows it. */
+function lift(policy: ApprovalPolicy, mode: AgentMode): ApprovalPolicy {
+  return mode === "yolo" && policy === "ask" ? "allow" : policy;
+}
+
 function resolveVaultPolicy(query: VaultPolicyQuery): ApprovalPolicyDecision {
-  const modeDecision = resolveModePolicy(query.mode, query.approval, query.toolName);
-  if (modeDecision.policy === "deny" && modeDecision.reason) {
-    return { policy: "deny", reason: modeDecision.reason };
-  }
-  const policy = modeDecision.policy;
+  const perTool = getPerToolApproval(query.approval, query.toolName);
+  const policy = perTool ?? (MUTATING_TOOLS.has(query.toolName) ? lift("ask", query.mode) : "allow");
   // Recursive delete always asks unless that tool has an explicit per-tool allow.
-  const effectivePolicy =
-    isRecursiveDeleteArgs(query.args) &&
-    policy === "allow" &&
-    getPerToolApproval(query.approval, query.toolName) !== "allow"
-      ? "ask"
-      : policy;
-  return { policy: effectivePolicy, reason: modeDecision.reason };
+  if (isRecursiveDeleteArgs(query.args) && policy === "allow" && perTool !== "allow") return { policy: "ask" };
+  return { policy };
 }
 
 function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
-  const perTool = getPerToolApproval(query.approval, query.toolName);
-  // A global Deny (read-only mode) wins over the server row and the YOLO lift
-  // for MCP tools too, before any lift. A per-tool row still wins over the
-  // global policy: per-tool > global deny > server/YOLO (see modes.ts).
-  // resolveModePolicy cannot report this deny for an MCP name (it is not in
-  // MUTATING_TOOLS, so it reads as a read-only tool) and never sets a reason,
-  // so check the global setting here.
-  if (!perTool && query.approval.mutating === "deny") {
-    return { policy: "deny", reason: MCP_DENIED_REASON(query.toolName) };
-  }
-  const serverBase = query.serverApproval ?? "ask";
-  const yoloServerBase = query.mode === "yolo" && serverBase !== "deny" ? "allow" : serverBase;
-  const policy = perTool ?? yoloServerBase;
+  const policy = getPerToolApproval(query.approval, query.toolName) ?? lift(query.serverApproval ?? "ask", query.mode);
   return { policy, reason: policy === "deny" ? MCP_DENIED_REASON(query.toolName) : undefined };
 }
 
 function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecision {
-  const modeCheck = resolveModePolicy(query.mode, query.approval, "subagent");
-  if (modeCheck.policy === "deny" && modeCheck.reason) {
-    return { policy: "deny", reason: modeCheck.reason };
-  }
   if (query.unknownAgentReason) return { policy: "deny", reason: query.unknownAgentReason };
   // Dispatch itself is delegation; the child's tool calls are gated where they
   // run. The exceptions are the user's own per-tool choice for `subagent`: deny

@@ -1,5 +1,5 @@
 import type { SettingDefinitionItem } from "obsidian";
-import { type ApprovalPolicy, type ApprovalSettings, setPerToolApproval } from "./agent/approval";
+import { type ApprovalPolicy, setPerToolApproval } from "./agent/approval";
 import { controlDef, fieldControl, fieldNumberRow, headingRow, row } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
 import { TOOL_CATALOG } from "./tools/tool-catalog";
@@ -13,22 +13,18 @@ export interface PerToolApprovalRow {
   defaultLabel: string;
 }
 
-/**
- * Read-only tools run unless overridden; mutating tools follow the global
- * policy. A recursive delete still asks when that policy is allow.
- */
-export function defaultApprovalOptionLabel(approval: ApprovalSettings, toolName: string, mutating: boolean): string {
-  if (toolName === "delete" && approval.mutating === "allow") return "Default (allow, folders ask)";
-  return `Default (${mutating ? approval.mutating : "allow"})`;
+/** Read-only tools run unless overridden; mutating tools ask in Safe and run in YOLO (ADR 0017). */
+export function defaultApprovalOptionLabel(mutating: boolean): string {
+  return mutating ? "Default (ask)" : "Default (allow)";
 }
 
 /** One approval row per catalog tool, keyed by the tool name the gate reads. */
-export function perToolApprovalRows(settings: AgenticChatSettings): PerToolApprovalRow[] {
+export function perToolApprovalRows(): PerToolApprovalRow[] {
   return TOOL_CATALOG.map((tool) => ({
     toolName: tool.name,
     label: tool.label,
     mutating: tool.mutating,
-    defaultLabel: defaultApprovalOptionLabel(settings.approval, tool.name, tool.mutating),
+    defaultLabel: defaultApprovalOptionLabel(tool.mutating),
   }));
 }
 
@@ -46,26 +42,16 @@ export function agentDefinitions(_settings: AgenticChatSettings, _host: Settings
 
 export function approvalDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
   const items: SettingDefinitionItem[] = [
-    controlDef(
-      "Before mutating tools",
-      fieldControl("approval.mutating", {
-        labels: { allow: "Allow automatically", ask: "Ask each time", deny: "Deny (read-only mode)" },
-      }),
-      "Gate tools that change the vault. Read-only tools always run. 'Ask' shows a confirm dialog.",
-    ),
-  ];
-
-  items.push(
     row("Per-tool overrides", (setting) => {
       setting
         .setDesc(
-          "Override allow/ask/deny for individual tools ('Default' follows the rule above; read-only tools always run). " +
-          "A recursive delete always asks unless deletes are explicitly allowed.",
+          "Tools that change the vault ask in Safe mode and run in YOLO; read-only tools always run. " +
+            "A row set to Allow, Ask, or Deny wins over the mode. A recursive delete always asks unless deletes are explicitly allowed.",
         )
         .setHeading();
     }),
-  );
-  for (const tool of perToolApprovalRows(settings)) {
+  ];
+  for (const tool of perToolApprovalRows()) {
     items.push(
       row(tool.label, (setting) => {
         const detail =

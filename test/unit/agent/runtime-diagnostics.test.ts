@@ -35,7 +35,6 @@ describe("runtime diagnostics", () => {
       settings: {
         mode: "safe",
         approval: {
-          mutating: "ask",
           perTool: { delete: "deny" },
         },
       },
@@ -56,7 +55,6 @@ describe("runtime diagnostics", () => {
     expect(diagnostics.model).toBe(result.settings.openrouterModel);
     expect(diagnostics.mode).toBe("safe");
     expect(diagnostics.approval).toMatchObject({
-      mutating: "ask",
       perToolOverrides: 1,
     });
     expect("workingDirs" in diagnostics.approval).toBe(false);

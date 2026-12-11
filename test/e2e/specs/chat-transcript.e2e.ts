@@ -51,7 +51,7 @@ describe("chat view U3-B", function () {
     }, { folder: FOLDER, note: NOTE });
     // Each test installs its own scripted turns, so one red test stays in one test.
     await installScriptedTurns([]);
-    await configureScriptedPlugin("allow");
+    await configureScriptedPlugin("yolo");
     await openChat();
   });
 

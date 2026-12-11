@@ -17,7 +17,7 @@ function diagnostics(overrides: Partial<AgentRuntimeDiagnostics> = {}): AgentRun
     contextWindow: 163_840,
     thinkingLevel: "off",
     mode: "safe",
-    approval: { mutating: "ask", perToolOverrides: 0 },
+    approval: { perToolOverrides: 0 },
     tools: ["read", "write", "vault_inspect"],
     resources: {
       skillCount: 3,

@@ -19,8 +19,8 @@ export interface UseGatewayOptions {
   apiFormat?: "chat-completions" | "responses";
   /** List no priced models: the model's price stays unknown (the `$?` composer case, #625). */
   unpriced?: boolean;
-  /** The mutating-tool policy. */
-  approval?: "ask" | "allow" | "deny";
+  /** The agent mode: Safe asks before a change, YOLO runs it without a card. Default Safe. */
+  mode?: "safe" | "yolo";
   /** Start a new chat after the setup. Default true. */
   newConversation?: boolean;
 }
@@ -33,17 +33,18 @@ export async function useGateway(turns: GatewayTurn[], options: UseGatewayOption
   await browser.executeObsidian(
     async ({ app }, args) => {
       const plugin = (app as unknown as {
-        plugins: { plugins: Record<string, { settings: Record<string, unknown> & { approval: Record<string, unknown> }; saveSettings: () => Promise<void> }> };
+        plugins: { plugins: Record<string, { settings: Record<string, unknown> & { approval: Record<string, unknown> }; saveSettings: () => Promise<void>; setMode: (mode: string) => boolean }> };
       }).plugins.plugins["agentic-chat"];
       plugin.settings.provider = "openai-compatible";
       plugin.settings.openaiCompatibleBaseUrl = args.baseUrl;
       plugin.settings.openaiCompatibleApiFormat = args.apiFormat;
       plugin.settings.openaiCompatibleModel = "fake-model";
       plugin.settings.openaiCompatibleApiKey = "wire-key";
-      plugin.settings.approval = { ...plugin.settings.approval, mutating: args.approval, perTool: {} };
+      plugin.settings.approval = { ...plugin.settings.approval, perTool: {} };
       await plugin.saveSettings();
+      plugin.setMode(args.mode);
     },
-    { baseUrl: `${served.origin}${options.basePath ?? "/v1"}`, apiFormat: options.apiFormat ?? "chat-completions", approval: options.approval ?? "ask" },
+    { baseUrl: `${served.origin}${options.basePath ?? "/v1"}`, apiFormat: options.apiFormat ?? "chat-completions", mode: options.mode ?? "safe" },
   );
   // Scripted turns from another spec would replace the wire: drop them, then start a new chat.
   await browser.execute(() => {

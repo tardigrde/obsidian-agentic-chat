@@ -20,6 +20,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SET-12 | An upgrade from 1.1.0 loads `data.json` without losing a secret or a retired-setting notice. | agreed 2026-12-08 | `test/acceptance/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` |
 | SET-13 | For an OpenAI-compatible gateway I can choose the API format (Chat Completions or Responses); pasting a `/responses` or `/chat/completions` base URL switches it, and the choice is saved. | draft | `test/e2e/specs/settings-ui.e2e.ts#shows the API format only for OpenAI-compatible, persists Responses, and a pasted endpoint switches it (#587)`; `test/unit/settings/settings.test.ts#defaults the API format to chat-completions and keeps responses (#587)` |
 | SET-14 | A stored allowed-hosts or ignored-paths value the plugin cannot read is kept as stored, never widened to "every host" or "nothing hidden", and a notice at start names it. | draft | `test/e2e/specs/settings-migration.e2e.ts#keeps an allowlist it cannot read and tells the user, instead of allowing every host`; `test/unit/settings/settings-schema.test.ts#names a kept allowlist and too-long ignored paths in the load notice` |
+| SET-15 | A data.json that allowed every change automatically loads as Ask, and a notice at start, once, says how to allow a tool on purpose. No other settings show this notice. | agreed 2026-12-11 | `test/unit/settings/global-approval-policy.test.ts#shows the notice once, only for a stored allow`, `test/e2e/specs/settings-migration.e2e.ts#asks again after a stored global allow, and says once how to allow a tool on purpose` |
 
 ## Sub-features
 
@@ -129,4 +130,4 @@ await closeAgenticChatSettings();
 - The plugin rows are in a dot-folder. Use **Open folder** to reveal them.
 - See [Commands and skills](./commands-and-skills.md) for the **New skill…**
   button.
-- A per-tool deny overrides the global allow policy.
+- There is no global approval policy (ADR 0017); a per-tool row wins over Safe/YOLO.

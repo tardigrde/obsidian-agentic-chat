@@ -1,28 +1,14 @@
 import { mcpToolPrefix } from "../mcp/tool-names";
-import { MUTATING_TOOLS } from "../tools/tool-contracts";
 
 /** Per-tool gate: run freely, ask the user, or refuse outright. */
 export type ApprovalPolicy = "allow" | "ask" | "deny";
 
-export interface ApprovalSettings {
-  /** Policy applied to mutating tools without an override. */
-  mutating: ApprovalPolicy;
-  perTool: Record<string, ApprovalPolicy>;
-}
-
-export const DEFAULT_APPROVAL_SETTINGS: ApprovalSettings = {
-  mutating: "ask",
-  perTool: {},
-};
-
 /**
- * Decide how a tool call should be gated. Read-only tools run freely unless an
- * explicit override says otherwise; mutating tools follow the mutating policy.
+ * The approval rows: one policy per tool name (built-in or MCP). A tool
+ * without a row follows the mode (ADR 0017); there is no global policy.
  */
-export function resolvePolicy(settings: ApprovalSettings, toolName: string): ApprovalPolicy {
-  const override = getPerToolApproval(settings, toolName);
-  if (override) return override;
-  return MUTATING_TOOLS.has(toolName) ? settings.mutating : "allow";
+export interface ApprovalSettings {
+  perTool: Record<string, ApprovalPolicy>;
 }
 
 /** Every approval policy, in the order the settings show them. */

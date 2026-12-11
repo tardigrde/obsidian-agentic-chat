@@ -152,7 +152,7 @@ describe("AgentSubagentRuntime", () => {
   it("creates child agents with subagent prompt, model override, and parent-denied tools stripped", () => {
     const runtime = makeRuntime({
       settings: settings({
-        approval: { mutating: "allow", perTool: { write: "deny" } },
+        approval: { perTool: { write: "deny" } },
       }),
     });
 

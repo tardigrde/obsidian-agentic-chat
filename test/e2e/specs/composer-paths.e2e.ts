@@ -62,7 +62,7 @@ describe("agentic-chat composer paths", function () {
       },
     ]);
 
-    await configureScriptedPlugin("allow");
+    await configureScriptedPlugin("yolo");
     await openChat();
   });
 

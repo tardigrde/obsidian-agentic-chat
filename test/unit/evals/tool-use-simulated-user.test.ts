@@ -418,6 +418,12 @@ describe("approval and subagent case fields", () => {
     expect(suite.cases[0].expectSubagent).toBe(true);
   });
 
+  it("takes a per-case mode, safe or yolo, and leaves it unset by default (ADR 0017)", () => {
+    expect(validateToolUseSuite(suiteWith({ mode: "safe" })).cases[0].mode).toBe("safe");
+    expect(validateToolUseSuite(suiteWith({})).cases[0].mode).toBeUndefined();
+    expect(() => validateToolUseSuite(suiteWith({ mode: "allow" }))).toThrow(/mode must be "safe" or "yolo"/);
+  });
+
   it("rejects bad approval answers and non-boolean expectSubagent", () => {
     expect(() => validateToolUseSuite(suiteWith({ approvalAnswers: ["maybe"] }))).toThrow(/approvalAnswers/);
     expect(() => validateToolUseSuite(suiteWith({ approvalAnswers: [] }))).toThrow(/at least one answer/);

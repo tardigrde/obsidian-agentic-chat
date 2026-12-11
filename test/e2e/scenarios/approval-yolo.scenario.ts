@@ -2,14 +2,14 @@ import { denyApproval, sendPrompt, waitForApproval, waitForTranscript } from "..
 import type { Scenario } from "../support/scenario";
 import { text, tool } from "../../support/fake-gateway";
 
-/** YOLO runs what is allowed without asking. It never turns a Deny into an Allow, and a per-tool Ask still asks. */
+/** YOLO runs what is allowed without asking. It never turns a Deny row into an Allow, and a per-tool Ask still asks. */
 
 export const yoloWithDenyChanges: Scenario = {
-  id: "APPR-yolo-readonly",
+  id: "APPR-yolo-deny-row",
   claims: ["APPR-11"],
   phone: true,
   mode: "yolo",
-  approval: "deny",
+  settings: { approval: { perTool: { write: "deny" } } },
   vault: { "Scenario/Keep.md": "keep me" },
   turns: [tool("write", { path: "Scenario/Blocked.md", content: "blocked" }, { id: "call_y1" }), text("The write was refused.")],
   act: async () => {
@@ -29,7 +29,6 @@ export const yoloPerToolAsk: Scenario = {
   id: "APPR-yolo-per-tool-ask",
   claims: ["APPR-11"],
   mode: "yolo",
-  approval: "allow",
   settings: { approval: { perTool: { write: "ask" } } },
   vault: {},
   turns: [tool("write", { path: "Scenario/Asked.md", content: "asked" }, { id: "call_y2" }), text("Not written.")],
@@ -50,9 +49,8 @@ export const yoloPerToolAsk: Scenario = {
 
 export const yoloAllowsWithoutCard: Scenario = {
   id: "APPR-yolo-allow-no-card",
-  claims: [],
+  claims: ["APPR-13"],
   mode: "yolo",
-  approval: "allow",
   vault: {},
   turns: [tool("write", { path: "Scenario/Yolo.md", content: "yolo" }, { id: "call_y3" }), text("Written.")],
   act: async () => {

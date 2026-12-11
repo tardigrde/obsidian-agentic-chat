@@ -64,7 +64,7 @@ async function setLabelThroughService(index: number, label: string): Promise<voi
 
 describe("tabs v2", function () {
   before(async function () {
-    await useGateway([text("Here is the first answer.")], { approval: "allow" });
+    await useGateway([text("Here is the first answer.")]);
   });
 
   after(async function () {
