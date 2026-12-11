@@ -1,13 +1,19 @@
 import { THINKING_CHOICE_ORDER, THINKING_LEVEL_ORDER, type ThinkingChoice } from "../constants";
 import { type Model, type OpenRouterRouting, type ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { requestUrl } from "obsidian";
 import { FALLBACK_LEVELS, mergeCapabilities, type CapabilityAnswer, type CapabilitySource, type ModelCapabilities } from "./capabilities";
 import { gatewayCapabilities, joinUrlPath, rejectedFields, RESPONSES_REASONING_TOKEN, trimTrailingSlashes } from "./capability-store";
 import { findCatalogModel, type CompactModelInfo } from "./pricing-cache";
-import { parseModelsPayload } from "./model-catalog";
-import { withTimeout } from "../utils/async";
+import {
+  fetchModelListCatalog,
+  listOpenRouterModels,
+  ModelListError,
+  OPENROUTER_BASE_URL,
+  type ModelListFetchOptions,
+  type OpenRouterModelInfo,
+} from "./model-catalog";
 export { initPricingCache } from "./pricing-cache";
+export { listOpenRouterModels, ModelListError, OPENROUTER_BASE_URL, type OpenRouterModelInfo };
 
 /** Canonical reasoning-effort ladder, lowest → highest, in UI order. */
 export { THINKING_LEVEL_ORDER };
@@ -189,7 +195,7 @@ export interface ModelConfig {
   openaiCompatibleContextWindow?: number;
 }
 
-export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+/** Canonical OpenRouter endpoint. */
 export const DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
 export const DEFAULT_OPENAI_COMPATIBLE_BASE_URL = "http://localhost:3000/api";
 
@@ -381,14 +387,6 @@ export function buildOpenRouterRouting(privacy: PrivacySettings): OpenRouterRout
   return routing;
 }
 
-export interface OpenRouterModelInfo {
-  id: string;
-  name: string;
-  contextLength: number | null;
-  supportsTools: boolean;
-  supportsReasoning?: boolean;
-}
-
 /**
  * Human-friendly context window size, e.g. `1M`, `128k`, `512`. Returns an
  * empty string when the size is unknown so callers can omit the suffix.
@@ -404,105 +402,6 @@ function trimDecimal(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/, "");
 }
 
-const DEFAULT_LIST_TIMEOUT_MS = 30_000;
-
-export class ModelListError extends Error {
-  constructor(message: string, readonly status?: number) {
-    super(message);
-    this.name = "ModelListError";
-  }
-}
-
-/**
- * Fetch the live OpenRouter catalog for the model browser. The privacy filters
- * mirror the active routing so the browser never offers a model the routing
- * can't reach (which would 404 at request time): `zdr: true` restricts to
- * zero-data-retention endpoints and `denyDataCollection: true` restricts to
- * providers with a `deny` data policy.
- */
-export async function listOpenRouterModels(
-  apiKey: string,
-  options?: {
-    baseUrl?: string;
-    fetchImpl?: typeof fetch;
-    timeoutMs?: number;
-    zdr?: boolean;
-    denyDataCollection?: boolean;
-  },
-): Promise<OpenRouterModelInfo[]> {
-  const baseUrl = (options?.baseUrl ?? OPENROUTER_BASE_URL).replace(/\/$/, "");
-  const query = new URLSearchParams();
-  if (options?.zdr) query.set("zdr", "true");
-  if (options?.denyDataCollection) query.set("data_collection", "deny");
-  const suffix = query.toString();
-  const queryPart = suffix ? `?${suffix}` : "";
-  const url = `${baseUrl}/models${queryPart}`;
-  return fetchModelListCatalog(url, apiKey, options);
-}
-
-interface ModelListFetchOptions {
-  fetchImpl?: typeof fetch;
-  timeoutMs?: number;
-}
-
-/**
- * Fetch and normalize an OpenAI-style `/models` catalog. Uses the injected
- * `fetchImpl` (with AbortController-based timeout) when provided, otherwise
- * Obsidian's `requestUrl` wrapped in `withTimeout`.
- */
-async function fetchModelListCatalog(
-  url: string,
-  apiKey: string,
-  options?: ModelListFetchOptions,
-): Promise<OpenRouterModelInfo[]> {
-  const timeoutMs = options?.timeoutMs ?? DEFAULT_LIST_TIMEOUT_MS;
-  let status: number;
-  let payload: unknown;
-  try {
-    if (options?.fetchImpl) {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const response = await options.fetchImpl(url, {
-          headers: { Authorization: `Bearer ${apiKey}` },
-          signal: controller.signal,
-        });
-        status = response.status;
-        payload = await response.json();
-      } finally {
-        window.clearTimeout(timer);
-      }
-    } else {
-      const response = await withTimeout(
-        requestUrl({
-          url,
-          headers: { Authorization: `Bearer ${apiKey}` },
-          throw: false,
-        }),
-        timeoutMs,
-        () => new RequestTimeoutError(),
-      );
-      status = response.status;
-      payload = response.json;
-    }
-  } catch (error) {
-    if (error instanceof RequestTimeoutError || isAbortError(error)) {
-      throw new ModelListError("Timed out while listing models.", 408);
-    }
-    throw new ModelListError(`Failed to list models: ${(error as Error).message}`);
-  }
-  if (status < 200 || status >= 300) {
-    throw new ModelListError(`Failed to list models (status ${status}).`, status);
-  }
-  return (parseModelsPayload(payload) ?? []).map((model) => ({
-    id: model.id,
-    name: model.name,
-    contextLength: model.contextLength,
-    supportsTools: model.supportsTools,
-    supportsReasoning: model.supportsReasoning,
-  }));
-}
-
 /**
  * Fetch a generic OpenAI-compatible `/models` list. Unlike OpenRouter, most
  * gateways do not expose reliable tool/reasoning metadata, so callers should
@@ -514,9 +413,7 @@ export async function listOpenAICompatibleModels(
   options: {
     baseUrl: string;
     apiFormat: OpenAICompatibleApiFormat;
-    fetchImpl?: typeof fetch;
-    timeoutMs?: number;
-  },
+  } & ModelListFetchOptions,
 ): Promise<OpenRouterModelInfo[]> {
   const url = openAICompatibleModelsUrl(options.baseUrl, options.apiFormat);
   return fetchModelListCatalog(url, apiKey, options);
@@ -582,11 +479,5 @@ export function normalizeOpenAICompatibleApiBaseUrl(baseUrl: string, apiFormat: 
     const suffix = endpointSuffix(base);
     return suffix.format ? suffix.path : base;
   }
-}
-
-class RequestTimeoutError extends Error {}
-
-function isAbortError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
 }
 

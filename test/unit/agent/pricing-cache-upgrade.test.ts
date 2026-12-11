@@ -70,7 +70,7 @@ afterEach(() => {
 
 describe("model catalog from an older release (U4 #6)", () => {
   it("a v1 file with no image flag never makes a vision model text-only, even when the refresh fails", async () => {
-    requestUrl.mockResolvedValue({ status: 503, json: {} });
+    requestUrl.mockResolvedValue({ status: 503, text: "{}" });
     const adapter = new FakeAdapter({ [FILE]: V1 });
     // A plugin start: the same entry point main.ts calls.
     pricingCache.initPricingCache(
@@ -85,7 +85,7 @@ describe("model catalog from an older release (U4 #6)", () => {
   });
 
   it("a failed refresh is visible to /doctor, not only in the console", async () => {
-    requestUrl.mockResolvedValue({ status: 503, json: {} });
+    requestUrl.mockResolvedValue({ status: 503, text: "{}" });
     const adapter = new FakeAdapter({ [FILE]: V1 });
     await loadPricingCacheFromFileForTests(adapter as unknown as DataAdapter, FILE);
     await waitForCatalogFetchForTests();
@@ -94,7 +94,7 @@ describe("model catalog from an older release (U4 #6)", () => {
 
   it("retries a failed fetch with backoff and rewrites the file once it succeeds", async () => {
     vi.useFakeTimers();
-    requestUrl.mockResolvedValueOnce({ status: 503, json: {} }).mockResolvedValue({ status: 200, json: catalogPayload });
+    requestUrl.mockResolvedValueOnce({ status: 503, text: "{}" }).mockResolvedValue({ status: 200, text: JSON.stringify(catalogPayload) });
     const adapter = new FakeAdapter({ [FILE]: V1 });
     await loadPricingCacheFromFileForTests(adapter as unknown as DataAdapter, FILE);
     await waitForCatalogFetchForTests();
@@ -114,7 +114,7 @@ describe("model catalog from an older release (U4 #6)", () => {
   });
 
   it("a version 3 file is outdated after the default-effort bump (#593 B10)", async () => {
-    requestUrl.mockResolvedValue({ status: 503, json: {} });
+    requestUrl.mockResolvedValue({ status: 503, text: "{}" });
     const v3 = JSON.stringify({
       version: 3,
       fetchedAt: Date.now(),

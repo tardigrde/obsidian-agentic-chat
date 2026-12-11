@@ -1,5 +1,6 @@
-import { requestUrl, type App, type DataAdapter, type Plugin } from "obsidian";
+import type { App, DataAdapter, Plugin } from "obsidian";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { createObsidianFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
 import { parseModelsPayload, type ParsedModel } from "./model-catalog";
 
@@ -238,13 +239,18 @@ async function fetchAndStoreCache(): Promise<PricingCache> {
   lastFetchAttemptAt = Date.now();
   try {
     const response = await withTimeout(
-      requestUrl({ url: OPENROUTER_MODELS_URL, throw: false }),
+      createObsidianFetcher()({ url: OPENROUTER_MODELS_URL, method: "GET" }),
       DEFAULT_TIMEOUT_MS,
     );
     if (response.status < 200 || response.status >= 300) {
-      throw new Error(`OpenRouter models API returned ${response.status}`);
+      throw new Error(
+        response.status === 0
+          ? response.text || "OpenRouter models request failed"
+          : `OpenRouter models API returned ${response.status}`,
+      );
     }
-    const models = compactifyModels(parseModelsPayload(response.json) ?? []);
+    const payload = JSON.parse(response.text) as unknown;
+    const models = compactifyModels(parseModelsPayload(payload) ?? []);
     const cache: PricingCache = { version: CACHE_VERSION, fetchedAt: Date.now(), models };
     await writeCache(cache);
     memoryCache = cache;

@@ -1,7 +1,7 @@
 import type { ThinkingChoice } from "../../constants";
 import { apiKeyForProvider, DEFAULT_REQUEST_TIMEOUT_MS } from "../../settings-schema";
 import { listOpenAICompatibleModels, listOpenRouterModels } from "../../llm/models";
-import { createFetchFromWebFetcher, createProxiedFetcher } from "../../mcp/fetcher";
+import { createProxiedFetcher } from "../../mcp/fetcher";
 import { errorMessage } from "../../utils/errors";
 import { modelProviderLabel } from "../chrome-state";
 import { ModelSuggestModal } from "../model-suggest-modal";
@@ -19,16 +19,14 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
     return;
   }
   try {
-    const fetchImpl = settings.network.proxyUrl
-      ? createFetchFromWebFetcher(createProxiedFetcher(settings.network))
-      : undefined;
+    const fetcher = createProxiedFetcher(settings.network);
     const models =
       settings.provider === "openrouter"
         ? (
             await listOpenRouterModels(apiKey, {
               zdr: settings.privacy.requireZDR,
               denyDataCollection: settings.privacy.denyDataCollection,
-              fetchImpl,
+              fetcher,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
             })
           )
@@ -38,7 +36,7 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
             await listOpenAICompatibleModels(apiKey, {
               baseUrl: settings.openaiCompatibleBaseUrl,
               apiFormat: settings.openaiCompatibleApiFormat,
-              fetchImpl,
+              fetcher,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
             })
           ).sort((a, b) => a.id.localeCompare(b.id));

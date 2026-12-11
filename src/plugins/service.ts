@@ -7,7 +7,6 @@ import { convertToAgentPlugin } from "./import/convert";
 import { installPackage, type InstallResult } from "./import/install";
 import { sniffSource, type SniffedCandidate } from "./import/sniff";
 import {
-  createObsidianBytesFetcher,
   parseImportSource,
   resolveImportSource,
   type ImportBytesFetcher,
@@ -102,6 +101,7 @@ export class PluginService {
     private readonly app: App,
     private readonly getSettings: () => AgenticChatSettings,
     private readonly saveSettings?: () => void | Promise<void>,
+    private readonly defaultImportBytesFetcher?: () => ImportBytesFetcher,
   ) {
     this.vault = new PluginVault(app, () => this.getSettings().plugins.folder);
   }
@@ -274,7 +274,8 @@ export class PluginService {
    * Plugins, then write into the plugins folder. Throws with a user-readable
    * message on every failure shape.
    */
-  async installFromSource(input: string, fetcher: ImportBytesFetcher = createObsidianBytesFetcher()): Promise<InstallResult> {
+  async installFromSource(input: string, fetcher: ImportBytesFetcher | undefined = this.defaultImportBytesFetcher?.()): Promise<InstallResult> {
+    if (!fetcher) throw new Error("No import bytes fetcher configured.");
     const parsed = parseImportSource(input);
     if ("error" in parsed) throw new Error(parsed.error);
     const resolved = await resolveImportSource(parsed.parsed, fetcher);
