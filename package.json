@@ -34,6 +34,11 @@
     "test": "vitest run --config config/vitest.config.ts",
     "test:watch": "vitest --config config/vitest.config.ts",
     "test:live": "vitest run --config config/vitest.live.config.ts",
+    "test:tear": "TEAR_BUN=$PWD/test/tear/bun-with-obsidian-mock.sh tear test test/tear/session.tear.ts --runs 200",
+    "test:tear:plant-bug": "TEAR_BUN=$PWD/test/tear/bun-with-obsidian-mock.sh tear test test/tear/session.tear.ts --plant-bug --runs 50",
+    "test:tear:concurrent": "TEAR_BUN=$PWD/test/tear/bun-with-obsidian-mock.sh tear test test/tear/session-concurrent.tear.ts --runs 100",
+    "test:tear:settings": "TEAR_BUN=$PWD/test/tear/bun-with-obsidian-mock.sh tear test test/tear/settings-store.tear.ts --runs 100",
+    "test:tear:steering": "TEAR_BUN=$PWD/test/tear/bun-with-obsidian-mock.sh tear test test/tear/steering.tear.ts --runs 60",
     "eval:provider-cache-live": "node scripts/eval-provider-cache-live.mjs",
     "verify:provider-live": "node scripts/verify-provider-live.mjs",
     "analyze:session": "node scripts/analyze-session-trace.mjs",
@@ -117,6 +122,7 @@
     "npm": ">=11"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.3.0",
     "@eslint/js": "^10.0.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.5",

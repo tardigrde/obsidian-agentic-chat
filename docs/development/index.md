@@ -75,7 +75,8 @@ npm run verify -- plan
 fake-green list, and CI. [Evals](./evals.md): agent evals. [Trust the
 change](./trust.md): witness, agent review, merge protocol. [The 1.x
 contract](./contract.md): what is a break, deprecation, the contract gate. [Measuring
-the factory](./measure.md): factory stats, the learning loop. [Cloud
+the factory](./measure.md): factory stats, the learning loop. [Tear trial](./tear-trial.md):
+the model/property test tool spike and its findings. [Cloud
 agent](./cloud-agent.md): what the pod may and may not do. [Design
 lenses](./lenses.md): questions `plan` names for a diff. [Mobile
 testing](./mobile-testing.md).
