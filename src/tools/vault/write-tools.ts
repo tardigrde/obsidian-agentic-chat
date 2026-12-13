@@ -43,13 +43,15 @@ export function createWriteTool(
   return {
     ...vaultToolDefinition("write"),
     precheck: (args) =>
-      refusal(() => {
+      refusal(async () => {
         const raw = (args as { path?: unknown } | null)?.path;
         if (typeof raw !== "string") return;
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
-        if (findVaultEntry(app, path) instanceof TFolder) throw new TypeError(folderInTheWay(path));
+        const entry = findVaultEntry(app, path);
+        if (entry instanceof TFolder) throw new TypeError(folderInTheWay(path));
         const blocked = parentFileInTheWay(app, path);
         if (blocked) throw new Error(blocked);
+        if (!entry) await refuseUnindexedFile(app, path);
       }),
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
@@ -61,6 +63,7 @@ export function createWriteTool(
       if (existing instanceof TFile) {
         await app.vault.process(existing, () => params.content);
       } else {
+        await refuseUnindexedFile(app, path);
         await app.vault.create(path, params.content);
       }
       memo?.invalidate(path);
@@ -334,6 +337,18 @@ function folderNotEmpty(path: string, items: number): string {
 }
 
 /** The one text for a write onto a folder; the precheck and `execute` both use it. */
+/**
+ * A file on disk that Obsidian has not indexed (a hidden file, or a name that
+ * differs only in letter case on a case-insensitive disk): `vault.create` would
+ * fail with "File already exists", and the vault API cannot replace it (#577 V5).
+ */
+async function refuseUnindexedFile(app: App, path: string): Promise<void> {
+  if (!(await app.vault.adapter.exists(path))) return;
+  throw new Error(
+    `Cannot write ${path}: a file or folder is there on disk, but Obsidian has not indexed it (a hidden file, or a name that differs only in letter case). Write to another path.`,
+  );
+}
+
 function folderInTheWay(path: string): string {
   return `Cannot write file because a folder exists at ${path}.`;
 }

@@ -134,6 +134,8 @@
     "UI-turn-flush-while-streaming",
     "UI-turn-restore-inverted",
     "UNDO-failed-call",
+    "VAULT-577-unindexed-write-no-precheck",
+    "VAULT-577-unindexed-write-raw-error",
     "VAULT-ignored-folder-itself",
     "VAULT-tool-path-prototype-key",
     "WIRE-l1-root-endpoint-api",

@@ -88,6 +88,8 @@ function makeStaleDotFolderApp() {
         return next;
       },
       create: async (path: string, content: string) => {
+        // Real Obsidian refuses a file that exists on disk, indexed or not.
+        if (treeFiles.has(path) || diskFiles.has(path)) throw new Error("File already exists.");
         const file = new TFile();
         file.path = path;
         treeFiles.set(path, content);
@@ -172,7 +174,7 @@ function makeStaleDotFolderApp() {
       },
     },
   } as unknown as App;
-  return { app, createdFolders, trashed };
+  return { app, createdFolders, trashed, diskFiles };
 }
 
 function toolByName(app: App, name: string) {
@@ -188,6 +190,17 @@ async function runText(name: string, app: App, params: unknown): Promise<string>
 }
 
 describe("dot-folder stale tree", () => {
+  it("write refuses a file that is on disk but not indexed, before approval and with a clear reason (#577 V5)", async () => {
+    const { app, diskFiles } = makeStaleDotFolderApp();
+    const tool = toolByName(app, "write") as ReturnType<typeof toolByName> & { precheck?: (args: unknown) => Promise<string | null> };
+    const args = { path: ".drafts/builtins/plugin.json", content: "replaced" };
+    const reason = await tool.precheck?.(args);
+    expect(reason ?? "").toMatch(/not indexed/i);
+    expect(reason ?? "").not.toMatch(/already exists/i);
+    await expect(runText("write", app, args)).rejects.toThrow(/not indexed/i);
+    expect(diskFiles.get(".drafts/builtins/plugin.json")).toBe('{"name":"builtins"}');
+  });
+
   it("write creates nested files under a stale dot-folder without 'Folder already exists'", async () => {
     const { app, createdFolders } = makeStaleDotFolderApp();
     const text = await runText("write", app, {

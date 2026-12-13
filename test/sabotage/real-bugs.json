@@ -268,5 +268,23 @@
     "path": "src/agent/subagent-reports.ts",
     "old": "        (child.usage.reasoning !== undefined ? ` reasoning=\"${child.usage.reasoning}\"` : \"\")\n",
     "new": "        \"\"\n"
+  },
+  {
+    "id": "VAULT-577-unindexed-write-no-precheck",
+    "claim": "NONE",
+    "fix": "#577",
+    "bug": "write over a file on disk that Obsidian has not indexed reaches the approval card, then fails with \"File already exists\"",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        if (!entry) await refuseUnindexedFile(app, path);\n",
+    "new": ""
+  },
+  {
+    "id": "VAULT-577-unindexed-write-raw-error",
+    "claim": "NONE",
+    "fix": "#577",
+    "bug": "an approved write over a file that Obsidian has not indexed fails with the raw \"File already exists\" error, not a clear reason",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        await refuseUnindexedFile(app, path);\n        await app.vault.create(path, params.content);",
+    "new": "        await app.vault.create(path, params.content);"
   }
 ]

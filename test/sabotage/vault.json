@@ -112,8 +112,8 @@
     "fix": "7c0ac95 (#593)",
     "bug": "a write under a path whose parent is a file shows an approval card for a call that must fail",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "        if (findVaultEntry(app, path) instanceof TFolder) throw new TypeError(folderInTheWay(path));\n        const blocked = parentFileInTheWay(app, path);\n        if (blocked) throw new Error(blocked);\n",
-    "new": "        if (findVaultEntry(app, path) instanceof TFolder) throw new TypeError(folderInTheWay(path));\n"
+    "old": "        const blocked = parentFileInTheWay(app, path);\n        if (blocked) throw new Error(blocked);\n        if (!entry) await refuseUnindexedFile(app, path);\n",
+    "new": "        if (!entry) await refuseUnindexedFile(app, path);\n"
   },
   {
     "id": "PRECHECK-set-properties-missing-card",

@@ -207,7 +207,7 @@ export function makeService(
 }
 
 export function minimalApp(): App {
-  return { vault: { on: () => ({}), offref: () => {}, getAbstractFileByPath: () => null, getAllLoadedFiles: () => [] }, workspace: {} } as unknown as App;
+  return { vault: { on: () => ({}), offref: () => {}, getAbstractFileByPath: () => null, getAllLoadedFiles: () => [], adapter: { exists: async () => false } }, workspace: {} } as unknown as App;
 }
 
 export function vaultBackedApp(): { app: App; vault: FakeVault } {
