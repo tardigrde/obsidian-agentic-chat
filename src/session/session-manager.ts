@@ -56,6 +56,8 @@ export interface SessionWriteOwnership {
  * answered across all managers, not per instance. Keyed by adapter so separate
  * vaults (and separate test adapters) never share entries.
  */
+type EntryBase = { id: string; parentId: string | null; timestamp: string };
+
 export class SessionWriteRegistry {
   private readonly ownershipByAdapter = new WeakMap<DataAdapter, SessionWriteOwnership>();
 
@@ -135,6 +137,8 @@ export class ObsidianSessionManager {
    * captured it and finds it changed must not write.
    */
   private sessionGeneration = 0;
+  /** The last queued write; the next one starts after it settles (#633). */
+  private writeTail: Promise<unknown> = Promise.resolve();
   /**
    * The generation at which the current conversation began. A swap or a rewind
    * starts a new conversation; an in-place rewrite (compaction) or a reload
@@ -299,67 +303,82 @@ export class ObsidianSessionManager {
   }
 
   async appendMessage(message: AgentMessage): Promise<string> {
-    return this.appendEntry<MessageSessionEntry>({ type: "message", ...this.entryBase(), message });
+    return this.appendEntry<MessageSessionEntry>((base) => ({ type: "message", ...base, message }));
   }
 
   async appendModelChange(provider: string, modelId: string): Promise<string> {
-    return this.appendEntry<ModelChangeSessionEntry>({
+    return this.appendEntry<ModelChangeSessionEntry>((base) => ({
       type: "model_change",
-      ...this.entryBase(),
+      ...base,
       provider,
       modelId,
-    });
+    }));
   }
 
   async appendThinkingLevelChange(thinkingLevel: ThinkingChoice): Promise<string> {
-    return this.appendEntry<ThinkingLevelChangeSessionEntry>({ type: "thinking_level_change", ...this.entryBase(), thinkingLevel });
+    return this.appendEntry<ThinkingLevelChangeSessionEntry>((base) => ({ type: "thinking_level_change", ...base, thinkingLevel }));
   }
 
   async appendSessionName(name: string | undefined): Promise<string> {
-    return this.appendEntry<SessionInfoEntry>({ type: "session_info", ...this.entryBase(), name });
+    return this.appendEntry<SessionInfoEntry>((base) => ({ type: "session_info", ...base, name }));
   }
 
   async appendTabLabel(label: string | undefined): Promise<string> {
-    return this.appendEntry<TabLabelSessionEntry>({
+    return this.appendEntry<TabLabelSessionEntry>((base) => ({
       type: "tab_label",
-      ...this.entryBase(),
+      ...base,
       label: normalizeTabLabel(label),
-    });
+    }));
   }
 
   async appendActionAuditEvent(event: ActionAuditEvent): Promise<string> {
-    return this.appendEntry<ActionAuditSessionEntry>({
+    return this.appendEntry<ActionAuditSessionEntry>((base) => ({
       type: "action_audit",
-      ...this.entryBase(event.timestamp),
+      ...base,
       event,
-    });
+    }), event.timestamp);
   }
 
   /** A `/doctor` summary (codes and counts) for the miner (U4 #17). */
   async appendDiagnostics(summary: Record<string, unknown>): Promise<string> {
-    return this.appendEntry<DiagnosticsSessionEntry>({
+    return this.appendEntry<DiagnosticsSessionEntry>((base) => ({
       type: "diagnostics",
-      ...this.entryBase(),
+      ...base,
       summary,
-    });
+    }));
   }
 
   /** A problem the agent ran into (`agent-problems.ts`). */
   async appendAgentProblem(problem: Record<string, unknown>): Promise<string> {
-    return this.appendEntry<AgentProblemSessionEntry>({ type: "agent_problem", ...this.entryBase(), problem });
+    return this.appendEntry<AgentProblemSessionEntry>((base) => ({ type: "agent_problem", ...base, problem }));
   }
 
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
-    return this.appendEntry<FileCheckpointSessionEntry>({
+    return this.appendEntry<FileCheckpointSessionEntry>((base) => ({
       type: "file_checkpoint",
-      ...this.entryBase(checkpoint.createdAt),
+      ...base,
       checkpoint: slimCheckpoint(checkpoint, this.fullCheckpointPaths),
-    });
+    }), checkpoint.createdAt);
   }
 
   /** The id, parent, and time every appended entry starts with. */
-  private entryBase(timestamp = new Date().toISOString()): { id: string; parentId: string | null; timestamp: string } {
+  private entryBase(timestamp = new Date().toISOString()): EntryBase {
     return { id: createEntryId(this.entries), parentId: this.leafId, timestamp };
+  }
+
+  /**
+   * Run one write after the previous one settles (#633). An entry takes its id
+   * and parent from the chain as it stands, so building it inside this section
+   * keeps two overlapping appends from both hanging off the same leaf. A failed
+   * write does not block the next one.
+   */
+  private serialized<T>(write: () => Promise<T>): Promise<T> {
+    const run = this.writeTail.then(write, write);
+    this.writeTail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   /**
@@ -396,7 +415,11 @@ export class ObsidianSessionManager {
    * operation, such as summarization, started. A swap before or during the
    * write makes the rewrite fail instead of corrupting the new session.
    */
-  async rewriteMessages(messages: AgentMessage[], options: RewriteMessagesOptions = {}): Promise<void> {
+  rewriteMessages(messages: AgentMessage[], options: RewriteMessagesOptions = {}): Promise<void> {
+    return this.serialized(() => this.rewriteMessagesNow(messages, options));
+  }
+
+  private async rewriteMessagesNow(messages: AgentMessage[], options: RewriteMessagesOptions): Promise<void> {
     const sessionFile = this.sessionFile;
     if (!sessionFile) throw new Error("No active session.");
     const generation = this.sessionGeneration;
@@ -530,11 +553,11 @@ export class ObsidianSessionManager {
    * Append a compaction record: the summary replaces every message before the
    * first kept entry for the model, and no existing line is rewritten.
    */
-  async appendCompaction(
-    summary: AgentMessage,
-    firstKeptIndex: number,
-    options: RewriteMessagesOptions = {},
-  ): Promise<void> {
+  appendCompaction(summary: AgentMessage, firstKeptIndex: number, options: RewriteMessagesOptions = {}): Promise<void> {
+    return this.serialized(() => this.appendCompactionNow(summary, firstKeptIndex, options));
+  }
+
+  private async appendCompactionNow(summary: AgentMessage, firstKeptIndex: number, options: RewriteMessagesOptions): Promise<void> {
     const sessionFile = this.sessionFile;
     if (!sessionFile) throw new Error("No active session.");
     const generation = this.sessionGeneration;
@@ -761,7 +784,14 @@ export class ObsidianSessionManager {
     await Promise.all(stale.map((path) => removeIfExists(this.adapter, path)));
   }
 
-  private async appendEntry<TEntry extends Exclude<SessionEntry, { type: "session" }>>(entry: TEntry): Promise<string> {
+  private appendEntry<TEntry extends Exclude<SessionEntry, { type: "session" }>>(
+    build: (base: EntryBase) => TEntry,
+    timestamp?: string,
+  ): Promise<string> {
+    return this.serialized(() => this.appendBuiltEntry(build(this.entryBase(timestamp))));
+  }
+
+  private async appendBuiltEntry(entry: Exclude<SessionEntry, { type: "session" }>): Promise<string> {
     const sessionFile = this.sessionFile;
     if (!sessionFile) throw new Error("No active session.");
     const generation = this.sessionGeneration;
