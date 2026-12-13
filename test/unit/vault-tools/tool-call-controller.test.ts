@@ -9,7 +9,7 @@ import {
   type ToolApprovalRequest,
   type UserApprovalChoice,
 } from "../../../src/agent/tool-call-controller";
-import { SubagentRegistry } from "../../../src/tools/subagent-tool";
+import { createSubagentTool, SubagentRegistry } from "../../../src/tools/subagent-tool";
 import type { Subagent } from "../../../src/agent/subagents";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { createMcpServerState } from "../../../src/mcp/settings";
@@ -477,6 +477,65 @@ describe("AgentToolCallController", () => {
     expect(decision).toEqual({ block: true, reason: expect.stringMatching(/per-tool approval setting/i) });
     expect(requests).toEqual([]);
     expect(approvals.at(-1)?.decision).toBe("denied");
+  });
+
+  it("denied subagent answers with deny policy, not precheck, and audits denied", async () => {
+    const approvals: ApprovalAuditInput[] = [];
+    const subagentTool = createSubagentTool({
+      getSubagents: () => [
+        { name: "researcher", description: "Research", systemPrompt: "Research.", toolAllowlist: ["read"] },
+      ],
+      createChildAgent: () => {
+        throw new Error("must not start a child");
+      },
+    });
+    const { controller, requests } = makeController({
+      settings: { mode: "safe", approval: { perTool: { subagent: "deny" } } },
+      tools: [subagentTool as unknown as AgentTool],
+      confirmToolCall: async () => ({ approved: true, remember: false }),
+      recordApproval: (input) => {
+        approvals.push(input);
+      },
+    });
+
+    const decision = await controller.beforeToolCall({
+      toolCall: { id: "call-1", name: "subagent" },
+      args: { agent: "nope", task: "look around" },
+    });
+
+    expect(decision).toEqual({ block: true, reason: expect.stringMatching(/per-tool approval setting/i) });
+    expect(requests).toEqual([]);
+    expect(approvals).toContainEqual(expect.objectContaining({ decision: "denied", toolName: "subagent" }));
+  });
+
+  it("denied subagent must not leak spend-cap figures via precheck and must audit denied", async () => {
+    const approvals: ApprovalAuditInput[] = [];
+    const subagentTool = createSubagentTool({
+      getSubagents: () => [
+        { name: "researcher", description: "Research", systemPrompt: "Research.", toolAllowlist: ["read"] },
+      ],
+      createChildAgent: () => {
+        throw new Error("must not start a child");
+      },
+      spendCapReason: () => "Spend cap reached ($5.00 of $5.00 spent).",
+    });
+    const { controller } = makeController({
+      settings: { mode: "safe", approval: { perTool: { subagent: "deny" } } },
+      tools: [subagentTool as unknown as AgentTool],
+      confirmToolCall: async () => ({ approved: true, remember: false }),
+      recordApproval: (input) => {
+        approvals.push(input);
+      },
+    });
+
+    const decision = await controller.beforeToolCall({
+      toolCall: { id: "call-1", name: "subagent" },
+      args: { agent: "researcher", task: "look around" },
+    });
+
+    expect(approvals.filter((approval) => approval.decision === "denied")).toHaveLength(1);
+    expect(decision?.reason).not.toContain("$5.00");
+    expect(decision?.reason).toMatch(/per-tool approval setting/i);
   });
 
   it("denies a child call that would ask, without an approval card", async () => {

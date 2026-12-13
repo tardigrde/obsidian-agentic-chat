@@ -133,6 +133,19 @@ describe("settings a newer 1.x wrote", () => {
     expect(saved.observability.futureObservability).toBe("x");
   });
 
+  it("keeps a top-level __proto__ key as own data, prototype untouched, through a save", () => {
+    const stored: unknown = JSON.parse('{"__proto__":{"x":1}}');
+    const merged = mergeSettings(stored as never);
+    expect(Object.prototype.hasOwnProperty.call(merged, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect((merged as unknown as Record<string, unknown>)["__proto__"]).toEqual({ x: 1 });
+
+    const saved = settingsForStorage(merged, new MemorySecretStore()) as unknown as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(saved, "__proto__")).toBe(true);
+    const roundTripped = JSON.parse(JSON.stringify(saved)) as Record<string, unknown>;
+    expect(roundTripped["__proto__"]).toEqual({ x: 1 });
+  });
+
   it("still drops retired keys", () => {
     const merged = mergeSettings({ approval: { mutating: "ask", perTool: {}, workingDirs: ["A"] } } as never) as unknown as Record<string, Record<string, unknown>>;
     expect(merged.approval).not.toHaveProperty("workingDirs");

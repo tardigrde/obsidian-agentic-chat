@@ -155,5 +155,50 @@
     "old": "      if (event.relatedTarget) void commit(true);",
     "new": "      void commit(true);",
     "fix": "#426 item 9"
+  },
+  {
+    "id": "UI-blocked-send-loses-text-after-tab-switch",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "A blocked send whose tab switched during preparation drops its composer text instead of parking it in that tab's draft.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (!this.deps.isLiveTab(tab)) {\n      // The tab is in the background: park the text in its own draft, so a\n      // blocked send after a tab switch does not lose what deliver() cleared.\n      const parked = restoreUndeliveredText(tab.state.draft, [text]);\n      if (parked !== null) tab.state.draft = parked;\n      return;\n    }",
+    "new": "    if (!this.deps.isLiveTab(tab)) return;"
+  },
+  {
+    "id": "UI-copy-split-answer-last-fragment",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "Copy on a split answer copies only the last text fragment, so the user pastes an incomplete answer.",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "      await navigator.clipboard.writeText(this.copyText || this.markdown);",
+    "new": "      await navigator.clipboard.writeText(this.markdown);"
+  },
+  {
+    "id": "UI-ask-record-after-following-text",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "An answered ask_user record anchors after the text that follows the call instead of after the text before it, so it misattributes the answer.",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    if (isAskUserDetails(details) && details.status === \"answered\") this.renderAnsweredQuestion(details, this.stepAnchors.get(id) ?? this.el);",
+    "new": "    if (isAskUserDetails(details) && details.status === \"answered\") this.renderAnsweredQuestion(details);"
+  },
+  {
+    "id": "UI-text-after-survives-reset",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "Pending text after a call survives a transcript reset and lands in the next session's transcript on finishTurn.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.turnSegments = [];\n    this.bubble = null;\n    this.textAfter = null;",
+    "new": "    this.turnSegments = [];\n    this.bubble = null;"
+  },
+  {
+    "id": "UI-user-counter-before-render",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "The user-bubble counter increments before the render, so a render failure leaves a pending slot that swallows the next user message.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });\n    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;",
+    "new": "    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;\n    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });"
   }
 ]

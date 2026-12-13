@@ -81,5 +81,14 @@
     "path": "src/llm/capability-store.ts",
     "old": "  return `${cacheKey(provider, baseUrl, modelId)}|${api}`;",
     "new": "  return cacheKey(provider, baseUrl, modelId);"
+  },
+  {
+    "id": "MODEL-capability-cache-v3-kept",
+    "claim": "NONE",
+    "fix": "1.3.0 group E (uncommitted)",
+    "bug": "A version 3 capability cache file written by 1.2.0 loads as current, so its pre-#612 LM Studio and llama.cpp answers keep serving until the TTL expires.",
+    "path": "src/llm/capability-store.ts",
+    "old": "const CACHE_VERSION = 4;",
+    "new": "const CACHE_VERSION = 3;"
   }
 ]

@@ -123,5 +123,23 @@
     "path": "src/tools/vault/graph-tools.ts",
     "old": "      return typeof raw === \"string\" ? refusal(() => target(raw)) : null;",
     "new": "      return typeof raw === \"string\" ? null : null;"
+  },
+  {
+    "id": "SEARCH-caps-unclamped",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "Search caps from the model are not clamped above: a huge content cap scans the whole vault, and a negative file cap returns all but one file name.",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  return Math.min(Math.max(0, Math.trunc(value)), MAX_SEARCH_CAP);",
+    "new": "  return Math.max(0, Math.trunc(value));"
+  },
+  {
+    "id": "SEARCH-zero-cap-no-matches",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "A zero file-name cap with existing matches says \"No file name matches.\", so the model concludes the vault has none.",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "      ? (options.fileResults.truncated ? \"[File results truncated.]\" : \"No file name matches.\")",
+    "new": "      ? \"No file name matches.\""
   }
 ]

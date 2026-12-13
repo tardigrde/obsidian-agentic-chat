@@ -269,6 +269,9 @@ export function openAICompatibleDefinitions(
     validatedControlRow(host, {
       name: "Base URL",
       key: "openaiCompatibleBaseUrl",
+      // Saving infers the API format from the text, so save on blur or Enter
+      // only: typing through ".../responses" must not flip it mid-edit.
+      commitOn: "change",
       // Neutral: the placeholder can be read as the field's name, so it must
       // not look like a saved value (chaos A16).
       placeholder: "https://gateway.example.com/v1",

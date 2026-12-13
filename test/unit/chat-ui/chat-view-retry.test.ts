@@ -263,6 +263,18 @@ describe("ChatView retry", () => {
     expect(view.renderOutgoingUserMessage).toHaveBeenCalledWith("what is in this picture?", [], [IMAGE]);
   });
 
+  it("blocked retry renders no user bubble", async () => {
+    const messages = [userMessage("what is in this picture?", [IMAGE]), assistantMessage("A cat.")];
+    // Blocked send shape: resolves without invoking the acceptance callback.
+    const sendPrompt = vi.fn(async () => {});
+    const view = harness(messages, sendPrompt);
+
+    await view.retryLast();
+
+    expect(sendPrompt).toHaveBeenCalledTimes(1);
+    expect(view.renderOutgoingUserMessage).toHaveBeenCalledTimes(0);
+  });
+
   it("does not send a retry into a session swapped while truncate is pending", async () => {
     const messages = [
       userMessage("hello"),

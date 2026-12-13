@@ -359,9 +359,9 @@ export class AgentToolCallController {
     return null;
   }
 
-  /** A vault tool whose approval setting is Deny. MCP and subagent calls have no precheck. */
-  private isDeniedByPolicy(toolName: string, args: unknown): boolean {
-    if (toolName === SUBAGENT_TOOL_NAME || isMcpToolName(toolName)) return false;
+  private isDeniedByPolicy(toolName: string, args: unknown): boolean { // MCP has no precheck; subagent status/stop start nothing.
+    const action = toolName === SUBAGENT_TOOL_NAME ? (args as { action?: unknown } | null)?.action : undefined;
+    if (isMcpToolName(toolName) || action === "status" || action === "stop") return false;
     return resolveNamedToolPolicy(toolName, this.getMode(), this.getSettings(), { args }).policy === "deny";
   }
 
@@ -418,8 +418,8 @@ export class AgentToolCallController {
     // card, and a per-tool deny must never keep the model from stopping a child.
     const action = (args as { action?: unknown } | null | undefined)?.action;
     if (action === "status" || action === "stop") return undefined;
-    // An unknown agent or child never gets here: the tool's precheck refuses it
-    // as the model's mistake, before this gate (#593).
+    // An unknown agent never gets here when the policy is not Deny: the precheck
+    // refuses it first (#593); a Deny answers here instead, with a denied audit.
     const decision = resolveNamedToolPolicy(SUBAGENT_TOOL_NAME, this.getMode(), settings);
     if (decision.policy === "deny") {
       const reason = decision.reason ?? "Subagent dispatch is denied by your per-tool approval setting.";
