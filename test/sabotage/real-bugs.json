@@ -824,8 +824,8 @@
     "fix": "1.3.0 round-2 review",
     "bug": "a stopped child recorded after a torn line is lost",
     "path": "src/session/session-manager.ts",
-    "old": "      await this.appendEntryLine(sessionPath, entry);\n",
-    "new": "      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\\n`);\n"
+    "old": "      await this.appendEntryLine(sessionPath, entry);\n      writes.leaf = entry.id;\n      return entry.id;\n",
+    "new": "      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\\n`);\n      writes.leaf = entry.id;\n      return entry.id;\n"
   },
   {
     "id": "MONEY-recompute-drops-service-tier",
