@@ -243,7 +243,8 @@ describe("formatDetailedUsage", () => {
 
   it("shows reasoning tokens as part of the output only when the provider reports them (#627)", () => {
     const rows = formatDetailedUsage(usage({ output: 5_000, reasoning: 3_200, totalTokens: 9_000 }));
-    expect(rows).toContainEqual(["Reasoning tokens", "3.2k (part of output)"]);
+    expect(rows).toContainEqual(["Reasoning tokens", "3.2k (part of output, where the provider reports it)"]);
+    expect(formatDetailedUsage(usage({ output: 5_000, reasoning: 0, totalTokens: 9_000 }))).toContainEqual(["Reasoning tokens", "0 (part of output, where the provider reports it)"]);
     expect(rows.findIndex(([label]) => label === "Reasoning tokens")).toBe(rows.findIndex(([label]) => label === "Output tokens") + 1);
     expect(formatDetailedUsage(usage({ output: 5_000, totalTokens: 9_000 })).map(([label]) => label)).not.toContain("Reasoning tokens");
   });

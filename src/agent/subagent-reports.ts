@@ -1,5 +1,6 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { UserMessage } from "@earendil-works/pi-ai";
+import type { ChildUsage } from "./usage";
 import type { SubagentChildStatus, SubagentReport } from "../tools/subagent-tool";
 import { unwrapToolOutput, wrapToolOutput } from "../tools/tool-output-wrapper";
 
@@ -34,7 +35,7 @@ export interface ParsedSubagentReport {
   /** The child's stored timeline (U5 #12). */
   timelineArtifactId?: string;
   /** The child's token usage; the session total counts it from here, so it survives a reload. */
-  usage?: { input: number; output: number; totalTokens: number; costUsd: number };
+  usage?: ChildUsage;
   artifactId?: string;
 }
 
@@ -45,7 +46,8 @@ export function formatSubagentReport(report: SubagentReport): string {
   const extra = [
     child?.durationMs !== undefined ? ` ms="${Math.round(child.durationMs)}"` : "",
     child?.usage
-      ? ` in="${child.usage.input}" out="${child.usage.output}" tokens="${child.usage.totalTokens}" cost="${child.usage.costUsd}"`
+      ? ` in="${child.usage.input}" out="${child.usage.output}" tokens="${child.usage.totalTokens}" cost="${child.usage.costUsd}"` +
+        (child.usage.reasoning !== undefined ? ` reasoning="${child.usage.reasoning}"` : "")
       : "",
     child?.artifactId ? ` artifact="${attr(child.artifactId)}"` : "",
     child?.timelineArtifactId ? ` timeline="artifact:${attr(child.timelineArtifactId)}"` : "",
@@ -105,7 +107,15 @@ export function parseSubagentReport(text: string): ParsedSubagentReport | null {
     ...(attrs.has("ms") && Number.isFinite(ms) ? { durationMs: ms } : {}),
     ...(attrs.has("cost") && Number.isFinite(cost) ? { costUsd: cost } : {}),
     ...(attrs.has("tokens")
-      ? { usage: { input: count("in"), output: count("out"), totalTokens: count("tokens"), costUsd: Number.isFinite(cost) ? cost : 0 } }
+      ? {
+          usage: {
+            input: count("in"),
+            output: count("out"),
+            totalTokens: count("tokens"),
+            costUsd: Number.isFinite(cost) ? cost : 0,
+            ...(attrs.has("reasoning") && Number.isFinite(Number(attrs.get("reasoning"))) ? { reasoning: count("reasoning") } : {}),
+          },
+        }
       : {}),
     ...(attrs.get("artifact") ? { artifactId: attrs.get("artifact") } : {}),
     ...(attrs.get("timeline")?.startsWith("artifact:") ? { timelineArtifactId: (attrs.get("timeline") as string).slice("artifact:".length) } : {}),

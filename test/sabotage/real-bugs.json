@@ -248,7 +248,25 @@
     "fix": "#627",
     "bug": "reasoning tokens are stored on each message but never summed, so the conversation total and /usage cannot show them",
     "path": "src/agent/usage.ts",
-    "old": "  if (from.reasoning !== undefined) into.reasoning = (into.reasoning ?? 0) + from.reasoning;\n",
+    "old": "  if (Number.isFinite(from.reasoning)) into.reasoning = (into.reasoning ?? 0) + (from.reasoning as number);\n",
     "new": ""
+  },
+  {
+    "id": "MONEY-627-child-reasoning-not-stored",
+    "claim": "NONE",
+    "fix": "#627",
+    "bug": "a settled subagent's reasoning tokens are not stored, so they vanish from the total when its live count settles",
+    "path": "src/agent/usage.ts",
+    "old": "    ...(Number.isFinite(usage.reasoning) ? { reasoning: usage.reasoning } : {}),\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-627-report-header-drops-reasoning",
+    "claim": "NONE",
+    "fix": "#627",
+    "bug": "a background child's report header drops its reasoning tokens, so a reload loses them",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "        (child.usage.reasoning !== undefined ? ` reasoning=\"${child.usage.reasoning}\"` : \"\")\n",
+    "new": "        \"\"\n"
   }
 ]

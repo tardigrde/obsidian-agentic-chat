@@ -2,7 +2,7 @@ import { type Agent, type AgentEvent, type AgentMessage, type AgentTool } from "
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
-import { sumAssistantUsage } from "../agent/usage";
+import { sumAssistantUsage, toChildUsage, type ChildUsage } from "../agent/usage";
 import { redactText, redactValue } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult } from "./result";
@@ -53,7 +53,7 @@ export interface SubagentChildStatus {
   /** Wall-clock runtime of the child session, set once it settles. */
   durationMs?: number;
   /** Token/cost usage of the child session, set when the provider reports it. */
-  usage?: { input: number; output: number; totalTokens: number; costUsd: number };
+  usage?: ChildUsage;
 }
 
 /** Structured details payload for the subagent tool result, consumed by the UI. */
@@ -636,14 +636,7 @@ async function runSingleChild(
     registry.deleteActiveStop(stopId);
     status.durationMs = Date.now() - startedAt;
     const usage = sumAssistantUsage(child.state.messages.slice(firstMessage));
-    if (usage) {
-      status.usage = {
-        input: usage.input ?? 0,
-        output: usage.output ?? 0,
-        totalTokens: usage.totalTokens ?? 0,
-        costUsd: usage.cost?.total ?? 0,
-      };
-    }
+    if (usage) status.usage = toChildUsage(usage);
   }
 
   const error = child.state.errorMessage;

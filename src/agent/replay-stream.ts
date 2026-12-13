@@ -347,6 +347,7 @@ function replayUsage(usage: ReplayUsage = {}): Usage {
     cacheRead: usage.cacheRead ?? 0,
     cacheWrite: usage.cacheWrite ?? 0,
     totalTokens: usage.totalTokens ?? ((usage.input ?? 0) + (usage.output ?? 0)),
+    ...(usage.reasoning !== undefined ? { reasoning: usage.reasoning } : {}),
     cost: {
       input: usage.cost?.input ?? 0,
       output: usage.cost?.output ?? 0,

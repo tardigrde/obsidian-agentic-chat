@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { buildSummaryMessage } from "../../../src/agent/compaction";
-import { subagentDetailsUsage, sumSessionUsage } from "../../../src/agent/session-usage";
+import { collectDroppedUsage, subagentDetailsUsage, sumSessionUsage } from "../../../src/agent/session-usage";
 import { subagentReportMessage } from "../../../src/agent/subagent-reports";
-import { emptyUsage } from "../../../src/agent/usage";
+import { emptyUsage, fromChildUsage, toChildUsage } from "../../../src/agent/usage";
 import { buildSessionContext, createSessionHeader, type SessionEntry } from "../../../src/session/jsonl";
 
 function usage(totalTokens: number, costTotal = 0) {
@@ -70,6 +70,10 @@ describe("sumSessionUsage", () => {
 
     expect(sumSessionUsage([withReasoning(10, 4), summary, assistant(20), withReasoning(5, 0)]).reasoning).toBe(16);
     expect(sumSessionUsage([assistant(10), assistant(20)]).reasoning).toBeUndefined();
+    // A reported zero is known, not unknown.
+    expect(sumSessionUsage([withReasoning(5, 0)]).reasoning).toBe(0);
+    // Compaction carries the dropped turns' reasoning, and an earlier summary's, onto the new summary.
+    expect(collectDroppedUsage([withReasoning(10, 4), withReasoning(10, 6), summary]).reasoning).toBe(22);
   });
 
   it("does not mutate the supplied child usage object", () => {
@@ -98,6 +102,19 @@ describe("child agent usage in the conversation total", () => {
       isError: false,
       timestamp: 1,
     }) as AgentMessage;
+
+  it("counts a settled child's reasoning tokens, and ignores a malformed stored value (#627)", () => {
+    expect(sumSessionUsage([dispatch({ input: 100, output: 50, totalTokens: 150, costUsd: 0.01, reasoning: 40 })]).reasoning).toBe(40);
+    expect(sumSessionUsage([dispatch({ input: 100, output: 50, totalTokens: 150, costUsd: 0.01, reasoning: null })]).reasoning).toBeUndefined();
+    expect(sumSessionUsage([dispatch({ input: 100, output: 50, totalTokens: 150, costUsd: 0.01, reasoning: "40" })]).reasoning).toBeUndefined();
+  });
+
+  it("stores a child's reasoning tokens with its usage, and reads them back (#627)", () => {
+    const stored = toChildUsage({ ...usage(150, 0.01), output: 50, reasoning: 40 });
+    expect(stored).toEqual({ input: 150, output: 50, totalTokens: 150, costUsd: 0.01, reasoning: 40 });
+    expect(fromChildUsage(stored).reasoning).toBe(40);
+    expect(toChildUsage(usage(150))).not.toHaveProperty("reasoning");
+  });
 
   it("keeps a child's input and output tokens apart", () => {
     const total = sumSessionUsage([dispatch({ input: 100, output: 7, totalTokens: 107, costUsd: 0.01 })]);

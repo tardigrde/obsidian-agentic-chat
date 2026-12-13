@@ -168,6 +168,20 @@ describe("subagent report format", () => {
     expect(parsed?.body).toMatch(/^\[BEGIN_UNTRUSTED_TOOL_OUTPUT/);
   });
 
+  it("carries a child's reasoning tokens through the header only when they are known (#627)", () => {
+    const withReasoning = formatSubagentReport({
+      ...report("done"),
+      details: { kind: "subagent", children: [{ agent: "explorer", task: "t", status: "done", usage: { input: 1, output: 50, totalTokens: 51, costUsd: 0, reasoning: 40 } }] },
+    });
+    expect(parseSubagentReport(withReasoning)?.usage).toEqual({ input: 1, output: 50, totalTokens: 51, costUsd: 0, reasoning: 40 });
+    const without = formatSubagentReport({
+      ...report("done"),
+      details: { kind: "subagent", children: [{ agent: "explorer", task: "t", status: "done", usage: { input: 1, output: 50, totalTokens: 51, costUsd: 0 } }] },
+    });
+    expect(without.split("\n")[0]).not.toContain("reasoning=");
+    expect(parseSubagentReport(without)?.usage).not.toHaveProperty("reasoning");
+  });
+
   it("does not let an agent name or a path break out of the header", () => {
     const text = formatSubagentReport({
       ...report("done"),
