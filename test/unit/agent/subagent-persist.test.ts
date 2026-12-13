@@ -56,7 +56,6 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "yolo", approval: { perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: new SubagentRegistry(),
     });
@@ -84,7 +83,6 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "yolo", approval: { perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: registry,
     });
@@ -106,7 +104,6 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "yolo", approval: { perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: registry,
     });
@@ -121,7 +118,6 @@ describe("AgentToolCallController.afterToolCall subagent stripping", () => {
       getSettings: () => ({ mode: "yolo", approval: { perTool: {} }, mcp: { servers: [] } } as any),
       confirmToolCall: async () => ({ approved: true, remember: false }),
       getTools: () => [],
-      getSubagents: () => [],
       onUndoApplied: () => {},
       subagentRegistry: new SubagentRegistry(),
     });

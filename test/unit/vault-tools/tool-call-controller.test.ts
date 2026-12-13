@@ -49,7 +49,6 @@ function makeController(
       return options.confirmToolCall ? options.confirmToolCall(request, signal) : { approved: true, remember: false };
     },
     getTools: () => options.tools ?? [{ name: "write", label: "Write file" } as AgentTool],
-    getSubagents: () => options.subagents ?? [],
     onUndoApplied: () => {
       undoNotifications.count += 1;
     },

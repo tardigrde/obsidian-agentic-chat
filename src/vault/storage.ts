@@ -127,6 +127,7 @@ export async function isFolderOnDisk(app: App, path: string): Promise<boolean> {
  */
 export async function ensureVaultFolder(app: App, folderPath: string): Promise<void> {
   for (const current of folderSegments(folderPath)) {
+    if (app.vault.getAbstractFileByPath(current) instanceof TFile) throw new Error(fileNotFolder(folderPath, current));
     if (await isFolderOnDisk(app, current)) continue;
     try {
       await app.vault.createFolder(current);
@@ -135,6 +136,23 @@ export async function ensureVaultFolder(app: App, folderPath: string): Promise<v
       throw error;
     }
   }
+}
+
+/** The one text for a folder path that runs through a file; the folder helper and the prechecks use it. */
+function fileNotFolder(target: string, file: string): string {
+  return `Cannot create ${target}: ${file} is a file, not a folder.`;
+}
+
+/**
+ * Why the parent folders of `filePath` cannot be created (one of them is a
+ * file), or null. Reads the vault index only, so a precheck can ask it.
+ */
+export function parentFileInTheWay(app: App, filePath: string): string | null {
+  const parent = getParentPath(filePath);
+  for (const current of folderSegments(parent)) {
+    if (app.vault.getAbstractFileByPath(current) instanceof TFile) return fileNotFolder(parent, current);
+  }
+  return null;
 }
 
 /** Create every missing parent folder of the vault file at `filePath`. */

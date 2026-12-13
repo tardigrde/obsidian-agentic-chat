@@ -120,7 +120,6 @@ describe("the tool list and the gate agree on deny", () => {
           getMode: () => setup.mode,
           confirmToolCall: async () => ({ approved: true, remember: false }),
           getTools: () => [{ name: tool.name, label: tool.name } as never],
-          getSubagents: () => [EXPLORER],
           onUndoApplied: () => {},
           recordApproval: (input) => {
             approvals.push(input);

@@ -36,7 +36,6 @@ async function setup(perTool: Record<string, "allow" | "ask" | "deny"> = {}) {
       return { approved: true, remember: false };
     },
     getTools: () => tools,
-    getSubagents: () => [],
     onUndoApplied: () => undefined,
     subagentRegistry: new SubagentRegistry(),
   });
@@ -99,6 +98,7 @@ describe("tool precheck: a call that cannot work shows no approval card", () => 
       ["edit", { path: "a.md", edits: [{ oldText: "hello", newText: "bye" }] }],
       ["rename", { path: "a.md", newPath: "c.md" }],
       ["delete", { path: "b.md" }],
+      ["set_properties", { path: "a.md", properties: { a: 1 } }],
     ];
     const withPrecheck = tools.filter((tool) => precheckOf(tools, tool.name)).map((tool) => tool.name).sort();
     expect(withPrecheck).toEqual(workingCalls.map(([name]) => name).sort());
@@ -228,6 +228,7 @@ describe("tool precheck: the tools that had none (#593)", () => {
 
   it("a download that cannot work shows no card and fetches nothing; a good one asks", async () => {
     const { controller, requests, vault } = await setup();
+    await vault.create("have.pdf", "%PDF");
     const fetched: string[] = [];
     const download = createWebDownloadTool({
       app: { vault } as unknown as App,
@@ -248,12 +249,11 @@ describe("tool precheck: the tools that had none (#593)", () => {
         return { approved: true, remember: false };
       },
       getTools: () => tools,
-      getSubagents: () => [],
       onUndoApplied: () => undefined,
       subagentRegistry: new SubagentRegistry(),
     });
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ url: "https://example.com/a.pdf", path: "a.md" }, "a.md already exists"],
+      [{ url: "https://example.com/a.pdf", path: "have.pdf" }, "have.pdf already exists"],
       [{ url: "https://example.com/a.pdf", path: "a.md/x.pdf" }, "a.md is a file, not a folder"],
       [{ url: "https://example.com/a.exe", path: "x.exe" }, "download_file saves only"],
       [{ url: "https://other.org/a.pdf", path: "x.pdf" }, "Blocked by allowlist: other.org"],
@@ -286,7 +286,6 @@ describe("tool precheck: the tools that had none (#593)", () => {
         return { approved: true, remember: false };
       },
       getTools: () => [subagent as AgentTool],
-      getSubagents: () => [writer],
       onUndoApplied: () => undefined,
       subagentRegistry: registry,
     });

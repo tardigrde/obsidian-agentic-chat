@@ -292,7 +292,6 @@ export class AgentService {
       getMode: this.getMode,
       confirmToolCall: options.confirmToolCall,
       getTools: () => this.agent?.state.tools ?? [],
-      getSubagents: () => this.runtimeResources.current.subagents,
       onUndoApplied: () => this.notifyChange(),
       onStopRequested: () => this.abort(),
       recordApproval: (input) => {

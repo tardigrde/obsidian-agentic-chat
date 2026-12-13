@@ -5,10 +5,10 @@ import { applyExactEditsPartial, editFailureKind, type EditApplyResult } from ".
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { findVaultEntry } from "../../vault/path-lookup";
 import { errorMessage } from "../../utils/errors";
-import type { PrecheckableTool } from "../precheck";
+import { refusal, type PrecheckableTool } from "../precheck";
 import type { ReadMemo } from "../../vault/read-memo";
 import { renameVaultEntry } from "../../vault/rename";
-import { ensureVaultParentFolder } from "../../vault/storage";
+import { ensureVaultParentFolder, parentFileInTheWay } from "../../vault/storage";
 import {
   DeleteParameters,
   EditParameters,
@@ -48,6 +48,8 @@ export function createWriteTool(
         if (typeof raw !== "string") return;
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
         if (findVaultEntry(app, path) instanceof TFolder) throw new TypeError(folderInTheWay(path));
+        const blocked = parentFileInTheWay(app, path);
+        if (blocked) throw new Error(blocked);
       }),
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
@@ -187,6 +189,8 @@ export function createRenameTool(
     if (findVaultEntry(app, newPath)) {
       throw new Error(`Something already exists at ${newPath}.`);
     }
+    const blocked = parentFileInTheWay(app, newPath);
+    if (blocked) throw new Error(blocked);
     return { path, file, newPath };
   };
   return {
@@ -334,12 +338,3 @@ function folderInTheWay(path: string): string {
   return `Cannot write file because a folder exists at ${path}.`;
 }
 
-/** A precheck from a throwing check: the message when it throws, else null. */
-function refusal(check: () => unknown): string | null {
-  try {
-    check();
-    return null;
-  } catch (error) {
-    return errorMessage(error);
-  }
-}

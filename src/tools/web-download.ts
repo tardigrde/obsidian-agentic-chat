@@ -1,9 +1,9 @@
 import { pluginsFolderHit } from "../vault/path";
 import type { App } from "obsidian";
-import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { findVaultEntry } from "../vault/path-lookup";
-import { ensureVaultParentFolder } from "../vault/storage";
+import { ensureVaultParentFolder, parentFileInTheWay } from "../vault/storage";
+import { refusal, type PrecheckableTool } from "./precheck";
 import type { IgnoreMatcher } from "../vault/ignore";
 import { normalizeVisibleVaultPath } from "./vault/shared";
 import { toolResult } from "./result";
@@ -52,8 +52,20 @@ export interface WebDownloadConfig {
  * after the bytes are in memory (a missing Content-Length cannot stop a huge body
  * from being buffered first).
  */
-export function createWebDownloadTool(config: WebDownloadConfig): AgentTool<typeof DownloadParameters> {
+export function createWebDownloadTool(config: WebDownloadConfig): PrecheckableTool<typeof DownloadParameters> {
   const maxBytes = config.maxBytes ?? MAX_DOWNLOAD_BYTES;
+  /** Every check that needs no request: the precheck runs it before a card, `execute` before the fetch. */
+  const target = async (params: { url: string; path: string }) => {
+    const url = normalizeWebUrl(params.url);
+    const host = new URL(url).hostname;
+    if (!isHostAllowedByAllowlist(host, config.allowedHosts ?? "")) throw new Error(`Blocked by allowlist: ${host}`);
+    const path = normalizeVisibleVaultPath(config.isIgnored, params.path);
+    assertSavablePath(path, config.pluginsFolder);
+    await assertFree(config.app, path);
+    const blocked = parentFileInTheWay(config.app, path);
+    if (blocked) throw new Error(blocked);
+    return { url, path };
+  };
   return {
     name: "download_file",
     label: "Download file",
@@ -62,14 +74,12 @@ export function createWebDownloadTool(config: WebDownloadConfig): AgentTool<type
       "Then import_document reads PDF/Office files.",
     parameters: DownloadParameters,
     executionMode: "sequential",
+    precheck: (args) => {
+      const { url, path } = (args ?? {}) as { url?: unknown; path?: unknown };
+      return typeof url === "string" && typeof path === "string" ? refusal(() => target({ url, path })) : null;
+    },
     execute: async (_id, params, signal) => {
-      const url = normalizeWebUrl(params.url);
-      const host = new URL(url).hostname;
-      if (!isHostAllowedByAllowlist(host, config.allowedHosts ?? "")) throw new Error(`Blocked by allowlist: ${host}`);
-
-      const path = normalizeVisibleVaultPath(config.isIgnored, params.path);
-      assertSavablePath(path, config.pluginsFolder);
-      await assertFree(config.app, path);
+      const { url, path } = await target(params);
 
       if (signal?.aborted) throw new Error("Aborted.");
       const response = await config.fetcher({ url, method: "GET" }, signal);

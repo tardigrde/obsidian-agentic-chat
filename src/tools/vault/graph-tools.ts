@@ -1,5 +1,6 @@
 import type { App, TFile } from "obsidian";
-import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { refusal, type PrecheckableTool } from "../precheck";
 import { splitFrontmatter } from "../../vault/frontmatter";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { truncateToolOutput } from "../../vault/truncate";
@@ -36,12 +37,20 @@ export function createSetPropertiesTool(
   app: App,
   isIgnored: IgnoreMatcher,
   pluginsFolder?: string,
-): AgentTool<typeof SetPropertiesParameters> {
+): PrecheckableTool<typeof SetPropertiesParameters> {
+  /** The checks that need no write: a visible note outside the plugins folder. */
+  const target = (raw: string) => {
+    normalizeMutablePath(isIgnored, pluginsFolder, raw);
+    return getVisibleVaultFile(app, isIgnored, raw);
+  };
   return {
     ...vaultToolDefinition("set_properties"),
+    precheck: (args) => {
+      const raw = (args as { path?: unknown } | null)?.path;
+      return typeof raw === "string" ? refusal(() => target(raw)) : null;
+    },
     execute: async (_id, params) => {
-      normalizeMutablePath(isIgnored, pluginsFolder, params.path);
-      const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
+      const { path, file } = target(params.path);
       const set: string[] = [];
       const deleted: string[] = [];
       await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
