@@ -152,6 +152,7 @@
     "SESSION-model-change-not-recorded",
     "SESSION-model-change-overridden",
     "SESSION-overlapping-appends-fork",
+    "SESSION-parent-cycle-hangs",
     "SESSION-queued-append-follows-swap",
     "SESSION-queued-rewrite-hits-new-session",
     "SESSION-rename-after-load-hole",

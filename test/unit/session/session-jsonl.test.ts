@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   buildSessionContext,
@@ -245,7 +245,19 @@ describe("session jsonl", () => {
       { ...at, id: "b", parentId: "a", message: userMessage("two") },
     ];
     const entries = parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"));
-    expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
+    // An endless walk would only hang the run: cut it off so it fails as a test.
+    const get = Map.prototype.get;
+    let reads = 0;
+    const spy = vi.spyOn(Map.prototype, "get").mockImplementation(function (this: Map<unknown, unknown>, key: unknown) {
+      reads += 1;
+      if (reads > 1_000) throw new Error("the parent walk did not stop");
+      return get.call(this, key) as unknown;
+    });
+    try {
+      expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("tolerates a legacy header that still carries retired project fields", () => {

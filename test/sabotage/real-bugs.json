@@ -862,5 +862,14 @@
     "path": "src/agent/stream-runtime.ts",
     "old": ": rejectedFieldIn(classified, known, model.api, payloadKeys);",
     "new": ": rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api, payloadKeys);"
+  },
+  {
+    "id": "SESSION-parent-cycle-hangs",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "a session file with a parent cycle hangs the context build",
+    "path": "src/session/jsonl.ts",
+    "old": "  while (current && !path.includes(current)) {",
+    "new": "  while (current) {"
   }
 ]
