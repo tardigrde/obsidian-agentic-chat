@@ -64,6 +64,73 @@ describe("U4 #1: one segment per run of steps", () => {
   });
 });
 
+describe("text after a tool call in the same message (#593 follow-up)", () => {
+  it("sits below that call's row, live and after a re-render", async () => {
+    ui = await mountChatView({
+      turns: [
+        replayMixedTurn([
+          { text: "Reading a:" },
+          { id: "r1", name: "read", args: { path: "Notes/a.md" } },
+          { text: "Now b:" },
+          { id: "r2", name: "read", args: { path: "Notes/b.md" } },
+        ]),
+        replayTextTurn("Done."),
+      ],
+    });
+    await seedFile(ui.app, "Notes/a.md", "alpha");
+    await seedFile(ui.app, "Notes/b.md", "beta");
+    await ui.send("read both");
+    await ui.idle();
+    await settle();
+
+    const expected = ["user:read both", "text:Reading a:", "step:Read", "text:Now b:", "step:Read", "text:Done."];
+    expect(order()).toEqual(expected);
+    rerender();
+    await settle();
+    expect(order()).toEqual(expected);
+  });
+
+  it("after parallel calls it follows the last of them, and the answer's actions stay under the last text", async () => {
+    ui = await mountChatView();
+    const content = [
+      { type: "text", text: "Reading both:" },
+      { type: "toolCall", id: "p1", name: "read", arguments: { path: "a.md" } },
+      { type: "toolCall", id: "p2", name: "read", arguments: { path: "b.md" } },
+      { type: "text", text: "Both started." },
+    ];
+    ui.emit({ type: "agent_start" });
+    ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+    ui.emit({ type: "message_end", message: { role: "assistant", content } });
+    for (const id of ["p1", "p2"]) ui.emit({ type: "tool_execution_start", toolCallId: id, toolName: "read", args: { path: `${id}.md` } });
+    for (const id of ["p1", "p2"]) ui.emit({ type: "tool_execution_end", toolCallId: id, isError: false, result: { content: [{ type: "text", text: "ok" }] } });
+    ui.emit({ type: "agent_end" });
+    await settle();
+
+    expect(order()).toEqual(["text:Reading both:", "step:Read", "step:Read", "text:Both started."]);
+    // Both rows settled: the second call's end found its row after the text moved on.
+    expect(ui.$$('[data-ac="activity"] .is-running')).toHaveLength(0);
+    const texts = ui.$$('[data-ac="assistant-message"]').filter((el) => el.querySelector('[data-ac="assistant-text"]')?.textContent?.trim());
+    expect(texts.at(-1)?.querySelector('[data-ac="turn-actions"]')?.childElementCount).toBeGreaterThan(0);
+    expect(texts[0]?.querySelector('[data-ac="turn-actions"]')?.childElementCount ?? 0).toBe(0);
+  });
+
+  it("a call that never started still shows the text after it, at the end of the turn", async () => {
+    ui = await mountChatView();
+    ui.emit({ type: "agent_start" });
+    ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+    ui.emit({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "Trying:" }, { type: "toolCall", id: "n1", name: "read", arguments: {} }, { type: "text", text: "If that fails, tell me." }],
+      },
+    });
+    ui.emit({ type: "agent_end" });
+    await settle();
+    expect(order()).toEqual(["text:Trying:", "text:If that fails, tell me."]);
+  });
+});
+
 describe("U4 #2/#3: a thought row is a head, not a clipped trace", () => {
   it("folded: bold Thought and its time, no trace text; a click opens the trace", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });

@@ -380,7 +380,7 @@ export class ChatTurn {
         if (event.message.role === "assistant") transcript.finalizeBubble(event.message);
         break;
       case "tool_execution_start":
-        transcript.ensureBubble().startStep(event.toolCallId, event.toolName, safeJson(event.args));
+        transcript.startStep(event.toolCallId, event.toolName, safeJson(event.args));
         break;
       case "tool_execution_update":
         transcript.ensureBubble().updateStep(event.toolCallId, event.partialResult);

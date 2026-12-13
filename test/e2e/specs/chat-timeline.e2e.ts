@@ -96,6 +96,30 @@ describe("chat timeline U4-A", function () {
     expect(await readLastTurnOrder()).toEqual(expected);
   });
 
+  it("text after a tool call in the same message sits below that call's row, live and after a re-render", async function () {
+    await installScriptedTurns([
+      mixedTurn("after-1", [
+        { text: "AFTER-LEAD read one:" },
+        { id: "after-r1", name: "read", args: { path: NOTES[0] } },
+        { text: "AFTER-TAIL read two:" },
+        { id: "after-r2", name: "read", args: { path: NOTES[1] } },
+      ]),
+      textTurn("after-2", "AFTER-END both read."),
+    ]);
+    await submitComposer("read both notes in one go");
+    await waitForTranscript("AFTER-END both read.");
+    await waitForIdle();
+    const expected = ["text:AFTER-LEAD read one:", "step:Read", "text:AFTER-TAIL read two:", "step:Read", "text:AFTER-END both read."];
+    expect(await readLastTurnOrder()).toEqual(expected);
+
+    await browser.executeObsidian(({ app }) => {
+      const leaf = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0];
+      const view = leaf?.view as unknown as { renderTranscript: (m: unknown[]) => void; service: { getMessages: () => unknown[] } };
+      view.renderTranscript(view.service.getMessages());
+    });
+    expect(await readLastTurnOrder()).toEqual(expected);
+  });
+
   it("U4 #2 #3: a thought row is one head (Thought + time), nothing clipped, nothing overlapping", async function () {
     await installScriptedTurns([
       turn("t1", [

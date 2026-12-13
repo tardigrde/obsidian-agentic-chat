@@ -128,5 +128,14 @@
     "path": "src/ui/transcript-view.ts",
     "old": "    if (!report) return false;\n    this.finishTurn();\n",
     "new": "    if (!report) return false;\n"
+  },
+  {
+    "id": "UI-text-after-call-above-row",
+    "claim": "NONE",
+    "bug": "Text a model writes after a tool call in the same message renders above that call's row, so the transcript reads out of order.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    const { lead: text, after } = textAroundToolCalls(message);",
+    "new": "    const { lead: text, after } = { lead: messageText(message), after: new Map<string, string>() };",
+    "fix": "3a08286d (#593 follow-up)"
   }
 ]

@@ -43,6 +43,27 @@ export function messageText(message: AgentMessage): string {
     .join("");
 }
 
+/**
+ * An assistant message's text split around its tool calls: the text before the
+ * first call, and the text after each call (keyed by that call's id). With no
+ * text after a call, `lead` is the whole text, as `messageText` gives it.
+ */
+export function textAroundToolCalls(message: AgentMessage): { lead: string; after: Map<string, string> } {
+  const after = new Map<string, string>();
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === "string") return { lead: content, after };
+  let lead = "";
+  let lastCall: string | null = null;
+  for (const block of contentBlocks(message)) {
+    if (block.type === "toolCall") lastCall = stringFromPrimitive(block.id);
+    else if (block.type !== "text") continue;
+    else if (lastCall === null) lead += stringFromPrimitive(block.text);
+    else after.set(lastCall, (after.get(lastCall) ?? "") + stringFromPrimitive(block.text));
+  }
+  for (const [id, text] of after) if (!text.trim()) after.delete(id);
+  return { lead, after };
+}
+
 /** Concatenated reasoning/thinking text of an assistant message. */
 export function thinkingText(message: AgentMessage): string {
   return contentBlocks(message)
