@@ -16,6 +16,7 @@ export type ProbeSettings = {
   provider?: string;
   openrouterApiKey?: string;
   openaiCompatibleApiKey?: string;
+  openaiCompatibleApiFormat?: string;
   openaiCompatibleBaseUrl?: string;
   openaiCompatibleModel?: string;
   approval?: { perTool?: Record<string, string> };
