@@ -30,7 +30,6 @@ const EXPLORER: Subagent = { name: "explorer", description: "Read-only explorer"
 
 interface Setup {
   mode: AgentMode;
-  mutating: ApprovalPolicy;
   perTool?: ApprovalPolicy;
   server?: ApprovalPolicy;
 }
@@ -39,7 +38,7 @@ function settingsFor(tool: string, setup: Setup): AgenticChatSettings {
   return {
     ...DEFAULT_SETTINGS,
     web: { ...DEFAULT_SETTINGS.web, enabled: true },
-    approval: { mutating: setup.mutating, perTool: setup.perTool ? { [tool]: setup.perTool } : {} },
+    approval: { perTool: setup.perTool ? { [tool]: setup.perTool } : {} },
     plugins: {
       ...DEFAULT_SETTINGS.plugins,
       mcpState: setup.server ? { docs: createMcpServerState("docs", { enabled: true, approval: setup.server }) } : {},
@@ -49,18 +48,18 @@ function settingsFor(tool: string, setup: Setup): AgenticChatSettings {
 
 describe("isToolDenied", () => {
   const cases: Array<[string, string, Setup, boolean]> = [
-    ["read is never denied by the mutating default", "read", { mode: "safe", mutating: "deny" }, false],
-    ["write follows the mutating default in Safe", "write", { mode: "safe", mutating: "deny" }, true],
-    ["YOLO lifts a mutating Ask", "write", { mode: "yolo", mutating: "ask" }, false],
-    ["a global mutating Deny holds in YOLO", "write", { mode: "yolo", mutating: "deny" }, true],
-    ["a per-tool deny wins in YOLO", "write", { mode: "yolo", mutating: "allow", perTool: "deny" }, true],
-    ["a per-tool deny hides a read tool", "read", { mode: "safe", mutating: "allow", perTool: "deny" }, true],
-    ["an MCP server set to Deny hides its tools", "mcp__docs__search", { mode: "safe", mutating: "allow", server: "deny" }, true],
-    ["an MCP server Deny holds in YOLO", "mcp__docs__search", { mode: "yolo", mutating: "allow", server: "deny" }, true],
-    ["an MCP per-tool Allow beats a server Deny", "mcp__docs__search", { mode: "safe", mutating: "allow", server: "deny", perTool: "allow" }, false],
-    ["an MCP per-tool Deny beats a server Allow", "mcp__docs__search", { mode: "safe", mutating: "allow", server: "allow", perTool: "deny" }, true],
-    ["subagent per-tool Deny hides it", "subagent", { mode: "yolo", mutating: "allow", perTool: "deny" }, true],
-    ["subagent ignores the mutating default", "subagent", { mode: "safe", mutating: "deny" }, false],
+    ["read is never denied without a row", "read", { mode: "safe" }, false],
+    ["write is not denied without a row in Safe (it asks)", "write", { mode: "safe" }, false],
+    ["YOLO lifts a mutating Ask", "write", { mode: "yolo" }, false],
+    ["a per-tool Deny on write holds in Safe", "write", { mode: "safe", perTool: "deny" }, true],
+    ["a per-tool deny wins in YOLO", "write", { mode: "yolo", perTool: "deny" }, true],
+    ["a per-tool deny hides a read tool", "read", { mode: "safe", perTool: "deny" }, true],
+    ["an MCP server set to Deny hides its tools", "mcp__docs__search", { mode: "safe", server: "deny" }, true],
+    ["an MCP server Deny holds in YOLO", "mcp__docs__search", { mode: "yolo", server: "deny" }, true],
+    ["an MCP per-tool Allow beats a server Deny", "mcp__docs__search", { mode: "safe", server: "deny", perTool: "allow" }, false],
+    ["an MCP per-tool Deny beats a server Allow", "mcp__docs__search", { mode: "safe", server: "allow", perTool: "deny" }, true],
+    ["subagent per-tool Deny hides it", "subagent", { mode: "yolo", perTool: "deny" }, true],
+    ["subagent is not denied without a row", "subagent", { mode: "safe" }, false],
   ];
   for (const [name, tool, setup, denied] of cases) {
     it(name, () => {
@@ -105,10 +104,8 @@ describe("the tool list and the gate agree on deny", () => {
   const policies: Array<ApprovalPolicy | undefined> = [undefined, "allow", "ask", "deny"];
   const setups: Setup[] = [];
   for (const mode of ["safe", "yolo"] as const) {
-    for (const mutating of ["allow", "ask", "deny"] as const) {
-      for (const perTool of policies) {
-        for (const server of policies) setups.push({ mode, mutating, perTool, server });
-      }
+    for (const perTool of policies) {
+      for (const server of policies) setups.push({ mode, perTool, server });
     }
   }
 
@@ -160,7 +157,7 @@ describe("the system prompt names only tools the model has", () => {
   // `search_tools`) are in the prompt, so both are covered.
   for (const denied of everyTool.filter((name) => !name.startsWith("mcp__"))) {
     it(`does not name ${denied} once it is denied`, () => {
-      const settings: AgenticChatSettings = { ...webOn, approval: { mutating: "ask", perTool: { [denied]: "deny" } } };
+      const settings: AgenticChatSettings = { ...webOn, approval: { perTool: { [denied]: "deny" } } };
       const tools = build(settings);
       const prompt = composeAgentSystemPrompt(
         settings,

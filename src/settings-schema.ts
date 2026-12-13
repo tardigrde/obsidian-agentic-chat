@@ -8,7 +8,8 @@ import {
   type PrivacySettings,
   type ProviderId,
 } from "./llm/models";
-import type { ApprovalSettings } from "./agent/approval";
+import { APPROVAL_POLICIES, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
+import { MUTATING_TOOLS } from "./tools/tool-contracts";
 import { isShippedSystemPrompt } from "./agent/past-default-prompts";
 import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
 import { isRecord } from "./utils/records";
@@ -254,6 +255,8 @@ interface RetiredSetting {
   readonly deprecate?: () => void;
   /** User-facing notices for the stored value; called only when the key is present. */
   readonly notice?: (value: unknown) => string[];
+  /** Carries the stored value into current keys of `root` (a copy) before the key is dropped. */
+  readonly migrate?: (value: unknown, root: Record<string, unknown>) => void;
 }
 
 const retiredKey = (): void => deprecated("settings-retired-keys");
@@ -266,6 +269,21 @@ const RETIRED_MODE_LABELS: Readonly<Record<string, string>> = { plan: "Plan", as
  * load and the upgrade notices.
  */
 const RETIRED_SETTINGS: readonly RetiredSetting[] = [
+  {
+    // The global "Before mutating tools" policy (ADR 0017). Its deny becomes rows; its allow asks.
+    path: "approval.mutating",
+    deprecate: () => deprecated("settings-approval-global-policy"),
+    migrate: (value, root) => {
+      if (value === "deny") denyEveryChangeByRow(root);
+    },
+    notice: (value) =>
+      value === "allow"
+        ? [
+            '"Allow automatically" for vault changes was removed. Changes now ask in Safe mode. To stop the question ' +
+              "for a tool, set its row to Allow in Settings → Agent → Per-tool overrides, or switch the chat to YOLO.",
+          ]
+        : [],
+  },
   {
     path: "approval.workingDirs",
     deprecate: () => deprecated("settings-approval-working-dirs"),
@@ -352,6 +370,23 @@ const RETIRED_SETTINGS: readonly RetiredSetting[] = [
   ].map((path): RetiredSetting => ({ path, deprecate: retiredKey })),
 ];
 
+/**
+ * What a stored global Deny refused, as rows: a Deny on every built-in change
+ * tool without its own row, and on every MCP server. A per-tool row won over the
+ * global Deny and a server row did not, so every call gets the same answer.
+ */
+function denyEveryChangeByRow(root: Record<string, unknown>): void {
+  const approval = root.approval;
+  if (!isRecord(approval)) return;
+  const perTool = isRecord(approval.perTool) ? approval.perTool : (approval.perTool = {});
+  for (const tool of MUTATING_TOOLS) {
+    if (!APPROVAL_POLICIES.includes(perTool[tool] as ApprovalPolicy)) perTool[tool] = "deny";
+  }
+  const plugins = root.plugins;
+  const servers = isRecord(plugins) && isRecord(plugins.mcpState) ? Object.values(plugins.mcpState) : [];
+  for (const server of servers) if (isRecord(server)) server.approval = "deny";
+}
+
 /** The parent object of a dotted path and the leaf key, or undefined when a part is missing. */
 function settingParent(target: unknown, path: string): { parent: Record<string, unknown>; leaf: string } | undefined {
   const parts = path.split(".");
@@ -375,6 +410,7 @@ function dropRetiredSettingKeys(stored: Record<string, unknown> | null | undefin
   for (const retired of RETIRED_SETTINGS) {
     const found = settingParent(remaining, retired.path);
     if (!found) continue;
+    retired.migrate?.(found.parent[found.leaf], remaining);
     delete found.parent[found.leaf];
     dropped.push(retired);
   }

@@ -43,11 +43,14 @@ working until then; `/doctor` lists every legacy path the current load used.
 `test/fixtures/contract/1.x.json`:
 
 - a name in the snapshot that is gone fails, unless an `alias` entry in
-  `src/deprecations.ts` lists it (as `<group>:<name>`) and keeps it working;
+  `src/deprecations.ts` lists it (as `<group>:<name>`) and keeps it working, or
+  a `migration` entry lists it and rewrites it on load (a retired settings key or
+  stored value, with the test that shows the rewrite);
 - a new name fails until you record it:
   `CONTRACT_UPDATE=1 npm test -- test/unit/settings/contract.test.ts`, then commit the
   snapshot;
-- every stored setting value a user could pick must load unchanged.
+- every stored setting value a user could pick must load unchanged, unless a
+  `migration` entry lists it.
 
 `test/acceptance/upgrade-fixtures.test.ts` loads the data each release wrote
 (`test/fixtures/releases/<version>/`).

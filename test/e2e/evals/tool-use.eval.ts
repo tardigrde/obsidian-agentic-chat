@@ -128,7 +128,7 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     if (plan.mcpFixtureUrl) await resetMcpFixture(plan.mcpFixtureUrl);
     await seedVault(evalCase.seed.files, evalCase.seed.binaryFiles);
     // The plan already resolved the per-case pin, so this is the level to use.
-    await applyCaseSettings(evalCase.settings ?? {}, evalCase.thinkingLevel ?? plan.thinkingLevel);
+    await applyCaseSettings(evalCase.settings ?? {}, evalCase.thinkingLevel ?? plan.thinkingLevel, evalCase.mode ?? "yolo");
     // A case that seeds a plugin package (for example a vault skill) needs a
     // reload before the catalog picks it up; settings were applied above.
     if (Object.keys(evalCase.seed.files).some((path) => path.startsWith(".agentic-plugins/"))) {
@@ -320,8 +320,8 @@ async function installEvalTemperature(): Promise<void> {
  * assigns raw settings, so every field the client reads must be present
  * (compare `test/e2e/live/mcp-live.e2e.ts`). The MCP endpoint policy allows
  * plain http for loopback hosts, so no eval-only SSRF hook is needed here.
- * `approval: "allow"` matches the eval's blanket mutating allow: an "ask"
- * default would open a modal and block the turn.
+ * `approval: "allow"` matches the eval's YOLO default: an "ask" server would
+ * open an approval card and block the turn (YOLO lifts only a row-less ask).
  */
 function fixtureMcpServer(url: string): McpServerSettings {
   return {
@@ -398,7 +398,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
       openaiCompatibleModel: string;
       openaiCompatibleApiFormat: string;
       ignoredGlobs: string;
-      approval: { mutating: string; perTool: Record<string, string> };
+      approval: { perTool: Record<string, string> };
       privacy: { allowFallbacks: boolean; denyDataCollection: boolean; requireZDR: boolean };
       web: { enabled: boolean };
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
@@ -419,10 +419,9 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
     }
     // Sampling is fixed in the plugin now. The reasoning level comes from the
     // plan, per run (see applyCaseSettings), so a comparison names the level it used.
-    settings.approval.mutating = "allow";
-    // The eval vault is synthetic. Recursive deletes still ask even under a
-    // blanket allow, and the approval card would block the stop button and
-    // hang the turn. A per-tool allow lets the run finish; the checks, not a
+    // The eval runs in YOLO (applyCaseSettings). The eval vault is synthetic.
+    // Recursive deletes still ask even in YOLO, and the approval card would
+    // block the stop button and hang the turn. A per-tool allow lets the run finish; the checks, not a
     // modal, decide whether the delete was right.
     settings.approval.perTool = { delete: "allow" };
     // The eval vault holds no private data, so provider privacy filters add
@@ -490,11 +489,12 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
 async function applyCaseSettings(
   caseSettings: NonNullable<ToolUseCase["settings"]>,
   thinkingLevel: string,
+  mode: "safe" | "yolo",
 ): Promise<void> {
   await browser.executeObsidian(async ({ app }, payload) => {
     const plugin = (app as unknown as {
       plugins?: {
-        plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }>;
+        plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void>; setMode?: (mode: string) => boolean }>;
       };
     }).plugins?.plugins?.[payload.pluginId];
     if (!plugin?.settings) throw new Error("agentic-chat plugin not found");
@@ -512,7 +512,9 @@ async function applyCaseSettings(
     }
     settings.thinkingLevel = payload.thinkingLevel;
     await plugin.saveSettings?.();
-  }, { pluginId: PLUGIN_ID, base: baseSettings, caseSettings, thinkingLevel });
+    // The mode is runtime only (ADR 0017): YOLO unless the case wants cards.
+    plugin.setMode?.(payload.mode);
+  }, { pluginId: PLUGIN_ID, base: baseSettings, caseSettings, thinkingLevel, mode });
 }
 
 /** Replace the whole vault content (not `.obsidian`) with the case seed. */

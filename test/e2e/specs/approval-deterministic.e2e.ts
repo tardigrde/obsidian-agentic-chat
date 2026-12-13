@@ -8,7 +8,7 @@ import { closeGateway, useGateway } from "../support/wire";
 /** A fresh gateway for one test: the next requests get these turns in order. The chat keeps running. */
 let gateway: FakeGateway;
 async function turns(list: GatewayTurn[]): Promise<void> {
-  gateway = await useGateway(list, { approval: "ask", newConversation: false });
+  gateway = await useGateway(list, { newConversation: false });
 }
 
 const WRITE_NOTE_PATH = "E2E-Deterministic-Write.md";
@@ -46,19 +46,18 @@ async function cleanupNotes(): Promise<void> {
   ]);
 }
 
-async function setApproval(mutating: "allow" | "ask" | "deny"): Promise<void> {
-  await browser.executeObsidian(async ({ app }, next) => {
+/** No per-tool rows and Safe mode: every change asks. */
+async function askForEveryChange(): Promise<void> {
+  await browser.executeObsidian(async ({ app }) => {
     const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
+      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void>; setMode?: (mode: string) => boolean }> };
     }).plugins?.plugins?.["agentic-chat"];
     if (!plugin?.settings) throw new Error("agentic-chat plugin not found");
-    const settings = plugin.settings as {
-      approval: { mutating: string; perTool: Record<string, string> };
-    };
-    settings.approval.mutating = next.mutating;
+    const settings = plugin.settings as { approval: { perTool: Record<string, string> } };
     settings.approval.perTool = {};
     await plugin.saveSettings?.();
-  }, { mutating });
+    plugin.setMode?.("safe");
+  });
 }
 
 async function perToolApproval(toolName: string): Promise<string | undefined> {
@@ -331,7 +330,7 @@ describe("agentic-chat deterministic approvals", function () {
       tool("delete", { path: EMPTY_FOLDER_PATH }, { id: "e2e-delete-empty-folder" }),
       text("Deleted the empty folder."),
     ]);
-    await setApproval("ask");
+    await askForEveryChange();
     await browser.executeObsidian(async ({ app }, path) => {
       if (!app.vault.getAbstractFileByPath(path)) await app.vault.createFolder(path);
     }, EMPTY_FOLDER_PATH);
@@ -355,7 +354,7 @@ describe("agentic-chat deterministic approvals", function () {
       }, { id: "e2e-stop-approval" }),
       text("This turn should not run."),
     ]);
-    await setApproval("ask");
+    await askForEveryChange();
     await sendPrompt("scripted write that will be stopped");
 
     await waitForApproval();
@@ -384,7 +383,7 @@ describe("agentic-chat deterministic approvals", function () {
       tool("write", { path: DENIED_NOTE_PATH, content: "should not be written" }, { id: "e2e-esc-deny" }),
       text("Denied by Esc."),
     ]);
-    await setApproval("ask");
+    await askForEveryChange();
     await sendPrompt("scripted enter allow");
     await waitForApproval();
     // The card takes focus when the composer is empty.
@@ -427,7 +426,7 @@ describe("path rules before approval", function () {
   before(async function () {
     gateway = await useGateway(
       [tool("write", { path: "../outside.md", content: "x" }, { id: "call-outside" }), text("Not written.")],
-      { approval: "ask", newConversation: false },
+      { newConversation: false },
     );
   });
 

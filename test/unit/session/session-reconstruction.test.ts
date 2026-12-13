@@ -178,7 +178,7 @@ describe("exact-once persistence (WeakSet de-dupe)", () => {
     const settings: AgenticChatSettings = {
       ...DEFAULT_SETTINGS,
       openrouterApiKey: "test-key",
-      approval: { ...DEFAULT_SETTINGS.approval, mutating: "allow", perTool: { write: "deny" } },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: { write: "deny" } },
     };
     const adapter = new MemoryAdapter();
     const sessionManager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());

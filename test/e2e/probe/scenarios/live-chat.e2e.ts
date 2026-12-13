@@ -49,7 +49,7 @@ describe("probe: live chat", function () {
       openaiCompatibleApiKey: apiKey,
       openaiCompatibleBaseUrl: baseUrl,
       openaiCompatibleModel: model,
-      approval: { mutating: "ask", perTool: {} },
+      approval: { perTool: {} },
     });
     await openChat();
   });

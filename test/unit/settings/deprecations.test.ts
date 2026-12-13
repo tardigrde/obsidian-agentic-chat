@@ -31,9 +31,9 @@ describe("deprecations", () => {
     expect([...sites.keys()].filter((id) => !ids.includes(id)), "deprecated() call with no entry").toEqual([]);
   });
 
-  it("names, for each alias, a test that uses every old name", () => {
+  it("names, for each alias or migration of contract names, a test that uses every old name", () => {
     for (const [id, entry] of Object.entries(DEPRECATIONS) as Array<[string, { kind: string; names?: readonly string[]; test?: string }]>) {
-      if (entry.kind !== "alias") continue;
+      if (entry.kind !== "alias" && entry.names === undefined) continue;
       expect(entry.names?.length, `${id}: an alias lists the names it keeps`).toBeGreaterThan(0);
       expect(entry.test, `${id}: an alias names the test that proves the old names still work`).toBeTruthy();
       const source = readFileSync(entry.test as string, "utf8");

@@ -188,7 +188,7 @@ describe("AgentRuntimeResourceState", () => {
   });
 
   it("builds the readout prompt like the turn prompt, with the turn's subagent tool (#541)", async () => {
-    const denySubagent = { ...settings(), approval: { mutating: "ask" as const, perTool: { subagent: "deny" as const } } };
+    const denySubagent = { ...settings(), approval: { perTool: { subagent: "deny" as const } } };
     const { state } = makeState(await seededApp(), denySubagent);
     await state.reload();
     const subagentTool = { name: "subagent", label: "subagent", description: "", parameters: {} } as unknown as AgentTool;
@@ -199,7 +199,7 @@ describe("AgentRuntimeResourceState", () => {
   });
 
   it("hides a denied deferred tool from the prompt catalog, search_tools, and a direct call (#541)", async () => {
-    const currentSettings = settings({ approval: { mutating: "ask", perTool: { import_document: "deny" } } });
+    const currentSettings = settings({ approval: { perTool: { import_document: "deny" } } });
     const { state } = makeState(await seededApp(), currentSettings, fakeStore());
     await state.reload();
     const turn = state.prepareTurn(currentSettings, "test/model");
@@ -216,8 +216,8 @@ describe("AgentRuntimeResourceState", () => {
     expect(state.getLoadedToolNames()).toEqual([]);
   });
 
-  it("keeps mutating tools hidden in YOLO when the global default is Deny (read-only mode)", async () => {
-    const currentSettings = settings({ approval: { mutating: "deny", perTool: {} } });
+  it("keeps a tool with a Deny row hidden in YOLO", async () => {
+    const currentSettings = settings({ approval: { perTool: { write: "deny" } } });
     let mode: AgentMode = "safe";
     const { state } = makeState(await seededApp(), currentSettings, fakeStore(), undefined, () => mode);
     await state.reload();

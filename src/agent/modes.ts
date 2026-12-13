@@ -1,15 +1,7 @@
-import { type ApprovalPolicy, type ApprovalSettings, resolvePolicy } from "./approval";
-
 /**
- * What the agent is *allowed to do* this turn — a preset over the approval system.
- * Distinct from skills (reusable capabilities).
- *
- * - `safe`  — honor the configured approval policy (per-tool overrides + `approval.mutating`).
- * - `yolo`  — session master auto-approve: a mutating `"ask"` becomes `"allow"`.
- *             A global `"deny"` (read-only mode) and an explicit per-tool
- *             `"ask"` or `"deny"` still win.
- *
- * Precedence: per-tool override > global deny > slider (yolo) > settings default.
+ * The session posture, runtime only (ADR 0017). `safe` asks before a change;
+ * `yolo` does not. A row (per tool or per MCP server) always wins over the
+ * mode; the ladder is `resolveToolPolicy` in approval-policy.ts.
  */
 export type AgentMode = "safe" | "yolo";
 
@@ -28,38 +20,15 @@ export const MODES: Record<AgentMode, ModeDefinition> = {
     id: "safe",
     label: "Safe",
     icon: "shield-check",
-    description: "Honor your approval settings — mutating tools follow the configured gate.",
+    description: "Ask before every change, unless a tool's own row says otherwise.",
   },
   yolo: {
     id: "yolo",
     label: "YOLO",
     icon: "zap",
-    description: "Auto-approve mutating tools for this session (read-only mode, a per-tool Ask or Deny, and the recursive folder delete check still apply).",
+    description: "Auto-approve changes for this session (a per-tool or MCP server Ask or Deny, and the recursive folder delete check, still apply).",
   },
 };
-
-export interface ModeDecision {
-  policy: ApprovalPolicy;
-  /** Set when the mode itself forces a denial, so the gate can explain why to the model. */
-  reason?: string;
-}
-
-/**
- * Resolve how a tool call is gated under a mode. **YOLO** turns a mutating
- * `ask` into `allow`; a global `deny` (read-only mode) and per-tool overrides
- * still apply. **Safe** defers entirely to the configured approval policy.
- */
-export function resolveModePolicy(
-  mode: AgentMode,
-  approval: ApprovalSettings,
-  toolName: string,
-): ModeDecision {
-  // YOLO skips the questions, not the user's read-only choice: only a mutating
-  // "ask" becomes "allow". Per-tool overrides still take precedence.
-  const effective: ApprovalSettings =
-    mode === "yolo" && approval.mutating === "ask" ? { ...approval, mutating: "allow" } : approval;
-  return { policy: resolvePolicy(effective, toolName) };
-}
 
 /**
  * Single validation gate for every mode surface (settings dropdown,

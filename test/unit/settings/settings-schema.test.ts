@@ -4,6 +4,7 @@ import { fieldAt, forEachField, healField, normalizeWrite, UNREADABLE_TEXT } fro
 import { DEFAULT_SETTINGS, mergeSettings, settingsLoadProblems } from "../../../src/settings-schema";
 import { type FieldSpec, SETTINGS_SPEC } from "../../../src/settings-spec";
 import { isHostAllowedByAllowlist } from "../../../src/tools/web-allowlist";
+import { DEPRECATIONS } from "../../../src/deprecations";
 
 /**
  * #595: one settings schema (src/settings-spec.ts) for defaults, the load, the
@@ -30,7 +31,15 @@ function underMap(key: string): FieldSpec | undefined {
 
 describe("settings schema coverage", () => {
   it("has exactly one schema field, or one map owner, for every stored 1.x setting key", () => {
-    const uncovered = contract.settingKeys.filter((key) => !fieldAt(SETTINGS_SPEC, key) && !underMap(key));
+    // A key a migration entry reads and drops on load has no field any more.
+    const migrated = new Set(
+      Object.values(DEPRECATIONS as Record<string, { kind: string; names?: readonly string[] }>)
+        .filter((entry) => entry.kind === "migration")
+        .flatMap((entry) => entry.names ?? []),
+    );
+    const uncovered = contract.settingKeys.filter(
+      (key) => !fieldAt(SETTINGS_SPEC, key) && !underMap(key) && !migrated.has(`settingKeys:${key}`),
+    );
     expect(uncovered).toEqual([]);
   });
 

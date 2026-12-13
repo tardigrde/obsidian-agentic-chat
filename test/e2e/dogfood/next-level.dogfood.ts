@@ -31,6 +31,7 @@ const EMPTY_FOLDER_DELETE_PATH = "Generated/Empty Folder Delete";
 type SettingsPlugin = {
   settings?: Record<string, unknown>;
   saveSettings?: () => Promise<void>;
+  setMode?: (mode: string) => boolean;
 };
 
 function scriptedTurns(): ScriptedTurn[] {
@@ -232,18 +233,19 @@ async function configurePlugin(manifest: DogfoodManifest): Promise<boolean> {
       openrouterApiKey: string;
       mode: string;
       ignoredGlobs: string;
-      approval: { mutating: string; perTool: Record<string, string> };
+      approval: { perTool: Record<string, string> };
       web: { enabled: boolean };
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
     };
     settings.provider = "openrouter";
     settings.openrouterApiKey = "e2e-next-level-scripted-key";
     settings.ignoredGlobs = payload.ignoredGlobs.join("\n");
-    settings.approval.mutating = "allow";
     settings.approval.perTool = {};
     settings.web.enabled = false;
     settings.mcp = { enabled: false, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" };
     await plugin.saveSettings?.();
+    // The dogfood runs without approval cards: YOLO (runtime only, ADR 0017).
+    (plugin as { setMode?: (mode: string) => boolean }).setMode?.("yolo");
     return true;
   }, { pluginId: PLUGIN_ID, ignoredGlobs: manifest.ignoredGlobs });
 }
@@ -285,11 +287,11 @@ async function restoreSafeSettings(): Promise<void> {
     }).plugins?.plugins?.["agentic-chat"];
     if (!plugin?.settings) return;
     const settings = plugin.settings as {
-      approval: { mutating: string; perTool: Record<string, string> };
+      approval: { perTool: Record<string, string> };
     };
-    settings.approval.mutating = "allow";
     settings.approval.perTool = {};
     await plugin.saveSettings?.();
+    plugin.setMode?.("yolo");
   });
 }
 
@@ -306,6 +308,8 @@ async function reloadPlugin(): Promise<void> {
     }
     await pluginApi.disablePluginAndSave("agentic-chat");
     await pluginApi.enablePluginAndSave("agentic-chat");
+    // A start is always Safe; the dogfood keeps running without cards.
+    (app as unknown as { plugins?: { plugins?: Record<string, SettingsPlugin> } }).plugins?.plugins?.["agentic-chat"]?.setMode?.("yolo");
   });
   await openChat();
 }

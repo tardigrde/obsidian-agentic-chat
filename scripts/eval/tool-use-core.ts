@@ -107,6 +107,8 @@ export interface ToolUseCase {
   activeNote?: string;
   /** Scripted answers to approval cards, consumed in order. Absent: a card ends the run. */
   approvalAnswers?: Array<"allow" | "deny">;
+  /** The agent mode for this case. Absent: YOLO, the eval default, so changes run without a card. */
+  mode?: "safe" | "yolo";
   /** Wait for a subagent report after the turns before grading, when true. */
   expectSubagent?: boolean;
   checks: ToolUseCheck[];
@@ -869,7 +871,7 @@ function validateApprovalAnswers(
 
 const CASE_FIELDS: ReadonlySet<string> = new Set([
   "id", "prompt", "turns", "seed", "settings", "thinkingLevel", "activeNote",
-  "approvalAnswers", "expectSubagent", "checks", "expected",
+  "approvalAnswers", "mode", "expectSubagent", "checks", "expected",
 ]);
 
 function validateCase(input: unknown, index: number, problems: string[]): ToolUseCase | undefined {
@@ -932,6 +934,10 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     if (pathProblem) problems.push(`${at}.activeNote ${pathProblem}`);
   }
   const approvalAnswers = validateApprovalAnswers(evalCase.approvalAnswers, `${at}.approvalAnswers`, problems);
+  if (evalCase.mode !== undefined && evalCase.mode !== "safe" && evalCase.mode !== "yolo") {
+    problems.push(`${at}.mode must be "safe" or "yolo".`);
+  }
+  const mode = evalCase.mode === "safe" || evalCase.mode === "yolo" ? evalCase.mode : undefined;
   const expectSubagent = readOptionalBoolean(evalCase.expectSubagent, `${at}.expectSubagent`, problems);
   const settings = validateSettings(evalCase.settings, `${at}.settings`, problems);
   const thinkingLevel = readThinkingLevel(evalCase.thinkingLevel, `${at}.thinkingLevel`, problems);
@@ -981,6 +987,7 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
     ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(activeNote ? { activeNote } : {}),
     ...(approvalAnswers ? { approvalAnswers } : {}),
+    ...(mode ? { mode } : {}),
     ...(expectSubagent ? { expectSubagent } : {}),
     checks,
     ...(expected ? { expected } : {}),

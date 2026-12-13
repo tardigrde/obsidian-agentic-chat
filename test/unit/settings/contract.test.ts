@@ -25,7 +25,6 @@ const SETTING_VALUES: Record<string, readonly string[]> = {
   provider: ["openrouter", "ollama", "openai-compatible"],
   openaiCompatibleApiFormat: ["chat-completions", "responses"],
   thinkingLevel: ["default", "off", "minimal", "low", "medium", "high", "xhigh", "max"],
-  "approval.mutating": ["allow", "ask", "deny"],
   "web.searchProvider": ["tavily", "brave", "searxng"],
   "observability.backend": ["langfuse", "otlp"],
   "observability.payloadMode": ["metadata", "redacted-previews", "full-content"],
@@ -82,11 +81,11 @@ async function currentContract(): Promise<Contract> {
   };
 }
 
-/** Names an alias entry keeps working, as "<group>:<name>". */
+/** Names an alias entry keeps working, or a migration entry reads and rewrites on load, as "<group>:<name>". */
 function aliasNames(): Set<string> {
   return new Set(
     Object.values(DEPRECATIONS as Record<string, { kind: string; names?: readonly string[] }>)
-      .filter((entry) => entry.kind === "alias")
+      .filter((entry) => entry.kind === "alias" || entry.kind === "migration")
       .flatMap((entry) => entry.names ?? []),
   );
 }
@@ -104,7 +103,7 @@ describe("1.x contract", () => {
       for (const name of was) if (!now.has(name) && !aliases.has(`${group}:${name}`)) removed.push(`${group}:${name}`);
       for (const name of now) if (!was.has(name)) added.push(`${group}:${name}`);
     }
-    expect(removed, "a 1.x name was removed or renamed: keep it working and add an alias entry in src/deprecations.ts").toEqual([]);
+    expect(removed, "a 1.x name was removed or renamed: keep it working with an alias entry, or migrate it on load with a migration entry, in src/deprecations.ts").toEqual([]);
     // Update mode records additions only: a removal failed above, before any write.
     if (process.env.CONTRACT_UPDATE === "1" && added.length > 0) {
       const merged = Object.fromEntries(

@@ -328,8 +328,8 @@ async function approveIfPresent(timeoutMs: number, allowed: boolean): Promise<bo
   return false;
 }
 
-async function configureApproval(mutating: string, perTool: Record<string, string> = {}): Promise<void> {
-  await configurePlugin({ approval: { mutating, perTool } });
+async function configureApproval(perTool: Record<string, string> = {}): Promise<void> {
+  await configurePlugin({ approval: { perTool } });
 }
 
 // Read once while Obsidian answers; later calls (end-of-run checks, the
@@ -719,7 +719,7 @@ async function runSettingsPersistence(action: ChaosAction): Promise<void> {
 }
 
 async function runApprovalPaths(action: ChaosAction): Promise<void> {
-  await configureApproval("ask");
+  await configureApproval();
   try {
     const before = await renderedAssistantText();
     result.calls += 2;
@@ -745,7 +745,7 @@ async function runApprovalPaths(action: ChaosAction): Promise<void> {
     result.notes.push({ path: ALLOWED_NOTE, exists: true });
     void action;
   } finally {
-    await configureApproval("ask");
+    await configureApproval();
   }
 }
 
@@ -1103,7 +1103,7 @@ describe("chaos monkey live driver", function () {
         openaiCompatibleApiKey: plan.live ? apiKey : undefined,
         openaiCompatibleBaseUrl: plan.live ? (plan.pluginBaseUrl ?? plan.baseUrl) : undefined,
         openaiCompatibleModel: plan.live ? (plan.pluginModel ?? plan.model) : undefined,
-        approval: { mutating: "ask", perTool: {} },
+        approval: { perTool: {} },
         web: { enabled: false },
       });
       await openChat();
@@ -1131,7 +1131,7 @@ describe("chaos monkey live driver", function () {
       openaiCompatibleApiKey: plan.live ? apiKey : undefined,
       openaiCompatibleBaseUrl: plan.live ? (plan.pluginBaseUrl ?? plan.baseUrl) : undefined,
       openaiCompatibleModel: plan.live ? (plan.pluginModel ?? plan.model) : undefined,
-      approval: { mutating: "ask", perTool: {} },
+      approval: { perTool: {} },
       web: { enabled: false },
     });
     await openChat();

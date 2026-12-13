@@ -39,7 +39,7 @@ interface SettingsSnapshot {
   openaiCompatibleApiFormat: string;
   openaiCompatibleApiKey: string;
   openaiCompatibleModel: string;
-  approval: { mutating: string; perTool: Record<string, string> };
+  approval: { perTool: Record<string, string> };
   web: { enabled: boolean; searchProvider: string; searchApiKey: string; searxngUrl: string };
   observability: {
     enabled: boolean;
@@ -100,7 +100,7 @@ async function resetSettingsForUiSpec(): Promise<void> {
       openaiCompatibleApiFormat: string;
       openaiCompatibleApiKey: string;
       openaiCompatibleModel: string;
-      approval: { mutating: string; perTool: Record<string, string> };
+      approval: { perTool: Record<string, string> };
       web: { enabled: boolean; searchProvider: string; searchApiKeySecretId: string; searchApiKey: string; searxngUrl: string; allowedHosts: string };
       observability: {
         enabled: boolean;
@@ -133,7 +133,7 @@ async function resetSettingsForUiSpec(): Promise<void> {
     settings.openaiCompatibleApiFormat = "chat-completions";
     settings.openaiCompatibleApiKey = "";
     settings.openaiCompatibleModel = "";
-    settings.approval = { mutating: "ask", perTool: {} };
+    settings.approval = { perTool: {} };
     settings.web = {
       enabled: false,
       searchProvider: "tavily",
@@ -360,7 +360,6 @@ describe("agentic-chat settings UI", function () {
   it("shows one approval row per tool with the real default label", async function () {
     this.timeout(15_000);
     await selectSettingsTab("Agent");
-    await setSettingSelect("Before mutating tools", "ask");
     await waitForSetting("Search tools");
 
     const labels = TOOL_CATALOG.map((entry) => entry.label);
@@ -424,18 +423,20 @@ describe("agentic-chat settings UI", function () {
 
   it("removes the working-directory section and still saves approval controls", async function () {
     await selectSettingsTab("Agent");
-    await waitForSetting("Before mutating tools");
+    await waitForSetting("Write file");
 
     const body = await readSettingsBodyText();
     expect(body).not.toContain("Working directories");
     expect(body).not.toContain("Add folder");
+    // ADR 0017: no global policy row; the rows and the mode decide.
+    expect(body).not.toContain("Before mutating tools");
 
-    await setSettingSelect("Before mutating tools", "deny");
     await setSettingSelect("Write file", "ask");
+    await setSettingSelect("Delete file or folder", "deny");
 
     await waitForAgenticChatSetting((settings) => {
       const snapshot = settings as unknown as SettingsSnapshot;
-      return snapshot.approval.mutating === "deny" && snapshot.approval.perTool.write === "ask";
+      return snapshot.approval.perTool.write === "ask" && snapshot.approval.perTool.delete === "deny" && !("mutating" in snapshot.approval);
     }, "Approval settings were not persisted from the settings UI");
   });
 
@@ -854,7 +855,7 @@ describe("agentic-chat settings UI", function () {
     await waitForSetting("Base URL");
     await setSettingText("Base URL", "https://llm.example/api");
     await selectSettingsTab("Agent");
-    await setSettingSelect("Before mutating tools", "deny");
+    await setSettingSelect("Write file", "deny");
     await setSettingText("Cost alert (USD)", "3.5");
     await selectSettingsTab("Advanced");
     await setSettingText("Plugins folder", ".agentic-plugins-e2e");
@@ -865,7 +866,7 @@ describe("agentic-chat settings UI", function () {
       };
       return (
         snapshot.openaiCompatibleBaseUrl === "https://llm.example/api" &&
-        snapshot.approval.mutating === "deny" &&
+        snapshot.approval.perTool.write === "deny" &&
         snapshot.notifications.costAlertUsd === 3.5 &&
         snapshot.plugins.folder === ".agentic-plugins-e2e"
       );
@@ -877,7 +878,7 @@ describe("agentic-chat settings UI", function () {
     expect(await readSettingText("Base URL")).toBe("https://llm.example/api");
 
     await selectSettingsTab("Agent");
-    expect(await readSettingSelect("Before mutating tools")).toBe("deny");
+    expect(await readSettingSelect("Write file")).toBe("deny");
     expect(await readSettingText("Cost alert (USD)")).toBe("3.5");
 
     await selectSettingsTab("Advanced");

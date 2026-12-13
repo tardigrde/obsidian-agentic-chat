@@ -78,7 +78,7 @@ describe("mergeSettings — retired working directories", () => {
     const merged = mergeSettings({
       approval: { mutating: "ask", perTool: { write: "allow" }, workingDirs: ["Notes", "Work"] },
     } as unknown as Partial<AgenticChatSettings>);
-    expect(merged.approval).toEqual({ mutating: "ask", perTool: { write: "allow" } });
+    expect(merged.approval).toEqual({ perTool: { write: "allow" } });
     expect("workingDirs" in merged.approval).toBe(false);
     expect(JSON.stringify(merged)).not.toContain("workingDirs");
   });
@@ -89,16 +89,15 @@ describe("mergeSettings — retired working directories", () => {
       const merged = mergeSettings({
         approval: { mutating: "ask", perTool: {}, workingDirs },
       } as unknown as Partial<AgenticChatSettings>);
-      expect(merged.approval.mutating).toBe("ask");
-      expect("workingDirs" in merged.approval).toBe(false);
+      expect(merged.approval).toEqual({ perTool: {} });
     }
   });
 
-  it("keeps the approval policy and per-tool map while dropping workingDirs", () => {
+  it("keeps the per-tool map while dropping workingDirs", () => {
     const merged = mergeSettings({
-      approval: { mutating: "deny", perTool: { write: "ask" } },
+      approval: { perTool: { write: "ask" }, workingDirs: ["Notes"] },
     } as unknown as Partial<AgenticChatSettings>);
-    expect(merged.approval).toEqual({ mutating: "deny", perTool: { write: "ask" } });
+    expect(merged.approval).toEqual({ perTool: { write: "ask" } });
   });
 });
 
@@ -511,7 +510,6 @@ describe("mergeSettings — MCP", () => {
   it("rebases MCP per-tool approvals and secret refs when a server id changes", () => {
     const settings = mergeSettings({
       approval: {
-        mutating: "ask",
         perTool: {
           mcp__docs__resolve_library_id: "allow",
           mcp__docs__resolve_library_id_2: "deny",
@@ -566,7 +564,6 @@ describe("mergeSettings — MCP", () => {
   it("clears MCP per-tool approvals and cached tools when an endpoint changes", () => {
     const settings = mergeSettings({
       approval: {
-        mutating: "ask",
         perTool: {
           mcp__docs__search: "allow",
           write: "ask",
@@ -588,7 +585,6 @@ describe("mergeSettings — MCP", () => {
   it("clears MCP credentials when endpoint edits pass through invalid URLs", () => {
     const settings = mergeSettings({
       approval: {
-        mutating: "ask",
         perTool: { mcp__docs__search: "allow" },
       },
     });

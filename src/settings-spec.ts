@@ -5,7 +5,7 @@
 // `satisfies SpecOf<AgenticChatSettings>` below keeps the two in step.
 
 import { DEFAULT_PLUGINS_FOLDER, THINKING_CHOICE_ORDER } from "./constants";
-import { APPROVAL_POLICIES, DEFAULT_APPROVAL_SETTINGS, healPerToolMap } from "./agent/approval";
+import { healPerToolMap } from "./agent/approval";
 import { emptySpendLedger, healSpendLedger } from "./agent/spend-ledger";
 import { DEFAULT_OLLAMA_BASE_URL, DEFAULT_OPENAI_COMPATIBLE_BASE_URL, OPENAI_COMPATIBLE_API_FORMATS, PROVIDERS } from "./llm/models";
 import { healMcpServerStateMap } from "./mcp/settings";
@@ -226,7 +226,6 @@ export const SETTINGS_SPEC = {
     allowFallbacks: { kind: "bool", default: true, doc: true },
   },
   approval: {
-    mutating: { kind: "enum", values: APPROVAL_POLICIES, default: DEFAULT_APPROVAL_SETTINGS.mutating, redraw: true, doc: true },
     perTool: { kind: "map", heal: healPerToolMap, default: () => ({}) },
   },
   plugins: {

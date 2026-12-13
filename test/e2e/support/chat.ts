@@ -75,28 +75,30 @@ export async function waitForIdle(timeout = 10_000): Promise<void> {
   });
 }
 
-/** Scripted provider with a fake key, Safe mode, and the given approval policy. */
-export async function configureScriptedPlugin(mutating: "allow" | "ask" | "deny" = "ask"): Promise<void> {
-  const ok = await browser.executeObsidian(async ({ app }, policy) => {
+/**
+ * Scripted provider with a fake key, no per-tool rows, and the given mode: Safe
+ * asks before a change, YOLO runs it without a card (ADR 0017).
+ */
+export async function configureScriptedPlugin(mode: "safe" | "yolo" = "safe"): Promise<void> {
+  const ok = await browser.executeObsidian(async ({ app }, target) => {
     const plugin = (app as unknown as {
-      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void> }> };
+      plugins?: { plugins?: Record<string, { settings?: Record<string, unknown>; saveSettings?: () => Promise<void>; setMode?: (mode: string) => boolean }> };
     }).plugins?.plugins?.["agentic-chat"];
     if (!plugin?.settings) return false;
     const settings = plugin.settings as {
       provider: string;
       openrouterApiKey: string;
-      mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
+      approval: { perTool: Record<string, string> };
       web: { enabled: boolean };
     };
     settings.provider = "openrouter";
     settings.openrouterApiKey = "e2e-scripted-key";
-    settings.approval.mutating = policy;
     settings.approval.perTool = {};
     settings.web.enabled = false;
     await plugin.saveSettings?.();
+    plugin.setMode?.(target);
     return true;
-  }, mutating);
+  }, mode);
   if (!ok) throw new Error("agentic-chat plugin not found in the test vault");
 }
 

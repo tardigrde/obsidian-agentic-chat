@@ -28,7 +28,7 @@ describe("private content (U4 #11)", () => {
         replayToolCallTurn("w1", "write", { path: "Private/plan.md", content: "secret" }),
         replayTextTurn("I cannot write there; it is private."),
       ],
-      settings: { ignoredGlobs: "Private/", approval: { mutating: "ask", perTool: {} } },
+      settings: { ignoredGlobs: "Private/", approval: { perTool: {} } },
     });
     await ui.send("write my plan into Private/plan.md");
     await settle();

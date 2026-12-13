@@ -6,7 +6,7 @@ describe("a moved MCP endpoint", () => {
   it("loses its server allow and its per-tool allows", () => {
     const settings = {
       plugins: { mcpState: { docs: createMcpServerState("docs", { approval: "allow", lastUrl: "https://a.example/mcp" }) } },
-      approval: { mutating: "ask" as const, perTool: { mcp__docs__search: "allow" as const } },
+      approval: { perTool: { mcp__docs__search: "allow" as const } },
     };
     expect(reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://b.example/mcp" }])).toBe(true);
     expect(settings.plugins.mcpState.docs.approval).toBe("ask");

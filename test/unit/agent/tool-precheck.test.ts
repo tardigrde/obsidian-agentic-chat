@@ -27,7 +27,7 @@ async function setup(perTool: Record<string, "allow" | "ask" | "deny"> = {}) {
   const requests: ToolApprovalRequest[] = [];
   const controller = new AgentToolCallController({
     app,
-    getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k", approval: { mutating: "ask", perTool } }),
+    getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k", approval: { perTool } }),
     recordApproval: (input) => void audits.push({ decision: input.decision, toolName: input.toolName }),
     confirmToolCall: async (request) => {
       requests.push(request);

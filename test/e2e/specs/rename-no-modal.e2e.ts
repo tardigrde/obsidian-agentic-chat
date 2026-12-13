@@ -83,7 +83,7 @@ describe("agentic-chat rename without link modal", function () {
   let gateway: FakeGateway;
 
   before(async function () {
-    gateway = await useGateway([tool("rename", { path: OLD_PATH, newPath: NEW_PATH }, { id: "e2e-rename" }), text("Renamed.")], { approval: "allow" });
+    gateway = await useGateway([tool("rename", { path: OLD_PATH, newPath: NEW_PATH }, { id: "e2e-rename" }), text("Renamed.")], { mode: "yolo" });
   });
 
   after(async function () {

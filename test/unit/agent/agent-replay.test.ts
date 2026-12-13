@@ -7,7 +7,7 @@ describe("AgentService replay harness", () => {
   it("hides a denied tool from the model, says so in the prompt, and persists a stray call", async () => {
     const result = await runAgentReplay({
       prompt: "Create note.md",
-      settings: { mode: "safe", approval: { mutating: "allow", perTool: { write: "deny" } } },
+      settings: { mode: "safe", approval: { perTool: { write: "deny" } } },
       turns: [
         replayToolCallTurn("call-1", "write", { path: "note.md", content: "hi" }, { label: "parent write" }),
         replayTextTurn("Write is disabled, so I held off.", { label: "parent final" }),

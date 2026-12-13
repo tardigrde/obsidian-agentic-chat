@@ -120,7 +120,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const model = d.modelOverride ? `${d.model} (next message only)` : d.model;
   const essentials: Array<[string, string]> = [
     ["Model", `${d.provider} · ${model}`],
-    ["Mode", `${d.mode} · approval ${d.approval.mutating}`],
+    ["Mode", d.approval.perToolOverrides > 0 ? `${d.mode} · ${d.approval.perToolOverrides} per-tool rows` : d.mode],
     // The active level, clamped to what the model supports (was in `/status`, U5 #4).
     ["Thinking", d.thinkingLevel],
     ["Context", d.state.contextPercent === null ? "unknown" : `${d.state.contextPercent}%`],

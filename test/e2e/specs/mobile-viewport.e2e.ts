@@ -78,7 +78,7 @@ async function seedMobileState(): Promise<void> {
       openrouterApiKey: string;
       openrouterModel: string;
       mode: string;
-      approval: { mutating: string; perTool: Record<string, string> };
+      approval: { perTool: Record<string, string> };
       web: { enabled: boolean };
       mcp: { enabled: boolean; proxyUrl: string; noProxy: string };
       plugins: { mcpState: Record<string, unknown> };
@@ -87,7 +87,7 @@ async function seedMobileState(): Promise<void> {
     settings.provider = "openrouter";
     settings.openrouterApiKey = "e2e-mobile-scripted-key";
     settings.openrouterModel = "openai/gpt-4o-mini";
-    settings.approval = { mutating: "ask", perTool: {} };
+    settings.approval = { perTool: {} };
     settings.web.enabled = false;
     settings.mcp = {
       enabled: true,
@@ -342,7 +342,6 @@ describe("agentic-chat mobile viewport", function () {
         text("Wrote the long note."),
         text(`MobileWrap ${Array.from({ length: 30 }, (_, index) => `long-mobile-response-token-${index + 1}`).join("-")}`),
       ],
-      { approval: "ask" },
     );
   });
 

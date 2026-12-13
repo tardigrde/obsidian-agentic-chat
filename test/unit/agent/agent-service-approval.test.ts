@@ -53,7 +53,7 @@ describe("AgentService", () => {
     );
     // An explicit per-tool ask gates both reads, so the prepared siblings run in parallel.
     setMode("safe");
-    settings.approval = { mutating: "ask", perTool: { read: "ask" } };
+    settings.approval = { perTool: { read: "ask" } };
 
     await service.sendPrompt("read two files");
 
@@ -87,7 +87,7 @@ describe("AgentService", () => {
     const { service, settings, adapter } = makeService(streamFn, async () => ({ approved: true, remember: false }));
     // Per-tool deny blocks every scripted write without an approval card; the denial
     // text is identical each time, so the batches hash identically.
-    settings.approval = { mutating: "allow", perTool: { write: "deny" } };
+    settings.approval = { perTool: { write: "deny" } };
     await service.sendPrompt("Loop please");
 
     const assistants = service.getMessages().filter((message) => message.role === "assistant");
@@ -123,7 +123,7 @@ describe("AgentService", () => {
     // the tool is not sent (#541), and a stray call never runs or prompts.
     const { service, settings, setMode } = makeService(streamFn, async () => ({ approved: true, remember: false }));
     setMode("yolo");
-    settings.approval = { mutating: "allow", perTool: { write: "deny" } };
+    settings.approval = { perTool: { write: "deny" } };
     await service.sendPrompt("Create note.md");
 
     expect(sentTools[0]).not.toContain("write");
@@ -146,7 +146,7 @@ describe("AgentService", () => {
       return { approved: false, remember: false };
     });
     setMode("safe");
-    settings.approval = { mutating: "ask", perTool: {} };
+    settings.approval = { perTool: {} };
     await service.sendPrompt("write a note");
     expect(confirmCalls).toBe(1);
   });

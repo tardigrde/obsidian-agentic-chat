@@ -79,7 +79,7 @@ describe("a delete the tool would refuse", () => {
     const asked: string[] = [];
     const controller = new AgentToolCallController({
       app,
-      getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "ask", perTool: {} } }),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { perTool: {} } }),
       getMode: () => "safe",
       isPathIgnored: privatePath,
       getTools: () => createVaultTools(app, privatePath),
@@ -116,7 +116,7 @@ describe("a recursive delete that fails halfway", () => {
     const { app } = vaultApp();
     const controller = new AgentToolCallController({
       app,
-      getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { mutating: "allow", perTool: { delete: "allow" } } }),
+      getSettings: () => ({ ...DEFAULT_SETTINGS, approval: { perTool: { delete: "allow" } } }),
       getMode: () => "safe",
       getTools: () => [],
       subagentRegistry: { takePendingErrorDetails: () => undefined },

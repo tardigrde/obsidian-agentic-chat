@@ -69,7 +69,7 @@ describe("approval audit: Allow once vs Always allow (U3 #1)", () => {
       { approved: true, remember: true },
     ];
     const { controller } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => choices.shift() ?? { approved: false, remember: false },
       recordApproval: (input) => {
         approvals.push(input);
@@ -91,7 +91,7 @@ describe("a path the file tools refuse (chaos A4, A13)", () => {
   it("fails before any approval card, with the real path error and no approval record", async () => {
     const approvals: ApprovalAuditInput[] = [];
     const { controller, requests } = makeController({
-      settings: { approval: { mutating: "ask", perTool: {} } },
+      settings: { approval: { perTool: {} } },
       recordApproval: (input) => {
         approvals.push(input);
       },
@@ -124,7 +124,7 @@ describe("Allow in this chat (A5)", () => {
   }
 
   it("lasts for this chat only and never writes settings", async () => {
-    const approval = { mutating: "ask" as const, perTool: {} };
+    const approval = { perTool: {} };
     const { controller, requests } = setup(approval);
 
     await controller.beforeToolCall(write("a"));
@@ -138,7 +138,7 @@ describe("Allow in this chat (A5)", () => {
   });
 
   it("wins over a settings Ask, but a settings Deny still wins over it", async () => {
-    const approval = { mutating: "ask" as const, perTool: { write: "ask" as const } };
+    const approval = { perTool: { write: "ask" as const } };
     const { controller, requests } = setup(approval);
     await controller.beforeToolCall(write("a"));
     expect(await controller.beforeToolCall(write("b"))).toBeUndefined();
@@ -149,7 +149,7 @@ describe("Allow in this chat (A5)", () => {
   });
 
   it("is cleared by clearChatGrants (the view calls it on a switch to Safe)", async () => {
-    const approval = { mutating: "ask" as const, perTool: { write: "ask" as const } };
+    const approval = { perTool: { write: "ask" as const } };
     const { controller, requests } = setup(approval, () => "yolo");
     await controller.beforeToolCall(write("a"));
     expect(requests).toHaveLength(1);
@@ -159,7 +159,7 @@ describe("Allow in this chat (A5)", () => {
   });
 
   it("does not cover a recursive delete", async () => {
-    const approval = { mutating: "ask" as const, perTool: {} };
+    const approval = { perTool: {} };
     const { controller, requests } = setup(approval);
     await controller.beforeToolCall({ toolCall: { id: "d1", name: "delete" }, args: { path: "A.md" } });
     await controller.beforeToolCall({ toolCall: { id: "d2", name: "delete" }, args: { path: "Folder", recursive: true } });
@@ -172,7 +172,7 @@ describe("AgentToolCallController", () => {
     const abort = new AbortController();
     let receivedSignal: AbortSignal | undefined;
     const { controller } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async (_request, signal) => {
         receivedSignal = signal;
         return { approved: false, remember: false };
@@ -192,7 +192,7 @@ describe("AgentToolCallController", () => {
 
   it("latches a stopped approval once for the turn", async () => {
     const { controller } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({
         approved: false,
         remember: false,
@@ -214,7 +214,7 @@ describe("AgentToolCallController", () => {
 
   it("blocks sibling calls in the same batch after a stopped approval", async () => {
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({
         approved: false,
         remember: false,
@@ -241,7 +241,7 @@ describe("AgentToolCallController", () => {
   it("does not block the next turn after an unconsumed stop", async () => {
     let call = 0;
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => {
         call += 1;
         return call === 1
@@ -269,7 +269,7 @@ describe("AgentToolCallController", () => {
 
   it("does not stop the turn when a deny reuses the stop text as its reason", async () => {
     const { controller } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({
         approved: false,
         remember: false,
@@ -288,7 +288,7 @@ describe("AgentToolCallController", () => {
 
   it("prompts ask-policy tool calls with the registered tool label", async () => {
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({ approved: false, remember: false }),
     });
 
@@ -305,7 +305,7 @@ describe("AgentToolCallController", () => {
   it("echoes the user's deny reason back to the agent", async () => {
     const approvals: ApprovalAuditInput[] = [];
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({ approved: false, remember: false, reason: "Wrong file — edit Notes/b.md instead" }),
       recordApproval: (input) => {
         approvals.push(input);
@@ -326,7 +326,7 @@ describe("AgentToolCallController", () => {
   it("falls back to the generic denial message when the user gives no reason", async () => {
     const approvals: ApprovalAuditInput[] = [];
     const { controller } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({ approved: false, remember: false }),
       recordApproval: (input) => {
         approvals.push(input);
@@ -384,7 +384,7 @@ describe("AgentToolCallController", () => {
 
     const allowed = makeController({
       settings: {
-        approval: { mutating: "ask", perTool: { [toolName]: "allow" } },
+        approval: { perTool: { [toolName]: "allow" } },
         plugins: { ...DEFAULT_SETTINGS.plugins, mcpState },
       },
     });
@@ -395,7 +395,7 @@ describe("AgentToolCallController", () => {
 
   it("auto-approves read-only subagent dispatches", async () => {
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       subagents: [
         {
           // Arbitrary fixture name, not a built-in role.
@@ -419,7 +419,7 @@ describe("AgentToolCallController", () => {
 
   it("does not gate a dispatch on a role's mutating allowlist; the child calls are gated", async () => {
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "deny", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: { edit: "deny", write: "deny" } } },
       subagents: [
         {
           // Arbitrary fixture name, not a built-in role.
@@ -443,7 +443,7 @@ describe("AgentToolCallController", () => {
 
   it.each(["ask", "deny"] as const)("lets status and stop through when the subagent policy is %s: they start nothing", async (policy) => {
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "allow", perTool: { subagent: policy } } },
+      settings: { mode: "safe", approval: { perTool: { subagent: policy } } },
       confirmToolCall: async () => ({ approved: false, remember: false }),
     });
     for (const args of [{ action: "status" }, { action: "stop", id: "sa-1" }]) {
@@ -455,7 +455,7 @@ describe("AgentToolCallController", () => {
   it("blocks a dispatch when the subagent per-tool policy is deny", async () => {
     const approvals: ApprovalAuditInput[] = [];
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "allow", perTool: { subagent: "deny" } } },
+      settings: { mode: "safe", approval: { perTool: { subagent: "deny" } } },
       subagents: [
         {
           name: "researcher",
@@ -483,7 +483,7 @@ describe("AgentToolCallController", () => {
   it("denies a child call that would ask, without an approval card", async () => {
     const approvals: ApprovalAuditInput[] = [];
     const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({ approved: true, remember: false }),
       recordApproval: (input) => {
         approvals.push(input);
@@ -505,7 +505,7 @@ describe("AgentToolCallController", () => {
     const { controller, requests } = makeController({
       settings: {
         mode: "safe",
-        approval: { mutating: "ask", perTool: {} },
+        approval: { perTool: {} },
         plugins: {
           ...DEFAULT_SETTINGS.plugins,
           mcpState: { docs: createMcpServerState("docs", { enabled: true, approval: "ask" }) },
@@ -533,7 +533,7 @@ describe("AgentToolCallController", () => {
     const file = await vault.create("Notes/a.md", "before");
     const { controller, undoNotifications } = makeController({
       app,
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {} } },
+      settings: { mode: "yolo", approval: { perTool: {} } },
     });
 
     const decision = await controller.beforeToolCall({
@@ -561,7 +561,7 @@ describe("AgentToolCallController", () => {
     const fileCheckpoints: FileCheckpoint[] = [];
     const { controller } = makeController({
       app,
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {} } },
+      settings: { mode: "safe", approval: { perTool: {} } },
       confirmToolCall: async () => ({ approved: true, remember: false }),
       recordApproval: (input) => {
         approvals.push(input);
@@ -608,7 +608,7 @@ describe("AgentToolCallController", () => {
     const fileB = await vault.create("Notes/b.md", "before b");
     const { controller, undoNotifications } = makeController({
       app,
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {} } },
+      settings: { mode: "yolo", approval: { perTool: {} } },
     });
 
     await controller.beforeToolCall({
@@ -640,7 +640,7 @@ describe("AgentToolCallController", () => {
     await vault.createFolder("Notes");
     const { controller } = makeController({
       app,
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {} } },
+      settings: { mode: "yolo", approval: { perTool: {} } },
     });
 
     await controller.beforeToolCall({
@@ -672,7 +672,7 @@ describe("AgentToolCallController", () => {
     await vault.create("Notes/a.md", "before");
     const { controller } = makeController({
       app,
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {} } },
+      settings: { mode: "yolo", approval: { perTool: {} } },
     });
 
     await controller.beforeToolCall({
@@ -687,7 +687,7 @@ describe("AgentToolCallController", () => {
 
   it("asks for recursive delete even in yolo mode", async () => {
     const { controller, requests } = makeController({
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {} } },
+      settings: { mode: "yolo", approval: { perTool: {} } },
     });
     const decision = await controller.beforeToolCall({
       toolCall: { id: "call-1", name: "delete" },
@@ -700,7 +700,7 @@ describe("AgentToolCallController", () => {
 
   it("auto-approves non-recursive delete in yolo mode", async () => {
     const { controller, requests } = makeController({
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {} } },
+      settings: { mode: "yolo", approval: { perTool: {} } },
     });
     const decision = await controller.beforeToolCall({
       toolCall: { id: "call-1", name: "delete" },
@@ -712,7 +712,7 @@ describe("AgentToolCallController", () => {
 
   it("honors an explicit per-tool allow for recursive delete", async () => {
     const { controller, requests } = makeController({
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: { delete: "allow" } } },
+      settings: { mode: "yolo", approval: { perTool: { delete: "allow" } } },
     });
     const decision = await controller.beforeToolCall({
       toolCall: { id: "call-1", name: "delete" },

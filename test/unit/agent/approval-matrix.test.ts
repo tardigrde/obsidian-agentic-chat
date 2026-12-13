@@ -11,7 +11,8 @@ import {
   type UserApprovalChoice,
 } from "../../../src/agent/tool-call-controller";
 import { type ApprovalPolicy, type ApprovalSettings } from "../../../src/agent/approval";
-import { type AgentMode, resolveModePolicy } from "../../../src/agent/modes";
+import type { AgentMode } from "../../../src/agent/modes";
+import { resolveToolPolicy } from "../../../src/agent/approval-policy";
 import type { Subagent } from "../../../src/agent/subagents";
 import { createMcpServerState } from "../../../src/mcp/settings";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
@@ -22,12 +23,12 @@ import { scriptedStreamFn } from "../../support/agent-service-harness";
 
 /**
  * The approval matrix. The literal `CELLS` table below is the expectation:
- * each row is written by hand from the documented contract (`src/agent/modes.ts`,
+ * each row is written by hand from the documented contract (ADR 0017,
  * ADR 0008), never computed by the code under test.
  *
- *   precedence : per-tool override > global deny (read-only mode) > slider (yolo) > settings default
- *   yolo       : a mutating "ask" becomes "allow"; a global "deny" and a per-tool
- *                "ask" or "deny" still win.
+ *   precedence : per-tool row > MCP server row > mode
+ *   mode       : Safe asks before a change, YOLO allows it; YOLO never lifts a
+ *                row's "ask" or "deny".
  *
  * Two end-to-end AgentService runs below cross-check the same cells through the
  * real gate.
@@ -36,7 +37,6 @@ import { scriptedStreamFn } from "../../support/agent-service-harness";
 type Cell = {
   name: string;
   mode: AgentMode;
-  mutating: ApprovalPolicy;
   perTool?: Record<string, ApprovalPolicy>;
   tool: string;
   expected: ApprovalPolicy;
@@ -46,30 +46,24 @@ const READ = "read";
 const WRITE = "write";
 
 const CELLS: Cell[] = [
-  { name: "safe read, mutating ask → allow", mode: "safe", mutating: "ask", tool: READ, expected: "allow" },
-  { name: "safe read, per-tool deny → deny", mode: "safe", mutating: "ask", perTool: { read: "deny" }, tool: READ, expected: "deny" },
-  { name: "safe mutating, ask → ask", mode: "safe", mutating: "ask", tool: WRITE, expected: "ask" },
-  { name: "safe mutating, allow → allow", mode: "safe", mutating: "allow", tool: WRITE, expected: "allow" },
-  { name: "safe mutating, deny → deny", mode: "safe", mutating: "deny", tool: WRITE, expected: "deny" },
-  { name: "safe per-tool allow beats mutating ask", mode: "safe", mutating: "ask", perTool: { write: "allow" }, tool: WRITE, expected: "allow" },
-  { name: "safe per-tool deny beats mutating allow", mode: "safe", mutating: "allow", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
-  { name: "safe per-tool ask beats mutating allow", mode: "safe", mutating: "allow", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
+  { name: "safe read → allow", mode: "safe", tool: READ, expected: "allow" },
+  { name: "safe read, per-tool deny → deny", mode: "safe", perTool: { read: "deny" }, tool: READ, expected: "deny" },
+  { name: "safe mutating → ask", mode: "safe", tool: WRITE, expected: "ask" },
+  { name: "safe per-tool allow → allow", mode: "safe", perTool: { write: "allow" }, tool: WRITE, expected: "allow" },
+  { name: "safe per-tool deny → deny", mode: "safe", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
+  { name: "safe per-tool ask → ask", mode: "safe", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
 
-  { name: "yolo keeps the global mutating deny (read-only mode)", mode: "yolo", mutating: "deny", tool: WRITE, expected: "deny" },
-  { name: "yolo mutating ask → allow", mode: "yolo", mutating: "ask", tool: WRITE, expected: "allow" },
-  { name: "yolo per-tool deny still wins", mode: "yolo", mutating: "allow", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
-  { name: "yolo per-tool ask still wins", mode: "yolo", mutating: "allow", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
-  { name: "yolo read stays allow", mode: "yolo", mutating: "deny", tool: READ, expected: "allow" },
+  { name: "yolo mutating → allow", mode: "yolo", tool: WRITE, expected: "allow" },
+  { name: "yolo per-tool deny still wins", mode: "yolo", perTool: { write: "deny" }, tool: WRITE, expected: "deny" },
+  { name: "yolo per-tool ask still wins", mode: "yolo", perTool: { write: "ask" }, tool: WRITE, expected: "ask" },
+  { name: "yolo read stays allow", mode: "yolo", tool: READ, expected: "allow" },
 ];
 
 describe("approval matrix", () => {
   for (const cell of CELLS) {
     it(cell.name, () => {
-      const approval: ApprovalSettings = {
-        mutating: cell.mutating,
-        perTool: cell.perTool ?? {},
-      };
-      expect(resolveModePolicy(cell.mode, approval, cell.tool).policy).toBe(cell.expected);
+      const approval: ApprovalSettings = { perTool: cell.perTool ?? {} };
+      expect(resolveToolPolicy({ family: "vault", mode: cell.mode, approval, toolName: cell.tool, args: {} }).policy).toBe(cell.expected);
     });
   }
 });
@@ -113,24 +107,24 @@ describe("approval matrix: end-to-end cross-checks through gateToolCall", () => 
     ]);
     const { service, confirmCalls } = makeService(streamFn, {
       mode: "safe",
-      approval: { mutating: "ask", perTool: { write: "allow" } },
+      approval: { perTool: { write: "allow" } },
     }, async () => ({ approved: false, remember: false }));
     await service.sendPrompt("write with a standing allow");
     // A per-tool allow is standing consent, so the confirm hook is never called.
     expect(confirmCalls.count).toBe(0);
   });
 
-  it("yolo + global mutating deny still refuses the write without a prompt", async () => {
+  it("yolo + a per-tool deny on write still refuses the write without a prompt", async () => {
     const streamFn = scriptedStreamFn([
       { content: [{ type: "toolCall", id: "c1", name: "write", arguments: { path: "Other/x.md", content: "hi" } }], stopReason: "toolUse" },
       { content: [{ type: "text", text: "done" }], stopReason: "stop" },
     ]);
     const { service, confirmCalls } = makeService(streamFn, {
       mode: "yolo",
-      approval: { mutating: "deny", perTool: {} },
+      approval: { perTool: { write: "deny" } },
     });
     await service.sendPrompt("write in yolo");
-    // Read-only mode wins over YOLO: no prompt, and the write never runs
+    // A Deny row wins over YOLO: no prompt, and the write never runs
     // (a denied tool is hidden from the model, so the call finds no tool).
     expect(confirmCalls.count).toBe(0);
     const result = service.getMessages().find((m) => m.role === "toolResult");
@@ -180,7 +174,7 @@ describe("subagent dispatch matrix (gateSubagentDispatch × dispatchCanMutate ×
     const streamFn = scriptedStreamFn([dispatch("explorer"), childReply("explorer reply"), parentFollowup("all set"), parentFollowup("noted")]);
     const { service, confirmCalls } = makeService(streamFn, {
       mode: "safe",
-      approval: { mutating: "ask", perTool: {} },
+      approval: { perTool: {} },
     }, async () => ({ approved: true, remember: false }));
     await service.sendPrompt("edit with a subagent");
     expect(confirmCalls.count).toBe(0);
@@ -193,7 +187,7 @@ describe("subagent dispatch matrix (gateSubagentDispatch × dispatchCanMutate ×
     const streamFn = scriptedStreamFn([dispatch("explorer"), childReply("found 3 notes"), parentFollowup("done"), parentFollowup("noted")]);
     const { service, confirmCalls } = makeService(streamFn, {
       mode: "safe",
-      approval: { mutating: "ask", perTool: {} },
+      approval: { perTool: {} },
     });
     await service.sendPrompt("research with a subagent");
     expect(confirmCalls.count).toBe(0);
@@ -206,7 +200,7 @@ describe("subagent dispatch matrix (gateSubagentDispatch × dispatchCanMutate ×
     const streamFn = scriptedStreamFn([dispatch("explorer"), childReply("explorer reply"), parentFollowup("done"), parentFollowup("noted")]);
     const { service, confirmCalls } = makeService(streamFn, {
       mode: "yolo",
-      approval: { mutating: "deny", perTool: {} },
+      approval: { perTool: {} },
     });
     await service.sendPrompt("edit with a subagent in yolo");
     expect(confirmCalls.count).toBe(0);
@@ -215,11 +209,11 @@ describe("subagent dispatch matrix (gateSubagentDispatch × dispatchCanMutate ×
     expect(await reportText(service)).toContain("explorer reply");
   });
 
-  it("safe + mutating denied: a read-only dispatch is not blocked (S8: explorer has no mutating tools)", async () => {
+  it("safe + change tools denied by row: a read-only dispatch is not blocked (S8: explorer has no mutating tools)", async () => {
     const streamFn = scriptedStreamFn([dispatch("explorer"), childReply("explorer reply"), parentFollowup("all set"), parentFollowup("noted")]);
     const { service, confirmCalls } = makeService(streamFn, {
       mode: "safe",
-      approval: { mutating: "deny", perTool: {} },
+      approval: { perTool: { write: "deny", edit: "deny", delete: "deny", rename: "deny" } },
     });
     await service.sendPrompt("edit with a subagent");
     expect(confirmCalls.count).toBe(0);
@@ -259,61 +253,58 @@ const WRITER: Subagent = {
 };
 
 const GATE_CELLS: GateCell[] = [
-  { name: "safe read allows", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "read", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "safe mutating ask confirms", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "safe mutating deny blocks", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"write\" tool is disabled by your approval settings." },
+  { name: "safe read allows", mode: "safe", approval: { perTool: {} }, tool: "read", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "safe mutating ask confirms", mode: "safe", approval: { perTool: {} }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "safe per-tool deny blocks with its reason", mode: "safe", approval: { perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"write\" tool is disabled by your approval settings." },
   // #577 G3: a Deny tool answers with its own deny reason, never the plugins-folder reason.
-  { name: "safe mutating deny on the plugins folder keeps the deny reason (#577 G3)", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "write", args: { path: ".agentic-plugins/evil.md", content: "x" }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"write\" tool is disabled by your approval settings." },
-  { name: "plugins-folder write still refuses when the tool is not denied (#577 G3 guard)", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "write", args: { path: ".agentic-plugins/evil.md", content: "x" }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Blocked: \".agentic-plugins\" is the plugins folder. The agent cannot change installed agent plugins or skills; the user manages them in Settings. Do not try another way." },
-  { name: "safe per-tool allow wins", mode: "safe", approval: { mutating: "ask", perTool: { write: "allow" } }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "safe per-tool deny wins", mode: "safe", approval: { mutating: "allow", perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "safe per-tool ask confirms", mode: "safe", approval: { mutating: "allow", perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "yolo forces mutating ask to allow", mode: "yolo", approval: { mutating: "ask", perTool: {} }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "yolo keeps the global mutating deny", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "yolo keeps per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "yolo keeps per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "safe per-tool deny on the plugins folder keeps the deny reason (#577 G3)", mode: "safe", approval: { perTool: { write: "deny" } }, tool: "write", args: { path: ".agentic-plugins/evil.md", content: "x" }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"write\" tool is disabled by your approval settings." },
+  { name: "plugins-folder write still refuses when the tool is not denied (#577 G3 guard)", mode: "safe", approval: { perTool: {} }, tool: "write", args: { path: ".agentic-plugins/evil.md", content: "x" }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Blocked: \".agentic-plugins\" is the plugins folder. The agent cannot change installed agent plugins or skills; the user manages them in Settings. Do not try another way." },
+  { name: "safe per-tool allow wins", mode: "safe", approval: { perTool: { write: "allow" } }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "safe per-tool deny wins", mode: "safe", approval: { perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
+  { name: "safe per-tool ask confirms", mode: "safe", approval: { perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "yolo forces mutating ask to allow", mode: "yolo", approval: { perTool: {} }, tool: "write", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "yolo keeps per-tool deny", mode: "yolo", approval: { perTool: { write: "deny" } }, tool: "write", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
+  { name: "yolo keeps per-tool ask", mode: "yolo", approval: { perTool: { write: "ask" } }, tool: "write", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
 
   // The persistent skill writer is gone; only vault/MCP/tool families remain.
 
-  // Read-only merged and loader tools run without a prompt, even when mutations are denied.
-  { name: "skill runs under mutating deny", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "skill", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "artifact runs under mutating deny", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "artifact", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "search_tools runs under mutating deny", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "search_tools", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "current_time runs under mutating deny", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "current_time", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  // Read-only merged and loader tools run without a prompt in Safe.
+  { name: "skill runs in safe without a prompt", mode: "safe", approval: { perTool: {} }, tool: "skill", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "artifact runs in safe without a prompt", mode: "safe", approval: { perTool: {} }, tool: "artifact", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "search_tools runs in safe without a prompt", mode: "safe", approval: { perTool: {} }, tool: "search_tools", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "current_time runs in safe without a prompt", mode: "safe", approval: { perTool: {} }, tool: "current_time", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
 
   // Recursive folder delete always asks unless the user gave a standing allow.
-  { name: "recursive delete asks even when mutating allows", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "recursive delete honors per-tool allow", mode: "safe", approval: { mutating: "ask", perTool: { delete: "allow" } }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "yolo recursive delete still asks", mode: "yolo", approval: { mutating: "allow", perTool: {} }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "recursive delete per-tool deny blocks", mode: "safe", approval: { mutating: "allow", perTool: { delete: "deny" } }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "non-recursive delete follows mutating allow", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "delete", args: { path: "Notes/A.md" }, expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "safe recursive delete asks", mode: "safe", approval: { perTool: {} }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "recursive delete honors per-tool allow", mode: "safe", approval: { perTool: { delete: "allow" } }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "yolo recursive delete still asks", mode: "yolo", approval: { perTool: {} }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "recursive delete per-tool deny blocks", mode: "safe", approval: { perTool: { delete: "deny" } }, tool: "delete", args: { path: "Folder", recursive: true }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
+  { name: "yolo non-recursive delete runs", mode: "yolo", approval: { perTool: {} }, tool: "delete", args: { path: "Notes/A.md" }, expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
 
-  // MCP tools: per-tool > server (ask default) > YOLO rewrite.
-  { name: "mcp server ask confirms", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "mcp server allow auto-approves", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "mcp server deny blocks", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "deny", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"mcp__docs__search\" MCP tool is disabled by your MCP approval settings." },
-  { name: "mcp per-tool allow beats server ask", mode: "safe", approval: { mutating: "ask", perTool: { "mcp__docs__search": "allow" } }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "mcp per-tool deny beats server allow", mode: "safe", approval: { mutating: "ask", perTool: { "mcp__docs__search": "deny" } }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "mcp per-tool ask beats server allow", mode: "safe", approval: { mutating: "ask", perTool: { "mcp__docs__search": "ask" } }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "yolo + global mutating deny blocks mcp server ask (read-only mode wins over the YOLO lift)", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"mcp__docs__search\" MCP tool is disabled by your MCP approval settings." },
-  { name: "safe + global mutating deny blocks mcp server ask", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"mcp__docs__search\" MCP tool is disabled by your MCP approval settings." },
-  { name: "yolo + global mutating deny blocks mcp server allow", mode: "yolo", approval: { mutating: "deny", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"mcp__docs__search\" MCP tool is disabled by your MCP approval settings." },
-  { name: "mcp per-tool allow beats the global mutating deny", mode: "yolo", approval: { mutating: "deny", perTool: { "mcp__docs__search": "allow" } }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "yolo keeps mcp server deny", mode: "yolo", approval: { mutating: "allow", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "deny", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "yolo keeps mcp per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { "mcp__docs__search": "deny" } }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
-  { name: "yolo keeps mcp per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { "mcp__docs__search": "ask" } }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "mcp plugin state overrides server settings", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", mcpStateApproval: "allow", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "mcp without a configured server defaults to ask", mode: "safe", approval: { mutating: "allow", perTool: {} }, tool: "mcp__missing__search", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  // MCP tools: per-tool > server (ask default) > YOLO lift of an ask.
+  { name: "mcp server ask confirms", mode: "safe", approval: { perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "mcp server allow auto-approves", mode: "safe", approval: { perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "mcp server deny blocks", mode: "safe", approval: { perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "deny", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "The \"mcp__docs__search\" MCP tool is disabled by your MCP approval settings." },
+  { name: "mcp per-tool allow beats server ask", mode: "safe", approval: { perTool: { "mcp__docs__search": "allow" } }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "mcp per-tool deny beats server allow", mode: "safe", approval: { perTool: { "mcp__docs__search": "deny" } }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
+  { name: "mcp per-tool ask beats server allow", mode: "safe", approval: { perTool: { "mcp__docs__search": "ask" } }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "yolo mcp server ask runs", mode: "yolo", approval: { perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "mcp per-tool allow beats the server deny", mode: "yolo", approval: { perTool: { "mcp__docs__search": "allow" } }, tool: "mcp__docs__search", mcpServerApproval: "deny", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "yolo keeps mcp server deny", mode: "yolo", approval: { perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "deny", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
+  { name: "yolo keeps mcp per-tool deny", mode: "yolo", approval: { perTool: { "mcp__docs__search": "deny" } }, tool: "mcp__docs__search", mcpServerApproval: "ask", expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true },
+  { name: "yolo keeps mcp per-tool ask", mode: "yolo", approval: { perTool: { "mcp__docs__search": "ask" } }, tool: "mcp__docs__search", mcpServerApproval: "allow", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "mcp plugin state overrides server settings", mode: "safe", approval: { perTool: {} }, tool: "mcp__docs__search", mcpServerApproval: "ask", mcpStateApproval: "allow", expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "mcp without a configured server defaults to ask", mode: "safe", approval: { perTool: {} }, tool: "mcp__missing__search", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
 
   // Subagent dispatch is not gated unless the user set the per-tool `subagent` row to Ask or Deny; the child tool calls are. An explicit
   // per-tool `subagent` deny and an unknown agent still fail closed.
-  { name: "subagent explorer dispatch auto-approves", mode: "safe", approval: { mutating: "deny", perTool: {} }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent dispatch ignores a mutating role allowlist", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, subagents: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent per-tool ask prompts before the agent starts", mode: "safe", approval: { mutating: "allow", perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "yolo keeps the subagent per-tool ask", mode: "yolo", approval: { mutating: "allow", perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "subagent per-tool deny blocks", mode: "safe", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
-  { name: "yolo keeps the subagent per-tool deny", mode: "yolo", approval: { mutating: "allow", perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
-  { name: "subagent unknown agent fails closed", mode: "safe", approval: { mutating: "ask", perTool: {} }, tool: "subagent", args: { agent: "missing", task: "write" }, subagents: [WRITER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "subagent: unknown agent \"missing\". Available: writer." },
+  { name: "subagent explorer dispatch auto-approves", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent dispatch ignores a mutating role allowlist", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, subagents: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent per-tool ask prompts before the agent starts", mode: "safe", approval: { perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "yolo keeps the subagent per-tool ask", mode: "yolo", approval: { perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "subagent per-tool deny blocks", mode: "safe", approval: { perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
+  { name: "yolo keeps the subagent per-tool deny", mode: "yolo", approval: { perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
+  { name: "subagent unknown agent fails closed", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "missing", task: "write" }, subagents: [WRITER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "subagent: unknown agent \"missing\". Available: writer." },
 ];
 
 describe("tool-call controller policy table", () => {

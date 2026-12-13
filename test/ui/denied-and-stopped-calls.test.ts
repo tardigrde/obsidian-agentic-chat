@@ -65,7 +65,7 @@ describe("denied and stopped calls", () => {
     // blocks the call. Later turns do not list it at all (#541).
     const held = holds();
     await mount([{ ...write, hold: true }, replayTextTurn("ok")], {
-      settings: { approval: { mutating: "ask", perTool: {} } as never },
+      settings: { approval: { perTool: {} } as never },
       waitForRelease: held.wait,
     });
     const sent = ui.send("create a note");

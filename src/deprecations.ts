@@ -21,9 +21,13 @@ export interface Deprecation {
   replacement?: string;
   /** The major release that deletes the legacy path. */
   removeIn: "2.0.0";
-  /** For an alias: the contract names it keeps working, as "<group>:<name>" (test/fixtures/contract/1.x.json). */
+  /**
+   * The contract names (test/fixtures/contract/1.x.json), as "<group>:<name>":
+   * for an alias, the names it keeps working; for a migration, the stored keys
+   * and values it reads on load and rewrites.
+   */
   names?: readonly string[];
-  /** For an alias: the test file that uses each old name and shows it still works. */
+  /** With `names`: the test file that uses each old name and shows it still works or migrates. */
   test?: string;
 }
 
@@ -55,6 +59,15 @@ export const DEPRECATIONS = {
     kind: "migration",
     since: "1.2.0",
     removeIn: "2.0.0",
+  },
+  "settings-approval-global-policy": {
+    what: "approval.mutating (the global \"Before mutating tools\" policy) is dropped on load: a stored deny becomes a Deny row on each change tool and MCP server, a stored allow asks (ADR 0017)",
+    kind: "migration",
+    since: "1.3.0",
+    replacement: "Safe/YOLO, and a per-tool or MCP server row",
+    removeIn: "2.0.0",
+    test: "test/unit/settings/global-approval-policy.test.ts",
+    names: ["settingKeys:approval.mutating", "settingValues:approval.mutating=allow", "settingValues:approval.mutating=ask", "settingValues:approval.mutating=deny"],
   },
 } satisfies Record<string, Deprecation>;
 
