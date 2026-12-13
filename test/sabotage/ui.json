@@ -123,7 +123,7 @@
   {
     "id": "UI-midturn-report-above-later-steps",
     "claim": "NONE",
-    "fix": "#593 R1",
+    "fix": "ab1701ac (#593 R1)",
     "bug": "a subagent report steered into a running turn renders below the parent's later steps (they land in the segment above it); replay shows the right order",
     "path": "src/ui/transcript-view.ts",
     "old": "    if (!report) return false;\n    this.finishTurn();\n",
