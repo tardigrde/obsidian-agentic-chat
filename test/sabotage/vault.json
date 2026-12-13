@@ -105,5 +105,23 @@
     "path": "src/tools/vault/write-tools.ts",
     "old": "            : `${result.failed.length} of ${edits.length} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`;",
     "new": "            : null;"
+  },
+  {
+    "id": "PRECHECK-write-under-file-card",
+    "claim": "NONE",
+    "fix": "7c0ac95 (#593)",
+    "bug": "a write under a path whose parent is a file shows an approval card for a call that must fail",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        if (findVaultEntry(app, path) instanceof TFolder) throw new TypeError(folderInTheWay(path));\n        const blocked = parentFileInTheWay(app, path);\n        if (blocked) throw new Error(blocked);\n",
+    "new": "        if (findVaultEntry(app, path) instanceof TFolder) throw new TypeError(folderInTheWay(path));\n"
+  },
+  {
+    "id": "PRECHECK-set-properties-missing-card",
+    "claim": "NONE",
+    "fix": "7c0ac95 (#593)",
+    "bug": "set_properties on a note that is not there shows an approval card for a call that must fail",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "      return typeof raw === \"string\" ? refusal(() => target(raw)) : null;",
+    "new": "      return typeof raw === \"string\" ? null : null;"
   }
 ]
