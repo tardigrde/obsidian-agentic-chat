@@ -437,6 +437,10 @@ export function normalizeWebUrl(input: string): string {
   if (isPrivateNetworkHost(parsed.hostname) && parsed.origin !== evalFixtureOrigin()) {
     throw new Error(`Refusing to fetch a local or private address: ${parsed.hostname}`);
   }
+  // Credentials in a pasted URL must not echo into results, sessions, or
+  // artifacts (the normalized URL is the one used for all of those).
+  parsed.username = "";
+  parsed.password = "";
   return parsed.toString();
 }
 

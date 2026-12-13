@@ -39,6 +39,19 @@ describe("shared frontmatter table", () => {
     expect(invalid.body).toBe("Body");
   });
 
+  it("recognizes a BOM-prefixed block", () => {
+    const result = splitFrontmatter("\uFEFF---\ntitle: x\n---\nbody", { flavor: "yaml", objectOnly: true, body: "trimStart" });
+    expect(result.found).toBe(true);
+    expect(result.data.title).toBe("x");
+    expect(result.body).toBe("body");
+  });
+
+  it("recognizes an empty block and drops its delimiters from the body", () => {
+    const result = splitFrontmatter("---\n---\nbody", { flavor: "yaml", objectOnly: true, body: "trimStart" });
+    expect(result.found).toBe(true);
+    expect(result.body).toBe("body");
+  });
+
   it("matches the vault-tools YAML parser", () => {
     expect(splitFrontmatter("---\nname: note\n---\nbody", { flavor: "yaml", objectOnly: true }).data).toEqual({
       name: "note",

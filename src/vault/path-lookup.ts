@@ -20,14 +20,14 @@ const SUGGESTION_MARGIN = 0.05;
 export function findVaultFile(app: App, path: string): TFile | undefined {
   const exact = app.vault.getFileByPath(path);
   if (exact) return exact;
-  return uniqueNormalizedMatch(app.vault.getFiles(), path);
+  return uniqueNormalizedMatch(typeof app.vault.getFiles === "function" ? app.vault.getFiles() : [], path);
 }
 
 /** Exact lookup first, then the single loaded file or folder whose NFC path matches. */
 export function findVaultEntry(app: App, path: string): TAbstractFile | undefined {
   const exact = app.vault.getAbstractFileByPath(path);
   if (exact) return exact;
-  return uniqueNormalizedMatch(app.vault.getAllLoadedFiles(), path);
+  return uniqueNormalizedMatch(typeof app.vault.getAllLoadedFiles === "function" ? app.vault.getAllLoadedFiles() : [], path);
 }
 
 /**

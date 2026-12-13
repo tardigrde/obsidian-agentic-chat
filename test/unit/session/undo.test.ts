@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { TFile, TFolder } from "obsidian";
 import { applyUndo, captureUndo } from "../../../src/agent/undo";
+import { FakeApp } from "../../helpers/fake-vault";
 
 /** Tiny in-memory vault backing the undo capture/apply round-trips. */
 function makeApp(initial: Record<string, string> = {}, initialFolders: string[] = []) {
@@ -147,6 +148,17 @@ describe("captureUndo + applyUndo", () => {
     await expect(applyUndo(app, { kind: "rename", from: "a.md", to: "b.md" })).rejects.toThrow(/already exists/);
     expect(files.get("a.md")).toBe("occupant-body");
     expect(files.get("b.md")).toBe("renamed-body");
+  });
+
+  it("finds an NFC file named with the NFD spelling", async () => {
+    const fake = new FakeApp();
+    const nfc = "Café.md".normalize("NFC");
+    await fake.vault.create(nfc, "original-body");
+    const entry = await captureUndo(fake as unknown as App, "edit", {
+      path: nfc.normalize("NFD"),
+      edits: [{ oldText: "original", newText: "x" }],
+    });
+    expect(entry).toMatchObject({ kind: "content", before: "original-body" });
   });
 
   it("never throws on capture failure", async () => {

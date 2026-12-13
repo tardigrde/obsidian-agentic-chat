@@ -74,7 +74,7 @@ export function createWriteTool(
         await refuseUnindexedFile(app, path);
         await app.vault.create(path, params.content);
       }
-      memo?.invalidate(path);
+      memo?.invalidate(existing instanceof TFile ? existing.path : path);
       return textResult(`Wrote ${params.content.length} characters to ${path}.`, {
         path,
         bytes: params.content.length,
@@ -219,10 +219,10 @@ export function createDeleteTool(
       if (typeof raw !== "string") return null;
       try {
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
-        const indexed = app.vault.getAbstractFileByPath(path);
+        const indexed = findVaultEntry(app, path);
         if (indexed) {
           return indexed instanceof TFolder && indexed.children.length > 0 && recursive !== true
-            ? folderNotEmpty(path, indexed.children.length)
+            ? folderNotEmpty(indexed.path, indexed.children.length)
             : null;
         }
         // A stale dot-folder is on disk but not in the index; the tool deletes it through the adapter.
@@ -238,10 +238,11 @@ export function createDeleteTool(
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const recursive = params.recursive === true;
+      const entry = findVaultEntry(app, path);
+      const canonicalPath = entry?.path ?? path;
       // Also without `recursive`: a folder the index calls empty can hold dot-files.
-      await assertDeletableTree(app, path, isIgnored, pluginsFolder);
-      const entry = app.vault.getAbstractFileByPath(path);
-      const indexed = entry ? await deleteIndexedEntry(app, entry, path, recursive, memo) : null;
+      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);
+      const indexed = entry ? await deleteIndexedEntry(app, entry, canonicalPath, recursive, memo) : null;
       return indexed ?? deleteStaleEntry(app, path, recursive, memo);
     },
   };

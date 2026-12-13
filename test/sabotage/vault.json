@@ -85,8 +85,8 @@
     "fix": "ff8a7ba1 (#613)",
     "bug": "A content search with exactly maxMatches matches reports more matches exist, so the model repeats the search with a higher cap for nothing (#577 V1).",
     "path": "src/tools/vault/search-tools.ts",
-    "old": "  return { matches: matches.slice(0, limit), truncated: matches.length > limit };",
-    "new": "  return { matches: matches.slice(0, limit), truncated: matches.length >= limit };"
+    "old": "  return { matches: matches.slice(0, limit), truncated: matches.length > limit, skipped };",
+    "new": "  return { matches: matches.slice(0, limit), truncated: matches.length >= limit, skipped };"
   },
   {
     "id": "SEARCH-zero-cap-returns-one",

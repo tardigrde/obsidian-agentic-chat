@@ -59,7 +59,9 @@ export function createSetPropertiesTool(
             delete frontmatter[key];
             deleted.push(key);
           } else {
-            frontmatter[key] = value;
+            // defineProperty, not assignment: `frontmatter["__proto__"] = v`
+            // hits the prototype setter and silently stores nothing.
+            Object.defineProperty(frontmatter, key, { value, writable: true, enumerable: true, configurable: true });
             set.push(key);
           }
         }

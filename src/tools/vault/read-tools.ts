@@ -1,6 +1,6 @@
 import { privatePathMessage } from "../../vault/private-rules";
 import { selectionForPath } from "../../vault/editor-for-path";
-import { type App, TFolder, MarkdownView } from "obsidian";
+import { type App, TFile, TFolder, MarkdownView } from "obsidian";
 import { binaryKindByExtension, binaryReadError, looksBinary } from "../../vault/binary-file";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { IgnoreMatcher } from "../../vault/ignore";
@@ -40,9 +40,9 @@ type VaultInspectAction = "list" | "search" | "active_note" | "local_graph" | "p
 export function createVaultInspectTool(app: App, isIgnored: IgnoreMatcher): AgentTool<typeof VaultInspectParameters> {
   return {
     ...vaultToolDefinition("vault_inspect"),
-    execute: async (_id, params) => {
+    execute: async (_id, params, signal) => {
       const action = normalizeVaultInspectAction(params.action);
-      const result = await runInspectAction(app, isIgnored, action, params);
+      const result = await runInspectAction(app, isIgnored, action, params, signal);
       return { ...result, details: { inspectAction: action, ...(result.details ?? {}) } };
     },
   };
@@ -56,6 +56,7 @@ function runInspectAction(
   isIgnored: IgnoreMatcher,
   action: VaultInspectAction,
   params: VaultInspectParams,
+  signal?: AbortSignal,
 ): Promise<ToolResult> {
   switch (action) {
     case "list":
@@ -69,6 +70,7 @@ function runInspectAction(
         regex: params.regex,
         maxResults: params.maxResults,
         maxMatches: params.maxMatches,
+        signal,
       });
     case "active_note":
       return inspectActiveNote(app, isIgnored, {
@@ -105,14 +107,16 @@ export function createReadTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMe
   return {
     ...vaultToolDefinition("read"),
     execute: async (_id, params) => {
-      const path = normalizeVisibleVaultPath(isIgnored, params.path);
+      let path = normalizeVisibleVaultPath(isIgnored, params.path);
       // A folder path is a common guess; give an actionable error instead of a
       // misleading "File not found" so the model lists the folder and moves on.
-      const entry = app.vault.getAbstractFileByPath(path);
+      // Heal an NFD spelling to the indexed entry, then use its canonical path.
+      const entry = findVaultEntry(app, path);
       if (entry instanceof TFolder) {
-        throw new Error(`${path} is a folder — use vault_inspect with action "list" to list its contents.`);
+        throw new Error(`${entry.path} is a folder — use vault_inspect with action "list" to list its contents.`);
       }
-      const file = app.vault.getFileByPath(path);
+      const file = entry instanceof TFile ? entry : undefined;
+      if (file) path = file.path;
       const range = {
         startLine: params.startLine,
         endLine: params.endLine,
@@ -246,6 +250,9 @@ export async function listFolder(app: App, isIgnored: IgnoreMatcher, folder: str
   const path = normalizeFolderPath(folder ?? "");
   if (path && isIgnored(path)) throw new Error(privatePathMessage(path, isIgnored));
   const entry = path ? findVaultEntry(app, path) : app.vault.getRoot();
+  if (entry instanceof TFile) {
+    throw new Error(`${entry.path} is a file, not a folder.`);
+  }
   if (entry instanceof TFolder) {
     const visible = entry.children.filter((child) => !isIgnored(child.path));
     const rows = visible

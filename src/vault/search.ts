@@ -33,6 +33,11 @@ export function matchesFindPattern(path: string, pattern: string, options: Pick<
   return path.toLowerCase().includes(normalizedPattern.toLowerCase());
 }
 
+/** Compile the pattern once, so an invalid regex fails even when no file is searched. */
+export function assertValidPattern(pattern: string, options: Pick<GrepOptions, "regex" | "caseSensitive"> = {}): void {
+  if (options.regex) createLineMatcher(pattern, options);
+}
+
 export function grepContent(
   path: string,
   content: string,

@@ -2,7 +2,8 @@ import type { App, TFile } from "obsidian";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { normalizeFolderPath } from "../../vault/path";
-import { formatGrepMatches, grepContent, matchesFindPattern, type GrepMatch } from "../../vault/search";
+import { throwIfAborted } from "../../utils/async";
+import { assertValidPattern, formatGrepMatches, grepContent, matchesFindPattern, type GrepMatch } from "../../vault/search";
 import { TEXT_EXTENSIONS, untrustedTextResult } from "./shared";
 
 type SearchKind = "both" | "files" | "content";
@@ -15,6 +16,7 @@ export interface VaultSearchParams {
   regex?: boolean;
   maxResults?: number;
   maxMatches?: number;
+  signal?: AbortSignal;
 }
 
 /** Search vault file names and text (`vault_inspect` action `search`). Ignored paths stay hidden. */
@@ -25,6 +27,8 @@ export async function searchVault(
 ): Promise<AgentToolResult<Record<string, unknown>>> {
   const query = params.query.trim();
   if (!query) throw new Error("search: provide a non-empty query.");
+  throwIfAborted(params.signal);
+  assertValidPattern(query, { regex: params.regex, caseSensitive: params.caseSensitive });
 
   const kind = normalizeSearchKind(params.kind);
   const rootPath = params.path ? normalizeFolderPath(params.path) : "";
@@ -42,6 +46,7 @@ export async function searchVault(
         caseSensitive: params.caseSensitive,
         regex: params.regex,
         maxMatches: normalizeSearchCap(params.maxMatches),
+        signal: params.signal,
       })
     : emptyContentSearch();
 
@@ -53,6 +58,7 @@ export async function searchVault(
     fileTruncated: fileResults.truncated,
     contentCount: contentResults.matches.length,
     contentTruncated: contentResults.truncated,
+    ...(contentResults.skipped > 0 ? { contentSkipped: contentResults.skipped } : {}),
   }, "vault_inspect");
 }
 
@@ -101,14 +107,25 @@ async function searchVaultContent(
   isIgnored: IgnoreMatcher,
   query: string,
   rootPath: string,
-  options: { caseSensitive?: boolean; regex?: boolean; maxMatches: number },
-): Promise<{ matches: GrepMatch[]; truncated: boolean }> {
+  options: { caseSensitive?: boolean; regex?: boolean; maxMatches: number; signal?: AbortSignal },
+): Promise<{ matches: GrepMatch[]; truncated: boolean; skipped: number }> {
   const matches: GrepMatch[] = [];
+  let skipped = 0;
   // Look for one match past the cap: hitting the cap exactly is not truncation.
   const limit = options.maxMatches;
   const wanted = limit + 1;
   for (const file of getSearchableFiles(app, rootPath, isIgnored)) {
-    const content = await app.vault.cachedRead(file);
+    throwIfAborted(options.signal);
+    let content: string;
+    try {
+      content = await app.vault.cachedRead(file);
+    } catch {
+      // A file can vanish (sync/external delete) between listing and reading:
+      // skip it instead of failing the whole scan.
+      skipped += 1;
+      continue;
+    }
+    throwIfAborted(options.signal);
     matches.push(
       ...grepContent(file.path, content, query, {
         caseSensitive: options.caseSensitive,
@@ -118,21 +135,21 @@ async function searchVaultContent(
     );
     if (matches.length >= wanted) break;
   }
-  return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+  return { matches: matches.slice(0, limit), truncated: matches.length > limit, skipped };
 }
 
 function emptyFileSearch(): { matches: string[]; count: number; truncated: boolean } {
   return { matches: [], count: 0, truncated: false };
 }
 
-function emptyContentSearch(): { matches: GrepMatch[]; truncated: boolean } {
-  return { matches: [], truncated: false };
+function emptyContentSearch(): { matches: GrepMatch[]; truncated: boolean; skipped: number } {
+  return { matches: [], truncated: false, skipped: 0 };
 }
 
 function formatSearchResults(options: {
   kind: SearchKind;
   fileResults: { matches: string[]; count: number; truncated: boolean };
-  contentResults: { matches: GrepMatch[]; truncated: boolean };
+  contentResults: { matches: GrepMatch[]; truncated: boolean; skipped: number };
 }): string {
   const sections: string[] = [];
   if (options.kind === "both" || options.kind === "files") {
@@ -156,7 +173,9 @@ function formatSearchResults(options: {
         options.contentResults.truncated
           ? `Content matches (first ${options.contentResults.matches.length} shown; more exist: ${moreHint("maxMatches", options.contentResults.matches.length)}):`
           : `Content matches (${options.contentResults.matches.length}, all shown):`,
-        formatGrepMatches(options.contentResults.matches, options.contentResults.truncated),
+        `${formatGrepMatches(options.contentResults.matches, options.contentResults.truncated)}${
+          options.contentResults.skipped > 0 ? `\n\n[Skipped ${options.contentResults.skipped} unreadable file(s).]` : ""
+        }`,
       ].join("\n"),
     );
   }

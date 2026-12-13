@@ -42,7 +42,10 @@ export function normalizeMutablePath(isIgnored: IgnoreMatcher, pluginsFolder: st
 
 export function getVisibleVaultFile(app: App, isIgnored: IgnoreMatcher, path: string): { path: string; file: TFile } {
   const normalized = normalizeVisibleVaultPath(isIgnored, path);
-  return { path: normalized, file: getVaultFile(app, normalized, isIgnored) };
+  const file = getVaultFile(app, normalized, isIgnored);
+  // Canonical path: callers invalidate memo entries and report the file
+  // under the path Obsidian indexed, not the spelling the model supplied.
+  return { path: file.path, file };
 }
 
 export function getVaultFile(app: App, path: string, isIgnored: IgnoreMatcher): TFile {

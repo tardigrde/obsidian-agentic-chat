@@ -574,5 +574,104 @@
     "path": "src/settings-schema.ts",
     "old": "  if (!Object.prototype.hasOwnProperty.call(stored, \"settingsVersion\")) return 1;\n  const version = stored.settingsVersion;\n  if (typeof version !== \"number\" || !Number.isFinite(version)) {\n    // A present but unreadable version is not legacy format 1: refuse it like\n    // a future version, so the load never rewrites the file.\n    throw new SettingsVersionError(typeof version === \"string\" ? version : Number.NaN);\n  }\n",
     "new": "  const version = stored.settingsVersion;\n  if (typeof version !== \"number\" || !Number.isFinite(version)) return 1;\n"
+  },
+  {
+    "id": "VAULT-nfc-read-misses-nfd",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "read uses the exact supplied spelling, so an NFC file named with the NFD spelling is not found",
+    "path": "src/tools/vault/read-tools.ts",
+    "old": "      const entry = findVaultEntry(app, path);\n      if (entry instanceof TFolder) {",
+    "new": "      const entry = app.vault.getAbstractFileByPath(path);\n      if (entry instanceof TFolder) {"
+  },
+  {
+    "id": "VAULT-nfc-delete-misses-nfd",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "delete uses the exact supplied spelling, so an NFC file named with the NFD spelling is not found",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      const entry = findVaultEntry(app, path);\n      const canonicalPath = entry?.path ?? path;",
+    "new": "      const entry = app.vault.getAbstractFileByPath(path);\n      const canonicalPath = entry?.path ?? path;"
+  },
+  {
+    "id": "VAULT-nfc-shared-path-not-canonical",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "getVisibleVaultFile returns the supplied spelling, so edit/rename by the NFD spelling invalidates the read memo under the wrong key and leaves a stale ghost pointer",
+    "path": "src/tools/vault/shared.ts",
+    "old": "  return { path: file.path, file };",
+    "new": "  return { path: normalized, file };"
+  },
+  {
+    "id": "VAULT-nfc-capture-undo-misses-nfd",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "captureUndo uses the exact supplied spelling, so an edit via the NFD spelling of an NFC file gets no undo checkpoint",
+    "path": "src/agent/undo.ts",
+    "old": "    const entry = findVaultEntry(app, rawPath) ?? null;\n    const path = entry?.path ?? rawPath;",
+    "new": "    const entry = app.vault.getAbstractFileByPath(rawPath);\n    const path = entry?.path ?? rawPath;"
+  },
+  {
+    "id": "VAULT-search-vanish-fails-scan",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "one file vanishing between listing and reading fails the whole content search instead of being skipped",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "    let content: string;\n    try {\n      content = await app.vault.cachedRead(file);\n    } catch {\n      // A file can vanish (sync/external delete) between listing and reading:\n      // skip it instead of failing the whole scan.\n      skipped += 1;\n      continue;\n    }",
+    "new": "    const content = await app.vault.cachedRead(file);"
+  },
+  {
+    "id": "VAULT-search-ignores-abort",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "content search does not check abort after a held read, so Stop during a scan still returns results",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "    throwIfAborted(options.signal);\n    matches.push(",
+    "new": "    matches.push("
+  },
+  {
+    "id": "VAULT-proto-property-dropped",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "set_properties assigns frontmatter[key], so a __proto__ key hits the prototype setter, stores nothing, and is still reported as set",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "            Object.defineProperty(frontmatter, key, { value, writable: true, enumerable: true, configurable: true });",
+    "new": "            frontmatter[key] = value;"
+  },
+  {
+    "id": "VAULT-invalid-regex-empty-scope",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "an invalid regex is compiled only per file, so searching an empty scope returns No matches instead of the invalid-regex error",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  assertValidPattern(query, { regex: params.regex, caseSensitive: params.caseSensitive });\n",
+    "new": ""
+  },
+  {
+    "id": "WEB-fetch-url-credentials-leak",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "normalizeWebUrl keeps URL userinfo, so a password in a pasted fetch_url URL echoes into the result, details, and artifacts",
+    "path": "src/tools/web-fetch.ts",
+    "old": "  parsed.username = \"\";\n  parsed.password = \"\";\n",
+    "new": ""
+  },
+  {
+    "id": "VAULT-frontmatter-bom-empty-missed",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "splitFrontmatter misses a BOM-prefixed block and an empty block, so delimiters leak into the body and properties are not found",
+    "path": "src/vault/frontmatter.ts",
+    "old": "const FRONTMATTER = /^\\uFEFF?---\\r?\\n(?:([\\s\\S]*?)\\r?\\n)?---/;",
+    "new": "const FRONTMATTER = /^---\\r?\\n([\\s\\S]*?)\\r?\\n---/;"
+  },
+  {
+    "id": "VAULT-list-file-folder-not-found",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "listing an existing file falls through to the adapter and reports Folder not found instead of saying it is a file",
+    "path": "src/tools/vault/read-tools.ts",
+    "old": "  if (entry instanceof TFile) {\n    throw new Error(`${entry.path} is a file, not a folder.`);\n  }\n",
+    "new": ""
   }
 ]

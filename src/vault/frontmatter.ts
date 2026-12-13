@@ -61,7 +61,7 @@ export interface SplitFrontmatterResult {
   parseProblem?: string;
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
+const FRONTMATTER = /^\uFEFF?---\r?\n(?:([\s\S]*?)\r?\n)?---/;
 
 /**
  * Split a frontmatter block from a note. The one frontmatter splitter: skills,
@@ -85,12 +85,13 @@ export function splitFrontmatter(
         ? normalized.slice(bodyStart).replace(/^\n/, "")
         : normalized.slice(bodyStart);
 
+  const captured = match[1] ?? "";
   if ((options.flavor ?? "yaml") === "simple") {
-    return { found: true, data: parseSimpleYaml(match[1]), body };
+    return { found: true, data: parseSimpleYaml(captured), body };
   }
 
   try {
-    const parsed = parseYaml(match[1]) as unknown;
+    const parsed = parseYaml(captured) as unknown;
     if (options.objectOnly === false) {
       return { found: true, data: (parsed ?? {}) as Record<string, unknown>, body };
     }
