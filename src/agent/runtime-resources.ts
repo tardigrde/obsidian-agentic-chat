@@ -33,6 +33,7 @@ import {
   loadSubagents,
 } from "./subagents";
 import { DEFAULT_SYSTEM_PROMPT, buildSystemPrompt } from "./system-prompt";
+import { DEFAULT_SYSTEM_PROMPT_WITHOUT_SKILLS } from "./default-system-prompt";
 import { isToolDenied } from "./approval-policy";
 import type { AgentMode } from "./modes";
 import { unavailableToolsNotice } from "./unavailable-tools";
@@ -165,9 +166,11 @@ export function composeAgentSystemPrompt(
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
     unavailableToolsNotice(settings, deniedTools),
   ];
-  // A denied skill tool is hidden, so the skill list must go too (#498).
-  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;
-  return buildSystemPrompt(DEFAULT_SYSTEM_PROMPT, skills, overlays);
+  // A denied skill tool is hidden, so the skill list and the pointer to self-knowledge go too (#498, #577 G2).
+  const skillsOff = deniedTools.includes(SKILL_TOOL_NAME);
+  const skills = skillsOff ? [] : resources.skills;
+  const base = skillsOff ? DEFAULT_SYSTEM_PROMPT_WITHOUT_SKILLS : DEFAULT_SYSTEM_PROMPT;
+  return buildSystemPrompt(base, skills, overlays);
 }
 
 /**
