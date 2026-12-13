@@ -799,5 +799,14 @@
     "path": "src/agent/undo.ts",
     "old": "  const existing = findVaultEntry(app, entry.path);\n  if (entry.before === null) {",
     "new": "  const existing = app.vault.getAbstractFileByPath(entry.path);\n  if (entry.before === null) {"
+  },
+  {
+    "id": "SESSION-skipped-line-breaks-chain",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a skipped session line orphans its children, so all earlier history disappears",
+    "path": "src/session/jsonl.ts",
+    "old": "    while (entry.parentId && skipped.has(entry.parentId)) entry.parentId = skipped.get(entry.parentId) ?? null;\n",
+    "new": ""
   }
 ]

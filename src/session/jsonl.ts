@@ -217,6 +217,8 @@ export function createSessionHeader(
 
 export function parseSessionEntries(content: string): SessionEntry[] {
   const entries: SessionEntry[] = [];
+  // Skipped entry id → its parent, so the children stay on the chain.
+  const skipped = new Map<string, string | null>();
   const text = content.startsWith("\uFEFF") ? content.slice(1) : content;
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
@@ -228,8 +230,15 @@ export function parseSessionEntries(content: string): SessionEntry[] {
       console.warn("Agentic chat: skipping unparseable session entry.");
       continue;
     }
-    if (isSessionEntry(parsed)) entries.push(parsed);
-    else console.warn("Agentic chat: skipping malformed session entry.");
+    if (!isSessionEntry(parsed)) {
+      const bad = parsed as { id?: unknown; parentId?: string | null } | null;
+      if (typeof bad?.id === "string") skipped.set(bad.id, bad.parentId ?? null);
+      console.warn("Agentic chat: skipping malformed session entry.");
+      continue;
+    }
+    const entry = parsed as SessionEntry & { parentId?: string | null };
+    while (entry.parentId && skipped.has(entry.parentId)) entry.parentId = skipped.get(entry.parentId) ?? null;
+    entries.push(entry);
   }
   return entries;
 }
