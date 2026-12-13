@@ -7,6 +7,12 @@
   "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
+      "description": "Node majors move in one owner-approved PR that changes the CI image, .nvmrc, workflow node-version, engines, and @types/node together. Renovate never opens a Node major (#551, #630). @types/node follows the engines minimum, so its types cannot offer APIs the runtime lacks.",
+      "matchPackageNames": ["node", "@types/node", "ghcr.io/tardigrde/ci-image"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Dev tools never reach the shipped bundle and CI proves them: one PR for all minor and patch bumps. A major stays alone.",
       "groupName": "dev dependencies (minor and patch)",
       "matchDepTypes": ["devDependencies"],
