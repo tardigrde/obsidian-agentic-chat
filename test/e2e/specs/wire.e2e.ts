@@ -44,7 +44,7 @@ describe("wire tier: a fake gateway at the wire", function () {
   });
 
   it("answers over the wire and shows the tokens and the cost the gateway prices (release bundle)", async function () {
-    const gateway = await useGateway([text("Hello from the wire.", { usage: { prompt_tokens: 100_000, completion_tokens: 50_000 } })]);
+    const gateway = await useGateway([text("Hello from the wire.", { usage: { prompt_tokens: 100_000, completion_tokens: 50_000 } })], { awaitPrice: true });
     await sendPrompt("say hello");
     await waitForTranscript("Hello from the wire.", 30_000);
     await waitForIdle();
@@ -92,7 +92,7 @@ describe("wire tier: a fake gateway at the wire", function () {
   it("runs a tool call over the Responses API and shows the tokens (release bundle)", async function () {
     const gateway = await useGateway(
       [tool("write", { path: "Wire/ResponsesNote.md", content: "written over Responses" }, { id: "call_w1" }), text("I wrote the note over Responses.")],
-      { apiFormat: "responses" },
+      { apiFormat: "responses", awaitPrice: true },
     );
     await sendPrompt("write the note");
     await waitForApproval(30_000);
