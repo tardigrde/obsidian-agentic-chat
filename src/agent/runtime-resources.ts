@@ -2,7 +2,7 @@ import { TFile, type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Skill } from "../skills/skill-prompt";
 import type { AgenticChatSettings } from "../settings-schema";
-import { builtinSkills } from "../skills/builtin-skills";
+import { builtinSkills, SELF_KNOWLEDGE_SKILL } from "../skills/builtin-skills";
 import { withBuiltinPackage } from "../plugins/builtin-package";
 import {
   loadPlugins,
@@ -166,10 +166,10 @@ export function composeAgentSystemPrompt(
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
     unavailableToolsNotice(settings, deniedTools),
   ];
-  // A denied skill tool is hidden, so the skill list and the pointer to self-knowledge go too (#498, #577 G2).
-  const skillsOff = deniedTools.includes(SKILL_TOOL_NAME);
-  const skills = skillsOff ? [] : resources.skills;
-  const base = skillsOff ? DEFAULT_SYSTEM_PROMPT_WITHOUT_SKILLS : DEFAULT_SYSTEM_PROMPT;
+  // A denied skill tool is hidden, so the skill list goes too (#498). The prompt points at
+  // self-knowledge only when the model can load it: tool on and the skill loaded (#577 G2).
+  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;
+  const base = skills.some((skill) => skill.name === SELF_KNOWLEDGE_SKILL.name) ? DEFAULT_SYSTEM_PROMPT : DEFAULT_SYSTEM_PROMPT_WITHOUT_SKILLS;
   return buildSystemPrompt(base, skills, overlays);
 }
 

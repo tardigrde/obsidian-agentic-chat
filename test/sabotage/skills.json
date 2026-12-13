@@ -20,7 +20,7 @@
     "claim": "CMD-12",
     "bug": "When the skill tool is set to Deny, the prompt still lists every skill, so the model is told about skills it cannot load.",
     "path": "src/agent/runtime-resources.ts",
-    "old": "  const skills = skillsOff ? [] : resources.skills;",
+    "old": "  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;",
     "new": "  const skills = resources.skills;"
   },
   {
@@ -28,8 +28,8 @@
     "claim": "CMD-12",
     "bug": "When the skill tool is set to Deny, the prompt still tells the model to load the self-knowledge skill, a tool it does not have.",
     "path": "src/agent/runtime-resources.ts",
-    "old": "  const base = skillsOff ? DEFAULT_SYSTEM_PROMPT_WITHOUT_SKILLS : DEFAULT_SYSTEM_PROMPT;",
+    "old": "  const base = skills.some((skill) => skill.name === SELF_KNOWLEDGE_SKILL.name) ? DEFAULT_SYSTEM_PROMPT : DEFAULT_SYSTEM_PROMPT_WITHOUT_SKILLS;",
     "new": "  const base = DEFAULT_SYSTEM_PROMPT;",
-    "fix": "fde99d44 (#577 G2)"
+    "fix": "67bcb074 (#577 G2)"
   }
 ]

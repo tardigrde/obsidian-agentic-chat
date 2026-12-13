@@ -19,6 +19,7 @@ import { unavailableToolsNotice } from "../../../src/agent/unavailable-tools";
 import { isDeferredToolName } from "../../../src/agent/tool-loading";
 import { ReadMemo } from "../../../src/vault/read-memo";
 import { noopArtifactStore } from "../../support/fake-adapter";
+import { SELF_KNOWLEDGE_SKILL } from "../../../src/skills/builtin-skills";
 
 /**
  * A denied tool is hidden from the model (#541). The tool list and the
@@ -174,20 +175,25 @@ describe("the system prompt names only tools the model has", () => {
 });
 
 describe("the self-knowledge pointer follows the skill tool (#577 G2)", () => {
-  const compose = (settings: AgenticChatSettings) => {
-    const tools = buildFor(settings);
-    return composeAgentSystemPrompt(settings, RESOURCES, "", [], tools.denied);
-  };
+  const withSelfKnowledge = { ...RESOURCES, skills: [SELF_KNOWLEDGE_SKILL] };
+  const compose = (settings: AgenticChatSettings, resources = withSelfKnowledge) =>
+    composeAgentSystemPrompt(settings, resources, "", [], buildFor(settings).denied);
 
-  it("points at the self-knowledge skill while the skill tool is on", () => {
+  it("points at the self-knowledge skill while the model can load it", () => {
     expect(compose(DEFAULT_SETTINGS)).toContain("`self-knowledge` skill");
   });
 
-  it("does not tell the model to load a skill it cannot load", () => {
+  it("does not tell the model to load a skill when the skill tool is denied", () => {
     const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, approval: { perTool: { skill: "deny" } } };
     const prompt = compose(settings);
     expect(prompt).not.toContain("self-knowledge");
     expect(prompt).toContain("You are an AI assistant running inside **agentic-chat**");
+    expect(prompt).toContain("Use tools proactively:");
+  });
+
+  it("does not point at self-knowledge when the builtins row is off and the skill is not loaded", () => {
+    const prompt = compose(DEFAULT_SETTINGS, { ...RESOURCES, skills: [] });
+    expect(prompt).not.toContain("self-knowledge");
     expect(prompt).toContain("Use tools proactively:");
   });
 });
