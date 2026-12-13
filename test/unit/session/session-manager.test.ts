@@ -382,3 +382,39 @@ describe("a transcript rewrite keeps every entry that is not transcript", () => 
     expect(sm.buildSessionContext().messages).toHaveLength(2);
   });
 });
+
+describe("overlapping appends (#633)", () => {
+  it("two appends that overlap both stay on the chain, in call order, in memory and on disk", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await Promise.all([sm.appendMessage(userMessage("first")), sm.appendMessage(userMessage("second"))]);
+    const texts = (messages: AgentMessage[]) => messages.map((m) => (m.content as Array<{ text: string }>)[0]?.text);
+    expect(texts(sm.buildSessionContext().messages)).toEqual(["first", "second"]);
+    const onDisk = parseSessionEntries(adapter.files.get(info.path) ?? "").filter((entry) => entry.type === "message");
+    expect(onDisk).toHaveLength(2);
+    expect(onDisk[1]?.parentId).toBe(onDisk[0]?.id);
+    const reloaded = await sm.loadSession(info.path);
+    expect(reloaded.path).toBe(info.path);
+    expect(texts(sm.buildSessionContext().messages)).toEqual(["first", "second"]);
+  });
+
+  it("an append that fails does not block or fork the next one", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const realAppend = adapter.append.bind(adapter);
+    let failNext = true;
+    adapter.append = async (path: string, data: string) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("disk full");
+      }
+      return realAppend(path, data);
+    };
+    const results = await Promise.allSettled([sm.appendMessage(userMessage("lost")), sm.appendMessage(userMessage("kept"))]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "fulfilled"]);
+    const onDisk = parseSessionEntries(adapter.files.get(info.path) ?? "").filter((entry) => entry.type === "message");
+    expect(onDisk).toHaveLength(1);
+    const texts = sm.buildSessionContext().messages.map((m) => (m.content as Array<{ text: string }>)[0]?.text);
+    expect(texts).toEqual(["kept"]);
+  });
+});
