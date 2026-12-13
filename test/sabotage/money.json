@@ -123,5 +123,23 @@
     "old": "    await Promise.race([this.subagents.registry.whenIdle(), new Promise<void>((resolve) => window.setTimeout(resolve, 3000))]);",
     "new": "    await this.subagents.registry.whenIdle();",
     "fix": "1.3.0 group C"
+  },
+  {
+    "id": "MONEY-compacted-dispatch-loses-stopped-spend",
+    "claim": "NONE",
+    "bug": "A stopped child whose dispatch was compacted loses its spend when the session switches",
+    "path": "src/session/session-manager.ts",
+    "old": "transcriptChildRuns(entries.flatMap((e) => (e.type === \"message\" ? [e.message] : [])))",
+    "new": "transcriptChildRuns(buildSessionContext(entries).messages)",
+    "fix": "1.3.0 group C"
+  },
+  {
+    "id": "MONEY-settle-before-clear-records-in-new-session",
+    "claim": "NONE",
+    "bug": "A child that settles after the session moved records its spend in the new session",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "  if (registry.generation !== generation || (run.sessionPath !== null && (deps.getSessionPath?.() ?? run.sessionPath) !== run.sessionPath)) {",
+    "new": "  if (registry.generation !== generation) {",
+    "fix": "1.3.0 group C"
   }
 ]

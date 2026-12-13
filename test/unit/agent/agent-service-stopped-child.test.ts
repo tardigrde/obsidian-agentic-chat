@@ -1,3 +1,4 @@
+import type { ObsidianSessionManager } from "../../../src/session/session-manager";
 import { describe, expect, it, vi } from "vitest";
 import { costOf, makeGatewayService, type GatewayServiceOptions } from "../../support/agent-service-harness";
 import { hang, onlyWhen, text, tool } from "../../support/fake-gateway";
@@ -133,6 +134,19 @@ describe("a stopped subagent (#578 SC-4)", () => {
     const reloaded = await makeGatewayService({ turns: [], sharedGateway: gateway, adapter, settings });
     await reloaded.service.loadSession(path);
     expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+  });
+
+  it("a child that settles after the session moved, before the tab cleared it, records in its own session", async () => {
+    const { service, adapter, settings } = await startStuckChild();
+    const path = service.getSessionInfo()?.path as string;
+    const { sessionManager } = service as unknown as { sessionManager: ObsidianSessionManager };
+
+    // The pointer moves first; activation (which clears the children) has not run yet.
+    await sessionManager.createSession({ provider: settings.provider, modelId: "m", thinkingLevel: "off" });
+    service.abortSubagentChild("sa-1");
+
+    await vi.waitFor(async () => expect((await adapter.read(path)).includes('"agent_problem"')).toBe(true), { timeout: 2000, interval: 10 });
+    expect((await adapter.read(sessionManager.getActiveSessionInfo().path)).includes('"agent_problem"')).toBe(false);
   });
 
   it("counts the spend once when the stopped child's report reaches the transcript", async () => {

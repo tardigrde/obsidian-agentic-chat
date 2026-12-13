@@ -77,6 +77,19 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     expect(sm.getActiveSessionInfo().name).toBe("Important chat");
   });
 
+  it("records a stopped child whose dispatch was compacted before the session switch", async () => {
+    const { sm } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: {} }], timestamp: 1 } as never);
+    await sm.appendMessage(userMessage("second"));
+    await sm.appendCompaction(userMessage("summary"), 1);
+    expect(JSON.stringify(sm.buildSessionContext().messages)).not.toContain("call-1");
+    await sm.createSession(DEFAULTS);
+
+    const problem = { category: "child_aborted", toolCallId: "call-1", childId: "sa-1", agent: "explorer", usage: { input: 400, output: 100, totalTokens: 500, costUsd: 0.25 } };
+    await expect(sm.appendAgentProblemTo(first.path, problem)).resolves.not.toBe("");
+  });
+
   it("a rewind that drops the dispatch stops counting the stopped child", async () => {
     const { sm } = manager();
     await sm.createSession(DEFAULTS);

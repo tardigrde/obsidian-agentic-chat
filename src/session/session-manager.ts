@@ -361,7 +361,7 @@ export class ObsidianSessionManager {
       const entries = parseSessionEntries(await this.readSessionContent(sessionPath));
       if (entries[0]?.type !== "session") return "";
       assertSessionVersion(entries[0]);
-      if (!keepsStoppedChildProblem(problem as AgentProblem, transcriptChildRuns(buildSessionContext(entries).messages))) return "";
+      if (!keepsStoppedChildProblem(problem as AgentProblem, transcriptChildRuns(entries.flatMap((e) => (e.type === "message" ? [e.message] : []))))) return ""; // the file, not the context: compaction folds dispatches out of the context
       // A load queued ahead of this write made the file active: memory must get the entry too.
       if (this.sessionFile === sessionPath) return this.appendTo(sessionPath, (base) => ({ type: "agent_problem", ...base, problem }));
       const writes = this.writesFor(sessionPath);

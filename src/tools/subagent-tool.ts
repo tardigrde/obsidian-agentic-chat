@@ -499,9 +499,8 @@ async function runInBackground(deps: SubagentToolDeps, registry: SubagentRegistr
     details: persistedSnapshot([status]),
     text: `${body}${followUp}`,
   };
-  // The session was cleared or replaced while this child ran: the report belongs to no conversation now, so deliver
-  // nothing to the new one. Its spend still belongs in the old session file: record the report there instead.
-  if (registry.generation !== generation) {
+  // Cleared or replaced while this child ran: deliver nothing to the new session; record the spend in the old file.
+  if (registry.generation !== generation || (run.sessionPath !== null && (deps.getSessionPath?.() ?? run.sessionPath) !== run.sessionPath)) {
     if (run.sessionPath) deps.background?.recordLateReport?.(report, run.sessionPath);
     return;
   }
