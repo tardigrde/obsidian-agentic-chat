@@ -71,7 +71,7 @@ describe("UI v2 design tokens and restyle", function () {
 
   before(async function () {
     originalTheme = await browser.execute(() => (document.body.classList.contains("theme-dark") ? "dark" : "light"));
-    await useGateway([text("Here is the answer with a meta line.", { usage: META_USAGE })]);
+    await useGateway([text("Here is the answer with a meta line.", { usage: META_USAGE })], { awaitPrice: true });
   });
 
   afterEach(async function () {

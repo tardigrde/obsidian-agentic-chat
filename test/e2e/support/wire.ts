@@ -6,7 +6,7 @@ import { openChat } from "./chat";
  * The wire seam for specs: a `FakeGateway` on 127.0.0.1 behind the production request path, with the
  * plugin pointed at it. Call `useGateway` in `before` or in a test, and `closeGateway` in `after` or
  * `afterEach`. The price is the one the unit helpers use (`GATEWAY_PRICE`). The plugin reads the price the
- * gateway lists when a chat starts, and this waits for it.
+ * gateway lists when a chat starts, in the background: a test that checks a cost sets `awaitPrice`.
  */
 
 const PRICED = [{ id: "fake-model", context_length: 128_000, pricing: { prompt: "0.00001", completion: "0.00002" } }];
@@ -21,6 +21,8 @@ export interface UseGatewayOptions {
   unpriced?: boolean;
   /** The agent mode: Safe asks before a change, YOLO runs it without a card. Default Safe. */
   mode?: "safe" | "yolo";
+  /** Wait until the price is stored: for a test that checks a cost. Keep `newConversation` on. */
+  awaitPrice?: boolean;
   /** Start a new chat after the setup. Default true. */
   newConversation?: boolean;
 }
@@ -52,7 +54,7 @@ export async function useGateway(turns: GatewayTurn[], options: UseGatewayOption
   });
   if (options.newConversation !== false) await browser.executeObsidianCommand("agentic-chat:new-conversation");
   await openChat();
-  if (!options.unpriced) await waitForGatewayPrice(served.origin);
+  if (options.awaitPrice) await waitForGatewayPrice(served.origin);
   return gateway;
 }
 
