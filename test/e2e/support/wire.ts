@@ -6,7 +6,7 @@ import { openChat } from "./chat";
  * The wire seam for specs: a `FakeGateway` on 127.0.0.1 behind the production request path, with the
  * plugin pointed at it. Call `useGateway` in `before` or in a test, and `closeGateway` in `after` or
  * `afterEach`. The price is the one the unit helpers use (`GATEWAY_PRICE`). The plugin reads the price the
- * gateway lists when a chat starts: a test that checks a cost keeps `newConversation` on.
+ * gateway lists when a chat starts, and this waits for it.
  */
 
 const PRICED = [{ id: "fake-model", context_length: 128_000, pricing: { prompt: "0.00001", completion: "0.00002" } }];
@@ -52,7 +52,24 @@ export async function useGateway(turns: GatewayTurn[], options: UseGatewayOption
   });
   if (options.newConversation !== false) await browser.executeObsidianCommand("agentic-chat:new-conversation");
   await openChat();
+  if (!options.unpriced) await waitForGatewayPrice(served.origin);
   return gateway;
+}
+
+/**
+ * The price probe runs in the background, so a prompt sent at once can be billed
+ * as unpriced. Wait until this gateway's answer is stored (#587).
+ */
+async function waitForGatewayPrice(origin: string): Promise<void> {
+  await browser.waitUntil(
+    () =>
+      browser.executeObsidian(async ({ app }, gatewayOrigin) => {
+        const plugin = (app as unknown as { plugins: { plugins: Record<string, { manifest: { dir: string } }> } }).plugins.plugins["agentic-chat"];
+        const path = `${plugin.manifest.dir}/capabilities-cache.json`;
+        return (await app.vault.adapter.exists(path)) && (await app.vault.adapter.read(path)).includes(gatewayOrigin);
+      }, origin),
+    { timeout: 10_000, timeoutMsg: "the gateway's price was never stored" },
+  );
 }
 
 export async function closeGateway(): Promise<void> {
