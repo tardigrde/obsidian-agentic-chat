@@ -149,8 +149,8 @@
     "claim": "NONE",
     "bug": "a rename of an inactive session runs beside its queued writes, so the rename and a message share a parent and the name or the message drops off the chain",
     "path": "src/session/session-manager.ts",
-    "old": "    await this.serializedFor(sessionPath, async () => {\n      const writes = this.writesFor(sessionPath);",
-    "new": "    await (async (run: () => Promise<void>) => run())(async () => {\n      const writes = this.writesFor(sessionPath);"
+    "old": "    await this.serializedFor(sessionPath, async () => {\n      // A load queued ahead of this rename made the file active: memory must get the entry too.",
+    "new": "    await (async (run: () => Promise<void>) => run())(async () => {\n      // A load queued ahead of this rename made the file active: memory must get the entry too."
   },
   {
     "id": "SESSION-queued-rewrite-hits-new-session",
@@ -175,5 +175,29 @@
     "path": "src/session/session-manager.ts",
     "old": "    const checkpointPaths = new Set(writes.checkpointPaths);",
     "new": "    const checkpointPaths = writes.checkpointPaths;"
+  },
+  {
+    "id": "SESSION-rename-after-load-hole",
+    "claim": "NONE",
+    "bug": "a rename queued behind a load of the same file writes only to disk, so the next append has a parent that is not in memory",
+    "path": "src/session/session-manager.ts",
+    "old": "      if (this.sessionFile === sessionPath) {\n        await this.appendTo(",
+    "new": "      if (false) {\n        await this.appendTo("
+  },
+  {
+    "id": "SESSION-compaction-hole-on-swap-commit",
+    "claim": "NONE",
+    "bug": "a compaction that lands during a swap commit is left out of memory while the file stays active, so earlier messages vanish",
+    "path": "src/session/session-manager.ts",
+    "old": "    if (this.sessionFile !== sessionFile) return;\n    this.entries.push(entry);",
+    "new": "    if (generation !== this.sessionGeneration || this.sessionFile !== sessionFile) return;\n    this.entries.push(entry);"
+  },
+  {
+    "id": "SESSION-failed-delete-recreates-file",
+    "claim": "NONE",
+    "bug": "a delete that fails after the file reached the trash lets the next append recreate it without a header",
+    "path": "src/session/session-manager.ts",
+    "old": "      writes.deleted = !(await this.adapter.exists(sessionPath).catch(() => true));",
+    "new": "      writes.deleted = false;"
   }
 ]

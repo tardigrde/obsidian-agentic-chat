@@ -599,6 +599,73 @@ describe("overlapping appends (#633)", () => {
     expect(textsOf(sm.buildSessionContext().messages)).toEqual(["slow", "queued"]);
   });
 
+  it("a rename that runs after a load of the same session keeps the transcript in one chain", async () => {
+    const { sm } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("hello"));
+    await sm.createSession(DEFAULTS);
+    const loaded = sm.loadSession(first.path);
+    const renamed = sm.renameSession(first.path, "Renamed");
+    await Promise.all([loaded, renamed]);
+    await sm.appendMessage(userMessage("after"));
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["hello", "after"]);
+    expect(sm.getActiveSessionInfo().name).toBe("Renamed");
+  });
+
+  it("a compaction that lands during a swap commit leaves no hole in the transcript", async () => {
+    const { sm, adapter } = manager();
+    await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("old"));
+    await sm.appendMessage(userMessage("kept"));
+    const release = holdNextAppend(adapter);
+    const compacted = sm.appendCompaction(userMessage("summary"), 1);
+    await release.started;
+    sm.beginConversation();
+    release();
+    await compacted;
+    await sm.appendMessage(userMessage("after"));
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["summary", "kept", "after"]);
+  });
+
+  it("a compaction queued before a swap never lands in the new session", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("old"));
+    const release = holdNextAppend(adapter);
+    const pending = sm.appendMessage(userMessage("slow"));
+    const compacted = sm.appendCompaction(userMessage("summary"), 1);
+    await release.started;
+    await sm.loadSession(second.path);
+    release();
+    await pending;
+    await expect(compacted).rejects.toThrow(/Session changed/);
+    expect(adapter.files.get(second.path)).not.toContain('"compaction"');
+    expect(adapter.files.get(first.path)).not.toContain('"compaction"');
+  });
+
+  it("a delete that fails after the file reached the trash never recreates it", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    const exists = adapter.exists.bind(adapter);
+    let trashed = false;
+    vi.spyOn(adapter, "trashLocal").mockImplementation(async (path) => {
+      adapter.files.delete(path);
+      trashed = true;
+    });
+    let failed = false;
+    vi.spyOn(adapter, "exists").mockImplementation(async (path) => {
+      if (trashed && !failed) {
+        failed = true;
+        throw new Error("disk");
+      }
+      return exists(path);
+    });
+    await expect(sm.deleteSession(first.path)).rejects.toThrow("disk");
+    await expect(sm.appendMessage(userMessage("late"))).rejects.toThrow(/Session changed/);
+    expect(adapter.files.has(first.path)).toBe(false);
+  });
+
   it("a rewrite queued before a swap never rewrites the new session", async () => {
     const { sm, adapter } = manager();
     const second = await sm.createSession(DEFAULTS);

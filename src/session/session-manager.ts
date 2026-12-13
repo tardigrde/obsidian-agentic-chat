@@ -272,7 +272,8 @@ export class ObsidianSessionManager {
     try {
       if (await this.adapter.exists(sessionPath)) await this.trashSessionFile(sessionPath);
     } catch (error) {
-      writes.deleted = false;
+      // It can fail after the file reached the trash: then it stays refused.
+      writes.deleted = !(await this.adapter.exists(sessionPath).catch(() => true));
       throw error;
     }
     await removeIfExists(this.adapter, `${sessionPath}${SESSION_BACKUP_SUFFIX}`);
@@ -403,6 +404,11 @@ export class ObsidianSessionManager {
     }
     // On that file's queue, so it reads the file after this manager's own writes and chains after them.
     await this.serializedFor(sessionPath, async () => {
+      // A load queued ahead of this rename made the file active: memory must get the entry too.
+      if (this.sessionFile === sessionPath) {
+        await this.appendTo(sessionPath, (base) => ({ type: "session_info", ...base, name: trimmed }));
+        return;
+      }
       const writes = this.writesFor(sessionPath);
       if (writes.deleted) throw new Error("Session changed before the entry could be saved.");
       const entries = parseSessionEntries(await this.adapter.read(sessionPath));
@@ -554,11 +560,13 @@ export class ObsidianSessionManager {
     }
     await this.writeSessionFile(sessionFile, serializeSessionEntries(rebuilt));
     this.writesFor(sessionFile).leaf = parentId;
-    if (this.sessionFile !== sessionFile || this.sessionGeneration !== generation) {
-      throw new Error("Session changed while rewriting the transcript.");
+    const stale = this.sessionFile !== sessionFile || this.sessionGeneration !== generation;
+    // The file is rewritten either way: while it is active, memory must match it.
+    if (this.sessionFile === sessionFile) {
+      this.entries = rebuilt;
+      this.leafId = parentId;
     }
-    this.entries = rebuilt;
-    this.leafId = parentId;
+    if (stale) throw new Error("Session changed while rewriting the transcript.");
     // A successful rewrite is a new transcript revision. A compaction that read
     // the old revision must not treat its stale snapshot as current.
     this.sessionGeneration += 1;
@@ -601,7 +609,7 @@ export class ObsidianSessionManager {
     this.writesFor(sessionFile).leaf = entry.id;
     // A swap can land while the append is in flight; never splice this record
     // into the new session's in-memory chain.
-    if (generation !== this.sessionGeneration || this.sessionFile !== sessionFile) return;
+    if (this.sessionFile !== sessionFile) return;
     this.entries.push(entry);
     this.leafId = entry.id;
   }
