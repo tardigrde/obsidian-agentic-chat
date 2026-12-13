@@ -925,5 +925,14 @@
     "path": "src/session/jsonl.ts",
     "old": "  while (current && !path.includes(current)) {",
     "new": "  while (current) {"
+  },
+  {
+    "id": "SESSION-skipped-cycle-hangs",
+    "claim": "NONE",
+    "fix": "#659 second review",
+    "bug": "skipped session lines that point at each other loop forever on load",
+    "path": "src/session/jsonl.ts",
+    "old": "for (let hops = skipped.size; hops > 0 && entry.parentId && skipped.has(entry.parentId); hops--) entry.parentId",
+    "new": "while (entry.parentId && skipped.has(entry.parentId)) entry.parentId"
   }
 ]

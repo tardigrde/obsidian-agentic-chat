@@ -225,13 +225,25 @@ describe("session jsonl", () => {
   });
 
   it("does not loop on skipped lines that point at each other", () => {
-    const lines = [
-      createSessionHeader("sid", "vault"),
-      { id: "a", parentId: "b" },
-      { id: "b", parentId: "a" },
-      { type: "message", id: "m1", parentId: "a", timestamp: "t", message: userMessage("one") },
-    ];
-    expect(parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"))).toHaveLength(2);
+    // An endless loop would only hang the run: cut it off so it fails as a test.
+    const get = Map.prototype.get;
+    let reads = 0;
+    const spy = vi.spyOn(Map.prototype, "get").mockImplementation(function (this: Map<unknown, unknown>, key: unknown) {
+      reads += 1;
+      if (reads > 1_000) throw new Error("the relink loop did not stop");
+      return get.call(this, key) as unknown;
+    });
+    try {
+      const lines = [
+        createSessionHeader("sid", "vault"),
+        { id: "a", parentId: "b" },
+        { id: "b", parentId: "a" },
+        { type: "message", id: "m1", parentId: "a", timestamp: "t", message: userMessage("one") },
+      ];
+      expect(parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"))).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("keeps the history before a skipped line that later entries point to", () => {
