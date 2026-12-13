@@ -54,6 +54,11 @@ export function agentContextOverheadTokens(
   }, counter);
 }
 
+/** Whether any assistant turn in the transcript was billed by the provider. */
+export function hasBilledTurn(messages: readonly AgentMessage[]): boolean {
+  return messages.some((m) => m.role === "assistant" && m.usage?.cost.totalFromProvider === true);
+}
+
 export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
   const total = sumSessionUsage(input.messages, input.subagentUsage);
   // A stopped child's spend, recorded in the session until its report lands (#578 SC-4).

@@ -5,6 +5,11 @@ import { fnv1a32 } from "../utils/hash";
 /** Default streak of consecutive identical tool batches that triggers the guard. */
 export const LOOP_GUARD_DEFAULT_MAX_IDENTICAL_BATCHES = 4;
 
+/** No-op loop guard used for scripted e2e runs (see `AgentServiceOptions.loopGuardDisabled`). */
+export const DISABLED_LOOP_GUARD = {
+  finishTurn: () => undefined,
+};
+
 /**
  * Build the fired notice. Names the repeated tools so the user sees the cause
  * at a glance; denial loops (all results are errors) get an approval hint.

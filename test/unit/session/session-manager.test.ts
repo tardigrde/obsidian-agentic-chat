@@ -3,6 +3,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { deriveAutoName } from "../../../src/session/session-title";
 import { parseSessionEntries } from "../../../src/session/jsonl";
+import { stoppedChildrenUsage } from "../../../src/agent/agent-problems";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { assemblePrompt } from "../../../src/agent/prompt-context";
 
@@ -74,6 +75,63 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     await sm.renameSession(info.path, "Important chat");
     await sm.rewriteMessages([userMessage("first")]);
     expect(sm.getActiveSessionInfo().name).toBe("Important chat");
+  });
+
+  it("a rewind that drops the dispatch stops counting the stopped child", async () => {
+    const { sm } = manager();
+    await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("first"));
+    await sm.appendAgentProblem({
+      category: "child_aborted",
+      toolCallId: "call-1",
+      childId: "sa-1",
+      agent: "explorer",
+      usage: { input: 400, output: 100, totalTokens: 500, costUsd: 0.25 },
+    });
+
+    // Rewind to before the dispatch the problem belongs to.
+    await sm.rewriteMessages([userMessage("first")]);
+
+    const messages = sm.buildSessionContext().messages;
+    const usage = stoppedChildrenUsage(sm.agentProblems(), messages);
+    expect(usage.totalTokens).toBe(0);
+    expect(usage.cost.total).toBe(0);
+  });
+
+  it("a rewind that keeps the dispatch keeps the stopped child's spend", async () => {
+    const { sm } = manager();
+    await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("first"));
+    await sm.appendAgentProblem({
+      category: "child_aborted",
+      toolCallId: "call-1",
+      childId: "sa-1",
+      agent: "explorer",
+      usage: { input: 400, output: 100, totalTokens: 500, costUsd: 0.25 },
+    });
+    const dispatch: AgentMessage[] = [
+      userMessage("first"),
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "map" } }],
+        stopReason: "toolUse",
+      } as unknown as AgentMessage,
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "subagent",
+        content: [{ type: "text", text: "Started subagent" }],
+        isError: false,
+      } as unknown as AgentMessage,
+    ];
+
+    await sm.rewriteMessages(dispatch);
+
+    const messages = sm.buildSessionContext().messages;
+    expect(sm.agentProblems()).toHaveLength(1);
+    const usage = stoppedChildrenUsage(sm.agentProblems(), messages);
+    expect(usage.totalTokens).toBe(500);
+    expect(usage.cost.total).toBeCloseTo(0.25, 10);
   });
 
   it("can rewind to an empty transcript", async () => {

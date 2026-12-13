@@ -9,7 +9,7 @@ import {
 import type { Skill } from "../skills/skill-prompt";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
-import { type ImageContent, type Usage, type UserMessage } from "@earendil-works/pi-ai";
+import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
 import { ledgerSpent, recordSpend as addToSpendLedger } from "./spend-ledger";
 import { activeModelId, apiKeyForProvider, type AgenticChatSettings } from "../settings-schema";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -19,7 +19,7 @@ import type { AskUserHandler } from "../tools/ask-user-tool";
 import { createDynamicProxiedFetcher } from "../mcp/fetcher";
 import { AgentObservabilityRuntime } from "../observability/agent-observability";
 import { errorMessage } from "../utils/errors";
-import { type ObsidianSessionManager, type SessionDefaults, type SessionInfo } from "../session/session-manager";
+import { type ObsidianSessionManager, type SessionInfo } from "../session/session-manager";
 import { type Subagent } from "./subagents";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
 import { isPriceUnknown } from "./cost";
@@ -29,6 +29,7 @@ import {
   agentContextReadout,
   agentSessionUsage,
   agentSupportsImages,
+  hasBilledTurn,
 } from "./service-readouts";
 import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
 import { normalizeSteeringText, spendCapAbortReason, spendCapBlockReason, type SpendCapInput } from "./turn-control";
@@ -54,14 +55,14 @@ import { AgentConversationCompaction, type ManualCompactionResult } from "./conv
 import { AgentSteeringQueue } from "./steering-queue";
 import { messageText, parseSubagentReport, SubagentReportDelivery } from "./subagent-reports";
 import { recordStoppedChild, type AgentProblem } from "./agent-problems";
-import { conversationMessages } from "./conversation-messages";
+import { conversationMessages, createUserMessage } from "./conversation-messages";
 import {
   AgentServiceListeners,
   type AgentServiceChangeListener,
   type AgentServiceEventListener,
 } from "./service-listeners";
 import { AgentStreamRuntime } from "./stream-runtime";
-import { AgentLoopGuard } from "./loop-guard";
+import { AgentLoopGuard, DISABLED_LOOP_GUARD } from "./loop-guard";
 import { buildStopNoticeMessage, type StopNoticeModel } from "./stop-notice";
 import { AgentRuntimeResourceState } from "./runtime-resource-state";
 import type { PluginCatalog } from "../plugins/service";
@@ -123,11 +124,6 @@ export type { ManualCompactionResult } from "./conversation-compaction";
  * Owns the pi Agent for the chat view: model/tool/skill wiring, approval gates,
  * JSONL session persistence, and event/state fan-out to the UI.
  */
-/** No-op loop guard used for scripted e2e runs (see `AgentServiceOptions.loopGuardDisabled`). */
-const DISABLED_LOOP_GUARD: Pick<AgentLoopGuard, "finishTurn"> = {
-  finishTurn: () => undefined,
-};
-
 export class AgentService {
   private readonly app: App;
   private readonly getSettings: () => AgenticChatSettings;
@@ -169,6 +165,8 @@ export class AgentService {
   private readonly thinkingRefusedNoticed = new Set<string>();
   private readonly promptTurns: AgentPromptTurnRuntime;
   private disposal: Promise<void> | null = null;
+  /** Stopped-child records still landing in a session file, so dispose can wait for them. */
+  private readonly pendingStopRecords = new Set<Promise<void>>();
 
   private initialization: Promise<void> | null = null;
   private unsubscribePluginInvalidation?: () => void;
@@ -257,6 +255,9 @@ export class AgentService {
         this.recordSpend(usage.cost?.total ?? 0);
         this.enforceSpendCap();
       },
+      getSessionPath: () => this.sessionManager.getActiveSessionPath(),
+      // A call billed after its session was switched away reaches the ledger only: never the new session's total.
+      recordLateUsage: (usage) => this.recordSpend(usage.cost?.total ?? 0),
       // A reply that crossed the cap still runs its tools: a subagent call starts no child (SC-1, #578).
       spendCapReason: () => spendCapBlockReason(this.spendCapInput()),
       webFetch: this.webFetch,
@@ -269,9 +270,16 @@ export class AgentService {
       background: {
         onChildUpdate: (toolCallId, details) => this.listeners.emitSubagentUpdate(toolCallId, details),
         deliverReport: (report) => {
-          recordStoppedChild(report, this.sessionManager, this.sessionState);
-          this.reports.deliver(report);
+          this.trackStopRecord(recordStoppedChild(report, this.sessionManager, this.sessionState));
+          if (!this.disposal) this.reports.deliver(report);
         },
+        // The session switched while this child ran: record its spend in the old file, deliver nothing here.
+        recordLateReport: (report, sessionPath) =>
+          this.trackStopRecord(recordStoppedChild(
+            report,
+            { appendAgentProblem: (problem) => this.sessionManager.appendAgentProblemTo(sessionPath, problem) },
+            { settleSubagentUsage: () => undefined },
+          )),
       },
     });
     this.reports = new SubagentReportDelivery({
@@ -305,7 +313,10 @@ export class AgentService {
     });
     this.conversation = new AgentConversation({
       sessionManager,
-      getDefaults: () => this.sessionDefaults(),
+      getDefaults: () => {
+        const settings = this.getSettings();
+        return { provider: settings.provider, modelId: activeModelId(settings), thinkingLevel: settings.thinkingLevel };
+      },
       // Deferred: the configuration runtime is constructed next and reads this conversation's session id.
       buildConfiguration: () => this.parentConfiguration.build(),
       sessionEvents: this.sessionEvents,
@@ -605,14 +616,10 @@ export class AgentService {
    */
   isSessionPriceUnknown(): boolean {
     if (!isPriceUnknown(this.turns.buildModelForTurn())) return false;
-    if (this.hasBilledTurn()) return false;
+    if (hasBilledTurn(this.getMessages())) return false;
     // A session that already recorded a priced total keeps showing it; `$?`
     // is for a conversation whose cost has never been counted at all.
     return (this.getSessionUsage().cost?.total ?? 0) === 0;
-  }
-
-  private hasBilledTurn(): boolean {
-    return this.getMessages().some((m) => m.role === "assistant" && m.usage?.cost.totalFromProvider === true);
   }
 
   /**
@@ -624,7 +631,7 @@ export class AgentService {
   private noticePriceUnknownCaps(): void {
     const { costCapUsd, totalCapUsd } = this.getSettings().notifications;
     if (!(costCapUsd > 0 || totalCapUsd > 0)) return;
-    if (!isPriceUnknown(this.turns.buildModelForTurn()) || this.hasBilledTurn()) return;
+    if (!isPriceUnknown(this.turns.buildModelForTurn()) || hasBilledTurn(this.getMessages())) return;
     const key = `${this.getSettings().provider}|${this.getActiveModelId()}`;
     const text = `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`;
     noticeOnce(this.priceUnknownNoticed, key, text);
@@ -881,6 +888,15 @@ export class AgentService {
     return this.sessionActions.truncateMessages(index);
   }
 
+  /** Remember a stopped-child record until it lands, so dispose can wait for it. */
+  private trackStopRecord(record: Promise<void>): void {
+    this.pendingStopRecords.add(record);
+    void record.then(
+      () => this.pendingStopRecords.delete(record),
+      () => this.pendingStopRecords.delete(record),
+    );
+  }
+
   /**
    * Stop a running turn (its aborted end is saved to the session), then detach
    * for good. Without the stop, a closed view left a user turn with no reply
@@ -900,6 +916,9 @@ export class AgentService {
     } catch {
       // Best effort: the detach below must still run.
     }
+    await Promise.race([this.subagents.registry.whenIdle(), new Promise<void>((resolve) => window.setTimeout(resolve, 3000))]); // a child that ignores Stop must not hold the tab open
+    await Promise.allSettled([...this.pendingStopRecords]);
+    await this.sessionManager.flushWrites();
     this.unsubscribePluginInvalidation?.();
     this.unsubscribePluginInvalidation = undefined;
     if (this.pluginReloadTimer !== undefined) window.clearTimeout(this.pluginReloadTimer);
@@ -942,7 +961,8 @@ export class AgentService {
   }
 
   private async handleAgentEvent(event: AgentEvent): Promise<void> {
-    this.recordRecentEvent(event);
+    this.recentEvents.push(summarizeAgentEvent(event));
+    if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
     if (event.type === "agent_start" || event.type === "agent_end") this.queuedTexts.length = 0;
     if (event.type === "agent_start") this.capStop.reset();
     if (event.type === "turn_start") this.capStop.noteTurnStart();
@@ -1048,25 +1068,9 @@ export class AgentService {
     tryShowNotice(text); // The chat bubble above already carries the note.
   }
 
-  private recordRecentEvent(event: AgentEvent): void {
-    this.recentEvents.push(summarizeAgentEvent(event));
-    if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) {
-      this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
-    }
-  }
-
   private effectiveObservabilityProxySettings(): ProxySettings {
     const settings = this.getSettings();
     return effectiveProxy(settings.observability, settings.network);
-  }
-
-  private sessionDefaults(): SessionDefaults {
-    const settings = this.getSettings();
-    return {
-      provider: settings.provider,
-      modelId: activeModelId(settings),
-      thinkingLevel: settings.thinkingLevel,
-    };
   }
 
   private hasApiKey(): boolean {
@@ -1124,8 +1128,3 @@ export class AgentService {
   }
 }
 
-function createUserMessage(text: string, images?: ImageContent[]): UserMessage {
-  const content: UserMessage["content"] = [{ type: "text", text }];
-  if (images) content.push(...images);
-  return { role: "user", content, timestamp: Date.now() };
-}

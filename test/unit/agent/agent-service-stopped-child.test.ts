@@ -57,13 +57,82 @@ describe("a stopped subagent (#578 SC-4)", () => {
     const path = service.getSessionInfo()?.path as string;
 
     await service.dispose();
-    await vi.waitFor(async () => expect((await adapter.read(path)).includes('"agent_problem"')).toBe(true));
+    // No poll: dispose resolves only once the stopped child's record is durable.
+    expect((await adapter.read(path)).includes('"agent_problem"')).toBe(true);
 
     const reloaded = await makeGatewayService({ turns: [], sharedGateway: gateway, adapter, settings });
     await reloaded.service.loadSession(path);
     expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
     // The user did not stop it: the row says the chat closed, not "Stopped by user".
     expect(reloaded.service.agentProblems()[0]).toMatchObject({ summary: "Stopped: the chat was closed or reloaded before it finished." });
+  });
+
+  it("dispose does not hang on a child that ignores Stop", async () => {
+    const { service } = await startStuckChild();
+    const { registry } = (service as unknown as { subagents: { registry: { whenIdle(): Promise<void> } } }).subagents;
+    vi.spyOn(registry, "whenIdle").mockReturnValue(new Promise<void>(() => undefined));
+    let disposed = false;
+    vi.useFakeTimers();
+    try {
+      void service.dispose().then(() => { disposed = true; });
+      await vi.advanceTimersByTimeAsync(10_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(disposed).toBe(true);
+  });
+
+  it("dispose resolves only after a stopped child's record is durable", async () => {
+    const { service, adapter } = await startStuckChild();
+    const path = service.getSessionInfo()?.path as string;
+
+    // Hold only the `agent_problem` append: the record lands in the file
+    // solely when the gate opens, whenever the child settles.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const originalAppend = adapter.append.bind(adapter);
+    adapter.append = async (appendPath: string, data: string) => {
+      if (appendPath === path && data.includes('"agent_problem"')) await gate;
+      return originalAppend(appendPath, data);
+    };
+
+    const disposing = service.dispose();
+    let settledWhileGated = false;
+    let durableWhileGated = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race([
+        disposing.then(() => "settled" as const),
+        new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), 3000); }),
+      ]);
+      if (timer) clearTimeout(timer);
+      if (outcome === "settled") {
+        settledWhileGated = true;
+        durableWhileGated = (await adapter.read(path)).includes('"agent_problem"');
+      }
+    } finally {
+      release();
+    }
+    await disposing;
+    const durableAfter = (await adapter.read(path)).includes('"agent_problem"');
+    expect(settledWhileGated ? durableWhileGated : durableAfter).toBe(true);
+  });
+
+  it("a child stopped by a session switch still records its spend in the old session", async () => {
+    const { service, adapter, settings, gateway } = await startStuckChild();
+    const spent = service.getSessionUsage().cost.total;
+    const path = service.getSessionInfo()?.path as string;
+
+    await service.newSession();
+    await vi.waitFor(async () => expect((await adapter.read(path)).includes('"agent_problem"')).toBe(true), { timeout: 2000, interval: 10 });
+
+    const newPath = service.getSessionInfo()?.path as string;
+    expect(newPath).not.toBe(path);
+    expect((await adapter.read(newPath)).includes('"agent_problem"')).toBe(false);
+
+    const reloaded = await makeGatewayService({ turns: [], sharedGateway: gateway, adapter, settings });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
   });
 
   it("counts the spend once when the stopped child's report reaches the transcript", async () => {

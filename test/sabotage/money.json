@@ -78,5 +78,50 @@
     "path": "src/agent/session-usage.ts",
     "old": "      if (report?.usage) addUsage(usage, subagentDetailsUsage({ kind: \"subagent\", children: [{ usage: report.usage }] }) ?? emptyUsage());",
     "new": "      if (report?.usage && report.status === \"done\") addUsage(usage, subagentDetailsUsage({ kind: \"subagent\", children: [{ usage: report.usage }] }) ?? emptyUsage());"
+  },
+  {
+    "id": "MONEY-rewind-keeps-stopped-spend",
+    "claim": "NONE",
+    "fix": "fix-group-C",
+    "bug": "a rewind past a stopped child's dispatch keeps its agent_problem entry, so its spend still counts in the rewound conversation total and spend cap",
+    "path": "src/session/session-manager.ts",
+    "old": "      if (entry.type === \"agent_problem\" && !keepsStoppedChildProblem(entry.problem as AgentProblem, liveRuns)) continue;\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-switch-loses-stopped-spend",
+    "claim": "NONE",
+    "fix": "fix-group-C",
+    "bug": "a child stopped by a session switch records nothing in the old session, so its spend vanishes from that session's total and cap after a reload",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "    if (run.sessionPath) deps.background?.recordLateReport?.(report, run.sessionPath);\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-dispose-loses-stopped-record",
+    "claim": "NONE",
+    "fix": "fix-group-C",
+    "bug": "dispose resolves before a stopped child's record is written, so closing the tab can lose its spend from the session total",
+    "path": "src/agent/agent-service.ts",
+    "old": "    await Promise.race([this.subagents.registry.whenIdle(), new Promise<void>((resolve) => window.setTimeout(resolve, 3000))]); // a child that ignores Stop must not hold the tab open\n    await Promise.allSettled([...this.pendingStopRecords]);\n    await this.sessionManager.flushWrites();\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-malformed-stopped-usage",
+    "claim": "NONE",
+    "fix": "87e88118 (#651)",
+    "bug": "a string or non-finite token count in a stored stopped-child problem poisons the conversation total (\"0400\", Infinity) instead of counting as 0",
+    "path": "src/agent/agent-problems.ts",
+    "old": "    if (problem.usage) addUsage(total, fromChildUsage(problem.usage));",
+    "new": "    if (problem.usage) addUsage(total, { ...emptyUsage(), input: problem.usage.input || 0, output: problem.usage.output || 0, totalTokens: problem.usage.totalTokens || 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: Number.isFinite(problem.usage.costUsd) ? problem.usage.costUsd : 0 } });"
+  },
+  {
+    "id": "MONEY-dispose-hangs-on-stuck-child",
+    "claim": "NONE",
+    "bug": "Closing a tab waits forever for a child that ignores Stop",
+    "path": "src/agent/agent-service.ts",
+    "old": "    await Promise.race([this.subagents.registry.whenIdle(), new Promise<void>((resolve) => window.setTimeout(resolve, 3000))]);",
+    "new": "    await this.subagents.registry.whenIdle();",
+    "fix": "1.3.0 group C"
   }
 ]

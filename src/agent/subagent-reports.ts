@@ -137,7 +137,7 @@ export function isSubagentReportMessage(message: AgentMessage): boolean {
 }
 
 export function subagentReportMessage(report: SubagentReport): UserMessage {
-  // A user message, not a tool result: built like `createUserMessage` in the agent service.
+  // A user message, not a tool result: built like `createUserMessage` in conversation-messages.
   const content: UserMessage["content"] = [{ type: "text", text: formatSubagentReport(report) }];
   return { role: "user", content, timestamp: Date.now() };
 }
