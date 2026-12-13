@@ -10,6 +10,8 @@ import type { ActionAuditEvent } from "../agent/action-audit-types";
 import type { FileCheckpoint } from "../agent/checkpoint-types";
 import type { UndoEntry } from "../agent/undo";
 import { normalizeFolderPath } from "../vault/path";
+import { getSessionModifiedTime, getSessionName, getTabLabel, normalizeTabLabel, summarizeSession, type SessionInfo } from "./session-summary";
+export { MAX_TAB_LABEL_LENGTH, normalizeTabLabel, type SessionInfo } from "./session-summary";
 import { ensureAdapterFolder, removeIfExists, renameOver } from "../vault/storage";
 import {
   type ActionAuditSessionEntry,
@@ -58,6 +60,20 @@ export interface SessionWriteOwnership {
  */
 type EntryBase = { id: string; parentId: string | null; timestamp: string };
 
+/**
+ * One session file's writes. Appends are bound to a file when they are called
+ * and queued per file, so each chains after the last entry written to that
+ * file, whatever session is active when it runs (#633, swarm review of #642).
+ */
+interface FileWrites {
+  tail: Promise<unknown>;
+  /** The last entry id written to the file, or loaded from it. */
+  leaf: string | null;
+  /** Paths whose first full-body checkpoint this file already has. */
+  checkpointPaths: Set<string>;
+  deleted: boolean;
+}
+
 export class SessionWriteRegistry {
   private readonly ownershipByAdapter = new WeakMap<DataAdapter, SessionWriteOwnership>();
 
@@ -75,26 +91,6 @@ export interface SessionDefaults {
   provider: string;
   modelId: string;
   thinkingLevel: ThinkingChoice;
-}
-
-export interface SessionInfo {
-  id: string;
-  path: string;
-  createdAt: string;
-  updatedAt: string;
-  name?: string;
-  /** The user's short tab label, if any. Separate from `name`. */
-  tabLabel?: string;
-  messageCount: number;
-  firstMessage: string;
-  /**
-   * The file is in the session folder but cannot be read as a session (no
-   * header, bad JSON, read error). History still lists it, so the user can
-   * see and delete it instead of losing it without a notice.
-   */
-  unreadable?: true;
-  /** The file uses a newer session format. History lists it; loading refuses. */
-  newerVersion?: number;
 }
 
 interface SessionFileInfo extends SessionInfo {
@@ -137,17 +133,13 @@ export class ObsidianSessionManager {
    * captured it and finds it changed must not write.
    */
   private sessionGeneration = 0;
-  private writeTail: Promise<unknown> = Promise.resolve();
+  private readonly fileWrites = new Map<string, FileWrites>();
   /**
    * The generation at which the current conversation began. A swap or a rewind
    * starts a new conversation; an in-place rewrite (compaction) or a reload
    * does not, so a send prepared before a compaction is still deliverable.
    */
   private conversationGeneration = 0;
-  /** Paths whose first full-body checkpoint has already been written this
-   * session. Subsequent checkpoints for the same path are slimmed to
-   * `beforeSummary` to keep the JSONL bounded for long editing sessions. */
-  private fullCheckpointPaths = new Set<string>();
   /** Temp files owned by an in-flight rewrite in any manager on this adapter;
    * stale cleanup must skip them. */
   private readonly pendingSessionTemps: Set<string>;
@@ -194,7 +186,6 @@ export class ObsidianSessionManager {
     this.beginConversation();
     this.entries = [createSessionHeader(sessionId, this.cwd, timestamp, this.pluginVersion)];
     this.leafId = null;
-    this.fullCheckpointPaths = new Set();
     await this.adapter.write(this.sessionFile, serializeSessionEntries(this.entries));
     await this.appendModelChange(defaults.provider, defaults.modelId);
     await this.appendThinkingLevelChange(defaults.thinkingLevel);
@@ -218,6 +209,11 @@ export class ObsidianSessionManager {
 
   async loadSession(path: string, options: LoadSessionOptions = {}): Promise<SessionInfo> {
     const sessionPath = normalizeFolderPath(path, { allowPluginInternals: true });
+    // After this file's own queued writes, so the read sees them; other files' writes never block a load.
+    return this.serializedFor(sessionPath, () => this.loadSessionNow(sessionPath, options));
+  }
+
+  private async loadSessionNow(sessionPath: string, options: LoadSessionOptions): Promise<SessionInfo> {
     await this.cleanupStaleSessionTemps();
     const content = await this.readSessionContent(sessionPath);
     const entries = parseSessionEntries(content);
@@ -238,7 +234,9 @@ export class ObsidianSessionManager {
     else this.beginConversation();
     this.entries = migrated;
     this.leafId = getLastLeafId(migrated);
-    this.fullCheckpointPaths = new Set();
+    const writes = this.writesFor(sessionPath);
+    writes.leaf = this.leafId;
+    writes.checkpointPaths = new Set();
     return this.getActiveSessionInfo();
   }
 
@@ -255,6 +253,12 @@ export class ObsidianSessionManager {
 
   async deleteSession(path: string): Promise<void> {
     const sessionPath = normalizeFolderPath(path, { allowPluginInternals: true });
+    return this.serializedFor(sessionPath, () => this.deleteSessionNow(sessionPath));
+  }
+
+  private async deleteSessionNow(sessionPath: string): Promise<void> {
+    // Appends queued after the delete are refused: a deleted file is never recreated without a header.
+    this.writesFor(sessionPath).deleted = true;
     if (await this.adapter.exists(sessionPath)) {
       await this.trashSessionFile(sessionPath);
     }
@@ -336,19 +340,29 @@ export class ObsidianSessionManager {
   }
 
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
-    return this.appendEntry<FileCheckpointSessionEntry>((base) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, this.fullCheckpointPaths) }), checkpoint.createdAt);
+    return this.appendEntry<FileCheckpointSessionEntry>((base, writes) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, writes.checkpointPaths) }), checkpoint.createdAt);
   }
 
-  /** The id, parent, and time every appended entry starts with. */
-  private entryBase(timestamp = new Date().toISOString()): EntryBase {
-    return { id: createEntryId(this.entries), parentId: this.leafId, timestamp };
+  private writesFor(file: string): FileWrites {
+    let writes = this.fileWrites.get(file);
+    if (!writes) {
+      writes = { tail: Promise.resolve(), leaf: null, checkpointPaths: new Set(), deleted: false };
+      this.fileWrites.set(file, writes);
+    }
+    return writes;
   }
 
-  /** Run a write after the previous one settles, failed or not, so each builds on the chain as it stands (#633). */
-  private serialized<T>(write: () => Promise<T>): Promise<T> {
-    const run = this.writeTail.then(write, write);
-    this.writeTail = run.catch(() => undefined);
+  /** Run a write on a file after its previous one settles, failed or not, so each builds on that file's chain (#633). */
+  private serializedFor<T>(file: string, write: () => Promise<T>): Promise<T> {
+    const writes = this.writesFor(file);
+    const run = writes.tail.then(write, write);
+    writes.tail = run.catch(() => undefined);
     return run;
+  }
+
+  /** Queue a rewrite or compaction on the active file; with no session it runs at once and refuses. */
+  private serializedActive<T>(write: () => Promise<T>): Promise<T> {
+    return this.sessionFile === null ? write() : this.serializedFor(this.sessionFile, write);
   }
 
   /**
@@ -386,7 +400,7 @@ export class ObsidianSessionManager {
    * write makes the rewrite fail instead of corrupting the new session.
    */
   rewriteMessages(messages: AgentMessage[], options: RewriteMessagesOptions = {}): Promise<void> {
-    return this.serialized(() => this.rewriteMessagesNow(messages, options));
+    return this.serializedActive(() => this.rewriteMessagesNow(messages, options));
   }
 
   private async rewriteMessagesNow(messages: AgentMessage[], options: RewriteMessagesOptions): Promise<void> {
@@ -509,6 +523,7 @@ export class ObsidianSessionManager {
       });
     }
     await this.writeSessionFile(sessionFile, serializeSessionEntries(rebuilt));
+    this.writesFor(sessionFile).leaf = parentId;
     if (this.sessionFile !== sessionFile || this.sessionGeneration !== generation) {
       throw new Error("Session changed while rewriting the transcript.");
     }
@@ -524,7 +539,7 @@ export class ObsidianSessionManager {
    * first kept entry for the model, and no existing line is rewritten.
    */
   appendCompaction(summary: AgentMessage, firstKeptIndex: number, options: RewriteMessagesOptions = {}): Promise<void> {
-    return this.serialized(() => this.appendCompactionNow(summary, firstKeptIndex, options));
+    return this.serializedActive(() => this.appendCompactionNow(summary, firstKeptIndex, options));
   }
 
   private async appendCompactionNow(summary: AgentMessage, firstKeptIndex: number, options: RewriteMessagesOptions): Promise<void> {
@@ -553,6 +568,7 @@ export class ObsidianSessionManager {
       firstKeptEntryId,
     };
     await this.adapter.append(sessionFile, `${JSON.stringify(entry)}\n`);
+    this.writesFor(sessionFile).leaf = entry.id;
     // A swap can land while the append is in flight; never splice this record
     // into the new session's in-memory chain.
     if (generation !== this.sessionGeneration || this.sessionFile !== sessionFile) return;
@@ -754,21 +770,29 @@ export class ObsidianSessionManager {
     await Promise.all(stale.map((path) => removeIfExists(this.adapter, path)));
   }
 
-  private appendEntry<T extends Exclude<SessionEntry, { type: "session" }>>(build: (base: EntryBase) => T, timestamp?: string): Promise<string> {
-    return this.serialized(() => this.appendBuiltEntry(build(this.entryBase(timestamp))));
+  /**
+   * Queue an append for the session active now. The entry is built when its
+   * turn on that file comes (#633) and chains after the file's last entry; it
+   * joins the in-memory transcript only if that session is still the active one.
+   */
+  private appendEntry<T extends Exclude<SessionEntry, { type: "session" }>>(build: (base: EntryBase, writes: FileWrites) => T, timestamp?: string): Promise<string> {
+    const file = this.sessionFile;
+    if (file === null) return Promise.reject(new Error("No active session."));
+    return this.serializedFor(file, () => this.appendTo(file, build, timestamp));
   }
 
-  private async appendBuiltEntry(entry: Exclude<SessionEntry, { type: "session" }>): Promise<string> {
-    const sessionFile = this.sessionFile;
-    if (!sessionFile) throw new Error("No active session.");
+  private async appendTo(file: string, build: (base: EntryBase, writes: FileWrites) => Exclude<SessionEntry, { type: "session" }>, timestamp = new Date().toISOString()): Promise<string> {
+    const writes = this.writesFor(file);
+    if (writes.deleted) throw new Error("Session changed before the entry could be saved.");
     const generation = this.sessionGeneration;
-    // Write to disk first: if the append fails, the in-memory entries/leafId stay
-    // consistent with what's actually persisted instead of drifting ahead of it.
-    await this.adapter.append(sessionFile, `${JSON.stringify(entry)}\n`);
-    // A session swap can land while the append is in flight. The entry belongs
-    // to the file we captured above; never splice it into the new session's
-    // in-memory chain or leaf pointer.
-    if (generation !== this.sessionGeneration || this.sessionFile !== sessionFile) return entry.id;
+    const live = file === this.sessionFile;
+    // The file's tail is the parent: memory can lag it when a write landed after a generation bump.
+    const entry = build({ id: createEntryId(live ? this.entries : []), parentId: writes.leaf, timestamp }, writes);
+    // Write to disk first: if the append fails, memory stays consistent with what is persisted.
+    await this.adapter.append(file, `${JSON.stringify(entry)}\n`);
+    writes.leaf = entry.id;
+    // A swap or rewrite can land while the append is in flight: never splice the entry into another transcript.
+    if (generation !== this.sessionGeneration || this.sessionFile !== file) return entry.id;
     this.entries.push(entry);
     this.leafId = entry.id;
     return entry.id;
@@ -879,85 +903,6 @@ function hasSessionHeader(content: string): boolean {
     }
   }
   return false;
-}
-
-function summarizeSession(path: string, entries: SessionEntry[], modifiedTime: number): SessionInfo {
-  const header = entries[0];
-  if (!header || header.type !== "session") {
-    throw new Error("Session entries must start with a session header.");
-  }
-  const messageEntries = entries.filter((entry): entry is MessageSessionEntry => entry.type === "message");
-  return {
-    id: header.id,
-    path,
-    createdAt: header.timestamp,
-    updatedAt: new Date(getSessionModifiedTime(entries, modifiedTime)).toISOString(),
-    name: getSessionName(entries),
-    tabLabel: getTabLabel(entries),
-    messageCount: messageEntries.length,
-    firstMessage: getFirstUserMessage(messageEntries) || "(no messages)",
-  };
-}
-
-function getSessionName(entries: SessionEntry[]): string | undefined {
-  let name: string | undefined;
-  for (const entry of entries) {
-    if (entry.type === "session_info") name = entry.name?.trim() || undefined;
-  }
-  return name;
-}
-
-function getTabLabel(entries: SessionEntry[]): string | undefined {
-  let label: string | undefined;
-  for (const entry of entries) {
-    if (entry.type === "tab_label") label = normalizeTabLabel(entry.label);
-  }
-  return label;
-}
-
-/** Longest tab label kept; the tab itself ellipsises long labels. */
-export const MAX_TAB_LABEL_LENGTH = 32;
-
-/** Trim and cap a tab label; an empty label is no label. */
-export function normalizeTabLabel(label: string | undefined): string | undefined {
-  const trimmed = label?.replace(/\s+/g, " ").trim() ?? "";
-  return trimmed ? trimmed.slice(0, MAX_TAB_LABEL_LENGTH) : undefined;
-}
-
-function getFirstUserMessage(entries: MessageSessionEntry[]): string | undefined {
-  for (const entry of entries) {
-    if (entry.message.role === "user") return extractMessageText(entry.message);
-  }
-  return undefined;
-}
-
-function getSessionModifiedTime(entries: SessionEntry[], fallback: number): number {
-  let modifiedTime = fallback;
-  for (const entry of entries) {
-    if (entry.type === "message") {
-      const ts = entry.message.timestamp;
-      if (typeof ts === "number" && !Number.isNaN(ts)) modifiedTime = Math.max(modifiedTime, ts);
-      continue;
-    }
-    if (entry.type !== "session" && entry.timestamp) {
-      const parsed = new Date(entry.timestamp).getTime();
-      if (!Number.isNaN(parsed)) modifiedTime = Math.max(modifiedTime, parsed);
-    }
-  }
-  return modifiedTime;
-}
-
-function extractMessageText(message: AgentMessage): string {
-  const content = (message as { content?: unknown }).content;
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter(
-      (block): block is { type: "text"; text: string } =>
-        typeof block === "object" && block !== null && (block as { type?: unknown }).type === "text",
-    )
-    .map((block) => block.text)
-    .join("\n");
 }
 
 /**

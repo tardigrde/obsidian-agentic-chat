@@ -101,7 +101,55 @@
     "fix": "f3eaa548 (#633)",
     "bug": "two overlapping appends both take the same leaf as parent; the first message drops off the context path",
     "path": "src/session/session-manager.ts",
-    "old": "    return this.serialized(() => this.appendBuiltEntry(build(this.entryBase(timestamp))));",
-    "new": "    const entry = build(this.entryBase(timestamp));\n    return this.serialized(() => this.appendBuiltEntry(entry));"
+    "old": "    const run = writes.tail.then(write, write);",
+    "new": "    const run = write();"
+  },
+  {
+    "id": "SESSION-queued-append-follows-swap",
+    "claim": "NONE",
+    "bug": "an append queued before a session swap is built against the new session and lands in its file",
+    "path": "src/session/session-manager.ts",
+    "old": "    return this.serializedFor(file, () => this.appendTo(file, build, timestamp));",
+    "new": "    return this.serializedFor(file, () => this.appendTo(this.sessionFile ?? file, build, timestamp));"
+  },
+  {
+    "id": "SESSION-detached-append-forks",
+    "claim": "NONE",
+    "bug": "an entry that lands after a swap does not move the old file's tail, so the next queued append for it forks the chain",
+    "path": "src/session/session-manager.ts",
+    "old": "    writes.leaf = entry.id;\n    // A swap or rewrite",
+    "new": "    // A swap or rewrite"
+  },
+  {
+    "id": "SESSION-memory-leaf-lags-file",
+    "claim": "NONE",
+    "bug": "a write that lands after the generation moved is not in memory, so the next append takes the stale in-memory leaf and forks the file's chain",
+    "path": "src/session/session-manager.ts",
+    "old": "parentId: writes.leaf, timestamp }",
+    "new": "parentId: live ? this.leafId : writes.leaf, timestamp }"
+  },
+  {
+    "id": "SESSION-swap-back-forks",
+    "claim": "NONE",
+    "bug": "a swap back to a session reads it before its own queued writes land, so the next append forks the chain",
+    "path": "src/session/session-manager.ts",
+    "old": "    return this.serializedFor(sessionPath, () => this.loadSessionNow(sessionPath, options));",
+    "new": "    return this.loadSessionNow(sessionPath, options);"
+  },
+  {
+    "id": "SESSION-delete-recreated-by-queued-append",
+    "claim": "NONE",
+    "bug": "an append queued for a deleted session recreates its file without a header, so an unreadable session reappears in history",
+    "path": "src/session/session-manager.ts",
+    "old": "    this.writesFor(sessionPath).deleted = true;\n",
+    "new": ""
+  },
+  {
+    "id": "SESSION-checkpoint-slims-against-other-session",
+    "claim": "NONE",
+    "bug": "a queued checkpoint marks its path in the session active when it runs, so that session's first checkpoint for the path loses its full body and cannot be undone after reload",
+    "path": "src/session/session-manager.ts",
+    "old": "slimCheckpoint(checkpoint, writes.checkpointPaths)",
+    "new": "slimCheckpoint(checkpoint, this.writesFor(this.sessionFile ?? \"\").checkpointPaths)"
   }
 ]
