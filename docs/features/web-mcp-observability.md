@@ -38,7 +38,7 @@ Turn on **MCP tools**, click **Add MCP server**, and enter a name plus an HTTPS 
 - Each call follows the server allow / ask / deny policy; remote tool annotations are not a safety boundary.
 - Large text results become **artifacts**: a preview and an ID, then slices through the `artifact` tool. Artifacts are pruned by age, count, and size, except those cited by saved sessions; images and resources are summarized.
 
-Discovery, sign-in, refresh, and tool calls have bounded timeouts with limited retries; `/doctor` shows per-server URL, auth state, and discovery errors.
+Discovery, sign-in, and refresh have bounded timeouts with limited retries. A tool call has a bounded timeout and runs once: it is not sent again after a timeout or a server error; `/doctor` shows per-server URL, auth state, and discovery errors.
 
 ## Observability
 

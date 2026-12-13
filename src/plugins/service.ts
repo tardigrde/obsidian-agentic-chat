@@ -274,11 +274,15 @@ export class PluginService {
    * Plugins, then write into the plugins folder. Throws with a user-readable
    * message on every failure shape.
    */
-  async installFromSource(input: string, fetcher: ImportBytesFetcher | undefined = this.defaultImportBytesFetcher?.()): Promise<InstallResult> {
+  async installFromSource(
+    input: string,
+    fetcher: ImportBytesFetcher | undefined = this.defaultImportBytesFetcher?.(),
+    signal?: AbortSignal,
+  ): Promise<InstallResult> {
     if (!fetcher) throw new Error("No import bytes fetcher configured.");
     const parsed = parseImportSource(input);
     if ("error" in parsed) throw new Error(parsed.error);
-    const resolved = await resolveImportSource(parsed.parsed, fetcher);
+    const resolved = await resolveImportSource(parsed.parsed, fetcher, signal);
     return this.installFromTree(resolved.tree, resolved.label);
   }
 

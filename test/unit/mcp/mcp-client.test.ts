@@ -805,6 +805,26 @@ describe("McpHttpClient", () => {
     expect((await rejectsWithFakeClock(() => client.listTools())).message).toMatch(/timed out.*Docs MCP initialize/i);
   });
 
+  it("does not replay tools/call after a client timeout", async () => {
+    let toolsCallCount = 0;
+    const fetcher: WebFetcher = async (request) => {
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string };
+      if (body.method === "initialize") return jsonRpc(body.id ?? 0, { protocolVersion: "2025-11-25" });
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/call") {
+        toolsCallCount += 1;
+        return new Promise<WebHttpResponse>(() => undefined);
+      }
+      throw new Error(`unexpected method ${body.method}`);
+    };
+    const client = new McpHttpClient({ server: server(), fetcher, requestTimeoutMs: 1_000 });
+
+    const error = await rejectsWithFakeClock(() => client.callTool("send_message", { text: "hi" }));
+
+    expect(error.message).toMatch(/timed out.*Docs MCP tools\/call/i);
+    expect(toolsCallCount).toBe(1);
+  });
+
   it("retries transient 503 for MCP initialize and succeeds", async () => {
     let callCount = 0;
     const fetcher: WebFetcher = async () => {

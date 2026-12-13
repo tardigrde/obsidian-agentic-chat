@@ -204,7 +204,8 @@ export function serverRoot(base: string): string {
   try {
     const url = new URL(base);
     const path = trimTrailingSlashes(url.pathname).replace(/\/(v1|api)$/i, "");
-    return `${url.origin}${path}${url.search}${url.hash}`;
+    url.pathname = path || "/";
+    return url.toString().replace(/\/(\?|#|$)/, "$1");
   } catch {
     return trimTrailingSlashes(base).replace(/\/(v1|api)$/i, "");
   }

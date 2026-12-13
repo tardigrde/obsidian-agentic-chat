@@ -65,8 +65,16 @@ describe("a Base URL that is not a URL (chaos A16)", () => {
   it("fails the turn with a message that names the setting, and sends nothing", async () => {
     const rec = recorder();
     const { result } = await run(model({ openaiCompatibleBaseUrl: "llm.example/api" }), ping, { apiKey: "k", fetch: rec.fetch });
-    expect(result.errorMessage).toContain('Base URL "llm.example/api" is not a valid http(s) URL');
+    expect(result.errorMessage).toContain('Base URL "(invalid URL)" is not a valid http(s) URL');
     expect(result.errorMessage).toContain("Settings");
+    expect(rec.requests).toHaveLength(0);
+  });
+
+  it("does not echo a URL password into the session message", async () => {
+    const rec = recorder();
+    const { result } = await run(model({ openaiCompatibleBaseUrl: "//user:secretpass@127.0.0.1:3000/v1" }), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toContain("is not a valid http(s) URL");
+    expect(result.errorMessage).not.toContain("secretpass");
     expect(rec.requests).toHaveLength(0);
   });
 });
@@ -312,6 +320,51 @@ describe("OpenAI Responses requests over requestUrl (#587 S5)", () => {
     expect(result.errorMessage).toBeUndefined();
     expect(result.content).toEqual([expect.objectContaining({ type: "text", text: "pong" })]);
     expect(result.usage).toMatchObject({ input: 10, output: 5, totalTokens: 17 });
+  });
+
+  it("keeps the text of content parts without an output_text type", async () => {
+    clearPricingCacheForTests();
+    for (const part of [{ text: "pong" }, { type: "text", text: "pong" }, { type: "output_text", content: "pong" }]) {
+      const item = { type: "message", id: "msg_1", role: "assistant", status: "completed", content: [part] };
+      const rec = responsesRecorder(200, JSON.stringify(responseObject([item])));
+      const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+      expect(result.errorMessage).toBeUndefined();
+      expect(result.content).toEqual([expect.objectContaining({ type: "text", text: "pong" })]);
+    }
+  });
+
+  it("keeps the text of a single-object JSON content", async () => {
+    clearPricingCacheForTests();
+    const item = { type: "message", id: "msg_1", role: "assistant", status: "completed", content: { type: "output_text", text: "pong" } };
+    const rec = responsesRecorder(200, JSON.stringify(responseObject([item])));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.content).toEqual([expect.objectContaining({ type: "text", text: "pong" })]);
+  });
+
+  it("does not replay a missing message id as a literal signature", async () => {
+    clearPricingCacheForTests();
+    const item = { type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: "pong", annotations: [] }] };
+    const first = responsesRecorder(200, JSON.stringify(responseObject([item])));
+    const { result } = await runResponses(responsesModel(), ping, { apiKey: "k", fetch: first.fetch });
+    expect(result.content).toEqual([expect.objectContaining({ type: "text", text: "pong" })]);
+
+    const payloads: Array<Record<string, unknown>> = [];
+    const second = responsesRecorder();
+    const context: Context = { messages: [{ role: "user", content: "ping", timestamp: 1 }, result] };
+    await runResponses(responsesModel(), context, {
+      apiKey: "k",
+      fetch: second.fetch,
+      onPayload: async (payload) => {
+        payloads.push(payload as Record<string, unknown>);
+        return payload;
+      },
+    });
+    const input = payloads[0]?.input as Array<Record<string, unknown>>;
+    const replayed = input.find((entry) => entry.type === "message" && entry.role === "assistant");
+    expect(replayed?.id).not.toBe('{"v":1}');
+    expect(typeof replayed?.id).toBe("string");
+    expect(replayed?.id).toBeTruthy();
   });
 
   it("reads one JSON tool-call response through the stream: false path", async () => {
@@ -569,6 +622,17 @@ describe("Responses cost on an OpenRouter host (#587 S8)", () => {
     return responsesModel({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1" });
   }
 
+  function failedSse(usageExtra: Record<string, unknown>): string {
+    const failed = { ...responseObject([textItem("partial")], usageExtra, "failed"), error: { code: "server_error", message: "upstream failed" } };
+    return responsesSse([
+      { type: "response.created", response: { ...responseObject([]), status: "in_progress", output: [] } },
+      { type: "response.output_item.added", output_index: 0, item: { ...textItem(""), content: [] } },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "partial" },
+      { type: "response.output_item.done", output_index: 0, item: textItem("partial") },
+      { type: "response.failed", response: failed },
+    ]);
+  }
+
   it("records OpenRouter's billed cost, not the catalog estimate", async () => {
     const rec = responsesRecorder(200, textSse("pong", { cost: 0.001, is_byok: false, cost_details: null }));
     const { events, result } = await runResponses(openRouterModel(), ping, { apiKey: "k", fetch: rec.fetch });
@@ -631,5 +695,89 @@ describe("Responses cost on an OpenRouter host (#587 S8)", () => {
     clearPricingCacheForTests();
     expect(result.usage.cost.total).toBeCloseTo(0.001, 12);
     expect(result.usage.cost.totalFromProvider).toBe(true);
+  });
+
+  it("keeps token usage on a billed failed Responses turn", async () => {
+    const rec = responsesRecorder(
+      200,
+      failedSse({
+        input_tokens: 1000,
+        output_tokens: 200,
+        total_tokens: 1200,
+        input_tokens_details: { cached_tokens: 0 },
+        cost: 0.01,
+        is_byok: false,
+        cost_details: null,
+      }),
+    );
+    const { result } = await runResponses(openRouterModel(), ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+    expect(result.usage.cost.total).toBeCloseTo(0.01, 12);
+    expect(result.usage.cost.totalFromProvider).toBe(true);
+    expect(result.usage).toMatchObject({ input: 1000, output: 200, totalTokens: 1200 });
+  });
+
+  it("puts billed cost on the error event before a live consumer reads it", async () => {
+    const rec = responsesRecorder(200, failedSse({ cost: 0.01, is_byok: false, cost_details: null }));
+    const stream = obsidianOpenAIResponsesApi().streamSimple(openRouterModel(), normalizeContext(ping), { apiKey: "k", fetch: rec.fetch });
+    // `result()` resolves inside `push(error)`, before any post-loop apply: a one-tick `.then` snapshot reads cost at event time.
+    const costAtErrorPromise = stream.result().then((message) => ({
+      total: message.usage.cost.total,
+      totalFromProvider: message.usage.cost.totalFromProvider,
+    }));
+    const result = await stream.result();
+    const costAtError = await costAtErrorPromise;
+    clearPricingCacheForTests();
+    expect(result.usage.cost.total).toBeCloseTo(0.01, 12);
+    expect(costAtError?.totalFromProvider).toBe(true);
+    expect(costAtError?.total).toBeCloseTo(0.01, 12);
+  });
+
+  it("does not trust reported $0 cost on a completions path look-alike host", async () => {
+    seedPricingCacheForTests({ "vendor/priced": priced } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = model({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://gw.example/openrouter.ai/v1" });
+    const rec = recorder(
+      200,
+      sse(
+        chunk({ content: "pong" }),
+        chunk({}, "stop", { usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100, cost: 0, is_byok: false, cost_details: null } }),
+      ),
+    );
+    const { result } = await run(m, ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+    expect(result.usage.cost.totalFromProvider).not.toBe(true);
+    expect(result.usage.cost.total).toBeCloseTo(0.0012, 12);
+  });
+
+  it("does not trust reported $0 cost on a completions suffix look-alike host", async () => {
+    seedPricingCacheForTests({ "vendor/priced": priced } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = model({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://openrouter.ai.evil.example/v1" });
+    const rec = recorder(
+      200,
+      sse(
+        chunk({ content: "pong" }),
+        chunk({}, "stop", { usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100, cost: 0, is_byok: false, cost_details: null } }),
+      ),
+    );
+    const { result } = await run(m, ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+    expect(result.usage.cost.totalFromProvider).not.toBe(true);
+    expect(result.usage.cost.total).toBeCloseTo(0.0012, 12);
+  });
+
+  it("keeps the billed cost on the exact OpenRouter host over completions", async () => {
+    seedPricingCacheForTests({ "vendor/priced": priced } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = model({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1" });
+    const rec = recorder(
+      200,
+      sse(
+        chunk({ content: "pong" }),
+        chunk({}, "stop", { usage: { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100, cost: 0.001, is_byok: false, cost_details: null } }),
+      ),
+    );
+    const { result } = await run(m, ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+    expect(result.usage.cost.totalFromProvider).toBe(true);
+    expect(result.usage.cost.total).toBeCloseTo(0.001, 12);
   });
 });

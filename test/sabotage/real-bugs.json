@@ -295,5 +295,176 @@
     "path": "src/tools/vault/write-tools.ts",
     "old": "        if (result.failed.length === 0) return result.content;",
     "new": "        if (result.applied.length > 0) return result.content;"
+  },
+  {
+    "id": "SPEND-token-attempt-discarded",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "a locally priced failed attempt with tokens is retried and discarded, so its spend never reaches the session or the ledger and the retry can bill a second time",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "    if (!free && usage && (usage.cost.totalFromProvider === true || tokens > 0 || usage.cost.total > 0)) return undefined;",
+    "new": "    if (outcome.kind === \"result\" && outcome.result.usage?.cost.totalFromProvider === true) return undefined;"
+  },
+  {
+    "id": "SPEND-paid-post-replayed",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "a paid Tavily POST is replayed after a lost response (status 0) or a 408, so one search can be billed twice",
+    "path": "src/tools/web-search.ts",
+    "old": "          nonRetryableStatuses: request.method === \"POST\" ? [0, 408] : [],",
+    "new": ""
+  },
+  {
+    "id": "RETRY-zero-wait-ignores-abort",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "a zero-length retry wait resolves before the abort check, so Stop during the wait still sends the next request",
+    "path": "src/agent/error-classifier.ts",
+    "old": "  if (signal?.aborted) return Promise.reject(new Error(\"Aborted.\"));\n  if (ms <= 0) return Promise.resolve();",
+    "new": "  if (ms <= 0) return Promise.resolve();\n  if (signal?.aborted) return Promise.reject(new Error(\"Aborted.\"));"
+  },
+  {
+    "id": "RETRY-after-ms-ignored",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "a retry-after-ms header is ignored, so a throttled retry fires after the short default backoff instead of the server delay",
+    "path": "src/agent/error-classifier.ts",
+    "old": "    if (retryAfterMsValue !== undefined) return retryAfterMsValue;",
+    "new": ""
+  },
+  {
+    "id": "RETRY-200-header-sets-wait",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "a Retry-After header on a successful 200 response sets the wait for a later in-band stream error in the same attempt",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "          if (response.status >= 400) retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;",
+    "new": "          retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;"
+  },
+  {
+    "id": "MCP-preaborted-fetcher-starts",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "a pre-aborted signal still starts the MCP fetcher and orphans its rejecting promise as an unhandled rejection",
+    "path": "src/mcp/http.ts",
+    "old": "  throwIfAborted(signal);",
+    "new": ""
+  },
+  {
+    "id": "MCP-timeout-does-not-abort",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "an MCP timeout only loses the race and never aborts the signal handed to the fetcher, so a retry overlaps the hung request",
+    "path": "src/mcp/http.ts",
+    "old": "      () => {\n        controller.abort();\n        return new Error(`MCP request timed out after ${timeoutMs} ms while ${label}.`);\n      },",
+    "new": "      () => new Error(`MCP request timed out after ${timeoutMs} ms while ${label}.`),"
+  },
+  {
+    "id": "MCP-tools-call-replayed",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "an MCP tools/call is replayed after a client timeout under one approval, so the tool can execute three times",
+    "path": "src/mcp/client.ts",
+    "old": "      body.method === \"tools/call\" ? 0 : 2,",
+    "new": "      2,"
+  },
+  {
+    "id": "SPEND-billed-turn-any-model",
+    "claim": "NONE",
+    "fix": "1.3.0 group B",
+    "bug": "a historical billed turn on any model hides the unknown-price warning and the $? display for the active unpriced model",
+    "path": "src/agent/agent-service.ts",
+    "old": "m.provider === model.provider && m.model === model.id && m.api === model.api && ",
+    "new": ""
+  },
+  {
+    "id": "RESPONSES-typeless-part-loses-text",
+    "claim": "NONE",
+    "fix": "1.3.0 group D",
+    "bug": "a typeless or single-object JSON content part keeps its raw type, so pi-ai reads no text and the saved answer is empty",
+    "path": "src/llm/openai-compatible-responses-body.ts",
+    "old": "  return text === undefined ? [] : [{ ...part, type: kind, text }];",
+    "new": "  return text === undefined ? [] : [part];"
+  },
+  {
+    "id": "RESPONSES-failed-turn-loses-tokens",
+    "claim": "NONE",
+    "fix": "1.3.0 group D",
+    "bug": "a billed failed Responses turn keeps its cost but loses its token usage, so the session counts $0.01 and zero tokens",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "    usage.input = Math.max(0, tokenCount(raw.input_tokens) - cachedTokens - cacheWriteTokens);",
+    "new": "    usage.input = 0;"
+  },
+  {
+    "id": "RESPONSES-missing-id-replayed-literal",
+    "claim": "NONE",
+    "fix": "1.3.0 group D",
+    "bug": "a message item without an id is stored as {\"v\":1} and replayed on the next turn as the literal id \"{\\\"v\\\":1}\"",
+    "path": "src/llm/openai-compatible-responses-body.ts",
+    "old": "    next.id = `${next.type === \"reasoning\" ? \"rs\" : \"msg\"}_plugin${stem}_${index}`;",
+    "new": ""
+  },
+  {
+    "id": "RESPONSES-completions-lookalike-cost-trusted",
+    "claim": "NONE",
+    "fix": "1.3.0 group D",
+    "bug": "Chat Completions on a look-alike host trusts the reported $0 cost, so the spend cap sees nothing for that turn",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "forwardFinalMessages(model, inner, (message) => calculateCost(model, message.usage))",
+    "new": "inner"
+  },
+  {
+    "id": "RESPONSES-server-root-drops-userinfo",
+    "claim": "NONE",
+    "fix": "1.3.0 group D",
+    "bug": "serverRoot drops URL userinfo, so root-based capability probes go out without the gateway credentials and miss",
+    "path": "src/llm/capability-store.ts",
+    "old": "    return url.toString().replace(/\\/(\\?|#|$)/, \"$1\");",
+    "new": "    return `${url.origin}${path}${url.search}${url.hash}`;"
+  },
+  {
+    "id": "RESPONSES-invalid-url-echoes-password",
+    "claim": "NONE",
+    "fix": "1.3.0 group D",
+    "bug": "the invalid-base-URL error echoes the raw URL, writing its password into the stored session message",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,",
+    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,"
+  },
+  {
+    "id": "RESPONSES-billed-cost-after-error-event",
+    "claim": "NONE",
+    "fix": "1.3.0 group D",
+    "bug": "billed cost is applied only after the error event goes out, so a live consumer reading cost at result resolution sees the catalog estimate",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "        } else if (event.type === \"error\") {\n          final = event.error;\n          apply(final);",
+    "new": "        } else if (event.type === \"error\") {\n          final = event.error;"
+  },
+  {
+    "id": "DOWNLOAD-import-timeout",
+    "claim": "NONE",
+    "fix": "1.3.0 group F",
+    "bug": "a stalled import server leaves the download pending forever: no timeout bounds it and the fetcher signal is never aborted",
+    "path": "src/plugins/import/url-source.ts",
+    "old": "          return await withTimeout(makeRequest(), timeoutMs, () => {\n            controller.abort();\n            return new ImportTimeoutError(url, timeoutMs);\n          }, controller.signal);",
+    "new": "          return await makeRequest();"
+  },
+  {
+    "id": "SEARCH-queued-abort-ignored",
+    "claim": "NONE",
+    "fix": "1.3.0 group F",
+    "bug": "a queued web_search ignores abort while it waits for a hung search, so stopping the turn does not settle it",
+    "path": "src/tools/web-search.ts",
+    "old": "  return withAbortSignal(next, signal);",
+    "new": "  return next;"
+  },
+  {
+    "id": "SEARCH-send-timeout-missing",
+    "claim": "NONE",
+    "fix": "1.3.0 group F",
+    "bug": "a web_search send has no timeout, so a provider that never answers hangs the call and its provider queue forever",
+    "path": "src/tools/web-search.ts",
+    "old": "    return await withTimeout(config.fetcher(request, controller.signal), timeoutMs, () => {\n      controller.abort();\n      return new SearchTimeoutError();\n    }, controller.signal);",
+    "new": "    return await config.fetcher(request, controller.signal);"
   }
 ]

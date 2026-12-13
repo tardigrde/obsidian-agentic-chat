@@ -7,9 +7,18 @@ import {
   type FileTree,
 } from "./archive";
 import { reRootTree } from "./shared";
+import { throwIfAborted, withTimeout } from "../../utils/async";
 
 /** Cap on a single import download; extraction limits apply after this check. */
 const MAX_DOWNLOAD_BYTES = ARCHIVE_LIMITS.totalBytes;
+/** Bound one download attempt; the modal also aborts on close. */
+const IMPORT_DOWNLOAD_TIMEOUT_MS = 120_000;
+
+class ImportTimeoutError extends Error {
+  constructor(url: string, timeoutMs: number) {
+    super(`Timed out downloading ${url} after ${timeoutMs} ms.`);
+  }
+}
 
 /**
  * Where an importable package lives, per the accepted URL grammar:
@@ -172,46 +181,81 @@ function archiveKindFromPath(pathname: string): ArchiveKind | undefined {
 
 /** Fetcher used by URL imports; production wraps Obsidian's requestUrl via {@link createImportBytesFetcher}. */
 export interface ImportBytesFetcher {
-  fetchBytes(url: string): Promise<{ status: number; bytes: Uint8Array | undefined; contentType: string | undefined }>;
+  fetchBytes(
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<{ status: number; bytes: Uint8Array | undefined; contentType: string | undefined }>;
 }
 
 /** Structural match for `WebBinaryFetcher`, keeping `plugins/` free of a `tools/` import edge. */
-export type BinaryHttpFetcher = (request: {
-  url: string;
-  method?: "GET" | "POST";
-  headers?: Record<string, string>;
-}) => Promise<{
+export type BinaryHttpFetcher = (
+  request: {
+    url: string;
+    method?: "GET" | "POST";
+    headers?: Record<string, string>;
+  },
+  signal?: AbortSignal,
+) => Promise<{
   status: number;
   bytes: ArrayBuffer;
   headers: Record<string, string>;
   errorText?: string;
 }>;
 
+function assertDeclaredWithinLimit(url: string, headers: Record<string, string>): void {
+  const declared = Number.parseInt(headers["content-length"] ?? "", 10);
+  if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) {
+    throw new Error(
+      `Refusing to download ${url}: server declares ${declared} bytes, over the ${MAX_DOWNLOAD_BYTES} byte limit.`,
+    );
+  }
+}
+
 /** Byte fetcher over a shared binary HTTP fetcher with download size enforcement. */
-export function createImportBytesFetcher(binaryFetcher: BinaryHttpFetcher): ImportBytesFetcher {
+export function createImportBytesFetcher(
+  binaryFetcher: BinaryHttpFetcher,
+  options?: { timeoutMs?: number },
+): ImportBytesFetcher {
+  const timeoutMs = options?.timeoutMs ?? IMPORT_DOWNLOAD_TIMEOUT_MS;
   return {
-    fetchBytes: async (url: string) => {
-      const response = await binaryFetcher({ url, method: "GET" });
-      if (response.status === 0) {
-        throw new Error(response.errorText || `Failed to download ${url}.`);
+    fetchBytes: async (url: string, signal?: AbortSignal) => {
+      const controller = new AbortController();
+      const onExternalAbort = (): void => controller.abort();
+      signal?.addEventListener("abort", onExternalAbort, { once: true });
+      try {
+        throwIfAborted(signal);
+        const timed = async <T>(makeRequest: () => Promise<T>): Promise<T> => {
+          throwIfAborted(controller.signal);
+          return await withTimeout(makeRequest(), timeoutMs, () => {
+            controller.abort();
+            return new ImportTimeoutError(url, timeoutMs);
+          }, controller.signal);
+        };
+        const response = await timed(() => binaryFetcher({ url, method: "GET" }, controller.signal));
+        if (response.status === 0) {
+          throw new Error(response.errorText || `Failed to download ${url}.`);
+        }
+        const headers = response.headers ?? {};
+        assertDeclaredWithinLimit(url, headers);
+        const bytes = response.bytes.byteLength > 0 ? new Uint8Array(response.bytes) : undefined;
+        if (bytes && bytes.length > MAX_DOWNLOAD_BYTES) {
+          throw new Error(`Refusing to use ${url}: ${bytes.length} bytes exceeds the ${MAX_DOWNLOAD_BYTES} byte limit.`);
+        }
+        const contentType = headers["content-type"];
+        return {
+          status: response.status,
+          bytes,
+          contentType,
+        };
+      } catch (error) {
+        if (error instanceof ImportTimeoutError) throw error;
+        if (controller.signal.aborted && !signal?.aborted) {
+          throw new ImportTimeoutError(url, timeoutMs);
+        }
+        throw error;
+      } finally {
+        signal?.removeEventListener("abort", onExternalAbort);
       }
-      const headers = response.headers ?? {};
-      const declared = Number.parseInt(headers["content-length"] ?? "", 10);
-      if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) {
-        throw new Error(
-          `Refusing to download ${url}: server declares ${declared} bytes, over the ${MAX_DOWNLOAD_BYTES} byte limit.`,
-        );
-      }
-      const bytes = response.bytes.byteLength > 0 ? new Uint8Array(response.bytes) : undefined;
-      if (bytes && bytes.length > MAX_DOWNLOAD_BYTES) {
-        throw new Error(`Refusing to use ${url}: ${bytes.length} bytes exceeds the ${MAX_DOWNLOAD_BYTES} byte limit.`);
-      }
-      const contentType = headers["content-type"];
-      return {
-        status: response.status,
-        bytes,
-        contentType,
-      };
     },
   };
 }
@@ -230,9 +274,10 @@ export interface ResolvedSource {
 export async function resolveImportSource(
   parsed: ParsedImportSource,
   fetcher: ImportBytesFetcher,
+  signal?: AbortSignal,
 ): Promise<ResolvedSource> {
   if (parsed.kind === "archive-url") {
-    const response = await fetcher.fetchBytes(parsed.url);
+    const response = await fetcher.fetchBytes(parsed.url, signal);
     assertSuccess(response, parsed.url);
     const bytes = response.bytes;
     if (!bytes || bytes.length === 0) {
@@ -247,7 +292,7 @@ export async function resolveImportSource(
     // the longest matching branch/tag prefix server-side, so the ref/path split
     // does not affect the fetched URL — a single fetch suffices.
     const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${parsed.remainder ?? `${parsed.ref}/${parsed.path}`}`;
-    const response = await fetcher.fetchBytes(rawUrl);
+    const response = await fetcher.fetchBytes(rawUrl, signal);
     assertSuccess(response, rawUrl);
     const bytes = response.bytes;
     if (!bytes || bytes.length === 0) {
@@ -266,7 +311,7 @@ export async function resolveImportSource(
   let lastStatus: number | undefined;
   for (const candidate of tarballCandidates) {
     const tarballUrl = `https://codeload.github.com/${owner}/${repo}/tar.gz/${candidate.ref}`;
-    const response = await fetcher.fetchBytes(tarballUrl);
+    const response = await fetcher.fetchBytes(tarballUrl, signal);
     lastStatus = response.status;
     if (response.status !== undefined && (response.status < 200 || response.status >= 300)) continue;
     const bytes = response.bytes;

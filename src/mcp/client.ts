@@ -241,6 +241,7 @@ export class McpHttpClient {
     }
   }
 
+  // Session-terminated (404) and OAuth (401/403) replays stay for tools/call: those answers refused the request before dispatch, so it did not run.
   private async retryAfterTransportFailure<T>(
     method: string,
     params: Record<string, unknown> | undefined,
@@ -337,6 +338,7 @@ export class McpHttpClient {
         const hint = auth ? ` (${auth})` : "";
         return `MCP ${this.server.name} request failed (HTTP ${response.status})${hint}.`;
       },
+      body.method === "tools/call" ? 0 : 2, // Never auto-retry tools/call: it may already have run under this one approval.
     );
   }
 
@@ -366,12 +368,9 @@ export class McpHttpClient {
   }
 
   private async fetchWithRetry(
-    doFetch: () => Promise<WebHttpResponse>,
-    signal: AbortSignal | undefined,
-    statusZeroMessage: (response: WebHttpResponse) => string,
-    httpErrorMessage: (response: WebHttpResponse) => string,
+    doFetch: () => Promise<WebHttpResponse>, signal: AbortSignal | undefined,
+    statusZeroMessage: (response: WebHttpResponse) => string, httpErrorMessage: (response: WebHttpResponse) => string, maxRetries = 2,
   ): Promise<WebHttpResponse> {
-    const maxRetries = 2;
     let attempt = 0;
     while (true) {
       let response: WebHttpResponse;

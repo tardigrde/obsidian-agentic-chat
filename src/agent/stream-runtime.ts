@@ -338,7 +338,7 @@ export class AgentStreamRuntime {
         maxRetries: 0,
         signal,
         onResponse: async (response, responseModel) => {
-          retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;
+          if (response.status >= 400) retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;
           await callerOnResponse?.(response, responseModel);
         },
       };
@@ -381,9 +381,15 @@ export class AgentStreamRuntime {
   ): RetryPlan | undefined {
     const classified = this.classifyOutcome(outcome, signal);
     if (!classified) return undefined;
-    // A billed failed attempt is never retried: the retry would pay for a
-    // second generation and discard the first attempt's billed cost.
-    if (outcome.kind === "result" && outcome.result.usage?.cost.totalFromProvider === true) return undefined;
+    // A failed attempt that reached the gateway is never retried: the retry
+    // would pay for a second generation and discard the first attempt. Keeping
+    // it as the final message records its spend once. Locally priced attempts
+    // count here too, not only provider-billed ones.
+    const usage = outcome.kind === "result" ? outcome.result.usage : undefined;
+    const tokens = usage ? (usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite) : 0;
+    // Local Ollama is free, so its failed attempts still retry.
+    const free = model.provider === "ollama";
+    if (!free && usage && (usage.cost.totalFromProvider === true || tokens > 0 || usage.cost.total > 0)) return undefined;
     // A rejected-field retry is free (it spends no attempt budget and is
     // bounded by the droppable tokens: once marked, a token never fires
     // again), so it is allowed even on the last attempt.

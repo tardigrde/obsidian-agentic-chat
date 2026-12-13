@@ -169,6 +169,31 @@ describe("AgentService", () => {
     }
   });
 
+  it("a billed turn on one model does not silence the unknown-price warning for a switched-to unpriced model", async () => {
+    const { Notice } = await import("obsidian");
+    const instances = (Notice as unknown as { instances: Array<{ message: string }> }).instances;
+    instances.length = 0;
+    const { service, settings } = await makeGatewayService({
+      provider: "openrouter",
+      turns: [text("ok", { usage: { ...USAGE, cost: 0.02 } }), text("ok again")],
+      settings: { notifications: { ...TOTAL_CAP(0), costCapUsd: 5 } },
+    });
+
+    await service.sendPrompt("one");
+    // Setup guard: the first turn really is provider-billed, which is what
+    // suppresses the warning for every later model today.
+    const billed = service.getMessages().some((message) => message.role === "assistant" && message.usage?.cost.totalFromProvider === true);
+    expect(billed).toBe(true);
+
+    instances.length = 0;
+    settings.openrouterModel = "unpriced-model";
+    expect(service.isSessionPriceUnknown()).toBe(true);
+    await service.sendPrompt("two");
+
+    const texts = instances.map((notice) => notice.message);
+    expect(texts.some((text) => text.includes("unpriced-model") && text.includes("spend limits cannot stop this conversation"))).toBe(true);
+  });
+
   it("warns once when a spend cap cannot count an unpriced model (#625 agent review)", async () => {
     const { Notice } = await import("obsidian");
     const instances = (Notice as unknown as { instances: Array<{ message: string }> }).instances;

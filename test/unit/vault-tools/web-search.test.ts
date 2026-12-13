@@ -146,6 +146,41 @@ describe("web_search tool", () => {
     expect(peak).toBe(1);
   });
 
+  it("a queued web_search rejects on abort instead of waiting for the hung search", async () => {
+    let releaseFirst: ((response: WebHttpResponse) => void) | undefined;
+    let calls = 0;
+    const fetcher: WebFetcher = async (_request, signal) => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise<WebHttpResponse>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      if (signal?.aborted) throw new Error("Aborted.");
+      return { status: 200, text: JSON.stringify({ results: [] }), headers: {} };
+    };
+    const tool = createWebSearchTool(baseConfig({ fetcher, retryDelaysMs: [] }));
+    const first = tool.execute("call-1", { query: "first" } as never);
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    expect(calls).toBe(1);
+    const controller = new AbortController();
+    const second = tool.execute("call-2", { query: "second" } as never, controller.signal);
+    const secondOutcome = second.then(
+      () => "resolved",
+      (error: unknown) => `rejected:${error instanceof Error ? error.message : String(error)}`,
+    );
+    controller.abort();
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    try {
+      const outcome = await Promise.race([secondOutcome, Promise.resolve("pending")]);
+      expect(outcome).toBe("rejected:Aborted.");
+    } finally {
+      releaseFirst?.({ status: 200, text: JSON.stringify({ results: [] }), headers: {} });
+      await Promise.allSettled([first, second]);
+    }
+    expect(calls).toBe(1);
+  });
+
   it("U4 #14: retries a 429 with backoff and returns the result", async () => {
     const statuses = [429, 503, 200];
     let calls = 0;
@@ -161,7 +196,7 @@ describe("web_search tool", () => {
     expect(details.count).toBe(1);
   });
 
-  it("retries a network error like every other outbound request (one retry engine, #595)", async () => {
+  it("retries a network error for a GET provider like every other outbound request (one retry engine, #595)", async () => {
     const statuses = [0, 200];
     let calls = 0;
     const fetcher: WebFetcher = async () => {
@@ -171,10 +206,56 @@ describe("web_search tool", () => {
         ? { status, headers: {}, text: "net::ERR_CONNECTION_RESET" }
         : { status, headers: {}, text: JSON.stringify({ results: [{ title: "T", url: "https://t.example", content: "c" }] }) };
     };
-    const tool = createWebSearchTool(baseConfig({ fetcher }));
+    const tool = createWebSearchTool(
+      baseConfig({ provider: "searxng", apiKey: "", searxngUrl: "https://searx.example", fetcher }),
+    );
     const { details } = await run(tool, { query: "flaky network" });
     expect(calls).toBe(2);
     expect(details.count).toBe(1);
+  });
+
+  it("does not replay a paid Tavily POST after a lost response (status 0 or 408)", async () => {
+    for (const lostStatus of [0, 408]) {
+      let calls = 0;
+      const fetcher: WebFetcher = async () => {
+        calls += 1;
+        return calls === 1
+          ? { status: lostStatus, headers: {}, text: lostStatus === 0 ? "net::ERR_CONNECTION_RESET" : "Request Timeout" }
+          : { status: 200, headers: {}, text: JSON.stringify({ results: [{ title: "T", url: "https://t.example", content: "c" }] }) };
+      };
+      const tool = createWebSearchTool(baseConfig({ fetcher, retryDelaysMs: [0, 0, 0] }));
+      let error: unknown;
+      try {
+        await run(tool, { query: "lost response" });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(calls).toBe(1);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toMatch(/network error|ERR_CONNECTION_RESET|web_search failed/);
+    }
+  });
+
+  it("sends nothing again after Stop on a zero Retry-After wait", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const fetcher: WebFetcher = async (): Promise<WebHttpResponse> => {
+      calls += 1;
+      controller.abort();
+      return calls === 1
+        ? { status: 429, headers: { "Retry-After": "0" }, text: "slow down" }
+        : { status: 200, headers: {}, text: JSON.stringify({ results: [{ title: "T", url: "https://t.example", content: "c" }] }) };
+    };
+    const tool = createWebSearchTool(baseConfig({ fetcher, retryDelaysMs: [1_000, 1_000, 1_000] }));
+    let error: unknown;
+    try {
+      await tool.execute("call-stop", { query: "stop during wait" } as never, controller.signal);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(calls).toBe(1);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/Aborted/);
   });
 
   it("does not retry a permanent error", async () => {
@@ -197,6 +278,28 @@ describe("web_search tool", () => {
     expect(text).toContain("Tom & Jerry");
     expect(text).toContain("The best § 3 — cats");
     expect(text).not.toContain("<strong>");
+  });
+
+  it("a web_search send times out and aborts the fetcher signal when the provider stalls", async () => {
+    let seenSignal: AbortSignal | undefined;
+    const fetcher: WebFetcher = async (_request, signal) => {
+      seenSignal = signal;
+      return new Promise<WebHttpResponse>(() => undefined);
+    };
+    const tool = createWebSearchTool(
+      baseConfig({ provider: "brave", apiKey: "k", fetcher, retryDelaysMs: [], timeoutMs: 20 }),
+    );
+    const outcome = tool.execute("call-timeout", { query: "stall" } as never).then(
+      () => "resolved",
+      (error: unknown) => `rejected:${error instanceof Error ? error.message : String(error)}`,
+    );
+    const settled = await Promise.race([
+      outcome,
+      new Promise<string>((resolve) => setTimeout(() => resolve("pending"), 2_000)),
+    ]);
+    expect(settled).toMatch(/^rejected:.*timed out/);
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+    expect(seenSignal?.aborted).toBe(true);
   });
 });
 
