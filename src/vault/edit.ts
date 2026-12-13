@@ -131,8 +131,8 @@ export interface EditApplyResult {
  * Resolve and apply edits individually: the edits that match are applied, the
  * rest are reported as failures instead of sinking the whole batch. Overlapping
  * resolved edits are dropped (greedy, left-to-right) so the applied set never
- * conflicts. Used by the edit tool so one bad oldText no longer discards nine
- * good edits; the atomic {@link applyExactEdits} stays for previews.
+ * conflicts. The edit tool refuses a batch with any failure and uses `failed` to
+ * say why; the atomic {@link applyExactEdits} stays for previews.
  */
 export function applyExactEditsPartial(content: string, edits: ExactEdit[]): EditApplyResult {
   if (edits.length === 0) {

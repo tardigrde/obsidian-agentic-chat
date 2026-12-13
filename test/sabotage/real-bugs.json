@@ -293,7 +293,7 @@
     "fix": "#577 V2 follow-up (1.3.0 review swarm)",
     "bug": "a note that changes while the approval card waits makes edit write the edits that still match, a partial change the user never reviewed",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "        return result.failed.length > 0 ? content : result.content;",
-    "new": "        return result.content;"
+    "old": "        if (result.failed.length === 0) return result.content;",
+    "new": "        if (result.applied.length > 0) return result.content;"
   }
 ]

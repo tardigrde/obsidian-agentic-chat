@@ -193,7 +193,7 @@ describe("tool precheck and execute agree", () => {
       } catch (error) {
         thrown = error;
       }
-      // A tool that throws throws the precheck's reason; an edit that applies nothing returns, and changes nothing.
+      // A tool that throws throws the precheck's reason, and changes nothing.
       if (thrown) expect((thrown as Error).message).toContain(String(reason).split(".")[0]);
       expect(await vault.cachedRead(vault.getAbstractFileByPath("a.md") as TFile)).toBe("hello world");
       expect(JSON.stringify(vault.getAllLoadedFiles?.().map((f: { path: string }) => f.path).sort())).toBe(before);
@@ -224,6 +224,15 @@ describe("tool precheck and execute agree", () => {
     expect(vault.contentOf("a.md")).toBe("hello changed");
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toContain("1 of 2 edit(s) cannot be applied to a.md");
+  });
+
+  it("edit applies to the live note when it changed after the precheck and every edit still matches", async () => {
+    const { tools, vault } = await setup();
+    const args = { path: "a.md", edits: [{ oldText: "hello", newText: "bye" }, { oldText: "world", newText: "earth" }] };
+    expect(await precheckOf(tools, "edit")?.(args)).toBeNull();
+    await vault.modify(vault.getAbstractFileByPath("a.md") as TFile, "hello brave world");
+    await tools.find((t) => t.name === "edit")!.execute("c", args as never);
+    expect(vault.contentOf("a.md")).toBe("bye brave earth");
   });
 });
 

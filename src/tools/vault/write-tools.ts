@@ -26,7 +26,7 @@ import {
   trashTreeFolderRecursive,
   trashVaultEntry,
 } from "../vault/adapter-trash";
-import { buildEditDiffSummary, formatEditFailures } from "../vault/edit-diff";
+import { buildEditDiffSummary } from "../vault/edit-diff";
 import {
   getVisibleVaultFile,
   normalizeMutablePath,
@@ -104,31 +104,25 @@ export function createEditTool(
       normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
       // All or nothing, on the live content inside the atomic process() transform:
-      // the note can change after the precheck (the approval card waits), and a
-      // batch that then only partly applies writes nothing (V2). A batch where
-      // nothing matches writes nothing either; its result lists every failure.
+      // the note can change after the precheck (the approval card waits). Throwing
+      // from the transform writes nothing (V2).
       let before = "";
       let result: EditApplyResult | undefined;
       await app.vault.process(file, (content) => {
         before = content;
         result = applyExactEditsPartial(content, params.edits);
-        return result.failed.length > 0 ? content : result.content;
+        if (result.failed.length === 0) return result.content;
+        // The note is not what the model read: let it read the file again.
+        memo?.invalidate(path);
+        throw new Error(editBatchRefusal(path, params.edits.length, result));
       });
       if (!result) throw new Error("Edit could not be applied.");
-      if (result.failed.length > 0 && result.applied.length > 0) throw new Error(editBatchRefusal(path, params.edits.length, result));
       memo?.invalidate(path);
-      return editToolMessage(path, params.edits.length, result, before);
+      return editToolMessage(path, result, before);
     },
   };
 }
 
-/** Build the edit tool's result text from a partial-apply outcome. The
- * `applied`/`failed` arrays in `details` carry the post-placeholder-substitution
- * oldText/newText (and start/end for applied) so the audit captures what
- * actually changed — not just an "Applied N edits" placeholder. PII in the
- * strings is redacted downstream by `redactAuditResult`.
- * When `before` is provided, a concise diff summary is appended so the model
- * can see what changed without issuing a separate read. */
 /** Why a batch with a failing edit is refused. It names no file text (failure hints quote the note). */
 function editBatchRefusal(path: string, total: number, result: EditApplyResult): string {
   const kinds = [...new Set(result.failed.map((failure) => editFailureKind(failure.error)))].join("; ");
@@ -137,48 +131,30 @@ function editBatchRefusal(path: string, total: number, result: EditApplyResult):
     : `${result.failed.length} of ${total} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`;
 }
 
-export function editToolMessage(
-  path: string,
-  total: number,
-  result: EditApplyResult,
-  before?: string,
-): AgentToolResult<Record<string, unknown>> {
+/** The result of a fully applied edit batch. `details.applied` carries the
+ * post-placeholder-substitution oldText/newText and start/end, so the audit
+ * records what actually changed. PII in the strings is redacted downstream by
+ * `redactAuditResult`. A concise diff is appended so the model sees what
+ * changed without another read. */
+function editToolMessage(path: string, result: EditApplyResult, before: string): AgentToolResult<Record<string, unknown>> {
   const applied = result.applied.length;
-  const failed = result.failed;
-  const diffSummary = before !== undefined ? buildEditDiffSummary(before, result.content) : "";
+  const diffSummary = buildEditDiffSummary(before, result.content);
   const details = {
     path,
     editCount: applied,
-    failedCount: failed.length,
+    // Stored with the session: the fields stay, though a result now means no failure.
+    failedCount: 0,
     applied: result.applied.map((edit) => ({
       oldText: edit.oldText,
       newText: edit.newText,
       start: edit.start,
       end: edit.end,
     })),
-    failed: result.failed.map((failure) => ({
-      oldText: failure.edit.oldText,
-      newText: failure.edit.newText,
-      error: failure.error,
-    })),
+    failed: [],
   };
-  // Edit messages contain file diffs (file content) when diffSummary is present — treat as untrusted
-  if (applied === 0) {
-    // Nothing applied — surface every failure so the model can correct them.
-    return untrustedTextResult(
-      `Applied 0 of ${total} edits to ${path}; none matched. Failures:\n${formatEditFailures(failed)}`,
-      details,
-      "edit",
-    );
-  }
-  if (failed.length === 0) {
-    const base = `Applied ${applied} edit${applied === 1 ? "" : "s"} to ${path}.`;
-    const text = diffSummary ? `${base}\n\n${diffSummary}` : base;
-    return diffSummary ? untrustedTextResult(text, details, "edit") : textResult(text, details);
-  }
-  const base = `Applied ${applied} of ${total} edits to ${path}. ${failed.length} not applied:\n${formatEditFailures(failed)}`;
-  const text = diffSummary ? `${base}\n\n${diffSummary}` : base;
-  return diffSummary ? untrustedTextResult(text, details, "edit") : textResult(text, details);
+  const base = `Applied ${applied} edit${applied === 1 ? "" : "s"} to ${path}.`;
+  // The diff is file content, so it goes back marked as untrusted.
+  return diffSummary ? untrustedTextResult(`${base}\n\n${diffSummary}`, details, "edit") : textResult(base, details);
 }
 
 export function createRenameTool(
