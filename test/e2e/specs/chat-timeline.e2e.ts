@@ -217,6 +217,40 @@ describe("chat timeline U4-A", function () {
     await browser.saveScreenshot(`${SHOTS}/u5-subagent-background.png`);
   });
 
+  it("R1 (#593): a report that arrives while the parent still works sits between the steps before and after it, live and after a re-render", async function () {
+    await installScriptedTurns([
+      turn("r1-dispatch", [{ type: "toolCall", id: "r1-sub", name: "subagent", arguments: { agent: "explorer", task: "Count the notes" } }]),
+      // The child answers a little later, so the parent's next model call is already waiting.
+      textTurn("r1-child", "R1-CHILD two notes.", { delayMs: 500 }),
+      turn("r1-read-1", [{ type: "toolCall", id: "r1-a", name: "read", arguments: { path: NOTES[0] } }], { hold: true }),
+      turn("r1-read-2", [{ type: "toolCall", id: "r1-b", name: "read", arguments: { path: NOTES[1] } }]),
+      textTurn("r1-end", "R1-END both read."),
+    ]);
+    await submitComposer("delegate and keep reading");
+    // The child's report is queued for the parent while the parent's call still waits.
+    await browser.waitUntil(
+      async () =>
+        await browser.executeObsidian(({ app }) => {
+          const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as { service?: { agent?: { hasQueuedMessages: () => boolean } } };
+          return view?.service?.agent?.hasQueuedMessages() ?? false;
+        }),
+      { timeout: 10_000, timeoutMsg: "the child never reported while the parent waited" },
+    );
+    await releaseScriptedTurns();
+    await waitForTranscript("R1-END both read.");
+    await waitForIdle();
+    const expected = ["step:Subagent", "step:Read", "report:explorer", "step:Read", "text:R1-END both read."];
+    expect(await readLastTurnOrder()).toEqual(expected);
+    await expectUserSees('[data-ac="subagent-event"]');
+
+    await browser.executeObsidian(({ app }) => {
+      const leaf = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0];
+      const view = leaf?.view as unknown as { renderTranscript: (m: unknown[]) => void; service: { getMessages: () => unknown[] } };
+      view.renderTranscript(view.service.getMessages());
+    });
+    expect(await readLastTurnOrder()).toEqual(expected);
+  });
+
   it("#578 SC-4: a subagent the user stopped still reads \"Stopped by user\" after a plugin reload", async function () {
     await installScriptedTurns([
       turn("sc4-start", [{ type: "toolCall", id: "sc4-sub", name: "subagent", arguments: { agent: "explorer", task: "Survey the vault" } }]),

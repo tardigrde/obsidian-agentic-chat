@@ -240,12 +240,15 @@ export class TranscriptView {
 
   /**
    * A child's report reached the parent: a small event line, not the user's
-   * bubble. `settleRow` also gives the row its final state (history replay;
-   * live, the row already settled through `updateSubagent`).
+   * bubble. It closes the turn before it, live and on replay, so the parent's
+   * later steps land below it and the report's sources belong to the turn it
+   * starts (#593 R1). `settleRow` also gives the row its final state (history
+   * replay; live, the row already settled through `updateSubagent`).
    */
   private renderSubagentReport(text: string, settleRow: boolean): boolean {
     const report = parseSubagentReport(text);
     if (!report) return false;
+    this.finishTurn();
     const body = unwrapToolOutput(report.body);
     for (const path of report.sources ?? []) this.reportSources.add(path);
     if (settleRow) this.updateSubagent(report.toolCallId, reportChildDetails(report, body));
@@ -363,10 +366,7 @@ export class TranscriptView {
         placeSummary();
         summary = message;
         rendered += 1;
-      } else if (message.role === "user" && parseSubagentReport(messageText(message))) {
-        // Close the turn before: the report's sources belong to the turn it starts.
-        this.finishTurn();
-        this.renderSubagentReport(messageText(message), true);
+      } else if (message.role === "user" && this.renderSubagentReport(messageText(message), true)) {
         rendered += 1;
       } else if (message.role === "user") {
         this.finishTurn();

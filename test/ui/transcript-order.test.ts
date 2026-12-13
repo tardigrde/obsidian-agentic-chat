@@ -157,7 +157,7 @@ describe("U5 #2, #3: a subagent is one row in the activity block", () => {
     await settle();
     expect(order()).toEqual(["step:Subagent", "report:explorer"]);
   });
-  it("#593 R1: a report that arrives while the parent still works sits where it arrived, live as on replay", async () => {
+  it("R1 (#593): a report that arrives while the parent still works sits where it arrived, live as on replay", async () => {
     ui = await mountChatView();
     const step = (id: string, name: string) => {
       ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
