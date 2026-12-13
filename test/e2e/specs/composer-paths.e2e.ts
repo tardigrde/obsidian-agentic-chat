@@ -1,6 +1,7 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, beforeEach, describe, it } from "mocha";
 import { configureScriptedPlugin, openChat } from "../support/chat";
+import { expectUserSees } from "../support/visible";
 import {
   installScriptedTurns,
   readTurn,
@@ -60,6 +61,8 @@ describe("agentic-chat composer paths", function () {
         errorMessage: "Provider connection lost mid-stream.",
         emitUpdates: true,
       },
+      // #426 item 8: a turn error with the same words as the command error that follows it.
+      { label: "same words error", content: [], stopReason: "error", errorMessage: 'No skill named "nope".' },
     ]);
 
     await configureScriptedPlugin("yolo");
@@ -232,6 +235,27 @@ describe("agentic-chat composer paths", function () {
       view.renderTranscript(view.service.getMessages());
     });
     expect(await readTrace()).toEqual(["I should check the config first."]);
+  });
+
+  it("shows a command's error even when a failed turn used the same words (#426 item 8)", async function () {
+    await sendWithButton("fail with the same words");
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelectorAll('[data-ac="turn-error"]').length)) > 0 &&
+        (await transcriptText()).includes('No skill named "nope".'),
+      { timeout: 10_000, timeoutMsg: "the scripted turn error never rendered" },
+    );
+    const panelsBefore = await browser.execute(() => document.querySelectorAll('[data-ac="error"]').length);
+    await sendWithButton("/skill nope");
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelectorAll('[data-ac="error"]').length)) > panelsBefore,
+      { timeout: 5_000, timeoutMsg: "the command's error panel never rendered" },
+    );
+    await expectUserSees('[data-ac="messages"] > [data-ac="error"]:last-child');
+    const panel = await browser.execute(() => {
+      const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="error"]'));
+      return panels[panels.length - 1]?.innerText ?? "";
+    });
+    expect(panel).toContain('No skill named "nope".');
   });
 
   it("shows a failed turn's error without an empty green Thought pill", async function () {

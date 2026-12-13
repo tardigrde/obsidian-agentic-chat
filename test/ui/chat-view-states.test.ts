@@ -255,6 +255,21 @@ describe("chat view state machine", () => {
     expect(ui.$(".agentic-chat-assistant:last-child .agentic-chat-text")?.textContent).toContain("recovered");
   });
 
+  it("#426 item 8: a later error with the same text as the turn's error still shows", async () => {
+    // Two different events: the turn failed, then a command failed with the same words.
+    await mount([replayErrorTurn('No skill named "nope".')]);
+    await ui.send("try it");
+    await ui.idle();
+    expect(ui.$$(".agentic-chat-error")).toHaveLength(1);
+    expect(ui.$$(".agentic-chat-info-error")).toHaveLength(0);
+    await ui.send("/skill nope");
+    await ui.idle();
+    // The turn's error stays in its bubble; the command's error gets its own panel.
+    expect(ui.$$(".agentic-chat-error")).toHaveLength(1);
+    expect(ui.$$(".agentic-chat-info-error")).toHaveLength(1);
+    expect(ui.$(".agentic-chat-info-error")?.textContent).toContain('No skill named "nope".');
+  });
+
   it("U3 #15: an approval card mounts after the text the turn already wrote", async () => {
     await mount([
       {

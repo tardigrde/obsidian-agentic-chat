@@ -197,14 +197,17 @@ export class SessionListModal extends Modal {
     titleEl.firstChild?.remove();
     input.focus();
     input.select();
-    // arming: for the first 100ms a blur is focus still settling after the
-    // click that opened the input, so refocus instead of committing.
-    // editing: a blur commits. committed: Enter, Escape, or blur already
-    // settled the rename, so every later event is a no-op.
-    let phase: "arming" | "editing" | "committed" = "arming";
+    // The rename commits on an explicit act: Enter or Escape, focus moving to
+    // another element, or a click elsewhere in the modal. A blur that moves
+    // focus nowhere (switching apps, a frame settling) does not (#426 item 9).
+    let committed = false;
+    const clickAway = (event: PointerEvent): void => {
+      if (event.target !== input) void commit(true);
+    };
     const commit = async (save: boolean): Promise<void> => {
-      if (phase === "committed") return;
-      phase = "committed";
+      if (committed) return;
+      committed = true;
+      this.modalEl.removeEventListener("pointerdown", clickAway, true);
       const next = resolveSessionRename(session, input.value, save);
       if (next !== null) {
         try {
@@ -228,16 +231,10 @@ export class SessionListModal extends Modal {
         void commit(false);
       }
     });
-    window.setTimeout(() => {
-      if (phase === "arming") phase = "editing";
-    }, 100);
-    input.addEventListener("blur", () => {
-      if (phase === "arming") {
-        input.focus();
-        return;
-      }
-      void commit(true);
+    input.addEventListener("focusout", (event) => {
+      if (event.relatedTarget) void commit(true);
     });
+    this.modalEl.addEventListener("pointerdown", clickAway, true);
   }
 }
 

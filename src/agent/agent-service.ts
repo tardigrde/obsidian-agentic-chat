@@ -427,8 +427,8 @@ export class AgentService {
     this.subagents.abortChild(id);
   }
 
-  getError(): string | undefined {
-    return this.sessionState.error ?? this.agent?.state.errorMessage;
+  getError({ turns = true } = {}): string | undefined {
+    return this.sessionState.error ?? (turns ? this.agent?.state.errorMessage : undefined);
   }
 
   getSessionInfo(): SessionInfo | undefined {

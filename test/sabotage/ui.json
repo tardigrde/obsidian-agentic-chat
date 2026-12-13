@@ -137,5 +137,23 @@
     "old": "    const { lead: text, after } = textAroundToolCalls(message);",
     "new": "    const { lead: text, after } = { lead: messageText(message), after: new Map<string, string>() };",
     "fix": "3a08286d (#593 follow-up)"
+  },
+  {
+    "id": "UI-command-error-hidden-by-turn-text",
+    "claim": "NONE",
+    "bug": "A command's error is hidden when a failed turn used the same words, because the panel is deduplicated by comparing text.",
+    "path": "src/ui/chat-view.ts",
+    "old": "    const error = this.service.getError({ turns: false });",
+    "new": "    const error = this.service.getError();",
+    "fix": "#426 item 8"
+  },
+  {
+    "id": "UI-rename-commits-on-blur-to-nowhere",
+    "claim": "NONE",
+    "bug": "The inline session rename commits on any blur, so switching apps or a slow frame closes the input before the user is done.",
+    "path": "src/ui/session-list-modal.ts",
+    "old": "      if (event.relatedTarget) void commit(true);",
+    "new": "      void commit(true);",
+    "fix": "#426 item 9"
   }
 ]

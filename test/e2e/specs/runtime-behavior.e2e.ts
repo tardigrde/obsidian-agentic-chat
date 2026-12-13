@@ -149,6 +149,34 @@ describe("agentic-chat runtime behavior", function () {
     await closeOpenModals();
   });
 
+  it("a real click opens the rename input with focus kept, and a click elsewhere saves it (#426 item 9)", async function () {
+    await searchSessions("Alpha");
+    await $(".agentic-chat-session-row .agentic-chat-session-rename").click();
+    const input = await $(".agentic-chat-session-rename-input");
+    await input.waitForExist();
+    // The pencil's mousedown never takes focus, so nothing blurs the input while it opens.
+    expect(await browser.execute(() => document.activeElement?.classList.contains("agentic-chat-session-rename-input"))).toBe(true);
+    await browser.keys(["Control", "a"]);
+    await browser.keys("Clicked Away Alpha");
+    await $(".agentic-chat-session-search").click();
+    await browser.waitUntil(
+      async () => (await $(".agentic-chat-session-row").getText()).includes("Clicked Away Alpha"),
+      { timeout: 5_000, timeoutMsg: "a click elsewhere did not save the rename" },
+    );
+    expect(await $(".agentic-chat-session-rename-input").isExisting()).toBe(false);
+    await closeOpenModals();
+    await searchSessions("Clicked Away Alpha");
+    await browser.execute(() => {
+      document.querySelector<HTMLButtonElement>(".agentic-chat-session-row .agentic-chat-session-rename")?.click();
+    });
+    const again = await $(".agentic-chat-session-rename-input");
+    await again.waitForExist();
+    await browser.keys(["Control", "a"]);
+    await browser.keys(["Alpha", "Enter"]);
+    await browser.waitUntil(async () => !(await $(".agentic-chat-session-rename-input").isExisting()), { timeout: 5_000 });
+    await closeOpenModals();
+  });
+
   it("reopens, renames, and deletes persisted sessions without a model call", async function () {
     await expect($('[data-ac="messages"]')).toHaveText(/beta seeded answer line 20/);
     expect(await transcriptIsPinned()).toBe(true);

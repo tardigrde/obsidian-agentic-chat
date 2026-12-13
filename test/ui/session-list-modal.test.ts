@@ -174,24 +174,48 @@ describe("SessionListModal", () => {
     expect(document.querySelector(".agentic-chat-session-rename-input")).toBeNull();
   });
 
-  it("ignores a blur while the rename input arms, then commits once on a later blur", async () => {
-    vi.useFakeTimers();
+  // #426 item 9: the rename commits on an explicit act, never on a timer's guess.
+  function startRename(): { cb: ReturnType<typeof callbacks>; input: HTMLInputElement } {
     const cb = open([session("a", { name: "Old name" }), session("b")]);
     rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-rename")?.click();
     const input = document.querySelector<HTMLInputElement>(".agentic-chat-session-rename-input")!;
     input.value = "Blurred name";
+    return { cb, input };
+  }
+  /** What a browser fires when the input loses focus: blur, then focusout. */
+  function loseFocus(input: HTMLInputElement, relatedTarget: HTMLElement | null): void {
+    input.dispatchEvent(new FocusEvent("blur", { relatedTarget }));
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget }));
+  }
 
-    input.dispatchEvent(new FocusEvent("blur"));
+  it("a blur that moves focus nowhere keeps the rename open, even on a slow frame", async () => {
+    vi.useFakeTimers();
+    const { cb, input } = startRename();
+    await vi.advanceTimersByTimeAsync(500);
+    loseFocus(input, null);
     await vi.advanceTimersByTimeAsync(0);
     expect(cb.rename).not.toHaveBeenCalled();
     expect(input.isConnected).toBe(true);
+  });
 
-    await vi.advanceTimersByTimeAsync(100);
-    input.dispatchEvent(new FocusEvent("blur"));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    await vi.advanceTimersByTimeAsync(0);
+  it("focus moving to another element commits once, however soon", async () => {
+    const { cb, input } = startRename();
+    const search = document.querySelector<HTMLInputElement>(".agentic-chat-session-search")!;
+    loseFocus(input, search);
+    await settle();
     expect(cb.rename).toHaveBeenCalledTimes(1);
     expect(cb.rename).toHaveBeenCalledWith(expect.objectContaining({ path: "sessions/a.jsonl" }), "Blurred name");
+  });
+
+  it("a click elsewhere in the modal commits; a click in the input does not", async () => {
+    const { cb, input } = startRename();
+    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await settle();
+    expect(cb.rename).not.toHaveBeenCalled();
+    document.querySelector(".agentic-chat-session-rows")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await settle();
+    expect(cb.rename).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".agentic-chat-session-rename-input")).toBeNull();
   });
 
   it("Escape cancels a rename and a failed rename keeps the old title with a notice", async () => {
