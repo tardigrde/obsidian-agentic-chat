@@ -4,7 +4,7 @@ import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/sessi
 import { deriveAutoName } from "../../../src/session/session-title";
 import { parseSessionEntries } from "../../../src/session/jsonl";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
-import { assemblePrompt } from "../../../src/ui/context-builder";
+import { assemblePrompt } from "../../../src/agent/prompt-context";
 
 const DEFAULTS = { provider: "openrouter", modelId: "x/y", thinkingLevel: "off" as const };
 

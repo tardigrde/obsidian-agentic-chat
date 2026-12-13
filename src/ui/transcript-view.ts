@@ -19,7 +19,7 @@ import {
   toolCalls,
   type MessageImageLite,
   type ToolResultLite,
-} from "./message-content";
+} from "../agent/message-content";
 import { acHook } from "./test-hooks";
 import { renderUserImageThumbs } from "./user-image-thumbs";
 import { addUsage, emptyUsage } from "../agent/usage";

@@ -116,6 +116,27 @@ const TOOL_PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * The vault paths a call names in `path` and `newPath`, normalized, in that
+ * order. A value that is missing, blank, or refused by `normalizeVaultPath` is
+ * left out: the tool reports it on its own, and the gate has nothing to check.
+ */
+export function normalizedPathArgs(args: unknown): string[] {
+  const record = (args ?? {}) as Record<string, unknown>;
+  const paths: string[] = [];
+  for (const key of ["path", "newPath"]) {
+    const raw = record[key];
+    if (typeof raw !== "string") continue;
+    try {
+      const path = normalizeVaultPath(raw);
+      if (path) paths.push(path);
+    } catch {
+      continue;
+    }
+  }
+  return paths;
+}
+
+/**
  * Why a file tool's path argument is not allowed, or null. The tool gate
  * refuses such a call before any approval card, and the card checks again.
  */

@@ -7,7 +7,7 @@ import {
   healPerToolMap,
   setPerToolApproval,
 } from "../../../src/agent/approval";
-import { resolveToolPolicy } from "../../../src/agent/approval-policy";
+import { chatGrantCovers, resolveToolPolicy } from "../../../src/agent/approval-policy";
 import type { AgentMode } from "../../../src/agent/modes";
 import { localMcpToolName } from "../../../src/mcp/tools";
 import { MUTATING_TOOLS } from "../../../src/tools/tool-contracts";
@@ -93,5 +93,21 @@ describe("the per-tool approval map: the one writer for every approval surface",
     const healed = healPerToolMap(hostile);
     expect(healed).toEqual({ write: "ask" });
     expect(Object.getPrototypeOf(healed)).toBe(Object.prototype);
+  });
+});
+
+describe("chatGrantCovers", () => {
+  it("covers a granted tool and nothing else", () => {
+    const grants = new Set(["write"]);
+    expect(chatGrantCovers(grants, "write", { path: "a.md" })).toBe(true);
+    expect(chatGrantCovers(grants, "delete", { path: "a.md" })).toBe(false);
+  });
+
+  it("never covers a recursive delete, even for a granted tool", () => {
+    const grants = new Set(["delete"]);
+    expect(chatGrantCovers(grants, "delete", { path: "Notes" })).toBe(true);
+    expect(chatGrantCovers(grants, "delete", { path: "Notes", recursive: true })).toBe(false);
+    expect(chatGrantCovers(grants, "delete", { path: "Notes", recursive: "true" })).toBe(true);
+    expect(chatGrantCovers(grants, "delete", undefined)).toBe(true);
   });
 });

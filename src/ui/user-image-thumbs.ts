@@ -1,7 +1,7 @@
 import type { App } from "obsidian";
 import type { ContextAttachment } from "./context-attachments";
 import { collectUserImageThumbs } from "./image-attachments";
-import type { MessageImageLite } from "./message-content";
+import type { MessageImageLite } from "../agent/message-content";
 import { openVaultPath } from "./vault-open";
 
 const MAX_USER_IMAGE_THUMBS = 8;

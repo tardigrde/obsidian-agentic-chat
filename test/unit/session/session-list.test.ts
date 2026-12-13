@@ -11,7 +11,7 @@ import {
   sessionTitle,
 } from "../../../src/ui/session-list-state";
 import type { SessionInfo } from "../../../src/session/session-manager";
-import { assemblePrompt } from "../../../src/ui/context-builder";
+import { assemblePrompt } from "../../../src/agent/prompt-context";
 
 function session(over: Partial<SessionInfo>): SessionInfo {
   return {

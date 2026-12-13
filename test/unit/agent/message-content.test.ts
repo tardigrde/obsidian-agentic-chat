@@ -10,7 +10,7 @@ import {
   thinkingText,
   toolCalls,
   toolResultText,
-} from "../../../src/ui/message-content";
+} from "../../../src/agent/message-content";
 
 const msg = (value: unknown): AgentMessage => value as unknown as AgentMessage;
 

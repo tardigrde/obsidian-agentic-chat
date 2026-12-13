@@ -1,4 +1,4 @@
-import { stripContextPreamble as stripFromBuilder } from "./context-builder";
+import { stripContextPreamble as stripFromBuilder } from "../agent/prompt-context";
 
 /** Strip an attachment `<context>...</context>` preamble for display/retry fallback. */
 export function stripContextPreamble(text: string): string {

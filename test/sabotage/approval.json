@@ -44,9 +44,9 @@
     "id": "APPR-chat-grant-recursive",
     "claim": "NONE",
     "bug": "\"Allow in this chat\" covers a recursive folder delete, so a grant given for single files lets a later bulk delete run without a card.",
-    "path": "src/agent/tool-call-controller.ts",
-    "old": "    if ((args as { recursive?: unknown } | undefined)?.recursive === true) return false;",
-    "new": "    if ((args as { recursive?: unknown } | undefined)?.recursive === false) return false;"
+    "path": "src/agent/approval-policy.ts",
+    "old": "  return !isRecursiveDeleteArgs(args) && grants.has(toolName);",
+    "new": "  return grants.has(toolName);"
   },
   {
     "id": "APPR-subagent-stop",
