@@ -12,3 +12,22 @@ describe("FakeVault and the obsidian mock behave like Obsidian", () => {
     });
   }
 });
+
+// Fake-only bookkeeping (#426 item 21): a folder is indexed or disk-only, never both.
+describe("FakeVault keeps a folder indexed or disk-only, never both", () => {
+  it("refuses to mark an indexed folder disk-only", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("notes");
+    expect(() => vault.addDiskOnlyFolder("notes")).toThrow(/indexed/);
+  });
+
+  it("indexes a disk-only folder once the vault creates it, and renames it once", async () => {
+    const vault = new FakeVault();
+    vault.addDiskOnlyFolder("drafts");
+    await vault.createFolder("drafts/inner");
+    await vault.adapter.rename("drafts", "archive");
+    expect(vault.getAbstractFileByPath("archive")).not.toBeNull();
+    expect(vault.getAbstractFileByPath("archive/inner")).not.toBeNull();
+    expect(await vault.adapter.exists("drafts")).toBe(false);
+  });
+});
