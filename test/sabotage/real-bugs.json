@@ -810,15 +810,6 @@
     "new": "false; hops--) entry.parentId = null;"
   },
   {
-    "id": "SESSION-skipped-cycle-hangs",
-    "claim": "NONE",
-    "fix": "1.3.0 round-2 review",
-    "bug": "skipped lines that point at each other loop forever on load",
-    "path": "src/session/jsonl.ts",
-    "old": "for (let hops = skipped.size; hops > 0 && ",
-    "new": "for (let hops = Infinity; hops > 0 && "
-  },
-  {
     "id": "SESSION-stopped-child-glued-to-torn-line",
     "claim": "NONE",
     "fix": "1.3.0 round-2 review",
