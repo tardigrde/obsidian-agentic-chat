@@ -85,6 +85,48 @@ describe("agent problems (#578 SC-4)", () => {
     expect(unreportedStoppedChildren([{ category: "child_aborted", childId: "sa-1" }], [])).toEqual([]);
   });
 
+  it("a string token count in a stored problem does not poison the total", () => {
+    const stopped = {
+      category: "child_aborted",
+      toolCallId: "c1",
+      childId: "sa-1",
+      agent: "explorer",
+      usage: { input: "400", output: 100, totalTokens: 500, costUsd: 0.25 },
+    } as unknown as StoppedChildProblem;
+    const total = stoppedChildrenUsage([stopped], []);
+    expect(total.input).toBe(0);
+    expect(total.output).toBe(100);
+    expect(total.totalTokens).toBe(500);
+    expect(total.cost.total).toBeCloseTo(0.25, 10);
+  });
+
+  it("non-finite token counts in a stored problem count as 0, cost still counts", () => {
+    const stopped = {
+      category: "child_aborted",
+      toolCallId: "c1",
+      childId: "sa-1",
+      agent: "explorer",
+      usage: { input: Number.POSITIVE_INFINITY, output: "lots", totalTokens: Number.NaN, costUsd: 0.25 },
+    } as unknown as StoppedChildProblem;
+    const total = stoppedChildrenUsage([stopped], []);
+    expect(total.input).toBe(0);
+    expect(total.output).toBe(0);
+    expect(total.totalTokens).toBe(0);
+    expect(total.cost.total).toBeCloseTo(0.25, 10);
+  });
+
+  it("a malformed stored usage reaches the stopped row as finite numbers only", () => {
+    const stopped = {
+      category: "child_aborted",
+      toolCallId: "c1",
+      childId: "sa-1",
+      agent: "explorer",
+      usage: { input: "400", output: Number.POSITIVE_INFINITY, totalTokens: Number.NaN, costUsd: 0.25 },
+    } as unknown as StoppedChildProblem;
+    const details = stoppedChildDetails(stopped);
+    expect(details.children[0]?.usage).toEqual({ input: 0, output: 0, totalTokens: 0, costUsd: 0.25 });
+  });
+
   it("settles the row as stopped, with its spend and stop reason", () => {
     const details = stoppedChildDetails(stoppedChildProblem(report("aborted")) as StoppedChildProblem);
     expect(details.children[0]).toMatchObject({ status: "aborted", childId: "sa-1", summary: "Stopped by you", usage: USAGE });

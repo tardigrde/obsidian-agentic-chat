@@ -204,7 +204,9 @@ export function buildSummaryMessage(
     ...(compactedUsage ? { compactedUsage } : {}),
     ...(manifest ? { compactionManifest: manifest } : {}),
     // A stopped child's report folded in here counts through `compactedUsage`;
-    // its `agent_problem` entry must stop counting (#632).
+    // its `agent_problem` entry must stop counting (#632). This marker is
+    // load-bearing across versions: an older build does not write it, so after
+    // a downgrade compaction and a re-upgrade the spend can count twice.
     ...(childRuns ? { compactedChildRuns: childRuns } : {}),
   };
 }

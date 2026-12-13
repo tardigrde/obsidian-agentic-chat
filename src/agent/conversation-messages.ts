@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ImageContent, UserMessage } from "@earendil-works/pi-ai";
 
 /**
  * pi 1.0.0 made the system prompt part of the agent transcript: `Agent` seeds a
@@ -27,4 +28,11 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
  */
 export function conversationMessages(messages: readonly AgentMessage[]): AgentMessage[] {
   return messages.filter((message) => message.role !== "system");
+}
+
+/** A user message built like the chat sends one: text first, attachments after it. */
+export function createUserMessage(text: string, images?: ImageContent[]): UserMessage {
+  const content: UserMessage["content"] = [{ type: "text", text }];
+  if (images) content.push(...images);
+  return { role: "user", content, timestamp: Date.now() };
 }

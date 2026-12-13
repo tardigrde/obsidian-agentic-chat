@@ -52,10 +52,19 @@ its number until you name it: double-click it (long-press on a phone), or use
 `/sessions` browses, searches, reopens, renames, deletes (with confirmation), and
 clears sessions.
 
+Known limit: rename a session in its own tab. If two tabs have the same session
+open and you rename it in the other tab while the open tab is sending, the newest
+message can disappear from the transcript on reload. The file still holds the
+message.
+
 Long sessions compact older turns before the context window fills. Run
 `/compact [instructions]` to summarize now; the text tells the summary what to
 keep. `/usage` shows tokens and cost, and `/export` saves the conversation as a
 Markdown note.
+
+Do not downgrade, compact with an older version, and upgrade again when a
+stopped subagent is in the session. Its spend can then count twice in `/usage`
+and the spend cap. The conversation text does not change.
 
 ## Real-time controls
 

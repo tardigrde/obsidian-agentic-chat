@@ -28,6 +28,10 @@ export interface SubagentRuntimeOptions {
   getResources: () => AgentRuntimeResources;
   buildStreamFn: () => StreamFn;
   recordUsage: (usage: Usage, dispatchId: string) => void;
+  /** The active session file a starting child belongs to, or null when none is open. */
+  getSessionPath?: () => string | null;
+  /** Bill a call made after its session was cleared, for the spend ledger only. */
+  recordLateUsage?: (usage: Usage) => void;
   /** Why no child may start now (a reached spend cap), or undefined. */
   spendCapReason?: () => string | undefined;
   webFetch: WebFetcher;
@@ -49,6 +53,8 @@ export class AgentSubagentRuntime {
   private readonly getResources: () => AgentRuntimeResources;
   private readonly buildStreamFn: () => StreamFn;
   private readonly recordUsage: (usage: Usage, dispatchId: string) => void;
+  private readonly getSessionPath: (() => string | null) | undefined;
+  private readonly recordLateUsage: ((usage: Usage) => void) | undefined;
   private readonly spendCapReason: (() => string | undefined) | undefined;
   private readonly webFetch: WebFetcher;
   private readonly artifactStore: ToolArtifactStoreLike | undefined;
@@ -65,6 +71,8 @@ export class AgentSubagentRuntime {
     this.getResources = options.getResources;
     this.buildStreamFn = options.buildStreamFn;
     this.recordUsage = options.recordUsage;
+    this.getSessionPath = options.getSessionPath;
+    this.recordLateUsage = options.recordLateUsage;
     this.spendCapReason = options.spendCapReason;
     this.webFetch = options.webFetch;
     this.artifactStore = options.artifactStore;
@@ -77,6 +85,8 @@ export class AgentSubagentRuntime {
       getSubagents: () => this.getResources().subagents,
       createChildAgent: (subagent) => this.createChildAgent(subagent),
       recordUsage: this.recordUsage,
+      getSessionPath: this.getSessionPath,
+      recordLateUsage: this.recordLateUsage,
       spendCapReason: this.spendCapReason,
       maxParallel: () => DEFAULT_PARALLEL_SUBAGENTS,
       registry: this.registry,
