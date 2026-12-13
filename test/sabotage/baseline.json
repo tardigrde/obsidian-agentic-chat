@@ -152,6 +152,7 @@
     "SESSION-queued-append-follows-swap",
     "SESSION-queued-rewrite-hits-new-session",
     "SESSION-rename-after-load-hole",
+    "SESSION-skipped-line-breaks-chain",
     "SESSION-swap-back-forks",
     "SESSION-torn-file-accepted",
     "SESSION-unreadable-tail-glues-line",
