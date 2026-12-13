@@ -151,11 +151,11 @@ export function parseOpencodeOutput(stdout: string, fallbackModel: string): Chat
  * opencode wants `provider/model`, and the chaos backend uses the Go
  * subscription. A bare name or an OpenRouter-style id such as
  * `deepseek/deepseek-v4.1-flash` (a common AGENTIC_CHAT_CHAOS_MODEL value)
- * becomes `opencode-go/<name>`. `opencode/...` and `opencode-go/...` stay.
+ * becomes `opencode-go/<name>`. `opencode/...`, `opencode-go/...` and `meta/...` stay.
  */
 export function qualifiedModel(model: string): string {
   const trimmed = model.trim();
-  if (/^opencode(-go)?\//.test(trimmed)) return trimmed;
+  if (/^(opencode(-go)?|meta)\//.test(trimmed)) return trimmed;
   return `opencode-go/${trimmed.split("/").pop() ?? trimmed}`;
 }
 
