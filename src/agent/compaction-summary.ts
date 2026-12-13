@@ -91,7 +91,7 @@ export type SummaryResult =
   | { ok: true; summary: string; usage?: Usage }
   | {
       ok: false;
-      reason: "missing_api_key" | "summary_empty" | "summary_failed";
+      reason: "missing_api_key" | "spend_cap" | "summary_empty" | "summary_failed";
       message: string;
       usage?: Usage;
     };

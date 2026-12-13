@@ -75,6 +75,7 @@ export interface CompactionTarget {
 
 export type AgentCompactionSkipReason =
   | "missing_api_key"
+  | "spend_cap"
   | "no_plan"
   | "busy"
   | "summary_empty"
@@ -93,7 +94,9 @@ export interface AgentCompactionRuntimeOptions {
   buildStreamFn: () => StreamFn;
   summarize?: SummarizeFn;
   /** Called once per summary model call as it ends, so its cost reaches the spend ledger (#627). */
-  recordUsage?: (usage: Usage) => void;
+  recordUsage: (usage: Usage) => void;
+  /** Why a spend cap blocks a new billed call, if it does. Checked before each summary call (#627). */
+  spendCapReason: () => string | undefined;
 }
 
 /**
@@ -106,7 +109,8 @@ export class AgentCompactionRuntime {
   private readonly session: CompactionTarget;
   private readonly buildStreamFn: () => StreamFn;
   private readonly injectedSummarize?: SummarizeFn;
-  private readonly recordUsage?: (usage: Usage) => void;
+  private readonly recordUsage: (usage: Usage) => void;
+  private readonly spendCapReason: () => string | undefined;
   /** Single-flight: equivalent callers share one run; forced/manual callers never do. */
   private inFlight: Promise<AgentCompactionRunResult> | null = null;
 
@@ -116,6 +120,7 @@ export class AgentCompactionRuntime {
     this.buildStreamFn = options.buildStreamFn;
     this.injectedSummarize = options.summarize;
     this.recordUsage = options.recordUsage;
+    this.spendCapReason = options.spendCapReason;
   }
 
   async compact(
@@ -281,6 +286,9 @@ export class AgentCompactionRuntime {
     customInstructions: string | undefined,
     previousSummary: string | undefined,
   ): Promise<SummaryResult> {
+    // A summary call is billed: a reached cap stops it, also between chunks and for /compact.
+    const capReason = this.spendCapReason();
+    if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}` };
     const settings = this.getSettings();
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), compactionTimeoutMs());
@@ -306,7 +314,7 @@ export class AgentCompactionRuntime {
         previousSummary,
         turn.level,
       );
-      if (result.usage) this.recordUsage?.(result.usage);
+      if (result.usage) this.recordUsage(result.usage);
       return result;
     } catch (error) {
       return {

@@ -97,6 +97,25 @@ describe("AgentService", () => {
     expect(reloaded.service.getSessionUsage().totalTokens).toBe(3 * 110_100 + 2_300);
   });
 
+  it("does not run the pending turn when the summary call crosses the spend cap (#627)", async () => {
+    const SUMMARY_USAGE = { prompt_tokens: 2_000, completion_tokens: 300 };
+    const { service, settings, gateway } = await compactionService({
+      turns: [text("ok", { usage: BIG_USAGE }), text("ok", { usage: BIG_USAGE }), text("Summary.", { usage: SUMMARY_USAGE }), text("must not run")],
+      provider: "openai-compatible",
+      settings: { openaiCompatibleContextWindow: 128_000 },
+    });
+    // Two turns stay under the cap; the summary call crosses it. The turn-start cap check stops the pending turn.
+    settings.notifications.costCapUsd = 2 * costOf(BIG_USAGE) + costOf(SUMMARY_USAGE) / 2;
+
+    await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
+    await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
+    await service.sendPrompt("third");
+
+    expect(service.getCompactionCount()).toBe(1);
+    expect(gateway.chatRequests).toHaveLength(3);
+    expect(service.getError()).toMatch(/spend cap/i);
+  });
+
   it("reloads the persisted transcript when compaction cannot replace the live agent", async () => {
     const firstPrompt = `first ${"word ".repeat(50_000)}`;
     const secondPrompt = `second ${"word ".repeat(50_000)}`;

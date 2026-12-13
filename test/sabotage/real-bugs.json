@@ -223,5 +223,23 @@
     "path": "src/agent/compaction-runtime.ts",
     "old": "    if (summary.usage) addUsage(dropped, summary.usage);\n",
     "new": ""
+  },
+  {
+    "id": "MONEY-627-summary-ignores-spend-cap",
+    "claim": "NONE",
+    "fix": "#627",
+    "bug": "a compaction summary call (automatic, manual, or the next chunk) is billed after a spend cap is reached",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    if (capReason) return { ok: false, reason: \"spend_cap\", message: `Nothing compacted. ${capReason}` };\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-627-failed-summary-usage-dropped",
+    "claim": "NONE",
+    "fix": "#627",
+    "bug": "a failed summary call is billed, but its usage never reaches the spend ledger",
+    "path": "src/agent/compaction-summary.ts",
+    "old": "      message: `Nothing compacted. Summarization failed: ${response.errorMessage || \"Unknown error\"}.`,\n      usage: response.usage,\n",
+    "new": "      message: `Nothing compacted. Summarization failed: ${response.errorMessage || \"Unknown error\"}.`,\n"
   }
 ]
