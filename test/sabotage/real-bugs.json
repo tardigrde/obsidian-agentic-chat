@@ -230,7 +230,7 @@
     "fix": "#627",
     "bug": "a compaction summary call (automatic, manual, or the next chunk) is billed after a spend cap is reached",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "    if (capReason) return { ok: false, reason: \"spend_cap\", message: `Nothing compacted. ${capReason}` };\n",
+    "old": "      if (capReason) return { ok: false, reason: \"spend_cap\", message: `Nothing compacted. ${capReason}`, usage };\n",
     "new": ""
   },
   {
@@ -673,5 +673,59 @@
     "path": "src/tools/vault/read-tools.ts",
     "old": "  if (entry instanceof TFile) {\n    throw new Error(`${entry.path} is a file, not a folder.`);\n  }\n",
     "new": ""
+  },
+  {
+    "id": "MONEY-compaction-chunk-past-cap",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a second compaction chunk is billed after the first chunk crossed the per-conversation cap, because the between-chunk check ignores the in-flight chunk cost",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      const capReason = this.spendCapReason(usage?.cost.total ?? 0);\n",
+    "new": "      const capReason = this.spendCapReason();\n"
+  },
+  {
+    "id": "MONEY-stored-usage-poison",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a string or non-finite cost field in stored assistant usage turns the session total into text or NaN, so no spend cap comparison can fire again",
+    "path": "src/agent/usage.ts",
+    "old": "    into.cost.total += finite(from.cost.total);\n",
+    "new": "    into.cost.total += from.cost.total ?? 0;\n"
+  },
+  {
+    "id": "MODEL-catalog-negative-price",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a negative or overflowing catalog price string enters the pricing data, so negative spend offsets real spend and Infinity breaks cap comparisons",
+    "path": "src/llm/model-catalog.ts",
+    "old": "  return raw >= 0 && Number.isFinite(scaled) ? scaled : 0;",
+    "new": "  return scaled;"
+  },
+  {
+    "id": "MODEL-gateway-price-overflow",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a gateway price that overflows when scaled to per-million units enters the capability price as Infinity",
+    "path": "src/llm/capabilities.ts",
+    "old": "  return Number.isFinite(scaled) ? scaled : undefined;",
+    "new": "  return scaled;"
+  },
+  {
+    "id": "MODEL-catalog-null-field",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "one catalog row with a null optional field discards the whole model catalog, so the model browser shows no models and pricing stays unknown",
+    "path": "src/llm/model-catalog.ts",
+    "old": "    (!(\"name\" in model) || model.name === undefined || model.name === null || typeof model.name === \"string\") &&\n",
+    "new": "    (!(\"name\" in model) || model.name === undefined || typeof model.name === \"string\") &&\n"
+  },
+  {
+    "id": "RESPONSES-failed-turn-tokens",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a failed Responses turn off an OpenRouter host records zero tokens and $0 cost, so its billed spend never reaches the session total or the spend ledger",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "    usage.input = Math.max(0, tokenCount(raw.input_tokens) - cachedTokens - cacheWriteTokens);",
+    "new": "    usage.input = 0;"
   }
 ]

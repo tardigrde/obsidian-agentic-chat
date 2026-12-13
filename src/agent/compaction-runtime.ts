@@ -95,8 +95,9 @@ export interface AgentCompactionRuntimeOptions {
   summarize?: SummarizeFn;
   /** Called once per summary model call as it ends, so its cost reaches the spend ledger (#627). */
   recordUsage: (usage: Usage) => void;
-  /** Why a spend cap blocks a new billed call, if it does. Checked before each summary call (#627). */
-  spendCapReason: () => string | undefined;
+  /** Why a spend cap blocks a new billed call, if it does (#627). Checked before each summary call
+   * with the cost earlier chunks of this pass already billed (`inFlightCostUsd`). */
+  spendCapReason: (inFlightCostUsd?: number) => string | undefined;
 }
 
 /**
@@ -110,7 +111,7 @@ export class AgentCompactionRuntime {
   private readonly buildStreamFn: () => StreamFn;
   private readonly injectedSummarize?: SummarizeFn;
   private readonly recordUsage: (usage: Usage) => void;
-  private readonly spendCapReason: () => string | undefined;
+  private readonly spendCapReason: (inFlightCostUsd?: number) => string | undefined;
   /** Single-flight: equivalent callers share one run; forced/manual callers never do. */
   private inFlight: Promise<AgentCompactionRunResult> | null = null;
 
@@ -246,6 +247,8 @@ export class AgentCompactionRuntime {
     let usage: Usage | undefined;
 
     for (const chunk of chunks) {
+      const capReason = this.spendCapReason(usage?.cost.total ?? 0);
+      if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}`, usage };
       const result = this.injectedSummarize
         ? await this.summarizeInjectedChunk(chunk, customInstructions, previousSummary)
         : await this.summarizeModelChunk(chunk, customInstructions, previousSummary);
@@ -286,9 +289,6 @@ export class AgentCompactionRuntime {
     customInstructions: string | undefined,
     previousSummary: string | undefined,
   ): Promise<SummaryResult> {
-    // A summary call is billed: a reached cap stops it, also between chunks and for /compact.
-    const capReason = this.spendCapReason();
-    if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}` };
     const settings = this.getSettings();
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), compactionTimeoutMs());

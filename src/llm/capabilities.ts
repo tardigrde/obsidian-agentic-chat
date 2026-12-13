@@ -154,7 +154,9 @@ function num(value: unknown): number | undefined {
 
 function perMillion(value: unknown): number | undefined {
   const parsed = typeof value === "string" ? Number.parseFloat(value) : typeof value === "number" ? value : Number.NaN;
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1_000_000 * 100) / 100 : undefined;
+  const scaled = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 1_000_000 * 100) / 100 : Number.NaN;
+  // Scaling can overflow to Infinity: that is no price answer, like NaN.
+  return Number.isFinite(scaled) ? scaled : undefined;
 }
 
 function priceFrom(input: unknown, output: unknown, cacheRead?: unknown, cacheWrite?: unknown): CapabilityAnswer["price"] {

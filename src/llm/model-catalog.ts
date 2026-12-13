@@ -178,22 +178,29 @@ export function parseModelsPayload(data: unknown): ParsedModel[] | null {
 function isModelListItem(value: unknown): value is ModelListItem {
   if (typeof value !== "object" || value === null) return false;
   const model = value as Record<string, unknown>;
+  // A null optional field reads as absent, like the object fields below
+  // (`typeof null === "object"`); only a bad `id` discards the row.
   return (
     typeof model.id === "string" &&
-    (!("name" in model) || model.name === undefined || typeof model.name === "string") &&
-    (!("context_length" in model) || model.context_length === undefined || typeof model.context_length === "number") &&
+    (!("name" in model) || model.name === undefined || model.name === null || typeof model.name === "string") &&
+    (!("context_length" in model) ||
+      model.context_length === undefined ||
+      model.context_length === null ||
+      typeof model.context_length === "number") &&
     (!("supported_parameters" in model) ||
       model.supported_parameters === undefined ||
+      model.supported_parameters === null ||
       (Array.isArray(model.supported_parameters) &&
         model.supported_parameters.every((parameter: unknown) => typeof parameter === "string"))) &&
     (!("supports_reasoning" in model) ||
       model.supports_reasoning === undefined ||
+      model.supports_reasoning === null ||
       typeof model.supports_reasoning === "boolean") &&
     (!("reasoning" in model) || model.reasoning === undefined || typeof model.reasoning === "object") &&
     (!("pricing" in model) || model.pricing === undefined || typeof model.pricing === "object") &&
     (!("top_provider" in model) || model.top_provider === undefined || typeof model.top_provider === "object") &&
     (!("architecture" in model) || model.architecture === undefined || typeof model.architecture === "object") &&
-    (!("maxTokens" in model) || model.maxTokens === undefined || typeof model.maxTokens === "number")
+    (!("maxTokens" in model) || model.maxTokens === undefined || model.maxTokens === null || typeof model.maxTokens === "number")
   );
 }
 
@@ -242,8 +249,9 @@ function modelSupportsReasoning(model: ModelListItem): boolean {
 function parsePrice(value: string | undefined): number {
   if (!value) return 0;
   const raw = parseFloat(value);
-  if (!Number.isFinite(raw)) return 0;
-  return Math.round(raw * 1_000_000 * 100) / 100;
+  const scaled = Math.round(raw * 1_000_000 * 100) / 100;
+  // A negative or overflowing catalog price is no price, like a non-numeric one.
+  return raw >= 0 && Number.isFinite(scaled) ? scaled : 0;
 }
 
 function buildThinkingLevelMap(
