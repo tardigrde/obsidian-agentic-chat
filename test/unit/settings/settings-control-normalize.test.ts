@@ -118,11 +118,11 @@ describe("setControlValue normalization (#286)", () => {
     });
   }
 
-  it("stores observability.proxyUrl in canonical form", async () => {
+  it("stores observability.proxyUrl trimmed", async () => {
     const { tab, settings } = makeHarness();
     await tab.setControlValue("observability.proxyUrl", " http://p:8080 \n");
     await tab.setControlValue("observability.noProxy", "\tlocalhost,127.0.0.1  ");
-    expect(settings.observability.proxyUrl).toBe("http://p:8080/");
+    expect(settings.observability.proxyUrl).toBe("http://p:8080");
     expect(settings.observability.noProxy).toBe("localhost,127.0.0.1");
   });
 

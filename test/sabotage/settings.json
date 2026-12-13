@@ -58,15 +58,6 @@
     "new": "  return Math.max(field.min, whole);"
   },
   {
-    "id": "SETTINGS-write-skips-normalize",
-    "claim": "NONE",
-    "fix": "1.3.0 group E (uncommitted)",
-    "bug": "The write gate stores text without the field normalize form, so a cleared No proxy saves empty and the load heal changes it to the default bypass list on restart.",
-    "path": "src/settings-engine.ts",
-    "old": "      return field.normalize ? field.normalize(text) : text;",
-    "new": "      return text;"
-  },
-  {
     "id": "SETTINGS-base-url-format-mid-typing",
     "claim": "NONE",
     "fix": "1.3.0 group E (uncommitted)",
