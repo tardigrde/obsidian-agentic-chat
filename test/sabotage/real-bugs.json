@@ -205,5 +205,23 @@
     "path": "src/agent/agent-service.ts",
     "old": "          recordStoppedChild(report, this.sessionManager, this.sessionState);\n",
     "new": ""
+  },
+  {
+    "id": "MONEY-627-compaction-cost-not-in-ledger",
+    "claim": "NONE",
+    "fix": "#627",
+    "bug": "a compaction summary call is billed but never reaches the all-conversations spend ledger, so the total cap undercounts",
+    "path": "src/agent/agent-service.ts",
+    "old": "      recordUsage: (usage) => this.recordSpend(usage.cost?.total ?? 0),\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-627-compaction-cost-not-in-session",
+    "claim": "NONE",
+    "fix": "#627",
+    "bug": "a compaction summary call's cost is left out of the conversation total, so the per-conversation cap and /usage undercount after a compaction",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    if (summary.usage) addUsage(dropped, summary.usage);\n",
+    "new": ""
   }
 ]

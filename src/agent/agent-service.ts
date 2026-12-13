@@ -350,6 +350,8 @@ export class AgentService {
       session: this.sessionActions,
       buildStreamFn: () => this.streams.buildStreamFn(),
       summarize: options.summarize,
+      // A summary call is billed like a turn: it counts in the all-conversations ledger (#627).
+      recordUsage: (usage) => this.recordSpend(usage.cost?.total ?? 0),
     });
     this.conversationCompaction = new AgentConversationCompaction({
       getAgent: () => this.agent,

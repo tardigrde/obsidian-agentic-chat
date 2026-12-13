@@ -1,6 +1,7 @@
 import { collectDroppedUsage } from "./session-usage";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { contentText, normalizeContext } from "@earendil-works/pi-ai";
+import { contentText, normalizeContext, type Usage } from "@earendil-works/pi-ai";
+import { addUsage, emptyUsage } from "./usage";
 import type { AgenticChatSettings } from "../settings-schema";
 import {
   activeModelConfig,
@@ -163,12 +164,14 @@ export type AgentCompactionRunResult =
   | { status: "compacted"; messages: AgentMessage[] }
   | { status: "skipped"; reason: AgentCompactionSkipReason; message: string };
 
+/** `usage`: what the summary calls billed, when a model call ran (a failed call can still bill). */
 type SummaryResult =
-  | { ok: true; summary: string }
+  | { ok: true; summary: string; usage?: Usage }
   | {
       ok: false;
       reason: Exclude<AgentCompactionSkipReason, "no_plan" | "busy" | "already_summarized" | "no_gain">;
       message: string;
+      usage?: Usage;
     };
 
 export interface AgentCompactionRuntimeOptions {
@@ -177,6 +180,8 @@ export interface AgentCompactionRuntimeOptions {
   /** The turn stream function (retries, proxy, rejected fields). Required: compaction must never bypass it. */
   buildStreamFn: () => StreamFn;
   summarize?: SummarizeFn;
+  /** Called once per summary model call as it ends, so its cost reaches the spend ledger (#627). */
+  recordUsage?: (usage: Usage) => void;
 }
 
 /**
@@ -189,6 +194,7 @@ export class AgentCompactionRuntime {
   private readonly session: CompactionTarget;
   private readonly buildStreamFn: () => StreamFn;
   private readonly injectedSummarize?: SummarizeFn;
+  private readonly recordUsage?: (usage: Usage) => void;
   /** Single-flight: equivalent callers share one run; forced/manual callers never do. */
   private inFlight: Promise<AgentCompactionRunResult> | null = null;
 
@@ -197,6 +203,7 @@ export class AgentCompactionRuntime {
     this.session = options.session;
     this.buildStreamFn = options.buildStreamFn;
     this.injectedSummarize = options.summarize;
+    this.recordUsage = options.recordUsage;
   }
 
   async compact(
@@ -282,6 +289,8 @@ export class AgentCompactionRuntime {
     // total is preserved on reload/rewind. Include usage already carried by an
     // earlier summary in this slice, so iterative compaction never loses it.
     const dropped = collectDroppedUsage(plan.summarize);
+    // The summary calls are billed too: count them in this session's total (#627).
+    if (summary.usage) addUsage(dropped, summary.usage);
     const manifest = collectCompactionManifest(plan.summarize);
     const newMessages = [buildSummaryMessage(summary.summary, Date.now(), dropped, manifest, collectCompactedChildRuns(plan.summarize)), ...plan.keep];
     const beforeTokens = estimateContextUsage(messages);
@@ -306,9 +315,9 @@ export class AgentCompactionRuntime {
 
   /**
    * Produce summary text for compaction. Tests inject a summarizer; production
-   * summarizes through the same stream function as chat. The summary call's own
-   * small token cost is not captured by the provider stream result, so it is left
-   * out of the session total.
+   * summarizes through the same stream function as chat. The summary calls'
+   * usage comes back summed, so the caller can count it in the session total;
+   * each call's usage also goes to `recordUsage` as it ends.
    */
   private async summarizeForCompaction(
     messages: AgentMessage[],
@@ -317,16 +326,18 @@ export class AgentCompactionRuntime {
   ): Promise<SummaryResult> {
     const chunks = chunkMessagesForSummary(messages, summaryInputBudget(contextWindow));
     let previousSummary: string | undefined;
+    let usage: Usage | undefined;
 
     for (const chunk of chunks) {
       const result = this.injectedSummarize
         ? await this.summarizeInjectedChunk(chunk, customInstructions, previousSummary)
         : await this.summarizeModelChunk(chunk, customInstructions, previousSummary);
-      if (!result.ok) return result;
+      if (result.usage) addUsage((usage ??= emptyUsage()), result.usage);
+      if (!result.ok) return { ...result, usage };
       previousSummary = result.summary;
     }
 
-    return { ok: true, summary: previousSummary ?? "" };
+    return { ok: true, summary: previousSummary ?? "", usage };
   }
 
   private async summarizeInjectedChunk(
@@ -371,7 +382,7 @@ export class AgentCompactionRuntime {
         };
       }
       const turn = resolveTurnModel(activeModelConfig(settings), settings.thinkingLevel);
-      return await generateSummaryWithStream(
+      const result = await generateSummaryWithStream(
         messages,
         turn.model,
         this.buildStreamFn(),
@@ -383,6 +394,8 @@ export class AgentCompactionRuntime {
         previousSummary,
         turn.level,
       );
+      if (result.usage) this.recordUsage?.(result.usage);
+      return result;
     } catch (error) {
       return {
         ok: false,
@@ -542,6 +555,7 @@ async function generateSummaryWithStream(
       ok: false,
       reason: "summary_failed",
       message: `Nothing compacted. ${response.errorMessage || "Summarization aborted"}.`,
+      usage: response.usage,
     };
   }
   if (response.stopReason === "error") {
@@ -549,6 +563,7 @@ async function generateSummaryWithStream(
       ok: false,
       reason: "summary_failed",
       message: `Nothing compacted. Summarization failed: ${response.errorMessage || "Unknown error"}.`,
+      usage: response.usage,
     };
   }
 
@@ -558,6 +573,7 @@ async function generateSummaryWithStream(
       .filter((c): c is { type: "text"; text: string } => c.type === "text")
       .map((c) => c.text)
       .join("\n"),
+    usage: response.usage,
   };
 }
 

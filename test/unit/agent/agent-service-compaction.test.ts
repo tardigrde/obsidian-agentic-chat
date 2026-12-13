@@ -3,7 +3,7 @@ import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type AgentCompactionRuntime } from "../../../src/agent/compaction-runtime";
 import { isSummaryMessage } from "../../../src/agent/compaction";
 import { parseSessionEntries } from "../../../src/session/jsonl";
-import { makeGatewayService, persistedActionAuditEvents, type GatewayServiceOptions } from "../../support/agent-service-harness";
+import { costOf, makeGatewayService, persistedActionAuditEvents, type GatewayServiceOptions } from "../../support/agent-service-harness";
 import { text } from "../../support/fake-gateway";
 
 /** A reply that reports a 110k-token prompt: enough to fill a 128k window with the large prompts below. */
@@ -59,6 +59,42 @@ describe("AgentService", () => {
     await reloaded.service.loadSession(path);
     expect(reloaded.service.getCompactionCount()).toBe(1);
     expect(reloaded.service.getSessionUsage().totalTokens).toBe(330_300);
+  });
+
+  it("counts the summary call's billed cost in the spend ledger and the session total (#627)", async () => {
+    // No injected summarizer: the summary goes to the gateway as one billed request.
+    const SUMMARY_USAGE = { prompt_tokens: 2_000, completion_tokens: 300 };
+    const { service, adapter, settings, gateway } = await compactionService({
+      turns: [
+        text("ok", { usage: BIG_USAGE }),
+        text("ok", { usage: BIG_USAGE }),
+        text("Summary of earlier turns.", { usage: SUMMARY_USAGE }),
+        text("ok", { usage: BIG_USAGE }),
+      ],
+      // The priced path: the gateway's `/models` row gives the price (`costOf`).
+      provider: "openai-compatible",
+      settings: { openaiCompatibleContextWindow: 128_000 },
+    });
+    settings.spendLedger = { days: {} };
+
+    await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
+    await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
+    await service.sendPrompt("third"); // the summary request runs before this prompt
+    expect(service.getCompactionCount()).toBe(1);
+    expect(gateway.chatRequests).toHaveLength(4);
+
+    const expected = 3 * costOf(BIG_USAGE) + costOf(SUMMARY_USAGE);
+    const ledger = Object.values(settings.spendLedger.days).reduce((sum, usd) => sum + usd, 0);
+    expect(ledger).toBeCloseTo(expected, 6);
+    expect(service.getSessionUsage().cost?.total).toBeCloseTo(expected, 6);
+    expect(service.getSessionUsage().totalTokens).toBe(3 * 110_100 + 2_300);
+
+    // The summary carries the cost, so a reload keeps it in the session total.
+    const path = service.getSessionInfo()?.path as string;
+    const reloaded = await compactionService({ provider: "openai-compatible", turns: [], sharedGateway: gateway, adapter, settings, summarize: async () => "unused" });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().cost?.total).toBeCloseTo(expected, 6);
+    expect(reloaded.service.getSessionUsage().totalTokens).toBe(3 * 110_100 + 2_300);
   });
 
   it("reloads the persisted transcript when compaction cannot replace the live agent", async () => {
