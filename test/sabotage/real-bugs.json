@@ -853,5 +853,14 @@
     "path": "src/skills/command-args.ts",
     "old": "content.replace(/\\$([1-9])(?!\\d|[.,]\\d)/g,",
     "new": "content.replace(/\\$(\\d+)/g,"
+  },
+  {
+    "id": "STREAM-overlap-rejected-field",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "a turn in flight while another learns a refused field fails instead of retrying without it",
+    "path": "src/agent/stream-runtime.ts",
+    "old": ": rejectedFieldIn(classified, known, model.api, payloadKeys);",
+    "new": ": rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api, payloadKeys);"
   }
 ]
