@@ -245,16 +245,16 @@ describe("session jsonl", () => {
       { ...at, id: "b", parentId: "a", message: userMessage("two") },
     ];
     const entries = parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"));
-    // An endless walk would only hang the run: cut it off so it fails as a test.
+    // An endless walk would only hang the run: end it after 1000 lookups and assert the count.
     const get = Map.prototype.get;
     let reads = 0;
     const spy = vi.spyOn(Map.prototype, "get").mockImplementation(function (this: Map<unknown, unknown>, key: unknown) {
       reads += 1;
-      if (reads > 1_000) throw new Error("the parent walk did not stop");
-      return get.call(this, key) as unknown;
+      return reads > 1_000 ? undefined : (get.call(this, key) as unknown);
     });
     try {
       expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
+      expect(reads).toBeLessThan(1_000);
     } finally {
       spy.mockRestore();
     }
