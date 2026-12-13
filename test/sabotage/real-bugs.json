@@ -761,7 +761,7 @@
     "fix": "1.3.0 hunt review",
     "bug": "a refused fetch URL echoes its password into the session",
     "path": "src/tools/web-fetch.ts",
-    "old": "const shown = input.replace(/[^/\\\\]*@/, \"\");",
+    "old": "const shown = input.replace(/(^|[/\\\\])[^/\\\\]*@/, \"$1\");",
     "new": "const shown = input;"
   },
   {
@@ -860,7 +860,7 @@
     "fix": "1.3.0 round-2 review",
     "bug": "an HTTP-error JSON-RPC body loses its status in diagnostics",
     "path": "src/mcp/client.ts",
-    "old": "${response.status >= 400 ? ` (HTTP ${response.status})` : \"\"}",
+    "old": " + (response.status >= 400 ? ` (HTTP ${response.status})` : \"\")",
     "new": ""
   },
   {

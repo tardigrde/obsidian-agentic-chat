@@ -223,7 +223,7 @@ export class McpHttpClient {
       if (method === "tools/call") retryOnTerminatedSession = false; // accepted, maybe running: never sent again (a 401/404 on the POST is before this)
       const parsed = await this.parseOrResumeResponse<T>(response, id, signal);
       if ("error" in parsed) {
-        const message = `MCP ${this.server.name} ${method} failed: ${parsed.error.message ?? "JSON-RPC error"}${response.status >= 400 ? ` (HTTP ${response.status})` : ""}`; // diagnostics read the status
+        const message = `MCP ${this.server.name} ${method} failed: ${parsed.error.message ?? "JSON-RPC error"}` + (response.status >= 400 ? ` (HTTP ${response.status})` : ""); // diagnostics read the status
         throw new McpJsonRpcError(method, parsed.error.code, parsed.error.data, message);
       }
       return parsed.result;
