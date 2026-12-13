@@ -173,6 +173,25 @@ describe("the system prompt names only tools the model has", () => {
   }
 });
 
+describe("the self-knowledge pointer follows the skill tool (#577 G2)", () => {
+  const compose = (settings: AgenticChatSettings) => {
+    const tools = buildFor(settings);
+    return composeAgentSystemPrompt(settings, RESOURCES, "", [], tools.denied);
+  };
+
+  it("points at the self-knowledge skill while the skill tool is on", () => {
+    expect(compose(DEFAULT_SETTINGS)).toContain("`self-knowledge` skill");
+  });
+
+  it("does not tell the model to load a skill it cannot load", () => {
+    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, approval: { perTool: { skill: "deny" } } };
+    const prompt = compose(settings);
+    expect(prompt).not.toContain("self-knowledge");
+    expect(prompt).toContain("You are an AI assistant running inside **agentic-chat**");
+    expect(prompt).toContain("Use tools proactively:");
+  });
+});
+
 describe("unavailableToolsNotice", () => {
   it("sends a denied MCP tool to the MCP settings and names its server", () => {
     const notice = unavailableToolsNotice({ ...DEFAULT_SETTINGS, web: { ...DEFAULT_SETTINGS.web, enabled: true } }, [
