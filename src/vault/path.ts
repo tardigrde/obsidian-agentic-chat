@@ -93,7 +93,9 @@ function collapsePathSegments(path: string): string {
   return segments.join("/");
 }
 
-function isPluginInternalPath(path: string): boolean {
+function isPluginInternalPath(spelling: string): boolean {
+  // Case-folded: on macOS and Windows `Plugins/Agentic-Chat` is the same folder.
+  const path = spelling.toLowerCase();
   // Block the plugin's own internals regardless of the vault's configured configDir
   // (default `.obsidian` or a custom dir). Match only exact segment `plugins/<id>`
   // to avoid false positives on sibling dirs like `plugins/agentic-chat-extra`.

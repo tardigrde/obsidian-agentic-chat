@@ -237,6 +237,17 @@ describe("session jsonl", () => {
     expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
   });
 
+  it("builds a context for entries whose parents point at each other", () => {
+    const at = { type: "message", timestamp: "t" };
+    const lines = [
+      createSessionHeader("sid", "vault"),
+      { ...at, id: "a", parentId: "b", message: userMessage("one") },
+      { ...at, id: "b", parentId: "a", message: userMessage("two") },
+    ];
+    const entries = parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"));
+    expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
+  });
+
   it("tolerates a legacy header that still carries retired project fields", () => {
     // Sessions written before the projects feature was removed have projectId /
     // projectName on the header. Parsing must keep working (and keep the extra

@@ -303,6 +303,19 @@ describe("McpHttpClient", () => {
     await expect(client.callTool("create_record", {})).resolves.toMatchObject({ content: [{ type: "text", text: "done" }] });
   });
 
+  it("refuses a tools/list cursor that repeats instead of returning a junk list", async () => {
+    let id = 0;
+    const fetcher: WebFetcher = async (request) => {
+      const body = request.body ? (JSON.parse(request.body) as { id?: number; method?: string }) : {};
+      if (body.method === "initialize") return jsonRpc(body.id ?? 0, { protocolVersion: "2025-11-25" });
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      id += 1;
+      return jsonRpc(body.id ?? 0, { tools: [{ name: `tool_${id}` }], nextCursor: "again" });
+    };
+
+    await expect(new McpHttpClient({ server: server(), fetcher }).listTools()).rejects.toThrow(/cursor/i);
+  });
+
   it("falls back to an older MCP protocol version when initialize rejects the current version", async () => {
     const requests: WebHttpRequest[] = [];
     const fetcher = queuedFetcher(

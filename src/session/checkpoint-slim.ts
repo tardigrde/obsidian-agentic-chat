@@ -25,7 +25,8 @@ export function slimCheckpoint(
       mutated = true;
       continue;
     }
-    fullCheckpointPaths.add(entry.path);
+    // A create has no body: the next entry of this path still carries the first one.
+    if (typeof entry.before === "string") fullCheckpointPaths.add(entry.path);
   }
   if (!mutated) return checkpoint;
   return { ...checkpoint, entries: slimmedEntries };

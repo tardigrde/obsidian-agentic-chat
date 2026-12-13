@@ -410,7 +410,8 @@ function getEntryPath(entries: SessionEntry[], byId: Map<string, NonHeaderEntry>
   if (!leaf) return [];
   const path: NonHeaderEntry[] = [];
   let current: NonHeaderEntry | undefined = leaf;
-  while (current) {
+  // A damaged file can link parents in a circle: each entry counts once.
+  while (current && !path.includes(current)) {
     path.unshift(current);
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }

@@ -60,14 +60,15 @@ const MAX_COVERAGE_QUOTE = 600;
 const MAX_COVERAGE_WINDOWS_PER_PATH = 32;
 
 export class ReadMemo {
-  private readonly seen = new Set<string>();
+  /** Served (path, range) → the file's mtime at that read. */
+  private readonly seen = new Map<string, number>();
   private readonly contentCache = new Map<string, CachedRead>();
   /** Line windows served per path, so a re-read of already-served lines can be pointed at the prior content. */
   private readonly coverage = new Map<string, ServedWindow[]>();
 
-  /** Whether this exact (path, range) was already served this session. */
-  has(key: ReadKey): boolean {
-    return this.seen.has(readKey(key));
+  /** Whether this exact (path, range) was already served and the file is unchanged since. */
+  has(key: ReadKey, mtime = 0): boolean {
+    return this.seen.get(readKey(key)) === mtime;
   }
 
   /**
@@ -75,8 +76,8 @@ export class ReadMemo {
    * never speculatively — a read that errors or is refused must not be marked,
    * or the next identical read would get a stale pointer.
    */
-  mark(key: ReadKey): void {
-    this.seen.add(readKey(key));
+  mark(key: ReadKey, mtime = 0): void {
+    this.seen.set(readKey(key), mtime);
   }
 
   /**
@@ -157,7 +158,7 @@ export class ReadMemo {
   /** Drop every memoized read and cached content of `path`. */
   invalidate(path: string): void {
     const prefix = `${path}\u0000`;
-    for (const id of this.seen) {
+    for (const id of this.seen.keys()) {
       if (id.startsWith(prefix)) this.seen.delete(id);
     }
     for (const [id] of this.contentCache) {
