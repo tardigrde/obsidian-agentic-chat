@@ -19,6 +19,7 @@ export class FakeVault {
   }
 
   addDiskOnlyFolder(path: string): void {
+    if (this.folders.has(path)) throw new Error(`FakeVault: ${path} is indexed; use hideFolderFromTree`);
     this.diskOnlyFolders.add(path);
   }
   addDiskOnlyFile(path: string, content: string): void {
@@ -320,10 +321,11 @@ export class FakeVault {
         folderMoves.push([key, to + key.slice(from.length)]);
       }
     }
-    // Deduplicate moves where both sets have same key (should not happen due to hide logic)
+    // A folder is either indexed or disk-only, never both: a duplicate means
+    // the fake's own bookkeeping is broken, so fail loudly instead of hiding it.
     const seen = new Set<string>();
     for (const [oldPath, newPath] of folderMoves) {
-      if (seen.has(oldPath)) continue;
+      if (seen.has(oldPath)) throw new Error(`FakeVault: folder ${oldPath} is both indexed and disk-only`);
       seen.add(oldPath);
       this.moveFolderEntry(oldPath, newPath);
     }
@@ -429,6 +431,8 @@ export class FakeVault {
     for (const segment of segments) {
       const next = current ? `${current}/${segment}` : segment;
       if (!this.folders.has(next)) {
+        // Creating a folder through the vault indexes it, so it is no longer disk-only.
+        this.diskOnlyFolders.delete(next);
         const folder = new TFolder();
         folder.path = next;
         folder.name = segment;
