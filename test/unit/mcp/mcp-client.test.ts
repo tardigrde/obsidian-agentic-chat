@@ -281,6 +281,16 @@ describe("McpHttpClient", () => {
     expect(methods).not.toContain("tools/list");
   });
 
+  it("keeps the HTTP status of a JSON-RPC error body, so it is still diagnosed", async () => {
+    const fetcher = queuedFetcher([
+      jsonRpc(1, { protocolVersion: "2025-11-25" }),
+      { status: 202, text: "", headers: {} },
+      { ...jsonRpcError(2, -32603, "Internal error"), status: 400 },
+    ]);
+
+    await expect(new McpHttpClient({ server: server(), fetcher }).listTools()).rejects.toThrow(/Internal error.*HTTP 400/);
+  });
+
   it("keeps the JSON-RPC result after a plain-text SSE greeting line", async () => {
     const fetcher: WebFetcher = async (request) => {
       const body = request.body ? (JSON.parse(request.body) as { id?: number; method?: string }) : {};

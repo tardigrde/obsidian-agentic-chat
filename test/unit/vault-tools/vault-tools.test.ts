@@ -727,6 +727,8 @@ describe("read — dedup + size guardrail", () => {
     const setProperties = tools.find((t) => t.name === "set_properties")!;
     await expect(run(setProperties, { path: "img.png", properties: { a: 1 } })).rejects.toThrow(/binary/i);
     expect(fake.vault.contentOf("img.png")).toBe("PNGDATA-original");
+    await expect(run(setProperties, { path: "blob.md", properties: { a: 1 } })).rejects.toThrow(/binary/i);
+    expect(fake.vault.contentOf("blob.md")).toBe("abc\u0000def");
     const write = tools.find((t) => t.name === "write") as unknown as PrecheckableTool<never>;
     await expect(Promise.resolve(write.precheck?.({ path: "blob.md", content: "x" }))).resolves.toMatch(/binary/i);
   });

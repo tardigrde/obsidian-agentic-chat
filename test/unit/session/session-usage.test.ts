@@ -119,6 +119,11 @@ describe("sumSessionUsage", () => {
     expect(total.cost.total).toBeCloseTo(0.02, 9);
   });
 
+  it("a negative stored reasoning count does not cancel a real one", () => {
+    const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+    expect(sumSessionUsage([hostile({ ...zero, reasoning: 100 }), hostile({ ...zero, reasoning: -40 })]).reasoning).toBe(100);
+  });
+
   it("non-finite token fields in stored assistant usage count as zero and valid cost still counts", () => {
     const total = sumSessionUsage([
       hostile({ input: Infinity, output: NaN, cacheRead: 0, cacheWrite: 0, totalTokens: Infinity, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.5 } }),

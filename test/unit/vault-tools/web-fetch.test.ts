@@ -345,7 +345,7 @@ describe("fetch_url tool", () => {
   });
 
   it("keeps URL credentials out of its refusal errors", () => {
-    for (const url of ["ftp://user:secretpass@example.com/x", "https://user:secretpass@exa mple.com/x"]) {
+    for (const url of ["ftp://user:secretpass@example.com/x", "https://user:secretpass@exa mple.com/x", "ftp:user:secretpass@example.com", "ftp:\\\\user:secretpass@example.com"]) {
       let message = "";
       try {
         normalizeWebUrl(url);

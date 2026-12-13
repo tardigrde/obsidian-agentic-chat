@@ -224,6 +224,16 @@ describe("session jsonl", () => {
     expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
   });
 
+  it("does not loop on skipped lines that point at each other", () => {
+    const lines = [
+      createSessionHeader("sid", "vault"),
+      { id: "a", parentId: "b" },
+      { id: "b", parentId: "a" },
+      { type: "message", id: "m1", parentId: "a", timestamp: "t", message: userMessage("one") },
+    ];
+    expect(parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"))).toHaveLength(2);
+  });
+
   it("keeps the history before a skipped line that later entries point to", () => {
     const at = { type: "message", timestamp: "t" };
     const lines = [

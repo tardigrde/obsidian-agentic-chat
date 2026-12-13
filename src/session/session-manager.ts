@@ -372,7 +372,7 @@ export class ObsidianSessionManager {
       const writes = this.writesFor(sessionPath);
       if (writes.deleted) return "";
       const entry: AgentProblemSessionEntry = { type: "agent_problem", id: createEntryId(entries), parentId: getLastLeafId(entries), timestamp: new Date().toISOString(), problem };
-      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\n`);
+      await this.appendEntryLine(sessionPath, entry);
       writes.leaf = entry.id;
       return entry.id;
     });

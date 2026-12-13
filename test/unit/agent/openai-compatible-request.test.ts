@@ -815,6 +815,27 @@ describe("a failed Responses turn records its token usage", () => {
     expect(result.usage.cost.total).toBeCloseTo(0.0012, 9);
   });
 
+  it("off an OpenRouter host, a completed turn keeps the library's service-tier price", async () => {
+    seedPricingCacheForTests({
+      "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0.5, pw: 0, t: 1 as const, re: 1 as const, tlm: null, im: 1 as const },
+    } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = responsesModel({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://llm.example/v1" });
+    const priority = responsesRecorder(200, textSse("pong").replaceAll('"object":"response"', '"object":"response","service_tier":"priority"'));
+    const plain = responsesRecorder(200, textSse("pong"));
+    const fast = await runResponses(m, ping, { apiKey: "k", fetch: priority.fetch });
+    const slow = await runResponses(m, ping, { apiKey: "k", fetch: plain.fetch });
+    clearPricingCacheForTests();
+
+    expect(fast.result.usage.cost.total).toBeGreaterThan(slow.result.usage.cost.total * 1.5);
+  });
+
+  it("a failed turn counts a negative reported token count as 0", async () => {
+    const m = responsesModel({ openaiCompatibleBaseUrl: "https://llm.example/v1" });
+    const rec = responsesRecorder(200, failedSse({ ...FAILED_USAGE, output_tokens: -200 }));
+    const { result } = await runResponses(m, ping, { apiKey: "k", fetch: rec.fetch });
+    expect(result.usage.output).toBe(0);
+  });
+
   it("off an OpenRouter host, a failed turn keeps its tokens and the catalog cost", async () => {
     seedPricingCacheForTests({
       "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0.5, pw: 0, t: 1 as const, re: 1 as const, tlm: null, im: 1 as const },

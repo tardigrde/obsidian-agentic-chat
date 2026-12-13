@@ -248,7 +248,7 @@
     "fix": "#627",
     "bug": "reasoning tokens are stored on each message but never summed, so the conversation total and /usage cannot show them",
     "path": "src/agent/usage.ts",
-    "old": "  if (Number.isFinite(from.reasoning)) into.reasoning = (into.reasoning ?? 0) + (from.reasoning as number);\n",
+    "old": "  if (Number.isFinite(from.reasoning)) into.reasoning = (into.reasoning ?? 0) + finite(from.reasoning);\n",
     "new": ""
   },
   {
@@ -500,8 +500,8 @@
     "fix": "hunt-fix-mcp (1.3.0)",
     "bug": "a 200 HTML answer from the first authorization-server metadata URL stops discovery instead of trying the next metadata URL",
     "path": "src/mcp/oauth/discovery.ts",
-    "old": "      try {\n        return parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, \"OAuth authorization server metadata\");\n      } catch (error) {\n        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n      continue;",
-    "new": "      return parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, \"OAuth authorization server metadata\");"
+    "old": "      } catch (error) {\n        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  throw new Error(`Could not discover OAuth authorization server metadata",
+    "new": "      } catch (error) {\n        throw error;\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  throw new Error(`Could not discover OAuth authorization server metadata"
   },
   {
     "id": "MCP-http400-protocol-fallback",
@@ -752,8 +752,8 @@
     "fix": "1.3.0 hunt review",
     "bug": "a failed OpenRouter turn with no reported cost counts as $0",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "  calculateCost(model, usage);\n  if (isOpenRouterHost",
-    "new": "  if (!isOpenRouterHost(model.baseUrl)) calculateCost(model, usage);\n  if (isOpenRouterHost"
+    "old": "    calculateCost(model, usage);\n  }\n",
+    "new": "  }\n"
   },
   {
     "id": "PRIVACY-fetch-error-echoes-password",
@@ -761,7 +761,7 @@
     "fix": "1.3.0 hunt review",
     "bug": "a refused fetch URL echoes its password into the session",
     "path": "src/tools/web-fetch.ts",
-    "old": "const shown = input.replace(/\\/\\/[^/?#]*@/, \"//\");",
+    "old": "const shown = input.replace(/[^/\\\\]*@/, \"\");",
     "new": "const shown = input;"
   },
   {
@@ -806,7 +806,70 @@
     "fix": "1.3.0 hunt review",
     "bug": "a skipped session line orphans its children, so all earlier history disappears",
     "path": "src/session/jsonl.ts",
-    "old": "    while (entry.parentId && skipped.has(entry.parentId)) entry.parentId = skipped.get(entry.parentId) ?? null;\n",
+    "old": "entry.parentId && skipped.has(entry.parentId); hops--) entry.parentId = skipped.get(entry.parentId) ?? null;",
+    "new": "false; hops--) entry.parentId = null;"
+  },
+  {
+    "id": "SESSION-skipped-cycle-hangs",
+    "claim": "NONE",
+    "fix": "1.3.0 round-2 review",
+    "bug": "skipped lines that point at each other loop forever on load",
+    "path": "src/session/jsonl.ts",
+    "old": "for (let hops = skipped.size; hops > 0 && ",
+    "new": "for (let hops = Infinity; hops > 0 && "
+  },
+  {
+    "id": "SESSION-stopped-child-glued-to-torn-line",
+    "claim": "NONE",
+    "fix": "1.3.0 round-2 review",
+    "bug": "a stopped child recorded after a torn line is lost",
+    "path": "src/session/session-manager.ts",
+    "old": "      await this.appendEntryLine(sessionPath, entry);\n",
+    "new": "      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\\n`);\n"
+  },
+  {
+    "id": "MONEY-recompute-drops-service-tier",
+    "claim": "NONE",
+    "fix": "1.3.0 round-2 review",
+    "bug": "a finished Responses turn loses the service-tier price",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "    calculateCost(model, usage);\n  }\n",
+    "new": "  }\n  calculateCost(model, usage);\n"
+  },
+  {
+    "id": "MONEY-failed-turn-negative-tokens",
+    "claim": "NONE",
+    "fix": "1.3.0 round-2 review",
+    "bug": "a negative reported token count lowers the recorded cost",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "Number.isFinite(value) && value > 0 ? value : 0;",
+    "new": "Number.isFinite(value) ? value : 0;"
+  },
+  {
+    "id": "VAULT-set-properties-binary-content",
+    "claim": "NONE",
+    "fix": "1.3.0 round-2 review",
+    "bug": "set_properties rewrites binary content under a text name",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "    if (looksBinary(await app.vault.cachedRead(found.file))) throw binaryWriteError(found.path, null);\n",
+    "new": ""
+  },
+  {
+    "id": "MCP-auth-server-non-metadata-json",
+    "claim": "NONE",
+    "fix": "1.3.0 round-2 review",
+    "bug": "a 200 JSON body without endpoints ends auth-server discovery",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "        if (metadata.authorization_endpoint && metadata.token_endpoint) return metadata;",
+    "new": "        return metadata;"
+  },
+  {
+    "id": "MCP-http-error-status-lost",
+    "claim": "NONE",
+    "fix": "1.3.0 round-2 review",
+    "bug": "an HTTP-error JSON-RPC body loses its status in diagnostics",
+    "path": "src/mcp/client.ts",
+    "old": "${response.status >= 400 ? ` (HTTP ${response.status})` : \"\"}",
     "new": ""
   },
   {

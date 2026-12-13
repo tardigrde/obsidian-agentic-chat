@@ -61,7 +61,7 @@ export function addUsage(into: Usage, from: Usage): void {
   into.cacheWrite += finite(from.cacheWrite);
   into.totalTokens += finite(from.totalTokens);
   // A subset of `output`, reported by some providers only: stays unknown until one reports it.
-  if (Number.isFinite(from.reasoning)) into.reasoning = (into.reasoning ?? 0) + (from.reasoning as number);
+  if (Number.isFinite(from.reasoning)) into.reasoning = (into.reasoning ?? 0) + finite(from.reasoning);
   if (from.cost) {
     into.cost.input += finite(from.cost.input);
     into.cost.output += finite(from.cost.output);

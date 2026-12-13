@@ -121,7 +121,7 @@
     "fix": "7c0ac95 (#593)",
     "bug": "set_properties on a note that is not there shows an approval card for a call that must fail",
     "path": "src/tools/vault/graph-tools.ts",
-    "old": "      return typeof raw === \"string\" ? refusal(() => target(raw)) : null;",
+    "old": "      return typeof raw === \"string\" ? refusal(() => textTarget(raw)) : null;",
     "new": "      return typeof raw === \"string\" ? null : null;"
   },
   {

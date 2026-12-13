@@ -1,5 +1,5 @@
 import type { App, TFile } from "obsidian";
-import { binaryKindByExtension, binaryWriteError } from "../../vault/binary-file";
+import { binaryKindByExtension, binaryWriteError, looksBinary } from "../../vault/binary-file";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { refusal, type PrecheckableTool } from "../precheck";
 import { splitFrontmatter } from "../../vault/frontmatter";
@@ -47,14 +47,20 @@ export function createSetPropertiesTool(
     if (kind) throw binaryWriteError(found.file.path, kind);
     return found;
   };
+  /** `target`, and its content is text: a binary file under a text name is refused too. */
+  const textTarget = async (raw: string) => {
+    const found = target(raw);
+    if (looksBinary(await app.vault.cachedRead(found.file))) throw binaryWriteError(found.path, null);
+    return found;
+  };
   return {
     ...vaultToolDefinition("set_properties"),
     precheck: (args) => {
       const raw = (args as { path?: unknown } | null)?.path;
-      return typeof raw === "string" ? refusal(() => target(raw)) : null;
+      return typeof raw === "string" ? refusal(() => textTarget(raw)) : null;
     },
     execute: async (_id, params) => {
-      const { path, file } = target(params.path);
+      const { path, file } = await textTarget(params.path);
       const set: string[] = [];
       const deleted: string[] = [];
       await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
