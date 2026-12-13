@@ -8,19 +8,20 @@ import type { ApprovalCard } from "./approval-card";
 import { FOLDER_PREFIX } from "./autocomplete";
 import { stripContextPreamble } from "./composer-input";
 import { contextAttachmentLabel, type ContextAttachment } from "./context-attachments";
-import { collectUserImageThumbs } from "./image-attachments";
 import { addCompactionResult, renderCompactionPanel } from "./info-panel-renderer";
 import {
   assistantUsage,
   collectToolResults,
   messageImages,
   messageText,
+  textAroundToolCalls,
   thinkingText,
   toolCalls,
   type MessageImageLite,
   type ToolResultLite,
 } from "./message-content";
 import { acHook } from "./test-hooks";
+import { renderUserImageThumbs } from "./user-image-thumbs";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta, truncateText } from "./format";
@@ -33,9 +34,6 @@ import { isPinnedToBottom } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { showErrorNotice } from "./notifications";
-
-/** Cap inline image thumbnails per user bubble so a turn can't flood the pane. */
-const MAX_USER_IMAGE_THUMBS = 8;
 
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
@@ -87,6 +85,8 @@ export class TranscriptView {
   // Usage of the current turn (every assistant message since the last user
   // message), shown as the per-answer meta. A live run also times itself.
   private turnUsage: Usage | null = null;
+  // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
+  private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean } | null = null;
   private runStartedAt: number | null = null;
   private autoScrollPinned = true;
   private userScrollIntent = false;
@@ -143,6 +143,8 @@ export class TranscriptView {
   private finishTurn(): void {
     const segments = this.turnSegments;
     if (segments.length === 0 && !this.activity) return;
+    // A call that never started (stopped first) still shows the text after it, at the end.
+    for (const id of [...(this.textAfter?.texts.keys() ?? [])]) this.placeTextAfter(id);
     this.activity = null;
     this.turnSegments = [];
     this.segmentBubbles = [];
@@ -410,15 +412,17 @@ export class TranscriptView {
     // The live order: the message's text, then its tool calls. A call after
     // text opens the next segment, below that text (U4 #1).
     this.applyAssistantMessage(bubble, message, { canRetry: isLast });
+    let current = bubble;
     for (const call of toolCalls(message)) {
-      bubble.startStep(call.id, call.name, JSON.stringify(call.arguments ?? {}));
+      current.startStep(call.id, call.name, JSON.stringify(call.arguments ?? {}));
+      current = this.placeTextAfter(call.id, current) ?? current;
       this.applyApprovalRecord(call.id);
       const result = toolResults.get(call.id);
       // Pass the persisted details wrapped in the result shape endStep reads
       // (`resultObject.details`), so replay re-derives the live verdict — a
       // stopped subagent dispatch must render red here too, not green.
       if (result) {
-        bubble.endStep(call.id, result.text, result.isError, { details: result.details });
+        current.endStep(call.id, result.text, result.isError, { details: result.details });
         this.addToolResultUsage(result.details);
       }
     }
@@ -440,11 +444,12 @@ export class TranscriptView {
       this.turnUsage ??= emptyUsage();
       addUsage(this.turnUsage, usage);
     }
-    const text = messageText(message);
+    // Text after a tool call waits for that call's row; the message's actions go under its last text.
+    const { lead: text, after } = textAroundToolCalls(message);
+    this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false } : null;
     if (text) {
       void bubble.finalizeText(text, this.host.app, this.host.component);
-      const elapsedMs = options.live && this.runStartedAt !== null ? performance.now() - this.runStartedAt : undefined;
-      bubble.showActions({ canRetry: options.canRetry, meta: formatTurnMeta({ usage: this.turnUsage, elapsedMs }) });
+      if (!this.textAfter) this.showTurnActions(bubble, options);
     } else {
       bubble.finalizeWithoutText();
     }
@@ -454,6 +459,37 @@ export class TranscriptView {
       bubble.showError(errorMessage);
       if (options.canRetry) this.lastBubbleError = errorMessage;
     }
+  }
+
+  private showTurnActions(bubble: AssistantBubble, options: { canRetry: boolean; live?: boolean }): void {
+    const elapsedMs = options.live && this.runStartedAt !== null ? performance.now() - this.runStartedAt : undefined;
+    bubble.showActions({ canRetry: options.canRetry, meta: formatTurnMeta({ usage: this.turnUsage, elapsedMs }) });
+  }
+
+  /**
+   * The call `id` started: the text its message wrote after it gets a bubble
+   * below the call's row, so the transcript reads in the order the model wrote.
+   * Returns that bubble, which takes the message's later steps.
+   */
+  private placeTextAfter(id: string, earlier: AssistantBubble | null = this.turnBubbles.at(-1) ?? null): AssistantBubble | null {
+    const pending = this.textAfter;
+    const text = pending?.texts.get(id);
+    if (!pending || text === undefined) return null;
+    pending.texts.delete(id);
+    if (pending.texts.size === 0) this.textAfter = null;
+    const bubble = this.newBubble();
+    if (earlier) bubble.continues(earlier);
+    void bubble.finalizeText(text, this.host.app, this.host.component);
+    if (!this.textAfter) this.showTurnActions(bubble, pending);
+    return bubble;
+  }
+
+  /** tool_execution_start: the row goes to the live bubble; the text after the call follows it. */
+  startStep(id: string, name: string, rawArgs: string): void {
+    const bubble = this.ensureBubble();
+    bubble.startStep(id, name, rawArgs);
+    const next = this.placeTextAfter(id, bubble);
+    if (next) this.bubble = next;
   }
 
   private renderUserMessage(
@@ -472,34 +508,7 @@ export class TranscriptView {
       );
       el.createDiv({ cls: "agentic-chat-user-attachments", text: `Attached: ${labels.join(", ")}` });
     }
-    const thumbs = this.userImageThumbs(attachments, options.historyImages);
-    if (thumbs.length > 0) {
-      const wrap = el.createDiv({ cls: "agentic-chat-user-images" });
-      for (const thumb of thumbs) {
-        const img = wrap.createEl("img", {
-          cls: ["agentic-chat-user-image", ...(thumb.path ? ["is-openable"] : [])],
-          // Lazy: a long transcript can hold many persisted images.
-          attr: { src: thumb.src, alt: thumb.alt, loading: "lazy" },
-        });
-        img.setAttr("title", thumb.alt);
-        if (thumb.path) {
-          const path = thumb.path;
-          const open = (event: Event): void => {
-            // History bubbles are editable: don't let a thumbnail click fall
-            // through to the bubble's click-to-edit handler.
-            event.stopPropagation();
-            openVaultPath(this.host.app, path);
-          };
-          img.setAttrs({ role: "button", tabindex: "0", "aria-label": `Open ${thumb.alt}` });
-          img.addEventListener("click", open);
-          img.addEventListener("keydown", (event) => {
-            if (event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            open(event);
-          });
-        }
-      }
-    }
+    renderUserImageThumbs(el, this.host.app, attachments, options.historyImages);
     el.createDiv({ cls: "agentic-chat-user-text", text });
     // Persisted turns are editable: click to reload the prompt and rewrite it.
     if (editIndex !== undefined) {
@@ -529,27 +538,6 @@ export class TranscriptView {
   ): void {
     if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;
     this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });
-  }
-
-  /**
-   * Thumbnail sources for a user bubble: live vault-path attachments resolve to
-   * resource URLs (click opens the vault image); replayed vision blocks render
-   * from their persisted base64 data. Capped so a turn can't flood the pane.
-   */
-  private userImageThumbs(
-    attachments: ContextAttachment[],
-    historyImages?: MessageImageLite[],
-  ): Array<{ src: string; alt: string; path?: string }> {
-    return collectUserImageThumbs(
-      attachments,
-      historyImages,
-      (base) => {
-        const file = this.host.app.vault.getFileByPath(base);
-        if (!file) return null;
-        return this.host.app.vault.getResourcePath(file);
-      },
-      MAX_USER_IMAGE_THUMBS,
-    );
   }
 
   applyStreamDelta(event: { type: string; delta?: string }): void {

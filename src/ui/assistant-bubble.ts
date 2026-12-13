@@ -79,6 +79,11 @@ export class AssistantBubble {
     this.actionsEl = acHook(this.el.createDiv({ cls: "agentic-chat-actions" }), "turn-actions");
   }
 
+  /** This bubble holds the text `earlier`'s message wrote after a tool call: that call's later events still reach its row. */
+  continues(earlier: AssistantBubble): void {
+    this.segments.unshift(...earlier.segments);
+  }
+
   /** The segment this message writes new steps into. */
   get activity(): ActivityLine {
     return this.activityValue;
