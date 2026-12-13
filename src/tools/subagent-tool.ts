@@ -6,6 +6,7 @@ import { sumAssistantUsage } from "../agent/usage";
 import { redactText, redactValue } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult } from "./result";
+import { refusal, type ToolPrecheck } from "./precheck";
 import { errorMessage } from "../utils/errors";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
@@ -145,11 +146,6 @@ export class SubagentRegistry {
     return this.retained.get(id.trim());
   }
 
-  /** The role of a retained child, for the approval gate of a continue call. */
-  retainedAgent(id: string): string | undefined {
-    return this.retainedChild(id)?.agent;
-  }
-
   get retainedCount(): number {
     return this.retained.size;
   }
@@ -264,29 +260,6 @@ export interface SubagentToolDeps {
   background?: SubagentBackgroundHooks;
 }
 
-export interface SubagentTask {
-  agent: string;
-  task: string;
-}
-
-/**
- * Resolve the single requested task, tolerating malformed model output (blank
- * agent/task collapse to no-op). Retained for approval gating, which inspects
- * the role of the target agent before the dispatch runs. Stop and status are
- * not dispatches.
- */
-export function normalizeTasks(
-  params: { agent?: string; task?: string; action?: string; id?: string },
-  retainedAgent?: (id: string) => string | undefined,
-): SubagentTask[] {
-  if (params.action === "stop" || params.action === "status") return [];
-  // A continue call runs the role of the child it continues.
-  const agent = params.action === "continue" ? (params.id ? retainedAgent?.(params.id) : undefined) : params.agent?.trim();
-  const task = params.task?.trim();
-  if (agent && task) return [{ agent, task }];
-  return [];
-}
-
 /** A settled child, handed to the parent as an event (U5 #1). */
 export interface SubagentReport {
   childId: string;
@@ -307,6 +280,8 @@ export interface SubagentBackgroundHooks {
   /** The child settled (done, error, or stopped): give the report to the parent. */
   deliverReport: (report: SubagentReport) => void;
 }
+
+type SubagentParams = { agent?: string; task?: string; action?: string; id?: string };
 
 const SubagentParameters = Type.Object({
   action: Type.Optional(
@@ -331,10 +306,55 @@ const SubagentParameters = Type.Object({
  */
 export function createSubagentTool(
   deps: SubagentToolDeps,
-): AgentTool<typeof SubagentParameters, SubagentDetails> {
+): AgentTool<typeof SubagentParameters, SubagentDetails> & { precheck: ToolPrecheck } {
   const registry = deps.registry ?? new SubagentRegistry();
   const limit = (): number =>
     Math.max(1, Math.trunc(deps.maxParallel?.() ?? DEFAULT_PARALLEL_SUBAGENTS) || DEFAULT_PARALLEL_SUBAGENTS);
+  /**
+   * Every check before a start or continue (unknown agent or child, a running
+   * child, no task, the spend cap, the parallel limit). The precheck runs it
+   * before any card; `execute` runs it again before the child starts.
+   */
+  const startable = (params: SubagentParams) => {
+    const task = params.task?.trim();
+    const continuing = params.action === "continue";
+    let agent = params.agent?.trim();
+    let retained: RetainedChild | undefined;
+    let subagent: Subagent | undefined;
+    if (continuing) {
+      const id = params.id?.trim() ?? "";
+      if (id && registry.isRunning(id)) {
+        throw new Error(`subagent: child "${id}" is still running. Wait for its report, or stop it with {action: "stop", id: "${id}"}.`);
+      }
+      retained = id ? registry.retainedChild(id) : undefined;
+      if (!retained) {
+        throw new Error(
+          `subagent: no child with id "${id}" to continue (children are kept for this chat tab, the last ${MAX_RETAINED_CHILDREN}). Start a new one with {agent, task}.`,
+        );
+      }
+      agent = retained.agent;
+      if (!task) throw new Error('subagent: continue needs a follow-up task: {action: "continue", id, task}.');
+    } else {
+      if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
+      const subagents = deps.getSubagents();
+      subagent = findSubagent(subagents, agent);
+      if (!subagent) {
+        const available = subagents.map((candidate) => candidate.name).join(", ") || "(none)";
+        throw new Error(`subagent: unknown agent "${agent.trim()}". Available: ${available}.`);
+      }
+    }
+    if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
+    const capReason = deps.spendCapReason?.();
+    if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);
+    const max = limit();
+    if (registry.runningCount >= max) {
+      throw new Error(
+        `subagent: at most ${max} subagents run at once in this chat, and ${registry.runningCount} are running. ` +
+          'Wait for a report, or stop one with {action: "stop", id}.',
+      );
+    }
+    return { agent, task, retained, subagent };
+  };
   return {
     name: SUBAGENT_TOOL_NAME,
     label: "Dispatch subagent",
@@ -344,48 +364,16 @@ export function createSubagentTool(
       `One call = one subagent {agent, task}; up to ${limit()} run at once. ` +
       'Follow up: {action: "continue", id, task}. Stop: {action: "stop", id}. List: {action: "status"}.',
     parameters: SubagentParameters,
+    precheck: (args) => {
+      const params = (args ?? {}) as SubagentParams;
+      const action = params.action ?? "start";
+      return action === "start" || action === "continue" ? refusal(() => startable(params)) : null;
+    },
     execute: async (toolCallId, params) => {
       const action = params.action ?? "start";
       if (action === "status") return statusResult(registry);
       if (action === "stop") return stopResult(registry, params.id);
-
-      const task = params.task?.trim();
-      const continuing = action === "continue";
-      let agent = params.agent?.trim();
-      let retained: RetainedChild | undefined;
-      let subagent: Subagent | undefined;
-      if (continuing) {
-        const id = params.id?.trim() ?? "";
-        if (id && registry.isRunning(id)) {
-          throw new Error(`subagent: child "${id}" is still running. Wait for its report, or stop it with {action: "stop", id: "${id}"}.`);
-        }
-        retained = id ? registry.retainedChild(id) : undefined;
-        if (!retained) {
-          throw new Error(
-            `subagent: no child with id "${id}" to continue (children are kept for this chat tab, the last ${MAX_RETAINED_CHILDREN}). Start a new one with {agent, task}.`,
-          );
-        }
-        agent = retained.agent;
-        if (!task) throw new Error('subagent: continue needs a follow-up task: {action: "continue", id, task}.');
-      } else {
-        if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
-        const subagents = deps.getSubagents();
-        subagent = findSubagent(subagents, agent);
-        if (!subagent) {
-          const available = subagents.map((candidate) => candidate.name).join(", ") || "(none)";
-          throw new Error(`subagent: unknown agent "${agent.trim()}". Available: ${available}.`);
-        }
-      }
-      if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
-      const capReason = deps.spendCapReason?.();
-      if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);
-      const max = limit();
-      if (registry.runningCount >= max) {
-        throw new Error(
-          `subagent: at most ${max} subagents run at once in this chat, and ${registry.runningCount} are running. ` +
-            'Wait for a report, or stop one with {action: "stop", id}.',
-        );
-      }
+      const { agent, task, retained, subagent } = startable(params);
 
       const childId = retained?.id ?? registry.nextChildId();
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);

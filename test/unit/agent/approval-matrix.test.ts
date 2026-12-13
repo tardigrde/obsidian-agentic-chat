@@ -13,7 +13,6 @@ import {
 import { type ApprovalPolicy, type ApprovalSettings } from "../../../src/agent/approval";
 import type { AgentMode } from "../../../src/agent/modes";
 import { resolveToolPolicy } from "../../../src/agent/approval-policy";
-import type { Subagent } from "../../../src/agent/subagents";
 import { createMcpServerState } from "../../../src/mcp/settings";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
@@ -231,25 +230,10 @@ type GateCell = {
   args?: unknown;
   mcpServerApproval?: ApprovalPolicy;
   mcpStateApproval?: ApprovalPolicy;
-  subagents?: Subagent[];
   expectedDecision: ApprovalAuditInput["decision"];
   expectedConfirmed: boolean;
   expectedBlocked: boolean;
   expectedReason?: string;
-};
-
-const EXPLORER: Subagent = {
-  name: "explorer",
-  description: "Read-only explorer",
-  systemPrompt: "",
-  toolAllowlist: ["read", "search"],
-};
-
-const WRITER: Subagent = {
-  name: "writer",
-  description: "Writes notes",
-  systemPrompt: "",
-  toolAllowlist: ["write"],
 };
 
 const GATE_CELLS: GateCell[] = [
@@ -297,14 +281,13 @@ const GATE_CELLS: GateCell[] = [
   { name: "mcp without a configured server defaults to ask", mode: "safe", approval: { perTool: {} }, tool: "mcp__missing__search", expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
 
   // Subagent dispatch is not gated unless the user set the per-tool `subagent` row to Ask or Deny; the child tool calls are. An explicit
-  // per-tool `subagent` deny and an unknown agent still fail closed.
-  { name: "subagent explorer dispatch auto-approves", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent dispatch ignores a mutating role allowlist", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, subagents: [WRITER], expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
-  { name: "subagent per-tool ask prompts before the agent starts", mode: "safe", approval: { perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "yolo keeps the subagent per-tool ask", mode: "yolo", approval: { perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
-  { name: "subagent per-tool deny blocks", mode: "safe", approval: { perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
-  { name: "yolo keeps the subagent per-tool deny", mode: "yolo", approval: { perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, subagents: [EXPLORER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
-  { name: "subagent unknown agent fails closed", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "missing", task: "write" }, subagents: [WRITER], expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "subagent: unknown agent \"missing\". Available: writer." },
+  // per-tool `subagent` deny still fails closed. An unknown agent is the tool's precheck (tool-precheck.test.ts), not a policy cell.
+  { name: "subagent explorer dispatch auto-approves", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "explorer", task: "look" }, expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent dispatch ignores a mutating role allowlist", mode: "safe", approval: { perTool: {} }, tool: "subagent", args: { agent: "writer", task: "write" }, expectedDecision: "auto-approved", expectedConfirmed: false, expectedBlocked: false },
+  { name: "subagent per-tool ask prompts before the agent starts", mode: "safe", approval: { perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "yolo keeps the subagent per-tool ask", mode: "yolo", approval: { perTool: { subagent: "ask" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, expectedDecision: "approved", expectedConfirmed: true, expectedBlocked: false },
+  { name: "subagent per-tool deny blocks", mode: "safe", approval: { perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
+  { name: "yolo keeps the subagent per-tool deny", mode: "yolo", approval: { perTool: { subagent: "deny" } }, tool: "subagent", args: { agent: "explorer", task: "look" }, expectedDecision: "denied", expectedConfirmed: false, expectedBlocked: true, expectedReason: "Subagent dispatch is denied by your per-tool approval setting." },
 ];
 
 describe("tool-call controller policy table", () => {
@@ -339,7 +322,6 @@ describe("tool-call controller policy table", () => {
           return { approved: true, remember: false };
         },
         getTools: () => [{ name: cell.tool, label: cell.tool } as never],
-        getSubagents: () => cell.subagents ?? [],
         onUndoApplied: () => {},
         recordApproval: (input) => {
           approvals.push(input);

@@ -83,7 +83,6 @@ describe("a delete the tool would refuse", () => {
       getMode: () => "safe",
       isPathIgnored: privatePath,
       getTools: () => createVaultTools(app, privatePath),
-      getSubagents: () => [],
       onUndoApplied: () => undefined,
       recordApproval: () => undefined,
       subagentRegistry: new SubagentRegistry(),

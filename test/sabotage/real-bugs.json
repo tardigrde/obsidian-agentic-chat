@@ -185,7 +185,7 @@
     "fix": "4f33dc5 (#631)",
     "bug": "a reply that crossed the spend cap still starts each subagent it asked for, and each child can bill a request",
     "path": "src/tools/subagent-tool.ts",
-    "old": "      if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);\n",
+    "old": "    if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);\n",
     "new": ""
   },
   {

@@ -157,4 +157,45 @@ describe("U5 #2, #3: a subagent is one row in the activity block", () => {
     await settle();
     expect(order()).toEqual(["step:Subagent", "report:explorer"]);
   });
+  it("R1 (#593): a report that arrives while the parent still works sits where it arrived, live as on replay", async () => {
+    ui = await mountChatView();
+    const step = (id: string, name: string) => {
+      ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+      ui.emit({ type: "tool_execution_start", toolCallId: id, toolName: name, args: { path: `${id}.md` } });
+      ui.emit({ type: "tool_execution_end", toolCallId: id, isError: false, result: { content: [{ type: "text", text: "ok" }] } });
+      ui.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id, name, arguments: { path: `${id}.md` } }] } });
+    };
+    ui.emit({ type: "agent_start" });
+    step("r1", "read");
+    // The child reports back between two of the parent's model calls (a steer).
+    ui.emit({ type: "message_start", message: { role: "user", content: [] } });
+    ui.emit({
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: '<subagent_report id="sa-1" agent="explorer" status="done" call="s1">\nfound 3 notes\n</subagent_report>' }] },
+    });
+    step("r2", "read");
+    ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+    ui.emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Both read." } });
+    ui.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Both read." }] } });
+    ui.emit({ type: "agent_end" });
+    await settle();
+
+    const expected = ["step:Read", "report:explorer", "step:Read", "text:Both read."];
+    expect(order()).toEqual(expected);
+
+    // History replay of the same session reads the same.
+    const call = (id: string) => ({ role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path: `${id}.md` } }], timestamp: 1 });
+    const result = (id: string) => ({ role: "toolResult", toolCallId: id, toolName: "read", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 1 });
+    const history = [
+      call("r1"),
+      result("r1"),
+      { role: "user", content: [{ type: "text", text: '<subagent_report id="sa-1" agent="explorer" status="done" call="s1">\nfound 3 notes\n</subagent_report>' }], timestamp: 1 },
+      call("r2"),
+      result("r2"),
+      { role: "assistant", content: [{ type: "text", text: "Both read." }], timestamp: 1 },
+    ] as unknown as AgentMessage[];
+    (ui.view as unknown as { renderTranscript: (m: AgentMessage[]) => void }).renderTranscript(history);
+    await settle();
+    expect(order()).toEqual(expected);
+  });
 });

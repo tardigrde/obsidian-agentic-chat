@@ -119,5 +119,14 @@
     "path": "src/ui/chat-turn.ts",
     "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        accepted = true;\n        if (kind === \"steer\" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });\n        tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));\n        if (this.deps.isLiveTab(tab)) this.deps.renderChips();\n      };\n      if (kind === \"send\") {\n        // A send attempt repins the transcript (#579): the scroll follows the intent, while the\n        // bubble above follows acceptance, so a blocked send shows the error, not a stale bubble.\n        this.deps.scrollToBottom({ force: true });\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);",
     "new": "        accepted = true;\n        if (kind === \"steer\" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });\n        tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));\n        if (this.deps.isLiveTab(tab)) this.deps.renderChips();\n      };\n      if (kind === \"send\") {\n        // A send attempt repins the transcript (#579): the scroll follows the intent, while the\n        // bubble above follows acceptance, so a blocked send shows the error, not a stale bubble.\n        this.deps.scrollToBottom({ force: true });\n        this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);"
+  },
+  {
+    "id": "UI-midturn-report-above-later-steps",
+    "claim": "NONE",
+    "fix": "ab1701ac (#593 R1)",
+    "bug": "a subagent report steered into a running turn renders below the parent's later steps (they land in the segment above it); replay shows the right order",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (!report) return false;\n    this.finishTurn();\n",
+    "new": "    if (!report) return false;\n"
   }
 ]

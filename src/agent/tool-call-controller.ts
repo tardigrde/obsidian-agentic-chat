@@ -17,12 +17,9 @@ import { isMcpToolName } from "../mcp/tools";
 import {
   persistedSnapshot,
   SUBAGENT_TOOL_NAME,
-  normalizeTasks,
   type SubagentChildStatus,
   type SubagentRegistry,
 } from "../tools/subagent-tool";
-import type { Subagent } from "./subagents";
-import { findSubagent } from "./subagents";
 import { UNDOABLE_TOOLS, captureUndo } from "./undo";
 import { precheckFor } from "../tools/precheck";
 import { normalizeVaultPath } from "../vault/path";
@@ -120,7 +117,6 @@ interface ToolCallControllerOptions {
   getMode?: () => AgentMode;
   confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   getTools: () => AgentTool[];
-  getSubagents: () => Subagent[];
   onUndoApplied: () => void;
   /** Abort the live turn after a Stop decision, before sibling calls execute. */
   onStopRequested?: () => void;
@@ -143,7 +139,6 @@ export class AgentToolCallController {
   private readonly getMode: () => AgentMode;
   private readonly confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   private readonly getTools: () => AgentTool[];
-  private readonly getSubagents: () => Subagent[];
   private readonly onUndoApplied: () => void;
   private readonly onStopRequested?: () => void;
   private readonly recordApproval?: (input: ApprovalAuditInput) => Promise<void> | void;
@@ -175,7 +170,6 @@ export class AgentToolCallController {
     this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     this.confirmToolCall = options.confirmToolCall;
     this.getTools = options.getTools;
-    this.getSubagents = options.getSubagents;
     this.onUndoApplied = options.onUndoApplied;
     this.onStopRequested = options.onStopRequested;
     this.recordApproval = options.recordApproval;
@@ -445,14 +439,9 @@ export class AgentToolCallController {
     // card, and a per-tool deny must never keep the model from stopping a child.
     const action = (args as { action?: unknown } | null | undefined)?.action;
     if (action === "status" || action === "stop") return undefined;
-    // Unknown agents fail closed with a distinct audit: the dispatch never ran,
-    // so it must not be logged as auto-approved (execute would throw unknown-agent).
-    const unknown = normalizeTasks((args ?? {}) as Parameters<typeof normalizeTasks>[0], (id) => this.subagentRegistry.retainedAgent(id)).find((task) => !findSubagent(this.getSubagents(), task.agent));
-    const available = this.getSubagents().map((candidate) => candidate.name).join(", ") || "(none)";
-    const unknownAgentReason = unknown
-      ? `subagent: unknown agent "${unknown.agent.trim()}". Available: ${available}.`
-      : undefined;
-    const decision = resolveNamedToolPolicy(SUBAGENT_TOOL_NAME, this.getMode(), settings, { unknownAgentReason });
+    // An unknown agent or child never gets here: the tool's precheck refuses it
+    // as the model's mistake, before this gate (#593).
+    const decision = resolveNamedToolPolicy(SUBAGENT_TOOL_NAME, this.getMode(), settings);
     if (decision.policy === "deny") {
       const reason = decision.reason ?? "Subagent dispatch is denied by your per-tool approval setting.";
       await this.auditApproval({ decision: "denied", toolCallId, toolName: SUBAGENT_TOOL_NAME, args, reason });

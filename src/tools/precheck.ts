@@ -1,4 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { errorMessage } from "../utils/errors";
 
 /**
  * A call the tool already knows cannot work (the rename target exists, the file
@@ -17,4 +18,14 @@ export type PrecheckableTool<P extends AgentTool["parameters"] = AgentTool["para
 /** The precheck of the tool named `name`, if it has one. */
 export function precheckFor(tools: readonly AgentTool[], name: string): ToolPrecheck | undefined {
   return (tools.find((tool) => tool.name === name) as PrecheckableTool | undefined)?.precheck;
+}
+
+/** A precheck from a throwing check (the one `execute` runs too): the message when it throws, else null. */
+export async function refusal(check: () => unknown): Promise<string | null> {
+  try {
+    await check();
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
 }

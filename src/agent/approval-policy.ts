@@ -31,8 +31,6 @@ export interface McpPolicyQuery extends BasePolicyQuery {
 
 export interface SubagentPolicyQuery extends BasePolicyQuery {
   family: "subagent";
-  /** Set when a dispatched agent name does not exist. */
-  unknownAgentReason?: string;
 }
 
 export type ApprovalPolicyQuery = VaultPolicyQuery | McpPolicyQuery | SubagentPolicyQuery;
@@ -64,7 +62,6 @@ export type PolicySettings = Pick<AgenticChatSettings, "approval" | "plugins">;
 /** What only a call knows: its arguments and, for a dispatch, an unknown agent. */
 export interface ToolCallFacts {
   args?: unknown;
-  unknownAgentReason?: string;
 }
 
 /**
@@ -79,7 +76,7 @@ export function resolveNamedToolPolicy(
 ): ApprovalPolicyDecision {
   const base = { mode, approval: settings.approval };
   if (toolName === SUBAGENT_TOOL_NAME) {
-    return resolveToolPolicy({ ...base, family: "subagent", unknownAgentReason: call.unknownAgentReason });
+    return resolveToolPolicy({ ...base, family: "subagent" });
   }
   if (isMcpToolName(toolName)) {
     const serverId = mcpServerIdFromToolName(toolName);
@@ -116,7 +113,6 @@ function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
 }
 
 function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecision {
-  if (query.unknownAgentReason) return { policy: "deny", reason: query.unknownAgentReason };
   // Dispatch itself is delegation; the child's tool calls are gated where they
   // run. The exceptions are the user's own per-tool choice for `subagent`: deny
   // refuses, and ask prompts before the agent starts (#426 item 1).
