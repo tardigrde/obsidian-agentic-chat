@@ -1103,6 +1103,8 @@ describe("chaos monkey live driver", function () {
         openaiCompatibleApiKey: plan.live ? apiKey : undefined,
         openaiCompatibleBaseUrl: plan.live ? (plan.pluginBaseUrl ?? plan.baseUrl) : undefined,
         openaiCompatibleModel: plan.live ? (plan.pluginModel ?? plan.model) : undefined,
+        // A `/responses` endpoint speaks the Responses API (for example Meta).
+        openaiCompatibleApiFormat: plan.live && /\/responses\/?$/.test(plan.pluginBaseUrl ?? "") ? "responses" : "chat-completions",
         approval: { perTool: {} },
         web: { enabled: false },
       });
@@ -1131,6 +1133,8 @@ describe("chaos monkey live driver", function () {
       openaiCompatibleApiKey: plan.live ? apiKey : undefined,
       openaiCompatibleBaseUrl: plan.live ? (plan.pluginBaseUrl ?? plan.baseUrl) : undefined,
       openaiCompatibleModel: plan.live ? (plan.pluginModel ?? plan.model) : undefined,
+      // A `/responses` endpoint speaks the Responses API (for example Meta).
+      openaiCompatibleApiFormat: plan.live && /\/responses\/?$/.test(plan.pluginBaseUrl ?? "") ? "responses" : "chat-completions",
       approval: { perTool: {} },
       web: { enabled: false },
     });
