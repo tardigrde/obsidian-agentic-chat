@@ -65,7 +65,7 @@ export function parseJsonRpcErrorBody(text: string): JsonRpcFailure["error"] | u
     return undefined;
   }
   const record = asRecord(parsed);
-  if (record.error && typeof record.error === "object") return record.error as JsonRpcFailure["error"];
+  if (record.error && typeof record.error === "object") return record.error;
   return undefined;
 }
 
