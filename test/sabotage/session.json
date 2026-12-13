@@ -94,5 +94,14 @@
     "path": "src/agent/compaction.ts",
     "old": "(message.role === \"user\" ? [index] : [])",
     "new": "(message.role !== \"assistant\" ? [index] : [])"
+  },
+  {
+    "id": "SESSION-overlapping-appends-fork",
+    "claim": "NONE",
+    "fix": "#633",
+    "bug": "two overlapping appends both take the same leaf as parent; the first message drops off the context path",
+    "path": "src/session/session-manager.ts",
+    "old": "    return this.serialized(() => this.appendBuiltEntry(build(this.entryBase(timestamp))));",
+    "new": "    const entry = build(this.entryBase(timestamp));\n    return this.serialized(() => this.appendBuiltEntry(entry));"
   }
 ]

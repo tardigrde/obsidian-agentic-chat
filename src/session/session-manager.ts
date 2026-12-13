@@ -137,7 +137,6 @@ export class ObsidianSessionManager {
    * captured it and finds it changed must not write.
    */
   private sessionGeneration = 0;
-  /** The last queued write; the next one starts after it settles (#633). */
   private writeTail: Promise<unknown> = Promise.resolve();
   /**
    * The generation at which the current conversation began. A swap or a rewind
@@ -307,12 +306,7 @@ export class ObsidianSessionManager {
   }
 
   async appendModelChange(provider: string, modelId: string): Promise<string> {
-    return this.appendEntry<ModelChangeSessionEntry>((base) => ({
-      type: "model_change",
-      ...base,
-      provider,
-      modelId,
-    }));
+    return this.appendEntry<ModelChangeSessionEntry>((base) => ({ type: "model_change", ...base, provider, modelId }));
   }
 
   async appendThinkingLevelChange(thinkingLevel: ThinkingChoice): Promise<string> {
@@ -324,28 +318,16 @@ export class ObsidianSessionManager {
   }
 
   async appendTabLabel(label: string | undefined): Promise<string> {
-    return this.appendEntry<TabLabelSessionEntry>((base) => ({
-      type: "tab_label",
-      ...base,
-      label: normalizeTabLabel(label),
-    }));
+    return this.appendEntry<TabLabelSessionEntry>((base) => ({ type: "tab_label", ...base, label: normalizeTabLabel(label) }));
   }
 
   async appendActionAuditEvent(event: ActionAuditEvent): Promise<string> {
-    return this.appendEntry<ActionAuditSessionEntry>((base) => ({
-      type: "action_audit",
-      ...base,
-      event,
-    }), event.timestamp);
+    return this.appendEntry<ActionAuditSessionEntry>((base) => ({ type: "action_audit", ...base, event }), event.timestamp);
   }
 
   /** A `/doctor` summary (codes and counts) for the miner (U4 #17). */
   async appendDiagnostics(summary: Record<string, unknown>): Promise<string> {
-    return this.appendEntry<DiagnosticsSessionEntry>((base) => ({
-      type: "diagnostics",
-      ...base,
-      summary,
-    }));
+    return this.appendEntry<DiagnosticsSessionEntry>((base) => ({ type: "diagnostics", ...base, summary }));
   }
 
   /** A problem the agent ran into (`agent-problems.ts`). */
@@ -354,11 +336,7 @@ export class ObsidianSessionManager {
   }
 
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
-    return this.appendEntry<FileCheckpointSessionEntry>((base) => ({
-      type: "file_checkpoint",
-      ...base,
-      checkpoint: slimCheckpoint(checkpoint, this.fullCheckpointPaths),
-    }), checkpoint.createdAt);
+    return this.appendEntry<FileCheckpointSessionEntry>((base) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, this.fullCheckpointPaths) }), checkpoint.createdAt);
   }
 
   /** The id, parent, and time every appended entry starts with. */
@@ -366,18 +344,10 @@ export class ObsidianSessionManager {
     return { id: createEntryId(this.entries), parentId: this.leafId, timestamp };
   }
 
-  /**
-   * Run one write after the previous one settles (#633). An entry takes its id
-   * and parent from the chain as it stands, so building it inside this section
-   * keeps two overlapping appends from both hanging off the same leaf. A failed
-   * write does not block the next one.
-   */
+  /** Run a write after the previous one settles, failed or not, so each builds on the chain as it stands (#633). */
   private serialized<T>(write: () => Promise<T>): Promise<T> {
     const run = this.writeTail.then(write, write);
-    this.writeTail = run.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.writeTail = run.catch(() => undefined);
     return run;
   }
 
@@ -784,10 +754,7 @@ export class ObsidianSessionManager {
     await Promise.all(stale.map((path) => removeIfExists(this.adapter, path)));
   }
 
-  private appendEntry<TEntry extends Exclude<SessionEntry, { type: "session" }>>(
-    build: (base: EntryBase) => TEntry,
-    timestamp?: string,
-  ): Promise<string> {
+  private appendEntry<T extends Exclude<SessionEntry, { type: "session" }>>(build: (base: EntryBase) => T, timestamp?: string): Promise<string> {
     return this.serialized(() => this.appendBuiltEntry(build(this.entryBase(timestamp))));
   }
 
