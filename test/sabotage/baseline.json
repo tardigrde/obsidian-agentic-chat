@@ -50,6 +50,7 @@
     "MONEY-cap-mid-turn-double",
     "MONEY-child-cost-nan",
     "MONEY-child-output-as-input",
+    "MONEY-dispose-hangs-on-stuck-child",
     "MONEY-dispose-loses-stopped-record",
     "MONEY-ledger-overwrite",
     "MONEY-malformed-stopped-usage",

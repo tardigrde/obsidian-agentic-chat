@@ -6,7 +6,8 @@ import { sumAssistantUsage, toChildUsage, type ChildUsage } from "../agent/usage
 import { redactText } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult } from "./result";
-import { keepTimeline } from "./subagent-timeline";
+import { keepTimeline, type SubagentTranscriptEntry } from "./subagent-timeline";
+export type { SubagentTranscriptEntry } from "./subagent-timeline";
 import { refusal, type ToolPrecheck } from "./precheck";
 import { errorMessage } from "../utils/errors";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -27,10 +28,6 @@ const PER_CHILD_SUMMARY_CHARS = 8_000;
  */
 const REPORT_PREVIEW_CHARS = 3_500; // under the row's 4,000-char cut (subagent-tree.ts)
 
-/** Single line in a child's live transcript. */
-export type SubagentTranscriptEntry =
-  | { type: "text"; text: string }
-  | { type: "tool"; name: string; status: "start" | "end"; args?: unknown; isError?: boolean };
 
 /** Live status of one dispatched child, streamed to the UI and returned as details. */
 export interface SubagentChildStatus {

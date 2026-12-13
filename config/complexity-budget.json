@@ -8,7 +8,7 @@
     "src/retrieval/document-ingest.ts": 536,
     "src/session/session-manager.ts": 975,
     "src/settings-mcp-section.ts": 918,
-    "src/tools/subagent-tool.ts": 719,
+    "src/tools/subagent-tool.ts": 716,
     "src/ui/activity-line.ts": 517,
     "src/ui/chat-view.ts": 1059,
     "src/ui/transcript-view.ts": 639

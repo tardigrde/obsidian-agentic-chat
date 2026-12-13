@@ -1,6 +1,10 @@
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { redactText, redactValue } from "../privacy/redaction";
-import type { SubagentTranscriptEntry } from "./subagent-tool";
+
+/** Single line in a child's live transcript. */
+export type SubagentTranscriptEntry =
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string; status: "start" | "end"; args?: unknown; isError?: boolean };
 
 /** Most timeline entries kept for a reload; the live row shows all of them. */
 const MAX_TIMELINE_ENTRIES = 200;
