@@ -568,6 +568,7 @@ async function main(): Promise<void> {
     process.stdout.write("\n");
     process.stdout.write(`[chaos] live: ${options.live}${options.live ? "" : " (capped dry run)"}\n`);
     process.stdout.write(`[chaos] caps: ${JSON.stringify(options.caps)}\n`);
+    process.stdout.write(`[chaos] plugin: ${options.pluginModel} at ${new URL(options.pluginBaseUrl).host}\n`);
     process.stdout.write(`[chaos] vault: ${vault}\n`);
     process.stdout.write(`[chaos] output: ${options.outDir}\n`);
     process.stdout.write(`[chaos] kill switch: touch ${path.join(options.outDir, "CANCEL")}\n`);

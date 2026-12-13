@@ -129,9 +129,15 @@ export function resolvePluginLlm(
   if (llm.name !== "opencode") {
     return { baseUrl: llm.baseUrl, model: llm.model, apiKey: llm.apiKey, keySource: llm.keySource };
   }
+  const baseUrl = env.AGENTIC_CHAT_BASE_URL?.trim() || "https://openrouter.ai/api/v1";
+  const model = env.AGENTIC_CHAT_CHAOS_PLUGIN_MODEL?.trim() || "deepseek/deepseek-v4.1-flash";
+  // Every OpenRouter id is `vendor/model`. A bare id would fail every turn of the run.
+  if (/\/\/openrouter\.ai\//.test(baseUrl) && !model.includes("/")) {
+    throw new Error(`OpenRouter cannot serve "${model}". Set AGENTIC_CHAT_BASE_URL to the plugin's gateway.`);
+  }
   return {
-    baseUrl: env.AGENTIC_CHAT_BASE_URL?.trim() || "https://openrouter.ai/api/v1",
-    model: env.AGENTIC_CHAT_CHAOS_PLUGIN_MODEL?.trim() || "deepseek/deepseek-v4.1-flash",
+    baseUrl,
+    model,
     apiKey: env.AGENTIC_CHAT_API_KEY?.trim() || undefined,
     keySource: "AGENTIC_CHAT_API_KEY",
   };

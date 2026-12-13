@@ -92,6 +92,15 @@ describe("chaos LLM endpoint choice", () => {
     ).toMatchObject({ baseUrl: "https://gateway.example/api", model: "deepseek/deepseek-v4.1-flash-9" });
   });
 
+  it("refuses a model OpenRouter cannot serve before the run starts", () => {
+    const llm = resolveChaosLlm("opencode", {}, noAuth);
+    // A bare id is another gateway's model: AGENTIC_CHAT_BASE_URL did not reach the run.
+    expect(() => resolvePluginLlm(llm, { AGENTIC_CHAT_CHAOS_PLUGIN_MODEL: "muse-ember-1.1" })).toThrow(/AGENTIC_CHAT_BASE_URL/);
+    expect(
+      resolvePluginLlm(llm, { AGENTIC_CHAT_CHAOS_PLUGIN_MODEL: "muse-ember-1.1", AGENTIC_CHAT_BASE_URL: "https://gateway.example/v1/responses" }),
+    ).toMatchObject({ model: "muse-ember-1.1" });
+  });
+
   it("keeps the plugin on the same endpoint for HTTP backends", () => {
     const openrouter = resolveChaosLlm("openrouter", { AGENTIC_CHAT_API_KEY: "or-key" }, noAuth);
     expect(resolvePluginLlm(openrouter)).toEqual({
