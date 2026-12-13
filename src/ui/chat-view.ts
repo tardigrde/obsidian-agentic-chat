@@ -1001,10 +1001,10 @@ export class ChatView extends ItemView {
   }
 
   private showServiceError(): void {
-    const error = this.service.getError();
-    // Skip the standalone error panel when this same error was already rendered
-    // inside the just-finalized assistant bubble (avoids the duplicate block).
-    if (error && !this.service.isStreaming() && error !== this.transcript.lastBubbleError) this.renderErrorMessage(error);
+    // A failed model call shows in its assistant bubble; the panel is only for
+    // errors that belong to no message (#426 item 8).
+    const error = this.service.getError({ turns: false });
+    if (error && !this.service.isStreaming()) this.renderErrorMessage(error);
   }
 
   /** Render an error block in the transcript (not sent to the model). */

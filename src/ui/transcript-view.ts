@@ -78,10 +78,6 @@ export class TranscriptView {
   private approvalOutcomes = new Map<string, ApprovalRecord>();
   private turnError = false;
   private locallyRenderedUserMessages = 0;
-  // Last error message rendered inside an assistant bubble. Used to suppress the
-  // duplicate standalone error panel that showServiceError() would otherwise
-  // emit for the same turn-level error (e.g. "Request was aborted").
-  lastBubbleError: string | undefined;
   // Usage of the current turn (every assistant message since the last user
   // message), shown as the per-answer meta. A live run also times itself.
   private turnUsage: Usage | null = null;
@@ -229,7 +225,6 @@ export class TranscriptView {
   beginAssistantMessage(): void {
     this.bubble?.dispose();
     this.bubble = this.newBubble();
-    this.lastBubbleError = undefined;
     // The Thinking pill IS the turn's status: mount it immediately so any
     // latency between here and the first token reads as "Thinking…".
     this.bubble.beginThinking();
@@ -342,7 +337,6 @@ export class TranscriptView {
     this.turnBubbles = [];
     this.messagesEl.empty();
     this.reportSources.clear();
-    this.lastBubbleError = undefined;
     this.turnUsage = null;
     const toolResults = collectToolResults(messages);
     const lastAssistant = lastIndex(messages, (message) => message.role === "assistant");
@@ -457,7 +451,6 @@ export class TranscriptView {
     if (errorMessage) {
       this.turnError = true;
       bubble.showError(errorMessage);
-      if (options.canRetry) this.lastBubbleError = errorMessage;
     }
   }
 
