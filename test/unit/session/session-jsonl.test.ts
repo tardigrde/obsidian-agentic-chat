@@ -224,6 +224,28 @@ describe("session jsonl", () => {
     expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
   });
 
+  it("does not loop on skipped lines that point at each other", () => {
+    // An endless loop would only hang the run: end it after 1000 lookups and assert the count.
+    const get = Map.prototype.get;
+    let reads = 0;
+    const spy = vi.spyOn(Map.prototype, "get").mockImplementation(function (this: Map<unknown, unknown>, key: unknown) {
+      reads += 1;
+      return reads > 1_000 ? undefined : (get.call(this, key) as unknown);
+    });
+    try {
+      const lines = [
+        createSessionHeader("sid", "vault"),
+        { id: "a", parentId: "b" },
+        { id: "b", parentId: "a" },
+        { type: "message", id: "m1", parentId: "a", timestamp: "t", message: userMessage("one") },
+      ];
+      expect(parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"))).toHaveLength(2);
+      expect(reads).toBeLessThan(1_000);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps the history before a skipped line that later entries point to", () => {
     const at = { type: "message", timestamp: "t" };
     const lines = [

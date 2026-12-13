@@ -426,7 +426,7 @@ function normalizeTranscriptText(raw: string): string {
  */
 export function normalizeWebUrl(input: string): string {
   // Errors are stored too: they name the URL without its `user:password@`.
-  const shown = input.replace(/\/\/[^/?#]*@/, "//");
+  const shown = input.replace(/(^|[/\\])[^/\\]*@/, "$1");
   let parsed: URL;
   try {
     parsed = new URL(input.trim());

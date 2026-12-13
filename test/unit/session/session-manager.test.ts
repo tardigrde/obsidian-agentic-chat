@@ -90,6 +90,19 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     await expect(sm.appendAgentProblemTo(first.path, problem)).resolves.not.toBe("");
   });
 
+  it("records a stopped child in another session's file after a torn tail", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: {} }], timestamp: 1 } as never);
+    await sm.createSession(DEFAULTS);
+    await adapter.asDataAdapter().append(first.path, "{torn-partial");
+
+    const problem = { category: "child_aborted", toolCallId: "call-1", childId: "sa-1", agent: "explorer", usage: { input: 400, output: 100, totalTokens: 500, costUsd: 0.25 } };
+    await sm.appendAgentProblemTo(first.path, problem);
+    await sm.loadSession(first.path);
+    expect(sm.agentProblems()).toHaveLength(1);
+  });
+
   it("a rewind that drops the dispatch stops counting the stopped child", async () => {
     const { sm } = manager();
     await sm.createSession(DEFAULTS);

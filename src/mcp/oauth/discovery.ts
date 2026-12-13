@@ -197,7 +197,9 @@ async function discoverAuthorizationServerMetadata(
     );
     if (response.status >= 200 && response.status < 300) {
       try {
-        return parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, "OAuth authorization server metadata");
+        const metadata = parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, "OAuth authorization server metadata");
+        if (metadata.authorization_endpoint && metadata.token_endpoint) return metadata;
+        errors.push(`${url} -> missing authorization or token endpoints`);
       } catch (error) {
         errors.push(`${url} -> ${errorMessage(error)}`);
       }

@@ -232,7 +232,7 @@ function captureTerminalUsage(data: unknown, captured: { reported?: OpenRouterUs
 
 /** A finite token count from a reported usage object, or 0. */
 function tokenCount(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 /**
@@ -254,9 +254,9 @@ function applyCapturedUsage(model: Model<Api>, usage: AssistantMessage["usage"],
     usage.cacheWrite = cacheWriteTokens;
     usage.reasoning = tokenCount(isRecord(raw.output_tokens_details) ? raw.output_tokens_details.reasoning_tokens : undefined);
     usage.totalTokens = tokenCount(raw.total_tokens);
+    // A failed turn has no cost yet, and may report none. A finished turn keeps pi-ai's (service tier included).
+    calculateCost(model, usage);
   }
-  // The catalog estimate first: a failed turn has no cost yet, and may report none.
-  calculateCost(model, usage);
   if (isOpenRouterHost(model.baseUrl)) applyOpenRouterReportedCost(usage, reported);
 }
 

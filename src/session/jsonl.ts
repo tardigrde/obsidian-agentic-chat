@@ -237,7 +237,8 @@ export function parseSessionEntries(content: string): SessionEntry[] {
       continue;
     }
     const entry = parsed as SessionEntry & { parentId?: string | null };
-    while (entry.parentId && skipped.has(entry.parentId)) entry.parentId = skipped.get(entry.parentId) ?? null;
+    // Bounded: skipped lines that point at each other must not loop.
+    for (let hops = skipped.size; hops > 0 && entry.parentId && skipped.has(entry.parentId); hops--) entry.parentId = skipped.get(entry.parentId) ?? null;
     entries.push(entry);
   }
   return entries;
