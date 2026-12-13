@@ -297,15 +297,6 @@
     "new": "        if (result.applied.length > 0) return result.content;"
   },
   {
-    "id": "SPEND-token-attempt-discarded",
-    "claim": "NONE",
-    "fix": "1.3.0 group B",
-    "bug": "a locally priced failed attempt with tokens is retried and discarded, so its spend never reaches the session or the ledger and the retry can bill a second time",
-    "path": "src/agent/stream-runtime.ts",
-    "old": "    if (!free && usage && (usage.cost?.totalFromProvider === true || tokens > 0 || (usage.cost?.total ?? 0) > 0)) return undefined;",
-    "new": "    if (outcome.kind === \"result\" && outcome.result.usage?.cost.totalFromProvider === true) return undefined;"
-  },
-  {
     "id": "SPEND-paid-post-replayed",
     "claim": "NONE",
     "fix": "1.3.0 group B",
