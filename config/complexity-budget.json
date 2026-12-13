@@ -11,7 +11,7 @@
     "src/tools/subagent-tool.ts": 725,
     "src/ui/activity-line.ts": 517,
     "src/ui/chat-view.ts": 1059,
-    "src/ui/transcript-view.ts": 643
+    "src/ui/transcript-view.ts": 639
   },
   "mutableState": {
     "src/deprecations.ts": 1,

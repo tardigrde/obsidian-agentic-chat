@@ -339,6 +339,29 @@ describe("capability cache file", () => {
     expect(thinkingChoices(gatewayConfig("deepseek-r1"))).not.toEqual(["default", "high"]);
   });
 
+  it("re-probes a version 3 cache file (1.2.0 answers kept the pre-#612 meaning)", async () => {
+    const v3 = JSON.stringify({
+      version: 3,
+      entries: {
+        [`openai-compatible|${BASE}|reasoner`]: {
+          fetchedAt: Date.now(),
+          found: true,
+          capabilities: { reasoning: "no", sources: { reasoning: "LM Studio /api/v1/models" } },
+        },
+      },
+    });
+    const adapter = { exists: async () => true, read: async () => v3, write: async () => undefined };
+    let probes = 0;
+    const fetcher: WebFetcher = async () => {
+      probes += 1;
+      return { status: 404, text: "", headers: {} };
+    };
+    configureCapabilityProbe({ fetcher: () => fetcher, apiKey: () => undefined, adapter: adapter as never, path: "cache.json" });
+    const caps = await refreshCapabilities("openai-compatible", BASE, "reasoner");
+    expect(probes).toBeGreaterThan(0);
+    expect(caps?.reasoning).not.toBe("no");
+  });
+
   it("keeps every answer when two probes finish together and the first write is slow", async () => {
     const gateway = litellmGateway();
     let disk = "";

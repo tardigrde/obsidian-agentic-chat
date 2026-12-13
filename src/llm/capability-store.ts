@@ -45,8 +45,8 @@ interface CacheFile {
   entries: Record<string, Entry>;
 }
 
-/** Bumped when {@link ModelCapabilities} changes shape or the meaning of an answer (3: an on/off list now sets canDisable); an older file is ignored. */
-const CACHE_VERSION = 3;
+/** Bumped when {@link ModelCapabilities} changes shape or the meaning of an answer (3: an on/off list now sets canDisable; 4: v3 answers kept the pre-#612 LM Studio/llama.cpp meanings); an older file is ignored. */
+const CACHE_VERSION = 4;
 export const HIT_TTL_MS = 24 * 60 * 60 * 1000;
 export const MISS_TTL_MS = 60 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 3000;

@@ -90,6 +90,50 @@ describe("text after a tool call in the same message (#593 follow-up)", () => {
     expect(order()).toEqual(expected);
   });
 
+  it("Copy on a split answer copies the full answer text, not only its last fragment", async () => {
+    ui = await mountChatView();
+    const written: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          written.push(text);
+        },
+      },
+    });
+    ui.emit({ type: "agent_start" });
+    ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+    ui.emit({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Reading a:" },
+          { type: "toolCall", id: "r1", name: "read", arguments: { path: "a.md" } },
+          { type: "text", text: "Now b:" },
+          { type: "toolCall", id: "r2", name: "read", arguments: { path: "b.md" } },
+          { type: "text", text: "Done." },
+        ],
+      },
+    });
+    ui.emit({ type: "tool_execution_start", toolCallId: "r1", toolName: "read", args: { path: "a.md" } });
+    ui.emit({ type: "tool_execution_start", toolCallId: "r2", toolName: "read", args: { path: "b.md" } });
+    ui.emit({ type: "tool_execution_end", toolCallId: "r1", isError: false, result: { content: [{ type: "text", text: "ok" }] } });
+    ui.emit({ type: "tool_execution_end", toolCallId: "r2", isError: false, result: { content: [{ type: "text", text: "ok" }] } });
+    ui.emit({ type: "agent_end" });
+    await settle();
+
+    const copy = ui.$$<HTMLButtonElement>("button").find((el) => el.getAttribute("aria-label") === "Copy response");
+    expect(copy).toBeDefined();
+    copy?.click();
+    await settle();
+
+    expect(written.join("\n")).toContain("Reading a:");
+    expect(written.join("\n")).toContain("Now b:");
+    expect(written.join("\n")).toContain("Done.");
+    delete (navigator as { clipboard?: unknown }).clipboard;
+  });
+
   it("after parallel calls it follows the last of them, and the answer's actions stay under the last text", async () => {
     ui = await mountChatView();
     const content = [

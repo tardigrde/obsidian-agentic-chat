@@ -56,5 +56,32 @@
     "path": "src/settings-engine.ts",
     "old": "  return Math.min(field.max, Math.max(field.min, whole));",
     "new": "  return Math.max(field.min, whole);"
+  },
+  {
+    "id": "SETTINGS-base-url-format-mid-typing",
+    "claim": "NONE",
+    "fix": "1.3.0 group E (uncommitted)",
+    "bug": "The Base URL row saves on every keystroke, so typing through .../responses flips the API format mid-edit and the wrong format/URL pair is kept.",
+    "path": "src/settings-tab-models.ts",
+    "old": "      commitOn: \"change\",\n",
+    "new": ""
+  },
+  {
+    "id": "SETTINGS-mcp-nested-unknown-dropped",
+    "claim": "NONE",
+    "fix": "1.3.0 group E (uncommitted)",
+    "bug": "Unknown keys nested in an MCP oauth record are dropped by the heal, so a downgrade followed by a save loses them for good.",
+    "path": "src/mcp/settings.ts",
+    "old": "  return { ...unknownKeys(stored, new Set(Object.keys(healed))), ...healed };",
+    "new": "  return healed;"
+  },
+  {
+    "id": "SETTINGS-proto-key-assignment",
+    "claim": "NONE",
+    "fix": "1.3.0 group E (uncommitted)",
+    "bug": "An unknown __proto__ key is copied by assignment, so it sets the healed settings prototype instead of staying an own key, and the next save drops it.",
+    "path": "src/settings-engine.ts",
+    "old": "    if (!Object.prototype.hasOwnProperty.call(spec, key)) defineOwnValue(out, key, value);",
+    "new": "    if (!Object.prototype.hasOwnProperty.call(spec, key)) out[key] = value;"
   }
 ]

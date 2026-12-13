@@ -95,6 +95,65 @@ describe("TranscriptView approval records", () => {
   });
 });
 
+describe("TranscriptView pending text-after", () => {
+  it("stale text after a call does not land in the next transcript on finishTurn", async () => {
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+
+    const el = document.createElement("div");
+    const view = new TranscriptView(el, host());
+    const stale = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "lead text" },
+        { type: "toolCall", id: "call-1", name: "read", arguments: { path: "a.md" } },
+        { type: "text", text: "STALE-AFTER-TEXT" },
+      ],
+      timestamp: 1,
+    } as unknown as AgentMessage;
+    view.beginAssistantMessage();
+    view.finalizeBubble(stale);
+
+    // Switch to another (empty) session: the pane is rebuilt.
+    view.renderTranscript([]);
+    // A turn in the new session finishes before any assistant message_end
+    // re-derives textAfter (beginRun/endRun drive finishTurn).
+    view.beginRun();
+    view.endRun();
+    await Promise.resolve();
+
+    expect(el.textContent).not.toContain("STALE-AFTER-TEXT");
+  });
+});
+
+describe("TranscriptView user-bubble counter", () => {
+  it("a render failure leaves no pending slot to swallow the next user message", () => {
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+
+    const el = document.createElement("div");
+    const view = new TranscriptView(el, host());
+    const slot = view as unknown as { scrollToBottom?: () => void };
+    // Simulate renderUserMessage failing (it ends by scheduling the scroll).
+    slot.scrollToBottom = () => {
+      throw new Error("render boom");
+    };
+    expect(() => view.renderOutgoingUserMessage("first prompt", [])).toThrow("render boom");
+    delete slot.scrollToBottom;
+
+    view.endUserMessage(message("user", "NEXT-MESSAGE"));
+    expect(el.textContent).toContain("NEXT-MESSAGE");
+  });
+});
+
 describe("TranscriptView scroll scheduling", () => {
   function scrollable(): { view: TranscriptView; el: HTMLElement; frames: FrameRequestCallback[] } {
     const frames: FrameRequestCallback[] = [];

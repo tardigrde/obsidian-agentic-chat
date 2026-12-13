@@ -248,6 +248,7 @@ describe("opencode model id", () => {
   it("keeps opencode providers and maps other ids to opencode-go", () => {
     expect(qualifiedModel("opencode-go/deepseek-v4.1-flash")).toBe("opencode-go/deepseek-v4.1-flash");
     expect(qualifiedModel("opencode/some-model")).toBe("opencode/some-model");
+    expect(qualifiedModel("meta/muse-ember-1.1")).toBe("meta/muse-ember-1.1");
     expect(qualifiedModel("deepseek-v4.1-flash")).toBe("opencode-go/deepseek-v4.1-flash");
     expect(qualifiedModel("deepseek/deepseek-v4.1-flash")).toBe("opencode-go/deepseek-v4.1-flash");
   });

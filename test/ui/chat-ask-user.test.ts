@@ -63,6 +63,44 @@ describe("ask_user card", () => {
     expect(items[record].textContent).toContain("Plan A");
   });
 
+  it("answered ask record sits before the text after the call, not after it", async () => {
+    ui = await mountChatView();
+    ui.emit({ type: "agent_start" });
+    ui.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+    ui.emit({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "text", text: "LEAD-TEXT let me check." },
+          { type: "toolCall", id: "call-1", name: "ask_user", arguments: { question: "Which plan?", choices: ["Plan A"] } },
+          { type: "text", text: "TEXT-AFTER-CALL noted." },
+        ],
+      },
+    });
+    ui.emit({ type: "tool_execution_start", toolCallId: "call-1", toolName: "ask_user", args: { question: "Which plan?", choices: ["Plan A"] } });
+    ui.emit({
+      type: "tool_execution_end",
+      toolCallId: "call-1",
+      isError: false,
+      result: {
+        content: [{ type: "text", text: "User answered: Plan A" }],
+        details: { kind: "ask_user", status: "answered", question: "Which plan?", choices: ["Plan A"], answer: "Plan A" },
+      },
+    });
+    ui.emit({ type: "agent_end" });
+    await settle();
+
+    const items = Array.from(ui.$('[data-ac="messages"]')?.children ?? []);
+    const lead = items.findIndex((el) => el.textContent?.includes("LEAD-TEXT"));
+    const record = items.findIndex((el) => el.getAttribute("data-ac") === "ask-record");
+    const after = items.findIndex((el) => el.textContent?.includes("TEXT-AFTER-CALL"));
+    expect(lead).toBeGreaterThanOrEqual(0);
+    expect(record).toBeGreaterThan(lead);
+    expect(after).toBeGreaterThanOrEqual(0);
+    expect(record).toBeLessThan(after);
+  });
+
   it("Ctrl+Enter sends a typed answer; an empty answer is not sent", async () => {
     await askFolder();
     const input = ui.$<HTMLTextAreaElement>(".agentic-chat-ask-input")!;

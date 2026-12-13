@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
 import { DEFAULT_SETTINGS, mergeSettings, settingsLoadProblems } from "../../../src/settings-schema";
+import { healMcpServerState } from "../../../src/mcp/settings";
 import { isHostAllowedByAllowlist } from "../../../src/tools/web-allowlist";
 
 /**
@@ -66,6 +67,41 @@ describe("a stored number follows the settings-tab range", () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     await tabFor(settings).setControlValue("notifications.costCapUsd", -5);
     expect(settings.notifications.costCapUsd).toBe(0);
+  });
+});
+
+describe("data a newer 1.x wrote survives the load", () => {
+  it("keeps unknown keys nested in an MCP oauth record and knownTools items", () => {
+    const healed = healMcpServerState(
+      {
+        enabled: true,
+        oauth: { clientId: "cid", futureField: "keep-me" },
+        knownTools: [{ name: "search", title: "S", readOnlyHint: true, newFlag: true }],
+        futureTop: 1,
+      } as never,
+      "docs",
+    );
+    expect((healed.oauth as unknown as Record<string, unknown>).futureField).toBe("keep-me");
+    expect((healed.knownTools[0] as unknown as Record<string, unknown>).newFlag).toBe(true);
+
+    const merged = mergeSettings({
+      plugins: {
+        mcpState: {
+          docs: {
+            enabled: true,
+            oauth: { clientId: "cid", newClaim: "keep" },
+            knownTools: [{ name: "search", title: "S", readOnlyHint: false, newFlag: true }],
+            topFuture: 1,
+          },
+        },
+      },
+    } as never);
+    const docs = merged.plugins.mcpState.docs as unknown as Record<string, unknown>;
+    const oauth = docs.oauth as Record<string, unknown>;
+    const tool = (docs.knownTools as Array<Record<string, unknown>>)[0];
+    expect(oauth.newClaim).toBe("keep");
+    expect(tool?.newFlag).toBe(true);
+    expect(docs.topFuture).toBe(1);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   type TextField,
   isFieldSpec,
 } from "./settings-spec";
+import { defineOwnValue } from "./utils/records";
 
 type Json = Record<string, unknown>;
 
@@ -109,7 +110,7 @@ export function healGroup(spec: SettingsGroupSpec, stored: unknown, root: Readon
     out[key] = isFieldSpec(node) ? healField(node, source[key], root) : healGroup(node, source[key], root);
   }
   for (const [key, value] of Object.entries(source)) {
-    if (!Object.prototype.hasOwnProperty.call(spec, key)) out[key] = value;
+    if (!Object.prototype.hasOwnProperty.call(spec, key)) defineOwnValue(out, key, value);
   }
   return out;
 }

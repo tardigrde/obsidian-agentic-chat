@@ -368,6 +368,49 @@ describe("search", () => {
     expect(text).not.toContain("a.md:2");
   });
 
+  it("zero file-name cap must not say no matches when matches exist", async () => {
+    const app = makeApp({
+      files: {
+        "needle-1.md": { content: "" },
+        "needle-2.md": { content: "" },
+        "needle-3.md": { content: "" },
+      },
+    });
+    const { text, details } = await run(getTool(app, "search"), { query: "needle", kind: "files", maxResults: 0 });
+    expect(details).toMatchObject({ fileCount: 3, fileTruncated: true });
+    expect(text).toContain("File name matches (3, first 0 shown");
+    expect(text).not.toContain("No file name matches.");
+  });
+
+  it("negative file-name cap shows no file names", async () => {
+    const app = makeApp({
+      files: {
+        "needle-1.md": { content: "" },
+        "needle-2.md": { content: "" },
+        "needle-3.md": { content: "" },
+        "needle-4.md": { content: "" },
+      },
+    });
+    const { text, details } = await run(getTool(app, "search"), { query: "needle", kind: "files", maxResults: -1 });
+    expect(details).toMatchObject({ fileCount: 4, fileTruncated: true });
+    expect(text).not.toContain("needle-1.md");
+    expect(text).not.toContain("needle-2.md");
+    expect(text).not.toContain("needle-3.md");
+  });
+
+  it("search caps are clamped (negative file cap and huge content cap)", async () => {
+    const files: Record<string, FileSpec> = {};
+    for (let index = 0; index < 1100; index += 1) {
+      files[`n-${String(index).padStart(4, "0")}-needle.md`] = { content: "needle" };
+    }
+    const app = makeApp({ files });
+    const huge = await run(getTool(app, "search"), { query: "needle", kind: "content", maxMatches: 1_000_000_000 });
+    // A vault larger than any sane match cap: an unbounded cap returns all 1100.
+    expect(huge.details.contentCount as number).toBeLessThanOrEqual(1000);
+    const negative = await run(getTool(app, "search"), { query: "needle", kind: "files", maxResults: -1 });
+    expect(negative.text).not.toContain("n-0000-needle.md");
+  });
+
   it("a vault-wide content search (no folder given) never returns text from an ignored note", async () => {
     const app = makeApp({
       files: {

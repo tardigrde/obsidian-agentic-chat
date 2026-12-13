@@ -32,7 +32,7 @@ export async function searchVault(
   const includeContent = kind === "both" || kind === "content";
 
   const fileResults = includeFiles
-    ? findVaultFiles(app, isIgnored, query, rootPath, params.maxResults ?? 100, {
+    ? findVaultFiles(app, isIgnored, query, rootPath, normalizeSearchCap(params.maxResults), {
         regex: params.regex,
         caseSensitive: params.caseSensitive,
       })
@@ -41,7 +41,7 @@ export async function searchVault(
     ? await searchVaultContent(app, isIgnored, query, rootPath, {
         caseSensitive: params.caseSensitive,
         regex: params.regex,
-        maxMatches: params.maxMatches ?? 100,
+        maxMatches: normalizeSearchCap(params.maxMatches),
       })
     : emptyContentSearch();
 
@@ -54,6 +54,21 @@ export async function searchVault(
     contentCount: contentResults.matches.length,
     contentTruncated: contentResults.truncated,
   }, "vault_inspect");
+}
+
+const MAX_SEARCH_CAP = 1000;
+
+/** One cap rule for both search kinds: undefined is 100, NaN is 0, else clamped to [0, 1000]. */
+function normalizeSearchCap(value: number | undefined): number {
+  if (value === undefined) return 100;
+  if (Number.isNaN(value)) return 0;
+  return Math.min(Math.max(0, Math.trunc(value)), MAX_SEARCH_CAP);
+}
+
+/** What to tell the model when a cap cut the results: at the maximum, raising it does nothing. */
+function moreHint(cap: "maxResults" | "maxMatches", shown: number): string {
+  if (shown >= MAX_SEARCH_CAP) return "narrow the query";
+  return cap === "maxResults" ? "raise maxResults for more" : "raise maxMatches or narrow the query";
 }
 
 function normalizeSearchKind(kind: string | undefined): SearchKind {
@@ -90,7 +105,7 @@ async function searchVaultContent(
 ): Promise<{ matches: GrepMatch[]; truncated: boolean }> {
   const matches: GrepMatch[] = [];
   // Look for one match past the cap: hitting the cap exactly is not truncation.
-  const limit = Number.isNaN(options.maxMatches) ? 0 : Math.max(0, Math.trunc(options.maxMatches));
+  const limit = options.maxMatches;
   const wanted = limit + 1;
   for (const file of getSearchableFiles(app, rootPath, isIgnored)) {
     const content = await app.vault.cachedRead(file);
@@ -122,16 +137,16 @@ function formatSearchResults(options: {
   const sections: string[] = [];
   if (options.kind === "both" || options.kind === "files") {
     const fileText = options.fileResults.matches.length === 0
-      ? "No file name matches."
-      : options.fileResults.matches.join("\n");
+      ? (options.fileResults.truncated ? "[File results truncated.]" : "No file name matches.")
+      : options.fileResults.matches.join("\n") + (options.fileResults.truncated ? "\n\n[File results truncated.]" : "");
     sections.push(
       [
         `File name matches (${options.fileResults.count}, ${
           options.fileResults.truncated
-            ? `first ${options.fileResults.matches.length} shown; raise maxResults for more`
+            ? `first ${options.fileResults.matches.length} shown; ${moreHint("maxResults", options.fileResults.matches.length)}`
             : "all shown"
         }):`,
-        options.fileResults.truncated ? `${fileText}\n\n[File results truncated.]` : fileText,
+        fileText,
       ].join("\n"),
     );
   }
@@ -139,7 +154,7 @@ function formatSearchResults(options: {
     sections.push(
       [
         options.contentResults.truncated
-          ? `Content matches (first ${options.contentResults.matches.length} shown; more exist: raise maxMatches or narrow the query):`
+          ? `Content matches (first ${options.contentResults.matches.length} shown; more exist: ${moreHint("maxMatches", options.contentResults.matches.length)}):`
           : `Content matches (${options.contentResults.matches.length}, all shown):`,
         formatGrepMatches(options.contentResults.matches, options.contentResults.truncated),
       ].join("\n"),
