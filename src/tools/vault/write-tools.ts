@@ -95,13 +95,7 @@ export function createEditTool(
         // A batch that only partly applies refuses whole: the approval card carries
         // no diff for it, so the user cannot review a partial change (V2).
         // The reason names no file text (the edit result's "closest line" hints quote the note).
-        if (result.failed.length > 0) {
-          const kinds = [...new Set(result.failed.map((failure) => editFailureKind(failure.error)))].join("; ");
-          return result.applied.length === 0
-            ? `None of the ${edits.length} edit(s) can be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`
-            : `${result.failed.length} of ${edits.length} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`;
-        }
-        return null;
+        return result.failed.length > 0 ? editBatchRefusal(path, edits.length, result) : null;
       } catch (error) {
         return errorMessage(error);
       }
@@ -109,17 +103,19 @@ export function createEditTool(
     execute: async (_id, params) => {
       normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
-      // Partial-apply: edits that match are applied, failures are reported per-edit
-      // so one bad oldText no longer sinks the whole batch. The result is captured
-      // from the atomic process() transform, which gives us the live file content.
+      // All or nothing, on the live content inside the atomic process() transform:
+      // the note can change after the precheck (the approval card waits), and a
+      // batch that then only partly applies writes nothing (V2). A batch where
+      // nothing matches writes nothing either; its result lists every failure.
       let before = "";
       let result: EditApplyResult | undefined;
       await app.vault.process(file, (content) => {
         before = content;
         result = applyExactEditsPartial(content, params.edits);
-        return result.content;
+        return result.failed.length > 0 ? content : result.content;
       });
       if (!result) throw new Error("Edit could not be applied.");
+      if (result.failed.length > 0 && result.applied.length > 0) throw new Error(editBatchRefusal(path, params.edits.length, result));
       memo?.invalidate(path);
       return editToolMessage(path, params.edits.length, result, before);
     },
@@ -133,6 +129,14 @@ export function createEditTool(
  * strings is redacted downstream by `redactAuditResult`.
  * When `before` is provided, a concise diff summary is appended so the model
  * can see what changed without issuing a separate read. */
+/** Why a batch with a failing edit is refused. It names no file text (failure hints quote the note). */
+function editBatchRefusal(path: string, total: number, result: EditApplyResult): string {
+  const kinds = [...new Set(result.failed.map((failure) => editFailureKind(failure.error)))].join("; ");
+  return result.applied.length === 0
+    ? `None of the ${total} edit(s) can be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`
+    : `${result.failed.length} of ${total} edit(s) cannot be applied to ${path}: ${kinds}. Read the file again, then fix the edits and retry.`;
+}
+
 export function editToolMessage(
   path: string,
   total: number,

@@ -878,30 +878,20 @@ describe("edit — audit details", () => {
     expect(details.failed).toEqual([]);
   });
 
-  it("captures per-edit failures (and the edit that did apply) in a mixed batch", async () => {
+  it("refuses a mixed batch whole: nothing is written, and the reason quotes no file text", async () => {
     const app = makeApp({ files: { "Note.md": { content: "alpha beta gamma\n" } } });
 
-    const { text, details } = await run(editTool(app), {
-      path: "Note.md",
-      edits: [
-        { oldText: "alpha", newText: "ALPHA" },
-        { oldText: "delta", newText: "DELTA" },
-      ],
-    });
-
-    expect(text).toMatch(/Applied 1 of 2/);
-    const applied = details.applied as Array<Record<string, unknown>>;
-    const failed = details.failed as Array<Record<string, unknown>>;
-    expect(applied).toHaveLength(1);
-    expect(applied[0]).toMatchObject({ oldText: "alpha", newText: "ALPHA" });
-    expect(failed).toHaveLength(1);
-    expect(failed[0]).toMatchObject({ oldText: "delta", newText: "DELTA" });
-    expect(typeof failed[0]?.error).toBe("string");
-    expect(failed[0]?.error).toMatch(/oldText was not found/);
-    expect(details.editCount).toBe(1);
-    expect(details.failedCount).toBe(1);
+    await expect(
+      run(editTool(app), {
+        path: "Note.md",
+        edits: [
+          { oldText: "alpha", newText: "ALPHA" },
+          { oldText: "delta", newText: "DELTA" },
+        ],
+      }),
+    ).rejects.toThrow(/1 of 2 edit\(s\) cannot be applied to Note\.md/);
+    expect(await app.vault.cachedRead(app.vault.getAbstractFileByPath("Note.md") as TFile)).toBe("alpha beta gamma\n");
   });
-
   it("captures every failure with no applied edits", async () => {
     const app = makeApp({ files: { "Note.md": { content: "alpha beta gamma\n" } } });
 

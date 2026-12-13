@@ -199,6 +199,32 @@ describe("tool precheck and execute agree", () => {
       expect(JSON.stringify(vault.getAllLoadedFiles?.().map((f: { path: string }) => f.path).sort())).toBe(before);
     });
   }
+
+  it("edit refuses a mixed batch at execute when the note changed after the precheck, and writes nothing", async () => {
+    const { tools, vault } = await setup();
+    const args = {
+      path: "a.md",
+      edits: [
+        { oldText: "hello", newText: "bye" },
+        { oldText: "world", newText: "earth" },
+      ],
+    };
+    // Both edits match at precheck time, so the approval card can be shown.
+    expect(await precheckOf(tools, "edit")?.(args)).toBeNull();
+    // The user edits the note while the card waits: "world" is gone.
+    await vault.modify(vault.getAbstractFileByPath("a.md") as TFile, "hello changed");
+    const run = tools.find((t) => t.name === "edit")!;
+    let thrown: unknown;
+    try {
+      await run.execute("c", args as never);
+    } catch (error) {
+      thrown = error;
+    }
+    // No partial write: the live content is exactly what the user left.
+    expect(vault.contentOf("a.md")).toBe("hello changed");
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain("1 of 2 edit(s) cannot be applied to a.md");
+  });
 });
 
 describe("tool precheck: the tools that had none (#593)", () => {
