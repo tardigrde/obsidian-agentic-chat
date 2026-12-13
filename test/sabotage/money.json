@@ -43,17 +43,17 @@
     "id": "MONEY-child-cost-nan",
     "claim": "NONE",
     "bug": "a stored non-number child cost becomes NaN and defeats the cap",
-    "path": "src/agent/session-usage.ts",
-    "old": "const cost = Number.isFinite(childUsage.costUsd) ? (childUsage.costUsd as number) : 0;",
-    "new": "const cost = typeof childUsage.costUsd === \"number\" ? (childUsage.costUsd as number) : 0;"
+    "path": "src/agent/usage.ts",
+    "old": "const finite = (value: unknown): number => (typeof value === \"number\" && Number.isFinite(value) ? value : 0);",
+    "new": "const finite = (value: unknown): number => (typeof value === \"number\" ? value : 0);"
   },
   {
     "id": "MONEY-child-output-as-input",
     "claim": "NONE",
     "bug": "child output tokens counted as input",
-    "path": "src/agent/session-usage.ts",
-    "old": "      output: childUsage.output ?? 0,",
-    "new": "      output: childUsage.input ?? 0,"
+    "path": "src/agent/usage.ts",
+    "old": "  usage.output = finite(child.output);",
+    "new": "  usage.output = finite(child.input);"
   },
   {
     "id": "MONEY-total-cap-boundary",

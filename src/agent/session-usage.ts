@@ -1,16 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import { getCompactedUsage } from "./compaction";
-import { addUsage, emptyUsage, sumAssistantUsage } from "./usage";
+import { addUsage, emptyUsage, fromChildUsage, sumAssistantUsage, type ChildUsage } from "./usage";
 import { messageText, parseSubagentReport } from "./subagent-reports";
-
-/** Child usage as the subagent tool persists it on each child (`details.children[].usage`). */
-interface PersistedChildUsage {
-  input?: number;
-  output?: number;
-  totalTokens?: number;
-  costUsd?: number;
-}
 
 /**
  * Usage of the subagent dispatches recorded in the transcript: each dispatch's
@@ -42,18 +34,8 @@ export function subagentDetailsUsage(details: unknown): Usage | undefined {
   const shaped = details as { kind?: string; children?: unknown } | undefined;
   if (shaped?.kind !== "subagent" || !Array.isArray(shaped.children)) return undefined;
   const usage = emptyUsage();
-  for (const child of shaped.children as Array<{ usage?: PersistedChildUsage } | null>) {
-    const childUsage = child?.usage;
-    if (!childUsage) continue;
-    const cost = Number.isFinite(childUsage.costUsd) ? (childUsage.costUsd as number) : 0;
-    addUsage(usage, {
-      input: childUsage.input ?? 0,
-      output: childUsage.output ?? 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: childUsage.totalTokens ?? 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
-    });
+  for (const child of shaped.children as Array<{ usage?: Partial<ChildUsage> } | null>) {
+    if (child?.usage) addUsage(usage, fromChildUsage(child.usage));
   }
   return usage;
 }

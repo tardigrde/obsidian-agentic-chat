@@ -12,6 +12,43 @@ export function emptyUsage(): Usage {
   };
 }
 
+/**
+ * A child agent's usage as it is stored: on the dispatch result's children, in a
+ * report header, and in a stopped-child problem. One shape for all three (#627).
+ */
+export interface ChildUsage {
+  input: number;
+  output: number;
+  totalTokens: number;
+  costUsd: number;
+  /** A subset of `output`; absent when the provider did not report it. */
+  reasoning?: number;
+}
+
+const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+/** The stored shape of a child's summed usage. */
+export function toChildUsage(usage: Usage): ChildUsage {
+  return {
+    input: usage.input ?? 0,
+    output: usage.output ?? 0,
+    totalTokens: usage.totalTokens ?? 0,
+    costUsd: usage.cost?.total ?? 0,
+    ...(Number.isFinite(usage.reasoning) ? { reasoning: usage.reasoning } : {}),
+  };
+}
+
+/** A stored child usage back as `Usage`; a missing or malformed number counts as 0, reasoning stays unknown. */
+export function fromChildUsage(child: Partial<ChildUsage>): Usage {
+  const usage = emptyUsage();
+  usage.input = finite(child.input);
+  usage.output = finite(child.output);
+  usage.totalTokens = finite(child.totalTokens);
+  usage.cost.total = finite(child.costUsd);
+  if (Number.isFinite(child.reasoning)) usage.reasoning = child.reasoning;
+  return usage;
+}
+
 /** Add `from` into `into` field-by-field. Local providers may omit cost entirely. */
 export function addUsage(into: Usage, from: Usage): void {
   into.input += from.input ?? 0;
@@ -19,6 +56,9 @@ export function addUsage(into: Usage, from: Usage): void {
   into.cacheRead += from.cacheRead ?? 0;
   into.cacheWrite += from.cacheWrite ?? 0;
   into.totalTokens += from.totalTokens ?? 0;
+  // A subset of `output`, reported by some providers only: stays unknown until one reports it.
+  // Stored JSONL is not validated, so only a finite number counts.
+  if (Number.isFinite(from.reasoning)) into.reasoning = (into.reasoning ?? 0) + (from.reasoning as number);
   if (from.cost) {
     into.cost.input += from.cost.input ?? 0;
     into.cost.output += from.cost.output ?? 0;

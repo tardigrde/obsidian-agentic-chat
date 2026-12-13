@@ -184,6 +184,7 @@ export function formatDetailedUsage(usage: Usage, options: DetailedUsageOptions 
     ["Cache read", formatTokenCount(usage.cacheRead ?? 0)],
     ["Cache write", formatTokenCount(usage.cacheWrite ?? 0)],
     ["Output tokens", formatTokenCount(usage.output ?? 0)],
+    ...(usage.reasoning === undefined ? [] : [["Reasoning tokens", `${formatTokenCount(usage.reasoning)} (part of output, where the provider reports it)`] as [string, string]]),
     [
       "Prompt cache hit",
       cacheHit === null ? "not available yet" : `${cacheHit}% of prompt tokens in this session`,

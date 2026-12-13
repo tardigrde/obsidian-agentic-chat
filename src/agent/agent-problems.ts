@@ -4,7 +4,7 @@ import type { SessionEntry } from "../session/jsonl";
 import type { SubagentDetails, SubagentReport } from "../tools/subagent-tool";
 import { collectCompactedChildRuns } from "./compaction";
 import { messageText, parseSubagentReport, subagentRunKey } from "./subagent-reports";
-import { addUsage, emptyUsage } from "./usage";
+import { addUsage, emptyUsage, fromChildUsage, type ChildUsage } from "./usage";
 
 /**
  * Problems the agent ran into, kept in the session file as `agent_problem`
@@ -25,7 +25,7 @@ export interface StoppedChildProblem {
   toolCallId: string;
   childId: string;
   agent: string;
-  usage?: { input: number; output: number; totalTokens: number; costUsd: number };
+  usage?: ChildUsage;
   summary?: string;
 }
 
@@ -89,17 +89,7 @@ export function stoppedChildrenUsage(problems: readonly AgentProblem[], messages
   const compacted = new Set(collectCompactedChildRuns(messages).map((run) => subagentRunKey(run.toolCallId, run.childId)));
   for (const problem of unreportedStoppedChildren(problems, messages)) {
     if (compacted.has(subagentRunKey(problem.toolCallId, problem.childId))) continue;
-    const { usage } = problem;
-    if (!usage) continue;
-    const cost = Number.isFinite(usage.costUsd) ? usage.costUsd : 0;
-    addUsage(total, {
-      input: usage.input || 0,
-      output: usage.output || 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: usage.totalTokens || 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
-    });
+    if (problem.usage) addUsage(total, fromChildUsage(problem.usage));
   }
   return total;
 }
