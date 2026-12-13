@@ -370,6 +370,48 @@ describe("AgentStreamRuntime", () => {
     expect(notified).toEqual(["notice-model:reasoning"]);
   });
 
+
+
+  it("a Retry-After on a successful 200 does not set the retry wait for a later stream error", async () => {
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = (model, _context, options) => {
+      calls += 1;
+      const inner = stream();
+      const first = calls === 1;
+      if (first) {
+        // pi-ai calls onResponse for the 200 that starts the stream, before the body errors.
+        void options?.onResponse?.({ status: 200, headers: { "retry-after": "60" } } as never, model);
+      }
+      queueMicrotask(() => {
+        const base = {
+          role: "assistant" as const,
+          content: [],
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          timestamp: Date.now(),
+        };
+        if (first) {
+          inner.end({ ...base, stopReason: "error", errorMessage: "503: Service Unavailable" } as never);
+        } else {
+          const done = { ...base, content: [{ type: "text", text: "recovered" }], stopReason: "stop" as const };
+          inner.push({ type: "done", reason: "stop", message: done } as never);
+          inner.end(done as never);
+        }
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const { waitedMs } = await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", maxRetries: 2 });
+      return await outer.result();
+    });
+    expect(calls).toBe(2);
+    // The plain ~500 ms backoff, not the unrelated 60 s header from the 200.
+    expect(waitedMs).toBeLessThan(5_000);
+  });
+
   it("sends a Responses model through the proxy asking for one JSON answer (#587)", async () => {
     proxied.requests.length = 0;
     const runtime = new AgentStreamRuntime({

@@ -13,6 +13,7 @@ import { MUTATING_TOOLS } from "./tools/tool-contracts";
 import { isShippedSystemPrompt } from "./agent/past-default-prompts";
 import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
 import { isRecord } from "./utils/records";
+import { noticeSafeUrl } from "./utils/url";
 import type { PluginSettings } from "./plugins/settings";
 import type { McpSettings } from "./mcp/settings";
 import type { WebSearchProvider } from "./tools/web-search";
@@ -22,7 +23,7 @@ import type { ObservabilitySettings } from "./observability/settings";
 import { CURRENT_SETTINGS_VERSION, type FieldSpec, type NoExtraKeys, SETTINGS_SPEC, type SpecOf } from "./settings-spec";
 import { defaultsFrom, fieldAt, healGroup, storedValueProblems } from "./settings-engine";
 
-export { CURRENT_SETTINGS_VERSION };
+export { CURRENT_SETTINGS_VERSION, noticeSafeUrl };
 
 export const THINKING_LEVELS: ThinkingChoice[] = THINKING_CHOICE_ORDER;
 
@@ -187,23 +188,6 @@ export function settingsVersionOf(stored: unknown): number {
   const version = stored.settingsVersion;
   if (typeof version !== "number" || !Number.isFinite(version)) return 1;
   return Math.trunc(version);
-}
-
-/**
- * A URL safe to put in a user-visible notice: drop userinfo, query, and hash,
- * which can carry credentials or tokens. The host and path still identify it.
- */
-export function noticeSafeUrl(value: string): string {
-  try {
-    const url = new URL(value);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
-    return url.toString();
-  } catch {
-    return "(invalid URL)";
-  }
 }
 
 type SettingsMigration = (stored: Record<string, unknown>) => Record<string, unknown>;

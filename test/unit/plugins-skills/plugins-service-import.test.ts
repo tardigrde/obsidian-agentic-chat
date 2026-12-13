@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { PluginService } from "../../../src/plugins/service";
@@ -387,13 +387,74 @@ describe("PluginService.installFromSource", () => {
     }));
     await expect(networkFailure.fetchBytes("https://example.com/a.tgz")).rejects.toThrow("offline");
 
-    const oversized = createImportBytesFetcher(async () => ({
-      status: 200,
-      bytes: new ArrayBuffer(0),
-      headers: { "content-length": String(999_999_999) },
-    }));
+    const oversized = createImportBytesFetcher(async () => {
+      const headers: Record<string, string> = { "content-length": String(999_999_999) };
+      return { status: 200, bytes: new ArrayBuffer(0), headers };
+    });
     await expect(oversized.fetchBytes("https://example.com/a.tgz")).rejects.toThrow(/byte limit/);
   });
+
+  it("import download settles with a timeout when the server stalls", async () => {
+    const { createImportBytesFetcher } = await import("../../../src/plugins/import/url-source");
+    vi.useFakeTimers();
+    try {
+      const fetcher = createImportBytesFetcher(() => new Promise<never>(() => undefined));
+      const outcome = fetcher.fetchBytes("https://example.com/a.tgz").then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await vi.advanceTimersByTimeAsync(600_000);
+      const settled = await Promise.race([outcome, Promise.resolve("pending")]);
+      expect(settled).toBe("rejected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("import passes an abort signal to the binary fetcher and aborts it on timeout", async () => {
+    const { createImportBytesFetcher } = await import("../../../src/plugins/import/url-source");
+    let seenSignal: AbortSignal | undefined;
+    const binaryFetcher = (async (...args: unknown[]) => {
+      const request = args[0] as { signal?: AbortSignal };
+      seenSignal = (args[1] as AbortSignal | undefined) ?? request.signal;
+      return new Promise<never>(() => undefined);
+    }) as unknown as Parameters<typeof createImportBytesFetcher>[0];
+    vi.useFakeTimers();
+    try {
+      const fetcher = createImportBytesFetcher(binaryFetcher);
+      const pending = fetcher.fetchBytes("https://example.com/a.tgz");
+      void pending.catch(() => undefined);
+      await Promise.resolve();
+      expect(seenSignal).toBeInstanceOf(AbortSignal);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(seenSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("import download rejects on caller abort and aborts the fetcher signal", async () => {
+    const { createImportBytesFetcher } = await import("../../../src/plugins/import/url-source");
+    let seenSignal: AbortSignal | undefined;
+    const binaryFetcher = (async (_request: unknown, signal?: AbortSignal) => {
+      seenSignal = signal;
+      return new Promise<never>(() => undefined);
+    }) as unknown as Parameters<typeof createImportBytesFetcher>[0];
+    const fetcher = createImportBytesFetcher(binaryFetcher);
+    const controller = new AbortController();
+    const outcome = fetcher.fetchBytes("https://example.com/a.tgz", controller.signal).then(
+      () => "resolved",
+      (error: unknown) => `rejected:${error instanceof Error ? error.message : String(error)}`,
+    );
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+    controller.abort();
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    const settled = await Promise.race([outcome, Promise.resolve("pending")]);
+    expect(settled).toBe("rejected:Aborted.");
+    expect(seenSignal?.aborted).toBe(true);
+  });
+
 });
 
 describe("built-in skills are served from code (U4 #12)", () => {

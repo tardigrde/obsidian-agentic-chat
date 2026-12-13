@@ -11,7 +11,7 @@
     "id": "SETTINGS-notice-leaks-url-query",
     "claim": "NONE",
     "bug": "An MCP server URL's query string, often an API token, is shown in the one-time upgrade notice instead of being stripped.",
-    "path": "src/settings-schema.ts",
+    "path": "src/utils/url.ts",
     "old": "    url.username = \"\";\n    url.password = \"\";\n    url.search = \"\";\n    url.hash = \"\";",
     "new": "    url.username = \"\";\n    url.password = \"\";\n    url.hash = \"\";"
   },

@@ -36,6 +36,13 @@ describe("error-classifier", () => {
     expect(getRetryAfterMsFromHeaders({})).toBeUndefined();
   });
 
+  it("honors Retry-After-Ms (milliseconds) before Retry-After", () => {
+    expect(getRetryAfterMsFromHeaders({ "retry-after-ms": "5000" })).toBe(5000);
+    expect(getRetryAfterMsFromHeaders({ "Retry-After-Ms": "2500" })).toBe(2500);
+    expect(getRetryAfterMsFromHeaders({ "retry-after-ms": "5000", "retry-after": "2" })).toBe(5000);
+    expect(classifyHttpResponse(429, { "retry-after-ms": "5000" }, "").retryAfterMs).toBe(5000);
+  });
+
   it("classifies 429 and 503 as transient retryable", () => {
     expect(classifyHttpResponse(429, {}, "Too Many Requests").retryable).toBe(true);
     expect(classifyHttpResponse(429, {}, "Too Many Requests").class).toBe("transient");
@@ -153,6 +160,32 @@ describe("error-classifier", () => {
 });
 
 describe("retryTransientStatus", () => {
+  it("honors abort on a zero Retry-After wait and during a long wait", async () => {
+    // Zero wait: abort lands before the wait (the send itself aborts), so the loop must not send again.
+    const zero = new AbortController();
+    let zeroSends = 0;
+    const zeroSend = async () => {
+      zeroSends += 1;
+      zero.abort();
+      return zeroSends === 1 ? { status: 429, headers: { "Retry-After": "0" } } : { status: 200 };
+    };
+    await expect(retryTransientStatus(zeroSend, { delaysMs: [1_000], signal: zero.signal })).rejects.toThrow(/Aborted/);
+    expect(zeroSends).toBe(1);
+
+    // Long wait: abort during a 30 s Retry-After wait stops the loop before the next send.
+    const long = new AbortController();
+    let longSends = 0;
+    const longSend = async () => {
+      longSends += 1;
+      long.abort();
+      return longSends === 1 ? { status: 429, headers: { "Retry-After": "30" } } : { status: 200 };
+    };
+    await expect(
+      retryTransientStatus(longSend, { delaysMs: [1_000], maxRetryAfterMs: 30_000, signal: long.signal }),
+    ).rejects.toThrow(/Aborted/);
+    expect(longSends).toBe(1);
+  });
+
   it("waits the caller's delay, lets Retry-After replace it up to the caller's cap, and stops on success", async () => {
     vi.useFakeTimers();
     try {

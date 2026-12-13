@@ -229,6 +229,7 @@ export class McpHttpClient {
     this.nextId += 1;
     try {
       const response = await this.post({ jsonrpc: JSON_RPC, id, method, params }, signal);
+      if (method === "tools/call") retryOnTerminatedSession = false; // accepted, maybe running: never sent again (a 401/404 on the POST is before this)
       const parsed = await this.parseOrResumeResponse<T>(response, id, signal);
       if ("error" in parsed) {
         const message = `MCP ${this.server.name} ${method} failed: ${parsed.error.message ?? "JSON-RPC error"}`;
@@ -337,6 +338,7 @@ export class McpHttpClient {
         const hint = auth ? ` (${auth})` : "";
         return `MCP ${this.server.name} request failed (HTTP ${response.status})${hint}.`;
       },
+      body.method === "tools/call" ? 0 : 2, // Never auto-retry tools/call: it may already have run under this one approval.
     );
   }
 
@@ -366,12 +368,9 @@ export class McpHttpClient {
   }
 
   private async fetchWithRetry(
-    doFetch: () => Promise<WebHttpResponse>,
-    signal: AbortSignal | undefined,
-    statusZeroMessage: (response: WebHttpResponse) => string,
-    httpErrorMessage: (response: WebHttpResponse) => string,
+    doFetch: () => Promise<WebHttpResponse>, signal: AbortSignal | undefined,
+    statusZeroMessage: (response: WebHttpResponse) => string, httpErrorMessage: (response: WebHttpResponse) => string, maxRetries = 2,
   ): Promise<WebHttpResponse> {
-    const maxRetries = 2;
     let attempt = 0;
     while (true) {
       let response: WebHttpResponse;

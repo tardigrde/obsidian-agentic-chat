@@ -54,9 +54,9 @@ export function agentContextOverheadTokens(
   }, counter);
 }
 
-/** Whether any assistant turn in the transcript was billed by the provider. */
-export function hasBilledTurn(messages: readonly AgentMessage[]): boolean {
-  return messages.some((m) => m.role === "assistant" && m.usage?.cost.totalFromProvider === true);
+/** True when some turn on this exact provider, model, and API already recorded a cost. */
+export function hasCountedCostForModel(messages: readonly AgentMessage[], model: { provider: string; id: string; api: string }): boolean {
+  return messages.some((m) => m.role === "assistant" && m.provider === model.provider && m.model === model.id && m.api === model.api && (m.usage?.cost?.totalFromProvider === true || (m.usage?.cost?.total ?? 0) > 0));
 }
 
 export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {

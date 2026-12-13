@@ -16,6 +16,7 @@ import { showNotice } from "./notifications";
  */
 export class InstallPluginModal extends Modal {
   private status!: HTMLElement;
+  private importAbort: AbortController | undefined;
 
   constructor(
     app: App,
@@ -83,12 +84,19 @@ export class InstallPluginModal extends Modal {
       return;
     }
     this.setStatus(`Resolving ${url}…`, "working");
+    this.importAbort?.abort();
+    const controller = new AbortController();
+    this.importAbort = controller;
     try {
-      const result = await this.pluginService.installFromSource(url);
+      const result = await this.pluginService.installFromSource(url, undefined, controller.signal);
       this.onInstalled(result);
       this.close();
     } catch (error) {
-      this.setStatus(errorMessage(error), "error");
+      // A deliberate abort (modal closed, or a newer install started) is not
+      // an error to show; the newer install owns the status line.
+      if (!controller.signal.aborted) this.setStatus(errorMessage(error), "error");
+    } finally {
+      if (this.importAbort === controller) this.importAbort = undefined;
     }
   }
 
@@ -195,6 +203,8 @@ export class InstallPluginModal extends Modal {
   }
 
   onClose(): void {
+    this.importAbort?.abort();
+    this.importAbort = undefined;
     this.contentEl.empty();
   }
 }

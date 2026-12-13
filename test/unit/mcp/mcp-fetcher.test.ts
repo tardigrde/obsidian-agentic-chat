@@ -371,6 +371,60 @@ describe("fetchHttpsViaHttpProxy (tunnel path)", () => {
     delete (window as unknown as { require?: unknown }).require;
   });
 
+  it("does not call the fetcher when the signal is already aborted", async () => {
+    let calls = 0;
+    const fetcher: WebFetcher = async () => {
+      calls += 1;
+      return { status: 200, text: "", headers: {} };
+    };
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      fetchWithMcpTimeout(fetcher, { url: "https://mcp.example.com/rpc" }, "test", controller.signal),
+    ).rejects.toThrow(/Aborted/);
+    expect(calls).toBe(0);
+  });
+
+  it("a pre-aborted signal starts no fetcher work and orphans no rejecting promise", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      let calls = 0;
+      const fetcher: WebFetcher = async (_request, signal) => {
+        calls += 1;
+        if (signal?.aborted) throw new Error("Aborted.");
+        return { status: 200, text: "", headers: {} };
+      };
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        fetchWithMcpTimeout(fetcher, { url: "https://mcp.example.com/rpc" }, "test", controller.signal),
+      ).rejects.toThrow(/Aborted/);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      expect(calls).toBe(0);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("the MCP timeout aborts the signal handed to the fetcher", async () => {
+    // No caller signal: a timeout must still cancel the request the fetcher was
+    // given, so a retry cannot overlap a hung first try.
+    let seenSignal: AbortSignal | undefined;
+    const fetcher: WebFetcher = (_request, signal) => {
+      seenSignal = signal;
+      return new Promise(() => undefined);
+    };
+    await expect(
+      fetchWithMcpTimeout(fetcher, { url: "https://mcp.example.com/rpc" }, "test", undefined, 20),
+    ).rejects.toThrow(/timed out/);
+    expect(seenSignal?.aborted).toBe(true);
+  });
+
   it("rejects immediately when aborted mid-flight even if the fetcher ignores signal", async () => {
     vi.useFakeTimers();
     try {
