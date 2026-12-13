@@ -43,7 +43,7 @@ const piAiMobileEntry = {
       loader: "js",
       resolveDir: process.cwd(),
       contents: `
-        export { createModels, createProvider } from ${JSON.stringify(path.join(piAiDistDir, "models.js"))};
+        export { calculateCost, createModels, createProvider } from ${JSON.stringify(path.join(piAiDistDir, "models.js"))};
         export {
           EventStream,
           AssistantMessageEventStream,
