@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { TFile, TFolder, type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { AgentToolCallController, type ToolApprovalRequest } from "../../../src/agent/tool-call-controller";
-import { SubagentRegistry } from "../../../src/tools/subagent-tool";
+import { SubagentRegistry, createSubagentTool } from "../../../src/tools/subagent-tool";
+import type { Subagent } from "../../../src/agent/subagents";
+import { createWebDownloadTool } from "../../../src/tools/web-download";
 import { createVaultTools } from "../../../src/tools/vault-tools";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { FakeVault } from "../../helpers/fake-vault";
@@ -174,6 +176,9 @@ describe("tool precheck and execute agree", () => {
     ["delete of a non-empty folder", "delete", { path: "full" }],
     ["write onto a folder", "write", { path: "full", content: "x" }],
     ["edit that cannot apply", "edit", { path: "a.md", edits: [{ oldText: "zzz", newText: "y" }] }],
+    ["write under a file", "write", { path: "a.md/child.md", content: "x" }],
+    ["rename under a file", "rename", { path: "b.md", newPath: "a.md/b.md" }],
+    ["set_properties on a missing note", "set_properties", { path: "nope.md", properties: { a: 1 } }],
   ];
   for (const [name, tool, args] of cases) {
     it(`${name}: the precheck refuses, and execute changes nothing`, async () => {
@@ -194,4 +199,105 @@ describe("tool precheck and execute agree", () => {
       expect(JSON.stringify(vault.getAllLoadedFiles?.().map((f: { path: string }) => f.path).sort())).toBe(before);
     });
   }
+});
+
+describe("tool precheck: the tools that had none (#593)", () => {
+  it("a write or rename under a path whose parent is a file shows no card, and execute says the same", async () => {
+    const { controller, requests, tools } = await setup();
+    const write = await controller.beforeToolCall({ toolCall: { id: "p1", name: "write" }, args: { path: "a.md/child.md", content: "x" } });
+    expect(write).toMatchObject({ block: true });
+    expect(write?.reason).toContain("a.md is a file, not a folder");
+    const rename = await controller.beforeToolCall({ toolCall: { id: "p2", name: "rename" }, args: { path: "b.md", newPath: "a.md/b.md" } });
+    expect(rename).toMatchObject({ block: true });
+    expect(rename?.reason).toContain("a.md is a file, not a folder");
+    expect(requests).toHaveLength(0);
+    const run = tools.find((tool) => tool.name === "write")!;
+    await expect(run.execute("c", { path: "a.md/child.md", content: "x" } as never)).rejects.toThrow("a.md is a file, not a folder");
+  });
+
+  it("set_properties on a note that is not there shows no card; on a real note it asks", async () => {
+    const { controller, requests } = await setup();
+    const missing = await controller.beforeToolCall({ toolCall: { id: "p3", name: "set_properties" }, args: { path: "nope.md", properties: { a: 1 } } });
+    expect(missing).toMatchObject({ block: true });
+    expect(missing?.reason).toContain("nope.md");
+    expect(requests).toHaveLength(0);
+    const real = await controller.beforeToolCall({ toolCall: { id: "p4", name: "set_properties" }, args: { path: "a.md", properties: { a: 1 } } });
+    expect(real).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("a download that cannot work shows no card and fetches nothing; a good one asks", async () => {
+    const { controller, requests, vault } = await setup();
+    const fetched: string[] = [];
+    const download = createWebDownloadTool({
+      app: { vault } as unknown as App,
+      isIgnored: () => false,
+      allowedHosts: "example.com",
+      fetcher: async (request) => {
+        fetched.push(request.url);
+        return { status: 200, bytes: new Uint8Array([1]).buffer, headers: { "content-type": "application/pdf" } };
+      },
+    });
+    const tools = [download as AgentTool];
+    const gate = new AgentToolCallController({
+      app: { vault } as unknown as App,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k" }),
+      recordApproval: () => undefined,
+      confirmToolCall: async (request) => {
+        requests.push(request);
+        return { approved: true, remember: false };
+      },
+      getTools: () => tools,
+      getSubagents: () => [],
+      onUndoApplied: () => undefined,
+      subagentRegistry: new SubagentRegistry(),
+    });
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ url: "https://example.com/a.pdf", path: "a.md" }, "a.md already exists"],
+      [{ url: "https://example.com/a.pdf", path: "a.md/x.pdf" }, "a.md is a file, not a folder"],
+      [{ url: "https://example.com/a.exe", path: "x.exe" }, "download_file saves only"],
+      [{ url: "https://other.org/a.pdf", path: "x.pdf" }, "Blocked by allowlist: other.org"],
+    ];
+    for (const [args, reason] of cases) {
+      const decision = await gate.beforeToolCall({ toolCall: { id: `d-${reason}`, name: "download_file" }, args });
+      expect(decision?.reason, JSON.stringify(args)).toContain(reason);
+    }
+    expect(requests).toHaveLength(0);
+    expect(fetched).toEqual([]);
+    expect(await gate.beforeToolCall({ toolCall: { id: "d-ok", name: "download_file" }, args: { url: "https://example.com/a.pdf", path: "x.pdf" } })).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(fetched).toEqual([]);
+    void controller;
+  });
+
+  it("a dispatch to an unknown agent is the model's mistake: the reason, no card, no 'denied' record", async () => {
+    const audits: string[] = [];
+    const requests: ToolApprovalRequest[] = [];
+    const registry = new SubagentRegistry();
+    const writer = { name: "writer", description: "w", systemPrompt: "", toolAllowlist: ["write"] } as unknown as Subagent;
+    const subagent = createSubagentTool({ getSubagents: () => [writer], createChildAgent: () => { throw new Error("must not start"); }, registry });
+    const controller = new AgentToolCallController({
+      app: { vault: new FakeVault() } as unknown as App,
+      // An Ask row on `subagent` would show a card for any dispatch: the precheck must answer first.
+      getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k", approval: { perTool: { subagent: "ask" } } }),
+      recordApproval: (input) => void audits.push(input.decision),
+      confirmToolCall: async (request) => {
+        requests.push(request);
+        return { approved: true, remember: false };
+      },
+      getTools: () => [subagent as AgentTool],
+      getSubagents: () => [writer],
+      onUndoApplied: () => undefined,
+      subagentRegistry: registry,
+    });
+    const decision = await controller.beforeToolCall({ toolCall: { id: "s1", name: "subagent" }, args: { agent: "missing", task: "x" } });
+    expect(decision).toMatchObject({ block: true, reason: 'subagent: unknown agent "missing". Available: writer.' });
+    const ghost = await controller.beforeToolCall({ toolCall: { id: "s2", name: "subagent" }, args: { action: "continue", id: "ghost", task: "x" } });
+    expect(ghost?.reason).toContain('no child with id "ghost"');
+    expect(requests).toHaveLength(0);
+    expect(audits).toEqual([]);
+    // A known agent still reaches the Ask row's card.
+    expect(await controller.beforeToolCall({ toolCall: { id: "s3", name: "subagent" }, args: { agent: "writer", task: "x" } })).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
 });
