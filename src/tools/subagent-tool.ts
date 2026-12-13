@@ -3,9 +3,11 @@ import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
 import { sumAssistantUsage, toChildUsage, type ChildUsage } from "../agent/usage";
-import { redactText, redactValue } from "../privacy/redaction";
+import { redactText } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult } from "./result";
+import { keepTimeline, type SubagentTranscriptEntry } from "./subagent-timeline";
+export type { SubagentTranscriptEntry } from "./subagent-timeline";
 import { refusal, type ToolPrecheck } from "./precheck";
 import { errorMessage } from "../utils/errors";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -26,10 +28,6 @@ const PER_CHILD_SUMMARY_CHARS = 8_000;
  */
 const REPORT_PREVIEW_CHARS = 3_500; // under the row's 4,000-char cut (subagent-tree.ts)
 
-/** Single line in a child's live transcript. */
-export type SubagentTranscriptEntry =
-  | { type: "text"; text: string }
-  | { type: "tool"; name: string; status: "start" | "end"; args?: unknown; isError?: boolean };
 
 /** Live status of one dispatched child, streamed to the UI and returned as details. */
 export interface SubagentChildStatus {
@@ -90,7 +88,23 @@ export class SubagentRegistry {
 
   /** Children running in the background, by child id (U5 #1). */
   private readonly running = new Map<string, SubagentChildStatus>();
+  /** Background runs still settling, so a closing tab can wait for them. */
+  private readonly inFlight = new Set<Promise<void>>();
   private childCounter = 0;
+
+  /** Track one background run until it settles. */
+  trackRun(run: Promise<void>): void {
+    this.inFlight.add(run);
+    void run.then(
+      () => this.inFlight.delete(run),
+      () => this.inFlight.delete(run),
+    );
+  }
+
+  /** Wait until every tracked background run has settled. */
+  async whenIdle(): Promise<void> {
+    while (this.inFlight.size > 0) await Promise.allSettled([...this.inFlight]);
+  }
 
   markRunning(id: string, status: SubagentChildStatus): void {
     this.running.set(id, status);
@@ -248,6 +262,10 @@ export interface SubagentToolDeps {
    * model call, so the spend cap sees a running fan-out (U4 #9).
    */
   recordUsage?: (usage: Usage, dispatchId: string) => void;
+  /** The active session file a starting child belongs to, or null when none is open. */
+  getSessionPath?: () => string | null;
+  /** Bill a call made after its session was cleared, for the spend ledger only (never the new session). */
+  recordLateUsage?: (usage: Usage) => void;
   /** Why no child may start now (a reached spend cap): a start or continue is refused before it bills (SC-1). */
   spendCapReason?: () => string | undefined;
   /** How many children run at once; defaults to {@link DEFAULT_PARALLEL_SUBAGENTS}. */
@@ -279,6 +297,8 @@ export interface SubagentBackgroundHooks {
   onChildUpdate?: (toolCallId: string, details: SubagentDetails) => void;
   /** The child settled (done, error, or stopped): give the report to the parent. */
   deliverReport: (report: SubagentReport) => void;
+  /** The session changed while this child ran: record its report in the old session file, deliver nothing. */
+  recordLateReport?: (report: SubagentReport, sessionPath: string) => void;
 }
 
 type SubagentParams = { agent?: string; task?: string; action?: string; id?: string };
@@ -379,9 +399,12 @@ export function createSubagentTool(
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);
       const status: SubagentChildStatus = { agent, task, status: "running", childId, stopId: childId };
       registry.markRunning(childId, status);
-      runInBackground(deps, registry, { childId, agent, task, toolCallId, child, status }).catch((error: unknown) => {
+      const running = runInBackground(deps, registry, {
+        childId, agent, task, toolCallId, child, status, sessionPath: deps.getSessionPath?.() ?? null,
+      }).catch((error: unknown) => {
         console.warn("Agentic Chat: a background subagent failed to settle.", error);
       });
+      registry.trackRun(running);
 
       return untrustedToolResult(
         `Started subagent "${agent}" as ${childId}. It runs in the background; its report arrives later as a <subagent_report id="${childId}"> message. ` +
@@ -400,6 +423,8 @@ interface BackgroundRun {
   toolCallId: string;
   child: Agent;
   status: SubagentChildStatus;
+  /** The session file the dispatch was made in; a late report is recorded there after a switch. */
+  sessionPath: string | null;
 }
 
 /**
@@ -450,18 +475,12 @@ async function runInBackground(deps: SubagentToolDeps, registry: SubagentRegistr
         modelText = kept.modelText;
       }
     }
-    const timelineId = await keepTimeline(deps.artifactStore, run.agent, status.transcript);
+    const timelineId = await keepTimeline(deps.artifactStore, run.agent, status.transcript, SUBAGENT_TOOL_NAME);
     if (timelineId) status.timelineArtifactId = timelineId;
   } catch (error) {
     // The report goes out with its truncated summary.
     console.warn("Agentic Chat: could not store a subagent report or timeline.", error);
   }
-  // The session was cleared or replaced while this child ran: it belongs to no conversation now.
-  if (registry.generation !== generation) return;
-  // Kept for a follow-up in settle order, so the last ten reported children stay continuable.
-  registry.retain({ id: run.childId, agent: run.agent, child: run.child });
-  registry.markSettled(run.childId);
-  emit();
   const body =
     status.status === "error"
       ? `Subagent "${run.agent}" failed: ${status.summary ?? "unknown error"}`
@@ -472,56 +491,26 @@ async function runInBackground(deps: SubagentToolDeps, registry: SubagentRegistr
     status.status === "aborted"
       ? ""
       : `\n\n[To follow up with this subagent, call subagent with {action: "continue", id: "${run.childId}", task}.]`;
-  deps.background?.deliverReport({
+  const report: SubagentReport = {
     childId: run.childId,
     agent: run.agent,
     task: run.task,
     toolCallId: run.toolCallId,
     details: persistedSnapshot([status]),
     text: `${body}${followUp}`,
-  });
-}
-
-/** Most timeline entries kept for a reload; the live row shows all of them. */
-const MAX_TIMELINE_ENTRIES = 200;
-
-/**
- * The child's timeline is live-only in the row; it is stored as a compact
- * artifact (tool lines and text, no tool results) so the row can show it
- * again after a reload. The model never reads it. Null without a store.
- */
-async function keepTimeline(
-  store: ToolArtifactStoreLike | undefined,
-  agent: string,
-  transcript: SubagentTranscriptEntry[] | undefined,
-): Promise<string | null> {
-  if (!store || !transcript || transcript.length === 0) return null;
-  const merged: SubagentTranscriptEntry[] = [];
-  for (const entry of transcript) {
-    const last = merged.at(-1);
-    if (entry.type === "text" && last?.type === "text") last.text += entry.text;
-    else merged.push(entry.type === "text" ? { ...entry } : { type: "tool", name: entry.name, status: entry.status, ...(entry.args !== undefined ? { args: entry.args } : {}), ...(entry.isError ? { isError: true } : {}) });
+  };
+  // Cleared or replaced while this child ran: deliver nothing to the new session; record the spend in the old file.
+  if (registry.generation !== generation || (run.sessionPath !== null && (deps.getSessionPath?.() ?? run.sessionPath) !== run.sessionPath)) {
+    if (run.sessionPath) deps.background?.recordLateReport?.(report, run.sessionPath);
+    return;
   }
-  try {
-    const artifact = await store.writeArtifact({
-      label: `${agent} subagent timeline`,
-      sourceToolName: SUBAGENT_TOOL_NAME,
-      text: JSON.stringify(redactValueForTimeline(merged.slice(-MAX_TIMELINE_ENTRIES))),
-      contentType: "application/json",
-    });
-    return artifact.id;
-  } catch {
-    return null;
-  }
+  // Kept for a follow-up in settle order, so the last ten reported children stay continuable.
+  registry.retain({ id: run.childId, agent: run.agent, child: run.child });
+  registry.markSettled(run.childId);
+  emit();
+  deps.background?.deliverReport(report);
 }
 
-function redactValueForTimeline(entries: SubagentTranscriptEntry[]): SubagentTranscriptEntry[] {
-  return entries.map((entry) => {
-    if (entry.type === "text") return { type: "text", text: redactText(entry.text, { redactHighEntropy: true, maxLength: 4_000 }) };
-    if (entry.args === undefined) return entry;
-    return { ...entry, args: redactValue(entry.args, { redactHighEntropy: true, maxLength: 500, maxDepth: 4, maxArrayLength: 20, maxObjectKeys: 20 }) };
-  });
-}
 
 function statusResult(registry: SubagentRegistry) {
   const running = registry.runningChildren();
@@ -600,8 +589,9 @@ async function runSingleChild(
       // discard an answer that is complete and paid for (SC-3).
       if (isFinalAnswer(event.message)) registry.deleteActiveStop(stopId);
       const callUsage = sumAssistantUsage([event.message]);
-      // A child of a cleared session must not charge the new one (review of #431).
+      // A child of a cleared session must not charge the new one (review of #431); it still reaches the ledger.
       if (callUsage && registry.generation === generation) deps.recordUsage?.(callUsage, stopId);
+      else if (callUsage) deps.recordLateUsage?.(callUsage);
     }
     if (!status.transcript) return;
     if (event.type === "message_update") {

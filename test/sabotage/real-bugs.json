@@ -203,7 +203,7 @@
     "fix": "cd812c6 (#632)",
     "bug": "a stopped subagent's spend lives only in memory, so a reload or a closed tab drops it from the conversation total and the spend cap",
     "path": "src/agent/agent-service.ts",
-    "old": "          recordStoppedChild(report, this.sessionManager, this.sessionState);\n",
+    "old": "          this.trackStopRecord(recordStoppedChild(report, this.sessionManager, this.sessionState));\n",
     "new": ""
   },
   {
@@ -364,7 +364,7 @@
     "claim": "NONE",
     "fix": "1.3.0 group B",
     "bug": "a historical billed turn on any model hides the unknown-price warning and the $? display for the active unpriced model",
-    "path": "src/agent/agent-service.ts",
+    "path": "src/agent/service-readouts.ts",
     "old": "m.provider === model.provider && m.model === model.id && m.api === model.api && ",
     "new": ""
   },

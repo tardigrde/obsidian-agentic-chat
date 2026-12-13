@@ -67,7 +67,7 @@
     "id": "SESSION-checkpoint-slims-first",
     "claim": "NONE",
     "bug": "The first file checkpoint for a path is slimmed too, so after a reload /undo no longer has the original body to restore.",
-    "path": "src/session/session-manager.ts",
+    "path": "src/session/checkpoint-slim.ts",
     "old": "    if (fullCheckpointPaths.has(entry.path) && entry.before !== undefined && entry.before !== null) {",
     "new": "    if (!fullCheckpointPaths.has(entry.path) && entry.before !== undefined && entry.before !== null) {"
   },

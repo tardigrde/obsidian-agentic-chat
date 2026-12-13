@@ -2,16 +2,16 @@
 // https://github.com/lhr0909/pi-obsidian
 import type { ThinkingChoice } from "../constants";
 import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approval-outcomes";
-import { agentProblemsFromEntries, type AgentProblem } from "../agent/agent-problems";
+import { agentProblemsFromEntries, keepsStoppedChildProblem, transcriptChildRuns, type AgentProblem } from "../agent/agent-problems";
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { collectArtifactIdsFromMessages } from "../artifacts/artifact-references";
 import type { ActionAuditEvent } from "../agent/action-audit-types";
 import type { FileCheckpoint } from "../agent/checkpoint-types";
-import type { UndoEntry } from "../agent/undo";
 import { normalizeFolderPath } from "../vault/path";
 import { getSessionModifiedTime, getSessionName, getTabLabel, normalizeTabLabel, summarizeSession, type SessionInfo } from "./session-summary";
 export { MAX_TAB_LABEL_LENGTH, normalizeTabLabel, type SessionInfo } from "./session-summary";
+import { slimCheckpoint } from "./checkpoint-slim";
 import { ensureAdapterFolder, removeIfExists, renameOver } from "../vault/storage";
 import {
   type ActionAuditSessionEntry,
@@ -353,6 +353,26 @@ export class ObsidianSessionManager {
     return this.appendEntry<AgentProblemSessionEntry>((base) => ({ type: "agent_problem", ...base, problem }));
   }
 
+  /** Record a stopped child's problem in a file a switch left behind: only while that file's context still has the run; else "". */
+  async appendAgentProblemTo(path: string, problem: Record<string, unknown>): Promise<string> {
+    const sessionPath = normalizeFolderPath(path, { allowPluginInternals: true });
+    return this.serializedFor(sessionPath, async () => {
+      if (!(await this.adapter.exists(sessionPath))) return "";
+      const entries = parseSessionEntries(await this.readSessionContent(sessionPath));
+      if (entries[0]?.type !== "session") return "";
+      assertSessionVersion(entries[0]);
+      if (!keepsStoppedChildProblem(problem as AgentProblem, transcriptChildRuns(entries.flatMap((e) => (e.type === "message" ? [e.message] : []))))) return ""; // the file, not the context: compaction folds dispatches out of the context
+      // A load queued ahead of this write made the file active: memory must get the entry too.
+      if (this.sessionFile === sessionPath) return this.appendTo(sessionPath, (base) => ({ type: "agent_problem", ...base, problem }));
+      const writes = this.writesFor(sessionPath);
+      if (writes.deleted) return "";
+      const entry: AgentProblemSessionEntry = { type: "agent_problem", id: createEntryId(entries), parentId: getLastLeafId(entries), timestamp: new Date().toISOString(), problem };
+      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\n`);
+      writes.leaf = entry.id;
+      return entry.id;
+    });
+  }
+
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
     return this.appendEntry<FileCheckpointSessionEntry>((base, paths) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, paths) }), checkpoint.createdAt);
   }
@@ -389,6 +409,11 @@ export class ObsidianSessionManager {
     for (const [file, writes] of this.fileWrites) {
       if (writes.pending === 0 && file !== this.sessionFile) this.fileWrites.delete(file);
     }
+  }
+
+  /** Wait for every queued write to land. */
+  async flushWrites(): Promise<void> {
+    await Promise.all([...this.fileWrites.values()].map((writes) => writes.tail));
   }
 
   /**
@@ -514,8 +539,10 @@ export class ObsidianSessionManager {
     // their content and timestamps and land after the rewritten messages.
     // Entries inside the preserved prefix are already present.
     const preservedIds = new Set(rebuilt.map((entry) => entry.id));
+    const liveRuns = transcriptChildRuns(messages);
     for (const entry of this.entries) {
       if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
+      if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, liveRuns)) continue;
       push({ ...(entry as Exclude<SessionEntry, SessionHeaderEntry>), id: createEntryId(rebuilt), parentId });
     }
     // Re-append session metadata after the rewritten transcript. Assistant
@@ -946,32 +973,3 @@ function hasSessionHeader(content: string): boolean {
   return false;
 }
 
-/**
- * Drop the full `before` body from every entry after the first checkpoint for a
- * given path, keeping only `beforeSummary` (hash + length). The in-memory
- * `FileCheckpoint` is left untouched so `/undo` still has the full body; only
- * the JSONL serialization is slimmed. The cast on the slimmed entry is local:
- * the on-disk type has an optional `before` for the same reason (slimmed log
- * entries omit the body) but the in-memory `UndoEntry` keeps it required.
- */
-function slimCheckpoint(
-  checkpoint: FileCheckpoint,
-  fullCheckpointPaths: Set<string>,
-): FileCheckpoint {
-  const slimmedEntries = [...checkpoint.entries];
-  let mutated = false;
-  for (let i = 0; i < slimmedEntries.length; i++) {
-    const entry = slimmedEntries[i];
-    if (!entry) continue;
-    if (entry.kind === "rename" || entry.kind === "delete_folder") continue;
-    if (fullCheckpointPaths.has(entry.path) && entry.before !== undefined && entry.before !== null) {
-      const { before: _before, ...rest } = entry;
-      slimmedEntries[i] = rest as UndoEntry;
-      mutated = true;
-      continue;
-    }
-    fullCheckpointPaths.add(entry.path);
-  }
-  if (!mutated) return checkpoint;
-  return { ...checkpoint, entries: slimmedEntries };
-}

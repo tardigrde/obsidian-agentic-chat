@@ -54,6 +54,11 @@ export function agentContextOverheadTokens(
   }, counter);
 }
 
+/** True when some turn on this exact provider, model, and API already recorded a cost. */
+export function hasCountedCostForModel(messages: readonly AgentMessage[], model: { provider: string; id: string; api: string }): boolean {
+  return messages.some((m) => m.role === "assistant" && m.provider === model.provider && m.model === model.id && m.api === model.api && (m.usage?.cost?.totalFromProvider === true || (m.usage?.cost?.total ?? 0) > 0));
+}
+
 export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
   const total = sumSessionUsage(input.messages, input.subagentUsage);
   // A stopped child's spend, recorded in the session until its report lands (#578 SC-4).

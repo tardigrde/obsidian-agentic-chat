@@ -4,7 +4,7 @@ import type { SessionEntry } from "../session/jsonl";
 import type { SubagentDetails, SubagentReport } from "../tools/subagent-tool";
 import { collectCompactedChildRuns } from "./compaction";
 import { messageText, parseSubagentReport, subagentRunKey } from "./subagent-reports";
-import { addUsage, emptyUsage, fromChildUsage, type ChildUsage } from "./usage";
+import { addUsage, emptyUsage, fromChildUsage, toChildUsage, type ChildUsage } from "./usage";
 
 /**
  * Problems the agent ran into, kept in the session file as `agent_problem`
@@ -83,6 +83,45 @@ export function unreportedStoppedChildren(problems: readonly AgentProblem[], mes
   });
 }
 
+/** The stopped runs a transcript still carries: dispatch tool calls, reports, and runs a compaction summary folded in. */
+export interface TranscriptChildRuns {
+  toolCallIds: Set<string>;
+  runKeys: Set<string>;
+}
+
+/** Every stopped-child run still present in `messages` (read defensively: stored JSONL is not validated). */
+export function transcriptChildRuns(messages: readonly AgentMessage[]): TranscriptChildRuns {
+  const toolCallIds = new Set<string>();
+  const runKeys = new Set<string>();
+  for (const run of collectCompactedChildRuns(messages)) runKeys.add(subagentRunKey(run.toolCallId, run.childId));
+  for (const message of messages) {
+    if (message.role === "assistant" || message.role === "toolResult") {
+      const callId = (message as { toolCallId?: unknown }).toolCallId;
+      if (typeof callId === "string") toolCallIds.add(callId);
+      const content = (message as { content?: unknown }).content;
+      if (message.role === "assistant" && Array.isArray(content)) {
+        for (const block of content as Array<{ type?: unknown; id?: unknown }>) {
+          if (block?.type === "toolCall" && typeof block.id === "string") toolCallIds.add(block.id);
+        }
+      }
+    }
+    if (message.role === "user") {
+      const report = parseSubagentReport(messageText(message));
+      if (report) runKeys.add(subagentRunKey(report.toolCallId, report.childId));
+    }
+  }
+  return { toolCallIds, runKeys };
+}
+
+/**
+ * Whether a recorded problem still belongs to the transcript. A problem whose dispatch a rewind dropped no longer
+ * counts; anything this build does not understand is kept (1.x keeps data it does not understand).
+ */
+export function keepsStoppedChildProblem(problem: AgentProblem, runs: TranscriptChildRuns): boolean {
+  if (!isStoppedChild(problem)) return true;
+  return runs.toolCallIds.has(problem.toolCallId) || runs.runKeys.has(subagentRunKey(problem.toolCallId, problem.childId));
+}
+
 /** The spend of stopped children not yet counted through their report. */
 export function stoppedChildrenUsage(problems: readonly AgentProblem[], messages: readonly AgentMessage[]): Usage {
   const total = emptyUsage();
@@ -105,7 +144,8 @@ export function stoppedChildDetails(problem: StoppedChildProblem): SubagentDetai
         status: "aborted",
         childId: problem.childId,
         summary: problem.summary ?? "Stopped before it finished.",
-        ...(problem.usage ? { usage: problem.usage } : {}),
+        // Stored JSONL is not validated: a malformed number reaches the row as 0, never as text or Infinity.
+        ...(problem.usage ? { usage: toChildUsage(fromChildUsage(problem.usage)) } : {}),
       },
     ],
   };
@@ -121,10 +161,10 @@ export function recordStoppedChild(
   report: SubagentReport,
   session: { appendAgentProblem(problem: Record<string, unknown>): Promise<string> },
   liveUsage: { settleSubagentUsage(childId: string): void },
-): void {
+): Promise<void> {
   const problem = stoppedChildProblem(report);
-  if (!problem) return;
-  void session.appendAgentProblem({ ...problem }).then(
+  if (!problem) return Promise.resolve();
+  return session.appendAgentProblem({ ...problem }).then(
     () => liveUsage.settleSubagentUsage(problem.childId),
     (error: unknown) => console.warn("Agentic Chat: could not record a stopped subagent in the session.", error),
   );
