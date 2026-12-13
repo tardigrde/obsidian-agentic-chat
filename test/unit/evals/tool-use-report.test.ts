@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { gradeRun, summarizeCase, type ToolUseCase } from "../../../scripts/eval/tool-use-core";
 import { emptyObservation, parseRunRecord, type RunRecord, type ToolUsePlan } from "../../../scripts/eval/tool-use-plan";
 import {
+  assertUsableRuns,
   baselineFileName,
   buildSummary,
   formatConsoleSummary,
@@ -195,6 +196,17 @@ describe("tool-use summary and report", () => {
     expect(report).toContain("### case.one run 3 (error)");
     expect(report).toContain("- run error: no run record was written (the WDIO spec exited with code 1)");
     expect(report).not.toContain("### case.one run 1");
+  });
+
+  it("refuses a run in which no planned run gave a usable observation", () => {
+    const summaryOf = (records: RunRecord[]) =>
+      buildSummary(plan(), new Map([[CASE.id, records.map((one) => gradeRecord(CASE, one, PRICES))]]), {
+        startedAt: new Date(0),
+        finishedAt: new Date(1),
+      });
+    const broken = [1, 2, 3].map((run) => record({ run, error: "model request failed: 404" }));
+    expect(() => assertUsableRuns(summaryOf(broken))).toThrow(/all 3 run\(s\).*404/s);
+    expect(() => assertUsableRuns(summaryOf([record(), ...broken.slice(1)]))).not.toThrow();
   });
 
   it("says in the console summary that harness errors are not model failures", () => {

@@ -44,6 +44,7 @@ import {
 import {
   baselineFileName,
   buildSummary,
+  assertUsableRuns,
   formatConsoleSummary,
   formatDryRun,
   formatReport,
@@ -400,6 +401,7 @@ async function main(): Promise<void> {
       if (died) throw new Error(`${died.error}. The rest of the plan was not run; the summary is incomplete.`);
       throw new Error(`The WDIO tool-use spec exited with code ${specExitCode}. The summary is incomplete.`);
     }
+    assertUsableRuns(summary);
     if (args.writeBaseline) {
       const written = writeBaselineFiles({
         summary,
