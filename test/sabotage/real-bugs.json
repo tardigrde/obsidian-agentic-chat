@@ -808,5 +808,68 @@
     "path": "src/session/jsonl.ts",
     "old": "    while (entry.parentId && skipped.has(entry.parentId)) entry.parentId = skipped.get(entry.parentId) ?? null;\n",
     "new": ""
+  },
+  {
+    "id": "MEMO-reread-after-external-edit-stale",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "an identical-range re-read after the file changed returns the old pointer",
+    "path": "src/vault/read-memo.ts",
+    "old": "    return this.seen.get(readKey(key)) === mtime;",
+    "new": "    return this.seen.has(readKey(key));"
+  },
+  {
+    "id": "PRIVACY-plugin-internals-case-variant",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "a case variant of the plugin folder reaches its data.json on a case-insensitive disk",
+    "path": "src/vault/path.ts",
+    "old": "  const path = spelling.toLowerCase();",
+    "new": "  const path = spelling;"
+  },
+  {
+    "id": "UNDO-create-slims-first-body",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "a create checkpoint makes the next one drop the first real body, so undo cannot restore it",
+    "path": "src/session/checkpoint-slim.ts",
+    "old": "    if (typeof entry.before === \"string\") fullCheckpointPaths.add(entry.path);",
+    "new": "    fullCheckpointPaths.add(entry.path);"
+  },
+  {
+    "id": "MCP-repeated-cursor-junk-list",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "a repeating tools/list cursor returns a duplicated list",
+    "path": "src/mcp/client.ts",
+    "old": "      if (cursor && cursor === result.nextCursor) throw new Error(`MCP ${this.server.name} tools/list repeats its cursor.`);\n",
+    "new": ""
+  },
+  {
+    "id": "SKILL-currency-substituted",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "$10 in a skill with a real placeholder is replaced by nothing",
+    "path": "src/skills/command-args.ts",
+    "old": "content.replace(/\\$([1-9])(?!\\d|[.,]\\d)/g,",
+    "new": "content.replace(/\\$(\\d+)/g,"
+  },
+  {
+    "id": "STREAM-overlap-rejected-field",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "a turn in flight while another learns a refused field fails instead of retrying without it",
+    "path": "src/agent/stream-runtime.ts",
+    "old": ": rejectedFieldIn(classified, known, model.api, payloadKeys);",
+    "new": ": rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api, payloadKeys);"
+  },
+  {
+    "id": "SESSION-parent-cycle-hangs",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "a session file with a parent cycle hangs the context build",
+    "path": "src/session/jsonl.ts",
+    "old": "  while (current && !path.includes(current)) {",
+    "new": "  while (current) {"
   }
 ]

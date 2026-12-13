@@ -841,3 +841,17 @@ describe("overlapping appends (#633)", () => {
     expect(texts).toEqual(["kept"]);
   });
 });
+
+describe("checkpoint slimming and damaged parent links", () => {
+  it("keeps the first real before-body after a checkpoint that created the file", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const checkpoint = (id: string, before: string | null) =>
+      sm.appendFileCheckpoint({ version: 1, id, toolCallId: id, toolName: "write", createdAt: "2026-12-13T10:00:00.000Z", entries: [{ kind: "content", path: "A.md", before }] });
+    await checkpoint("cp-1", null);
+    await checkpoint("cp-2", "created-body");
+
+    const entries = parseSessionEntries(adapter.files.get(info.path) ?? "").filter((e) => e.type === "file_checkpoint");
+    expect(entries.map((e) => (e.checkpoint.entries[0] as { before: string | null }).before)).toEqual([null, "created-body"]);
+  });
+});

@@ -305,8 +305,10 @@ export class AgentStreamRuntime {
     }
     let attempt = 0;
     for (;;) {
+      // What was known when this attempt left: a parallel turn may learn the refused field while it flies.
+      const known = new Set(rejectedFields(model.provider, model.baseUrl, model.id, model.api));
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);
-      const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, signal, seenPayload.keys);
+      const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, known, signal, seenPayload.keys);
       if (!plan) {
         this.finishAttempt(outer, outcome, model, signal);
         return;
@@ -376,6 +378,7 @@ export class AgentStreamRuntime {
     attempt: number,
     maxRetries: number,
     streamOptions: SimpleStreamOptions,
+    known: ReadonlySet<string>,
     signal?: AbortSignal,
     payloadKeys?: ReadonlySet<string>,
   ): RetryPlan | undefined {
@@ -390,7 +393,7 @@ export class AgentStreamRuntime {
     const field =
       outcome.hadContent || signal?.aborted
         ? undefined
-        : rejectedFieldIn(classified, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api, payloadKeys);
+        : rejectedFieldIn(classified, known, model.api, payloadKeys);
     if (field) {
       // Retry at once without it, and leave it out for this model from now on.
       const first = markRejectedField(model.provider, model.baseUrl, model.id, model.api, field);

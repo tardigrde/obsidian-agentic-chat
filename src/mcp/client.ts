@@ -118,7 +118,6 @@ export class McpHttpClient {
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_MCP_HTTP_TIMEOUT_MS;
   }
 
-  /** Where the MCP session handshake stands. */
   get phase(): McpSessionPhase {
     return this.phaseValue;
   }
@@ -173,6 +172,7 @@ export class McpHttpClient {
         signal,
       );
       tools.push(...parseTools(result.tools));
+      if (cursor && cursor === result.nextCursor) throw new Error(`MCP ${this.server.name} tools/list repeats its cursor.`);
       cursor = typeof result.nextCursor === "string" && result.nextCursor ? result.nextCursor : undefined;
       if (!cursor) break;
     }

@@ -82,3 +82,11 @@ describe("normalizedPathArgs", () => {
     expect(normalizedPathArgs("path")).toEqual([]);
   });
 });
+
+describe("plugin internals on a case-insensitive disk", () => {
+  it("refuses case variants of the plugin's own folder", () => {
+    for (const spelling of ["Plugins/agentic-chat/data.json", "PLUGINS/AGENTIC-CHAT/x.md", ".obsidian/plugins/Agentic-Chat/x.md"]) {
+      expect(() => normalizeVaultPath(spelling), spelling).toThrow(/internals/);
+    }
+  });
+});

@@ -38,7 +38,8 @@ export function parseCommandArgs(argsString: string): string[] {
 
 /**
  * Substitute template placeholders in `content`:
- * - `$1`..`$n` — the nth argument (1-based), empty string when out of range.
+ * - `$1`..`$9` — the nth argument (1-based), empty string when out of range.
+ *   `$10`, `$1.50` and `$1,000` are money and stay as written.
  * - `${@:N}` / `${@:N:M}` — arguments from `N`, optionally limited to `M`.
  * - `$@` / `$ARGUMENTS` — every argument joined by spaces.
  *
@@ -46,7 +47,7 @@ export function parseCommandArgs(argsString: string): string[] {
  * throwing, so a partially-filled template still renders.
  */
 export function substituteArgs(content: string, args: readonly string[]): string {
-  let result = content.replace(/\$(\d+)/g, (_, num: string) => args[parseInt(num, 10) - 1] ?? "");
+  let result = content.replace(/\$([1-9])(?!\d|[.,]\d)/g, (_, num: string) => args[parseInt(num, 10) - 1] ?? "");
   result = result.replace(/\$\{@:(\d+)(?::(\d+))?\}/g, (_, startStr: string, lengthStr: string | undefined) => {
     const start = Math.max(0, parseInt(startStr, 10) - 1);
     if (lengthStr) return args.slice(start, start + parseInt(lengthStr, 10)).join(" ");

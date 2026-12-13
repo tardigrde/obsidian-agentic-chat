@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   buildSessionContext,
@@ -235,6 +235,29 @@ describe("session jsonl", () => {
     ];
     const entries = parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"));
     expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
+  });
+
+  it("builds a context for entries whose parents point at each other", () => {
+    const at = { type: "message", timestamp: "t" };
+    const lines = [
+      createSessionHeader("sid", "vault"),
+      { ...at, id: "a", parentId: "b", message: userMessage("one") },
+      { ...at, id: "b", parentId: "a", message: userMessage("two") },
+    ];
+    const entries = parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"));
+    // An endless walk would only hang the run: end it after 1000 lookups and assert the count.
+    const get = Map.prototype.get;
+    let reads = 0;
+    const spy = vi.spyOn(Map.prototype, "get").mockImplementation(function (this: Map<unknown, unknown>, key: unknown) {
+      reads += 1;
+      return reads > 1_000 ? undefined : (get.call(this, key) as unknown);
+    });
+    try {
+      expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
+      expect(reads).toBeLessThan(1_000);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("tolerates a legacy header that still carries retired project fields", () => {

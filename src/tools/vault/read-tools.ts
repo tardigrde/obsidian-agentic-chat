@@ -131,7 +131,7 @@ export function createReadTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMe
         const mtime = file.stat?.mtime ?? 0;
         // De-dup: a repeat read of the same range in the same turn is handed a
         // short pointer so the prompt can't quietly double a file.
-        if (memo?.has(readKey)) {
+        if (memo?.has(readKey, mtime)) {
           return textResult(alreadyReadMessage(path), { path, deduplicated: true });
         }
 
@@ -139,7 +139,7 @@ export function createReadTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMe
         // of this range, serve the stored slice with zero I/O cost.
         const cached = memo?.getCached(readKey, mtime);
         if (cached) {
-          memo?.mark(readKey);
+          memo?.mark(readKey, mtime);
           return untrustedTextResult(cachedReadMessage(path, cached.timestamp) + cached.content, {
             path,
             cached: true,
@@ -218,7 +218,7 @@ function finishRead(
   // Record only after a successful read — a failed/refused read must
   // not poison the memo, or the next identical read would return a stale
   // "already read" pointer instead of retrying.
-  memo?.mark(readKey);
+  memo?.mark(readKey, mtime);
   memo?.cache(readKey, mtime, formatTextSlice(path, slice));
   memo?.recordCoverage(
     { path, startLine: slice.startLine, endLine: slice.endLine, content: slice.text },
