@@ -117,16 +117,8 @@
     "claim": "NONE",
     "bug": "an entry that lands after a swap does not move the old file's tail, so the next queued append for it forks the chain",
     "path": "src/session/session-manager.ts",
-    "old": "    writes.leaf = entry.id;\n    // A swap or rewrite",
-    "new": "    // A swap or rewrite"
-  },
-  {
-    "id": "SESSION-memory-leaf-lags-file",
-    "claim": "NONE",
-    "bug": "a write that lands after the generation moved is not in memory, so the next append takes the stale in-memory leaf and forks the file's chain",
-    "path": "src/session/session-manager.ts",
-    "old": "parentId: writes.leaf, timestamp }",
-    "new": "parentId: live ? this.leafId : writes.leaf, timestamp }"
+    "old": "    writes.leaf = entry.id;\n    writes.checkpointPaths = checkpointPaths;",
+    "new": "    writes.checkpointPaths = checkpointPaths;"
   },
   {
     "id": "SESSION-swap-back-forks",
@@ -141,15 +133,47 @@
     "claim": "NONE",
     "bug": "an append queued for a deleted session recreates its file without a header, so an unreadable session reappears in history",
     "path": "src/session/session-manager.ts",
-    "old": "    this.writesFor(sessionPath).deleted = true;\n",
-    "new": ""
+    "old": "    writes.deleted = true;\n    try {",
+    "new": "    try {"
   },
   {
     "id": "SESSION-checkpoint-slims-against-other-session",
     "claim": "NONE",
     "bug": "a queued checkpoint marks its path in the session active when it runs, so that session's first checkpoint for the path loses its full body and cannot be undone after reload",
     "path": "src/session/session-manager.ts",
-    "old": "slimCheckpoint(checkpoint, writes.checkpointPaths)",
+    "old": "slimCheckpoint(checkpoint, paths)",
     "new": "slimCheckpoint(checkpoint, this.writesFor(this.sessionFile ?? \"\").checkpointPaths)"
+  },
+  {
+    "id": "SESSION-inactive-rename-forks",
+    "claim": "NONE",
+    "bug": "a rename of an inactive session runs beside its queued writes, so the rename and a message share a parent and the name or the message drops off the chain",
+    "path": "src/session/session-manager.ts",
+    "old": "    await this.serializedFor(sessionPath, async () => {\n      const writes = this.writesFor(sessionPath);",
+    "new": "    await (async (run: () => Promise<void>) => run())(async () => {\n      const writes = this.writesFor(sessionPath);"
+  },
+  {
+    "id": "SESSION-queued-rewrite-hits-new-session",
+    "claim": "NONE",
+    "bug": "a rewrite queued before a swap rewrites the new session's file with the old session's messages",
+    "path": "src/session/session-manager.ts",
+    "old": "this.rewriteMessagesNow(messages, { expectedPath: file, ...options })",
+    "new": "this.rewriteMessagesNow(messages, options)"
+  },
+  {
+    "id": "SESSION-header-write-races-append",
+    "claim": "NONE",
+    "bug": "an append called while a new session's header is written can land before the header or be overwritten",
+    "path": "src/session/session-manager.ts",
+    "old": "    await this.serializedFor(sessionFile, () => this.adapter.write(sessionFile, header));",
+    "new": "    await this.adapter.write(sessionFile, header);"
+  },
+  {
+    "id": "SESSION-failed-checkpoint-slims-retry",
+    "claim": "NONE",
+    "bug": "a checkpoint write that fails still marks its path, so the retry drops the full body and undo cannot restore it after reload",
+    "path": "src/session/session-manager.ts",
+    "old": "    const checkpointPaths = new Set(writes.checkpointPaths);",
+    "new": "    const checkpointPaths = writes.checkpointPaths;"
   }
 ]

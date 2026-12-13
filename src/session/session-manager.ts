@@ -67,6 +67,8 @@ type EntryBase = { id: string; parentId: string | null; timestamp: string };
  */
 interface FileWrites {
   tail: Promise<unknown>;
+  /** Queued writes not yet settled; an idle entry for an inactive file is dropped. */
+  pending: number;
   /** The last entry id written to the file, or loaded from it. */
   leaf: string | null;
   /** Paths whose first full-body checkpoint this file already has. */
@@ -182,11 +184,15 @@ export class ObsidianSessionManager {
     const sessionId = createSessionId();
     const timestamp = new Date().toISOString();
     const fileTimestamp = timestamp.replace(/[:.]/g, "-");
-    this.sessionFile = `${this.sessionDir}/${fileTimestamp}_${sessionId}.jsonl`;
+    const sessionFile = `${this.sessionDir}/${fileTimestamp}_${sessionId}.jsonl`;
+    this.sessionFile = sessionFile;
     this.beginConversation();
     this.entries = [createSessionHeader(sessionId, this.cwd, timestamp, this.pluginVersion)];
     this.leafId = null;
-    await this.adapter.write(this.sessionFile, serializeSessionEntries(this.entries));
+    this.dropIdleWrites();
+    // Queued, so an append called before the header is on disk lands after it.
+    const header = serializeSessionEntries(this.entries);
+    await this.serializedFor(sessionFile, () => this.adapter.write(sessionFile, header));
     await this.appendModelChange(defaults.provider, defaults.modelId);
     await this.appendThinkingLevelChange(defaults.thinkingLevel);
     return this.getActiveSessionInfo();
@@ -237,6 +243,9 @@ export class ObsidianSessionManager {
     const writes = this.writesFor(sessionPath);
     writes.leaf = this.leafId;
     writes.checkpointPaths = new Set();
+    // A file that is there again (restored from trash, or a delete that failed) can be written.
+    writes.deleted = false;
+    this.dropIdleWrites();
     return this.getActiveSessionInfo();
   }
 
@@ -258,9 +267,13 @@ export class ObsidianSessionManager {
 
   private async deleteSessionNow(sessionPath: string): Promise<void> {
     // Appends queued after the delete are refused: a deleted file is never recreated without a header.
-    this.writesFor(sessionPath).deleted = true;
-    if (await this.adapter.exists(sessionPath)) {
-      await this.trashSessionFile(sessionPath);
+    const writes = this.writesFor(sessionPath);
+    writes.deleted = true;
+    try {
+      if (await this.adapter.exists(sessionPath)) await this.trashSessionFile(sessionPath);
+    } catch (error) {
+      writes.deleted = false;
+      throw error;
     }
     await removeIfExists(this.adapter, `${sessionPath}${SESSION_BACKUP_SUFFIX}`);
     if (this.sessionFile === sessionPath) {
@@ -340,13 +353,13 @@ export class ObsidianSessionManager {
   }
 
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
-    return this.appendEntry<FileCheckpointSessionEntry>((base, writes) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, writes.checkpointPaths) }), checkpoint.createdAt);
+    return this.appendEntry<FileCheckpointSessionEntry>((base, paths) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, paths) }), checkpoint.createdAt);
   }
 
   private writesFor(file: string): FileWrites {
     let writes = this.fileWrites.get(file);
     if (!writes) {
-      writes = { tail: Promise.resolve(), leaf: null, checkpointPaths: new Set(), deleted: false };
+      writes = { tail: Promise.resolve(), pending: 0, leaf: null, checkpointPaths: new Set(), deleted: false };
       this.fileWrites.set(file, writes);
     }
     return writes;
@@ -355,14 +368,26 @@ export class ObsidianSessionManager {
   /** Run a write on a file after its previous one settles, failed or not, so each builds on that file's chain (#633). */
   private serializedFor<T>(file: string, write: () => Promise<T>): Promise<T> {
     const writes = this.writesFor(file);
+    writes.pending += 1;
     const run = writes.tail.then(write, write);
-    writes.tail = run.catch(() => undefined);
+    writes.tail = run.catch(() => undefined).then(() => {
+      writes.pending -= 1;
+      if (writes.pending === 0 && file !== this.sessionFile && this.fileWrites.get(file) === writes) this.fileWrites.delete(file);
+    });
     return run;
   }
 
-  /** Queue a rewrite or compaction on the active file; with no session it runs at once and refuses. */
-  private serializedActive<T>(write: () => Promise<T>): Promise<T> {
-    return this.sessionFile === null ? write() : this.serializedFor(this.sessionFile, write);
+  /** Queue a rewrite or compaction on the active file, bound to it; with no session it runs at once and refuses. */
+  private serializedActive<T>(write: (file: string | undefined) => Promise<T>): Promise<T> {
+    const file = this.sessionFile;
+    return file === null ? write(undefined) : this.serializedFor(file, () => write(file));
+  }
+
+  /** Forget the write state of inactive files with nothing queued: nothing can reach them any more. */
+  private dropIdleWrites(): void {
+    for (const [file, writes] of this.fileWrites) {
+      if (writes.pending === 0 && file !== this.sessionFile) this.fileWrites.delete(file);
+    }
   }
 
   /**
@@ -376,18 +401,23 @@ export class ObsidianSessionManager {
       await this.appendSessionName(trimmed);
       return;
     }
-    const content = await this.adapter.read(sessionPath);
-    const entries = parseSessionEntries(content);
-    if (entries[0]?.type !== "session") throw new Error("Session file is missing a session header.");
-    assertSessionVersion(entries[0]);
-    const entry: SessionInfoEntry = {
-      type: "session_info",
-      id: createEntryId(entries),
-      parentId: getLastLeafId(entries),
-      timestamp: new Date().toISOString(),
-      name: trimmed,
-    };
-    await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\n`);
+    // On that file's queue, so it reads the file after this manager's own writes and chains after them.
+    await this.serializedFor(sessionPath, async () => {
+      const writes = this.writesFor(sessionPath);
+      if (writes.deleted) throw new Error("Session changed before the entry could be saved.");
+      const entries = parseSessionEntries(await this.adapter.read(sessionPath));
+      if (entries[0]?.type !== "session") throw new Error("Session file is missing a session header.");
+      assertSessionVersion(entries[0]);
+      const entry: SessionInfoEntry = {
+        type: "session_info",
+        id: createEntryId(entries),
+        parentId: getLastLeafId(entries),
+        timestamp: new Date().toISOString(),
+        name: trimmed,
+      };
+      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\n`);
+      writes.leaf = entry.id;
+    });
   }
 
   /**
@@ -400,7 +430,7 @@ export class ObsidianSessionManager {
    * write makes the rewrite fail instead of corrupting the new session.
    */
   rewriteMessages(messages: AgentMessage[], options: RewriteMessagesOptions = {}): Promise<void> {
-    return this.serializedActive(() => this.rewriteMessagesNow(messages, options));
+    return this.serializedActive((file) => this.rewriteMessagesNow(messages, { expectedPath: file, ...options }));
   }
 
   private async rewriteMessagesNow(messages: AgentMessage[], options: RewriteMessagesOptions): Promise<void> {
@@ -539,7 +569,7 @@ export class ObsidianSessionManager {
    * first kept entry for the model, and no existing line is rewritten.
    */
   appendCompaction(summary: AgentMessage, firstKeptIndex: number, options: RewriteMessagesOptions = {}): Promise<void> {
-    return this.serializedActive(() => this.appendCompactionNow(summary, firstKeptIndex, options));
+    return this.serializedActive((file) => this.appendCompactionNow(summary, firstKeptIndex, { expectedPath: file, ...options }));
   }
 
   private async appendCompactionNow(summary: AgentMessage, firstKeptIndex: number, options: RewriteMessagesOptions): Promise<void> {
@@ -775,24 +805,27 @@ export class ObsidianSessionManager {
    * turn on that file comes (#633) and chains after the file's last entry; it
    * joins the in-memory transcript only if that session is still the active one.
    */
-  private appendEntry<T extends Exclude<SessionEntry, { type: "session" }>>(build: (base: EntryBase, writes: FileWrites) => T, timestamp?: string): Promise<string> {
+  private appendEntry<T extends Exclude<SessionEntry, { type: "session" }>>(build: (base: EntryBase, checkpointPaths: Set<string>) => T, timestamp?: string): Promise<string> {
     const file = this.sessionFile;
     if (file === null) return Promise.reject(new Error("No active session."));
     return this.serializedFor(file, () => this.appendTo(file, build, timestamp));
   }
 
-  private async appendTo(file: string, build: (base: EntryBase, writes: FileWrites) => Exclude<SessionEntry, { type: "session" }>, timestamp = new Date().toISOString()): Promise<string> {
+  private async appendTo(file: string, build: (base: EntryBase, checkpointPaths: Set<string>) => Exclude<SessionEntry, { type: "session" }>, timestamp = new Date().toISOString()): Promise<string> {
     const writes = this.writesFor(file);
     if (writes.deleted) throw new Error("Session changed before the entry could be saved.");
-    const generation = this.sessionGeneration;
     const live = file === this.sessionFile;
-    // The file's tail is the parent: memory can lag it when a write landed after a generation bump.
-    const entry = build({ id: createEntryId(live ? this.entries : []), parentId: writes.leaf, timestamp }, writes);
+    // A copy: a failed write must not mark a path as already checkpointed in full.
+    const checkpointPaths = new Set(writes.checkpointPaths);
+    // The file's tail is the parent: it is right for a file that is not in memory too.
+    const entry = build({ id: createEntryId(live ? this.entries : []), parentId: writes.leaf, timestamp }, checkpointPaths);
     // Write to disk first: if the append fails, memory stays consistent with what is persisted.
     await this.adapter.append(file, `${JSON.stringify(entry)}\n`);
     writes.leaf = entry.id;
-    // A swap or rewrite can land while the append is in flight: never splice the entry into another transcript.
-    if (generation !== this.sessionGeneration || this.sessionFile !== file) return entry.id;
+    writes.checkpointPaths = checkpointPaths;
+    // A swap can land while the append is in flight: never splice the entry into another transcript.
+    // Rewrites and reloads of this file are on its queue, so memory still ends at this entry's parent.
+    if (this.sessionFile !== file) return entry.id;
     this.entries.push(entry);
     this.leafId = entry.id;
     return entry.id;

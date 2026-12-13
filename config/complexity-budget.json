@@ -7,7 +7,7 @@
     "src/mcp/client.ts": 660,
     "src/plugins/manifest.ts": 574,
     "src/retrieval/document-ingest.ts": 536,
-    "src/session/session-manager.ts": 936,
+    "src/session/session-manager.ts": 969,
     "src/settings-mcp-section.ts": 918,
     "src/tools/subagent-tool.ts": 725,
     "src/ui/activity-line.ts": 517,
