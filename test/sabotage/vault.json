@@ -69,7 +69,7 @@
     "bug": "the rename precheck performs the rename before the approval card",
     "path": "src/tools/vault/write-tools.ts",
     "old": "precheck: (args) => refusal(() => check(args as { path: string; newPath: string })),",
-    "new": "precheck: async (args) => { const r = refusal(() => check(args as { path: string; newPath: string })); if (r === null) { const c = check(args as { path: string; newPath: string }); await app.vault.rename(c.file, c.newPath); } return r; },"
+    "new": "precheck: async (args) => { const r = await refusal(() => check(args as { path: string; newPath: string })); if (r === null) { const c = check(args as { path: string; newPath: string }); await app.vault.rename(c.file, c.newPath); } return r; },"
   },
   {
     "id": "PATH-outside-vault-allowed",
