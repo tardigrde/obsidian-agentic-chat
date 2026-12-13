@@ -84,6 +84,7 @@
     "SESSION-missing-kept-entry-resends-all",
     "SESSION-model-change-not-recorded",
     "SESSION-model-change-overridden",
+    "SESSION-overlapping-appends-fork",
     "SESSION-torn-file-accepted",
     "SETTINGS-apikey-wrong-provider",
     "SETTINGS-notice-leaks-url-query",

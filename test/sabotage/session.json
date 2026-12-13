@@ -98,7 +98,7 @@
   {
     "id": "SESSION-overlapping-appends-fork",
     "claim": "NONE",
-    "fix": "#633",
+    "fix": "f3eaa548 (#633)",
     "bug": "two overlapping appends both take the same leaf as parent; the first message drops off the context path",
     "path": "src/session/session-manager.ts",
     "old": "    return this.serialized(() => this.appendBuiltEntry(build(this.entryBase(timestamp))));",
