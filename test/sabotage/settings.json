@@ -92,14 +92,5 @@
     "path": "src/settings-engine.ts",
     "old": "    if (!Object.prototype.hasOwnProperty.call(spec, key)) defineOwnValue(out, key, value);",
     "new": "    if (!Object.prototype.hasOwnProperty.call(spec, key)) out[key] = value;"
-  },
-  {
-    "id": "SETTINGS-unchanged-write-persists",
-    "claim": "NONE",
-    "fix": "1.3.0 group E (uncommitted)",
-    "bug": "An unchanged or refused settings write still persists the whole settings object, so a blur right after a keystroke save rewrites data.json for nothing.",
-    "path": "src/settings.ts",
-    "old": "      if (!formatSwitched && Object.is(next, current)) return false;",
-    "new": ""
   }
 ]

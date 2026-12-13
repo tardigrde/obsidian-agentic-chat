@@ -65,6 +65,12 @@ function normalizeSearchCap(value: number | undefined): number {
   return Math.min(Math.max(0, Math.trunc(value)), MAX_SEARCH_CAP);
 }
 
+/** What to tell the model when a cap cut the results: at the maximum, raising it does nothing. */
+function moreHint(cap: "maxResults" | "maxMatches", shown: number): string {
+  if (shown >= MAX_SEARCH_CAP) return "narrow the query";
+  return cap === "maxResults" ? "raise maxResults for more" : "raise maxMatches or narrow the query";
+}
+
 function normalizeSearchKind(kind: string | undefined): SearchKind {
   if (kind === undefined || kind === "" || kind === "both") return "both";
   if (kind === "files" || kind === "content") return kind;
@@ -137,7 +143,7 @@ function formatSearchResults(options: {
       [
         `File name matches (${options.fileResults.count}, ${
           options.fileResults.truncated
-            ? `first ${options.fileResults.matches.length} shown; raise maxResults for more`
+            ? `first ${options.fileResults.matches.length} shown; ${moreHint("maxResults", options.fileResults.matches.length)}`
             : "all shown"
         }):`,
         fileText,
@@ -148,7 +154,7 @@ function formatSearchResults(options: {
     sections.push(
       [
         options.contentResults.truncated
-          ? `Content matches (first ${options.contentResults.matches.length} shown; more exist: raise maxMatches or narrow the query):`
+          ? `Content matches (first ${options.contentResults.matches.length} shown; more exist: ${moreHint("maxMatches", options.contentResults.matches.length)}):`
           : `Content matches (${options.contentResults.matches.length}, all shown):`,
         formatGrepMatches(options.contentResults.matches, options.contentResults.truncated),
       ].join("\n"),

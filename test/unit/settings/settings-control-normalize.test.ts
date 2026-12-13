@@ -197,37 +197,6 @@ describe("setControlValue normalization (#286)", () => {
     expect(settings).not.toHaveProperty("notAKey");
   });
 
-  it("does not persist when a write changes nothing, but still persists a needed format switch", async () => {
-    const settings = structuredClone(DEFAULT_SETTINGS);
-    const persist = vi.fn(async () => undefined);
-    const plugin = {
-      settings,
-      settingsStore: new SettingsStore(settings, persist),
-      saveSettings: async () => undefined,
-      pluginService: {
-        hasCache: () => false,
-        hasRetainedImportBackup: () => false,
-        reload: async () => [],
-        getLoaded: () => [],
-        invalidate: () => undefined,
-        listExternallyDeletedPlugins: async () => [],
-      },
-    };
-    const tab = new AgenticChatSettingTab({} as App, plugin as never);
-
-    await tab.setControlValue("openrouterModel", settings.openrouterModel);
-    await tab.setControlValue("provider", "bogus");
-    expect(persist).not.toHaveBeenCalled();
-
-    // An unchanged URL whose stored format disagrees (hand-edited data.json)
-    // must still save the switch.
-    settings.openaiCompatibleBaseUrl = "https://gw.example/responses";
-    settings.openaiCompatibleApiFormat = "chat-completions";
-    await tab.setControlValue("openaiCompatibleBaseUrl", settings.openaiCompatibleBaseUrl);
-    expect(persist).toHaveBeenCalledTimes(1);
-    expect(settings.openaiCompatibleApiFormat).toBe("responses");
-  });
-
   it("keeps the empty base URL fallback", async () => {
     const { tab, settings } = makeHarness();
     await tab.setControlValue("openaiCompatibleBaseUrl", "   ");

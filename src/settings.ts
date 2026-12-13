@@ -118,8 +118,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
       console.warn(`Agentic chat: no settings field for ${key}`);
       return;
     }
-    const current = this.getControlValue(key);
-    const next = normalizeWrite(field, value, current, this.fieldContext());
+    const next = normalizeWrite(field, value, this.getControlValue(key), this.fieldContext());
     // A pasted `/responses` or `/chat/completions` endpoint names its format
     // (#587): switch it in the same write, and redraw so the API format
     // dropdown shows the switch. Only a real switch redraws, so typing the
@@ -127,16 +126,12 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     let formatSwitched = false;
     await this.plugin.settingsStore.update((settings) => {
       this.writeControlValue(settings, key, next);
-      if (key === "openaiCompatibleBaseUrl") {
-        const format = apiFormatFromBaseUrl(settings.openaiCompatibleBaseUrl);
-        if (format && format !== settings.openaiCompatibleApiFormat) {
-          settings.openaiCompatibleApiFormat = format;
-          formatSwitched = true;
-        }
+      if (key !== "openaiCompatibleBaseUrl") return;
+      const format = apiFormatFromBaseUrl(settings.openaiCompatibleBaseUrl);
+      if (format && format !== settings.openaiCompatibleApiFormat) {
+        settings.openaiCompatibleApiFormat = format;
+        formatSwitched = true;
       }
-      // An unchanged (or refused) write saves nothing: the store skips the
-      // persist and the listeners when the mutator returns false.
-      if (!formatSwitched && Object.is(next, current)) return false;
     });
     // A field marked `redraw` shows or hides rows; a proxy URL save moves its
     // user:pass@ to secret storage and shows the "credentials are stored" note (#471).

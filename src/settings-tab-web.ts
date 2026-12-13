@@ -4,6 +4,7 @@ import type { ObservabilityBackend, ObservabilityPayloadMode } from "./observabi
 import { controlDef, fieldControl, proxyUrlControlDef, validatedControlRow, warning } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
 import { WEB_SEARCH_PROVIDER_LABELS } from "./tools/web-search";
+import { normalizeAllowedHosts } from "./tools/web-allowlist";
 import type { SettingsTabHost } from "./settings-tab-host";
 
 const OBSERVABILITY_BACKEND_LABELS: Record<ObservabilityBackend, string> = {
@@ -80,6 +81,7 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
         "Optional comma-separated host suffixes for fetch_url and download_file. Empty allows any public host. " +
         'Example: example.com, *.wikipedia.org — blocks other hosts with "Blocked by allowlist".',
       placeholder: "example.com, *.wikipedia.org",
+      canonical: normalizeAllowedHosts,
     }),
   );
   return items;
