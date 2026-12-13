@@ -241,5 +241,14 @@
     "path": "src/agent/compaction-summary.ts",
     "old": "      message: `Nothing compacted. Summarization failed: ${response.errorMessage || \"Unknown error\"}.`,\n      usage: response.usage,\n",
     "new": "      message: `Nothing compacted. Summarization failed: ${response.errorMessage || \"Unknown error\"}.`,\n"
+  },
+  {
+    "id": "MONEY-627-reasoning-not-summed",
+    "claim": "NONE",
+    "fix": "#627",
+    "bug": "reasoning tokens are stored on each message but never summed, so the conversation total and /usage cannot show them",
+    "path": "src/agent/usage.ts",
+    "old": "  if (from.reasoning !== undefined) into.reasoning = (into.reasoning ?? 0) + from.reasoning;\n",
+    "new": ""
   }
 ]

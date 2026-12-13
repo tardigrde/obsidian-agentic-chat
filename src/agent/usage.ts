@@ -19,6 +19,8 @@ export function addUsage(into: Usage, from: Usage): void {
   into.cacheRead += from.cacheRead ?? 0;
   into.cacheWrite += from.cacheWrite ?? 0;
   into.totalTokens += from.totalTokens ?? 0;
+  // A subset of `output`, reported by some providers only: stays unknown until one reports it.
+  if (from.reasoning !== undefined) into.reasoning = (into.reasoning ?? 0) + from.reasoning;
   if (from.cost) {
     into.cost.input += from.cost.input ?? 0;
     into.cost.output += from.cost.output ?? 0;

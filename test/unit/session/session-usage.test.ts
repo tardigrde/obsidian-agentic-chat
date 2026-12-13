@@ -61,6 +61,17 @@ describe("sumSessionUsage", () => {
     expect(sumSessionUsage(buildSessionContext(entries).messages).totalTokens).toBe(55);
   });
 
+  it("sums reasoning tokens across turns and compacted usage, and leaves them unknown when no turn reports them (#627)", () => {
+    const withReasoning = (totalTokens: number, reasoning: number): AgentMessage => {
+      const message = assistant(totalTokens);
+      return { ...message, usage: { ...usage(totalTokens), reasoning } } as AgentMessage;
+    };
+    const summary = buildSummaryMessage("summary", 1, { ...usage(30), reasoning: 12 });
+
+    expect(sumSessionUsage([withReasoning(10, 4), summary, assistant(20), withReasoning(5, 0)]).reasoning).toBe(16);
+    expect(sumSessionUsage([assistant(10), assistant(20)]).reasoning).toBeUndefined();
+  });
+
   it("does not mutate the supplied child usage object", () => {
     const child = usage(7, 0.007);
     const before = JSON.stringify(child);

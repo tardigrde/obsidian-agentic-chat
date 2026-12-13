@@ -241,6 +241,13 @@ describe("formatDetailedUsage", () => {
     ).toEqual(["Cost", "unknown (no price for this model)"]);
   });
 
+  it("shows reasoning tokens as part of the output only when the provider reports them (#627)", () => {
+    const rows = formatDetailedUsage(usage({ output: 5_000, reasoning: 3_200, totalTokens: 9_000 }));
+    expect(rows).toContainEqual(["Reasoning tokens", "3.2k (part of output)"]);
+    expect(rows.findIndex(([label]) => label === "Reasoning tokens")).toBe(rows.findIndex(([label]) => label === "Output tokens") + 1);
+    expect(formatDetailedUsage(usage({ output: 5_000, totalTokens: 9_000 })).map(([label]) => label)).not.toContain("Reasoning tokens");
+  });
+
   it("distinguishes reported zero cost from missing cost", () => {
     expect(
       formatDetailedUsage(usage({ totalTokens: 100, cost: { total: 0 } as Usage["cost"] })).at(-1),
