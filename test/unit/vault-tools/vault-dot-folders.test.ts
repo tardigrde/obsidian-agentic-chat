@@ -195,8 +195,8 @@ describe("dot-folder stale tree", () => {
     const tool = toolByName(app, "write") as ReturnType<typeof toolByName> & { precheck?: (args: unknown) => Promise<string | null> };
     const args = { path: ".drafts/builtins/plugin.json", content: "replaced" };
     const reason = await tool.precheck?.(args);
-    expect(reason).toMatch(/not indexed/i);
-    expect(reason).not.toMatch(/already exists/i);
+    expect(reason ?? "").toMatch(/not indexed/i);
+    expect(reason ?? "").not.toMatch(/already exists/i);
     await expect(runText("write", app, args)).rejects.toThrow(/not indexed/i);
     expect(diskFiles.get(".drafts/builtins/plugin.json")).toBe('{"name":"builtins"}');
   });
