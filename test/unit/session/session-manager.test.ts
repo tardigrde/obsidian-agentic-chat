@@ -761,6 +761,8 @@ describe("overlapping appends (#633)", () => {
     const created = sm.createSession(DEFAULTS);
     await release.started;
     const early = sm.appendMessage(userMessage("early"));
+    // Time for an append that does not queue to reach the file first.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     release();
     const info = await created;
     await early;
