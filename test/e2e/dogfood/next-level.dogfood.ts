@@ -518,10 +518,13 @@ describe("agentic-chat next-level dogfood", function () {
   it("keeps restricted active notes hidden", async function () {
     await openNote("Restricted/Secret.secret.md");
     await runPrompt("Inspect the active note only if it is allowed.");
+    // The session file is written after the UI settles: wait for this turn's result.
+    await browser.waitUntil(async () => (await latestSessionText()).includes("No active Markdown note."), {
+      timeout: 10_000,
+      timeoutMsg: "the inspect result for the restricted active note was not recorded",
+    });
 
-    const raw = await latestSessionText();
-    expect(raw).not.toContain(manifest.secretText);
-    expect(raw).toContain("No active Markdown note.");
+    expect(await latestSessionText()).not.toContain(manifest.secretText);
     await openNote(manifest.expectedActiveNote);
   });
 
