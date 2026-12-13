@@ -381,6 +381,13 @@ export function costSourceLine(summary: ToolUseSummary): string {
   return `Cost source: billed by the provider for ${billed}/${runs.length} run(s); price table for the rest`;
 }
 
+/** A run with no usable observation at all is a broken harness, not a result: it must not pass. */
+export function assertUsableRuns(summary: ToolUseSummary): void {
+  const runs = summary.cases.flatMap((entry) => entry.runResults).filter((run) => run.status !== "skipped-budget");
+  if (runs.length === 0 || runs.some((run) => run.status !== "error")) return;
+  throw new Error(`No usable observation: all ${runs.length} run(s) were harness errors. First: ${runs[0]?.error}`);
+}
+
 export function formatConsoleSummary(summary: ToolUseSummary, paths: { summary: string; report: string }): string {
   const { overall, budget } = summary;
   const errored = summary.cases.reduce((total, entry) => total + entry.errored, 0);
