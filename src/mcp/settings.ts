@@ -3,6 +3,7 @@ import type { StoredProxySettings } from "../network/proxy";
 import { ensureMcpScopeRefs, mcpSecretId } from "../secrets/secret-ids";
 import { isValidHttpHeaderName } from "./http-headers";
 import { mcpUrlProblem } from "../utils/host-policy";
+import { unknownKeys } from "../utils/records";
 import { healMcpToolGlobs } from "./tool-filter";
 
 export type McpAuthType = "none" | "bearer" | "header" | "oauth";
@@ -253,10 +254,7 @@ export function healMcpServerState(
   };
   // Keys a newer 1.x wrote are kept, so a downgrade and a save lose nothing.
   // Known keys (healed above, even when absent) and legacy spellings are not.
-  const unknown: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(record ?? {})) {
-    if (!MCP_STATE_KEYS.has(key)) unknown[key] = value;
-  }
+  const unknown = unknownKeys(record, MCP_STATE_KEYS);
   return { ...unknown, ...healed };
 }
 
@@ -372,7 +370,7 @@ function healOAuthSettings(
     scope: stringValue(stored?.scope),
   };
   ensureMcpScopeRefs(serverId, healed, "oauth");
-  return healed;
+  return { ...unknownKeys(stored, new Set(Object.keys(healed))), ...healed } as McpOAuthSettings;
 }
 
 export function mcpOAuthSettingsForServer(serverId: string): McpOAuthSettings {
@@ -436,6 +434,8 @@ function healHeaderMap(value: unknown): Record<string, string> {
   return headers;
 }
 
+const KNOWN_TOOL_KEYS: ReadonlySet<string> = new Set(["name", "localName", "title", "readOnlyHint"]);
+
 function healMcpKnownTools(value: unknown): McpKnownToolSettings[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -448,6 +448,7 @@ function healMcpKnownTools(value: unknown): McpKnownToolSettings[] {
     if (!name || seen.has(key)) continue;
     seen.add(key);
     tools.push({
+      ...unknownKeys(record, KNOWN_TOOL_KEYS),
       name,
       ...(localName ? { localName } : {}),
       title: typeof record.title === "string" ? record.title.trim() : "",

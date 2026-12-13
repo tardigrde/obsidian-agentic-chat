@@ -495,9 +495,9 @@ describe("proxy credentials in secret storage (#471)", () => {
     expect(written).toHaveLength(3);
     for (const json of written) expect(json).not.toContain("u:p");
     for (const scope of SCOPES) {
-      expect(settings[scope].proxyUrl).toBe("http://proxy.example:3128");
+      expect(settings[scope].proxyUrl).toBe("http://proxy.example:3128/");
       expect(store.getSecret(`agentic-chat-${scope}-proxy-credentials`)).toBe("u:p");
-      expect(dialedUrl(settings, scope)).toBe("http://u:p@proxy.example:3128");
+      expect(dialedUrl(settings, scope)).toBe("http://u:p@proxy.example:3128/");
     }
   });
 

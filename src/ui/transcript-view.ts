@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import { type App, type Component } from "obsidian";
 import { errorMessage } from "../utils/errors";
+import { lastIndex } from "../utils/last-index";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
@@ -82,7 +83,7 @@ export class TranscriptView {
   // message), shown as the per-answer meta. A live run also times itself.
   private turnUsage: Usage | null = null;
   // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
-  private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean } | null = null;
+  private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string } | null = null;
   private runStartedAt: number | null = null;
   private autoScrollPinned = true;
   private userScrollIntent = false;
@@ -294,6 +295,7 @@ export class TranscriptView {
     this.activity = null;
     this.turnSegments = [];
     this.bubble = null;
+    this.textAfter = null;
   }
 
   /** The Compact card of the last redraw, for the `/compact` result line. */
@@ -440,10 +442,12 @@ export class TranscriptView {
     }
     // Text after a tool call waits for that call's row; the message's actions go under its last text.
     const { lead: text, after } = textAroundToolCalls(message);
-    this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false } : null;
+    // Copy gives the whole message, in writing order, not only the last fragment's bubble.
+    const copyText = [text, ...after.values()].filter((part) => part.trim().length > 0).join("\n\n");
+    this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false, copyText } : null;
     if (text) {
       void bubble.finalizeText(text, this.host.app, this.host.component);
-      if (!this.textAfter) this.showTurnActions(bubble, options);
+      if (!this.textAfter) this.showTurnActions(bubble, {...options, copyText});
     } else {
       bubble.finalizeWithoutText();
     }
@@ -454,9 +458,9 @@ export class TranscriptView {
     }
   }
 
-  private showTurnActions(bubble: AssistantBubble, options: { canRetry: boolean; live?: boolean }): void {
+  private showTurnActions(bubble: AssistantBubble, options: { canRetry: boolean; live?: boolean; copyText?: string }): void {
     const elapsedMs = options.live && this.runStartedAt !== null ? performance.now() - this.runStartedAt : undefined;
-    bubble.showActions({ canRetry: options.canRetry, meta: formatTurnMeta({ usage: this.turnUsage, elapsedMs }) });
+    bubble.showActions({ canRetry: options.canRetry, meta: formatTurnMeta({ usage: this.turnUsage, elapsedMs }), copyText: options.copyText });
   }
 
   /**
@@ -529,8 +533,8 @@ export class TranscriptView {
     images?: ImageContent[],
     pendingMessageEnd = true,
   ): void {
-    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;
     this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });
+    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;
   }
 
   applyStreamDelta(event: { type: string; delta?: string }): void {
@@ -633,11 +637,3 @@ export class TranscriptView {
 }
 
 type ScheduledScroll = "none" | "follow" | "force";
-
-/** Index of the last element matching `predicate`, or -1. */
-function lastIndex<T>(items: T[], predicate: (item: T) => boolean): number {
-  for (let i = items.length - 1; i >= 0; i--) {
-    if (predicate(items[i])) return i;
-  }
-  return -1;
-}

@@ -112,5 +112,14 @@
     "path": "src/settings-schema.ts",
     "old": "      value === \"allow\"\n        ? [",
     "new": "      value !== undefined\n        ? ["
+  },
+  {
+    "id": "APPR-denied-subagent-precheck",
+    "claim": "NONE",
+    "fix": "1.3.0 group G",
+    "bug": "A denied subagent call still runs its precheck, which leaks the agent roster and spend-cap figures to the model and writes no denied audit record.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "    const action = toolName === SUBAGENT_TOOL_NAME ? (args as { action?: unknown } | null)?.action : undefined;\n    if (isMcpToolName(toolName) || action === \"status\" || action === \"stop\") return false;",
+    "new": "    if (toolName === SUBAGENT_TOOL_NAME || isMcpToolName(toolName)) return false;"
   }
 ]

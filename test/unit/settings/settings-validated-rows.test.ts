@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
+import { AgenticChatSettingTab } from "../../../src/settings";
 import { normalizeWrite } from "../../../src/settings-engine";
 import { DEFAULT_SETTINGS, settingsField } from "../../../src/settings-schema";
 import { ignoredFileDefinitions } from "../../../src/settings-tab-ignored-files";
@@ -112,6 +113,65 @@ describe("typed values that cannot be used are rejected with a note (not healed 
     const { host } = hostFor(settings);
     const row = mount(ignoredFileDefinitions(settings, host), "Ignored paths");
     expect(row.input.rows).toBe(6);
+  });
+
+  it("Base URL: the API format does not flip on a keystroke mid-typing, and a pasted /responses URL sets it on blur", async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.provider = "openai-compatible";
+    settings.openaiCompatibleBaseUrl = "https://gw.example/v1";
+    settings.openaiCompatibleApiFormat = "chat-completions";
+    const plugin = {
+      settings,
+      settingsStore: {
+        save: async () => undefined,
+        update: async (mutator: (current: typeof settings) => boolean | void) => mutator(settings) !== false,
+      },
+      saveSettings: async () => undefined,
+      pluginService: {
+        hasCache: () => false,
+        hasRetainedImportBackup: () => false,
+        reload: async () => [],
+        getLoaded: () => [],
+        invalidate: () => undefined,
+        listExternallyDeletedPlugins: async () => [],
+      },
+    };
+    const tab = new AgenticChatSettingTab({ vault: { configDir: ".obsidian" } } as unknown as App, plugin as never);
+    const host = {
+      app: { vault: { configDir: ".obsidian" } },
+      save: async () => undefined,
+      getControlValue: (key: string) => tab.getControlValue(key),
+      setControlValue: (key: string, value: unknown) => tab.setControlValue(key, value),
+      redraw: () => undefined,
+      refresh: () => undefined,
+      ensurePluginsLoaded: () => undefined,
+      invalidatePluginLoad: () => undefined,
+      externallyDeletedPlugins: () => [],
+      setExternallyDeletedPlugins: () => undefined,
+      secretInputDef: () => ({ name: "key" }),
+    };
+    const row = mount(modelsDefinitions(settings, host as never), "Base URL");
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    };
+
+    // Typing passes through ".../responses" on the way to ".../responses2": the
+    // value must not save (and the format must not flip) until blur.
+    row.type("https://gw.example/responses");
+    await flush();
+    expect(settings.openaiCompatibleBaseUrl).toBe("https://gw.example/v1");
+    expect(settings.openaiCompatibleApiFormat).toBe("chat-completions");
+
+    row.type("https://gw.example/responses2");
+    row.commit("https://gw.example/responses2");
+    await flush();
+    expect(settings.openaiCompatibleBaseUrl).toBe("https://gw.example/responses2");
+    expect(settings.openaiCompatibleApiFormat).toBe("chat-completions");
+
+    // A pasted /responses endpoint still sets the format, now on blur (#587).
+    row.commit("https://gw.example/responses");
+    await flush();
+    expect(settings.openaiCompatibleApiFormat).toBe("responses");
   });
 
   it("HTTP proxy: the Models row is a custom row, so it can name an unsupported scheme", () => {

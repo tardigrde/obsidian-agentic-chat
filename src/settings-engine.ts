@@ -9,6 +9,7 @@ import {
   type TextField,
   isFieldSpec,
 } from "./settings-spec";
+import { defineOwnValue } from "./utils/records";
 
 type Json = Record<string, unknown>;
 
@@ -109,7 +110,7 @@ export function healGroup(spec: SettingsGroupSpec, stored: unknown, root: Readon
     out[key] = isFieldSpec(node) ? healField(node, source[key], root) : healGroup(node, source[key], root);
   }
   for (const [key, value] of Object.entries(source)) {
-    if (!Object.prototype.hasOwnProperty.call(spec, key)) out[key] = value;
+    if (!Object.prototype.hasOwnProperty.call(spec, key)) defineOwnValue(out, key, value);
   }
   return out;
 }
@@ -118,7 +119,8 @@ export function healGroup(spec: SettingsGroupSpec, stored: unknown, root: Readon
  * The one write gate for a settings-tab value. A value the field refuses keeps
  * `current`: a wrong type, an unknown enum value, a non-finite number, or text
  * the check refuses. Numbers are rounded (whole-number fields) and clamped;
- * text is trimmed. Secrets, ids, maps, and fixed values are not written here.
+ * text is trimmed and put in the field's canonical (normalize) form, as the
+ * load heal does. Secrets, ids, maps, and fixed values are not written here.
  */
 export function normalizeWrite(field: FieldSpec, value: unknown, current: unknown, context: FieldContext = {}): unknown {
   switch (field.kind) {
@@ -133,7 +135,7 @@ export function normalizeWrite(field: FieldSpec, value: unknown, current: unknow
       const text = value.trim();
       if (field.emptyMeansDefault && !text) return field.default;
       if (field.validate && !field.validate(text, context).ok) return current;
-      return text;
+      return field.normalize ? field.normalize(text) : text;
     }
     default:
       return current;

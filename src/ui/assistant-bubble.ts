@@ -56,6 +56,9 @@ export class AssistantBubble {
   private reasoning: ReasoningEntry | null = null;
   private reasoningPhaseValue: ReasoningPillPhase = "none";
   private markdown = "";
+  private copyText = "";
+  // Where each step started: the bubble that owned the text before its call.
+  private readonly stepAnchors = new Map<string, HTMLElement>();
   // Buffer deltas per animation frame: one DOM mutation/reflow per frame, not per token.
   private pendingText = "";
   private pendingReasoning = "";
@@ -82,6 +85,7 @@ export class AssistantBubble {
   /** This bubble holds the text `earlier`'s message wrote after a tool call: that call's later events still reach its row. */
   continues(earlier: AssistantBubble): void {
     this.segments.unshift(...earlier.segments);
+    for (const [id, el] of earlier.stepAnchors) this.stepAnchors.set(id, el);
   }
 
   /** The segment this message writes new steps into. */
@@ -205,6 +209,7 @@ export class AssistantBubble {
   }
 
   startStep(id: string, name: string, rawArgs: string): void {
+    this.stepAnchors.set(id, this.el);
     // A tool call means the text before it is done; settle the reasoning too.
     if (this.reasoningPhaseValue === "thinking" && (this.pendingReasoning.trim() || this.reasoning?.text.trim())) this.settleReasoning();
     // Text then a tool call: the row belongs below the text, in a new segment.
@@ -223,7 +228,7 @@ export class AssistantBubble {
   endStep(id: string, result: string, isError: boolean, resultObject?: unknown): void {
     this.segmentOf(id).endStep(id, result, isError, resultObject);
     const details = (resultObject as { details?: unknown } | undefined)?.details;
-    if (isAskUserDetails(details) && details.status === "answered") this.renderAnsweredQuestion(details);
+    if (isAskUserDetails(details) && details.status === "answered") this.renderAnsweredQuestion(details, this.stepAnchors.get(id) ?? this.el);
   }
 
   /**
@@ -231,8 +236,8 @@ export class AssistantBubble {
    * after the text this message wrote before the call, not only in the turn's
    * activity line above that text (U3 #15).
    */
-  private renderAnsweredQuestion(details: AskUserDetails): void {
-    let anchor: Element = this.el;
+  private renderAnsweredQuestion(details: AskUserDetails, anchorEl: Element = this.el): void {
+    let anchor: Element = anchorEl;
     while (anchor.nextElementSibling?.classList.contains("agentic-chat-ask-record")) anchor = anchor.nextElementSibling;
     const record = acHook(createDiv({ cls: ["agentic-chat-message", "agentic-chat-ask-record"] }), "ask-record");
     record.createSpan({ cls: "agentic-chat-ask-record-label", text: "Asked you" });
@@ -347,9 +352,10 @@ export class AssistantBubble {
    * Render the turn actions (copy, retry) and the per-answer meta
    * (`6s · 4.1k tokens · $0.004`). Safe to call once.
    */
-  showActions(opts: { canRetry: boolean; meta?: string }): void {
+  showActions(opts: { canRetry: boolean; meta?: string; copyText?: string }): void {
     if (this.actionsEl.childElementCount > 0) return;
     if (!this.markdown.trim()) return;
+    this.copyText = opts.copyText?.trim() ? opts.copyText : this.markdown;
     this.actionButton("copy", "Copy response", () => void this.copy());
     if (opts.canRetry && this.actions.onRetry) {
       this.actionButton("refresh-cw", "Ask again", this.actions.onRetry);
@@ -375,7 +381,7 @@ export class AssistantBubble {
 
   private async copy(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(this.markdown);
+      await navigator.clipboard.writeText(this.copyText || this.markdown);
       showNotice("Response copied.");
     } catch {
       showErrorNotice("Could not copy to clipboard.");

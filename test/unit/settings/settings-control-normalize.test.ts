@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { App, SettingControl } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
+import { SettingsStore } from "../../../src/settings-store";
 import { normalizeWrite } from "../../../src/settings-engine";
 import { PROVIDERS, DEFAULT_SETTINGS, settingsField } from "../../../src/settings-schema";
 
@@ -118,11 +119,11 @@ describe("setControlValue normalization (#286)", () => {
     });
   }
 
-  it("stores observability.proxyUrl trimmed", async () => {
+  it("stores observability.proxyUrl in canonical form", async () => {
     const { tab, settings } = makeHarness();
     await tab.setControlValue("observability.proxyUrl", " http://p:8080 \n");
     await tab.setControlValue("observability.noProxy", "\tlocalhost,127.0.0.1  ");
-    expect(settings.observability.proxyUrl).toBe("http://p:8080");
+    expect(settings.observability.proxyUrl).toBe("http://p:8080/");
     expect(settings.observability.noProxy).toBe("localhost,127.0.0.1");
   });
 
@@ -194,6 +195,37 @@ describe("setControlValue normalization (#286)", () => {
     await tab.setControlValue("notAKey", "x");
     expect(settings.approval.perTool).toEqual({});
     expect(settings).not.toHaveProperty("notAKey");
+  });
+
+  it("does not persist when a write changes nothing, but still persists a needed format switch", async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const persist = vi.fn(async () => undefined);
+    const plugin = {
+      settings,
+      settingsStore: new SettingsStore(settings, persist),
+      saveSettings: async () => undefined,
+      pluginService: {
+        hasCache: () => false,
+        hasRetainedImportBackup: () => false,
+        reload: async () => [],
+        getLoaded: () => [],
+        invalidate: () => undefined,
+        listExternallyDeletedPlugins: async () => [],
+      },
+    };
+    const tab = new AgenticChatSettingTab({} as App, plugin as never);
+
+    await tab.setControlValue("openrouterModel", settings.openrouterModel);
+    await tab.setControlValue("provider", "bogus");
+    expect(persist).not.toHaveBeenCalled();
+
+    // An unchanged URL whose stored format disagrees (hand-edited data.json)
+    // must still save the switch.
+    settings.openaiCompatibleBaseUrl = "https://gw.example/responses";
+    settings.openaiCompatibleApiFormat = "chat-completions";
+    await tab.setControlValue("openaiCompatibleBaseUrl", settings.openaiCompatibleBaseUrl);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(settings.openaiCompatibleApiFormat).toBe("responses");
   });
 
   it("keeps the empty base URL fallback", async () => {

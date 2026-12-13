@@ -5,7 +5,7 @@ import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState, StagedPromptContext } from "./chat-tab-state";
 import { stagePromptContext } from "./chat-tab-state";
-import { parseInlineInstruction, resolveComposerAction, stripContextPreamble, type ComposerSubmitSource } from "./composer-input";
+import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, stripContextPreamble, type ComposerSubmitSource } from "./composer-input";
 import { parseSlashInput, retiredCommandHint } from "./commands";
 import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
@@ -290,7 +290,13 @@ export class ChatTurn {
    * without the words they were attached to.
    */
   private restoreUnsentText(tab: ChatTab, text: string): void {
-    if (!this.deps.isLiveTab(tab)) return;
+    if (!this.deps.isLiveTab(tab)) {
+      // The tab is in the background: park the text in its own draft, so a
+      // blocked send after a tab switch does not lose what deliver() cleared.
+      const parked = restoreUndeliveredText(tab.state.draft, [text]);
+      if (parked !== null) tab.state.draft = parked;
+      return;
+    }
     if (this.deps.inputEl().value.trim() !== "") return;
     this.deps.composer().setComposerValueQuiet(text);
   }
