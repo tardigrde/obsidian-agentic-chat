@@ -215,7 +215,7 @@
     "fix": "wt/hunt-fix-data",
     "bug": "a null or message-less JSONL line is kept as an entry and crashes the context build, so a valid session cannot be opened",
     "path": "src/session/jsonl.ts",
-    "old": "    if (isSessionEntry(parsed)) entries.push(parsed);\n    else console.warn(\"Agentic chat: skipping malformed session entry.\");",
-    "new": "    entries.push(parsed as SessionEntry);"
+    "old": "    if (!isSessionEntry(parsed)) {",
+    "new": "    entries.push(parsed as SessionEntry);\n    if (!parsed) {"
   }
 ]
