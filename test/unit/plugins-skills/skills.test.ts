@@ -80,6 +80,11 @@ describe("buildSkillInvocation", () => {
     expect(out).toContain("also be terse");
   });
 
+  it("keeps currency when the body also has a real placeholder", () => {
+    const out = buildSkillInvocation(skill("Costs $10, $1.50 or $1,000. Summarise $1. Then $2"), '"the note" done');
+    expect(out).toContain("Costs $10, $1.50 or $1,000. Summarise the note. Then done");
+  });
+
   it("does not treat currency like $10, $1.50, $1,000 or a trailing $1. as placeholders", () => {
     const out = buildSkillInvocation(skill("Costs $10, $1.50, $1,000 — about $1."), "extra instructions");
     expect(out).toContain("Costs $10, $1.50, $1,000 — about $1.");

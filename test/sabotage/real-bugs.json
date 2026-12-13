@@ -844,5 +844,14 @@
     "path": "src/mcp/client.ts",
     "old": "      if (cursor && cursor === result.nextCursor) throw new Error(`MCP ${this.server.name} tools/list repeats its cursor.`);\n",
     "new": ""
+  },
+  {
+    "id": "SKILL-currency-substituted",
+    "claim": "NONE",
+    "fix": "tear trial triage 2026-12-13",
+    "bug": "$10 in a skill with a real placeholder is replaced by nothing",
+    "path": "src/skills/command-args.ts",
+    "old": "content.replace(/\\$([1-9])(?!\\d|[.,]\\d)/g,",
+    "new": "content.replace(/\\$(\\d+)/g,"
   }
 ]
