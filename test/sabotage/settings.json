@@ -81,7 +81,7 @@
     "fix": "1.3.0 group E (uncommitted)",
     "bug": "Unknown keys nested in an MCP oauth record are dropped by the heal, so a downgrade followed by a save loses them for good.",
     "path": "src/mcp/settings.ts",
-    "old": "  return { ...unknownKeys(stored, new Set(Object.keys(healed))), ...healed } as McpOAuthSettings;",
+    "old": "  return { ...unknownKeys(stored, new Set(Object.keys(healed))), ...healed };",
     "new": "  return healed;"
   },
   {

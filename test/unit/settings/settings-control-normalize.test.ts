@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { App, SettingControl } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
-import { SettingsStore } from "../../../src/settings-store";
 import { normalizeWrite } from "../../../src/settings-engine";
 import { PROVIDERS, DEFAULT_SETTINGS, settingsField } from "../../../src/settings-schema";
 

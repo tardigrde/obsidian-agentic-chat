@@ -370,7 +370,7 @@ function healOAuthSettings(
     scope: stringValue(stored?.scope),
   };
   ensureMcpScopeRefs(serverId, healed, "oauth");
-  return { ...unknownKeys(stored, new Set(Object.keys(healed))), ...healed } as McpOAuthSettings;
+  return { ...unknownKeys(stored, new Set(Object.keys(healed))), ...healed };
 }
 
 export function mcpOAuthSettingsForServer(serverId: string): McpOAuthSettings {
