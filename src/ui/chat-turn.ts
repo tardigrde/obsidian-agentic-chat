@@ -7,10 +7,11 @@ import type { ChatTabWorkingState, StagedPromptContext } from "./chat-tab-state"
 import { stagePromptContext } from "./chat-tab-state";
 import { parseInlineInstruction, resolveComposerAction, stripContextPreamble, type ComposerSubmitSource } from "./composer-input";
 import { parseSlashInput, retiredCommandHint } from "./commands";
-import { assemblePrompt, buildPromptContext, sentUserText, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
+import { assemblePrompt, sentUserText } from "../agent/prompt-context";
+import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
 import { errorMessage } from "../utils/errors";
-import { failedLastTurnIndex, lastUserTurn, toolResultText } from "./message-content";
+import { failedLastTurnIndex, lastUserTurn, toolResultText } from "../agent/message-content";
 import { safeJson } from "./format";
 import type { TranscriptView } from "./transcript-view";
 import { autoGrow } from "./chat-layout";

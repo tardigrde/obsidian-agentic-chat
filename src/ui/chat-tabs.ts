@@ -9,7 +9,7 @@ import { TabStrip, type TabHeaderElements, type TabView } from "./tab-strip";
 import { tabStatus } from "./tab-status";
 import { errorMessage } from "../utils/errors";
 import { restoreUndeliveredText, UNDELIVERED_STEER_STATUS } from "./composer-input";
-import { messageText } from "./message-content";
+import { messageText } from "../agent/message-content";
 import { showErrorNotice } from "./notifications";
 
 /** One open conversation in the leaf: its own agent service + saved UI state. */

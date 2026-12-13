@@ -122,6 +122,14 @@ function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecisi
   return { policy: "allow" };
 }
 
+/**
+ * True when an "Allow in this chat" grant covers the call. A grant never covers
+ * a recursive delete: bulk destruction always asks, as it does for a setting.
+ */
+export function chatGrantCovers(grants: ReadonlySet<string>, toolName: string, args: unknown): boolean {
+  return !isRecursiveDeleteArgs(args) && grants.has(toolName);
+}
+
 /** True when the args request a recursive folder delete (bulk destruction). */
 function isRecursiveDeleteArgs(args: unknown): boolean {
   return (

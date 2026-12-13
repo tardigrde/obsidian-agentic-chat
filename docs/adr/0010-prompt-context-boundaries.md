@@ -21,13 +21,14 @@ sentence with another, and a private path in the prompt is already a leak.
 
 ## Consequences
 
-- `src/ui/context-builder.ts` owns escaping, section dedupe, and image parts.
+- `src/agent/prompt-context.ts` owns escaping, section dedupe, and framing (pure, no Obsidian). `src/ui/context-builder.ts` reads the vault and owns image parts.
 - `src/ui/active-note.ts` and `src/ui/context-chip-renderer.ts` must agree on the
   private-note decision.
 - A new context source returns a delimited section through the same builder.
 
 ## Links
 
+- `src/agent/prompt-context.ts`
 - `src/ui/context-builder.ts`
 - `src/ui/active-note.ts`
 - `test/ui/private-content.test.ts`

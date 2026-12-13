@@ -1,4 +1,4 @@
-/** The prompt-assembly focus hint (`FOCUS_HINT` in ui/context-builder) that follows a context block. */
+/** The prompt-assembly focus hint (`FOCUS_HINT` in agent/prompt-context) that follows a context block. */
 const FOCUS_HINT_LINE = /^Focus: The user's request after this line is the primary task\.[^\r\n]*(?:\r?\n)*/;
 
 /**

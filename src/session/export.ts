@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSummaryMessage } from "../agent/compaction";
-import { collectToolResults, messageText, toolCalls } from "../ui/message-content";
+import { collectToolResults, messageText, toolCalls } from "../agent/message-content";
 import { type SessionInfo } from "./session-manager";
 import { stripPromptPreamble } from "./session-title";
 

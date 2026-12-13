@@ -107,7 +107,7 @@
     "id": "UI-context-pointer-first",
     "claim": "NONE",
     "bug": "The active-note dedupe reads the first pointer the model held, not the latest, so going A to B to A suppresses the pointer and the model keeps treating B as the active note.",
-    "path": "src/ui/context-builder.ts",
+    "path": "src/agent/prompt-context.ts",
     "old": "  const start = sentText.lastIndexOf(marker);",
     "new": "  const start = sentText.indexOf(marker);"
   },

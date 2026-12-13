@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { disallowedToolPath, getParentPath, normalizeFolderPath, normalizeVaultPath } from "../../../src/vault/path";
+import { disallowedToolPath, getParentPath, normalizeFolderPath, normalizedPathArgs, normalizeVaultPath } from "../../../src/vault/path";
 
 describe("normalizeVaultPath", () => {
   it("keeps a clean vault-relative path", () => {
@@ -66,5 +66,19 @@ describe("disallowedToolPath with prototype names", () => {
     expect(check("constructor", { path: "" })).toBeNull();
     expect(check("toString", {})).toBeNull();
     expect(check("__proto__", {})).toBeNull();
+  });
+});
+
+describe("normalizedPathArgs", () => {
+  it("returns path then newPath, normalized", () => {
+    expect(normalizedPathArgs({ path: "@/A/b.md", newPath: "C\\d.md" })).toEqual(["A/b.md", "C/d.md"]);
+  });
+
+  it("leaves out values that are missing, blank, not strings, or refused", () => {
+    expect(normalizedPathArgs({ path: "  ", newPath: 3 })).toEqual([]);
+    expect(normalizedPathArgs({ path: "../x.md", newPath: "ok.md" })).toEqual(["ok.md"]);
+    expect(normalizedPathArgs({ path: "/abs.md" })).toEqual([]);
+    expect(normalizedPathArgs(undefined)).toEqual([]);
+    expect(normalizedPathArgs("path")).toEqual([]);
   });
 });

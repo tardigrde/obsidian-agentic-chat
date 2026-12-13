@@ -51,7 +51,7 @@
     "id": "CONTEXT-dedupe-later-section",
     "claim": "NONE",
     "bug": "Only the first context section counts as already held, so the second and later attachments are re-sent in full every turn, inflating context cost.",
-    "path": "src/ui/context-builder.ts",
+    "path": "src/agent/prompt-context.ts",
     "old": "const SECTION_STARTS = [`${CONTEXT_OPENING}\\n\\n`, SECTION_SEPARATOR];",
     "new": "const SECTION_STARTS = [`${CONTEXT_OPENING}\\n\\n`];"
   }

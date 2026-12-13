@@ -12,7 +12,7 @@ import {
   restoreFileCheckpoint,
   type FileCheckpoint,
 } from "./file-checkpoints";
-import { resolveNamedToolPolicy } from "./approval-policy";
+import { chatGrantCovers, resolveNamedToolPolicy } from "./approval-policy";
 import { isMcpToolName } from "../mcp/tools";
 import {
   persistedSnapshot,
@@ -22,7 +22,7 @@ import {
 } from "../tools/subagent-tool";
 import { UNDOABLE_TOOLS, captureUndo } from "./undo";
 import { precheckFor } from "../tools/precheck";
-import { normalizeVaultPath } from "../vault/path";
+import { normalizedPathArgs } from "../vault/path";
 import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
 
 /** Tools whose `path` / `newPath` arguments name a vault entry. */
@@ -337,19 +337,10 @@ export class AgentToolCallController {
   private async refusedChange(toolName: string, args: unknown): Promise<string | null> {
     if (!UNDOABLE_TOOLS.has(toolName)) return null;
     const configured = this.getSettings().plugins?.folder;
-    const record = (args ?? {}) as Record<string, unknown>;
-    for (const key of ["path", "newPath"]) {
-      const raw = record[key];
-      if (typeof raw !== "string") continue;
-      let path: string;
-      try {
-        path = normalizeVaultPath(raw);
-      } catch {
-        continue;
-      }
+    for (const path of normalizedPathArgs(args)) {
       const folder = pluginsFolderHit(path, configured);
       if (folder) return pluginsFolderMessage(folder);
-      if (toolName !== "delete" || !path) continue;
+      if (toolName !== "delete") continue;
       try {
         await assertDeletableTree(this.app, path, this.isPathIgnored ?? (() => false), configured);
       } catch (error) {
@@ -362,17 +353,8 @@ export class AgentToolCallController {
 
   private privateTarget(toolName: string, args: unknown): string | null {
     if (!this.isPathIgnored || !VAULT_PATH_TOOLS.has(toolName)) return null;
-    const record = (args ?? {}) as Record<string, unknown>;
-    for (const key of ["path", "newPath"]) {
-      const raw = record[key];
-      if (typeof raw !== "string" || !raw.trim()) continue;
-      let path: string;
-      try {
-        path = normalizeVaultPath(raw);
-      } catch {
-        continue;
-      }
-      if (path && this.isPathIgnored(path)) return path;
+    for (const path of normalizedPathArgs(args)) {
+      if (this.isPathIgnored(path)) return path;
     }
     return null;
   }
@@ -401,11 +383,8 @@ export class AgentToolCallController {
       return undefined;
     }
     if (decision.policy === "deny") {
-      const denial =
-        decision.reason ??
-        (mcp
-          ? `The "${toolName}" MCP tool is disabled by your MCP approval settings.`
-          : `The "${toolName}" tool is disabled by your approval settings.`);
+      // An MCP deny always carries its reason from the policy; a vault tool's has none.
+      const denial = decision.reason ?? `The "${toolName}" tool is disabled by your approval settings.`;
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
       return { block: true, reason: denial };
     }
@@ -511,10 +490,9 @@ export class AgentToolCallController {
     this.chatGrants.clear();
   }
 
-  /** A chat grant covers this call. A recursive delete always asks (same rule as settings). */
+  /** A chat grant covers this call (the rule lives in `approval-policy.ts`). */
   private hasChatGrant(toolName: string, args: unknown): boolean {
-    if ((args as { recursive?: unknown } | undefined)?.recursive === true) return false;
-    return this.chatGrants.has(toolName);
+    return chatGrantCovers(this.chatGrants, toolName, args);
   }
 
   private async auditApproval(input: ApprovalAuditInput): Promise<void> {

@@ -3,7 +3,7 @@
   "fileLines": {
     "src/agent/agent-service.ts": 1131,
     "src/agent/compaction-runtime.ts": 628,
-    "src/agent/tool-call-controller.ts": 533,
+    "src/agent/tool-call-controller.ts": 511,
     "src/mcp/client.ts": 660,
     "src/plugins/manifest.ts": 574,
     "src/retrieval/document-ingest.ts": 536,
@@ -95,7 +95,6 @@
     "session -> (root)",
     "session -> agent",
     "session -> artifacts",
-    "session -> ui",
     "session -> vault",
     "skills -> utils",
     "skills -> vault",

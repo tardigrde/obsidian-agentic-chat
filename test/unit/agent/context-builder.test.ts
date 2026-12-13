@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { FOLDER_PREFIX } from "../../../src/ui/autocomplete";
 import { MAX_POINTER_SELECTION_CHARS } from "../../../src/ui/active-note";
-import { buildPromptContext, loadImageAttachments, sentUserText } from "../../../src/ui/context-builder";
+import { sentUserText } from "../../../src/agent/prompt-context";
+import { buildPromptContext, loadImageAttachments } from "../../../src/ui/context-builder";
 import { createTextContextAttachment, selectedLines, textContextSection, MAX_TEXT_CONTEXT_CHARS } from "../../../src/ui/context-attachments";
 import { FakeApp } from "../../helpers/fake-vault";
 
