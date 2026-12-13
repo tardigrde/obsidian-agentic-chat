@@ -7,6 +7,7 @@ import {
   type FileTree,
 } from "./archive";
 import { reRootTree } from "./shared";
+import { noticeSafeUrl } from "../../utils/url";
 import { throwIfAborted, withTimeout } from "../../utils/async";
 
 /** Cap on a single import download; extraction limits apply after this check. */
@@ -16,7 +17,7 @@ const IMPORT_DOWNLOAD_TIMEOUT_MS = 120_000;
 
 class ImportTimeoutError extends Error {
   constructor(url: string, timeoutMs: number) {
-    super(`Timed out downloading ${url} after ${timeoutMs} ms.`);
+    super(`Timed out downloading ${noticeSafeUrl(url)} after ${timeoutMs} ms.`);
   }
 }
 

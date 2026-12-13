@@ -302,7 +302,7 @@
     "fix": "1.3.0 group B",
     "bug": "a locally priced failed attempt with tokens is retried and discarded, so its spend never reaches the session or the ledger and the retry can bill a second time",
     "path": "src/agent/stream-runtime.ts",
-    "old": "    if (!free && usage && (usage.cost.totalFromProvider === true || tokens > 0 || usage.cost.total > 0)) return undefined;",
+    "old": "    if (!free && usage && (usage.cost?.totalFromProvider === true || tokens > 0 || (usage.cost?.total ?? 0) > 0)) return undefined;",
     "new": "    if (outcome.kind === \"result\" && outcome.result.usage?.cost.totalFromProvider === true) return undefined;"
   },
   {
@@ -401,7 +401,7 @@
     "fix": "1.3.0 group D",
     "bug": "a message item without an id is stored as {\"v\":1} and replayed on the next turn as the literal id \"{\\\"v\\\":1}\"",
     "path": "src/llm/openai-compatible-responses-body.ts",
-    "old": "    next.id = `${next.type === \"reasoning\" ? \"rs\" : \"msg\"}_plugin${stem}_${index}`;",
+    "old": "    next.id = `${next.type === \"reasoning\" ? \"rs\" : \"msg\"}_plugin_${responseId || uuidv7()}_${index}`;",
     "new": ""
   },
   {
@@ -419,7 +419,7 @@
     "fix": "1.3.0 group D",
     "bug": "serverRoot drops URL userinfo, so root-based capability probes go out without the gateway credentials and miss",
     "path": "src/llm/capability-store.ts",
-    "old": "    return url.toString().replace(/\\/(\\?|#|$)/, \"$1\");",
+    "old": "    return url.pathname === \"/\" ? url.toString().replace(/\\/(?=\\?|#|$)/, \"\") : url.toString();",
     "new": "    return `${url.origin}${path}${url.search}${url.hash}`;"
   },
   {
@@ -466,5 +466,23 @@
     "path": "src/tools/web-search.ts",
     "old": "    return await withTimeout(config.fetcher(request, controller.signal), timeoutMs, () => {\n      controller.abort();\n      return new SearchTimeoutError();\n    }, controller.signal);",
     "new": "    return await config.fetcher(request, controller.signal);"
+  },
+  {
+    "id": "MCP-accepted-tools-call-replayed",
+    "claim": "NONE",
+    "bug": "A tools/call the server accepted is sent again when the SSE resume fails, so one approval runs the tool twice",
+    "path": "src/mcp/client.ts",
+    "old": "      if (method === \"tools/call\") retryOnTerminatedSession = false;",
+    "new": "",
+    "fix": "1.3.0 group B review"
+  },
+  {
+    "id": "RESPONSES-server-root-eats-query-slash",
+    "claim": "NONE",
+    "bug": "The server root drops a slash that ends the query string",
+    "path": "src/llm/capability-store.ts",
+    "old": "    return url.pathname === \"/\" ? url.toString().replace(/\\/(?=\\?|#|$)/, \"\") : url.toString();",
+    "new": "    return url.toString().replace(/\\/(?=\\?|#|$)/, \"\");",
+    "fix": "1.3.0 group D review"
   }
 ]

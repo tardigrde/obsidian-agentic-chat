@@ -825,6 +825,24 @@ describe("McpHttpClient", () => {
     expect(toolsCallCount).toBe(1);
   });
 
+  it("does not send tools/call again when the SSE resume finds the session ended", async () => {
+    let toolsCallCount = 0;
+    const fetcher: WebFetcher = async (request): Promise<WebHttpResponse> => {
+      if (request.method === "GET") return { status: 404, text: "", headers: {} };
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string };
+      if (body.method === "initialize") {
+        return { ...jsonRpc(body.id ?? 0, { protocolVersion: "2025-11-25" }), headers: { "mcp-session-id": "s1" } };
+      }
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/call") toolsCallCount += 1;
+      return { status: 202, text: "", headers: {} };
+    };
+    const client = new McpHttpClient({ server: server(), fetcher });
+
+    await expect(client.callTool("send_message", { text: "hi" })).rejects.toThrow(/session expired|404/);
+    expect(toolsCallCount).toBe(1);
+  });
+
   it("retries transient 503 for MCP initialize and succeeds", async () => {
     let callCount = 0;
     const fetcher: WebFetcher = async () => {

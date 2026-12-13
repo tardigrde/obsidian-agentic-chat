@@ -265,6 +265,10 @@ describe("the capability probe", () => {
     expect(serverRoot("https://llm.example/v1?api-version=2025-01-01")).toBe("https://llm.example?api-version=2025-01-01");
   });
 
+  it("keeps a slash that ends the query in the server root", () => {
+    expect(serverRoot("https://gw.example/custom/v1?redirect=/")).toBe("https://gw.example/custom?redirect=/");
+  });
+
   it("preserves URL userinfo in the server root", () => {
     expect(serverRoot("https://user:pass@gateway.example/v1")).toBe("https://user:pass@gateway.example");
   });

@@ -389,7 +389,7 @@ export class AgentStreamRuntime {
     const tokens = usage ? (usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite) : 0;
     // Local Ollama is free, so its failed attempts still retry.
     const free = model.provider === "ollama";
-    if (!free && usage && (usage.cost.totalFromProvider === true || tokens > 0 || usage.cost.total > 0)) return undefined;
+    if (!free && usage && (usage.cost?.totalFromProvider === true || tokens > 0 || (usage.cost?.total ?? 0) > 0)) return undefined;
     // A rejected-field retry is free (it spends no attempt budget and is
     // bounded by the droppable tokens: once marked, a token never fires
     // again), so it is allowed even on the last attempt.

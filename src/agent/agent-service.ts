@@ -609,7 +609,7 @@ export class AgentService {
   }
 
   private hasCountedCostForModel(model: { provider: string; id: string; api: string }): boolean {
-    return this.getMessages().some((m) => m.role === "assistant" && m.provider === model.provider && m.model === model.id && m.api === model.api && (m.usage?.cost.totalFromProvider === true || (m.usage?.cost.total ?? 0) > 0));
+    return this.getMessages().some((m) => m.role === "assistant" && m.provider === model.provider && m.model === model.id && m.api === model.api && (m.usage?.cost?.totalFromProvider === true || (m.usage?.cost?.total ?? 0) > 0));
   }
 
   /**

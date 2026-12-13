@@ -229,6 +229,7 @@ export class McpHttpClient {
     this.nextId += 1;
     try {
       const response = await this.post({ jsonrpc: JSON_RPC, id, method, params }, signal);
+      if (method === "tools/call") retryOnTerminatedSession = false; // accepted, maybe running: never sent again (a 401/404 on the POST is before this)
       const parsed = await this.parseOrResumeResponse<T>(response, id, signal);
       if ("error" in parsed) {
         const message = `MCP ${this.server.name} ${method} failed: ${parsed.error.message ?? "JSON-RPC error"}`;
@@ -241,7 +242,6 @@ export class McpHttpClient {
     }
   }
 
-  // Session-terminated (404) and OAuth (401/403) replays stay for tools/call: those answers refused the request before dispatch, so it did not run.
   private async retryAfterTransportFailure<T>(
     method: string,
     params: Record<string, unknown> | undefined,

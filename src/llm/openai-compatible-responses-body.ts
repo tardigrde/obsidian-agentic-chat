@@ -1,3 +1,4 @@
+import { uuidv7 } from "@earendil-works/pi-ai";
 import { isRecord } from "../utils/records";
 
 /**
@@ -41,8 +42,8 @@ function normalizeOutputItem(item: unknown, index = 0, responseId?: string): Rec
     next.content = normalizeParts(next.content, "summary_text");
   }
   if ((next.type === "message" || next.type === "reasoning") && (typeof next.id !== "string" || next.id === "")) {
-    const stem = responseId ? `_${responseId}` : "";
-    next.id = `${next.type === "reasoning" ? "rs" : "msg"}_plugin${stem}_${index}`;
+    // Without a response id every turn would synthesise the same ids.
+    next.id = `${next.type === "reasoning" ? "rs" : "msg"}_plugin_${responseId || uuidv7()}_${index}`;
   }
   if (next.type === "function_call") {
     if (typeof next.arguments !== "string") next.arguments = JSON.stringify(next.arguments ?? {});
