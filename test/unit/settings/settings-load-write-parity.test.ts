@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
-import { DEFAULT_SETTINGS, mergeSettings, settingsLoadProblems } from "../../../src/settings-schema";
+import { healField, normalizeWrite } from "../../../src/settings-engine";
+import { DEFAULT_SETTINGS, mergeSettings, settingsField, settingsLoadProblems } from "../../../src/settings-schema";
 import { isHostAllowedByAllowlist } from "../../../src/tools/web-allowlist";
 
 /**
@@ -66,6 +67,21 @@ describe("a stored number follows the settings-tab range", () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     await tabFor(settings).setControlValue("notifications.costCapUsd", -5);
     expect(settings.notifications.costCapUsd).toBe(0);
+  });
+});
+
+describe("the write gate stores the canonical form", () => {
+  it("applies the field normalize to a cleared noProxy, so it stores the form the load heal stores", () => {
+    const field = settingsField("network.noProxy")!;
+    // The load heal turns "" into the default bypass list; the write must store that same value.
+    expect(normalizeWrite(field, "", DEFAULT_SETTINGS.network.noProxy)).toBe(healField(field, "", {}));
+  });
+
+  it("stores the normalize form for noProxy through the settings tab", async () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    await tabFor(settings).setControlValue("network.noProxy", "EXAMPLE.com, example.com");
+    const healed = mergeSettings({ network: { noProxy: "EXAMPLE.com, example.com" } } as never).network.noProxy;
+    expect(settings.network.noProxy).toBe(healed);
   });
 });
 
