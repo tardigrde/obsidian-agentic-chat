@@ -143,6 +143,15 @@ describe("captureUndo + applyUndo", () => {
     expect(files.has("b.md")).toBe(false);
   });
 
+  it("undoes a case-only rename on a case-insensitive disk", async () => {
+    const { app, files } = makeApp({ "A.md": "body" });
+    (app.vault as unknown as { adapter: unknown }).adapter = {
+      exists: async (p: string) => [...files.keys()].some((k) => k.toLowerCase() === p.toLowerCase()),
+    };
+    await applyUndo(app, { kind: "rename", from: "a.md", to: "A.md" });
+    expect(files.get("a.md")).toBe("body");
+  });
+
   it("rename undo refuses to clobber a new file at the original path", async () => {
     const { app, files } = makeApp({ "b.md": "renamed-body", "a.md": "occupant-body" });
     await expect(applyUndo(app, { kind: "rename", from: "a.md", to: "b.md" })).rejects.toThrow(/already exists/);

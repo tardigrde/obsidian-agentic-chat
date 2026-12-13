@@ -1,6 +1,5 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
-import { isRecord } from "../utils/records";
 import type { ThinkingChoice } from "../constants";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ActionAuditEvent } from "../agent/action-audit-types";
@@ -241,8 +240,10 @@ export function parseSessionEntries(content: string): SessionEntry[] {
  * because 1.x keeps data it does not understand.
  */
 function isSessionEntry(value: unknown): value is SessionEntry {
-  if (!isRecord(value) || typeof value.type !== "string") return false;
-  return value.type !== "message" || (isRecord(value.message) && typeof value.message.role === "string");
+  // An array or a bare value has no string `type`.
+  const entry = value as { type?: unknown; message?: { role?: unknown } | null } | null;
+  if (typeof entry?.type !== "string") return false;
+  return entry.type !== "message" || typeof entry.message?.role === "string";
 }
 
 export function serializeSessionEntries(entries: SessionEntry[]): string {

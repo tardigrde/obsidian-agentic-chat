@@ -160,7 +160,8 @@ async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rena
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
   // A new file may hold the original path now; renaming back would clobber it.
   const occupant = app.vault.getAbstractFileByPath(entry.from);
-  if (occupant || (await adapterPathExists(app.vault.adapter, entry.from))) {
+  // A case-only rename finds itself on a case-insensitive disk: that is no occupant.
+  if (occupant || (entry.from.toLowerCase() !== entry.to.toLowerCase() && (await adapterPathExists(app.vault.adapter, entry.from)))) {
     throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
   }
   await renameVaultEntry(app, file, entry.from);

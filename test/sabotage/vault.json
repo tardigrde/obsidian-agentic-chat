@@ -157,7 +157,16 @@
     "fix": "wt/hunt-fix-data",
     "bug": "rename undo renames back over a new file at the original path, clobbering its body",
     "path": "src/agent/undo.ts",
-    "old": "  if (occupant || (await adapterPathExists(app.vault.adapter, entry.from))) {\n    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);\n  }",
+    "old": "  if (occupant || (entry.from.toLowerCase() !== entry.to.toLowerCase() && (await adapterPathExists(app.vault.adapter, entry.from)))) {\n    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);\n  }",
     "new": "  void occupant;"
+  },
+  {
+    "id": "VAULT-case-only-rename-undo-refused",
+    "claim": "NONE",
+    "bug": "Undo of a case-only rename is refused on a case-insensitive disk",
+    "path": "src/agent/undo.ts",
+    "old": "entry.from.toLowerCase() !== entry.to.toLowerCase() && ",
+    "new": "",
+    "fix": "1.3.0 hunt review"
   }
 ]
