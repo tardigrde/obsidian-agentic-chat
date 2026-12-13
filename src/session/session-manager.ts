@@ -829,7 +829,7 @@ export class ObsidianSessionManager {
   private async appendEntryLine(file: string, entry: SessionEntry): Promise<void> {
     const writes = this.writesFor(file);
     if (writes.tailEndsWithNewline === null) {
-      const tail = await this.adapter.read(file).catch(() => "");
+      const tail = await this.adapter.read(file).catch(() => "?"); // unreadable = torn: a blank line is harmless
       writes.tailEndsWithNewline = tail === "" || tail.endsWith("\n");
     }
     try {

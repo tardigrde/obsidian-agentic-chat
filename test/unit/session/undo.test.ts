@@ -143,6 +143,15 @@ describe("captureUndo + applyUndo", () => {
     expect(files.has("b.md")).toBe(false);
   });
 
+  it("undoes a file created under an NFD spelling that the vault indexed as NFC", async () => {
+    const nfc = "Café.md".normalize("NFC");
+    const { app, files } = makeApp({ [nfc]: "new" });
+    const indexed = app.vault.getAbstractFileByPath(nfc);
+    (app.vault as unknown as { getAllLoadedFiles: () => unknown[] }).getAllLoadedFiles = () => [indexed];
+    await applyUndo(app, { kind: "content", path: nfc.normalize("NFD"), before: null });
+    expect(files.has(nfc)).toBe(false);
+  });
+
   it("undoes a case-only rename on a case-insensitive disk", async () => {
     const { app, files } = makeApp({ "A.md": "body" });
     (app.vault as unknown as { adapter: unknown }).adapter = {

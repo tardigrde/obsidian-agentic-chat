@@ -25,7 +25,7 @@ export interface ChildUsage {
   reasoning?: number;
 }
 
-const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
 
 /** The stored shape of a child's summed usage. */
 export function toChildUsage(usage: Usage): ChildUsage {

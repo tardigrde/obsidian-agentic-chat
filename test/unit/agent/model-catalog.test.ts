@@ -130,7 +130,7 @@ describe("parseModelsPayload", () => {
     const rows = parseModelsPayload({
       data: [
         { id: "keep/me", name: null, context_length: null, supported_parameters: null, pricing: null, reasoning: null, top_provider: null },
-        { id: "also/kept", name: "Kept" },
+        { id: "also/kept", name: "Kept", supports_reasoning: null, maxTokens: null },
       ],
     });
     expect(rows?.map((row) => row.id)).toEqual(["keep/me", "also/kept"]);

@@ -221,6 +221,26 @@ describe("MCP OAuth", () => {
     });
   });
 
+  it("tries the root well-known URL when the path one answers 200 JSON that is not metadata", async () => {
+    const fetcher: WebFetcher = async (request) => {
+      if (request.method === "POST") return { status: 401, text: "", headers: {} };
+      if (request.url === "https://oauth-mcp.example.com/.well-known/oauth-protected-resource/mcp") return json(200, {});
+      if (request.url === "https://oauth-mcp.example.com/.well-known/oauth-protected-resource") {
+        return json(200, { authorization_servers: ["https://auth.example.com/tenant"] });
+      }
+      return json(200, {
+        issuer: "https://auth.example.com/tenant",
+        authorization_endpoint: "https://auth.example.com/tenant/authorize",
+        token_endpoint: "https://auth.example.com/tenant/token",
+        code_challenge_methods_supported: ["S256"],
+      });
+    };
+
+    await expect(discoverMcpOAuthMetadata(createOAuthMcpServer(), fetcher)).resolves.toMatchObject({
+      authorizationServer: "https://auth.example.com/tenant",
+    });
+  });
+
   it("tries the next auth-server metadata URL when the first answers 200 HTML", async () => {
     const server = createOAuthMcpServer();
     const authMetadata = {

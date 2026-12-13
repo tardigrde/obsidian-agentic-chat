@@ -1,4 +1,5 @@
 import type { App, TFile } from "obsidian";
+import { binaryKindByExtension, binaryWriteError } from "../../vault/binary-file";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { refusal, type PrecheckableTool } from "../precheck";
 import { splitFrontmatter } from "../../vault/frontmatter";
@@ -41,7 +42,10 @@ export function createSetPropertiesTool(
   /** The checks that need no write: a visible note outside the plugins folder. */
   const target = (raw: string) => {
     normalizeMutablePath(isIgnored, pluginsFolder, raw);
-    return getVisibleVaultFile(app, isIgnored, raw);
+    const found = getVisibleVaultFile(app, isIgnored, raw);
+    const kind = binaryKindByExtension(found.file.path);
+    if (kind) throw binaryWriteError(found.file.path, kind);
+    return found;
   };
   return {
     ...vaultToolDefinition("set_properties"),

@@ -255,8 +255,9 @@ function applyCapturedUsage(model: Model<Api>, usage: AssistantMessage["usage"],
     usage.reasoning = tokenCount(isRecord(raw.output_tokens_details) ? raw.output_tokens_details.reasoning_tokens : undefined);
     usage.totalTokens = tokenCount(raw.total_tokens);
   }
+  // The catalog estimate first: a failed turn has no cost yet, and may report none.
+  calculateCost(model, usage);
   if (isOpenRouterHost(model.baseUrl)) applyOpenRouterReportedCost(usage, reported);
-  else calculateCost(model, usage);
 }
 
 /**

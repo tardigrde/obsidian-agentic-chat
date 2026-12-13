@@ -1,3 +1,4 @@
+import type { PrecheckableTool } from "../../../src/tools/precheck";
 import { describe, expect, it } from "vitest";
 import { TFile, TFolder, type App } from "obsidian";
 import { MUTATING_TOOLS } from "../../../src/tools/tool-contracts";
@@ -716,6 +717,18 @@ describe("read — dedup + size guardrail", () => {
     await expect(run(read, { path: "700 Media/adulthood.png" })).rejects.toThrow(/binary file \(PNG image/i);
     await expect(run(read, { path: "700 Media/adulthood.png" })).rejects.toThrow(/attach/i);
     await expect(run(read, { path: "Data/blob.bin" })).rejects.toThrow(/binary/i);
+  });
+
+  it("set_properties refuses a binary file, and write says so before an approval card", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create("img.png", "PNGDATA-original");
+    await fake.vault.create("blob.md", "abc\u0000def");
+    const tools = createVaultTools(fake as unknown as App);
+    const setProperties = tools.find((t) => t.name === "set_properties")!;
+    await expect(run(setProperties, { path: "img.png", properties: { a: 1 } })).rejects.toThrow(/binary/i);
+    expect(fake.vault.contentOf("img.png")).toBe("PNGDATA-original");
+    const write = tools.find((t) => t.name === "write") as unknown as PrecheckableTool<never>;
+    await expect(Promise.resolve(write.precheck?.({ path: "blob.md", content: "x" }))).resolves.toMatch(/binary/i);
   });
 
   it("write and edit refuse to corrupt a known binary file", async () => {

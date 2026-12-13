@@ -265,6 +265,22 @@ describe("McpHttpClient", () => {
     await expect(client.listTools()).resolves.toMatchObject([{ name: "get_time" }]);
   });
 
+  it("fails the handshake when the initialized notification is refused", async () => {
+    const methods: string[] = [];
+    const fetcher: WebFetcher = async (request) => {
+      const body = request.body ? (JSON.parse(request.body) as { id?: number; method?: string }) : {};
+      methods.push(body.method ?? request.method ?? "");
+      if (body.method === "initialize") return jsonRpc(body.id ?? 0, { protocolVersion: "2025-11-25" });
+      if (body.method === "notifications/initialized") {
+        return { status: 400, text: JSON.stringify({ jsonrpc: "2.0", error: { code: -32600, message: "no" } }), headers: {} };
+      }
+      return jsonRpc(body.id ?? 0, { tools: [] });
+    };
+
+    await expect(new McpHttpClient({ server: server(), fetcher }).listTools()).rejects.toThrow(/400|no/);
+    expect(methods).not.toContain("tools/list");
+  });
+
   it("keeps the JSON-RPC result after a plain-text SSE greeting line", async () => {
     const fetcher: WebFetcher = async (request) => {
       const body = request.body ? (JSON.parse(request.body) as { id?: number; method?: string }) : {};

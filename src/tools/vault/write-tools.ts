@@ -52,6 +52,7 @@ export function createWriteTool(
         if (entry instanceof TFolder) throw new TypeError(folderInTheWay(path));
         const kind = binaryKindByExtension(path);
         if (kind) throw binaryWriteError(path, kind);
+        if (entry instanceof TFile && looksBinary(await app.vault.cachedRead(entry))) throw binaryWriteError(path, null);
         const blocked = parentFileInTheWay(app, path);
         if (blocked) throw new Error(blocked);
         if (!entry) await refuseUnindexedFile(app, path);

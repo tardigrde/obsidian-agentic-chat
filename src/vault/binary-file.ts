@@ -94,7 +94,7 @@ export function binaryReadError(path: string, kind: string | null, sizeBytes: nu
 /** The `write`/`edit` error for a binary file: a text change would corrupt it. */
 export function binaryWriteError(path: string, kind: string | null): Error {
   const label = kind ?? "binary data";
-  return new Error(`${path} is a binary file (${label}). write and edit change text only, so they refuse instead of corrupting it.`);
+  return new Error(`${path} is a binary file (${label}). write, edit and set_properties change text only, so they refuse instead of corrupting it.`);
 }
 
 function formatBytes(bytes: number): string {

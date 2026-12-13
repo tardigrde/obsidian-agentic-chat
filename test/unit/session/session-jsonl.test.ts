@@ -216,6 +216,7 @@ describe("session jsonl", () => {
       "42",
       JSON.stringify({ type: "message", id: "bad1", parentId: "m1", timestamp: "t" }),
       JSON.stringify({ type: "message", id: "bad2", parentId: "m1", timestamp: "t", message: "a string" }),
+      JSON.stringify({ type: "message", id: "bad3", parentId: "m1", timestamp: "t", message: { content: [] } }),
       JSON.stringify(two),
     ];
     const entries = parseSessionEntries(`${lines.join("\n")}\n`);

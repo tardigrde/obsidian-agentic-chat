@@ -109,6 +109,16 @@ describe("sumSessionUsage", () => {
     expect(total.totalTokens).toBe(500);
   });
 
+  it("negative stored usage never cancels real spend", () => {
+    const total = sumSessionUsage([
+      hostile({ input: 10, output: 10, cacheRead: 1, cacheWrite: 1, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.02 } }),
+      hostile({ input: -5, output: "100", cacheRead: "7", cacheWrite: -1, totalTokens: -1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: -0.015 } }),
+    ]);
+
+    expect(total).toMatchObject({ input: 10, output: 10, cacheRead: 1, cacheWrite: 1, totalTokens: 20 });
+    expect(total.cost.total).toBeCloseTo(0.02, 9);
+  });
+
   it("non-finite token fields in stored assistant usage count as zero and valid cost still counts", () => {
     const total = sumSessionUsage([
       hostile({ input: Infinity, output: NaN, cacheRead: 0, cacheWrite: 0, totalTokens: Infinity, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.5 } }),

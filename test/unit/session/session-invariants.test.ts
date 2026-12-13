@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   buildSessionContext,
@@ -105,6 +105,26 @@ describe("session/event-log invariants", () => {
     const restarted = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     await restarted.loadSession(info.path);
     await restarted.appendMessage(userMessage("after"));
+
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(info.path);
+    expect(reloaded.buildSessionContext().messages.map(messageText)).toEqual(["before", "after"]);
+  });
+
+  it("an append after a torn tail survives when the tail cannot be read", async () => {
+    const { manager, adapter } = makeManager();
+    const info = await manager.createSession(DEFAULTS);
+    await manager.appendMessage(userMessage("before"));
+    await adapter.append(info.path, "{torn-partial");
+    const restarted = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await restarted.loadSession(info.path);
+    // A failed append leaves the tail unknown, and the read that would check it fails too.
+    const append = vi.spyOn(adapter, "append").mockRejectedValueOnce(new Error("locked"));
+    await expect(restarted.appendMessage(userMessage("lost"))).rejects.toThrow("locked");
+    append.mockRestore();
+    const read = vi.spyOn(adapter, "read").mockRejectedValueOnce(new Error("locked"));
+    await restarted.appendMessage(userMessage("after"));
+    read.mockRestore();
 
     const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     await reloaded.loadSession(info.path);

@@ -181,7 +181,7 @@ async function applyDeleteFolderUndo(app: App, entry: Extract<UndoEntry, { kind:
 }
 
 async function applyContentUndo(app: App, entry: Extract<UndoEntry, { kind: "content" }>): Promise<string> {
-  const existing = app.vault.getAbstractFileByPath(entry.path);
+  const existing = findVaultEntry(app, entry.path);
   if (entry.before === null) {
     if (existing instanceof TFile) {
       const disposition = await trashVaultEntry(app, existing);

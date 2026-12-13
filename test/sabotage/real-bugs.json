@@ -491,8 +491,8 @@
     "fix": "hunt-fix-mcp (1.3.0)",
     "bug": "a 200 HTML answer from the path well-known URL stops protected-resource discovery instead of trying the root well-known URL",
     "path": "src/mcp/oauth/discovery.ts",
-    "old": "      try {\n        return {\n          url,\n          metadata: parseJsonObject<OAuthProtectedResourceMetadata>(response.text, \"OAuth protected resource metadata\"),\n        };\n      } catch (error) {\n        // A catch-all host can answer 200 HTML here; that candidate is not\n        // metadata, so try the next well-known URL.\n        errors.push(`${url} -> ${errorMessage(error)}`);\n      }",
-    "new": "      return {\n        url,\n        metadata: parseJsonObject<OAuthProtectedResourceMetadata>(response.text, \"OAuth protected resource metadata\"),\n      };"
+    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
+    "new": "        throw error;\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
   },
   {
     "id": "MCP-discovery-html-auth-server",
@@ -727,5 +727,77 @@
     "path": "src/llm/openai-compatible-request.ts",
     "old": "    usage.input = Math.max(0, tokenCount(raw.input_tokens) - cachedTokens - cacheWriteTokens);",
     "new": "    usage.input = 0;"
+  },
+  {
+    "id": "VAULT-set-properties-rewrites-binary",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "set_properties rewrites a binary file as text",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "    if (kind) throw binaryWriteError(found.file.path, kind);\n",
+    "new": ""
+  },
+  {
+    "id": "VAULT-write-precheck-misses-binary-content",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "write shows an approval card for a binary file it then refuses",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        if (entry instanceof TFile && looksBinary(await app.vault.cachedRead(entry))) throw binaryWriteError(path, null);\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-failed-turn-no-cost-is-free",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a failed OpenRouter turn with no reported cost counts as $0",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "  calculateCost(model, usage);\n  if (isOpenRouterHost",
+    "new": "  if (!isOpenRouterHost(model.baseUrl)) calculateCost(model, usage);\n  if (isOpenRouterHost"
+  },
+  {
+    "id": "PRIVACY-fetch-error-echoes-password",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a refused fetch URL echoes its password into the session",
+    "path": "src/tools/web-fetch.ts",
+    "old": "const shown = input.replace(/\\/\\/[^/?#]*@/, \"//\");",
+    "new": "const shown = input;"
+  },
+  {
+    "id": "MONEY-negative-usage-cancels-spend",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a negative stored cost cancels real spend",
+    "path": "src/agent/usage.ts",
+    "old": "Number.isFinite(value) && value > 0 ? value",
+    "new": "Number.isFinite(value) ? value"
+  },
+  {
+    "id": "SESSION-unreadable-tail-glues-line",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a failed tail read glues the next entry to a torn line",
+    "path": "src/session/session-manager.ts",
+    "old": ".catch(() => \"?\");",
+    "new": ".catch(() => \"\");"
+  },
+  {
+    "id": "MCP-discovery-takes-non-metadata-json",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a 200 JSON body without an authorization server ends discovery",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "        if (firstString(metadata.authorization_servers)) return { url, metadata };",
+    "new": "        return { url, metadata };"
+  },
+  {
+    "id": "VAULT-undo-nfd-new-file",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "undo misses a new file the vault indexed under NFC",
+    "path": "src/agent/undo.ts",
+    "old": "  const existing = findVaultEntry(app, entry.path);\n  if (entry.before === null) {",
+    "new": "  const existing = app.vault.getAbstractFileByPath(entry.path);\n  if (entry.before === null) {"
   }
 ]

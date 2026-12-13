@@ -802,6 +802,19 @@ describe("a failed Responses turn records its token usage", () => {
     output_tokens_details: { reasoning_tokens: 50 },
   };
 
+  it("on an OpenRouter host with no reported cost, a failed turn keeps the catalog cost", async () => {
+    seedPricingCacheForTests({
+      "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0.5, pw: 0, t: 1 as const, re: 1 as const, tlm: null, im: 1 as const },
+    } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = responsesModel({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1" });
+    const rec = responsesRecorder(200, failedSse({ ...FAILED_USAGE, cost: null }));
+    const { result } = await runResponses(m, ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+
+    // input 700 x $1 + output 200 x $2 + cacheRead 200 x $0.5, per 1M tokens.
+    expect(result.usage.cost.total).toBeCloseTo(0.0012, 9);
+  });
+
   it("off an OpenRouter host, a failed turn keeps its tokens and the catalog cost", async () => {
     seedPricingCacheForTests({
       "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0.5, pw: 0, t: 1 as const, re: 1 as const, tlm: null, im: 1 as const },

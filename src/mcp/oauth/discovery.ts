@@ -134,10 +134,9 @@ async function firstReachableProtectedResourceMetadata(
     );
     if (response.status >= 200 && response.status < 300) {
       try {
-        return {
-          url,
-          metadata: parseJsonObject<OAuthProtectedResourceMetadata>(response.text, "OAuth protected resource metadata"),
-        };
+        const metadata = parseJsonObject<OAuthProtectedResourceMetadata>(response.text, "OAuth protected resource metadata");
+        if (firstString(metadata.authorization_servers)) return { url, metadata };
+        errors.push(`${url} -> did not include an authorization server`);
       } catch (error) {
         // A catch-all host can answer 200 HTML here; that candidate is not
         // metadata, so try the next well-known URL.
