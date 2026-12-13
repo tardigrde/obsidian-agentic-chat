@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { rejectsWithFakeClock, withFakeClock } from "../../support/fake-clock";
 import { McpHttpClient, normalizeMcpUrl } from "../../../src/mcp/client";
 import { createMcpServerSettings, type McpServerSettings } from "../../../src/mcp/settings";
+import { isLoopbackHost, isPrivateNetworkHost, mcpUrlProblem } from "../../../src/utils/host-policy";
 import type { WebFetcher, WebHttpRequest, WebHttpResponse } from "../../../src/tools/web-fetch";
 
 function response(result: unknown, headers: Record<string, string> = {}): WebHttpResponse {
@@ -264,6 +265,28 @@ describe("McpHttpClient", () => {
     await expect(client.listTools()).resolves.toMatchObject([{ name: "get_time" }]);
   });
 
+  it("keeps the JSON-RPC result after a plain-text SSE greeting line", async () => {
+    const fetcher: WebFetcher = async (request) => {
+      const body = request.body ? (JSON.parse(request.body) as { id?: number; method?: string }) : {};
+      if (body.method === "initialize") return jsonRpc(body.id ?? 0, { protocolVersion: "2025-11-25" });
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/call") return { status: 202, text: "", headers: {} };
+      if (request.method === "GET") {
+        return {
+          status: 200,
+          text:
+            "data: connected, welcome to the stream\n\n" +
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "done" }] } })}\n\n`,
+          headers: { "content-type": "text/event-stream" },
+        };
+      }
+      throw new Error(`unexpected ${body.method}`);
+    };
+
+    const client = new McpHttpClient({ server: server(), fetcher });
+    await expect(client.callTool("create_record", {})).resolves.toMatchObject({ content: [{ type: "text", text: "done" }] });
+  });
+
   it("falls back to an older MCP protocol version when initialize rejects the current version", async () => {
     const requests: WebHttpRequest[] = [];
     const fetcher = queuedFetcher(
@@ -281,6 +304,33 @@ describe("McpHttpClient", () => {
     expect(JSON.parse(requests[0].body ?? "{}").params.protocolVersion).toBe("2025-11-25");
     expect(JSON.parse(requests[1].body ?? "{}").params.protocolVersion).toBe("2025-06-18");
     expect(requests[2].headers).toMatchObject({ "MCP-Protocol-Version": "2025-06-18" });
+  });
+
+  it("falls back to an older MCP protocol version when initialize is rejected with HTTP 400", async () => {
+    const protocols: string[] = [];
+    let inits = 0;
+    const fetcher: WebFetcher = async (request) => {
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string; params?: { protocolVersion?: string } };
+      if (body.method === "initialize") {
+        inits += 1;
+        protocols.push(body.params?.protocolVersion ?? "");
+        if (inits === 1) {
+          return {
+            status: 400,
+            text: JSON.stringify({ jsonrpc: "2.0", id: body.id, error: { code: -32602, message: "Unsupported protocol version: 2025-11-25" } }),
+            headers: { "content-type": "application/json" },
+          };
+        }
+        return jsonRpc(body.id ?? 0, { protocolVersion: body.params?.protocolVersion });
+      }
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/list") return jsonRpc(body.id ?? 0, { tools: [{ name: "get_time" }] });
+      throw new Error(`unexpected ${body.method}`);
+    };
+
+    const client = new McpHttpClient({ server: server(), fetcher });
+    await expect(client.listTools()).resolves.toMatchObject([{ name: "get_time" }]);
+    expect(protocols).toEqual(["2025-11-25", "2025-06-18"]);
   });
 
   it("opens the standalone SSE stream when a request is accepted asynchronously", async () => {
@@ -409,6 +459,14 @@ describe("McpHttpClient", () => {
     expect(normalizeMcpUrl("http://127.0.0.1:3000/mcp")).toBe("http://127.0.0.1:3000/mcp");
     expect(normalizeMcpUrl("http://localhost:3000/mcp")).toMatch(/^http:\/\/localhost:3000/);
     await expect(client.listTools()).rejects.toThrow(/unexpected fetch/);
+  });
+
+  it("treats a trailing-dot loopback host as loopback", () => {
+    expect(isPrivateNetworkHost("localhost.")).toBe(true);
+    expect(isPrivateNetworkHost("svc.localhost.")).toBe(true);
+    expect(isLoopbackHost("localhost.")).toBe(true);
+    expect(mcpUrlProblem("http://localhost.:37123/mcp")).toBeNull();
+    expect(() => normalizeMcpUrl("http://localhost.:37123/mcp")).not.toThrow();
   });
 
   it("forwards declared auth headers but never framing or client-managed ones", async () => {
@@ -884,6 +942,21 @@ describe("McpHttpClient OAuth resource challenge", () => {
     const client = new McpHttpClient({ server: target, fetcher: queuedFetcher([challenge("https://auth.example.com/.well-known/oauth-protected-resource")]) });
 
     await expect(client.listTools()).rejects.toThrow();
+    expect(target.pendingOAuthResourceUrl).toBe("https://auth.example.com/.well-known/oauth-protected-resource");
+  });
+
+  it("records a capitalised Resource_Metadata challenge as a pending OAuth challenge", async () => {
+    const target = server();
+    const fetcher: WebFetcher = async () => ({
+      status: 401,
+      text: "",
+      headers: {
+        "www-authenticate": 'Bearer Resource_Metadata="https://auth.example.com/.well-known/oauth-protected-resource", Scope="openid"',
+      },
+    });
+
+    const client = new McpHttpClient({ server: target, fetcher });
+    await expect(client.listTools()).rejects.toThrow(/OAuth/i);
     expect(target.pendingOAuthResourceUrl).toBe("https://auth.example.com/.well-known/oauth-protected-resource");
   });
 

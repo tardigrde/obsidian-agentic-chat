@@ -169,6 +169,93 @@ describe("MCP OAuth", () => {
     expect(receiver.redirectUri).toBe("http://localhost:41234/oauth/callback");
   });
 
+  it("ignores requests to other paths on the loopback callback port", async () => {
+    type Handler = (req: { url?: string }, res: { statusCode: number; setHeader: () => void; end: (body?: string) => void }) => void;
+    let handler: Handler | undefined;
+    const fakeHttp = {
+      createServer: (next: Handler) => {
+        handler = next;
+        return {
+          listen: (_port: number, _host: string, callback: () => void) => callback(),
+          close: () => undefined,
+          address: () => ({ port: 37123 }),
+          on: () => undefined,
+        };
+      },
+    };
+
+    const receiver = await createLoopbackOAuthCallbackReceiver({ http: fakeHttp as never });
+    const respond = () => ({ statusCode: 0, setHeader: () => undefined, end: () => undefined });
+    handler?.({ url: "/favicon.ico" }, respond());
+    handler?.({ url: "/oauth/callback?code=auth-code&state=state-1" }, respond());
+
+    await expect(receiver.waitForCallback("state-1", 1_000)).resolves.toMatchObject({ code: "auth-code", state: "state-1" });
+    await receiver.close();
+  });
+
+  it("tries the root well-known URL when the path one answers 200 HTML", async () => {
+    const server = createOAuthMcpServer();
+    const authMetadata = {
+      issuer: "https://auth.example.com/tenant",
+      authorization_endpoint: "https://auth.example.com/tenant/authorize",
+      token_endpoint: "https://auth.example.com/tenant/token",
+      registration_endpoint: "https://auth.example.com/tenant/register",
+      code_challenge_methods_supported: ["S256"],
+    };
+    const fetcher: WebFetcher = async (request) => {
+      if (request.method === "POST") return { status: 401, text: "", headers: {} };
+      if (request.url === "https://oauth-mcp.example.com/.well-known/oauth-protected-resource/mcp") {
+        return { status: 200, text: "<html><title>portal</title></html>", headers: { "content-type": "text/html" } };
+      }
+      if (request.url === "https://oauth-mcp.example.com/.well-known/oauth-protected-resource") {
+        return json(200, { authorization_servers: ["https://auth.example.com/tenant"], scopes_supported: ["openid"] });
+      }
+      if (request.url.startsWith("https://auth.example.com/.well-known/")) {
+        return json(200, authMetadata);
+      }
+      throw new Error(`unexpected ${request.method} ${request.url}`);
+    };
+
+    await expect(discoverMcpOAuthMetadata(server, fetcher)).resolves.toMatchObject({
+      authorizationServer: "https://auth.example.com/tenant",
+    });
+  });
+
+  it("tries the next auth-server metadata URL when the first answers 200 HTML", async () => {
+    const server = createOAuthMcpServer();
+    const authMetadata = {
+      issuer: "https://auth.example.com/tenant",
+      authorization_endpoint: "https://auth.example.com/tenant/authorize",
+      token_endpoint: "https://auth.example.com/tenant/token",
+      registration_endpoint: "https://auth.example.com/tenant/register",
+      code_challenge_methods_supported: ["S256"],
+    };
+    const fetcher: WebFetcher = async (request) => {
+      if (request.method === "POST") {
+        return {
+          status: 401,
+          text: "",
+          headers: { "www-authenticate": 'Bearer resource_metadata="https://oauth-mcp.example.com/.well-known/oauth-protected-resource/mcp"' },
+        };
+      }
+      if (request.url.endsWith("/.well-known/oauth-protected-resource/mcp")) {
+        return json(200, { authorization_servers: ["https://auth.example.com/tenant"], scopes_supported: ["openid"] });
+      }
+      if (request.url === "https://auth.example.com/.well-known/oauth-authorization-server/tenant") {
+        return { status: 200, text: "<html>portal</html>", headers: { "content-type": "text/html" } };
+      }
+      if (request.url.startsWith("https://auth.example.com/")) {
+        return json(200, authMetadata);
+      }
+      throw new Error(`unexpected ${request.method} ${request.url}`);
+    };
+
+    await expect(discoverMcpOAuthMetadata(server, fetcher)).resolves.toMatchObject({
+      authorizationServer: "https://auth.example.com/tenant",
+      tokenEndpoint: "https://auth.example.com/tenant/token",
+    });
+  });
+
   it("discovers OAuth metadata, registers a client, opens PKCE auth, and stores tokens", async () => {
     const server = createOAuthMcpServer();
     const requests: WebHttpRequest[] = [];

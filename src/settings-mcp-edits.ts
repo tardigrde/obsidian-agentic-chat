@@ -22,7 +22,9 @@ import { errorMessage } from "./utils/errors";
  */
 
 export function ensureMcpStateEntry(settings: AgenticChatSettings, id: string): McpServerState {
-  const existing = settings.plugins.mcpState[id];
+  const existing = Object.prototype.hasOwnProperty.call(settings.plugins.mcpState, id)
+    ? settings.plugins.mcpState[id]
+    : undefined;
   if (existing) return existing;
   const created = createMcpServerState(id);
   settings.plugins.mcpState[id] = created;

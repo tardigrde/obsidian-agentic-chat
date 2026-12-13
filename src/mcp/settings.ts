@@ -311,7 +311,7 @@ export function healMcpServerStateMap(
   const healed: Record<string, McpServerState> = {};
   for (const [rawId, value] of Object.entries(stored)) {
     const id = normalizeMcpServerId(rawId);
-    if (!id || healed[id]) continue;
+    if (!id || Object.prototype.hasOwnProperty.call(healed, id)) continue;
     const record = value && typeof value === "object" && !Array.isArray(value) ? (value as Partial<McpServerState>) : null;
     healed[id] = healMcpServerState(record, id);
   }

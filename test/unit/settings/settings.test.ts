@@ -8,17 +8,20 @@ import {
   DEFAULT_SETTINGS,
   mergeSettings,
   retiredSettingsNotices,
+  SettingsVersionError,
   type AgenticChatSettings,
 } from "../../../src/settings-schema";
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL } from "../../../src/llm/models";
 import {
   createMcpServerSettings,
+  healMcpServerStateMap,
   normalizeMcpServerId,
 } from "../../../src/mcp/settings";
 import { mcpSecretId, normalizeSecretId } from "../../../src/secrets/secret-store";
 import { copyToClipboard } from "../../../src/settings-definition-kit";
 import {
   clearMcpKnownToolsAndApprovals,
+  ensureMcpStateEntry,
   renameMcpServer,
   updateMcpServerEndpoint,
 } from "../../../src/settings-mcp-edits";
@@ -70,6 +73,12 @@ describe("settings format version", () => {
 
   it("refuses a data.json written by a newer version instead of overwriting it with defaults", () => {
     expect(() => mergeSettings({ settingsVersion: 2 } as never)).toThrow(/newer version/i);
+  });
+
+  it("refuses a present non-numeric settingsVersion like a future numeric one", () => {
+    for (const version of ["999", "2", true, null, {}, []]) {
+      expect(() => mergeSettings({ settingsVersion: version } as never), JSON.stringify(version)).toThrow(SettingsVersionError);
+    }
   });
 });
 
@@ -322,6 +331,36 @@ describe("mergeSettings — MCP", () => {
 
   it("normalizes MCP server ids to delimiter-safe unique values", () => {
     expect(normalizeMcpServerId("Prod__Docs!!")).toBe("prod_docs");
+  });
+
+  it("keeps the state of an MCP server id of constructor through heal", () => {
+    const healed = healMcpServerStateMap({
+      constructor: { approval: "deny", enabled: true },
+      docs: { approval: "allow", enabled: true },
+    } as never);
+    expect(Object.keys(healed).sort()).toEqual(["constructor", "docs"]);
+    const ctorKey = "constructor";
+    const ctor = (healed as unknown as Record<string, { approval: string; enabled: boolean }>)[ctorKey];
+    expect(ctor.approval).toBe("deny");
+    expect(ctor.enabled).toBe(true);
+  });
+
+  it("keeps an MCP state record keyed constructor in mergeSettings", () => {
+    const merged = mergeSettings({
+      plugins: { mcpState: { constructor: { approval: "deny", enabled: true } } },
+    } as never) as unknown as Record<string, unknown>;
+    const mcpState = (merged.plugins as Record<string, unknown>).mcpState as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(mcpState, "constructor")).toBe(true);
+    const ctorKey = "constructor";
+    expect(((mcpState as unknown as Record<string, Record<string, unknown>>)[ctorKey]).approval).toBe("deny");
+  });
+
+  it("creates a state entry for an MCP server id of constructor when none exists", () => {
+    const settings = mergeSettings(null);
+    const entry = ensureMcpStateEntry(settings, "constructor");
+    expect(Object.prototype.hasOwnProperty.call(settings.plugins.mcpState, "constructor")).toBe(true);
+    expect(entry).toBe(settings.plugins.mcpState["constructor" as keyof typeof settings.plugins.mcpState]);
+    expect(entry.approval).toBe("ask");
   });
 
   it("drops the retired mcp.servers list and keeps only proxy settings", () => {

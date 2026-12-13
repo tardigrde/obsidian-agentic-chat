@@ -37,11 +37,36 @@ export interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
+/** A JSON-RPC error answer from the server, on a 2xx or an HTTP-error body. */
+export class McpJsonRpcError extends Error {
+  constructor(
+    readonly method: string,
+    readonly code: number | undefined,
+    readonly data: unknown,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** An SSE body ended without the JSON-RPC result the caller is waiting for. */
 export class McpSseResponseIncompleteError extends Error {
   constructor(readonly lastEventId: string | undefined) {
     super("MCP SSE response ended without a matching JSON-RPC result.");
   }
+}
+
+/** The JSON-RPC error object in a body, or undefined when the body is not one. */
+export function parseJsonRpcErrorBody(text: string): JsonRpcFailure["error"] | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text || "");
+  } catch {
+    return undefined;
+  }
+  const record = asRecord(parsed);
+  if (record.error && typeof record.error === "object") return record.error as JsonRpcFailure["error"];
+  return undefined;
 }
 
 export function parseJsonRpcResponse<T>(response: WebHttpResponse, id: number): JsonRpcResponse<T> {
@@ -67,7 +92,13 @@ function parseJsonBodyOrSse(text: string, contentType: string, id: number): unkn
       .join("\n")
       .trim();
     if (!data) continue;
-    const parsed: unknown = JSON.parse(data);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      // A greeting, heartbeat, or other plain-text line is not a result.
+      continue;
+    }
     const record = asRecord(parsed);
     if (record.id === id || record.id === String(id)) return parsed;
   }

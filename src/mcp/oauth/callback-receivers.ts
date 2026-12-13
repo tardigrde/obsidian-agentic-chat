@@ -24,6 +24,12 @@ export async function createLoopbackOAuthCallbackReceiver(
 
   const createServer = (): NodeHttpServer => http.createServer((request, response) => {
     const requestUrl = new URL(request.url || "/", "http://localhost");
+    if (requestUrl.pathname !== "/oauth/callback") {
+      response.statusCode = 404;
+      response.setHeader("Content-Type", "text/html; charset=utf-8");
+      response.end("<!doctype html><title>Agentic Chat OAuth</title><body>Not found.</body>");
+      return;
+    }
     const callback: McpOAuthCallback = {
       code: requestUrl.searchParams.get("code") ?? "",
       state: requestUrl.searchParams.get("state") ?? "",

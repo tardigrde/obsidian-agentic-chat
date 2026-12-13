@@ -38,9 +38,15 @@ export const DEFAULT_WEB_FETCH_CHAR_LIMIT = 10_000;
 
 /** A data.json written by a newer build must never be replaced with defaults. */
 export class SettingsVersionError extends Error {
-  constructor(readonly version: number) {
+  constructor(readonly version: number | string) {
+    const shown =
+      typeof version === "number" && Number.isFinite(version)
+        ? String(version)
+        : typeof version === "string"
+          ? version
+          : "an unrecognized value";
     super(
-      `Your Agentic Chat settings use format ${version} from a newer version of Agentic Chat, but this build supports ${CURRENT_SETTINGS_VERSION}. ` +
+      `Your Agentic Chat settings use format ${shown} from a newer version of Agentic Chat, but this build supports ${CURRENT_SETTINGS_VERSION}. ` +
         "Update the plugin to change settings. The file was left unchanged.",
     );
     this.name = "SettingsVersionError";
@@ -185,8 +191,13 @@ export function settingsField(key: string): FieldSpec | undefined {
 /** Version of a stored data.json; pre-versioning files are format 1. */
 export function settingsVersionOf(stored: unknown): number {
   if (!isRecord(stored)) return 1;
+  if (!Object.prototype.hasOwnProperty.call(stored, "settingsVersion")) return 1;
   const version = stored.settingsVersion;
-  if (typeof version !== "number" || !Number.isFinite(version)) return 1;
+  if (typeof version !== "number" || !Number.isFinite(version)) {
+    // A present but unreadable version is not legacy format 1: refuse it like
+    // a future version, so the load never rewrites the file.
+    throw new SettingsVersionError(typeof version === "string" ? version : Number.NaN);
+  }
   return Math.trunc(version);
 }
 

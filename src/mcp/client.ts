@@ -6,7 +6,9 @@ import { probeProtectedResourceMetadataUrl } from "./oauth/discovery";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
 import { isPrivateNetworkHost, mcpUrlProblem } from "../utils/host-policy";
 import {
+  McpJsonRpcError,
   McpSseResponseIncompleteError,
+  parseJsonRpcErrorBody,
   parseJsonRpcResponse,
   parseTools,
   type JsonRpcRequest,
@@ -82,17 +84,6 @@ export class McpOAuthRequiredError extends Error {
     readonly resourceUrl: string,
   ) {
     super("MCP server requires OAuth authentication.");
-  }
-}
-
-class McpJsonRpcError extends Error {
-  constructor(
-    readonly method: string,
-    readonly code: number | undefined,
-    readonly data: unknown,
-    message: string,
-  ) {
-    super(message);
   }
 }
 
@@ -304,7 +295,8 @@ export class McpHttpClient {
     signal?: AbortSignal,
   ): Promise<void> {
     try {
-      await this.post({ jsonrpc: JSON_RPC, method, params }, signal);
+      const response = await this.post({ jsonrpc: JSON_RPC, method, params }, signal);
+      if (response.status < 200 || response.status >= 300) throw new Error(`MCP ${this.server.name} request failed (HTTP ${response.status}).`);
     } catch (error) {
       if (error instanceof McpOAuthUnauthorizedError) {
         throw new McpError("auth", this.oauthAuthenticationMessage(error.challenge), { cause: error });
@@ -411,8 +403,7 @@ export class McpHttpClient {
       this.rememberSessionId(response);
       return false;
     }
-    await this.handleHttpFailure(response, signal, attempt, maxRetries, httpErrorMessage);
-    return true;
+    return this.handleHttpFailure(response, signal, attempt, maxRetries, httpErrorMessage);
   }
 
   private async retryFetchAfterError(
@@ -446,12 +437,18 @@ export class McpHttpClient {
     attempt: number,
     maxRetries: number,
     httpErrorMessage: (response: WebHttpResponse) => string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     await this.throwForAuthChallenge(response, signal);
     const classified = classifyHttpResponse(response.status, response.headers, response.text);
-    if (!classified.retryable || attempt >= maxRetries) throw new Error(httpErrorMessage(response));
+    if (!classified.retryable || attempt >= maxRetries) {
+      // An HTTP-error JSON-RPC body is data for the caller, not a generic
+      // failure: return it so the caller surfaces it as McpJsonRpcError.
+      if (parseJsonRpcErrorBody(response.text)) return false;
+      throw new Error(httpErrorMessage(response));
+    }
     await sleepWithAbort(backoffDelayMs(attempt, classified.retryAfterMs), signal);
     if (signal?.aborted) throw new Error("Aborted.");
+    return true;
   }
 
   private async throwForAuthChallenge(response: WebHttpResponse, signal?: AbortSignal): Promise<void> {

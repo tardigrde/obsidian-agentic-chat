@@ -337,4 +337,12 @@ describe("plugin MCP ids and resolution", () => {
       pendingOAuthResourceUrl: undefined,
     });
   });
+
+  it("returns a server with id constructor unchanged when it has no saved state", () => {
+    const derived = createMcpServerSettings({ id: "constructor", name: "Constructor", url: "https://new.example/mcp" });
+
+    const [server] = resolveMcpServers({ plugins: { mcpState: {} } }, [derived]);
+
+    expect(server).toBe(derived);
+  });
 });
