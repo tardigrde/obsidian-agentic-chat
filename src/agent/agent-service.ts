@@ -599,20 +599,17 @@ export class AgentService {
   }
 
   /**
-   * True when this conversation's cost is unknown rather than $0: the active
-   * model has no price and no turn was billed by the provider. The composer
-   * shows `$?` for it (never `$0.00`, which reads as free like Ollama).
+   * True when the active model's cost is unknown rather than $0: it has no
+   * price and no cost was ever recorded on that model. The composer shows
+   * `$?` (never `$0.00`, which reads as free like Ollama).
    */
   isSessionPriceUnknown(): boolean {
-    if (!isPriceUnknown(this.turns.buildModelForTurn())) return false;
-    if (this.hasBilledTurn()) return false;
-    // A session that already recorded a priced total keeps showing it; `$?`
-    // is for a conversation whose cost has never been counted at all.
-    return (this.getSessionUsage().cost?.total ?? 0) === 0;
+    const model = this.turns.buildModelForTurn();
+    return isPriceUnknown(model) && !this.hasCountedCostForModel(model);
   }
 
-  private hasBilledTurn(): boolean {
-    return this.getMessages().some((m) => m.role === "assistant" && m.usage?.cost.totalFromProvider === true);
+  private hasCountedCostForModel(model: { provider: string; id: string; api: string }): boolean {
+    return this.getMessages().some((m) => m.role === "assistant" && m.provider === model.provider && m.model === model.id && m.api === model.api && (m.usage?.cost?.totalFromProvider === true || (m.usage?.cost?.total ?? 0) > 0));
   }
 
   /**
@@ -624,8 +621,9 @@ export class AgentService {
   private noticePriceUnknownCaps(): void {
     const { costCapUsd, totalCapUsd } = this.getSettings().notifications;
     if (!(costCapUsd > 0 || totalCapUsd > 0)) return;
-    if (!isPriceUnknown(this.turns.buildModelForTurn()) || this.hasBilledTurn()) return;
-    const key = `${this.getSettings().provider}|${this.getActiveModelId()}`;
+    const model = this.turns.buildModelForTurn();
+    if (!isPriceUnknown(model) || this.hasCountedCostForModel(model)) return;
+    const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;
     const text = `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`;
     noticeOnce(this.priceUnknownNoticed, key, text);
   }

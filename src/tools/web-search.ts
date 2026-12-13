@@ -1,10 +1,11 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
-import { throwIfAborted, type WebFetcher, type WebHttpRequest } from "./web-fetch";
+import { throwIfAborted, type WebFetcher, type WebHttpRequest, type WebHttpResponse } from "./web-fetch";
 import { untrustedToolResult } from "./result";
 import { asRecord } from "../utils/records";
 import { plainTextFromHtml } from "../utils/html-entities";
 import { retryTransientStatus } from "../agent/error-classifier";
+import { withAbortSignal, withTimeout } from "../utils/async";
 
 /** Supported search backends. Tavily/Brave need an API key; SearXNG needs a URL. */
 export type WebSearchProvider = "tavily" | "brave" | "searxng";
@@ -28,23 +29,57 @@ export interface WebSearchConfig {
   fetcher: WebFetcher;
   /** Waits before each retry of a transient answer (429, 5xx, no answer; U4 #14); tests pass short ones. */
   retryDelaysMs?: readonly number[];
+  /** Bound for one send attempt; tests pass a short one. */
+  timeoutMs?: number;
 }
 
 /** Retry a transient search answer after these waits; a `Retry-After` header replaces the wait, up to 30 s. */
 export const SEARCH_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000, 8_000];
 const MAX_RETRY_AFTER_MS = 30_000;
+/** Bound one send so a hung provider cannot block the per-provider queue forever. */
+const SEARCH_TIMEOUT_MS = 30_000;
+
+class SearchTimeoutError extends Error {}
 
 /** One search at a time per provider; parallel Brave calls drew HTTP 429. */
 const providerQueues = new Map<WebSearchProvider, Promise<unknown>>();
 
-function serialized<T>(provider: WebSearchProvider, run: () => Promise<T>): Promise<T> {
+function serialized<T>(provider: WebSearchProvider, run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const previous = providerQueues.get(provider) ?? Promise.resolve();
-  const next = previous.catch(() => undefined).then(run);
+  const next = previous.catch(() => undefined).then(() => {
+    throwIfAborted(signal);
+    return run();
+  });
   providerQueues.set(provider, next);
   void next.finally(() => {
     if (providerQueues.get(provider) === next) providerQueues.delete(provider);
   }).catch(() => undefined);
-  return next;
+  return withAbortSignal(next, signal);
+}
+
+async function fetchSearchOnce(
+  config: WebSearchConfig,
+  request: WebHttpRequest,
+  signal?: AbortSignal,
+): Promise<WebHttpResponse> {
+  const timeoutMs = config.timeoutMs ?? SEARCH_TIMEOUT_MS;
+  throwIfAborted(signal);
+  const controller = new AbortController();
+  const onCallerAbort = (): void => controller.abort();
+  signal?.addEventListener("abort", onCallerAbort, { once: true });
+  try {
+    return await withTimeout(config.fetcher(request, controller.signal), timeoutMs, () => {
+      controller.abort();
+      return new SearchTimeoutError();
+    }, controller.signal);
+  } catch (error) {
+    if (error instanceof SearchTimeoutError || (controller.signal.aborted && !signal?.aborted)) {
+      throw new Error(`web_search timed out after ${timeoutMs} ms via ${config.provider}.`, { cause: error });
+    }
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", onCallerAbort);
+  }
 }
 
 export interface WebSearchResult {
@@ -163,8 +198,18 @@ export function createWebSearchTool(config: WebSearchConfig): AgentTool<typeof S
       throwIfAborted(signal);
       const request = adapter.buildRequest(query, maxResults, config);
       const delays = config.retryDelaysMs ?? SEARCH_RETRY_DELAYS_MS;
-      const response = await serialized(config.provider, () =>
-        retryTransientStatus(() => config.fetcher(request, signal), { delaysMs: delays, maxRetryAfterMs: MAX_RETRY_AFTER_MS, signal }),
+      const response = await serialized(
+        config.provider,
+        () =>
+          retryTransientStatus(() => fetchSearchOnce(config, request, signal), {
+            delaysMs: delays,
+            maxRetryAfterMs: MAX_RETRY_AFTER_MS,
+            signal,
+            // A paid POST (Tavily) may already be billed when its response is lost
+            // (status 0) or times out (408), so it is never replayed on those.
+            nonRetryableStatuses: request.method === "POST" ? [0, 408] : [],
+          }),
+        signal,
       );
       if (response.status === 0) {
         throw new Error(`web_search failed via ${config.provider}: ${response.text || "network error"}.`);

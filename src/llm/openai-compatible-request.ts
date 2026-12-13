@@ -1,4 +1,5 @@
 import {
+  calculateCost,
   createAssistantMessageEventStream,
   type Api,
   type AssistantMessage,
@@ -13,6 +14,8 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { applyOpenRouterReportedCost, type OpenRouterUsageAccounting } from "@earendil-works/pi-ai/utils/openrouter-cost";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
 import { isRecord } from "../utils/records";
+import { noticeSafeUrl } from "../utils/url";
+import { responsesAsStream } from "./openai-compatible-responses-body";
 
 type FetchFunction = typeof fetch;
 
@@ -116,143 +119,6 @@ function completionAsStream(text: string): { sse: string } | { problem: string }
   return { sse: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n` };
 }
 
-/**
- * Content/summary parts for pi-ai's parser: pi-ai calls `.map` on them
- * without a guard, so a string becomes one part, a non-array becomes no
- * parts, and non-record array parts are dropped instead of crashing the turn.
- */
-function normalizeParts(parts: unknown, kind: "output_text" | "summary_text"): Array<Record<string, unknown>> {
-  if (typeof parts === "string") return [{ type: kind, text: parts }];
-  if (!Array.isArray(parts)) return [];
-  return parts.flatMap((part) => normalizePart(part, kind));
-}
-
-function normalizePart(part: unknown, kind: "output_text" | "summary_text"): Array<Record<string, unknown>> {
-  if (typeof part === "string") return [{ type: kind, text: part }];
-  return isRecord(part) ? [part] : [];
-}
-
-/**
- * One output item, normalized for pi-ai's parser: the library throws on a
- * non-record item, on string (or object) `content`/`summary`, and on
- * decoded-object tool `arguments` (the completions converter accepts that
- * shape; so does this). Unknown items become an inert stub so `output_index`
- * alignment is kept; a missing tool item `id` is derived from its `call_id`.
- */
-function normalizeOutputItem(item: unknown): Record<string, unknown> {
-  if (!isRecord(item)) return { type: "unknown" };
-  const next = { ...item };
-  if (next.type === "message") next.content = normalizeParts(next.content, "output_text");
-  if (next.type === "reasoning") {
-    next.summary = normalizeParts(next.summary, "summary_text");
-    next.content = normalizeParts(next.content, "summary_text");
-  }
-  if (next.type === "function_call") {
-    if (typeof next.arguments !== "string") next.arguments = JSON.stringify(next.arguments ?? {});
-    if (typeof next.id !== "string" && typeof next.call_id === "string") next.id = `fc_${next.call_id}`;
-  }
-  return next;
-}
-
-/**
- * A 200 body read for the Responses client: a real SSE stream (`event:` /
- * `data:` lines) passes through unchanged; one JSON answer (the normal case
- * now — the request asks `stream: false` for both formats) becomes the SSE
- * events the library reads — `response.created`, one added/done pair per
- * output item, then the terminal event for its status, carrying the whole
- * response (and its usage). A failed or error body becomes `response.failed`
- * first, so the gateway's own error text (and usage) survives; `object:
- * "response"` is not required when `output` is an array. A `queued` /
- * `in_progress` body is a problem (422): treating it as finished would save
- * an empty or cut answer as complete. Event names follow pi-ai's
- * `processResponsesStream`.
- */
-function responsesAsStream(text: string): { sse: string } | { problem: string } | undefined {
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("event:") || trimmed.startsWith("data:")) return undefined;
-  // The body beats the header: a JSON object is one response (or an error to
-  // show) even when a sloppy gateway labels it `text/event-stream`.
-  if (!trimmed.startsWith("{")) return undefined;
-  let body: unknown;
-  try {
-    body = JSON.parse(text.replace(/^\uFEFF/, ""));
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(body)) return undefined;
-  const toSse = (events: Array<Record<string, unknown>>) =>
-    events.map((event) => `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`).join("");
-  const errorMessage = isRecord(body.error) && typeof body.error.message === "string" ? body.error.message : undefined;
-  const rawStatus = typeof body.status === "string" ? body.status : undefined;
-  const output = Array.isArray(body.output) ? body.output.map(normalizeOutputItem) : [];
-  if (rawStatus === "failed" || (errorMessage !== undefined && body.object !== "response")) {
-    return { sse: failedResponseSse(body, output, errorMessage, toSse) };
-  }
-  const problem = unfinishedProblem(body, rawStatus, output);
-  if (problem) return { problem };
-  const status = acceptedStatus(rawStatus);
-  const response: Record<string, unknown> = {
-    ...body,
-    status,
-    output,
-    ...(status === "cancelled" && !isRecord(body.error) ? { error: { code: "cancelled", message: "The gateway cancelled the response." } } : {}),
-  };
-  let terminal = "response.completed";
-  if (status === "incomplete") terminal = "response.incomplete";
-  else if (status === "cancelled") terminal = "response.failed";
-  const events: Array<Record<string, unknown>> = [{ type: "response.created", response }];
-  (response.output as Array<Record<string, unknown>>).forEach((item, index) => {
-    events.push(
-      { type: "response.output_item.added", output_index: index, item },
-      { type: "response.output_item.done", output_index: index, item },
-    );
-  });
-  events.push({ type: terminal, response });
-  return { sse: toSse(events) };
-}
-
-/** The `response.created` + `response.failed` SSE for a failed/error body, carrying its error and usage. */
-function failedResponseSse(
-  body: Record<string, unknown>,
-  output: Array<Record<string, unknown>>,
-  errorMessage: string | undefined,
-  toSse: (events: Array<Record<string, unknown>>) => string,
-): string {
-  const error = isRecord(body.error) ? body.error : { code: "failed", message: errorMessage ?? "The gateway failed the response." };
-  const response: Record<string, unknown> = { ...body, object: "response", status: "failed", output, error };
-  return toSse([
-    { type: "response.created", response },
-    { type: "response.failed", response },
-  ]);
-}
-
-/**
- * Why a body is not a finished answer, or undefined when it is one: still
- * queued/in progress, no output array, or an unknown status with no output
- * to show (treating those as completed would save an empty answer as done).
- */
-function unfinishedProblem(
-  body: Record<string, unknown>,
-  rawStatus: string | undefined,
-  output: Array<Record<string, unknown>>,
-): string | undefined {
-  if (rawStatus === "queued" || rawStatus === "in_progress") {
-    return `The gateway answered before the response was finished (status ${rawStatus}).`;
-  }
-  if (!Array.isArray(body.output)) return "The gateway answered 200 without a response output.";
-  if (!isAcceptedStatus(rawStatus) && output.length === 0) return "The gateway answered 200 without a response output.";
-  return undefined;
-}
-
-function isAcceptedStatus(status: string | undefined): status is "completed" | "incomplete" | "cancelled" {
-  return status === "completed" || status === "incomplete" || status === "cancelled";
-}
-
-/** The status pi-ai accepts for a finished body; unknown/missing statuses read as completed. */
-function acceptedStatus(rawStatus: string | undefined): "completed" | "incomplete" | "cancelled" {
-  return isAcceptedStatus(rawStatus) ? rawStatus : "completed";
-}
-
 /** A string, or the text of an array of content parts. */
 function contentText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -290,10 +156,9 @@ export function obsidianOpenAICompletionsApi(): ProviderStreams {
   const base = openAICompletionsApi();
   const defaultFetch = createModelFetch();
   return {
-    stream: (model, context, options) =>
-      guarded(model, () => base.stream(model, context, gatewayOptions(model, options, defaultFetch))),
+    stream: (model, context, options) => completionsStream(model, () => base.stream(model, context, gatewayOptions(model, options, defaultFetch))),
     streamSimple: (model, context, options) =>
-      guarded(model, () => base.streamSimple(model, context, gatewayOptions(model, options, defaultFetch))),
+      completionsStream(model, () => base.streamSimple(model, context, gatewayOptions(model, options, defaultFetch))),
   };
 }
 
@@ -346,9 +211,8 @@ function responsesStream(
  * The exact OpenRouter host (or a subdomain), never a substring: pi-ai's
  * `isOpenRouterModel` matches `openrouter.ai` anywhere in the URL, so a
  * look-alike gateway could replace the catalog estimate with its own `cost`
- * (including $0, which the spend caps would then never see). This wrapper is
- * the only place the plugin trusts a reported cost on the Responses path;
- * pi-ai's Completions path keeps its substring test (pre-existing).
+ * (including $0, which the spend caps would then never see). Both formats
+ * trust a reported cost only on this host.
  */
 function isOpenRouterHost(baseUrl: string): boolean {
   try {
@@ -369,18 +233,47 @@ function captureTerminalUsage(data: unknown, captured: { reported?: OpenRouterUs
   }
 }
 
+/** A finite token count from a reported usage object, or 0. */
+function tokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
 /**
- * Apply the billed cost to the final message before the `done` event and the
- * result go out. Idempotent: the helper assigns the total. The final message
- * is captured from the `done`/`error` event itself, so the wrapper never
- * depends on `inner.result()` settling; any throw ends the outer stream with
- * an error event instead of hanging the turn (pi-ai's own forwarding wrapper
- * guards the same way).
+ * Apply a captured terminal usage to the final message: its billed cost, and
+ * — only when pi-ai left the tokens at zero (a `response.failed` turn throws
+ * before pi-ai copies usage) — the reported token counts, mapped as pi-ai's
+ * own finalize does (input minus cached and cache-write tokens).
  */
-function billedCostStream(
+function applyCapturedUsage(usage: AssistantMessage["usage"], reported: OpenRouterUsageAccounting): void {
+  if (usage.totalTokens === 0 && usage.input === 0 && usage.output === 0) {
+    const raw = reported as unknown as Record<string, unknown>;
+    const inDetails = isRecord(raw.input_tokens_details) ? raw.input_tokens_details : {};
+    const cachedTokens = tokenCount(inDetails.cached_tokens);
+    const cacheWriteTokens = tokenCount(inDetails.cache_write_tokens);
+    usage.input = Math.max(0, tokenCount(raw.input_tokens) - cachedTokens - cacheWriteTokens);
+    usage.output = tokenCount(raw.output_tokens);
+    usage.cacheRead = cachedTokens;
+    usage.cacheWrite = cacheWriteTokens;
+    usage.reasoning = tokenCount(isRecord(raw.output_tokens_details) ? raw.output_tokens_details.reasoning_tokens : undefined);
+    usage.totalTokens = tokenCount(raw.total_tokens);
+  }
+  applyOpenRouterReportedCost(usage, reported);
+}
+
+/**
+ * Forward a stream, applying `apply` to the final message before the
+ * `done`/`error` event (and the result) goes out, so a live consumer sees
+ * the applied values at event time. The final message is captured from the
+ * terminal event itself, so the wrapper never depends on `inner.result()`
+ * settling; any throw ends the outer stream with an error event instead of
+ * hanging the turn (pi-ai's own forwarding wrapper guards the same way).
+ * Applying again after the loop is the safety net for a synthetic final
+ * message; every apply used here is idempotent.
+ */
+function forwardFinalMessages(
   model: Model<Api>,
   inner: AssistantMessageEventStream,
-  captured: { reported?: OpenRouterUsageAccounting },
+  apply: (message: AssistantMessage) => void,
 ): AssistantMessageEventStream {
   const outer = createAssistantMessageEventStream();
   void (async () => {
@@ -389,9 +282,10 @@ function billedCostStream(
       for await (const event of inner) {
         if (event.type === "done") {
           final = event.message;
-          if (captured.reported) applyOpenRouterReportedCost(event.message.usage, captured.reported);
+          apply(final);
         } else if (event.type === "error") {
           final = event.error;
+          apply(final);
         }
         outer.push(event);
       }
@@ -408,10 +302,33 @@ function billedCostStream(
         outer.push({ type: "error", reason: "error", error: final });
       }
     }
-    if (captured.reported) applyOpenRouterReportedCost(final.usage, captured.reported);
+    apply(final);
     outer.end(final);
   })();
   return outer;
+}
+
+/** On an OpenRouter host, replace the catalog estimate with the billed cost (and the tokens on a failed turn). */
+function billedCostStream(
+  model: Model<Api>,
+  inner: AssistantMessageEventStream,
+  captured: { reported?: OpenRouterUsageAccounting },
+): AssistantMessageEventStream {
+  return forwardFinalMessages(model, inner, (message) => {
+    if (captured.reported) applyCapturedUsage(message.usage, captured.reported);
+  });
+}
+
+/**
+ * Chat Completions with pi-ai's substring cost trust undone off the exact
+ * OpenRouter host: pi-ai replaces the catalog estimate with a reported
+ * `cost` whenever the URL merely contains `openrouter.ai`, so recompute the
+ * catalog cost on the final message there. On the exact host, pi-ai's trust
+ * is correct and the stream passes through.
+ */
+function completionsStream(model: Model<Api>, run: () => AssistantMessageEventStream): AssistantMessageEventStream {
+  const inner = guarded(model, run);
+  return isOpenRouterHost(model.baseUrl) ? inner : forwardFinalMessages(model, inner, (message) => calculateCost(model, message.usage));
 }
 
 function gatewayOptions<T extends StreamOptions | SimpleStreamOptions>(
@@ -439,7 +356,7 @@ function guarded(model: Model<Api>, run: () => AssistantMessageEventStream): Ass
   if (!isHttpUrl(model.baseUrl)) {
     return errorStream(
       model,
-      `Base URL "${model.baseUrl}" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,
+      `Base URL "${noticeSafeUrl(model.baseUrl)}" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,
     );
   }
   try {

@@ -41,6 +41,15 @@ export function getRetryAfterMsFromHeaders(
   nowMs = Date.now(),
 ): number | undefined {
   if (!headers) return undefined;
+  // `retry-after-ms` carries milliseconds directly and wins over `retry-after`.
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== "retry-after-ms") continue;
+    const trimmed = String(value).trim();
+    if (!/^-?\d+$/.test(trimmed)) continue;
+    const ms = Number.parseInt(trimmed, 10);
+    const retryAfterMsValue = Number.isFinite(ms) && ms >= 0 ? Math.min(ms, MAX_RETRY_AFTER_MS) : undefined;
+    if (retryAfterMsValue !== undefined) return retryAfterMsValue;
+  }
   const raw = headers["retry-after"] ?? headers["Retry-After"] ?? headers["RETRY-AFTER"];
   if (raw === undefined) {
     for (const [key, value] of Object.entries(headers)) {
@@ -223,8 +232,8 @@ function secureRandom(): number {
 }
 
 export function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
   if (signal?.aborted) return Promise.reject(new Error("Aborted."));
+  if (ms <= 0) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
     const onAbort = (): void => {
       window.clearTimeout(timer);
@@ -254,12 +263,13 @@ export interface StatusAnswer {
  */
 export async function retryTransientStatus<T extends StatusAnswer>(
   send: () => Promise<T>,
-  options: { delaysMs: readonly number[]; maxRetryAfterMs?: number; signal?: AbortSignal },
+  options: { delaysMs: readonly number[]; maxRetryAfterMs?: number; signal?: AbortSignal; nonRetryableStatuses?: readonly number[] },
 ): Promise<T> {
+  if (options.signal?.aborted) throw new Error("Aborted.");
   let answer = await send();
   for (const delay of options.delaysMs) {
     const classified = classifyHttpResponse(answer.status, answer.headers, answer.text);
-    if (!classified.retryable) break;
+    if (!classified.retryable || options.nonRetryableStatuses?.includes(answer.status)) break;
     const retryAfter = classified.retryAfterMs;
     await sleepWithAbort(retryAfter === undefined ? delay : Math.min(retryAfter, options.maxRetryAfterMs ?? MAX_RETRY_AFTER_MS), options.signal);
     answer = await send();

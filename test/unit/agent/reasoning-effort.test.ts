@@ -265,6 +265,27 @@ describe("the capability probe", () => {
     expect(serverRoot("https://llm.example/v1?api-version=2025-01-01")).toBe("https://llm.example?api-version=2025-01-01");
   });
 
+  it("keeps a slash that ends the query in the server root", () => {
+    expect(serverRoot("https://gw.example/custom/v1?redirect=/")).toBe("https://gw.example/custom?redirect=/");
+  });
+
+  it("preserves URL userinfo in the server root", () => {
+    expect(serverRoot("https://user:pass@gateway.example/v1")).toBe("https://user:pass@gateway.example");
+  });
+
+  it("keeps URL userinfo on root-based capability probes", async () => {
+    const urls: string[] = [];
+    const fetcher: WebFetcher = async (request) => {
+      urls.push(request.url);
+      return { status: 404, text: "Not Found", headers: {} };
+    };
+    configureCapabilityProbe({ fetcher: () => fetcher, apiKey: () => undefined });
+    await refreshCapabilities("openai-compatible", "https://user:pass@gateway.example/v1", "some-model");
+    expect(urls).toContain("https://user:pass@gateway.example/model_group/info?model_group=some-model");
+    expect(urls).toContain("https://user:pass@gateway.example/api/v1/models");
+    expect(urls).toContain("https://user:pass@gateway.example/props");
+  });
+
   it("joins suffix paths before any base query (#625 agent review)", () => {
     expect(joinUrlPath("https://llm.example/v1?api-version=2025-01-01", "/models")).toBe(
       "https://llm.example/v1/models?api-version=2025-01-01",

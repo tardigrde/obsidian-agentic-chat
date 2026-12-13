@@ -338,7 +338,7 @@ export class AgentStreamRuntime {
         maxRetries: 0,
         signal,
         onResponse: async (response, responseModel) => {
-          retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;
+          if (response.status >= 400) retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;
           await callerOnResponse?.(response, responseModel);
         },
       };
