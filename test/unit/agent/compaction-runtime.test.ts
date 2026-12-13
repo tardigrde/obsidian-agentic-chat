@@ -60,6 +60,8 @@ async function setup(
     summarize?: SummarizeFn | null;
     buildStreamFn?: () => StreamFn;
     messages?: AgentMessage[];
+    recordUsage?: (usage: Usage) => void;
+    spendCapReason?: () => string | undefined;
   } = {},
 ): Promise<{ adapter: MemoryAdapter; manager: ObsidianSessionManager; runtime: AgentCompactionRuntime; path: string }> {
   const adapter = new MemoryAdapter();
@@ -71,6 +73,8 @@ async function setup(
     session: managerCompactionTarget(manager),
     buildStreamFn: options.buildStreamFn ?? (() => new AgentStreamRuntime({ getSettings: () => options.settings ?? settings() }).buildStreamFn()),
     summarize: options.summarize === null ? undefined : options.summarize ?? (async () => "Summary of earlier turns."),
+    recordUsage: options.recordUsage ?? (() => undefined),
+    spendCapReason: options.spendCapReason ?? (() => undefined),
   });
   return { adapter, manager, runtime, path: info.path };
 }
@@ -88,6 +92,35 @@ function largeTranscript(): AgentMessage[] {
     user("y".repeat(4_000)),
     assistant("e".repeat(4_000), usage(1_000, 0.05)),
   ];
+}
+
+/** A summary stream that answers each call with the next scripted reply (#627: billed usage per call). */
+function scriptedSummaryStream(replies: Array<{ stopReason: "stop" | "error" | "aborted"; usage: Usage }>): { streamFn: StreamFn; calls: () => number } {
+  let calls = 0;
+  const streamFn = ((model: Model<"openai-completions">) => {
+    const reply = replies[Math.min(calls, replies.length - 1)];
+    calls += 1;
+    const stream = createAssistantMessageEventStream();
+    const message = {
+      role: "assistant" as const,
+      content: reply.stopReason === "stop" ? [{ type: "text" as const, text: `chunk summary ${calls}` }] : [],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: reply.usage,
+      stopReason: reply.stopReason,
+      ...(reply.stopReason === "stop" ? {} : { errorMessage: "upstream failed" }),
+      timestamp: Date.now(),
+    };
+    queueMicrotask(() => {
+      stream.push({ type: "start", partial: { ...message, content: [] } });
+      if (reply.stopReason === "stop") stream.push({ type: "done", reason: "stop", message });
+      else stream.push({ type: "error", reason: reply.stopReason, error: message });
+      stream.end(message);
+    });
+    return stream;
+  }) as unknown as StreamFn;
+  return { streamFn, calls: () => calls };
 }
 
 /** The notice the removed turn cap (pre-U4) saved into sessions. */
@@ -514,6 +547,50 @@ describe("AgentCompactionRuntime", () => {
     expect(prompts.length).toBeGreaterThan(0);
     expect(prompts.join("\n")).toContain("aaaa");
     expect(prompts.join("\n")).not.toContain("Turn cap: stopped");
+  });
+
+  it("records a failed summary call's billed usage and leaves the transcript unchanged (#627)", async () => {
+    for (const stopReason of ["error", "aborted"] as const) {
+      const recorded: Usage[] = [];
+      const { streamFn } = scriptedSummaryStream([{ stopReason, usage: usage(7, 0.07) }]);
+      const { runtime } = await setup({ summarize: null, buildStreamFn: () => streamFn, recordUsage: (u) => recorded.push(u) });
+
+      const result = await runtime.compactWithResult(largeTranscript(), 128_000, { force: true });
+
+      expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
+      expect(recorded.map((u) => u.cost.total)).toEqual([0.07]);
+    }
+  });
+
+  it("records every chunk's usage and carries their sum on the summary (#627)", async () => {
+    const recorded: Usage[] = [];
+    const { streamFn, calls } = scriptedSummaryStream([
+      { stopReason: "stop", usage: usage(1_000, 0.001) },
+      { stopReason: "stop", usage: usage(2_000, 0.002) },
+      { stopReason: "stop", usage: usage(3_000, 0.003) },
+    ]);
+    const { runtime } = await setup({ summarize: null, buildStreamFn: () => streamFn, recordUsage: (u) => recorded.push(u) });
+
+    const compacted = await runtime.compact(largeTranscript(), 10_000, { force: true });
+
+    expect(compacted).not.toBeNull();
+    expect(calls()).toBeGreaterThan(1);
+    expect(recorded).toHaveLength(calls());
+    const chunkTokens = recorded.reduce((sum, u) => sum + u.totalTokens, 0);
+    const chunkCost = recorded.reduce((sum, u) => sum + u.cost.total, 0);
+    // The folded turns (10 + 20 + 30 + 40 tokens, $0.10) plus every summary call, each once.
+    expect(getCompactedUsage(compacted![0])?.totalTokens).toBe(100 + chunkTokens);
+    expect(getCompactedUsage(compacted![0])?.cost.total).toBeCloseTo(0.1 + chunkCost, 6);
+  });
+
+  it("makes no summary call once a spend cap is reached (#627)", async () => {
+    const { streamFn, calls } = scriptedSummaryStream([{ stopReason: "stop", usage: usage(1, 0.001) }]);
+    const { runtime } = await setup({ summarize: null, buildStreamFn: () => streamFn, spendCapReason: () => "Spend cap reached." });
+
+    const result = await runtime.compactWithResult(largeTranscript(), 128_000, { force: true });
+
+    expect(result).toMatchObject({ status: "skipped", reason: "spend_cap", message: "Nothing compacted. Spend cap reached." });
+    expect(calls()).toBe(0);
   });
 
   it("summarizes oversized compaction inputs in ordered chunks", async () => {

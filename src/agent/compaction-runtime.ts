@@ -1,6 +1,7 @@
 import { collectDroppedUsage } from "./session-usage";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { contentText, normalizeContext } from "@earendil-works/pi-ai";
+import type { Usage } from "@earendil-works/pi-ai";
+import { addUsage, emptyUsage } from "./usage";
 import type { AgenticChatSettings } from "../settings-schema";
 import {
   activeModelConfig,
@@ -8,8 +9,7 @@ import {
   DEFAULT_COMPACTION_THRESHOLD_PERCENT,
   DEFAULT_REQUEST_TIMEOUT_MS,
 } from "../settings-schema";
-import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { resolveTurnModel, type AgentModel } from "../llm/models";
+import { resolveTurnModel } from "../llm/models";
 import type { SessionBinding } from "./session-actions";
 import {
   DEFAULT_COMPACTION_CONFIG,
@@ -22,9 +22,8 @@ import {
   planCompaction,
   type CompactionConfig,
 } from "./compaction";
-import { isStopNoticeMessage } from "./stop-notice";
 import { errorMessage } from "../utils/errors";
-import { textContent } from "../tools/result";
+import { generateSummaryWithStream, type SummaryResult } from "./compaction-summary";
 
 const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
 const X_TITLE = "Obsidian Agentic Chat";
@@ -34,82 +33,6 @@ const COMPACTION_RESERVE_TOKENS = 16_384;
 
 /** Summary calls need more time than ordinary turn streaming on large sessions. */
 const MIN_COMPACTION_TIMEOUT_MS = 60_000;
-
-const SUMMARIZATION_SYSTEM_PROMPT = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.
-
-Do NOT continue the conversation. Do NOT respond to any questions in the conversation. ONLY output the structured summary.`;
-
-const SUMMARIZATION_PROMPT = `The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
-
-Use this EXACT format:
-
-## Goal
-[What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
-
-## Constraints & Preferences
-- [Any constraints, preferences, or requirements mentioned by user]
-- [Or "(none)" if none were mentioned]
-
-## Progress
-### Done
-- [x] [Completed tasks/changes]
-
-### In Progress
-- [ ] [Current work]
-
-### Blocked
-- [Issues preventing progress, if any]
-
-## Key Decisions
-- **[Decision]**: [Brief rationale]
-
-## Next Steps
-1. [Ordered list of what should happen next]
-
-## Critical Context
-- [Any data, examples, or references needed to continue]
-- [Or "(none)" if not applicable]
-
-Keep each section concise. Preserve exact file paths, function names, and error messages.`;
-
-const UPDATE_SUMMARIZATION_PROMPT = `The messages above are NEW conversation messages to incorporate into the existing summary provided in <previous-summary> tags.
-
-Update the existing structured summary with new information. RULES:
-- PRESERVE all existing information from the previous summary
-- ADD new progress, decisions, and context from the new messages
-- UPDATE the Progress section: move items from "In Progress" to "Done" when completed
-- UPDATE "Next Steps" based on what was accomplished
-- PRESERVE exact file paths, function names, and error messages
-- If something is no longer relevant, you may remove it
-
-Use this EXACT format:
-
-## Goal
-[Preserve existing goals, add new ones if the task expanded]
-
-## Constraints & Preferences
-- [Preserve existing, add new ones discovered]
-
-## Progress
-### Done
-- [x] [Include previously done items AND newly completed items]
-
-### In Progress
-- [ ] [Current work - update based on progress]
-
-### Blocked
-- [Current blockers - remove if resolved]
-
-## Key Decisions
-- **[Decision]**: [Brief rationale] (preserve all previous, add new)
-
-## Next Steps
-1. [Update based on current state]
-
-## Critical Context
-- [Preserve important context, add new if needed]
-
-Keep each section concise. Preserve exact file paths, function names, and error messages.`;
 
 /**
  * Summarize a slice of transcript into compaction summary text. Injected for
@@ -152,6 +75,7 @@ export interface CompactionTarget {
 
 export type AgentCompactionSkipReason =
   | "missing_api_key"
+  | "spend_cap"
   | "no_plan"
   | "busy"
   | "summary_empty"
@@ -163,20 +87,16 @@ export type AgentCompactionRunResult =
   | { status: "compacted"; messages: AgentMessage[] }
   | { status: "skipped"; reason: AgentCompactionSkipReason; message: string };
 
-type SummaryResult =
-  | { ok: true; summary: string }
-  | {
-      ok: false;
-      reason: Exclude<AgentCompactionSkipReason, "no_plan" | "busy" | "already_summarized" | "no_gain">;
-      message: string;
-    };
-
 export interface AgentCompactionRuntimeOptions {
   getSettings: () => AgenticChatSettings;
   session: CompactionTarget;
   /** The turn stream function (retries, proxy, rejected fields). Required: compaction must never bypass it. */
   buildStreamFn: () => StreamFn;
   summarize?: SummarizeFn;
+  /** Called once per summary model call as it ends, so its cost reaches the spend ledger (#627). */
+  recordUsage: (usage: Usage) => void;
+  /** Why a spend cap blocks a new billed call, if it does. Checked before each summary call (#627). */
+  spendCapReason: () => string | undefined;
 }
 
 /**
@@ -189,6 +109,8 @@ export class AgentCompactionRuntime {
   private readonly session: CompactionTarget;
   private readonly buildStreamFn: () => StreamFn;
   private readonly injectedSummarize?: SummarizeFn;
+  private readonly recordUsage: (usage: Usage) => void;
+  private readonly spendCapReason: () => string | undefined;
   /** Single-flight: equivalent callers share one run; forced/manual callers never do. */
   private inFlight: Promise<AgentCompactionRunResult> | null = null;
 
@@ -197,6 +119,8 @@ export class AgentCompactionRuntime {
     this.session = options.session;
     this.buildStreamFn = options.buildStreamFn;
     this.injectedSummarize = options.summarize;
+    this.recordUsage = options.recordUsage;
+    this.spendCapReason = options.spendCapReason;
   }
 
   async compact(
@@ -282,6 +206,8 @@ export class AgentCompactionRuntime {
     // total is preserved on reload/rewind. Include usage already carried by an
     // earlier summary in this slice, so iterative compaction never loses it.
     const dropped = collectDroppedUsage(plan.summarize);
+    // The summary calls are billed too: count them in this session's total (#627).
+    if (summary.usage) addUsage(dropped, summary.usage);
     const manifest = collectCompactionManifest(plan.summarize);
     const newMessages = [buildSummaryMessage(summary.summary, Date.now(), dropped, manifest, collectCompactedChildRuns(plan.summarize)), ...plan.keep];
     const beforeTokens = estimateContextUsage(messages);
@@ -306,9 +232,9 @@ export class AgentCompactionRuntime {
 
   /**
    * Produce summary text for compaction. Tests inject a summarizer; production
-   * summarizes through the same stream function as chat. The summary call's own
-   * small token cost is not captured by the provider stream result, so it is left
-   * out of the session total.
+   * summarizes through the same stream function as chat. The summary calls'
+   * usage comes back summed, so the caller can count it in the session total;
+   * each call's usage also goes to `recordUsage` as it ends.
    */
   private async summarizeForCompaction(
     messages: AgentMessage[],
@@ -317,16 +243,18 @@ export class AgentCompactionRuntime {
   ): Promise<SummaryResult> {
     const chunks = chunkMessagesForSummary(messages, summaryInputBudget(contextWindow));
     let previousSummary: string | undefined;
+    let usage: Usage | undefined;
 
     for (const chunk of chunks) {
       const result = this.injectedSummarize
         ? await this.summarizeInjectedChunk(chunk, customInstructions, previousSummary)
         : await this.summarizeModelChunk(chunk, customInstructions, previousSummary);
-      if (!result.ok) return result;
+      if (result.usage) addUsage((usage ??= emptyUsage()), result.usage);
+      if (!result.ok) return { ...result, usage };
       previousSummary = result.summary;
     }
 
-    return { ok: true, summary: previousSummary ?? "" };
+    return { ok: true, summary: previousSummary ?? "", usage };
   }
 
   private async summarizeInjectedChunk(
@@ -358,6 +286,9 @@ export class AgentCompactionRuntime {
     customInstructions: string | undefined,
     previousSummary: string | undefined,
   ): Promise<SummaryResult> {
+    // A summary call is billed: a reached cap stops it, also between chunks and for /compact.
+    const capReason = this.spendCapReason();
+    if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}` };
     const settings = this.getSettings();
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), compactionTimeoutMs());
@@ -371,7 +302,7 @@ export class AgentCompactionRuntime {
         };
       }
       const turn = resolveTurnModel(activeModelConfig(settings), settings.thinkingLevel);
-      return await generateSummaryWithStream(
+      const result = await generateSummaryWithStream(
         messages,
         turn.model,
         this.buildStreamFn(),
@@ -383,6 +314,8 @@ export class AgentCompactionRuntime {
         previousSummary,
         turn.level,
       );
+      if (result.usage) this.recordUsage(result.usage);
+      return result;
     } catch (error) {
       return {
         ok: false,
@@ -393,172 +326,6 @@ export class AgentCompactionRuntime {
       window.clearTimeout(timer);
     }
   }
-}
-
-/** Higher truncation threshold for tool results during compaction serialization.
- * The upstream default is 2K chars; we raise it to 8K so the summarizer sees
- * enough of large read outputs to retain useful context. */
-const COMPACTION_TOOL_RESULT_MAX_CHARS = 8_000;
-
-function safeJsonStringify(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? "undefined";
-  } catch {
-    return "[unserializable]";
-  }
-}
-
-function truncateForSummary(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  const truncatedChars = text.length - maxChars;
-  return `${text.slice(0, maxChars)}\n\n[... ${truncatedChars} more characters truncated]`;
-}
-
-/** Serialize LLM messages to plain text for summarization prompts.
- * Copied from pi-agent-core with a higher tool-result truncation budget. */
-function serializeConversation(messages: readonly AgentMessage[]): string {
-  const parts: string[] = [];
-  for (const msg of messages) {
-    // Guard stop notices are transcript-only (#283); a summary must not
-    // carry them back into the model context.
-    if (isStopNoticeMessage(msg)) continue;
-    const part = serializeMessage(msg);
-    if (part) parts.push(part);
-  }
-  return parts.join("\n\n");
-}
-
-function serializeMessage(msg: AgentMessage): string | undefined {
-  switch (msg.role) {
-    case "user":
-      return serializeUserMessage((msg as unknown as { content: Parameters<typeof contentText>[0] }).content);
-    case "assistant":
-      return serializeAssistantMessage((msg as unknown as { content: Parameters<typeof contentText>[0] }).content);
-    case "toolResult":
-      return serializeToolResultMessage((msg as unknown as { content: Parameters<typeof contentText>[0] }).content);
-    default:
-      return undefined;
-  }
-}
-
-function serializeUserMessage(content: Parameters<typeof contentText>[0]): string | undefined {
-  const text = contentText(content, "");
-  return text ? `[User]: ${text}` : undefined;
-}
-
-function serializeAssistantMessage(content: Parameters<typeof contentText>[0]): string | undefined {
-  const parts: string[] = [];
-  const thinking = serializeAssistantThinking(content);
-  if (thinking) parts.push(thinking);
-  const hasText = Array.isArray(content) && content.some((b) => (b as { type?: string }).type === "text");
-  if (hasText) parts.push(`[Assistant]: ${contentText(content)}`);
-  const toolCalls = serializeAssistantToolCalls(content);
-  if (toolCalls) parts.push(toolCalls);
-  return parts.length > 0 ? parts.join("\n\n") : undefined;
-}
-
-function serializeAssistantThinking(content: Parameters<typeof contentText>[0]): string | undefined {
-  if (!Array.isArray(content)) return undefined;
-  const thinkingParts: string[] = [];
-  for (const block of content) {
-    if ((block as { type?: string }).type === "thinking") {
-      thinkingParts.push((block as { thinking: string }).thinking);
-    }
-  }
-  return thinkingParts.length > 0 ? `[Assistant thinking]: ${thinkingParts.join("\n")}` : undefined;
-}
-
-function serializeAssistantToolCalls(content: Parameters<typeof contentText>[0]): string | undefined {
-  if (!Array.isArray(content)) return undefined;
-  const toolCalls: string[] = [];
-  for (const block of content) {
-    if ((block as { type?: string }).type === "toolCall") {
-      const tc = block as { name: string; arguments: Record<string, unknown> };
-      const argsStr = Object.entries(tc.arguments)
-        .map(([k, v]) => `${k}=${safeJsonStringify(v)}`)
-        .join(", ");
-      toolCalls.push(`${tc.name}(${argsStr})`);
-    }
-  }
-  return toolCalls.length > 0 ? `[Assistant tool calls]: ${toolCalls.join("; ")}` : undefined;
-}
-
-function serializeToolResultMessage(content: Parameters<typeof contentText>[0]): string | undefined {
-  const text = contentText(content, "");
-  if (!text) return undefined;
-  return `[Tool result]: ${truncateForSummary(text, COMPACTION_TOOL_RESULT_MAX_CHARS)}`;
-}
-
-async function generateSummaryWithStream(
-  currentMessages: AgentMessage[],
-  model: AgentModel,
-  streamFn: StreamFn,
-  reserveTokens: number,
-  apiKey: string,
-  headers?: Record<string, string>,
-  signal?: AbortSignal,
-  customInstructions?: string,
-  previousSummary?: string,
-  thinkingLevel?: ThinkingLevel,
-): Promise<SummaryResult> {
-  const maxTokens = Math.min(
-    Math.floor(0.8 * reserveTokens),
-    model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-  );
-  let basePrompt = previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
-  if (customInstructions) {
-    basePrompt = `${basePrompt}\n\nAdditional instructions: ${customInstructions}`;
-  }
-  // Summarization only wants the dialogue: the transcript also carries pi's
-  // system message, which holds the full system prompt and every tool schema
-  // and would duplicate the `SUMMARIZATION_SYSTEM_PROMPT` sent alongside it.
-  const conversationText = serializeConversation(currentMessages);
-  let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
-  if (previousSummary) {
-    promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
-  }
-  promptText += basePrompt;
-
-  const summarizationMessages = [
-    {
-      role: "user" as const,
-      content: [textContent(promptText)],
-      timestamp: Date.now(),
-    },
-  ];
-
-  const responseStream = await streamFn(
-    model,
-    // `StreamFn` takes a `TranscriptContext`, which carries the prompt as a
-    // leading system message rather than a `systemPrompt` field.
-    normalizeContext({ systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages }),
-    model.reasoning && thinkingLevel && thinkingLevel !== "off"
-      ? { maxTokens, signal, apiKey, headers, reasoning: thinkingLevel }
-      : { maxTokens, signal, apiKey, headers },
-  );
-  const response = await responseStream.result();
-  if (response.stopReason === "aborted") {
-    return {
-      ok: false,
-      reason: "summary_failed",
-      message: `Nothing compacted. ${response.errorMessage || "Summarization aborted"}.`,
-    };
-  }
-  if (response.stopReason === "error") {
-    return {
-      ok: false,
-      reason: "summary_failed",
-      message: `Nothing compacted. Summarization failed: ${response.errorMessage || "Unknown error"}.`,
-    };
-  }
-
-  return {
-    ok: true,
-    summary: response.content
-      .filter((c): c is { type: "text"; text: string } => c.type === "text")
-      .map((c) => c.text)
-      .join("\n"),
-  };
 }
 
 function compactionNoPlanMessage(

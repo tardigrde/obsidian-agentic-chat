@@ -67,6 +67,8 @@ async function runtime(messages: AgentMessage[] = []): Promise<AgentCompactionRu
     session: managerCompactionTarget(manager),
     buildStreamFn: () => new AgentStreamRuntime({ getSettings: () => settings }).buildStreamFn(),
     summarize: async () => "Summary of earlier turns.",
+    recordUsage: () => undefined,
+    spendCapReason: () => undefined,
   });
 }
 

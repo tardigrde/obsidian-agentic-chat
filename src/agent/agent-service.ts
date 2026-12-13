@@ -11,8 +11,7 @@ import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
 import { type ImageContent, type Usage, type UserMessage } from "@earendil-works/pi-ai";
 import { ledgerSpent, recordSpend as addToSpendLedger } from "./spend-ledger";
-import type { AgenticChatSettings } from "../settings-schema";
-import { activeModelId, apiKeyForProvider } from "../settings-schema";
+import { activeModelId, apiKeyForProvider, type AgenticChatSettings } from "../settings-schema";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { effectiveProxy, type ProxySettings } from "../network/proxy";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
@@ -54,7 +53,6 @@ import { AgentCompactionRuntime, type SummarizeFn } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
 import { AgentSteeringQueue } from "./steering-queue";
 import { messageText, parseSubagentReport, SubagentReportDelivery } from "./subagent-reports";
-import type { SubagentDetails } from "../tools/subagent-tool";
 import { recordStoppedChild, type AgentProblem } from "./agent-problems";
 import { conversationMessages } from "./conversation-messages";
 import {
@@ -71,7 +69,7 @@ import type { AgentRuntimeResources } from "./runtime-resources";
 import { AgentSubagentRuntime } from "./subagent-runtime";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import { isToolDenied } from "./approval-policy";
-import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
+import { SUBAGENT_TOOL_NAME, type SubagentDetails } from "../tools/subagent-tool";
 import { AgentPromptTurnRuntime, SESSION_CHANGED_MESSAGE, type PromptTurnRun } from "./prompt-turn-runtime";
 import {
   buildRuntimeDiagnostics,
@@ -350,6 +348,8 @@ export class AgentService {
       session: this.sessionActions,
       buildStreamFn: () => this.streams.buildStreamFn(),
       summarize: options.summarize,
+      recordUsage: (usage) => this.recordSpend(usage.cost?.total ?? 0),
+      spendCapReason: () => spendCapBlockReason(this.spendCapInput()),
     });
     this.conversationCompaction = new AgentConversationCompaction({
       getAgent: () => this.agent,
