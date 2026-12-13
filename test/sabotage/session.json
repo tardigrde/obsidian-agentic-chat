@@ -101,7 +101,103 @@
     "fix": "f3eaa548 (#633)",
     "bug": "two overlapping appends both take the same leaf as parent; the first message drops off the context path",
     "path": "src/session/session-manager.ts",
-    "old": "    return this.serialized(() => this.appendBuiltEntry(build(this.entryBase(timestamp))));",
-    "new": "    const entry = build(this.entryBase(timestamp));\n    return this.serialized(() => this.appendBuiltEntry(entry));"
+    "old": "    const run = writes.tail.then(write, write);",
+    "new": "    const run = write();"
+  },
+  {
+    "id": "SESSION-queued-append-follows-swap",
+    "claim": "NONE",
+    "bug": "an append queued before a session swap is built against the new session and lands in its file",
+    "path": "src/session/session-manager.ts",
+    "old": "    return this.serializedFor(file, () => this.appendTo(file, build, timestamp));",
+    "new": "    return this.serializedFor(file, () => this.appendTo(this.sessionFile ?? file, build, timestamp));"
+  },
+  {
+    "id": "SESSION-detached-append-forks",
+    "claim": "NONE",
+    "bug": "an entry that lands after a swap does not move the old file's tail, so the next queued append for it forks the chain",
+    "path": "src/session/session-manager.ts",
+    "old": "    writes.leaf = entry.id;\n    writes.checkpointPaths = checkpointPaths;",
+    "new": "    writes.checkpointPaths = checkpointPaths;"
+  },
+  {
+    "id": "SESSION-swap-back-forks",
+    "claim": "NONE",
+    "bug": "a swap back to a session reads it before its own queued writes land, so the next append forks the chain",
+    "path": "src/session/session-manager.ts",
+    "old": "    return this.serializedFor(sessionPath, () => this.loadSessionNow(sessionPath, options));",
+    "new": "    return this.loadSessionNow(sessionPath, options);"
+  },
+  {
+    "id": "SESSION-delete-recreated-by-queued-append",
+    "claim": "NONE",
+    "bug": "an append queued for a deleted session recreates its file without a header, so an unreadable session reappears in history",
+    "path": "src/session/session-manager.ts",
+    "old": "    writes.deleted = true;\n    try {",
+    "new": "    try {"
+  },
+  {
+    "id": "SESSION-checkpoint-slims-against-other-session",
+    "claim": "NONE",
+    "bug": "a queued checkpoint marks its path in the session active when it runs, so that session's first checkpoint for the path loses its full body and cannot be undone after reload",
+    "path": "src/session/session-manager.ts",
+    "old": "slimCheckpoint(checkpoint, paths)",
+    "new": "slimCheckpoint(checkpoint, this.writesFor(this.sessionFile ?? \"\").checkpointPaths)"
+  },
+  {
+    "id": "SESSION-inactive-rename-forks",
+    "claim": "NONE",
+    "bug": "a rename of an inactive session runs beside its queued writes, so the rename and a message share a parent and the name or the message drops off the chain",
+    "path": "src/session/session-manager.ts",
+    "old": "    await this.serializedFor(sessionPath, async () => {\n      // A load queued ahead of this rename made the file active: memory must get the entry too.",
+    "new": "    await (async (run: () => Promise<void>) => run())(async () => {\n      // A load queued ahead of this rename made the file active: memory must get the entry too."
+  },
+  {
+    "id": "SESSION-queued-rewrite-hits-new-session",
+    "claim": "NONE",
+    "bug": "a rewrite queued before a swap rewrites the new session's file with the old session's messages",
+    "path": "src/session/session-manager.ts",
+    "old": "this.rewriteMessagesNow(messages, { expectedPath: file, ...options })",
+    "new": "this.rewriteMessagesNow(messages, options)"
+  },
+  {
+    "id": "SESSION-header-write-races-append",
+    "claim": "NONE",
+    "bug": "an append called while a new session's header is written can land before the header or be overwritten",
+    "path": "src/session/session-manager.ts",
+    "old": "    await this.serializedFor(sessionFile, () => this.adapter.write(sessionFile, header));",
+    "new": "    await this.adapter.write(sessionFile, header);"
+  },
+  {
+    "id": "SESSION-failed-checkpoint-slims-retry",
+    "claim": "NONE",
+    "bug": "a checkpoint write that fails still marks its path, so the retry drops the full body and undo cannot restore it after reload",
+    "path": "src/session/session-manager.ts",
+    "old": "    const checkpointPaths = new Set(writes.checkpointPaths);",
+    "new": "    const checkpointPaths = writes.checkpointPaths;"
+  },
+  {
+    "id": "SESSION-rename-after-load-hole",
+    "claim": "NONE",
+    "bug": "a rename queued behind a load of the same file writes only to disk, so the next append has a parent that is not in memory",
+    "path": "src/session/session-manager.ts",
+    "old": "      if (this.sessionFile === sessionPath) {\n        await this.appendTo(",
+    "new": "      if (false) {\n        await this.appendTo("
+  },
+  {
+    "id": "SESSION-compaction-hole-on-swap-commit",
+    "claim": "NONE",
+    "bug": "a compaction that lands during a swap commit is left out of memory while the file stays active, so earlier messages vanish",
+    "path": "src/session/session-manager.ts",
+    "old": "    if (this.sessionFile !== sessionFile) return;\n    this.entries.push(entry);",
+    "new": "    if (generation !== this.sessionGeneration || this.sessionFile !== sessionFile) return;\n    this.entries.push(entry);"
+  },
+  {
+    "id": "SESSION-failed-delete-recreates-file",
+    "claim": "NONE",
+    "bug": "a delete that fails after the file reached the trash lets the next append recreate it without a header",
+    "path": "src/session/session-manager.ts",
+    "old": "      writes.deleted = !(await this.adapter.exists(sessionPath).catch(() => true));",
+    "new": "      writes.deleted = false;"
   }
 ]

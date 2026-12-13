@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { deriveAutoName } from "../../../src/session/session-title";
@@ -396,6 +396,356 @@ describe("overlapping appends (#633)", () => {
     const reloaded = await sm.loadSession(info.path);
     expect(reloaded.path).toBe(info.path);
     expect(texts(sm.buildSessionContext().messages)).toEqual(["first", "second"]);
+  });
+
+  /** Hold the next adapter append until `release()`; later appends pass. `release.started` settles once that append is on disk-wait. */
+  function holdNextAppend(adapter: MemoryAdapter, method: "append" | "write" = "append"): (() => void) & { started: Promise<void> } {
+    const realAppend = adapter[method].bind(adapter);
+    let release!: () => void;
+    let markStarted!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    let hold = true;
+    adapter[method] = async (path: string, data: string) => {
+      if (hold) {
+        hold = false;
+        markStarted();
+        await held;
+      }
+      return realAppend(path, data);
+    };
+    return Object.assign(() => release(), { started });
+  }
+  const messagesIn = (adapter: MemoryAdapter, path: string) =>
+    parseSessionEntries(adapter.files.get(path) ?? "").filter((entry) => entry.type === "message");
+  const textsOf = (messages: AgentMessage[]) => messages.map((m) => (m.content as Array<{ text: string }>)[0]?.text);
+  /** Every message in the file is on one chain: each one's parent is the one before it. */
+  const expectOneChain = (adapter: MemoryAdapter, path: string, count: number) => {
+    const messages = messagesIn(adapter, path);
+    expect(messages).toHaveLength(count);
+    for (let k = 1; k < messages.length; k += 1) expect(messages[k]?.parentId).toBe(messages[k - 1]?.id);
+  };
+
+  it("appends queued before a session swap land in their own session, chained, and not in the new one", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const pending = [sm.appendMessage(userMessage("slow")), sm.appendMessage(userMessage("queued 1")), sm.appendMessage(userMessage("queued 2"))];
+    await release.started;
+    // The swap lands while the first append is still on disk-wait: a load of another file does not wait for it.
+    await sm.loadSession(second.path);
+    release();
+    await Promise.all(pending);
+    expectOneChain(adapter, first.path, 3);
+    expect(messagesIn(adapter, second.path)).toHaveLength(0);
+    expect(sm.buildSessionContext().messages).toEqual([]);
+    await sm.loadSession(first.path);
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["slow", "queued 1", "queued 2"]);
+  });
+
+  it("a swap by a new session also leaves queued appends in their own session", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const pending = [sm.appendMessage(userMessage("slow")), sm.appendMessage(userMessage("queued"))];
+    await release.started;
+    const second = await sm.createSession(DEFAULTS);
+    release();
+    await Promise.all(pending);
+    expectOneChain(adapter, first.path, 2);
+    expect(messagesIn(adapter, second.path)).toHaveLength(0);
+  });
+
+  it("a swap back to the session waits for its own writes, so the chain does not fork", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const pending = [sm.appendMessage(userMessage("slow")), sm.appendMessage(userMessage("queued"))];
+    await release.started;
+    await sm.loadSession(second.path);
+    const back = sm.loadSession(first.path);
+    release();
+    await Promise.all([...pending, back]);
+    await sm.appendMessage(userMessage("after"));
+    expectOneChain(adapter, first.path, 3);
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["slow", "queued", "after"]);
+  });
+
+  it("a swap back that reads slowly never replaces the transcript with what it read before a write landed", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("one"));
+    const release = holdNextAppend(adapter);
+    const appended = sm.appendMessage(userMessage("two"));
+    await release.started;
+    await sm.createSession(DEFAULTS);
+    const read = adapter.read.bind(adapter);
+    let deliver = (): void => undefined;
+    const delivered = new Promise<void>((resolve) => {
+      deliver = resolve;
+    });
+    vi.spyOn(adapter, "read").mockImplementationOnce(async (path) => {
+      const content = await read(path);
+      await delivered;
+      return content;
+    });
+    const loaded = sm.loadSession(first.path);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    await appended;
+    deliver();
+    await loaded;
+    await sm.appendMessage(userMessage("three"));
+    expectOneChain(adapter, first.path, 3);
+  });
+
+  it("a write that lands after the generation moved but before the swap still chains the next one (production swap order)", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const slow = sm.appendMessage(userMessage("slow"));
+    await release.started;
+    // A committed swap moves the generation first, then loads (session-actions).
+    sm.beginConversation();
+    release();
+    await slow;
+    await sm.appendMessage(userMessage("queued"));
+    // The swap has not moved the pointer yet: memory keeps both, with no hole.
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["slow", "queued"]);
+    await sm.loadSession(second.path);
+    expectOneChain(adapter, first.path, 2);
+  });
+
+  it("an append queued for a session that is then deleted does not recreate its file", async () => {
+    const { sm, adapter } = manager();
+    const other = await sm.createSession(DEFAULTS);
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const slow = sm.appendMessage(userMessage("slow"));
+    await release.started;
+    await sm.loadSession(other.path);
+    const queued = sm.appendMessage(userMessage("for the other session"));
+    // A delete waits for that file's own writes, then refuses the rest.
+    const deleted = sm.deleteSession(first.path);
+    release();
+    await expect(slow).resolves.toEqual(expect.any(String));
+    await deleted;
+    await queued;
+    expect(adapter.files.has(first.path)).toBe(false);
+    expect(messagesIn(adapter, other.path)).toHaveLength(1);
+  });
+
+  it("an append for a deleted active session is refused, not written anywhere", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const slow = sm.appendMessage(userMessage("slow"));
+    await release.started;
+    const deleted = sm.deleteSession(first.path);
+    // Called after the delete but before it runs: still bound to the deleted file.
+    const queued = sm.appendMessage(userMessage("queued"));
+    release();
+    await slow;
+    await deleted;
+    await expect(queued).rejects.toThrow(/session changed/i);
+    expect(adapter.files.has(first.path)).toBe(false);
+    await expect(sm.appendMessage(userMessage("no session"))).rejects.toThrow(/no active session/i);
+  });
+
+  it("a session that is there again after a delete can be written", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("before"));
+    const bytes = adapter.files.get(first.path) ?? "";
+    await sm.deleteSession(first.path);
+    // Restored from the vault trash to its old path.
+    adapter.files.set(first.path, bytes);
+    await sm.loadSession(first.path);
+    await sm.appendMessage(userMessage("after"));
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["before", "after"]);
+  });
+
+  it("a delete that fails leaves the session writable", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    adapter.exists = async () => {
+      throw new Error("disk gone");
+    };
+    await expect(sm.deleteSession(first.path)).rejects.toThrow("disk gone");
+    await sm.appendMessage(userMessage("still here"));
+    expect(messagesIn(adapter, first.path)).toHaveLength(1);
+  });
+
+  it("a rename of an inactive session waits for its queued writes and chains after them", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const pending = [sm.appendMessage(userMessage("slow")), sm.appendMessage(userMessage("queued"))];
+    await release.started;
+    await sm.loadSession(second.path);
+    const renamed = sm.renameSession(first.path, "Renamed");
+    release();
+    await Promise.all([...pending, renamed]);
+    const entries = parseSessionEntries(adapter.files.get(first.path) ?? "");
+    const info = entries.at(-1);
+    expect(info?.type).toBe("session_info");
+    expect((info as { parentId?: string | null } | undefined)?.parentId).toBe(messagesIn(adapter, first.path).at(-1)?.id);
+    await sm.loadSession(first.path);
+    expect(sm.getActiveSessionInfo()?.name).toBe("Renamed");
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["slow", "queued"]);
+  });
+
+  it("a rename that runs after a load of the same session keeps the transcript in one chain", async () => {
+    const { sm } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("hello"));
+    await sm.createSession(DEFAULTS);
+    const loaded = sm.loadSession(first.path);
+    const renamed = sm.renameSession(first.path, "Renamed");
+    await Promise.all([loaded, renamed]);
+    await sm.appendMessage(userMessage("after"));
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["hello", "after"]);
+    expect(sm.getActiveSessionInfo().name).toBe("Renamed");
+  });
+
+  it("a compaction that lands during a swap commit leaves no hole in the transcript", async () => {
+    const { sm, adapter } = manager();
+    await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("old"));
+    await sm.appendMessage(userMessage("kept"));
+    const release = holdNextAppend(adapter);
+    const compacted = sm.appendCompaction(userMessage("summary"), 1);
+    await release.started;
+    sm.beginConversation();
+    release();
+    await compacted;
+    await sm.appendMessage(userMessage("after"));
+    expect(textsOf(sm.buildSessionContext().messages)).toEqual(["summary", "kept", "after"]);
+  });
+
+  it("a compaction queued before a swap never lands in the new session", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    const first = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("old"));
+    const release = holdNextAppend(adapter);
+    const pending = sm.appendMessage(userMessage("slow"));
+    const compacted = sm.appendCompaction(userMessage("summary"), 1);
+    await release.started;
+    await sm.loadSession(second.path);
+    release();
+    await pending;
+    await expect(compacted).rejects.toThrow(/Session changed/);
+    expect(adapter.files.get(second.path)).not.toContain('"compaction"');
+    expect(adapter.files.get(first.path)).not.toContain('"compaction"');
+  });
+
+  it("a delete that fails after the file reached the trash never recreates it", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    const exists = adapter.exists.bind(adapter);
+    let trashed = false;
+    vi.spyOn(adapter, "trashLocal").mockImplementation(async (path) => {
+      adapter.files.delete(path);
+      trashed = true;
+    });
+    let failed = false;
+    vi.spyOn(adapter, "exists").mockImplementation(async (path) => {
+      if (trashed && !failed) {
+        failed = true;
+        throw new Error("disk");
+      }
+      return exists(path);
+    });
+    await expect(sm.deleteSession(first.path)).rejects.toThrow("disk");
+    await expect(sm.appendMessage(userMessage("late"))).rejects.toThrow(/Session changed/);
+    expect(adapter.files.has(first.path)).toBe(false);
+  });
+
+  it("a rewrite queued before a swap never rewrites the new session", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("second's own"));
+    const first = await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter);
+    const slow = sm.appendMessage(userMessage("slow"));
+    await release.started;
+    const rewrite = sm.rewriteMessages([userMessage("rewritten")]);
+    await sm.loadSession(second.path);
+    release();
+    await slow;
+    await expect(rewrite).rejects.toThrow(/session changed/i);
+    expect(textsOf(messagesIn(adapter, second.path).map((entry) => (entry as { message: AgentMessage }).message))).toEqual(["second's own"]);
+    expect(messagesIn(adapter, first.path)).toHaveLength(1);
+  });
+
+  it("an append called while a new session's header is being written lands after the header", async () => {
+    const { sm, adapter } = manager();
+    await sm.createSession(DEFAULTS);
+    const release = holdNextAppend(adapter, "write");
+    const created = sm.createSession(DEFAULTS);
+    await release.started;
+    const early = sm.appendMessage(userMessage("early"));
+    release();
+    const info = await created;
+    await early;
+    const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
+    expect(entries[0]?.type).toBe("session");
+    expect(messagesIn(adapter, info.path)).toHaveLength(1);
+  });
+
+  it("a failed checkpoint write does not slim the retry", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const checkpoint = {
+      version: 1 as const,
+      id: "cp",
+      toolCallId: "call-cp",
+      toolName: "write",
+      createdAt: "2026-12-13T10:00:00.000Z",
+      entries: [{ kind: "content" as const, path: "Notes/A.md", before: "body one" }],
+    };
+    adapter.failNextAppend(info.path, new Error("disk full"));
+    await expect(sm.appendFileCheckpoint(checkpoint)).rejects.toThrow("disk full");
+    await sm.appendFileCheckpoint(checkpoint);
+    expect(adapter.files.get(info.path)).toContain("body one");
+  });
+
+  it("forgets the write state of sessions it left", async () => {
+    const { sm } = manager();
+    for (let k = 0; k < 5; k += 1) {
+      const info = await sm.createSession(DEFAULTS);
+      await sm.appendMessage(userMessage(`m${k}`));
+      if (k % 2 === 0) await sm.deleteSession(info.path);
+    }
+    expect((sm as unknown as { fileWrites: Map<string, unknown> }).fileWrites.size).toBeLessThanOrEqual(1);
+  });
+
+  it("a queued checkpoint slims against its own session, not the one active when it runs", async () => {
+    const { sm, adapter } = manager();
+    const second = await sm.createSession(DEFAULTS);
+    await sm.createSession(DEFAULTS);
+    const checkpoint = (id: string, before: string) => ({
+      version: 1 as const,
+      id,
+      toolCallId: `call-${id}`,
+      toolName: "write",
+      createdAt: "2026-12-13T10:00:00.000Z",
+      entries: [{ kind: "content" as const, path: "Notes/A.md", before }],
+    });
+    const release = holdNextAppend(adapter);
+    const pending = [sm.appendMessage(userMessage("slow")), sm.appendFileCheckpoint(checkpoint("a1", "A body"))];
+    await release.started;
+    await sm.loadSession(second.path);
+    release();
+    await Promise.all(pending);
+    await sm.appendFileCheckpoint(checkpoint("b1", "B body"));
+    const inSecond = parseSessionEntries(adapter.files.get(second.path) ?? "").filter((entry) => entry.type === "file_checkpoint");
+    expect(JSON.stringify(inSecond)).toContain("B body");
   });
 
   it("an append that fails does not block or fork the next one", async () => {
