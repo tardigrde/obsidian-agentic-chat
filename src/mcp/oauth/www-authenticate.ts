@@ -5,7 +5,7 @@ export function parseWwwAuthenticate(header: string): Record<string, string> {
   while (index < withoutScheme.length) {
     const param = parseAuthParam(withoutScheme, index);
     if (!param) break;
-    params[param.key] = param.value;
+    params[param.key.toLowerCase()] = param.value;
     index = param.nextIndex;
   }
   return params;

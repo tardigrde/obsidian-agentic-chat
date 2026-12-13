@@ -360,7 +360,7 @@ export class AgentService {
       buildStreamFn: () => this.streams.buildStreamFn(),
       summarize: options.summarize,
       recordUsage: (usage) => this.recordSpend(usage.cost?.total ?? 0),
-      spendCapReason: () => spendCapBlockReason(this.spendCapInput()),
+      spendCapReason: (inFlightCostUsd = 0) => spendCapBlockReason(this.spendCapInput(inFlightCostUsd)),
     });
     this.conversationCompaction = new AgentConversationCompaction({
       getAgent: () => this.agent,
@@ -1016,11 +1016,11 @@ export class AgentService {
    * the cap, so a long tool-use turn can't blow past it. The pre-send check in
    * `runPrompt` stops new turns; this stops a turn already underway.
    */
-  private spendCapInput(): SpendCapInput {
+  private spendCapInput(inFlightSessionCostUsd = 0): SpendCapInput {
     const { notifications, spendLedger } = this.getSettings();
     return {
       spendCapUsd: notifications.costCapUsd,
-      sessionCostUsd: this.getSessionUsage().cost?.total ?? 0,
+      sessionCostUsd: (this.getSessionUsage().cost?.total ?? 0) + inFlightSessionCostUsd,
       totalCapUsd: notifications.totalCapUsd,
       totalSpentUsd: ledgerSpent(spendLedger),
     };

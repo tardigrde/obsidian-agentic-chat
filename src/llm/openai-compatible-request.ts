@@ -192,19 +192,16 @@ function responsesStream(
 ): AssistantMessageEventStream {
   // The capture is per request, so parallel subagent turns never share it.
   const captured: { reported?: OpenRouterUsageAccounting } = {};
-  const billed = isOpenRouterHost(model.baseUrl);
   const callerOnEvent = options?.onProviderStreamEvent;
-  const withCapture: StreamOptions | SimpleStreamOptions = billed
-    ? {
-        ...options,
-        onProviderStreamEvent: async (data: unknown, eventModel: Model<Api>) => {
-          captureTerminalUsage(data, captured);
-          await callerOnEvent?.(data, eventModel);
-        },
-      }
-    : { ...options };
+  const withCapture: StreamOptions | SimpleStreamOptions = {
+    ...options,
+    onProviderStreamEvent: async (data: unknown, eventModel: Model<Api>) => {
+      captureTerminalUsage(data, captured);
+      await callerOnEvent?.(data, eventModel);
+    },
+  };
   const inner = guarded(model, () => run(gatewayOptions(model, withCapture, defaultFetch)));
-  return billed ? billedCostStream(model, inner, captured) : inner;
+  return capturedUsageStream(model, inner, captured);
 }
 
 /**
@@ -225,10 +222,10 @@ function isOpenRouterHost(baseUrl: string): boolean {
 
 const TERMINAL_RESPONSE_TYPES = new Set(["response.completed", "response.incomplete", "response.failed"]);
 
-/** Keep a terminal event's raw `usage` (OpenRouter's billed accounting) for this request. A failed turn can still be billed. */
+/** Keep a terminal event's raw `usage` for this request, on any host: a failed turn can still be billed. */
 function captureTerminalUsage(data: unknown, captured: { reported?: OpenRouterUsageAccounting }): void {
   if (!isRecord(data) || typeof data.type !== "string" || !TERMINAL_RESPONSE_TYPES.has(data.type) || !isRecord(data.response)) return;
-  if (isRecord(data.response.usage) && "cost" in data.response.usage) {
+  if (isRecord(data.response.usage)) {
     captured.reported = data.response.usage as unknown as OpenRouterUsageAccounting;
   }
 }
@@ -239,12 +236,13 @@ function tokenCount(value: unknown): number {
 }
 
 /**
- * Apply a captured terminal usage to the final message: its billed cost, and
- * — only when pi-ai left the tokens at zero (a `response.failed` turn throws
- * before pi-ai copies usage) — the reported token counts, mapped as pi-ai's
- * own finalize does (input minus cached and cache-write tokens).
+ * Apply a captured terminal usage to the final message. The token counts are
+ * copied only when pi-ai left them at zero (a `response.failed` turn throws
+ * before pi-ai copies usage), mapped as pi-ai's own finalize does (input minus
+ * cached and cache-write tokens). The reported cost is trusted only on an exact
+ * OpenRouter host; elsewhere the catalog cost is computed from the tokens.
  */
-function applyCapturedUsage(usage: AssistantMessage["usage"], reported: OpenRouterUsageAccounting): void {
+function applyCapturedUsage(model: Model<Api>, usage: AssistantMessage["usage"], reported: OpenRouterUsageAccounting): void {
   if (usage.totalTokens === 0 && usage.input === 0 && usage.output === 0) {
     const raw = reported as unknown as Record<string, unknown>;
     const inDetails = isRecord(raw.input_tokens_details) ? raw.input_tokens_details : {};
@@ -257,7 +255,9 @@ function applyCapturedUsage(usage: AssistantMessage["usage"], reported: OpenRout
     usage.reasoning = tokenCount(isRecord(raw.output_tokens_details) ? raw.output_tokens_details.reasoning_tokens : undefined);
     usage.totalTokens = tokenCount(raw.total_tokens);
   }
-  applyOpenRouterReportedCost(usage, reported);
+  // The catalog estimate first: a failed turn has no cost yet, and may report none.
+  calculateCost(model, usage);
+  if (isOpenRouterHost(model.baseUrl)) applyOpenRouterReportedCost(usage, reported);
 }
 
 /**
@@ -308,14 +308,14 @@ function forwardFinalMessages(
   return outer;
 }
 
-/** On an OpenRouter host, replace the catalog estimate with the billed cost (and the tokens on a failed turn). */
-function billedCostStream(
+/** Put the captured terminal usage (tokens of a failed turn, and the cost) on the final message. */
+function capturedUsageStream(
   model: Model<Api>,
   inner: AssistantMessageEventStream,
   captured: { reported?: OpenRouterUsageAccounting },
 ): AssistantMessageEventStream {
   return forwardFinalMessages(model, inner, (message) => {
-    if (captured.reported) applyCapturedUsage(message.usage, captured.reported);
+    if (captured.reported) applyCapturedUsage(model, message.usage, captured.reported);
   });
 }
 

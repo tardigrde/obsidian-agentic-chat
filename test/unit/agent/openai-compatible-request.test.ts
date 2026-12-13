@@ -781,3 +781,69 @@ describe("Responses cost on an OpenRouter host (#587 S8)", () => {
     expect(result.usage.cost.total).toBeCloseTo(0.001, 12);
   });
 });
+
+describe("a failed Responses turn records its token usage", () => {
+  function failedSse(usageExtra: Record<string, unknown>): string {
+    const failed = { ...responseObject([textItem("partial")], usageExtra, "failed"), error: { code: "server_error", message: "upstream failed" } };
+    return responsesSse([
+      { type: "response.created", response: { ...responseObject([]), status: "in_progress", output: [] } },
+      { type: "response.output_item.added", output_index: 0, item: { ...textItem(""), content: [] } },
+      { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: "partial" },
+      { type: "response.output_item.done", output_index: 0, item: textItem("partial") },
+      { type: "response.failed", response: failed },
+    ]);
+  }
+
+  const FAILED_USAGE = {
+    input_tokens: 1000,
+    output_tokens: 200,
+    total_tokens: 1200,
+    input_tokens_details: { cached_tokens: 200, cache_write_tokens: 100 },
+    output_tokens_details: { reasoning_tokens: 50 },
+  };
+
+  it("on an OpenRouter host with no reported cost, a failed turn keeps the catalog cost", async () => {
+    seedPricingCacheForTests({
+      "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0.5, pw: 0, t: 1 as const, re: 1 as const, tlm: null, im: 1 as const },
+    } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = responsesModel({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1" });
+    const rec = responsesRecorder(200, failedSse({ ...FAILED_USAGE, cost: null }));
+    const { result } = await runResponses(m, ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+
+    // input 700 x $1 + output 200 x $2 + cacheRead 200 x $0.5, per 1M tokens.
+    expect(result.usage.cost.total).toBeCloseTo(0.0012, 9);
+  });
+
+  it("off an OpenRouter host, a failed turn keeps its tokens and the catalog cost", async () => {
+    seedPricingCacheForTests({
+      "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0.5, pw: 0, t: 1 as const, re: 1 as const, tlm: null, im: 1 as const },
+    } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = responsesModel({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://llm.example/v1" });
+    const rec = responsesRecorder(200, failedSse({ ...FAILED_USAGE }));
+    const { result } = await runResponses(m, ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+
+    expect(result.stopReason).toBe("error");
+    expect(result.usage).toMatchObject({ input: 700, output: 200, cacheRead: 200, cacheWrite: 100, reasoning: 50, totalTokens: 1200 });
+    // No reported cost is trusted off the exact OpenRouter host: the catalog
+    // estimate for these tokens is 700 x $1 + 200 x $2 + 200 x $0.5 per 1M.
+    expect(result.usage.cost.totalFromProvider).not.toBe(true);
+    expect(result.usage.cost.total).toBeCloseTo(0.0012, 12);
+  });
+
+  it("on an OpenRouter host, a billed failed turn keeps its tokens and billed cost", async () => {
+    seedPricingCacheForTests({
+      "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0.5, pw: 0, t: 1 as const, re: 1 as const, tlm: null, im: 1 as const },
+    } as Parameters<typeof seedPricingCacheForTests>[0]);
+    const m = responsesModel({ modelId: "vendor/priced", openaiCompatibleBaseUrl: "https://openrouter.ai/api/v1" });
+    const rec = responsesRecorder(200, failedSse({ ...FAILED_USAGE, cost: 0.01, is_byok: false, cost_details: null }));
+    const { result } = await runResponses(m, ping, { apiKey: "k", fetch: rec.fetch });
+    clearPricingCacheForTests();
+
+    expect(result.stopReason).toBe("error");
+    expect(result.usage).toMatchObject({ input: 700, output: 200, cacheRead: 200, cacheWrite: 100, reasoning: 50, totalTokens: 1200 });
+    expect(result.usage.cost.total).toBeCloseTo(0.01, 12);
+    expect(result.usage.cost.totalFromProvider).toBe(true);
+  });
+});

@@ -89,6 +89,44 @@ describe("sumSessionUsage", () => {
     const total = sumSessionUsage([{ role: "user", content: "hello", timestamp: 1 }], emptyUsage());
     expect(total).toEqual(emptyUsage());
   });
+
+  const hostile = (usage: unknown): AgentMessage =>
+    ({ role: "assistant", content: [], usage, stopReason: "stop" }) as unknown as AgentMessage;
+
+  it("string token and cost fields in stored assistant usage count as zero, not as text", () => {
+    // Session JSONL is read back without validation (a newer build, a sync
+    // from another device, a hand edit). One string cost turns the running
+    // total into concatenated text: no longer a number, so no cap
+    // comparison against it can ever fire again.
+    const total = sumSessionUsage([
+      hostile({ input: "400", output: "100", cacheRead: 0, cacheWrite: 0, totalTokens: "500", cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: "0.5" } }),
+      hostile({ input: 400, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 500, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: "0.25" } }),
+    ]);
+
+    expect(typeof total.cost.total).toBe("number");
+    expect(total.cost.total).toBe(0);
+    expect(total.input).toBe(400);
+    expect(total.totalTokens).toBe(500);
+  });
+
+  it("negative stored usage never cancels real spend", () => {
+    const total = sumSessionUsage([
+      hostile({ input: 10, output: 10, cacheRead: 1, cacheWrite: 1, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.02 } }),
+      hostile({ input: -5, output: "100", cacheRead: "7", cacheWrite: -1, totalTokens: -1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: -0.015 } }),
+    ]);
+
+    expect(total).toMatchObject({ input: 10, output: 10, cacheRead: 1, cacheWrite: 1, totalTokens: 20 });
+    expect(total.cost.total).toBeCloseTo(0.02, 9);
+  });
+
+  it("non-finite token fields in stored assistant usage count as zero and valid cost still counts", () => {
+    const total = sumSessionUsage([
+      hostile({ input: Infinity, output: NaN, cacheRead: 0, cacheWrite: 0, totalTokens: Infinity, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.5 } }),
+    ]);
+
+    expect(Number.isFinite(total.input)).toBe(true);
+    expect(total.cost.total).toBeCloseTo(0.5, 9);
+  });
 });
 
 describe("child agent usage in the conversation total", () => {

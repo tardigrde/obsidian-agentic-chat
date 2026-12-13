@@ -334,6 +334,29 @@ describe("fetch_url tool", () => {
     expect(details.hasMore).toBe(false);
   });
 
+  it("keeps URL credentials out of its result", async () => {
+    const tool = createWebFetchTool({
+      fetcher: stubFetcher({ status: 200, text: "hello page", headers: { "content-type": "text/plain" } }),
+      charLimit: 10_000,
+    });
+    const { text, details } = await run(tool, { url: "https://user:secretpass@example.com/page" });
+    expect(text).not.toContain("secretpass");
+    expect(String(details.url)).toBe("https://example.com/page");
+  });
+
+  it("keeps URL credentials out of its refusal errors", () => {
+    for (const url of ["ftp://user:secretpass@example.com/x", "https://user:secretpass@exa mple.com/x"]) {
+      let message = "";
+      try {
+        normalizeWebUrl(url);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain("exa");
+      expect(message).not.toContain("secretpass");
+    }
+  });
+
   it("requests the normalized URL via the injected fetcher", async () => {
     let seen: WebHttpRequest | undefined;
     const tool = createWebFetchTool({

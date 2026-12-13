@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { TFile, TFolder } from "obsidian";
 import { applyUndo, captureUndo } from "../../../src/agent/undo";
+import { FakeApp } from "../../helpers/fake-vault";
 
 /** Tiny in-memory vault backing the undo capture/apply round-trips. */
 function makeApp(initial: Record<string, string> = {}, initialFolders: string[] = []) {
@@ -140,6 +141,42 @@ describe("captureUndo + applyUndo", () => {
     await applyUndo(app, entry!);
     expect(files.has("a.md")).toBe(true);
     expect(files.has("b.md")).toBe(false);
+  });
+
+  it("undoes a file created under an NFD spelling that the vault indexed as NFC", async () => {
+    const nfc = "Café.md".normalize("NFC");
+    const { app, files } = makeApp({ [nfc]: "new" });
+    const indexed = app.vault.getAbstractFileByPath(nfc);
+    (app.vault as unknown as { getAllLoadedFiles: () => unknown[] }).getAllLoadedFiles = () => [indexed];
+    await applyUndo(app, { kind: "content", path: nfc.normalize("NFD"), before: null });
+    expect(files.has(nfc)).toBe(false);
+  });
+
+  it("undoes a case-only rename on a case-insensitive disk", async () => {
+    const { app, files } = makeApp({ "A.md": "body" });
+    (app.vault as unknown as { adapter: unknown }).adapter = {
+      exists: async (p: string) => [...files.keys()].some((k) => k.toLowerCase() === p.toLowerCase()),
+    };
+    await applyUndo(app, { kind: "rename", from: "a.md", to: "A.md" });
+    expect(files.get("a.md")).toBe("body");
+  });
+
+  it("rename undo refuses to clobber a new file at the original path", async () => {
+    const { app, files } = makeApp({ "b.md": "renamed-body", "a.md": "occupant-body" });
+    await expect(applyUndo(app, { kind: "rename", from: "a.md", to: "b.md" })).rejects.toThrow(/already exists/);
+    expect(files.get("a.md")).toBe("occupant-body");
+    expect(files.get("b.md")).toBe("renamed-body");
+  });
+
+  it("finds an NFC file named with the NFD spelling", async () => {
+    const fake = new FakeApp();
+    const nfc = "Café.md".normalize("NFC");
+    await fake.vault.create(nfc, "original-body");
+    const entry = await captureUndo(fake as unknown as App, "edit", {
+      path: nfc.normalize("NFD"),
+      edits: [{ oldText: "original", newText: "x" }],
+    });
+    expect(entry).toMatchObject({ kind: "content", before: "original-body" });
   });
 
   it("never throws on capture failure", async () => {

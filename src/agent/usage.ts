@@ -25,7 +25,7 @@ export interface ChildUsage {
   reasoning?: number;
 }
 
-const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
 
 /** The stored shape of a child's summed usage. */
 export function toChildUsage(usage: Usage): ChildUsage {
@@ -49,22 +49,25 @@ export function fromChildUsage(child: Partial<ChildUsage>): Usage {
   return usage;
 }
 
-/** Add `from` into `into` field-by-field. Local providers may omit cost entirely. */
+/**
+ * Add `from` into `into` field-by-field. Local providers may omit cost
+ * entirely. Stored JSONL is not validated, so only a finite number counts:
+ * a string or non-finite field is 0, never text or NaN in the total.
+ */
 export function addUsage(into: Usage, from: Usage): void {
-  into.input += from.input ?? 0;
-  into.output += from.output ?? 0;
-  into.cacheRead += from.cacheRead ?? 0;
-  into.cacheWrite += from.cacheWrite ?? 0;
-  into.totalTokens += from.totalTokens ?? 0;
+  into.input += finite(from.input);
+  into.output += finite(from.output);
+  into.cacheRead += finite(from.cacheRead);
+  into.cacheWrite += finite(from.cacheWrite);
+  into.totalTokens += finite(from.totalTokens);
   // A subset of `output`, reported by some providers only: stays unknown until one reports it.
-  // Stored JSONL is not validated, so only a finite number counts.
   if (Number.isFinite(from.reasoning)) into.reasoning = (into.reasoning ?? 0) + (from.reasoning as number);
   if (from.cost) {
-    into.cost.input += from.cost.input ?? 0;
-    into.cost.output += from.cost.output ?? 0;
-    into.cost.cacheRead += from.cost.cacheRead ?? 0;
-    into.cost.cacheWrite += from.cost.cacheWrite ?? 0;
-    into.cost.total += from.cost.total ?? 0;
+    into.cost.input += finite(from.cost.input);
+    into.cost.output += finite(from.cost.output);
+    into.cost.cacheRead += finite(from.cost.cacheRead);
+    into.cost.cacheWrite += finite(from.cost.cacheWrite);
+    into.cost.total += finite(from.cost.total);
   }
 }
 

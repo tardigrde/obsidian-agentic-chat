@@ -1,4 +1,5 @@
 import { isPrivateNetworkHost, mcpUrlProblem } from "../../utils/host-policy";
+import { errorMessage } from "../../utils/errors";
 import type { WebFetcher } from "../../tools/web-fetch";
 import { fetchWithMcpTimeout } from "../http";
 // Spelled via ../../mcp so the settings-tab import guard does not misfire.
@@ -122,6 +123,7 @@ async function firstReachableProtectedResourceMetadata(
   signal?: AbortSignal,
 ): Promise<{ url: string; metadata: OAuthProtectedResourceMetadata }> {
   const candidates = protectedResourceMetadataUrls(server.url);
+  const errors: string[] = [];
   for (const url of candidates) {
     const response = await fetchWithMcpTimeout(
       fetcher,
@@ -131,13 +133,19 @@ async function firstReachableProtectedResourceMetadata(
       requestTimeoutMs,
     );
     if (response.status >= 200 && response.status < 300) {
-      return {
-        url,
-        metadata: parseJsonObject<OAuthProtectedResourceMetadata>(response.text, "OAuth protected resource metadata"),
-      };
+      try {
+        const metadata = parseJsonObject<OAuthProtectedResourceMetadata>(response.text, "OAuth protected resource metadata");
+        if (firstString(metadata.authorization_servers)) return { url, metadata };
+        errors.push(`${url} -> did not include an authorization server`);
+      } catch (error) {
+        // A catch-all host can answer 200 HTML here; that candidate is not
+        // metadata, so try the next well-known URL.
+        errors.push(`${url} -> ${errorMessage(error)}`);
+      }
     }
   }
-  throw new Error("MCP OAuth protected resource metadata was not advertised and no well-known metadata URL responded.");
+  const detail = errors.length > 0 ? ` (${errors.join("; ")})` : "";
+  throw new Error(`MCP OAuth protected resource metadata was not advertised and no well-known metadata URL responded.${detail}`);
 }
 
 function protectedResourceMetadataUrls(input: string): string[] {
@@ -188,7 +196,12 @@ async function discoverAuthorizationServerMetadata(
       requestTimeoutMs,
     );
     if (response.status >= 200 && response.status < 300) {
-      return parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, "OAuth authorization server metadata");
+      try {
+        return parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, "OAuth authorization server metadata");
+      } catch (error) {
+        errors.push(`${url} -> ${errorMessage(error)}`);
+      }
+      continue;
     }
     errors.push(`${url} -> HTTP ${response.status}`);
   }

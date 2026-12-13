@@ -230,7 +230,7 @@
     "fix": "#627",
     "bug": "a compaction summary call (automatic, manual, or the next chunk) is billed after a spend cap is reached",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "    if (capReason) return { ok: false, reason: \"spend_cap\", message: `Nothing compacted. ${capReason}` };\n",
+    "old": "      if (capReason) return { ok: false, reason: \"spend_cap\", message: `Nothing compacted. ${capReason}`, usage };\n",
     "new": ""
   },
   {
@@ -475,5 +475,338 @@
     "old": "    return url.pathname === \"/\" ? url.toString().replace(/\\/(?=\\?|#|$)/, \"\") : url.toString();",
     "new": "    return url.toString().replace(/\\/(?=\\?|#|$)/, \"\");",
     "fix": "1.3.0 group D review"
+  },
+  {
+    "id": "MCP-trailing-dot-host",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "a trailing-dot loopback host (localhost.) is not loopback or private, so an http loopback MCP URL is falsely rejected and a server-advertised localhost. endpoint bypasses the private-host check",
+    "path": "src/utils/host-policy.ts",
+    "old": "  const host = hostname.toLowerCase().replace(/\\.+$/, \"\").replace(/^\\[/, \"\").replace(/\\]$/, \"\");",
+    "new": "  const host = hostname.toLowerCase().replace(/^\\[/, \"\").replace(/\\]$/, \"\");"
+  },
+  {
+    "id": "MCP-discovery-html-protected",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "a 200 HTML answer from the path well-known URL stops protected-resource discovery instead of trying the root well-known URL",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
+    "new": "        throw error;\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
+  },
+  {
+    "id": "MCP-discovery-html-auth-server",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "a 200 HTML answer from the first authorization-server metadata URL stops discovery instead of trying the next metadata URL",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "      try {\n        return parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, \"OAuth authorization server metadata\");\n      } catch (error) {\n        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n      continue;",
+    "new": "      return parseJsonObject<OAuthAuthorizationServerMetadata>(response.text, \"OAuth authorization server metadata\");"
+  },
+  {
+    "id": "MCP-http400-protocol-fallback",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "an HTTP 400 JSON-RPC protocol rejection is discarded as a generic HTTP error, so initialize never falls back to the older protocol version",
+    "path": "src/mcp/client.ts",
+    "old": "      if (parseJsonRpcErrorBody(response.text)) return false;\n",
+    "new": ""
+  },
+  {
+    "id": "MCP-www-authenticate-key-case",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "a capitalised Resource_Metadata WWW-Authenticate parameter is not recognised, so no OAuth challenge or sign-in banner is recorded",
+    "path": "src/mcp/oauth/www-authenticate.ts",
+    "old": "    params[param.key.toLowerCase()] = param.value;",
+    "new": "    params[param.key] = param.value;"
+  },
+  {
+    "id": "MCP-sse-plain-text-line",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "a plain-text SSE data line before the JSON-RPC result throws on JSON.parse and loses the result",
+    "path": "src/mcp/jsonrpc.ts",
+    "old": "    let parsed: unknown;\n    try {\n      parsed = JSON.parse(data);\n    } catch {\n      // A greeting, heartbeat, or other plain-text line is not a result.\n      continue;\n    }\n",
+    "new": "    const parsed: unknown = JSON.parse(data);\n"
+  },
+  {
+    "id": "MCP-oauth-callback-path",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "any request to the loopback callback port (for example /favicon.ico) consumes the OAuth callback, so the real redirect arrives too late",
+    "path": "src/mcp/oauth/callback-receivers.ts",
+    "old": "    if (requestUrl.pathname !== \"/oauth/callback\") {\n      response.statusCode = 404;\n      response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\");\n      response.end(\"<!doctype html><title>Agentic Chat OAuth</title><body>Not found.</body>\");\n      return;\n    }\n",
+    "new": ""
+  },
+  {
+    "id": "SETTINGS-mcp-constructor-heal",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "an MCP server id of constructor loses its saved state on heal because the empty map is truthy through Object.prototype",
+    "path": "src/mcp/settings.ts",
+    "old": "    if (!id || Object.prototype.hasOwnProperty.call(healed, id)) continue;",
+    "new": "    if (!id || healed[id]) continue;"
+  },
+  {
+    "id": "SETTINGS-mcp-constructor-resolve",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "a plugin MCP server with id constructor and no saved state gets Object.prototype.constructor applied as its state in resolveMcpServers",
+    "path": "src/plugins/loader.ts",
+    "old": "    const state = Object.prototype.hasOwnProperty.call(settings.plugins.mcpState, server.id)\n      ? settings.plugins.mcpState[server.id]\n      : undefined;",
+    "new": "    const state = settings.plugins.mcpState[server.id];"
+  },
+  {
+    "id": "SETTINGS-mcp-constructor-entry",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "ensureMcpStateEntry returns Object.prototype.constructor for id constructor instead of creating its state entry",
+    "path": "src/settings-mcp-edits.ts",
+    "old": "  const existing = Object.prototype.hasOwnProperty.call(settings.plugins.mcpState, id)\n    ? settings.plugins.mcpState[id]\n    : undefined;",
+    "new": "  const existing = settings.plugins.mcpState[id];"
+  },
+  {
+    "id": "SETTINGS-non-numeric-version",
+    "claim": "NONE",
+    "fix": "hunt-fix-mcp (1.3.0)",
+    "bug": "a present non-numeric settingsVersion heals to format 1 and is rewritten on load, bypassing the future-version write protection",
+    "path": "src/settings-schema.ts",
+    "old": "  if (!Object.prototype.hasOwnProperty.call(stored, \"settingsVersion\")) return 1;\n  const version = stored.settingsVersion;\n  if (typeof version !== \"number\" || !Number.isFinite(version)) {\n    // A present but unreadable version is not legacy format 1: refuse it like\n    // a future version, so the load never rewrites the file.\n    throw new SettingsVersionError(typeof version === \"string\" ? version : Number.NaN);\n  }\n",
+    "new": "  const version = stored.settingsVersion;\n  if (typeof version !== \"number\" || !Number.isFinite(version)) return 1;\n"
+  },
+  {
+    "id": "VAULT-nfc-read-misses-nfd",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "read uses the exact supplied spelling, so an NFC file named with the NFD spelling is not found",
+    "path": "src/tools/vault/read-tools.ts",
+    "old": "      const entry = findVaultEntry(app, path);\n      if (entry instanceof TFolder) {",
+    "new": "      const entry = app.vault.getAbstractFileByPath(path);\n      if (entry instanceof TFolder) {"
+  },
+  {
+    "id": "VAULT-nfc-delete-misses-nfd",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "delete uses the exact supplied spelling, so an NFC file named with the NFD spelling is not found",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      const entry = findVaultEntry(app, path);\n      const canonicalPath = entry?.path ?? path;",
+    "new": "      const entry = app.vault.getAbstractFileByPath(path);\n      const canonicalPath = entry?.path ?? path;"
+  },
+  {
+    "id": "VAULT-nfc-shared-path-not-canonical",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "getVisibleVaultFile returns the supplied spelling, so edit/rename by the NFD spelling invalidates the read memo under the wrong key and leaves a stale ghost pointer",
+    "path": "src/tools/vault/shared.ts",
+    "old": "  return { path: file.path, file };",
+    "new": "  return { path: normalized, file };"
+  },
+  {
+    "id": "VAULT-nfc-capture-undo-misses-nfd",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "captureUndo uses the exact supplied spelling, so an edit via the NFD spelling of an NFC file gets no undo checkpoint",
+    "path": "src/agent/undo.ts",
+    "old": "    const entry = findVaultEntry(app, rawPath) ?? null;\n    const path = entry?.path ?? rawPath;",
+    "new": "    const entry = app.vault.getAbstractFileByPath(rawPath);\n    const path = entry?.path ?? rawPath;"
+  },
+  {
+    "id": "VAULT-search-vanish-fails-scan",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "one file vanishing between listing and reading fails the whole content search instead of being skipped",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "    let content: string;\n    try {\n      content = await app.vault.cachedRead(file);\n    } catch {\n      // A file can vanish (sync/external delete) between listing and reading:\n      // skip it instead of failing the whole scan.\n      skipped += 1;\n      continue;\n    }",
+    "new": "    const content = await app.vault.cachedRead(file);"
+  },
+  {
+    "id": "VAULT-search-ignores-abort",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "content search does not check abort after a held read, so Stop during a scan still returns results",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "    throwIfAborted(options.signal);\n    matches.push(",
+    "new": "    matches.push("
+  },
+  {
+    "id": "VAULT-proto-property-dropped",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "set_properties assigns frontmatter[key], so a __proto__ key hits the prototype setter, stores nothing, and is still reported as set",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "            Object.defineProperty(frontmatter, key, { value, writable: true, enumerable: true, configurable: true });",
+    "new": "            frontmatter[key] = value;"
+  },
+  {
+    "id": "VAULT-invalid-regex-empty-scope",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "an invalid regex is compiled only per file, so searching an empty scope returns No matches instead of the invalid-regex error",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  assertValidPattern(query, { regex: params.regex, caseSensitive: params.caseSensitive });\n",
+    "new": ""
+  },
+  {
+    "id": "WEB-fetch-url-credentials-leak",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "normalizeWebUrl keeps URL userinfo, so a password in a pasted fetch_url URL echoes into the result, details, and artifacts",
+    "path": "src/tools/web-fetch.ts",
+    "old": "  parsed.username = \"\";\n  parsed.password = \"\";\n",
+    "new": ""
+  },
+  {
+    "id": "VAULT-frontmatter-bom-empty-missed",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "splitFrontmatter misses a BOM-prefixed block and an empty block, so delimiters leak into the body and properties are not found",
+    "path": "src/vault/frontmatter.ts",
+    "old": "const FRONTMATTER = /^\\uFEFF?---\\r?\\n(?:([\\s\\S]*?)\\r?\\n)?---/;",
+    "new": "const FRONTMATTER = /^---\\r?\\n([\\s\\S]*?)\\r?\\n---/;"
+  },
+  {
+    "id": "VAULT-list-file-folder-not-found",
+    "claim": "NONE",
+    "fix": "H-vault hunt (1.3.0)",
+    "bug": "listing an existing file falls through to the adapter and reports Folder not found instead of saying it is a file",
+    "path": "src/tools/vault/read-tools.ts",
+    "old": "  if (entry instanceof TFile) {\n    throw new Error(`${entry.path} is a file, not a folder.`);\n  }\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-compaction-chunk-past-cap",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a second compaction chunk is billed after the first chunk crossed the per-conversation cap, because the between-chunk check ignores the in-flight chunk cost",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      const capReason = this.spendCapReason(usage?.cost.total ?? 0);\n",
+    "new": "      const capReason = this.spendCapReason();\n"
+  },
+  {
+    "id": "MONEY-stored-usage-poison",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a string or non-finite cost field in stored assistant usage turns the session total into text or NaN, so no spend cap comparison can fire again",
+    "path": "src/agent/usage.ts",
+    "old": "    into.cost.total += finite(from.cost.total);\n",
+    "new": "    into.cost.total += from.cost.total ?? 0;\n"
+  },
+  {
+    "id": "MODEL-catalog-negative-price",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a negative or overflowing catalog price string enters the pricing data, so negative spend offsets real spend and Infinity breaks cap comparisons",
+    "path": "src/llm/model-catalog.ts",
+    "old": "  return raw >= 0 && Number.isFinite(scaled) ? scaled : 0;",
+    "new": "  return scaled;"
+  },
+  {
+    "id": "MODEL-gateway-price-overflow",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a gateway price that overflows when scaled to per-million units enters the capability price as Infinity",
+    "path": "src/llm/capabilities.ts",
+    "old": "  return Number.isFinite(scaled) ? scaled : undefined;",
+    "new": "  return scaled;"
+  },
+  {
+    "id": "MODEL-catalog-null-field",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "one catalog row with a null optional field discards the whole model catalog, so the model browser shows no models and pricing stays unknown",
+    "path": "src/llm/model-catalog.ts",
+    "old": "    (!(\"name\" in model) || model.name === undefined || model.name === null || typeof model.name === \"string\") &&\n",
+    "new": "    (!(\"name\" in model) || model.name === undefined || typeof model.name === \"string\") &&\n"
+  },
+  {
+    "id": "RESPONSES-failed-turn-tokens",
+    "claim": "NONE",
+    "fix": "H-money (1.3.0 tear hunt)",
+    "bug": "a failed Responses turn off an OpenRouter host records zero tokens and $0 cost, so its billed spend never reaches the session total or the spend ledger",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "    usage.input = Math.max(0, tokenCount(raw.input_tokens) - cachedTokens - cacheWriteTokens);",
+    "new": "    usage.input = 0;"
+  },
+  {
+    "id": "VAULT-set-properties-rewrites-binary",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "set_properties rewrites a binary file as text",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "    if (kind) throw binaryWriteError(found.file.path, kind);\n",
+    "new": ""
+  },
+  {
+    "id": "VAULT-write-precheck-misses-binary-content",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "write shows an approval card for a binary file it then refuses",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        if (entry instanceof TFile && looksBinary(await app.vault.cachedRead(entry))) throw binaryWriteError(path, null);\n",
+    "new": ""
+  },
+  {
+    "id": "MONEY-failed-turn-no-cost-is-free",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a failed OpenRouter turn with no reported cost counts as $0",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "  calculateCost(model, usage);\n  if (isOpenRouterHost",
+    "new": "  if (!isOpenRouterHost(model.baseUrl)) calculateCost(model, usage);\n  if (isOpenRouterHost"
+  },
+  {
+    "id": "PRIVACY-fetch-error-echoes-password",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a refused fetch URL echoes its password into the session",
+    "path": "src/tools/web-fetch.ts",
+    "old": "const shown = input.replace(/\\/\\/[^/?#]*@/, \"//\");",
+    "new": "const shown = input;"
+  },
+  {
+    "id": "MONEY-negative-usage-cancels-spend",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a negative stored cost cancels real spend",
+    "path": "src/agent/usage.ts",
+    "old": "Number.isFinite(value) && value > 0 ? value",
+    "new": "Number.isFinite(value) ? value"
+  },
+  {
+    "id": "SESSION-unreadable-tail-glues-line",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a failed tail read glues the next entry to a torn line",
+    "path": "src/session/session-manager.ts",
+    "old": ".catch(() => \"?\");",
+    "new": ".catch(() => \"\");"
+  },
+  {
+    "id": "MCP-discovery-takes-non-metadata-json",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a 200 JSON body without an authorization server ends discovery",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "        if (firstString(metadata.authorization_servers)) return { url, metadata };",
+    "new": "        return { url, metadata };"
+  },
+  {
+    "id": "VAULT-undo-nfd-new-file",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "undo misses a new file the vault indexed under NFC",
+    "path": "src/agent/undo.ts",
+    "old": "  const existing = findVaultEntry(app, entry.path);\n  if (entry.before === null) {",
+    "new": "  const existing = app.vault.getAbstractFileByPath(entry.path);\n  if (entry.before === null) {"
+  },
+  {
+    "id": "SESSION-skipped-line-breaks-chain",
+    "claim": "NONE",
+    "fix": "1.3.0 hunt review",
+    "bug": "a skipped session line orphans its children, so all earlier history disappears",
+    "path": "src/session/jsonl.ts",
+    "old": "    while (entry.parentId && skipped.has(entry.parentId)) entry.parentId = skipped.get(entry.parentId) ?? null;\n",
+    "new": ""
   }
 ]

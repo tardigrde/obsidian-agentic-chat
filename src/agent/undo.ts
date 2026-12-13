@@ -1,9 +1,10 @@
 import { type App, TFile, TFolder, type TAbstractFile } from "obsidian";
 import { normalizeVaultPath } from "../vault/path";
+import { findVaultEntry } from "../vault/path-lookup";
 import { renameVaultEntry } from "../vault/rename";
 import { fnv1a32 } from "../utils/hash";
 import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
-import { trashVaultEntry } from "../tools/vault/adapter-trash";
+import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
 /** Compact fingerprint of a file body for log slimming. The hash is FNV-1a —
@@ -42,10 +43,16 @@ export function summarizeFileBody(body: string): FileBodySummary {
 export async function captureUndo(app: App, toolName: string, args: unknown): Promise<UndoEntry | null> {
   try {
     const raw = (args ?? {}) as { path?: unknown; newPath?: unknown };
-    const path = stringPath(raw.path);
-    if (toolName === "rename") return renameEntry(path, raw.newPath);
-    if (!path) return null;
-    const entry = app.vault.getAbstractFileByPath(path);
+    const rawPath = stringPath(raw.path);
+    if (toolName === "rename") {
+      const from = rawPath ? (findVaultEntry(app, rawPath)?.path ?? rawPath) : "";
+      return renameEntry(from, raw.newPath);
+    }
+    if (!rawPath) return null;
+    // Heal an NFD spelling to the indexed entry and keep its canonical path,
+    // so the undo entry reverts the file Obsidian actually indexed.
+    const entry = findVaultEntry(app, rawPath) ?? null;
+    const path = entry?.path ?? rawPath;
     const content = await readExistingContent(app, path, entry);
     // The inverse is text; restoring a binary file from it would corrupt it.
     if (content !== null && (await isBinaryFile(app, path))) return null;
@@ -151,6 +158,12 @@ export async function applyUndo(app: App, entry: UndoEntry): Promise<string> {
 async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<string> {
   const file = app.vault.getAbstractFileByPath(entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
+  // A new file may hold the original path now; renaming back would clobber it.
+  const occupant = app.vault.getAbstractFileByPath(entry.from);
+  // A case-only rename finds itself on a case-insensitive disk: that is no occupant.
+  if (occupant || (entry.from.toLowerCase() !== entry.to.toLowerCase() && (await adapterPathExists(app.vault.adapter, entry.from)))) {
+    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
+  }
   await renameVaultEntry(app, file, entry.from);
   return `Renamed ${entry.to} back to ${entry.from}.`;
 }
@@ -168,7 +181,7 @@ async function applyDeleteFolderUndo(app: App, entry: Extract<UndoEntry, { kind:
 }
 
 async function applyContentUndo(app: App, entry: Extract<UndoEntry, { kind: "content" }>): Promise<string> {
-  const existing = app.vault.getAbstractFileByPath(entry.path);
+  const existing = findVaultEntry(app, entry.path);
   if (entry.before === null) {
     if (existing instanceof TFile) {
       const disposition = await trashVaultEntry(app, existing);

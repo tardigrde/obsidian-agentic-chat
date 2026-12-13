@@ -211,4 +211,36 @@ describe("AgentService", () => {
     expect(texts.filter((text) => text.includes("spend limits cannot stop this conversation"))).toHaveLength(1);
     expect(texts.some((text) => text.includes("unpriced-model"))).toBe(true);
   });
+
+  it("does not bill a second compaction chunk once the first chunk crosses the per-conversation cap", async () => {
+    // Two cheap turns, then a manual compaction whose first summary chunk
+    // alone crosses the $0.01 cap. Chunk 1's cost reaches the
+    // all-conversations ledger at once but not this conversation's total
+    // (it lands there only when the summary commits), so the between-chunk
+    // cap check must account for the in-flight summary usage.
+    const SMALL = { prompt_tokens: 100, completion_tokens: 100 };
+    const SUMMARY = { prompt_tokens: 2000, completion_tokens: 300 };
+    const { service, settings, gateway } = await makeGatewayService({
+      provider: "openai-compatible",
+      turns: [
+        text("ok", { usage: SMALL }),
+        text("ok", { usage: SMALL }),
+        text("Summary chunk.", { usage: SUMMARY }),
+        text("Summary chunk.", { usage: SUMMARY }),
+        text("Summary chunk.", { usage: SUMMARY }),
+        text("Summary chunk.", { usage: SUMMARY }),
+        text("must not run", { usage: SUMMARY }),
+      ],
+      settings: { openaiCompatibleContextWindow: 30_000 },
+    });
+    settings.notifications.costCapUsd = 0.01;
+    settings.spendLedger = { days: {} };
+
+    await service.sendPrompt(`first ${"word ".repeat(20_000)}`);
+    await service.sendPrompt(`second ${"word ".repeat(20_000)}`);
+    const result = await service.compactNow();
+
+    expect(gateway.chatRequests).toHaveLength(3);
+    expect(result.compacted).toBe(false);
+  });
 });

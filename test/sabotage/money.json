@@ -44,7 +44,7 @@
     "claim": "NONE",
     "bug": "a stored non-number child cost becomes NaN and defeats the cap",
     "path": "src/agent/usage.ts",
-    "old": "const finite = (value: unknown): number => (typeof value === \"number\" && Number.isFinite(value) ? value : 0);",
+    "old": "const finite = (value: unknown): number => (typeof value === \"number\" && Number.isFinite(value) && value > 0 ? value : 0);",
     "new": "const finite = (value: unknown): number => (typeof value === \"number\" ? value : 0);"
   },
   {

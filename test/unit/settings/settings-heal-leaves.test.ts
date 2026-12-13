@@ -36,6 +36,8 @@ function write(root: Json, path: string[], value: unknown): void {
 }
 
 const leaves = primitiveLeaves(DEFAULT_SETTINGS);
+/** settingsVersion is a load gate, not a heal leaf: a present wrong type is refused in settings.test.ts. */
+const healLeaves = leaves.filter((leaf) => leaf.path.join(".") !== "settingsVersion");
 
 describe("thinking level default", () => {
   it("starts a fresh install at default: the request names no effort and the provider decides", () => {
@@ -70,7 +72,7 @@ describe("mergeSettings heals every primitive leaf", () => {
     expect(leaves.length).toBeGreaterThan(40);
   });
 
-  for (const leaf of leaves) {
+  for (const leaf of healLeaves) {
     const name = leaf.path.join(".");
     it(`heals ${name} to its default when the stored type is wrong`, () => {
       const stored = structuredClone(DEFAULT_SETTINGS) as unknown as Json;

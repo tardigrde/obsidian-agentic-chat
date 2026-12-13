@@ -1,3 +1,4 @@
+import type { PrecheckableTool } from "../../../src/tools/precheck";
 import { describe, expect, it } from "vitest";
 import { TFile, TFolder, type App } from "obsidian";
 import { MUTATING_TOOLS } from "../../../src/tools/tool-contracts";
@@ -188,8 +189,12 @@ function getTool(app: App, name: string, isIgnored?: IgnoreMatcher): AgentTool {
   };
 }
 
-async function run(tool: AgentTool, params: unknown): Promise<{ text: string; details: Record<string, unknown> }> {
-  const result = await tool.execute("call-1", params as never);
+async function run(
+  tool: AgentTool,
+  params: unknown,
+  signal?: AbortSignal,
+): Promise<{ text: string; details: Record<string, unknown> }> {
+  const result = await tool.execute("call-1", params as never, signal as never);
   const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
   return { text, details: result.details as Record<string, unknown> };
 }
@@ -293,6 +298,12 @@ describe("vault_inspect", () => {
     expect(graph.text).toContain("Outbound (1):");
     expect(properties.details).toMatchObject({ inspectAction: "properties" });
     expect(properties.text).toContain('"status": "active"');
+  });
+
+  it("says a file is a file, not folder-not-found, when listing a file", async () => {
+    const app = makeApp({ files: { "Note.md": { content: "x\n" } } });
+    const tool = createVaultTools(app).find((t) => t.name === "vault_inspect")!;
+    await expect(run(tool, { action: "list", path: "Note.md" })).rejects.toThrow(/is a file/);
   });
 
   it("rejects missing action-specific inputs before delegating", async () => {
@@ -482,6 +493,48 @@ describe("search", () => {
     });
   });
 
+  it("survives a file vanishing mid-scan and still returns the other hits", async () => {
+    const app = makeApp({ files: { "a.md": { content: "needle-a\n" }, "b.md": { content: "needle-b\n" } } });
+    const orig = app.vault.cachedRead.bind(app.vault);
+    app.vault.cachedRead = async (file: TFile) => {
+      if (file.path === "b.md") throw new Error("File not found: b.md");
+      return orig(file);
+    };
+    const { text } = await run(getTool(app, "search"), { query: "needle", kind: "content" });
+    expect(text).toContain("needle-a");
+  });
+
+  it("rejects on abort while a read is held", async () => {
+    const app = makeApp({ files: { "a.md": { content: "needle-a\n" }, "b.md": { content: "needle-b\n" } } });
+    const orig = app.vault.cachedRead.bind(app.vault);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let bStarted = false;
+    app.vault.cachedRead = async (file: TFile) => {
+      if (file.path === "b.md") {
+        bStarted = true;
+        await gate;
+      }
+      return orig(file);
+    };
+    const controller = new AbortController();
+    const pending = run(getTool(app, "search"), { query: "needle", kind: "content" }, controller.signal);
+    for (let i = 0; i < 50 && !bStarted; i++) await Promise.resolve();
+    expect(bStarted).toBe(true);
+    controller.abort();
+    release();
+    await expect(pending).rejects.toThrow(/aborted/i);
+  });
+
+  it("throws for an invalid regex even when no file is searchable", async () => {
+    const app = makeApp({ files: {} });
+    await expect(run(getTool(app, "search"), { query: "(", kind: "content", regex: true })).rejects.toThrow(
+      /Invalid regular expression/,
+    );
+  });
+
   it("U4 #13: kind files with regex:true matches file names by regular expression", async () => {
     const app = makeApp({
       files: {
@@ -606,6 +659,19 @@ describe("set_properties", () => {
     expect(JSON.parse(unwrapToolOutput(after.text))).toEqual({ keep: "y" });
   });
 
+  it("does not silently drop a __proto__ key it reports as set", async () => {
+    const app = makeApp({ files: { "Note.md": { frontmatter: { status: "draft" } } } });
+    const props = JSON.parse('{"__proto__":"polluted","status":"done"}') as Record<string, unknown>;
+    const { text } = await run(getTool(app, "set_properties"), { path: "Note.md", properties: props });
+    expect(text).toContain("set");
+    const after = await run(getTool(app, "get_properties"), { path: "Note.md" });
+    const parsed = JSON.parse(unwrapToolOutput(after.text)) as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(parsed, "__proto__")).toBe(true);
+    expect(parsed["__proto__"]).toBe("polluted");
+    expect(parsed.status).toBe("done");
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
   it("creates frontmatter on a note that has none", async () => {
     const app = makeApp({ files: { "Note.md": { content: "Body only" } } });
     await run(getTool(app, "set_properties"), { path: "Note.md", properties: { tag: "new" } });
@@ -651,6 +717,40 @@ describe("read — dedup + size guardrail", () => {
     await expect(run(read, { path: "700 Media/adulthood.png" })).rejects.toThrow(/binary file \(PNG image/i);
     await expect(run(read, { path: "700 Media/adulthood.png" })).rejects.toThrow(/attach/i);
     await expect(run(read, { path: "Data/blob.bin" })).rejects.toThrow(/binary/i);
+  });
+
+  it("set_properties refuses a binary file, and write says so before an approval card", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create("img.png", "PNGDATA-original");
+    await fake.vault.create("blob.md", "abc\u0000def");
+    const tools = createVaultTools(fake as unknown as App);
+    const setProperties = tools.find((t) => t.name === "set_properties")!;
+    await expect(run(setProperties, { path: "img.png", properties: { a: 1 } })).rejects.toThrow(/binary/i);
+    expect(fake.vault.contentOf("img.png")).toBe("PNGDATA-original");
+    const write = tools.find((t) => t.name === "write") as unknown as PrecheckableTool<never>;
+    await expect(Promise.resolve(write.precheck?.({ path: "blob.md", content: "x" }))).resolves.toMatch(/binary/i);
+  });
+
+  it("write and edit refuse to corrupt a known binary file", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create("img.png", "PNGDATA-original");
+    await fake.vault.create("doc.pdf", "PDF-original-bytes");
+    await fake.vault.create("blob.md", "abc\u0000def");
+    const tools = createVaultTools(fake as unknown as App);
+    const write = tools.find((t) => t.name === "write")!;
+    const edit = tools.find((t) => t.name === "edit")!;
+    await expect(run(write, { path: "img.png", content: "text-overwrite" })).rejects.toThrow(/binary/i);
+    expect(fake.vault.contentOf("img.png")).toBe("PNGDATA-original");
+    await expect(run(write, { path: "blob.md", content: "text-overwrite" })).rejects.toThrow(/binary/i);
+    expect(fake.vault.contentOf("blob.md")).toBe("abc\u0000def");
+    await expect(
+      run(edit, { path: "doc.pdf", edits: [{ oldText: "PDF-original", newText: "hacked" }] }),
+    ).rejects.toThrow(/binary/i);
+    expect(fake.vault.contentOf("doc.pdf")).toBe("PDF-original-bytes");
+    await expect(
+      run(edit, { path: "blob.md", edits: [{ oldText: "abc", newText: "hacked" }] }),
+    ).rejects.toThrow(/binary/i);
+    expect(fake.vault.contentOf("blob.md")).toBe("abc\u0000def");
   });
 
   it("reads a legacy-encoded text note (some U+FFFD) and a file named like an Object key", async () => {
@@ -978,5 +1078,86 @@ describe("U5 #10 and #11: root path and the real block reason", () => {
     await expect(run(getTool(vault, "read", createPrivateMatcher("Secret.md")), { path: "Secret.md" })).rejects.toThrow(
       /excluded in the Ignored paths setting/,
     );
+  });
+});
+
+/** Tools over a FakeApp vault, with the fileManager surface the mutating tools use. */
+function fakeVaultTools(fake: FakeApp, memo = new ReadMemo()): Record<string, AgentTool> {
+  const app = fake as unknown as App;
+  (fake as unknown as { metadataCache: unknown }).metadataCache = {
+    resolvedLinks: {},
+    getFileCache: () => null,
+    getBacklinksForFile: () => undefined,
+  };
+  (fake as unknown as { fileManager: unknown }).fileManager = {
+    trashFile: async (file: TFile) => fake.vault.trash(file),
+    renameFile: async (file: TFile, newPath: string) => {
+      await fake.vault.adapter.rename(file.path, newPath);
+      fake.vault.refreshTreePointers();
+    },
+    processFrontMatter: async (target: TFile, fn: (fm: Record<string, unknown>) => void) => {
+      const fm: Record<string, unknown> = { status: "draft" };
+      fn(fm);
+      const lines = Object.entries(fm).map(([key, value]) => `${key}: ${String(value)}`);
+      await fake.vault.modify(target, `---\n${lines.join("\n")}\n---\nbody line\n`);
+    },
+  };
+  const list = createVaultTools(app, (() => false) as never, memo);
+  return Object.fromEntries(list.map((tool) => [tool.name, tool]));
+}
+
+describe("canonical NFC paths", () => {
+  const nfc = "Café.md".normalize("NFC");
+  const nfd = nfc.normalize("NFD");
+
+  it("read resolves an NFC file named with the NFD spelling", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create(nfc, "hello-cafe\n");
+    // Real adapter.list throws for a missing path; FakeVault returns empty.
+    const origList = fake.vault.adapter.list.bind(fake.vault.adapter);
+    (fake.vault.adapter as unknown as { list: unknown }).list = async (path: string) => {
+      if (path === nfd) throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" });
+      return origList(path);
+    };
+    const tools = fakeVaultTools(fake);
+    const result = await run(tools.read!, { path: nfd });
+    expect(result.text).toContain("hello-cafe");
+  });
+
+  it("delete resolves an NFC file named with the NFD spelling", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create(nfc, "bye\n");
+    const tools = fakeVaultTools(fake);
+    await run(tools.delete!, { path: nfd });
+    expect(fake.vault.contentOf(nfc)).toBeUndefined();
+  });
+
+  it("edit via the NFD spelling invalidates the memo for the canonical path", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create(nfc, "alpha\nbeta\n");
+    const tools = fakeVaultTools(fake);
+    const first = await run(tools.read!, { path: nfc });
+    expect(first.text).toContain("alpha");
+    await run(tools.edit!, { path: nfd, edits: [{ oldText: "alpha", newText: "gamma" }] });
+    const again = await run(tools.read!, { path: nfc });
+    expect(again.details.deduplicated).toBeFalsy();
+    expect(again.text).toContain("gamma");
+  });
+
+  it("read of the old path after a rename via the NFD spelling is not found, not a ghost pointer", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create(nfc, "alpha\nbeta\n");
+    // Real adapter.list throws for a missing path; FakeVault returns empty.
+    const origList = fake.vault.adapter.list.bind(fake.vault.adapter);
+    (fake.vault.adapter as unknown as { list: unknown }).list = async (path: string) => {
+      if (path === nfc) throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" });
+      return origList(path);
+    };
+    const tools = fakeVaultTools(fake);
+    const first = await run(tools.read!, { path: nfc });
+    expect(first.text).toContain("alpha");
+    await run(tools.rename!, { path: nfd, newPath: "Moved.md" });
+    expect(fake.vault.contentOf("Moved.md")).toContain("alpha");
+    await expect(run(tools.read!, { path: nfc })).rejects.toThrow(/not found/i);
   });
 });

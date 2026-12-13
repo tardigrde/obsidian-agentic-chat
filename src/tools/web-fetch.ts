@@ -425,18 +425,24 @@ function normalizeTranscriptText(raw: string): string {
  * eval fixture server; see `evalFixtureOrigin`.
  */
 export function normalizeWebUrl(input: string): string {
+  // Errors are stored too: they name the URL without its `user:password@`.
+  const shown = input.replace(/\/\/[^/?#]*@/, "//");
   let parsed: URL;
   try {
     parsed = new URL(input.trim());
   } catch {
-    throw new Error(`Invalid URL: ${input}`);
+    throw new Error(`Invalid URL: ${shown}`);
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`Only http(s) URLs can be fetched: ${input}`);
+    throw new Error(`Only http(s) URLs can be fetched: ${shown}`);
   }
   if (isPrivateNetworkHost(parsed.hostname) && parsed.origin !== evalFixtureOrigin()) {
     throw new Error(`Refusing to fetch a local or private address: ${parsed.hostname}`);
   }
+  // Credentials in a pasted URL must not echo into results, sessions, or
+  // artifacts (the normalized URL is the one used for all of those).
+  parsed.username = "";
+  parsed.password = "";
   return parsed.toString();
 }
 

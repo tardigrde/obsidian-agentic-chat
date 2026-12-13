@@ -10,11 +10,12 @@
  */
 
 /**
- * Lower-cased hostname without IPv6 brackets. An IPv4-mapped IPv6 address is
- * unwrapped to its dotted IPv4 form so the IPv4 rules apply to it.
+ * Lower-cased hostname without IPv6 brackets or a trailing dot (the same
+ * host). An IPv4-mapped IPv6 address is unwrapped to its dotted IPv4 form so
+ * the IPv4 rules apply to it.
  */
 export function canonicalHost(hostname: string): string {
-  const host = hostname.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+  const host = hostname.toLowerCase().replace(/\.+$/, "").replace(/^\[/, "").replace(/\]$/, "");
   const mapped = /^(?:0*:)*ffff:(.+)$/.exec(host);
   if (!mapped) return host;
   return mappedToIpv4(mapped[1]) ?? host;

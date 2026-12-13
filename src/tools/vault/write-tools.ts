@@ -1,6 +1,7 @@
 import { assertDeletableTree } from "../../vault/delete-guard";
 import { type App, TAbstractFile, TFile, TFolder } from "obsidian";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { binaryKindByExtension, binaryWriteError, looksBinary } from "../../vault/binary-file";
 import { applyExactEditsPartial, editFailureKind, type EditApplyResult } from "../../vault/edit";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { findVaultEntry } from "../../vault/path-lookup";
@@ -49,6 +50,9 @@ export function createWriteTool(
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
         const entry = findVaultEntry(app, path);
         if (entry instanceof TFolder) throw new TypeError(folderInTheWay(path));
+        const kind = binaryKindByExtension(path);
+        if (kind) throw binaryWriteError(path, kind);
+        if (entry instanceof TFile && looksBinary(await app.vault.cachedRead(entry))) throw binaryWriteError(path, null);
         const blocked = parentFileInTheWay(app, path);
         if (blocked) throw new Error(blocked);
         if (!entry) await refuseUnindexedFile(app, path);
@@ -60,13 +64,18 @@ export function createWriteTool(
       if (existing instanceof TFolder) {
         throw new TypeError(folderInTheWay(path));
       }
+      const kind = binaryKindByExtension(path);
+      if (kind) throw binaryWriteError(path, kind);
       if (existing instanceof TFile) {
-        await app.vault.process(existing, () => params.content);
+        await app.vault.process(existing, (content) => {
+          if (looksBinary(content)) throw binaryWriteError(path, null);
+          return params.content;
+        });
       } else {
         await refuseUnindexedFile(app, path);
         await app.vault.create(path, params.content);
       }
-      memo?.invalidate(path);
+      memo?.invalidate(existing instanceof TFile ? existing.path : path);
       return textResult(`Wrote ${params.content.length} characters to ${path}.`, {
         path,
         bytes: params.content.length,
@@ -91,7 +100,11 @@ export function createEditTool(
       try {
         normalizeMutablePath(isIgnored, pluginsFolder, raw);
         const { path, file } = getVisibleVaultFile(app, isIgnored, raw);
-        const result = applyExactEditsPartial(await app.vault.cachedRead(file), edits as Parameters<typeof applyExactEditsPartial>[1]);
+        const kind = binaryKindByExtension(file.path);
+        if (kind) return binaryWriteError(file.path, kind).message;
+        const content = await app.vault.cachedRead(file);
+        if (looksBinary(content)) return binaryWriteError(path, null).message;
+        const result = applyExactEditsPartial(content, edits as Parameters<typeof applyExactEditsPartial>[1]);
         // A batch that only partly applies refuses whole: the approval card carries
         // no diff for it, so the user cannot review a partial change (V2).
         // The reason names no file text (the edit result's "closest line" hints quote the note).
@@ -103,12 +116,15 @@ export function createEditTool(
     execute: async (_id, params) => {
       normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
+      const kind = binaryKindByExtension(file.path);
+      if (kind) throw binaryWriteError(file.path, kind);
       // All or nothing, on the live content inside the atomic process() transform:
       // the note can change after the precheck (the approval card waits). Throwing
       // from the transform writes nothing (V2).
       let before = "";
       let result: EditApplyResult | undefined;
       await app.vault.process(file, (content) => {
+        if (looksBinary(content)) throw binaryWriteError(path, null);
         before = content;
         result = applyExactEditsPartial(content, params.edits);
         if (result.failed.length === 0) return result.content;
@@ -204,10 +220,10 @@ export function createDeleteTool(
       if (typeof raw !== "string") return null;
       try {
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
-        const indexed = app.vault.getAbstractFileByPath(path);
+        const indexed = findVaultEntry(app, path);
         if (indexed) {
           return indexed instanceof TFolder && indexed.children.length > 0 && recursive !== true
-            ? folderNotEmpty(path, indexed.children.length)
+            ? folderNotEmpty(indexed.path, indexed.children.length)
             : null;
         }
         // A stale dot-folder is on disk but not in the index; the tool deletes it through the adapter.
@@ -223,10 +239,11 @@ export function createDeleteTool(
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const recursive = params.recursive === true;
+      const entry = findVaultEntry(app, path);
+      const canonicalPath = entry?.path ?? path;
       // Also without `recursive`: a folder the index calls empty can hold dot-files.
-      await assertDeletableTree(app, path, isIgnored, pluginsFolder);
-      const entry = app.vault.getAbstractFileByPath(path);
-      const indexed = entry ? await deleteIndexedEntry(app, entry, path, recursive, memo) : null;
+      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);
+      const indexed = entry ? await deleteIndexedEntry(app, entry, canonicalPath, recursive, memo) : null;
       return indexed ?? deleteStaleEntry(app, path, recursive, memo);
     },
   };

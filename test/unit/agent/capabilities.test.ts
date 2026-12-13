@@ -67,6 +67,23 @@ describe("a /models list, parsed by shape", () => {
     });
   });
 
+  it("gateway capability prices are never negative or non-finite", () => {
+    for (const pricing of [
+      { prompt: "-1", completion: "0.000001" },
+      { prompt: "0.000001", completion: "1e307" },
+    ]) {
+      const price = parseModelList({ data: [{ id: "m", pricing }] }, "m")?.price;
+      if (price) {
+        for (const value of [price.input, price.output, price.cacheRead, price.cacheWrite]) {
+          expect(Number.isFinite(value)).toBe(true);
+          expect(value).toBeGreaterThanOrEqual(0);
+        }
+      }
+    }
+    // An overflowing price is no price answer, like a non-numeric one.
+    expect(parseModelList({ data: [{ id: "m", pricing: { prompt: "0.000001", completion: "1e307" } }] }, "m")?.price).toBeUndefined();
+  });
+
   it("the models.dev / Vercel shape gives levels from reasoning_options", () => {
     const body = fixture("vercel-models.json");
     expect(parseModelList(body, "anthropic/claude-fable-5")).toMatchObject({

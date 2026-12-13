@@ -85,8 +85,8 @@
     "fix": "ff8a7ba1 (#613)",
     "bug": "A content search with exactly maxMatches matches reports more matches exist, so the model repeats the search with a higher cap for nothing (#577 V1).",
     "path": "src/tools/vault/search-tools.ts",
-    "old": "  return { matches: matches.slice(0, limit), truncated: matches.length > limit };",
-    "new": "  return { matches: matches.slice(0, limit), truncated: matches.length >= limit };"
+    "old": "  return { matches: matches.slice(0, limit), truncated: matches.length > limit, skipped };",
+    "new": "  return { matches: matches.slice(0, limit), truncated: matches.length >= limit, skipped };"
   },
   {
     "id": "SEARCH-zero-cap-returns-one",
@@ -141,5 +141,32 @@
     "path": "src/tools/vault/search-tools.ts",
     "old": "      ? (options.fileResults.truncated ? \"[File results truncated.]\" : \"No file name matches.\")",
     "new": "      ? \"No file name matches.\""
+  },
+  {
+    "id": "VAULT-binary-write-edit",
+    "claim": "NONE",
+    "fix": "wt/hunt-fix-data",
+    "bug": "write overwrites a known binary file (img.png) with text, corrupting it in place with no undo",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      const kind = binaryKindByExtension(path);\n      if (kind) throw binaryWriteError(path, kind);\n      if (existing instanceof TFile) {",
+    "new": "      if (existing instanceof TFile) {"
+  },
+  {
+    "id": "UNDO-rename-clobbers-new-file",
+    "claim": "NONE",
+    "fix": "wt/hunt-fix-data",
+    "bug": "rename undo renames back over a new file at the original path, clobbering its body",
+    "path": "src/agent/undo.ts",
+    "old": "  if (occupant || (entry.from.toLowerCase() !== entry.to.toLowerCase() && (await adapterPathExists(app.vault.adapter, entry.from)))) {\n    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);\n  }",
+    "new": "  void occupant;"
+  },
+  {
+    "id": "VAULT-case-only-rename-undo-refused",
+    "claim": "NONE",
+    "bug": "Undo of a case-only rename is refused on a case-insensitive disk",
+    "path": "src/agent/undo.ts",
+    "old": "entry.from.toLowerCase() !== entry.to.toLowerCase() && ",
+    "new": "",
+    "fix": "1.3.0 hunt review"
   }
 ]

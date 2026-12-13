@@ -126,6 +126,25 @@ describe("parseModelsPayload", () => {
     expect(parseModelsPayload({ data: [] })).toEqual([]);
   });
 
+  it("null optional catalog fields do not discard the whole catalog", () => {
+    const rows = parseModelsPayload({
+      data: [
+        { id: "keep/me", name: null, context_length: null, supported_parameters: null, pricing: null, reasoning: null, top_provider: null },
+        { id: "also/kept", name: "Kept", supports_reasoning: null, maxTokens: null },
+      ],
+    });
+    expect(rows?.map((row) => row.id)).toEqual(["keep/me", "also/kept"]);
+  });
+
+  it("catalog prices are never negative or non-finite", () => {
+    const rows = parseModelsPayload({
+      data: [{ id: "m", pricing: { prompt: "-1", completion: "1e307" } }],
+    });
+    expect(rows?.[0]?.pricing.input).toBe(0);
+    expect(Number.isFinite(rows?.[0]?.pricing.output)).toBe(true);
+    expect(rows?.[0]?.pricing.output).toBeGreaterThanOrEqual(0);
+  });
+
   it("keeps pricing in per-million-token units with two decimals", () => {
     const [model] = parseModelsPayload({
       data: [{ id: "price/model", pricing: { prompt: "0.000012345", completion: "0.000099999" } }],

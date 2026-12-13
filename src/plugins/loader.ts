@@ -340,7 +340,9 @@ export function resolveMcpServers(
   derivedPluginServers: readonly McpServerSettings[],
 ): McpServerSettings[] {
   return derivedPluginServers.map((server) => {
-    const state = settings.plugins.mcpState[server.id];
+    const state = Object.prototype.hasOwnProperty.call(settings.plugins.mcpState, server.id)
+      ? settings.plugins.mcpState[server.id]
+      : undefined;
     if (!state) return server;
     // mcp.json moved the URL: never replay tokens, tools, or a challenge minted
     // for the old host, even before the settings reconcile persists the clear.

@@ -78,7 +78,7 @@ export function getSessionModifiedTime(entries: SessionEntry[], fallback: number
   for (const entry of entries) {
     if (entry.type === "message") {
       const ts = entry.message.timestamp;
-      if (typeof ts === "number" && !Number.isNaN(ts)) modifiedTime = Math.max(modifiedTime, ts);
+      if (typeof ts === "number" && Number.isFinite(ts)) modifiedTime = Math.max(modifiedTime, ts);
       continue;
     }
     if (entry.type !== "session" && entry.timestamp) {
