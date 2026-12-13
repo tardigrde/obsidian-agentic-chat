@@ -52,7 +52,7 @@
     "claim": "NONE",
     "bug": "One unparseable JSONL line makes the loader drop every later message, so reopening a chat silently loses the rest of the conversation.",
     "path": "src/session/jsonl.ts",
-    "old": "    } catch {\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n    }",
+    "old": "    } catch {\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n      continue;\n    }",
     "new": "    } catch {\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n      break;\n    }"
   },
   {
@@ -199,5 +199,23 @@
     "path": "src/session/session-manager.ts",
     "old": "      writes.deleted = !(await this.adapter.exists(sessionPath).catch(() => true));",
     "new": "      writes.deleted = false;"
+  },
+  {
+    "id": "SESSION-append-after-torn-tail",
+    "claim": "NONE",
+    "fix": "wt/hunt-fix-data",
+    "bug": "an append after a torn tail without a newline concatenates onto the fragment, so the new line is unparseable and lost on reload",
+    "path": "src/session/session-manager.ts",
+    "old": "      await this.adapter.append(file, `${writes.tailEndsWithNewline ? \"\" : \"\\n\"}${JSON.stringify(entry)}\\n`);",
+    "new": "      await this.adapter.append(file, `${JSON.stringify(entry)}\\n`);"
+  },
+  {
+    "id": "SESSION-malformed-line-bricks",
+    "claim": "NONE",
+    "fix": "wt/hunt-fix-data",
+    "bug": "a null or message-less JSONL line is kept as an entry and crashes the context build, so a valid session cannot be opened",
+    "path": "src/session/jsonl.ts",
+    "old": "    if (isSessionEntry(parsed)) entries.push(parsed);\n    else console.warn(\"Agentic chat: skipping malformed session entry.\");",
+    "new": "    entries.push(parsed as SessionEntry);"
   }
 ]

@@ -217,20 +217,68 @@ export function createSessionHeader(
 
 export function parseSessionEntries(content: string): SessionEntry[] {
   const entries: SessionEntry[] = [];
-  for (const line of content.split("\n")) {
+  const text = content.startsWith("\uFEFF") ? content.slice(1) : content;
+  for (const line of text.split("\n")) {
     if (!line.trim()) continue;
+    let parsed: unknown;
     try {
-      entries.push(JSON.parse(line) as SessionEntry);
+      parsed = JSON.parse(line);
     } catch {
       // Skip a corrupt line; log it so silent data loss stays visible.
       console.warn("Agentic chat: skipping unparseable session entry.");
+      continue;
     }
+    if (isSessionEntry(parsed)) entries.push(parsed);
+    else console.warn("Agentic chat: skipping malformed session entry.");
   }
   return entries;
 }
 
+/**
+ * A parsed line worth keeping: a plain record with a string `type`. A message
+ * entry also needs a message object with a string `role`; unknown types stay,
+ * because 1.x keeps data it does not understand.
+ */
+function isSessionEntry(value: unknown): value is SessionEntry {
+  if (!isRecord(value) || typeof value.type !== "string") return false;
+  return value.type !== "message" || (isRecord(value.message) && typeof value.message.role === "string");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function serializeSessionEntries(entries: SessionEntry[]): string {
   return `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
+}
+
+/** True when the first entry in `content` is a session header. */
+export function hasSessionHeader(content: string): boolean {
+  for (const line of content.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const raw = line.startsWith("\uFEFF") ? line.slice(1) : line;
+      return (JSON.parse(raw) as { type?: unknown }).type === "session";
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/** True for the synthetic user message a compaction record stores as its summary. */
+export function isCompactionSummary(message: AgentMessage | undefined): boolean {
+  if (!message || message.role !== "user") return false;
+  const content = (message as { content?: unknown }).content;
+  if (!Array.isArray(content)) return false;
+  return content.some(
+    (block) =>
+      typeof block === "object" &&
+      block !== null &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string" &&
+      (block as { text: string }).text.includes("<conversation-summary>"),
+  );
 }
 
 /**

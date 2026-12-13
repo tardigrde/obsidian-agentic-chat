@@ -205,6 +205,24 @@ describe("session jsonl", () => {
     expect(getLastLeafId(entries)).toBeNull();
   });
 
+  it("skips null and message-less lines without losing the valid messages", () => {
+    const header = createSessionHeader("sid", "vault");
+    const one = { type: "message", id: "m1", parentId: null, timestamp: "t", message: userMessage("one") };
+    const two = { type: "message", id: "m2", parentId: "m1", timestamp: "t", message: userMessage("two") };
+    const lines = [
+      JSON.stringify(header),
+      JSON.stringify(one),
+      "null",
+      "42",
+      JSON.stringify({ type: "message", id: "bad1", parentId: "m1", timestamp: "t" }),
+      JSON.stringify({ type: "message", id: "bad2", parentId: "m1", timestamp: "t", message: "a string" }),
+      JSON.stringify(two),
+    ];
+    const entries = parseSessionEntries(`${lines.join("\n")}\n`);
+    expect(entries).toHaveLength(3);
+    expect(buildSessionContext(entries).messages.map(messageText)).toEqual(["one", "two"]);
+  });
+
   it("tolerates a legacy header that still carries retired project fields", () => {
     // Sessions written before the projects feature was removed have projectId /
     // projectName on the header. Parsing must keep working (and keep the extra

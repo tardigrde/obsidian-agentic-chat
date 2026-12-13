@@ -142,6 +142,13 @@ describe("captureUndo + applyUndo", () => {
     expect(files.has("b.md")).toBe(false);
   });
 
+  it("rename undo refuses to clobber a new file at the original path", async () => {
+    const { app, files } = makeApp({ "b.md": "renamed-body", "a.md": "occupant-body" });
+    await expect(applyUndo(app, { kind: "rename", from: "a.md", to: "b.md" })).rejects.toThrow(/already exists/);
+    expect(files.get("a.md")).toBe("occupant-body");
+    expect(files.get("b.md")).toBe("renamed-body");
+  });
+
   it("never throws on capture failure", async () => {
     const broken = { vault: {} } as unknown as App;
     expect(await captureUndo(broken, "write", { path: "n.md", content: "x" })).toBeNull();

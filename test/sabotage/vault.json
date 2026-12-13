@@ -141,5 +141,23 @@
     "path": "src/tools/vault/search-tools.ts",
     "old": "      ? (options.fileResults.truncated ? \"[File results truncated.]\" : \"No file name matches.\")",
     "new": "      ? \"No file name matches.\""
+  },
+  {
+    "id": "VAULT-binary-write-edit",
+    "claim": "NONE",
+    "fix": "wt/hunt-fix-data",
+    "bug": "write overwrites a known binary file (img.png) with text, corrupting it in place with no undo",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      const kind = binaryKindByExtension(path);\n      if (kind) throw binaryWriteError(path, kind);\n      if (existing instanceof TFile) {",
+    "new": "      if (existing instanceof TFile) {"
+  },
+  {
+    "id": "UNDO-rename-clobbers-new-file",
+    "claim": "NONE",
+    "fix": "wt/hunt-fix-data",
+    "bug": "rename undo renames back over a new file at the original path, clobbering its body",
+    "path": "src/agent/undo.ts",
+    "old": "  if (occupant || (await adapterPathExists(app.vault.adapter, entry.from))) {\n    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);\n  }",
+    "new": "  void occupant;"
   }
 ]

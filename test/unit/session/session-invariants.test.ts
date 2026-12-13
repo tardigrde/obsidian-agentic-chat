@@ -70,6 +70,78 @@ describe("session/event-log invariants", () => {
     assertSessionFile(adapter.files.get(info.path) ?? "", ["before corrupt line", "still valid"]);
   });
 
+  it("loads a BOM-prefixed session file", async () => {
+    const { adapter } = makeManager();
+    const header = { type: "session", version: 1, id: "h", timestamp: "2026-01-01T00:00:00.000Z", cwd: "vault:test" };
+    const one = { type: "message", id: "m1", parentId: null, timestamp: "t", message: userMessage("one") };
+    adapter.files.set("sessions/bom.jsonl", "\uFEFF" + [header, one].map((line) => JSON.stringify(line)).join("\n") + "\n");
+
+    const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    const info = await sm.loadSession("sessions/bom.jsonl");
+    expect(info.id).toBe("h");
+    expect(sm.buildSessionContext().messages.map(messageText)).toEqual(["one"]);
+  });
+
+  it("loads a session whose message timestamp is not finite", async () => {
+    const { adapter } = makeManager();
+    const header = JSON.stringify({ type: "session", version: 1, id: "h", timestamp: "2026-01-01T00:00:00.000Z", cwd: "vault:test" });
+    const message =
+      '{"type":"message","id":"m1","parentId":null,"timestamp":"t","message":{"role":"user","content":[{"type":"text","text":"one"}],"timestamp":1e999}}';
+    adapter.files.set("sessions/inf.jsonl", `${header}\n${message}\n`);
+
+    const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    const info = await sm.loadSession("sessions/inf.jsonl");
+    expect(info.messageCount).toBe(1);
+    expect(sm.buildSessionContext().messages.map(messageText)).toEqual(["one"]);
+  });
+
+  it("an append after a torn tail without a newline survives a reload", async () => {
+    const { manager, adapter } = makeManager();
+    const info = await manager.createSession(DEFAULTS);
+    await manager.appendMessage(userMessage("before"));
+    // The process died mid-append: a partial JSON fragment, no trailing newline.
+    await adapter.append(info.path, "{torn-partial");
+
+    const restarted = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await restarted.loadSession(info.path);
+    await restarted.appendMessage(userMessage("after"));
+
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(info.path);
+    expect(reloaded.buildSessionContext().messages.map(messageText)).toEqual(["before", "after"]);
+  });
+
+  it("a session rename after a torn tail survives a reload", async () => {
+    const { manager, adapter } = makeManager();
+    const first = await manager.createSession(DEFAULTS);
+    await manager.appendMessage(userMessage("before"));
+    await manager.createSession(DEFAULTS); // first is no longer active
+    await adapter.append(first.path, "{torn-partial");
+
+    await manager.renameSession(first.path, "Renamed");
+
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(first.path);
+    expect(reloaded.getActiveSessionInfo().name).toBe("Renamed");
+    expect(reloaded.buildSessionContext().messages.map(messageText)).toEqual(["before"]);
+  });
+
+  it("a compaction append after a torn tail survives a reload", async () => {
+    const { manager, adapter } = makeManager();
+    const info = await manager.createSession(DEFAULTS);
+    await manager.appendMessage(userMessage("one"));
+    await manager.appendMessage(userMessage("two"));
+    await adapter.append(info.path, "{torn-partial");
+
+    const restarted = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await restarted.loadSession(info.path);
+    await restarted.appendCompaction(userMessage("SUM"), 1);
+
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(info.path);
+    expect(reloaded.buildSessionContext().messages.map(messageText)).toEqual(["SUM", "two"]);
+  });
+
   it("appends compaction records and rebuilds the same context across reload and several compactions", async () => {
     const { manager, adapter } = makeManager();
     const info = await manager.createSession(DEFAULTS);

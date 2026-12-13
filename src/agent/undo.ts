@@ -3,7 +3,7 @@ import { normalizeVaultPath } from "../vault/path";
 import { renameVaultEntry } from "../vault/rename";
 import { fnv1a32 } from "../utils/hash";
 import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
-import { trashVaultEntry } from "../tools/vault/adapter-trash";
+import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
 /** Compact fingerprint of a file body for log slimming. The hash is FNV-1a —
@@ -151,6 +151,11 @@ export async function applyUndo(app: App, entry: UndoEntry): Promise<string> {
 async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<string> {
   const file = app.vault.getAbstractFileByPath(entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
+  // A new file may hold the original path now; renaming back would clobber it.
+  const occupant = app.vault.getAbstractFileByPath(entry.from);
+  if (occupant || (await adapterPathExists(app.vault.adapter, entry.from))) {
+    throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
+  }
   await renameVaultEntry(app, file, entry.from);
   return `Renamed ${entry.to} back to ${entry.from}.`;
 }

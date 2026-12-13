@@ -30,6 +30,8 @@ import {
   getLastCompactionEntry,
   getLastLeafId,
   getSessionPath,
+  hasSessionHeader,
+  isCompactionSummary,
   migrateSessionEntries,
   parseSessionEntries,
   serializeSessionEntries,
@@ -74,6 +76,8 @@ interface FileWrites {
   /** Paths whose first full-body checkpoint this file already has. */
   checkpointPaths: Set<string>;
   deleted: boolean;
+  /** Whether the file's last byte is a newline, or null when that is unknown. */
+  tailEndsWithNewline: boolean | null;
 }
 
 export class SessionWriteRegistry {
@@ -242,6 +246,7 @@ export class ObsidianSessionManager {
     this.leafId = getLastLeafId(migrated);
     const writes = this.writesFor(sessionPath);
     writes.leaf = this.leafId;
+    writes.tailEndsWithNewline = content === "" || content.endsWith("\n");
     writes.checkpointPaths = new Set();
     // A file that is there again (restored from trash, or a delete that failed) can be written.
     writes.deleted = false;
@@ -360,7 +365,7 @@ export class ObsidianSessionManager {
   private writesFor(file: string): FileWrites {
     let writes = this.fileWrites.get(file);
     if (!writes) {
-      writes = { tail: Promise.resolve(), pending: 0, leaf: null, checkpointPaths: new Set(), deleted: false };
+      writes = { tail: Promise.resolve(), pending: 0, leaf: null, checkpointPaths: new Set(), deleted: false, tailEndsWithNewline: null };
       this.fileWrites.set(file, writes);
     }
     return writes;
@@ -421,7 +426,7 @@ export class ObsidianSessionManager {
         timestamp: new Date().toISOString(),
         name: trimmed,
       };
-      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\n`);
+      await this.appendEntryLine(sessionPath, entry);
       writes.leaf = entry.id;
     });
   }
@@ -560,6 +565,7 @@ export class ObsidianSessionManager {
     }
     await this.writeSessionFile(sessionFile, serializeSessionEntries(rebuilt));
     this.writesFor(sessionFile).leaf = parentId;
+    this.writesFor(sessionFile).tailEndsWithNewline = true;
     const stale = this.sessionFile !== sessionFile || this.sessionGeneration !== generation;
     // The file is rewritten either way: while it is active, memory must match it.
     if (this.sessionFile === sessionFile) {
@@ -605,7 +611,7 @@ export class ObsidianSessionManager {
       summary,
       firstKeptEntryId,
     };
-    await this.adapter.append(sessionFile, `${JSON.stringify(entry)}\n`);
+    await this.appendEntryLine(sessionFile, entry);
     this.writesFor(sessionFile).leaf = entry.id;
     // A swap can land while the append is in flight; never splice this record
     // into the new session's in-memory chain.
@@ -819,6 +825,23 @@ export class ObsidianSessionManager {
     return this.serializedFor(file, () => this.appendTo(file, build, timestamp));
   }
 
+  /** Append one entry line, first terminating a torn tail so the new line survives a reload. */
+  private async appendEntryLine(file: string, entry: SessionEntry): Promise<void> {
+    const writes = this.writesFor(file);
+    if (writes.tailEndsWithNewline === null) {
+      const tail = await this.adapter.read(file).catch(() => "");
+      writes.tailEndsWithNewline = tail === "" || tail.endsWith("\n");
+    }
+    try {
+      await this.adapter.append(file, `${writes.tailEndsWithNewline ? "" : "\n"}${JSON.stringify(entry)}\n`);
+    } catch (error) {
+      // A failed append may have landed a partial line: check the tail again next time.
+      writes.tailEndsWithNewline = null;
+      throw error;
+    }
+    writes.tailEndsWithNewline = true;
+  }
+
   private async appendTo(file: string, build: (base: EntryBase, checkpointPaths: Set<string>) => Exclude<SessionEntry, { type: "session" }>, timestamp = new Date().toISOString()): Promise<string> {
     const writes = this.writesFor(file);
     if (writes.deleted) throw new Error("Session changed before the entry could be saved.");
@@ -828,7 +851,7 @@ export class ObsidianSessionManager {
     // The file's tail is the parent: it is right for a file that is not in memory too.
     const entry = build({ id: createEntryId(live ? this.entries : []), parentId: writes.leaf, timestamp }, checkpointPaths);
     // Write to disk first: if the append fails, memory stays consistent with what is persisted.
-    await this.adapter.append(file, `${JSON.stringify(entry)}\n`);
+    await this.appendEntryLine(file, entry);
     writes.leaf = entry.id;
     writes.checkpointPaths = checkpointPaths;
     // A swap can land while the append is in flight: never splice the entry into another transcript.
@@ -919,32 +942,6 @@ const REBUILT_ENTRY_TYPES: ReadonlySet<string> = new Set([
   "session_info",
   "tab_label",
 ]);
-
-function isCompactionSummary(message: AgentMessage | undefined): boolean {
-  if (!message || message.role !== "user") return false;
-  const content = (message as { content?: unknown }).content;
-  if (!Array.isArray(content)) return false;
-  return content.some(
-    (block) =>
-      typeof block === "object" &&
-      block !== null &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string" &&
-      (block as { text: string }).text.includes("<conversation-summary>"),
-  );
-}
-
-function hasSessionHeader(content: string): boolean {
-  for (const line of content.split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      return (JSON.parse(line) as { type?: unknown }).type === "session";
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
 
 /**
  * Drop the full `before` body from every entry after the first checkpoint for a
