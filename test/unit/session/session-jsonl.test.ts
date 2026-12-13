@@ -225,13 +225,12 @@ describe("session jsonl", () => {
   });
 
   it("does not loop on skipped lines that point at each other", () => {
-    // An endless loop would only hang the run: cut it off so it fails as a test.
+    // An endless loop would only hang the run: end it after 1000 lookups and assert the count.
     const get = Map.prototype.get;
     let reads = 0;
     const spy = vi.spyOn(Map.prototype, "get").mockImplementation(function (this: Map<unknown, unknown>, key: unknown) {
       reads += 1;
-      if (reads > 1_000) throw new Error("the relink loop did not stop");
-      return get.call(this, key) as unknown;
+      return reads > 1_000 ? undefined : (get.call(this, key) as unknown);
     });
     try {
       const lines = [
@@ -241,6 +240,7 @@ describe("session jsonl", () => {
         { type: "message", id: "m1", parentId: "a", timestamp: "t", message: userMessage("one") },
       ];
       expect(parseSessionEntries(lines.map((line) => JSON.stringify(line)).join("\n"))).toHaveLength(2);
+      expect(reads).toBeLessThan(1_000);
     } finally {
       spy.mockRestore();
     }
