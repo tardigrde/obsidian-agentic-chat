@@ -54,6 +54,11 @@ export type ChatState = {
   approvalOpen: boolean;
   overflowX: boolean;
   lastMessages: Array<{ role: "user" | "assistant" | "info"; text: string }>;
+  messageCount?: number;
+  /** The status line under the composer. */
+  status?: string;
+  /** Activity, tool step, subagent and chip rows, as the user reads them. */
+  rows?: string[];
 };
 
 export type Observation = {
@@ -95,7 +100,7 @@ export type ExplorerAction =
   | { action: "key"; keys: string; window?: number }
   | { action: "scroll"; ref: string; dy: number }
   | { action: "command"; id: string }
-  | { action: "send"; text: string; wait?: boolean }
+  | { action: "send"; text: string; wait?: boolean; stopAfter?: number }
   | { action: "wait"; seconds: number }
   | { action: "resize"; width: number; height: number }
   | { action: "open_settings" }
@@ -198,7 +203,14 @@ function parseAction(raw: Record<string, unknown>): ExplorerAction {
     case "command":
       return { action: "command", id: str(raw.id, "id", 120).trim() };
     case "send":
-      return { action: "send", text: str(raw.text, "text", 40_000), wait: raw.wait !== false };
+      // Empty and whitespace-only sends are inputs a user can make (H11, H12).
+      if (typeof raw.text !== "string") throw new Error("text must be a string");
+      return {
+        action: "send",
+        text: raw.text.slice(0, 40_000),
+        wait: raw.wait !== false,
+        ...(raw.stopAfter === undefined ? {} : { stopAfter: Math.min(MAX_WAIT_SECONDS, Math.max(0, num(raw.stopAfter, "stopAfter"))) }),
+      };
     case "wait":
       return { action: "wait", seconds: Math.min(MAX_WAIT_SECONDS, Math.max(0, num(raw.seconds, "seconds"))) };
     case "resize":
@@ -384,7 +396,10 @@ export function formatObservation(observation: Observation): string {
     `CHAT open=${chat.open} running=${chat.running} approvalOpen=${chat.approvalOpen} errorPanels=${chat.errorPanels} overflowX=${chat.overflowX}`,
   );
   if (chat.composer) lines.push(`COMPOSER "${clip(chat.composer, 200)}"`);
+  if (chat.status) lines.push(`STATUS "${clip(chat.status, 200)}"`);
+  if (chat.messageCount !== undefined) lines.push(`MESSAGES ${chat.messageCount} (last ${chat.lastMessages.length} shown)`);
   for (const message of chat.lastMessages) lines.push(`  ${message.role}: ${clip(message.text, 500)}`);
+  for (const row of chat.rows ?? []) lines.push(`  row: ${clip(row, 160)}`);
   if (observation.activeFile) lines.push(`ACTIVE FILE ${observation.activeFile}`);
   if (observation.vaultFiles.length > 0) lines.push(`VAULT ${clip(observation.vaultFiles.join(", "), 600)}`);
   if (observation.errors.length > 0) {
@@ -450,8 +465,9 @@ Actions:
 - {"action":"key","keys":"Mod+P","window":0}           key chord in a window (Mod = Ctrl). Examples: Escape, Enter, Mod+Shift+P, ArrowDown
 - {"action":"scroll","ref":"w0e5","dy":600}            scroll the element's scroll container
 - {"action":"command","id":"agentic-chat:open-chat"}    run an Obsidian command by id
-- {"action":"send","text":"...","wait":true}           type in the chat composer and send; wait=false returns at once so you can steer, queue, or stop the turn
-- {"action":"wait","seconds":5}                        wait up to 30 s, for example for a running turn
+- {"action":"send","text":"...","wait":true}           type in the chat composer and send; wait=false returns at once so you can steer or queue; empty text is allowed
+- {"action":"send","text":"...","stopAfter":3}         send, then press Stop after that many seconds (use this to stop a turn: your own next step is too slow)
+- {"action":"wait","seconds":5}                        wait up to 30 s; while a turn runs, wait returns when the turn ends
 - {"action":"resize","width":900,"height":700}         resize the main window (narrow widths test the mobile-like layout)
 - {"action":"open_settings"}                           open the Agentic Chat settings (opens its own window)
 - {"action":"close_window","window":1}                 close a non-main window, for example settings
@@ -600,5 +616,13 @@ export function loopVerdict(summary: string, recent: StepRecord[], windowSize = 
   if (failures >= 3) {
     return { action: "warn", message: `"${summary}" failed ${failures} times recently; stop retrying it and explore another surface` };
   }
+  // Successful repeats waste steps too: one action, or a pair, over and over (H3, H16).
+  const tail = recent
+    .slice(-7)
+    .filter((record) => !record.outcome.startsWith("failed") && !record.summary.startsWith("wait"))
+    .map((record) => record.summary);
+  const repeated = tail.length >= 5 && !summary.startsWith("wait") && new Set([...tail, summary]).size <= 2;
+  if (repeated && tail.length >= 7) return { action: "skip", message: `skipped "${summary}": you repeat the same one or two actions; try a different surface` };
+  if (repeated) return { action: "warn", message: "you repeat the same one or two actions; move to another surface" };
   return { action: "run" };
 }

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BUILTIN_CHARTERS } from "../../scripts/chaos/explorer-core";
+import { SLASH_COMMANDS } from "../../src/ui/commands";
 
 const dir = path.resolve(".agents/skills/app/charters");
 const names = readdirSync(dir)
@@ -30,6 +31,16 @@ describe("explore charters", () => {
 
   it("keeps the built-in broad charter equal to its file", () => {
     expect(BUILTIN_CHARTERS.broad).toBe(readFileSync(path.join(dir, "broad.md"), "utf8").trim());
+  });
+
+  it("names only slash commands that exist (H16)", () => {
+    const known = new Set<string>([...SLASH_COMMANDS.map((command) => command.name)]);
+    for (const name of names) {
+      const body = readFileSync(path.join(dir, `${name}.md`), "utf8");
+      for (const [, command] of body.matchAll(/(?:^|[\s`"(])\/([a-z]+)\b(?![/.])/g)) {
+        expect(known.has(command), `${name}: /${command}`).toBe(true);
+      }
+    }
   });
 
   it("gives every charter a usable body and a one-line doc entry", () => {

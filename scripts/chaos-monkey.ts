@@ -22,10 +22,13 @@ import {
   selectMode,
   type ChaosMode,
   type ChaosPlan,
+  runVerdict,
 } from "./chaos/monkey-core";
 import { BUILTIN_CHARTERS } from "./chaos/explorer-core";
 import { holdSleepInhibit } from "./eval/run-loop";
 import { mineRun } from "./chaos/mine";
+import { FAULT_WORDS, startFaultProxy } from "./chaos/fault-proxy";
+import { preflightProvider } from "./chaos/preflight";
 import { parseLlmName, resolveChaosLlm, resolvePluginLlm, type ChaosLlmName } from "./chaos/llm-provider";
 import {
   applyEnvFile,
@@ -89,6 +92,7 @@ type Options = {
   replayFile?: string;
   allowAnyModel: boolean;
   noMine: boolean;
+  faults: boolean;
   llm: ChaosLlmName;
   keySource: string;
 };
@@ -253,6 +257,7 @@ function parseOptions(): Options {
     replayFile,
     allowAnyModel,
     noMine: hasFlag("--no-mine"),
+    faults: hasFlag("--faults"),
     llm: llm.name,
     keySource: llm.keySource,
   };
@@ -277,6 +282,12 @@ async function createSeededVault(): Promise<{ seedRoot: string; vault: string }>
   );
   await writeFile(path.join(vault, "Notes", "Seed.md"), "# Seed note\n\nA read target for the driver.\n");
   await writeFile(path.join(vault, "Chaos Scratch.md"), "# Scratch\n\nWrite here if the model asks.\n");
+  // Enough text that a subagent reading it runs long enough to be stopped.
+  await mkdir(path.join(vault, "Library"), { recursive: true });
+  for (let n = 1; n <= 40; n += 1) {
+    const body = Array.from({ length: 60 }, (_, line) => `- entry ${n}.${line + 1}: topic ${(n * 7 + line) % 13}, status ${line % 3}`);
+    await writeFile(path.join(vault, "Library", `Log ${n}.md`), `# Log ${n}\n\n${body.join("\n")}\n`);
+  }
   await writeFile(path.join(seedRoot, SEED_MARKER), "chaos-monkey\n");
   await writeFile(
     path.join(vault, ".obsidian", "app.json"),
@@ -384,11 +395,12 @@ async function writeReport(input: {
   result: RunResult;
   driver?: ReportDriver;
   actions: Array<Record<string, unknown>>;
+  minedCount?: number;
 }): Promise<void> {
   const { options, outDir, result, driver, actions } = input;
   // A non-zero child exit means the harness did not complete cleanly, even if a
   // stale driver result claims PASS.
-  const verdict = result.failure || result.code !== 0 ? "INCONCLUSIVE" : (driver?.verdict ?? "INCONCLUSIVE");
+  const verdict = runVerdict(result, driver?.verdict, input.minedCount);
   const steps = driver?.steps ?? [];
   const findings = driver?.findings ?? [];
   const notes = driver?.runnerNotes ?? [];
@@ -425,6 +437,7 @@ async function writeReport(input: {
   const text = `# Chaos monkey: ${options.mode}${options.target ? ` / ${options.target}` : ""}
 
 - verdict: **${verdict}**
+- miner findings: ${input.minedCount ?? "not mined"} (unchecked leads; check them with \`npm run chaos:check -- <run folder>\`)
 - mode: \`${options.mode}\`${options.target ? `, target \`${options.target}\`` : ""}
 - model calls: ${driver?.calls ?? 0}
 - ${options.mode === "explore" ? "tokens (real usage)" : "estimated tokens"}: ${driver?.tokens ?? 0}
@@ -558,6 +571,9 @@ async function main(): Promise<void> {
   const record = !options.displayOverride || options.recordDisplay;
 
   await mkdir(options.outDir, { recursive: true });
+  if (options.live) await preflightProvider(options.pluginBaseUrl, options.pluginModel, options.pluginApiKey as string);
+  const proxy = options.faults ? await startFaultProxy(options.pluginBaseUrl) : undefined;
+  if (proxy) options.pluginBaseUrl = proxy.baseUrl;
   const { seedRoot, vault } = await createSeededVault();
   assertSeedMarker(path.join(seedRoot, SEED_MARKER));
 
@@ -597,6 +613,7 @@ async function main(): Promise<void> {
         else await run(process.execPath, ["scripts/build-e2e.mjs"]);
       }
       await installPlugin(vault);
+      if (proxy) options.charter = `${options.charter ?? ""}\n\nThe provider fails on request. Put one of these words in a prompt: ${FAULT_WORDS}. Check what the chat shows each time.`;
       const planPath = await writePlan(options, { seedRoot, vault }, options.outDir);
 
       const mp4 = path.join(options.outDir, "session.mp4");
@@ -696,6 +713,8 @@ async function main(): Promise<void> {
       process.stdout.write(`[chaos] display left running: ${result.display}\n`);
     }
 
+    // `chaos:all` frees the run slot here: the rest needs no display (H13).
+    process.stdout.write("[chaos] drive finished\n");
     const timeline = await readTimeline(options.outDir);
     await trimLeadIn(ffmpegPath, result.mp4, options.outDir, timeline).catch(() => undefined);
     const adjusted = await readTimeline(options.outDir);
@@ -703,8 +722,7 @@ async function main(): Promise<void> {
 
     const driver = await readJson<ReportDriver>(path.join(options.outDir, "driver-result.json"));
     const actions = await readActionLog(options.outDir);
-    await writeReport({ options, outDir: options.outDir, result, driver, actions });
-
+    let minedCount: number | undefined;
     if (
       options.mode === "explore" &&
       options.live &&
@@ -729,6 +747,7 @@ async function main(): Promise<void> {
           }\n`,
         );
         process.stdout.write(`[chaos] findings: ${path.join(options.outDir, "findings.md")}\n`);
+        minedCount = mined.report.findings.length;
       } catch (error) {
         console.error(
           `[chaos] mining failed: ${redactSecrets(error instanceof Error ? error.message : String(error), [
@@ -739,6 +758,7 @@ async function main(): Promise<void> {
         console.error(`[chaos] retry: npm run chaos:mine -- ${options.outDir}`);
       }
     }
+    await writeReport({ options, outDir: options.outDir, result, driver, actions, minedCount });
 
     if (result.failure) console.error(`[chaos] ${redactSecrets(result.failure, [options.apiKey, options.pluginApiKey])}`);
     process.stdout.write(`[chaos] report: ${path.join(options.outDir, "report.md")}\n`);
@@ -748,6 +768,7 @@ async function main(): Promise<void> {
     else if (result.failure) process.exitCode = 1;
     else process.exitCode = result.code;
   } finally {
+    proxy?.close(); // its server would keep the runner alive
     if (options.keep) {
       process.stdout.write(`[chaos] kept seed vault: ${vault}\n`);
     } else {

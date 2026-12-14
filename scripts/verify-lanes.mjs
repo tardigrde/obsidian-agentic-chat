@@ -29,7 +29,7 @@ export const MOBILE_SCENARIOS_SPEC = "test/e2e/specs/scenarios.e2e.ts";
 export const MOBILE_TWO_TAB_SPEC = "test/e2e/specs/multi-tab-approval.e2e.ts";
 const TOOL_USE_SUITE_DIR = "test/evals/tool-use";
 
-const EXPLORE_DEFAULT_SECONDS = 1800; // DEFAULT_EXPLORE_CAPS.maxSeconds; test/tooling/verify-lanes.test.ts keeps them equal
+const EXPLORE_DEFAULT_SECONDS = 3600; // DEFAULT_EXPLORE_CAPS.maxSeconds; test/tooling/verify-lanes.test.ts keeps them equal
 const EXPLORE_POST_RUN_MS = 90 * 60 * 1000;
 
 /** Reads `--max-seconds n` the way chaos-monkey's readArg does (no `=` form). */
