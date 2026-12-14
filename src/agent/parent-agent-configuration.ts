@@ -42,7 +42,7 @@ export class AgentParentConfigurationRuntime {
         : undefined;
     const turn = this.options.runtimeResources.prepareTurn(settings, this.options.turns.getActiveModelId(), subagentTool);
     return {
-      streamFn: this.options.streams.buildStreamFn(),
+      streamFn: this.options.streams.buildStreamFn({ reportRetries: true }),
       systemPrompt: turn.systemPrompt,
       model,
       thinkingLevel: this.options.turns.thinkingLevelForTurn(settings),

@@ -1,0 +1,46 @@
+import type { App } from "obsidian";
+
+import { FOLDER_PREFIX } from "./autocomplete";
+import { stripContextPreamble } from "./composer-input";
+import { contextAttachmentLabel, type ContextAttachment } from "./context-attachments";
+import { acHook } from "./test-hooks";
+import { renderUserImageThumbs } from "./user-image-thumbs";
+import type { MessageImageLite } from "../agent/message-content";
+
+export interface UserBubble {
+  text: string;
+  attachments: ContextAttachment[];
+  /** Set for a persisted turn: a click reloads the prompt to rewrite it. */
+  editIndex?: number;
+  historyImages?: MessageImageLite[];
+}
+
+export function renderUserBubble(
+  parent: HTMLElement,
+  host: { readonly app: App; beginEdit(index: number, text: string, el: HTMLElement): void },
+  { text, attachments, editIndex, historyImages }: UserBubble,
+): void {
+  const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
+  if (attachments.length > 0) {
+    const labels = attachments.map((entry) =>
+      typeof entry === "string" && entry.startsWith(FOLDER_PREFIX)
+        ? `${entry.slice(FOLDER_PREFIX.length)}/`
+        : contextAttachmentLabel(entry),
+    );
+    el.createDiv({ cls: "agentic-chat-user-attachments", text: `Attached: ${labels.join(", ")}` });
+  }
+  renderUserImageThumbs(el, host.app, attachments, historyImages);
+  el.createDiv({ cls: "agentic-chat-user-text", text });
+  // Persisted turns are editable: click to reload the prompt and rewrite it.
+  if (editIndex !== undefined) {
+    el.addClass("is-editable");
+    el.setAttribute("aria-label", "Click to edit and resend");
+    el.addEventListener("click", () => {
+      // Don't hijack a text selection inside this bubble (it's selectable for
+      // copying); a selection elsewhere on the page shouldn't block editing.
+      const selection = window.getSelection();
+      if (selection?.toString() && selection.anchorNode && el.contains(selection.anchorNode)) return;
+      host.beginEdit(editIndex, stripContextPreamble(text), el);
+    });
+  }
+}

@@ -159,6 +159,89 @@ describe("AgentStreamRuntime", () => {
     expect(afterText.text).toBe("Half an ans");
   });
 
+  it("says it is retrying, with the attempt and the reason, and clears that when the answer starts", async () => {
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      queueMicrotask(() => {
+        if (calls < 3) {
+          inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "503: Service Unavailable" } as never);
+          return;
+        }
+        inner.push({ type: "text_delta", contentIndex: 0, delta: "ok" } as never);
+        inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+      });
+      return inner;
+    };
+    const notices: Array<string | undefined> = [];
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn, onRetryStatus: (notice) => notices.push(notice) });
+    await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn({ reportRetries: true })(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      for await (const event of outer) void event;
+    });
+    expect(notices).toEqual(["Server error (503), retry 1 of 2", "Server error (503), retry 2 of 2", undefined]);
+  });
+
+  it("says nothing about the retries of a request that is not the chat's own turn", async () => {
+    const notices: Array<string | undefined> = [];
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      queueMicrotask(() => inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "503: Service Unavailable" } as never));
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn, onRetryStatus: (notice) => notices.push(notice) });
+    await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", maxRetries: 2 });
+      for await (const _event of outer) void _event;
+    });
+    expect(notices).toEqual([]);
+    expect(calls).toBe(3);
+  });
+
+  // pi's error event carries the very message `result()` returns, so cutting it early cuts what is classified.
+  it("finds a refused field late in a long error body that arrives as an error event", async () => {
+    const sent: unknown[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, _context, options) => {
+      const inner = stream();
+      queueMicrotask(async () => {
+        const payload = (await options?.onPayload?.({ stream_options: {} }, model)) as Record<string, unknown>;
+        sent.push(payload);
+        if ("stream_options" in payload) {
+          const error = { role: "assistant", content: [], stopReason: "error", errorMessage: `400: ${"x".repeat(1_500)} Unsupported parameter: stream_options` };
+          inner.push({ type: "error", reason: "error", error } as never);
+          inner.end(error as never);
+          return;
+        }
+        inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      for await (const event of outer) void event;
+    });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("keeps the status of an HTML error page and drops the page", async () => {
+    const page = 'openai-compatible API error (503): 503 <!DOCTYPE html><html lang="en" id="facebook"><body>' + "x".repeat(5_000) + "</body></html>";
+    const streamSimpleFn: StreamSimpleFn = () => {
+      const inner = stream();
+      queueMicrotask(() => inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: page } as never));
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const { value: message } = await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      return outer.result();
+    });
+    expect(message.errorMessage).toBe("openai-compatible API error (503): 503 (the server sent an HTML page)");
+  });
+
   it("sends nothing when the signal is already aborted (the spend cap stops a turn between model calls)", async () => {
     const calls: CapturedCall[] = [];
     const streamSimpleFn: StreamSimpleFn = (model, context, options) => {

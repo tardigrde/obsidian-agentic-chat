@@ -45,10 +45,11 @@ floating navbar clears the composer.
 | `needs-you` | orange | hand |
 | `error` | red | alert circle |
 | `done` | green | check circle |
+| `partial` | orange | alert triangle (activity line and step rows: a call was denied or stopped, so it did not run) |
 | `unread` | accent | solid dot |
 
-Tabs, the activity line, step rows, subagents, and the status line use these five
-states and no others; `unread` marks a background tab that finished while you
+Tabs, the activity line, step rows, subagents, and the status line use these states
+and no others; `unread` marks a background tab that finished while you
 were away. A tab dot and the overflow button show the **most urgent** state of
 their tabs: `needs-you` beats `error`, which beats `running`, which beats
 `unread`.

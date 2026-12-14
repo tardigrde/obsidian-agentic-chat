@@ -48,6 +48,8 @@ export interface ChatTabsDeps {
   onBackgroundFinished: (tabNumber: number) => void;
   isViewClosed: () => boolean;
   header: () => TabHeaderElements | undefined;
+  /** The tabs, the active one, or a tab's conversation may have changed. */
+  onTabsChanged: () => void;
   openHistory: () => void;
   composerValue: () => string;
   setComposerValueQuiet: (value: string) => void;
@@ -178,6 +180,33 @@ export class ChatTabs {
     await this.deps.initializeFreshTab(tab);
   }
 
+  /**
+   * A new tab for the conversation `load` brings, with no fresh session first
+   * (that would leave an empty conversation in history). A failed load closes
+   * the tab again and rethrows.
+   */
+  async addTabWith(load: () => Promise<void>): Promise<void> {
+    this.deps.endEditing();
+    this.parkDraft();
+    const previous = this.activeTab;
+    const tab = this.createTab();
+    this.tabs.push(tab);
+    this.activeIndex = this.tabs.length - 1;
+    this.restoreDraft();
+    this.deps.renderChips();
+    try {
+      await load(); // into the active tab, which is the new one
+    } catch (error) {
+      const failed = this.tabs.indexOf(tab);
+      if (failed >= 0) {
+        this.closeTab(failed);
+        const back = this.tabs.indexOf(previous);
+        if (back >= 0) await this.switchToTab(back);
+      }
+      throw error;
+    }
+  }
+
   /** `×`: close a tab, disposing its session. Closing the only tab resets it instead. */
   closeTab(index: number): void {
     if (index < 0 || index >= this.tabs.length) return;
@@ -238,6 +267,7 @@ export class ChatTabs {
 
   /** Render the header tabs: number or label, status dot, overflow. */
   syncTabStrip(): void {
+    this.deps.onTabsChanged();
     const strip = this.ensureStrip();
     if (!strip) return;
     const views: TabView[] = this.tabs.map((tab, index) => {

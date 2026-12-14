@@ -79,6 +79,7 @@ import {
   type AgentRuntimeDiagnostics,
 } from "./diagnostics";
 import { noticeOnce, tryShowNotice } from "../ui/notifications";
+import { StreamNotices } from "./stream-notices";
 export type { ToolApprovalRequest } from "./tool-call-controller";
 
 export type { SummarizeFn } from "./compaction-runtime";
@@ -162,7 +163,7 @@ export class AgentService {
   private readonly heldSteers: AgentMessage[] = [];
   /** Once-per-conversation keys for the unknown-price and thinking-refused notices. */
   private readonly priceUnknownNoticed = new Set<string>();
-  private readonly thinkingRefusedNoticed = new Set<string>();
+  private readonly streamNotices = new StreamNotices(() => this.notifyChange());
   private readonly promptTurns: AgentPromptTurnRuntime;
   private disposal: Promise<void> | null = null;
   /** Stopped-child records still landing in a session file, so dispose can wait for them. */
@@ -200,7 +201,8 @@ export class AgentService {
     this.streams = new AgentStreamRuntime({
       getSettings: this.getSettings,
       streamFn: options.streamFn,
-      onRejectedField: (model) => this.noticeThinkingRefused(model),
+      onRejectedField: (model) => this.streamNotices.thinkingRefused(model),
+      onRetryStatus: (notice) => this.streamNotices.setRetry(notice),
     });
     this.sessionEvents = new AgentSessionEventRecorder(sessionManager);
     this.turns = new AgentTurnConfiguration({ getSettings: this.getSettings });
@@ -633,13 +635,6 @@ export class AgentService {
     const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;
     const text = `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`;
     noticeOnce(this.priceUnknownNoticed, key, text);
-  }
-
-  /** Tell the user once when a gateway refusal turns thinking off for a model (sticky until restart). */
-  private noticeThinkingRefused(model: { provider: string; baseUrl: string; id: string; api: string }): void {
-    const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;
-    const text = `Agentic Chat: The gateway refused the thinking setting for ${model.id}; thinking is off for this model until Obsidian restarts.`;
-    noticeOnce(this.thinkingRefusedNoticed, key, text);
   }
 
   /** End this chat's "Allow in this chat" grants (a switch to Safe mode). */
@@ -1099,6 +1094,11 @@ export class AgentService {
 
   private notifyChange(): void {
     this.listeners.notifyChange();
+  }
+
+  /** The request being retried right now, for the running line of this service's tab. */
+  getRetryNotice(): string | undefined {
+    return this.streamNotices.retry;
   }
 
   /**

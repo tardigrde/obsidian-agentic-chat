@@ -1,5 +1,7 @@
 import type { AgentService } from "../agent/agent-service";
-import type { ChatTabs } from "./chat-tabs";
+import { MAX_TABS, type ChatTabs } from "./chat-tabs";
+import { showNotice } from "./notifications";
+import type { ViewTabState } from "./view-tab-state";
 import {
   parseSlashInput,
   retiredCommandHint,
@@ -165,6 +167,10 @@ export class ChatActions {
     }
   }
 
+  /**
+   * Open a conversation from history: in the tab that has it, else in the
+   * current tab when that is empty, else in a new tab (SESS-11).
+   */
   async loadSession(path: string): Promise<void> {
     const tabs = this.deps.tabs();
     // A session must not be open in two tabs at once (both would write the same
@@ -177,10 +183,48 @@ export class ChatActions {
       return;
     }
     try {
-      await this.deps.loadConversation(() => this.deps.service().loadSession(path));
+      const current = this.deps.service();
+      const isOpenHere = current.getSessionInfo()?.path === path;
+      const isEmpty = current.getMessages().length === 0 && !current.isStreaming();
+      if (isOpenHere || isEmpty) {
+        await this.loadHere(path);
+      } else if (tabs.allTabs().length < MAX_TABS) {
+        await tabs.addTabWith(() => this.loadHere(path));
+      } else {
+        await this.loadHere(path);
+        showNotice(`${MAX_TABS} tabs are open, so this conversation replaced the current one.`);
+      }
     } catch (error) {
       this.deps.renderErrorMessage(errorMessage(error));
     }
+  }
+
+  private loadHere(path: string): Promise<void> {
+    return this.deps.loadConversation(() => this.deps.service().loadSession(path));
+  }
+
+  /**
+   * The tabs of an earlier run of this view (SESS-12). The first tab takes the
+   * first conversation; a conversation that no longer loads is left out.
+   */
+  async restoreTabs(state: ViewTabState): Promise<void> {
+    const tabs = this.deps.tabs();
+    if (tabs.allTabs().length > 1 || this.deps.service().isStreaming()) return;
+    // Only files of the history list: the layout must not make any file a conversation.
+    const known = new Set((await this.deps.service().listSessions()).map((session) => session.path));
+    let opened = 0;
+    for (const path of state.openTabs.filter((candidate) => known.has(candidate))) {
+      try {
+        if (opened === 0) await this.loadHere(path);
+        else await tabs.addTabWith(() => this.loadHere(path));
+        opened += 1;
+      } catch (error) {
+        console.warn("Agentic Chat: a conversation of an earlier tab did not load", path, error);
+      }
+    }
+    const wanted = state.openTabs[state.activeTab];
+    const index = tabs.findIndex((tab) => tab.service.getSessionInfo()?.path === wanted);
+    if (index >= 0) await this.deps.switchToTab(index);
   }
 
   /**

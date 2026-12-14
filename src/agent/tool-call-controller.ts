@@ -1,4 +1,5 @@
 import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
+import { DECLINED_MCP_REASON, DECLINED_REASON, DENIED_WITH_REASON_PREFIX } from "./denied-results";
 import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
 import { disallowedToolPath, pluginsFolderHit } from "../vault/path";
 import { pluginsFolderMessage } from "../vault/private-rules";
@@ -58,19 +59,6 @@ const CHAT_GRANT_REASON = "Allowed in this chat.";
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
 
 export { STOPPED_APPROVAL_REASON };
-const DECLINED_REASON = "The user declined this action.";
-const DECLINED_MCP_REASON = "The user declined this MCP tool call.";
-/** Result texts of a call the user denied or stopped: expected, so not a failure. */
-export const DENIED_OR_STOPPED_RESULTS: ReadonlySet<string> = new Set([
-  DECLINED_REASON,
-  DECLINED_MCP_REASON,
-  STOPPED_APPROVAL_REASON,
-  // pi and the web tools, when Stop lands on a running call.
-  "Operation aborted",
-  "Aborted.",
-  "Request was aborted.",
-]);
-
 /** A child agent cannot reach the user, so an `ask` becomes a denial. */
 export function subagentApprovalDeniedReason(toolName: string): string {
   return `The "${toolName}" tool call was denied because a subagent cannot ask you for approval.`;
@@ -506,6 +494,7 @@ export class AgentToolCallController {
 
 function deniedDecision(choice: UserApprovalChoice, fallback: string): ToolGateDecision {
   if (choice.approved) return undefined;
-  const reason = choice.reason ?? fallback;
+  // A typed reason alone reads as tool output, so it says that it was a denial.
+  const reason = choice.reason !== undefined && choice.stopped !== true ? `${DENIED_WITH_REASON_PREFIX}${choice.reason}` : (choice.reason ?? fallback);
   return choice.stopped === true ? { block: true, reason, terminate: true } : { block: true, reason };
 }

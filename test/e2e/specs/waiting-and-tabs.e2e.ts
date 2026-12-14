@@ -1,0 +1,106 @@
+import { $, browser, expect } from "@wdio/globals";
+import { after, describe, it } from "mocha";
+import { fail, held, text, tool } from "../../support/fake-gateway";
+import { openChat, stopFromComposer, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
+import { expectUserSees } from "../support/visible";
+import { closeGateway, useGateway } from "../support/wire";
+
+/**
+ * What the chat tells you while you wait (TURN-14), after a change that did not
+ * run (TURN-15), and where a conversation goes when you open it from history or
+ * reload the plugin (SESS-11, SESS-12).
+ */
+
+const VIEW = "agentic-chat-chat-view";
+const ACTIVITY = '[data-ac="activity"]';
+
+/** Each tab's conversation file, and which tab is active. */
+async function openTabs(): Promise<{ paths: string[]; active: number }> {
+  return await browser.executeObsidian(({ app }, viewType) => {
+    const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as {
+      chatTabs?: { activeIndexValue: number; allTabs(): Array<{ service: { getSessionInfo(): { path?: string } | undefined } }> };
+    };
+    return {
+      paths: (view?.chatTabs?.allTabs() ?? []).map((tab) => tab.service.getSessionInfo()?.path ?? ""),
+      active: view?.chatTabs?.activeIndexValue ?? -1,
+    };
+  }, VIEW);
+}
+
+async function newConversation(): Promise<void> {
+  await browser.executeObsidianCommand("agentic-chat:new-conversation");
+  await waitForIdle();
+}
+
+async function ask(prompt: string, answer: string): Promise<void> {
+  await submitComposer(prompt);
+  await waitForTranscript(answer);
+  await waitForIdle();
+}
+
+describe("waiting, not-run changes, and tabs", function () {
+  after(async function () {
+    await closeGateway();
+  });
+
+  it("says a failed request is being retried, and shows the time waited", async function () {
+    const gateway = await useGateway([fail(503, "upstream is down"), held(text("Answered on the second try."))]);
+    await submitComposer("Are you there?");
+    await gateway.waitForRequests(2, { timeoutMs: 20_000 });
+
+    await expectUserSees(`${ACTIVITY} .agentic-chat-activity-state`);
+    await expect($(`${ACTIVITY} .agentic-chat-activity-state`)).toHaveText("· Server error (503), retry 1 of 2");
+    await expectUserSees(`${ACTIVITY} .agentic-chat-activity-time`);
+
+    gateway.release();
+    await waitForTranscript("Answered on the second try.");
+    await waitForIdle();
+  });
+
+  it("does not show a finished turn as plain green when a write did not run", async function () {
+    await useGateway([tool("write", { path: "E2E-Not-Run.md", content: "never written" })]);
+    await submitComposer("Create the note");
+    await waitForApproval();
+    await stopFromComposer();
+    await waitForIdle();
+
+    const notRun = `${ACTIVITY}[data-ac-state="partial"] .agentic-chat-activity-not-run`;
+    await expectUserSees(notRun);
+    await expect($(notRun)).toHaveText("· 1 not run");
+  });
+
+  it("opens a conversation from history in a new tab, and brings the tabs back after a reload", async function () {
+    await useGateway([text("Answer about apples."), text("Answer about pears.")]);
+    await ask("Tell me about apples", "Answer about apples.");
+    const apples = (await openTabs()).paths[0];
+    await newConversation();
+    await ask("Tell me about pears", "Answer about pears.");
+    const pears = (await openTabs()).paths[0];
+    expect(pears).not.toBe(apples);
+
+    await submitComposer("/sessions");
+    await $(".agentic-chat-session-list").waitForExist();
+    await $(".agentic-chat-session-search").setValue("apples");
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelectorAll(".agentic-chat-session-row").length)) === 1);
+    await $(".agentic-chat-session-row .agentic-chat-session-main").click();
+    await waitForTranscript("Answer about apples.");
+
+    await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
+    expect(await openTabs()).toEqual({ paths: [pears, apples], active: 1 });
+
+    await browser.executeObsidian(async ({ app }) => {
+      const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
+      await plugins.disablePlugin("agentic-chat");
+      await plugins.enablePlugin("agentic-chat");
+    });
+    await openChat();
+
+    await browser.waitUntil(async () => (await openTabs()).paths.length === 2, {
+      timeout: 10_000,
+      timeoutMsg: `the tabs did not come back: ${JSON.stringify(await openTabs())}`,
+    });
+    expect(await openTabs()).toEqual({ paths: [pears, apples], active: 1 });
+    await waitForTranscript("Answer about apples.");
+    await expectUserSees('[data-ac="tab"]:nth-of-type(2).is-active');
+  });
+});

@@ -200,5 +200,50 @@
     "path": "src/ui/transcript-view.ts",
     "old": "    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });\n    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;",
     "new": "    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;\n    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });"
+  },
+  {
+    "id": "UI-not-run-turn-plain-green",
+    "claim": "TURN-15",
+    "bug": "a turn whose write was stopped or denied still shows a green done headline",
+    "path": "src/ui/activity-line.ts",
+    "old": "this.stateValue === \"done\" && notRun > 0 ? \"partial\" : this.stateValue;",
+    "new": "this.stateValue;",
+    "fix": "rc.2 manual test (W4)"
+  },
+  {
+    "id": "UI-thinking-line-lost-on-tab-switch",
+    "claim": "NONE",
+    "bug": "a tab switch while the request waits drops the Thinking line, so the turn looks dead",
+    "path": "src/ui/transcript-view.ts",
+    "old": "else if (!this.activity || messages.at(-1)?.role !== \"assistant\") this.showWaiting();",
+    "new": "",
+    "fix": "rc.2 manual test (W3)"
+  },
+  {
+    "id": "UI-blocked-mode-switch-stays-in-chat",
+    "claim": "NONE",
+    "bug": "a refused mode switch leaves an error in the chat that is no longer true after the turn",
+    "path": "src/ui/chat-view.ts",
+    "old": "if (current !== mode) showNotice(blocked);",
+    "new": "if (current !== mode) this.renderErrorMessage(blocked);",
+    "fix": "chaos explore 2026-12-13"
+  },
+  {
+    "id": "UI-retry-is-silent",
+    "claim": "TURN-14",
+    "bug": "a failed request is retried with no sign in the chat, so the turn looks stuck",
+    "path": "src/agent/agent-service.ts",
+    "old": "onRetryStatus: (notice) => this.streamNotices.setRetry(notice),",
+    "new": "onRetryStatus: () => undefined,",
+    "fix": "rc.2 manual test (W1)"
+  },
+  {
+    "id": "UI-skill-xml-names-the-session",
+    "claim": "NONE",
+    "bug": "a conversation started with a skill is named after the skill XML",
+    "path": "src/session/session-title.ts",
+    "old": "const slashStripped = readableSkillPrompt(withoutContext).replace(",
+    "new": "const slashStripped = withoutContext.replace(",
+    "fix": "rc.2 manual test (W11)"
   }
 ]

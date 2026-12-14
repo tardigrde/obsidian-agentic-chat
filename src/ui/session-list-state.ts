@@ -1,5 +1,5 @@
 import { type SessionInfo } from "../session/session-manager";
-import { stripPromptPreamble } from "../session/session-title";
+import { readableSkillPrompt, stripPromptPreamble } from "../session/session-title";
 
 export interface SessionRowState {
   session: SessionInfo;
@@ -13,11 +13,11 @@ export function filterSessions(sessions: SessionInfo[], query: string): SessionI
   const needle = query.trim().toLowerCase();
   if (!needle) return sessions;
   return sessions.filter((session) => {
-    const name = session.name?.trim() ?? "";
+    const name = readableSkillPrompt(session.name?.trim() ?? "");
     // Search only what the row shows, so hidden attachment context never
     // matches. Guard against a nullish firstMessage so it never coerces to
     // "undefined" (which would otherwise match a search for "undef").
-    const firstMessage = stripPromptPreamble(session.firstMessage ?? "").trim();
+    const firstMessage = readableSkillPrompt(stripPromptPreamble(session.firstMessage ?? ""));
     return `${name}\n${firstMessage}`.toLowerCase().includes(needle);
   });
 }
@@ -58,7 +58,7 @@ export function restoreSessionAt(sessions: SessionInfo[], session: SessionInfo, 
 export function sessionRenameDraft(session: SessionInfo): string {
   // One line: an <input type=text> drops newlines, which would make an
   // unchanged draft look edited and save it on blur.
-  return oneLine(session.name?.trim() || stripPromptPreamble(session.firstMessage ?? ""));
+  return oneLine(readableSkillPrompt(session.name?.trim() || stripPromptPreamble(session.firstMessage ?? "")));
 }
 
 function oneLine(text: string): string {

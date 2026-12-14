@@ -490,7 +490,7 @@ describe("chat view state machine", () => {
     expect(ui.$('[data-ac="approval"]')).toBeNull();
     expect(ui.$('[data-ac="step-approval"]')?.textContent).toBe("Denied by you");
     expect(ui.app.vault.contentOf("Notes/new.md")).toBeUndefined();
-    expect(ui.$(".agentic-chat-step")?.className).toContain("is-error");
+    expect(ui.$(".agentic-chat-step")?.className).toContain("is-declined");
     expect(ui.root.textContent).toContain("wrong folder");
     expect(chrome()).toEqual(IDLE);
   });

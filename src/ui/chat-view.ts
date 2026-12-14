@@ -1,8 +1,8 @@
 import { onCapabilitiesChanged } from "../llm/capability-store";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
-import { ItemView, Platform, Scope, TFile, TFolder, type WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, Platform, Scope, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
 import { SubagentReportModal } from "./report-modal";
-import { keyboardOverlap } from "./keyboard-overlap";
+import { trackKeyboardOverlap } from "./keyboard-overlap";
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgenticChatHost } from "../plugin-host";
@@ -12,7 +12,7 @@ import type { ToolApprovalRequest, UserApprovalChoice } from "../agent/tool-call
 import { ApprovalCard } from "./approval-card";
 import { VIEW_TYPE_AGENT_CHAT } from "../constants";
 import { errorMessage } from "../utils/errors";
-import { Notifier, showErrorNotice } from "./notifications";
+import { Notifier, showErrorNotice, showNotice } from "./notifications";
 import { type AcItem, FOLDER_PREFIX } from "./autocomplete";
 import { AutocompleteMenu } from "./autocomplete-menu";
 import type { ComposerSubmitSource } from "./composer-input";
@@ -21,6 +21,7 @@ import {
   type ChatTabWorkingState,
 } from "./chat-tab-state";
 import { ChatTabs, type ChatTab } from "./chat-tabs";
+import { SavedTabs } from "./view-tab-state";
 import type { TabHeaderElements } from "./tab-strip";
 import { ChatComposer } from "./composer-controller";
 import { ChatChrome } from "./chat-chrome";
@@ -149,6 +150,27 @@ export class ChatView extends ItemView {
     return "messages-square";
   }
 
+  private savedTabsOwner: SavedTabs | undefined;
+
+  private get savedTabs(): SavedTabs {
+    return (this.savedTabsOwner ??= new SavedTabs({
+      tabs: () => this.chatTabs,
+      restore: (state) => this.actions.restoreTabs(state),
+      save: () => {
+        if (!this.closed) this.app.workspace.requestSaveLayout();
+      },
+    }));
+  }
+
+  override getState(): Record<string, unknown> {
+    return { ...super.getState(), ...this.savedTabs.state() };
+  }
+
+  override async setState(state: unknown, result: ViewStateResult): Promise<void> {
+    await super.setState(state, result);
+    await this.savedTabs.load(state);
+  }
+
   private get chatTabs(): ChatTabs {
     return (this.chatTabsOwner ??= new ChatTabs({
       createService: (handlers) => this.plugin.createAgentService(handlers),
@@ -161,6 +183,7 @@ export class ChatView extends ItemView {
       },
       isViewClosed: () => this.closed,
       header: () => this.tabHeader,
+      onTabsChanged: () => this.savedTabs.changed(),
       openHistory: () => void this.actions.createSessionWorkflow().run(""),
       composerValue: () => this.inputEl.value,
       setComposerValueQuiet: (value) => this.setComposerValueQuiet(value),
@@ -398,37 +421,10 @@ export class ChatView extends ItemView {
     );
   }
 
-  /**
-   * Phone: the app container shrinks above the on-screen keyboard but the sidebar drawer
-   * does not, so the keyboard covers the bottom of this view. Publish how far as
-   * --ac-keyboard-overlap (view bottom minus app container bottom). Obsidian's
-   * --keyboard-height is not used: it also counts the space under the view (a big gap),
-   * and the visual viewport does not change in Obsidian mobile.
-   */
-  private trackKeyboardOverlap(): void {
-    if (!Platform.isMobile) return;
-    const doc = this.contentEl.ownerDocument;
-    const update = () => {
-      const app = doc.querySelector(".app-container");
-      const appBottom = app ? app.getBoundingClientRect().bottom : Number.POSITIVE_INFINITY;
-      const overlap = keyboardOverlap(this.contentEl.getBoundingClientRect().bottom, appBottom);
-      this.contentEl.style.setProperty("--ac-keyboard-overlap", `${overlap}px`);
-    };
-    const app = doc.querySelector(".app-container");
-    if (app && typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(update);
-      observer.observe(app);
-      this.register(() => observer.disconnect());
-    }
-    this.registerDomEvent(this.contentEl, "focusin", () => window.setTimeout(update, 300));
-    this.registerDomEvent(this.contentEl, "focusout", () => window.setTimeout(update, 300));
-    update();
-  }
-
   async onOpen(): Promise<void> {
     this.closed = false;
     this.buildLayout();
-    this.trackKeyboardOverlap();
+    trackKeyboardOverlap(this, this.contentEl);
     // First tab continues the most-recent session (initialize); later tabs each
     // start a fresh session. Each tab's service has its own event subscription.
     this.chatTabs.setTabs([this.chatTabs.createTab()]);
@@ -811,7 +807,8 @@ export class ChatView extends ItemView {
     const current = this.plugin.mode;
     const blocked = validateModeTransition(this.plugin.isAnyViewStreaming() || this.isAnyTabStreaming());
     if (blocked) {
-      if (current !== mode) this.renderErrorMessage(blocked);
+      // A notice, not a chat entry: it is no longer true when the turn ends.
+      if (current !== mode) showNotice(blocked);
       return false;
     }
     if (current === mode) return false;
@@ -863,6 +860,7 @@ export class ChatView extends ItemView {
 
   private syncChrome(): void {
     this.chrome.syncChrome();
+    this.transcript.setRetryNotice(this.service.getRetryNotice());
   }
 
   private syncEffortKnob(): void {

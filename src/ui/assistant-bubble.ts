@@ -24,6 +24,8 @@ export interface BubbleActions {
   onOpenNote?: (path: string) => void;
   /** Called after buffered streaming text/reasoning mutates the bubble. */
   onContentChange?: () => void;
+  /** The turn's segment that holds step `id`, when this bubble did not open it. */
+  segmentWith?: (id: string) => ActivityLine | undefined;
   /**
    * A tool call after this message's text: open the next timeline segment
    * (U4 #1), so the row shows below the text it followed.
@@ -94,7 +96,8 @@ export class AssistantBubble {
   }
 
   private segmentOf(id: string): ActivityLine {
-    return this.segments.find((segment) => segment.hasStep(id)) ?? this.activityValue;
+    // A redraw mid-run can leave the step in a segment an earlier bubble opened.
+    return this.segments.find((segment) => segment.hasStep(id)) ?? this.actions.segmentWith?.(id) ?? this.activityValue;
   }
 
   /** Where this message's reasoning is in its lifecycle. */

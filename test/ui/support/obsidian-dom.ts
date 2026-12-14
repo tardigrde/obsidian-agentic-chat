@@ -277,6 +277,10 @@ export class ItemView extends Component {
     createElIn(this.containerEl, "div", { cls: "view-header" });
     this.contentEl = createElIn(this.containerEl, "div", { cls: "view-content" });
   }
+  getState(): Record<string, unknown> {
+    return {};
+  }
+  async setState(_state: unknown, _result: unknown): Promise<void> {}
 }
 
 type KeyHandler = (event: KeyboardEvent) => boolean | void;

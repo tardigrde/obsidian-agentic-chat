@@ -28,6 +28,7 @@ import {
   sleepWithAbort,
   type ClassifiedError,
 } from "./error-classifier";
+import { retryReason, shortenEventError, shortProviderError } from "./provider-error-text";
 
 const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
 const X_TITLE = "Obsidian Agentic Chat";
@@ -202,6 +203,8 @@ export interface AgentStreamRuntimeOptions {
   streamSimpleFn?: StreamSimpleFn;
   /** Called once when a gateway first refuses a request field for a model (the thinking-off notice). */
   onRejectedField?: (model: Model<Api>, token: string) => void;
+  /** A retry is about to wait ("Server error (503), retry 1 of 2"), or undefined once it is over. */
+  onRetryStatus?: (notice: string | undefined) => void;
 }
 
 /** Set by `scripts/build.mjs`: true only in the e2e build, never in a release. */
@@ -231,17 +234,21 @@ export class AgentStreamRuntime {
   private readonly injectedStreamFn?: StreamFn;
   private readonly streamSimpleFn: StreamSimpleFn;
   private readonly onRejectedField?: (model: Model<Api>, token: string) => void;
+  private readonly onRetryStatus?: (notice: string | undefined) => void;
 
   constructor(options: AgentStreamRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.injectedStreamFn = options.streamFn;
     this.onRejectedField = options.onRejectedField;
+    this.onRetryStatus = options.onRetryStatus;
     this.streamSimpleFn =
       options.streamSimpleFn ?? ((model, context, streamOptions) => sharedAgentModels().streamSimple(model, context, streamOptions));
   }
 
-  buildStreamFn(): StreamFn {
+  /** `reportRetries`: the chat's own turn. Subagents and compaction run beside it and stay quiet. */
+  buildStreamFn({ reportRetries = false } = {}): StreamFn {
     if (this.injectedStreamFn) return this.injectedStreamFn;
+    const report = reportRetries ? this.onRetryStatus : undefined;
     return (model, context, options) => {
       const settings = this.getSettings();
       const streamOptions: SimpleStreamOptions = {
@@ -271,7 +278,7 @@ export class AgentStreamRuntime {
           model.api === "openai-responses" ? "openai-responses" : "openai-completions",
         );
       }
-      return this.wrapStreamSimpleWithRetry(model, context, streamOptions, options?.signal, seenPayload);
+      return this.wrapStreamSimpleWithRetry(model, context, streamOptions, options?.signal, seenPayload, report);
     };
   }
 
@@ -281,11 +288,12 @@ export class AgentStreamRuntime {
     streamOptions: SimpleStreamOptions,
     signal?: AbortSignal,
     seenPayload: { keys?: ReadonlySet<string> } = {},
+    report?: AgentStreamRuntimeOptions["onRetryStatus"],
   ): AssistantMessageEventStream {
     const maxRetries = Math.max(0, Math.floor(streamOptions.maxRetries ?? 0));
     if (maxRetries === 0) return this.streamSimpleFn(model, context, streamOptions);
     const outer = createAssistantMessageEventStream();
-    void this.runStreamWithRetries(model, context, streamOptions, signal, maxRetries, outer, seenPayload);
+    void this.runStreamWithRetries(model, context, streamOptions, signal, maxRetries, outer, seenPayload, report);
     return outer;
   }
 
@@ -297,6 +305,7 @@ export class AgentStreamRuntime {
     maxRetries: number,
     outer: AssistantMessageEventStream,
     seenPayload: { keys?: ReadonlySet<string> },
+    report: AgentStreamRuntimeOptions["onRetryStatus"],
   ): Promise<void> {
     // A stop that came before the request (the spend cap stops a turn between model calls) sends nothing.
     if (signal?.aborted) {
@@ -307,13 +316,18 @@ export class AgentStreamRuntime {
     for (;;) {
       // What was known when this attempt left: a parallel turn may learn the refused field while it flies.
       const known = new Set(rejectedFields(model.provider, model.baseUrl, model.id, model.api));
-      const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);
+      const outcome = await this.attemptStream(model, context, streamOptions, signal, outer, report);
       const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, known, signal, seenPayload.keys);
       if (!plan) {
+        if (attempt > 0 && !outcome.hadContent) report?.(undefined);
         this.finishAttempt(outer, outcome, model, signal);
         return;
       }
-      if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal))) return;
+      if (!plan.free) report?.(`${retryReason(plan.classified)}, retry ${attempt + 1} of ${maxRetries}`);
+      if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal))) {
+        report?.(undefined);
+        return;
+      }
       if (!plan.free) attempt += 1;
     }
   }
@@ -324,6 +338,7 @@ export class AgentStreamRuntime {
     streamOptions: SimpleStreamOptions,
     signal: AbortSignal | undefined,
     outer: AssistantMessageEventStream,
+    report: AgentStreamRuntimeOptions["onRetryStatus"],
   ): Promise<StreamAttemptOutcome> {
     // Held back only until the first content: before it an attempt can still be
     // retried, after it never (`shouldRetryStreamError`), so the UI gets it live.
@@ -347,16 +362,20 @@ export class AgentStreamRuntime {
       const inner = this.streamSimpleFn(model, context, innerOptions);
       for await (const event of inner) {
         buffered.push(event);
-        if (isContentEvent(event)) hadContent = true;
-        if (hadContent) for (const held of buffered.splice(0)) outer.push(held as never);
+        if (isContentEvent(event) && !hadContent) {
+          hadContent = true;
+          report?.(undefined);
+        }
         const eventError = eventErrorMessage(event);
+        // Nothing classifies an attempt that showed content, so its error is cut on the way out.
+        if (hadContent) for (const held of buffered.splice(0)) outer.push(shortenEventError(held) as never);
         if (eventError !== undefined) errorMessage = eventError;
       }
       const result = await inner.result();
       return { kind: "result", buffered, hadContent, result, errorMessage: resultErrorMessage(result, errorMessage), retryAfterMs };
     } catch (error) {
       const classified = timeoutAbortAsTransient(classifyError(error), signal);
-      return { kind: "threw", buffered, hadContent, classified, errorMessage: classified.message, retryAfterMs };
+      return { kind: "threw", buffered, hadContent, classified, errorMessage: shortProviderError(classified.message), retryAfterMs };
     }
   }
 
@@ -412,8 +431,10 @@ export class AgentStreamRuntime {
     model: Model<Api>,
     signal?: AbortSignal,
   ): void {
-    for (const event of outcome.buffered) outer.push(event as never);
+    // Only now: the retry decision reads the whole body (it can name a refused field late).
+    for (const event of outcome.buffered) outer.push(shortenEventError(event) as never);
     if (outcome.kind === "result") {
+      if (outcome.result.errorMessage) outcome.result.errorMessage = shortProviderError(outcome.result.errorMessage);
       outer.end(outcome.result);
       return;
     }

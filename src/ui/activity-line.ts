@@ -1,6 +1,8 @@
 import { setIcon } from "obsidian";
 import { isDeclinedRecord, type ApprovalRecord } from "../agent/approval-outcomes";
-import { DENIED_OR_STOPPED_RESULTS } from "../agent/tool-call-controller";
+import { isDeniedOrStoppedResult } from "../agent/denied-results";
+import { renderStatusIcon, type ActivityState } from "./status-icon";
+import { APPROVAL_RECORD_TEXT, syncRowState, syncStepResult, type StepResult } from "./step-result";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText } from "./assistant-markdown";
 import { callPath, formatElapsed, formatShortElapsed, HIDE_RESULT_TOOLS, safeJson, truncateText } from "./format";
@@ -13,16 +15,8 @@ import { acHook } from "./test-hooks";
 /** How the user settled an approval, as recorded on the step row. */
 export type { ApprovalRecord };
 
-const APPROVAL_RECORD_TEXT: Record<ApprovalRecord, string> = {
-  allowed: "Allowed by you",
-  always: "Allowed by you (this chat)",
-  denied: "Denied by you",
-  stopped: "Stopped by you",
-  blocked: "Blocked by your settings",
-};
-
 /** The line's own state, from the status vocabulary. */
-export type ActivityState = "running" | "needs-you" | "done" | "error";
+export type { ActivityState };
 
 export interface ActivityLineOptions {
   /** A live turn runs a timer; a replayed one shows no time. */
@@ -52,6 +46,7 @@ interface StepEntry {
   head: HTMLElement;
   /** Denied or stopped: not counted as failed. */
   declined?: boolean;
+  result?: StepResult;
 }
 
 /**
@@ -140,6 +135,8 @@ export class ActivityLine {
   private readonly summaryEl: HTMLElement;
   private readonly stateEl: HTMLElement;
   private readonly failEl: HTMLElement;
+  private readonly notRunEl: HTMLElement;
+  private notice: string | undefined;
   private readonly timeEl: HTMLElement;
   private readonly body: HTMLElement;
   private readonly stepsEl: HTMLElement;
@@ -172,6 +169,7 @@ export class ActivityLine {
     // Its own span, outside the ellipsis: a long path must never cut "needs you".
     this.stateEl = this.head.createSpan({ cls: "agentic-chat-activity-state" });
     this.failEl = this.head.createSpan({ cls: "agentic-chat-activity-fail" });
+    this.notRunEl = this.head.createSpan({ cls: "agentic-chat-activity-not-run" });
     this.timeEl = this.head.createSpan({ cls: "agentic-chat-activity-time" });
     const chevron = this.head.createSpan({ cls: "agentic-chat-activity-chevron", attr: { "aria-hidden": "true" } });
     setIcon(chevron, "chevron-right");
@@ -301,14 +299,14 @@ export class ActivityLine {
     // The dispatch call returns at once; the child's own status lives on its row.
     const failed = isError;
     const approval = step.row.dataset.acApproval as ApprovalRecord | undefined;
-    step.declined = failed && (isDeclinedRecord(approval) || DENIED_OR_STOPPED_RESULTS.has(result.trim()));
+    step.declined = failed && (isDeclinedRecord(approval) || isDeniedOrStoppedResult(result));
     if (step.name === SUBAGENT_TOOL_NAME && !isError) {
       const children = subagentChildren((resultObject as { details?: unknown } | undefined)?.details);
       if (children.length > 0) this.childView(step).update(children[0]);
     }
     step.status = failed ? "error" : "done";
     step.row.removeClass("is-running");
-    step.row.addClass(failed ? "is-error" : "is-done");
+    if (!failed) step.row.addClass("is-done");
     step.row.setAttribute("data-ac-state", step.status);
     if (this.options.live) step.time.setText(formatElapsed(performance.now() - step.startedAt));
     this.syncStepIcon(step);
@@ -328,8 +326,10 @@ export class ActivityLine {
     }
     if (failed || (!HIDE_RESULT_TOOLS.has(step.name) && !this.childViews.has(id))) {
       const section = step.detail.createDiv({ cls: "agentic-chat-step-result" });
-      section.createDiv({ cls: "agentic-chat-step-section-label", text: failed ? "Error" : "Result" });
+      const label = section.createDiv({ cls: "agentic-chat-step-section-label" });
       section.createEl("pre", { text: truncateText(result, 4_000) });
+      step.result = { section, label, text: result };
+      syncStepResult(step);
     }
     this.syncExpandable(step);
     this.refresh();
@@ -358,7 +358,6 @@ export class ActivityLine {
         step.status = "error";
         step.declined = true;
         step.row.removeClass("is-running");
-        step.row.addClass("is-error");
         step.row.setAttribute("data-ac-state", "error");
         this.syncStepIcon(step);
       }
@@ -395,6 +394,14 @@ export class ActivityLine {
     line.toggleClass("is-denied", isDeclinedRecord(outcome));
     // A typed deny reason replaces the result text, so the card's outcome counts too.
     if (isDeclinedRecord(outcome)) step.declined = true;
+    this.syncStepIcon(step);
+    if (syncStepResult(step)) this.syncExpandable(step);
+    this.refresh();
+  }
+
+  /** The request behind this segment is being retried ("Server error (503), retry 1 of 2"). */
+  setNotice(notice: string | undefined): void {
+    this.notice = notice;
     this.refresh();
   }
 
@@ -465,9 +472,9 @@ export class ActivityLine {
   }
 
   private syncStepIcon(step: StepEntry): void {
+    syncRowState(step);
     // A subagent row's icon follows its child, which outlives the dispatch call.
-    if (this.childViews.has(step.id)) return;
-    renderStatusIcon(step.icon, step.status === "running" ? "running" : step.status);
+    if (!this.childViews.has(step.id)) renderStatusIcon(step.icon, step.declined ? "partial" : step.status);
   }
 
   private renderTime(): void {
@@ -477,9 +484,11 @@ export class ActivityLine {
 
   private refresh(): void {
     if (!this.finished) this.stateValue = this.needsYou ? "needs-you" : "running";
-    const state = this.stateValue;
+    const notRun = this.order.filter((step) => step.status === "error" && step.declined).length;
+    // Finished, but not all of it happened: never plain green (TURN-15).
+    const state = this.stateValue === "done" && notRun > 0 ? "partial" : this.stateValue;
     this.el.setAttribute("data-ac-state", state);
-    for (const name of ["running", "needs-you", "done", "error"]) this.el.toggleClass(`is-${name}`, state === name);
+    for (const name of ["running", "needs-you", "done", "partial", "error"]) this.el.toggleClass(`is-${name}`, state === name);
     if (this.iconState !== state) {
       this.iconState = state;
       renderStatusIcon(this.iconEl, state);
@@ -492,9 +501,10 @@ export class ActivityLine {
     else if (state === "running") text = running ? runningLabel(running.name, running.rawArgs) : summary || "Thinking…";
     else text = summary || (this.reasoning.some((entry) => entry.text.trim()) ? "Thought" : "");
     this.summaryEl.setText(text);
-    this.stateEl.setText(state === "needs-you" ? "· needs you" : "");
+    this.stateEl.setText(state === "needs-you" ? "· needs you" : state === "running" && this.notice ? `· ${this.notice}` : "");
     const failed = failedCount(steps);
     this.failEl.setText(failed > 0 ? `· ${failed} failed` : "");
+    this.notRunEl.setText(notRun > 0 ? `· ${notRun} not run` : "");
     this.renderTime();
     // A finished turn with no tool call and no reasoning has nothing to show.
     const empty = this.finished && this.order.length === 0 && !this.reasoning.some((entry) => entry.text.trim());
@@ -503,15 +513,4 @@ export class ActivityLine {
   }
 }
 
-export function renderStatusIcon(el: HTMLElement, state: ActivityState | StepStatus): void {
-  el.empty();
-  el.removeClasses(["is-running", "is-needs-you", "is-done", "is-error"]);
-  el.addClass(`is-${state}`);
-  if (state === "running") {
-    el.createSpan({ cls: "agentic-chat-spinner" });
-    return;
-  }
-  setIcon(el, state === "needs-you" ? "hand" : state === "done" ? "check-circle-2" : "alert-circle");
-}
-
-export { formatShortElapsed };
+export { formatShortElapsed, renderStatusIcon };

@@ -13,6 +13,14 @@ export function stripPromptPreamble(prompt: string): string {
   return contextMatch ? prompt.slice(contextMatch[0].length).replace(FOCUS_HINT_LINE, "") : prompt;
 }
 
+/** A sent `/skill` run: the block, then the user's own words. The block may be cut off (a stored name). */
+const SKILL_INVOCATION = /^<skill name="([^"]+)"[\s\S]*?(?:\n<\/skill>|$)/;
+
+/** The skill's name and the user's words instead of the skill's XML. */
+export function readableSkillPrompt(prompt: string): string {
+  return prompt.replace(SKILL_INVOCATION, (_block, name: string) => `${name} `).trim();
+}
+
 /**
  * Derive a short session title from the first user prompt. Strips any attachment
  * preamble (`<context>…</context>` or the `<context unchanged …</context>` marker)
@@ -21,7 +29,7 @@ export function stripPromptPreamble(prompt: string): string {
  */
 export function deriveAutoName(firstMessage: string): string | undefined {
   const withoutContext = stripPromptPreamble(firstMessage);
-  const slashStripped = withoutContext.replace(/^\/(?:skill|template)\s+/, "");
+  const slashStripped = readableSkillPrompt(withoutContext).replace(/^\/(?:skill|template)\s+/, "");
   const condensed = slashStripped.replace(/\s+/g, " ").trim();
   if (!condensed) return undefined;
   const words = condensed.split(" ").slice(0, 8).join(" ");
