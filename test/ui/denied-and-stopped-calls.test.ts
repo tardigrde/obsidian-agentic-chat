@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
+import { replayMixedTurn, replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
 import { mountChatView, settle, type MountedChatView, type MountOptions } from "./support/mount-chat-view";
 import { shownNotices } from "./support/obsidian-dom";
 
@@ -153,6 +153,46 @@ describe("denied and stopped calls", () => {
     await sent;
     await ui.idle();
     expect(ui.root.textContent).toContain("The second answer.");
+  });
+
+  async function switchAwayAndBack(): Promise<void> {
+    ui.$<HTMLButtonElement>('[data-ac="tab-add"]')?.click();
+    await settle();
+    ui.$$<HTMLElement>('[data-ac="tab"]')[0]?.click();
+    await settle();
+  }
+
+  it("keeps the result of a call that was running across a tab switch", async () => {
+    const mixed = replayMixedTurn([{ id: "call-2", name: "write", args: { path: "Notes/new.md", content: "hello" } }, { text: "Writing it now." }]);
+    await mount([mixed, replayTextTurn("Done.")], { approve: undefined });
+    await waitingCard();
+    await switchAwayAndBack();
+    ui.$<HTMLButtonElement>('[data-ac="approval-allow"]')?.click();
+    await ui.idle();
+    expect(ui.app.vault.contentOf("Notes/new.md")).toBe("hello");
+    expect(notRunText()).toBe("");
+  });
+
+  it("gives the next message its own bubble after a redraw that landed inside a message", async () => {
+    await mount([]);
+    const transcript = (ui.view as unknown as {
+      transcript: {
+        beginAssistantMessage: () => void;
+        renderTranscript: (messages: unknown[]) => void;
+        finalizeBubble: (message: unknown) => void;
+        host: { isStreaming: () => boolean };
+      };
+    }).transcript;
+    const say = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] });
+    transcript.host.isStreaming = () => true;
+    transcript.beginAssistantMessage();
+    transcript.renderTranscript([{ role: "user", content: [{ type: "text", text: "go" }] }]);
+    transcript.finalizeBubble(say("First answer."));
+    transcript.beginAssistantMessage();
+    transcript.finalizeBubble(say("Second answer."));
+    await settle();
+    expect(ui.root.textContent).toContain("First answer.");
+    expect(ui.root.textContent).toContain("Second answer.");
   });
 
   it("shows a call a reload cut off as not run", async () => {

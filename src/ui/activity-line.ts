@@ -329,7 +329,7 @@ export class ActivityLine {
       const label = section.createDiv({ cls: "agentic-chat-step-section-label" });
       section.createEl("pre", { text: truncateText(result, 4_000) });
       step.result = { section, label, text: result };
-      if (syncStepResult(step)) this.syncExpandable(step);
+      syncStepResult(step);
     }
     this.syncExpandable(step);
     this.refresh();

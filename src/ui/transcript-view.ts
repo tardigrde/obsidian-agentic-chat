@@ -232,7 +232,7 @@ export class TranscriptView {
   /** message_start for an assistant message. */
   beginAssistantMessage(): void {
     // A redraw mid-run already mounted this message's bubble: keep it.
-    if (this.waitingBubble && this.waitingBubble === this.bubble) {
+    if (this.waitingBubble === this.bubble && this.bubble) {
       this.waitingBubble = null;
       return;
     }
@@ -407,8 +407,6 @@ export class TranscriptView {
 
   /** The turn waits for the model (a tab switch mid-run): mount the bubble its answer lands in. */
   private showWaiting(): void {
-    if (!this.activity) this.startTurn(true);
-    this.runStartedAt = performance.now();
     this.bubble = this.newBubble();
     this.bubble.beginThinking();
     this.waitingBubble = this.bubble;
@@ -558,6 +556,7 @@ export class TranscriptView {
   finalizeBubble(message: AgentMessage): void {
     const bubble = this.bubble;
     if (!bubble) return;
+    this.waitingBubble = null; // this message is over: the next one gets its own bubble
     this.applyAssistantMessage(bubble, message, { canRetry: true, live: true });
   }
 
@@ -576,6 +575,7 @@ export class TranscriptView {
     if (this.segmentBubbles.some((bubble) => bubble.hasText)) activity = this.openSegment();
     return new AssistantBubble(this.messagesEl, activity, {
       nextSegment: () => this.openSegment(),
+      segmentWith: (id) => this.turnSegments.find((segment) => segment.hasStep(id)),
       onRetry: () => this.host.retryLast(),
       onOpenExternalLink: (target) => void this.openRenderedExternalLink(target),
       onOpenNote: (path) => openVaultPath(this.host.app, path),

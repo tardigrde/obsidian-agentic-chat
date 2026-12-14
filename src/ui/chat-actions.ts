@@ -210,8 +210,10 @@ export class ChatActions {
   async restoreTabs(state: ViewTabState): Promise<void> {
     const tabs = this.deps.tabs();
     if (tabs.allTabs().length > 1 || this.deps.service().isStreaming()) return;
+    // Only files of the history list: the layout must not make any file a conversation.
+    const known = new Set((await this.deps.service().listSessions()).map((session) => session.path));
     let opened = 0;
-    for (const path of state.openTabs) {
+    for (const path of state.openTabs.filter((candidate) => known.has(candidate))) {
       try {
         if (opened === 0) await this.loadHere(path);
         else await tabs.addTabWith(() => this.loadHere(path));

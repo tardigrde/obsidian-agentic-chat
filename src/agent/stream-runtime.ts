@@ -361,21 +361,18 @@ export class AgentStreamRuntime {
       };
       const inner = this.streamSimpleFn(model, context, innerOptions);
       for await (const event of inner) {
-        // Classify the whole body (it can name a refused field late); show the short one.
-        const eventError = eventErrorMessage(event);
-        shortenEventError(event);
         buffered.push(event);
         if (isContentEvent(event) && !hadContent) {
           hadContent = true;
           report?.(undefined);
         }
-        if (hadContent) for (const held of buffered.splice(0)) outer.push(held as never);
+        const eventError = eventErrorMessage(event);
+        // Nothing classifies an attempt that showed content, so its error is cut on the way out.
+        if (hadContent) for (const held of buffered.splice(0)) outer.push(shortenEventError(held) as never);
         if (eventError !== undefined) errorMessage = eventError;
       }
       const result = await inner.result();
-      const fullError = resultErrorMessage(result, errorMessage);
-      if (result.errorMessage) result.errorMessage = shortProviderError(result.errorMessage);
-      return { kind: "result", buffered, hadContent, result, errorMessage: fullError, retryAfterMs };
+      return { kind: "result", buffered, hadContent, result, errorMessage: resultErrorMessage(result, errorMessage), retryAfterMs };
     } catch (error) {
       const classified = timeoutAbortAsTransient(classifyError(error), signal);
       return { kind: "threw", buffered, hadContent, classified, errorMessage: shortProviderError(classified.message), retryAfterMs };
@@ -434,8 +431,10 @@ export class AgentStreamRuntime {
     model: Model<Api>,
     signal?: AbortSignal,
   ): void {
-    for (const event of outcome.buffered) outer.push(event as never);
+    // Only now: the retry decision reads the whole body (it can name a refused field late).
+    for (const event of outcome.buffered) outer.push(shortenEventError(event) as never);
     if (outcome.kind === "result") {
+      if (outcome.result.errorMessage) outcome.result.errorMessage = shortProviderError(outcome.result.errorMessage);
       outer.end(outcome.result);
       return;
     }

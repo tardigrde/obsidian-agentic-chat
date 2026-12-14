@@ -51,7 +51,7 @@ to **Deny** under **Agent > Approval gates > Per-tool overrides**.
 ## Sessions and long chats
 
 Each chat is a session, saved as JSONL in the plugin folder. Your open tabs come
-back after a reload or an Obsidian restart. Up to five tabs sit in the header row; `+` opens a new one. A tab shows
+back after a reload or an Obsidian restart (a tab with no message is not kept). Up to five tabs sit in the header row; `+` opens a new one. A tab shows
 its number until you name it: double-click it (long-press on a phone), or use
 **Rename current tab**. `/new` starts a conversation in the current tab;
 `/sessions` browses, searches, reopens, renames, deletes (with confirmation), and

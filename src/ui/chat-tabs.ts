@@ -193,6 +193,7 @@ export class ChatTabs {
     this.tabs.push(tab);
     this.activeIndex = this.tabs.length - 1;
     this.restoreDraft();
+    this.deps.renderChips();
     try {
       await load(); // into the active tab, which is the new one
     } catch (error) {

@@ -12,9 +12,11 @@ export function shortProviderError(message: string): string {
   return text.length > MAX_PROVIDER_ERROR_CHARS ? `${text.slice(0, MAX_PROVIDER_ERROR_CHARS)}…` : text;
 }
 
-export function shortenEventError(event: unknown): void {
+/** Cuts the event's error in place and returns the event. */
+export function shortenEventError(event: unknown): unknown {
   const error = (event as { error?: { errorMessage?: unknown } } | null)?.error;
   if (typeof error?.errorMessage === "string") error.errorMessage = shortProviderError(error.errorMessage);
+  return event;
 }
 
 export function retryReason(classified: ClassifiedError): string {
@@ -23,5 +25,9 @@ export function retryReason(classified: ClassifiedError): string {
   if (status === 429) return "Rate limited (429)";
   if (status >= 500) return `Server error (${status})`;
   if (status >= 400) return `Request failed (${status})`;
-  return /timed out|timeout/i.test(classified.message) ? "No answer in time" : "Network error";
+  const text = classified.message;
+  if (/rate.?limit/i.test(text)) return "Rate limited";
+  if (/overload/i.test(text)) return "Server overloaded";
+  if (/timed out|timeout/i.test(text)) return "No answer in time";
+  return /network|fetch|socket|connection|ECONN|ENOTFOUND/i.test(text) ? "Network error" : "Temporary error";
 }

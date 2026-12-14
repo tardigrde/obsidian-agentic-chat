@@ -185,7 +185,9 @@ describe("AgentStreamRuntime", () => {
 
   it("says nothing about the retries of a request that is not the chat's own turn", async () => {
     const notices: Array<string | undefined> = [];
+    let calls = 0;
     const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
       const inner = stream();
       queueMicrotask(() => inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "503: Service Unavailable" } as never));
       return inner;
@@ -196,6 +198,33 @@ describe("AgentStreamRuntime", () => {
       for await (const _event of outer) void _event;
     });
     expect(notices).toEqual([]);
+    expect(calls).toBe(3);
+  });
+
+  // pi's error event carries the very message `result()` returns, so cutting it early cuts what is classified.
+  it("finds a refused field late in a long error body that arrives as an error event", async () => {
+    const sent: unknown[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, _context, options) => {
+      const inner = stream();
+      queueMicrotask(async () => {
+        const payload = (await options?.onPayload?.({ stream_options: {} }, model)) as Record<string, unknown>;
+        sent.push(payload);
+        if ("stream_options" in payload) {
+          const error = { role: "assistant", content: [], stopReason: "error", errorMessage: `400: ${"x".repeat(1_500)} Unsupported parameter: stream_options` };
+          inner.push({ type: "error", reason: "error", error } as never);
+          inner.end(error as never);
+          return;
+        }
+        inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      for await (const event of outer) void event;
+    });
+    expect(sent).toHaveLength(2);
   });
 
   it("keeps the status of an HTML error page and drops the page", async () => {

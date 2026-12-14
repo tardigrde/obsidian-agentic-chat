@@ -83,6 +83,19 @@ describe("history opens in a new tab", () => {
     expect(activePath(ui)).toBe(first);
   });
 
+  it("does not show the old tab's attachments on the tab a conversation opens in", async () => {
+    const ui = await mount();
+    const [first] = await twoConversations(ui);
+    const view = ui.view as unknown as { activeTab: { state: { attachments: string[] } }; renderChips: () => void };
+    view.activeTab.state.attachments.push("Notes/attached-here.md");
+    view.renderChips();
+    expect(transcript(ui)).toContain("attached-here");
+
+    await open(ui, first);
+
+    expect(transcript(ui)).not.toContain("attached-here");
+  });
+
   it("replaces the current tab when five tabs are open", async () => {
     const ui = await mount();
     const first = await say(ui, "question alpha");
@@ -128,5 +141,15 @@ describe("open tabs come back", () => {
     tabs(again)[0]?.click();
     await settle();
     expect(activePath(again)).toBe(first);
+  });
+
+  it("loads only conversations of its own list, not any file the layout names", async () => {
+    const ui = await mount();
+    const [first] = await twoConversations(ui);
+    await ui.adapter.write("Private/looks-like-a-session.md", await ui.adapter.read(first));
+
+    const again = await mount({ adapter: ui.adapter, state: { openTabs: ["Private/looks-like-a-session.md"], activeTab: 0 } });
+
+    expect(activePath(again)).not.toBe("Private/looks-like-a-session.md");
   });
 });
