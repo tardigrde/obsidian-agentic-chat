@@ -222,6 +222,9 @@ describe("chat timeline U4-A", function () {
     });
     expect(running).toEqual({ section: false, inActivity: true, running: true, stop: true });
     expect(await readLastTurnOrder()).toEqual(["step:Subagent", "text:PARENT-FREE I started th"]);
+    const headline = '[data-ac="activity"][data-ac-state="running"] .agentic-chat-activity-summary';
+    await expectUserSees(headline);
+    await expect($(headline)).toHaveText("Running 1 subagent");
 
     await releaseScriptedTurns();
     await waitForTranscript("SUB-END the explorer found two gaps.");

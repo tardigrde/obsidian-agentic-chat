@@ -239,7 +239,7 @@ describe("AgentStreamRuntime", () => {
       const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
       return outer.result();
     });
-    expect(message.errorMessage).toBe("openai-compatible API error (503): 503 (the server sent an HTML page)");
+    expect(message.errorMessage).toBe("openai-compatible API error (503) (the server sent an HTML page)");
   });
 
   it("sends nothing when the signal is already aborted (the spend cap stops a turn between model calls)", async () => {

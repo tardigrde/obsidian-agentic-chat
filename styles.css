@@ -1121,6 +1121,12 @@ body.is-mobile,
   display: block;
 }
 
+/* A stopped step with no call section has nothing to show: no grey bar. */
+.agentic-chat-step.is-open .agentic-chat-step-detail:empty,
+.agentic-chat-subagent-status:empty {
+  display: none;
+}
+
 .agentic-chat-step-detail pre {
   margin: var(--ac-space-1) 0 0;
   max-height: var(--ac-scroll-m);

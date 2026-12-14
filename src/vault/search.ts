@@ -114,7 +114,8 @@ function createLineMatcher(pattern: string, options: GrepOptions): (line: string
     } catch (error) {
       // The pattern comes from the model; surface a clear error instead of
       // letting a raw SyntaxError bubble out of the grep tool.
-      throw new Error(`Invalid regular expression: ${(error as Error).message}`, { cause: error });
+      const reason = (error as Error).message.replace(/^Invalid regular expression:\s*/, "");
+      throw new Error(`Invalid regular expression: ${reason}`, { cause: error });
     }
     return (line) => regex.test(line);
   }

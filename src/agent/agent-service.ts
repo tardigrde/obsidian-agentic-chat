@@ -250,14 +250,14 @@ export class AgentService {
       getMode: this.getMode,
       getResources: () => this.runtimeResources.current,
       buildStreamFn: () => this.streams.buildStreamFn(),
-      // Each child model call counts at once, so the spend cap stops a fan-out
-      // while it runs, not only after the dispatch returns (U4 #9).
+      // Each child model call counts at once, so the spend cap stops a running fan-out (U4 #9).
       recordUsage: (usage, dispatchId) => {
         this.sessionState.recordSubagentUsage(usage, dispatchId);
         this.recordSpend(usage.cost?.total ?? 0);
         this.enforceSpendCap();
       },
       getSessionPath: () => this.sessionManager.getActiveSessionPath(),
+      getMessages: () => this.getMessages(),
       // A call billed after its session was switched away reaches the ledger only: never the new session's total.
       recordLateUsage: (usage) => this.recordSpend(usage.cost?.total ?? 0),
       // A reply that crossed the cap still runs its tools: a subagent call starts no child (SC-1, #578).

@@ -6,6 +6,7 @@ import { lastIndex } from "../utils/last-index";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
+import { FOLDER_PREFIX } from "./autocomplete";
 import { stripContextPreamble } from "./composer-input";
 import type { ContextAttachment } from "./context-attachments";
 import { addCompactionResult, renderCompactionPanel } from "./info-panel-renderer";
@@ -25,12 +26,13 @@ import { renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta, truncateText } from "./format";
-import { parseSubagentReport, reportChildDetails } from "../agent/subagent-reports";
+import { isSubagentReportMessage, parseSubagentReport, reportChildDetails } from "../agent/subagent-reports";
+import { attachedPaths } from "../agent/prompt-context";
 import { stoppedChildDetails, unreportedStoppedChildren, type AgentProblem } from "../agent/agent-problems";
 import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openSystemUrl } from "../platform/system-browser";
-import { isPinnedToBottom } from "./scroll-pinning";
+import { ScrollPin } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { showErrorNotice } from "./notifications";
@@ -86,14 +88,18 @@ export class TranscriptView {
   // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
   private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string } | null = null;
   private runStartedAt: number | null = null;
-  private autoScrollPinned = true;
-  private userScrollIntent = false;
-  private userScrollIntentTimer: number | null = null;
+  /** Set while a redraw rebuilds the turn in flight: its activity keeps the turn's clock. */
+  private turnClock: number | undefined;
+  /** Notes attached to the turn's prompts: source chips, like the notes it read. */
+  private readonly attachedSources = new Set<string>();
+  private readonly pin: ScrollPin;
 
   constructor(
     private readonly messagesEl: HTMLElement,
     private readonly host: TranscriptViewHost,
-  ) {}
+  ) {
+    this.pin = new ScrollPin(messagesEl);
+  }
 
   /** agent_start: drop the previous run's bubble. */
   beginRun(): void {
@@ -123,6 +129,7 @@ export class TranscriptView {
     if (previous && !previous.hasRunningStep) previous.finish();
     const segment = new ActivityLine(this.messagesEl, {
       live: this.turnLive,
+      startedAt: this.turnClock,
       onOpenNote: (path) => openVaultPath(this.host.app, path),
       isFolder: (path) => isVaultFolder(this.host.app, path),
       onStopSubagentChild: (id) => this.host.abortSubagentChild(id),
@@ -148,7 +155,8 @@ export class TranscriptView {
     this.turnSegments = [];
     this.segmentBubbles = [];
     segments.forEach((segment, index) => segment.finish({ error: this.turnError && index === segments.length - 1 }));
-    const sources = new Set<string>(this.reportSources);
+    const sources = new Set<string>([...this.attachedSources, ...this.reportSources]);
+    this.attachedSources.clear();
     this.reportSources.clear();
     for (const segment of segments) for (const path of segment.sourcePaths) sources.add(path);
     const answer = [...this.turnBubbles].reverse().find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);
@@ -273,11 +281,21 @@ export class TranscriptView {
   /** message_end for a user message: skip the one this view already rendered. */
   endUserMessage(message: AgentMessage): void {
     if (this.renderSubagentReport(messageText(message), false)) return;
+    const attached = this.collectAttached(message);
     if (this.locallyRenderedUserMessages > 0) this.locallyRenderedUserMessages -= 1;
     else
-      this.renderUserMessage(stripContextPreamble(messageText(message)), [], undefined, {
+      this.renderUserMessage(stripContextPreamble(messageText(message)), attached, undefined, {
         historyImages: messageImages(message),
       });
+  }
+
+  /** The attachments a stored prompt names, for its label; the notes among them become sources. */
+  private collectAttached(message: AgentMessage): string[] {
+    return attachedPaths(messageText(message)).map(({ path, folder }) => {
+      if (folder) return `${FOLDER_PREFIX}${path}`;
+      this.attachedSources.add(path);
+      return path;
+    });
   }
 
   /** agent_end: settle a bubble that never got final text. */
@@ -294,8 +312,7 @@ export class TranscriptView {
 
   dispose(): void {
     this.resetSegments();
-    if (this.userScrollIntentTimer !== null) window.clearTimeout(this.userScrollIntentTimer);
-    this.userScrollIntentTimer = null;
+    this.pin.dispose();
   }
 
   /** Drop every bubble and activity segment (a redraw or the view closing). */
@@ -308,6 +325,7 @@ export class TranscriptView {
     this.turnSegments = [];
     this.bubble = null;
     this.textAfter = null;
+    this.attachedSources.clear();
   }
 
   /** The Compact card of the last redraw, for the `/compact` result line. */
@@ -353,6 +371,7 @@ export class TranscriptView {
     this.reportSources.clear();
     this.turnUsage = null;
     const toolResults = collectToolResults(messages);
+    const lastPrompt = (this.host.isStreaming?.() ?? false) ? lastIndex(messages, (message) => message.role === "user" && !isSubagentReportMessage(message)) : -1;
     const lastAssistant = lastIndex(messages, (message) => message.role === "assistant");
     let rendered = 0;
     this.compactionCard = null;
@@ -383,9 +402,11 @@ export class TranscriptView {
         // Hide the attachment <context> preamble so history reads like the
         // live transcript (which renders the user's text, not the prompt).
         // Vision attachments persist as image blocks — render them as thumbnails.
-        this.renderUserMessage(stripContextPreamble(messageText(message)), [], index, {
+        const attached = this.collectAttached(message);
+        this.renderUserMessage(stripContextPreamble(messageText(message)), attached, index, {
           historyImages: messageImages(message),
         });
+        if (index === lastPrompt) this.resumeClock(message);
         rendered += 1;
       } else if (message.role === "assistant") {
         this.renderAssistantMessage(message, toolResults, index === lastAssistant);
@@ -400,9 +421,17 @@ export class TranscriptView {
     // so the live steps that follow land in it.
     if (!(this.host.isStreaming?.() ?? false)) this.finishTurn();
     else if (!this.activity || messages.at(-1)?.role !== "assistant") this.showWaiting();
+    this.turnClock = undefined;
     placeSummary();
     if (rendered === 0) this.host.renderEmptyState();
     this.scrollToBottom();
+  }
+
+  private resumeClock(prompt: AgentMessage): void { // after a redraw mid-turn, the wait goes on from the prompt
+    const sentAt = (prompt as { timestamp?: number }).timestamp;
+    if (!sentAt) return;
+    this.turnClock = performance.now() - Math.max(0, Date.now() - sentAt);
+    this.runStartedAt = this.turnClock;
   }
 
   /** The turn waits for the model (a tab switch mid-run): mount the bubble its answer lands in. */
@@ -596,44 +625,15 @@ export class TranscriptView {
     return this.bubble;
   }
 
-  /**
-   * The scroll queued for the next frame: `none`, `follow` (only if still
-   * pinned to the bottom when the frame runs), or `force` (always). Calls in
-   * the same frame coalesce, and `force` wins over `follow`.
-   */
-  private scheduledScroll: ScheduledScroll = "none";
-
   markUserScrollIntent(): void {
-    this.userScrollIntent = true;
-    if (this.userScrollIntentTimer !== null) window.clearTimeout(this.userScrollIntentTimer);
-    this.userScrollIntentTimer = window.setTimeout(() => {
-      this.userScrollIntent = false;
-      this.userScrollIntentTimer = null;
-    }, 250);
+    this.pin.markUserScrollIntent();
   }
 
   updateScrollPinning(): void {
-    if (isPinnedToBottom(this.messagesEl)) {
-      this.autoScrollPinned = true;
-      return;
-    }
-    if (this.userScrollIntent) this.autoScrollPinned = false;
+    this.pin.update();
   }
 
   scrollToBottom(options: { force?: boolean } = {}): void {
-    if (!options.force && !this.autoScrollPinned) return;
-    const alreadyScheduled = this.scheduledScroll !== "none";
-    if (options.force) this.scheduledScroll = "force";
-    else if (!alreadyScheduled) this.scheduledScroll = "follow";
-    if (alreadyScheduled) return;
-    window.requestAnimationFrame(() => {
-      const force = this.scheduledScroll === "force";
-      this.scheduledScroll = "none";
-      if (!force && !this.autoScrollPinned) return;
-      this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
-      this.autoScrollPinned = isPinnedToBottom(this.messagesEl);
-    });
+    this.pin.scrollToBottom(options);
   }
 }
-
-type ScheduledScroll = "none" | "follow" | "force";

@@ -139,8 +139,9 @@ export class SubagentRegistry {
     this.activeStops.clear();
   }
 
-  /** A fresh child id (`sa-3`): short, so the model copies it reliably. */
-  nextChildId(): string {
+  /** A fresh, short child id (`sa-3`); `history` is the chat, whose ids a reload forgot. */
+  nextChildId(history = ""): string {
+    for (const [, used] of history.matchAll(/\bsa-(\d+)\b/g)) this.childCounter = Math.max(this.childCounter, Number(used));
     this.childCounter += 1;
     return `sa-${this.childCounter}`;
   }
@@ -225,12 +226,9 @@ export class SubagentRegistry {
 }
 
 /**
- * Persisted shape strips volatile live fields (`transcript`/`stopId`) to keep
- * JSONL bounded and redacts high-entropy secrets. Live `snapshot` retains
- * them for streaming UI; persisted `persistedSnapshot` is what lands in
- * `toolResult.details` for reload. Both shapes are accepted by
- * `subagentChildren`/`renderSubagentBody`. Allowlist prevents future volatile
- * fields from leaking.
+ * Persisted shape: redacted, and without the volatile live fields (`transcript`,
+ * `stopId`). It lands in `toolResult.details` for reload, with the child id and
+ * the "Open full report" link kept (U5 #13); an allowlist stops new live fields.
  */
 export function toPersistedChild(status: SubagentChildStatus): SubagentChildStatus {
   return {
@@ -240,7 +238,6 @@ export function toPersistedChild(status: SubagentChildStatus): SubagentChildStat
     ...(status.summary ? { summary: redactText(status.summary, { redactHighEntropy: true, maxLength: 9000 }) } : {}),
     ...(typeof status.durationMs === "number" ? { durationMs: status.durationMs } : {}),
     ...(status.usage ? { usage: status.usage } : {}),
-    // Kept on reload: the row's child id and its "Open full report" link (U5 #13).
     ...(status.childId ? { childId: String(status.childId).slice(0, 40) } : {}),
     ...(status.artifactId ? { artifactId: String(status.artifactId).slice(0, 120) } : {}),
     ...(status.timelineArtifactId ? { timelineArtifactId: String(status.timelineArtifactId).slice(0, 120) } : {}),
@@ -270,6 +267,7 @@ export interface SubagentToolDeps {
   spendCapReason?: () => string | undefined;
   /** How many children run at once; defaults to {@link DEFAULT_PARALLEL_SUBAGENTS}. */
   maxParallel?: () => number;
+  history?: () => string;
   /** Per-service registry. Omit only for standalone tools that need no external stop. */
   registry?: SubagentRegistry;
   /** Keeps a report longer than the inline cap in full, readable with the artifact tool. */
@@ -395,7 +393,7 @@ export function createSubagentTool(
       if (action === "stop") return stopResult(registry, params.id);
       const { agent, task, retained, subagent } = startable(params);
 
-      const childId = retained?.id ?? registry.nextChildId();
+      const childId = retained?.id ?? registry.nextChildId(deps.history?.());
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);
       const status: SubagentChildStatus = { agent, task, status: "running", childId, stopId: childId };
       registry.markRunning(childId, status);

@@ -45,7 +45,7 @@ describe("grepContent", () => {
   });
 
   it("throws a clear error for an invalid regex instead of a raw SyntaxError", () => {
-    expect(() => grepContent("note.md", content, "(", { regex: true })).toThrow(/Invalid regular expression/);
+    expect(() => grepContent("note.md", content, "(", { regex: true })).toThrow(/^Invalid regular expression: (?!Invalid regular expression)/);
   });
 });
 
