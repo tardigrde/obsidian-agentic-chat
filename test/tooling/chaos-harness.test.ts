@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeOpenAICompatibleApiBaseUrl } from "../../src/llm/models";
 import { splitBatchArgs } from "../../scripts/chaos/batch-args";
 import { checkQuestion } from "../../scripts/chaos/check-question";
 import { explorerUserPrompt, loopVerdict, parseExplorerDecision, type Observation } from "../../scripts/chaos/explorer-core";
@@ -35,6 +36,16 @@ describe("provider preflight (H5)", () => {
   it("asks the endpoint the plugin will use", () => {
     expect(preflightRequest("https://x.test/v1/", "m").url).toBe("https://x.test/v1/chat/completions");
     expect(preflightRequest("https://x.test/v1/responses", "m").url).toBe("https://x.test/v1/responses");
+    // A bare OpenWebUI root gets /api, as in the plugin.
+    expect(preflightRequest("https://x.test", "m").url).toBe("https://x.test/api/chat/completions");
+  });
+
+  it("builds the same root as the plugin", () => {
+    for (const base of ["https://x.test", "https://x.test/", "https://x.test/api", "https://x.test/v1/chat/completions", "https://x.test/v1/responses", "https://x.test/chat/completions"]) {
+      const format = /\/responses\/?$/.test(base) ? "responses" : "chat-completions";
+      const path = format === "responses" ? "responses" : "chat/completions";
+      expect(preflightRequest(base, "m").url, base).toBe(`${normalizeOpenAICompatibleApiBaseUrl(base, format)}/${path}`);
+    }
   });
 
   it("stops at once on a wrong endpoint, and retries an overloaded one", async () => {
