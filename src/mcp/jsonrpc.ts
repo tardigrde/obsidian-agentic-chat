@@ -58,15 +58,34 @@ export class McpSseResponseIncompleteError extends Error {
 
 /** The JSON-RPC error object in a body, or undefined when the body is not one. */
 export function parseJsonRpcErrorBody(text: string): JsonRpcFailure["error"] | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text || "");
-  } catch {
-    return undefined;
+  // Some servers frame an HTTP error as SSE, like any other answer.
+  const bodies = /^\s*(event|data|id):/.test(text) ? sseEvents(text).map((event) => event.data) : [text];
+  for (const body of bodies) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body || "");
+    } catch {
+      continue;
+    }
+    const record = asRecord(parsed);
+    if (record.error && typeof record.error === "object") return record.error;
   }
-  const record = asRecord(parsed);
-  if (record.error && typeof record.error === "object") return record.error;
   return undefined;
+}
+
+/** The events of an SSE body, with the `data` lines of each joined. */
+function sseEvents(text: string): Array<{ id: string | undefined; data: string }> {
+  return text.split(/\r?\n\r?\n+/).map((event) => {
+    const lines = event.split(/\r?\n/);
+    return {
+      id: lines.find((line) => line.startsWith("id:"))?.slice(3).trimStart(),
+      data: lines
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trimStart())
+        .join("\n")
+        .trim(),
+    };
+  });
 }
 
 export function parseJsonRpcResponse<T>(response: WebHttpResponse, id: number): JsonRpcResponse<T> {
@@ -82,15 +101,8 @@ function parseJsonBodyOrSse(text: string, contentType: string, id: number): unkn
     return JSON.parse(text || "{}");
   }
   let lastEventId: string | undefined;
-  for (const event of text.split(/\r?\n\r?\n+/)) {
-    const lines = event.split(/\r?\n/);
-    const eventId = lines.find((line) => line.startsWith("id:"))?.slice(3).trimStart();
+  for (const { id: eventId, data } of sseEvents(text)) {
     if (eventId) lastEventId = eventId;
-    const data = lines
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5).trimStart())
-      .join("\n")
-      .trim();
     if (!data) continue;
     let parsed: unknown;
     try {

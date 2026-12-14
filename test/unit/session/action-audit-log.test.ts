@@ -175,6 +175,19 @@ describe("AgentActionAuditRecorder", () => {
     expect(redacted.content).toBe("[content 14 chars]");
   });
 
+  it("keeps a URL password and token out of the egress target of an audit event", () => {
+    for (const toolName of ["fetch_url", "download_file"]) {
+      const event = buildApprovalAuditEvent({
+        decision: "approved",
+        toolCallId: "call-url",
+        toolName,
+        args: { url: "https://someuser:secretword99@example.com/a?token=abc123", path: "a.bin" },
+      });
+
+      expect(event.egress).toEqual({ kind: "web", target: "https://example.com/a" });
+    }
+  });
+
   it("leaves an unknown tool without touched files or a diff summary", () => {
     expect(touchedFilesForTool("create_skill", { name: "my-skill" })).toEqual([]);
     expect(diffSummaryForTool("create_skill", { name: "my-skill", body: "# Body" })).toBeUndefined();

@@ -372,6 +372,25 @@ describe("McpHttpClient", () => {
     expect(protocols).toEqual(["2025-11-25", "2025-06-18"]);
   });
 
+  it("falls back to an older protocol version when the HTTP 400 rejection is framed as SSE", async () => {
+    const protocols: string[] = [];
+    const fetcher: WebFetcher = async (request) => {
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string; params?: { protocolVersion?: string } };
+      if (body.method === "initialize") {
+        protocols.push(body.params?.protocolVersion ?? "");
+        if (protocols.length === 1) {
+          const error = { jsonrpc: "2.0", id: body.id, error: { code: -32602, message: "Unsupported protocol version: 2025-11-25" } };
+          return { status: 400, text: `event: message\ndata: ${JSON.stringify(error)}\n\n`, headers: { "content-type": "text/event-stream" } };
+        }
+        return jsonRpc(body.id ?? 0, { protocolVersion: body.params?.protocolVersion });
+      }
+      return { status: 202, text: "", headers: {} };
+    };
+
+    await expect(new McpHttpClient({ server: server(), fetcher }).initialize()).resolves.toMatchObject({ protocolVersion: "2025-06-18" });
+    expect(protocols).toEqual(["2025-11-25", "2025-06-18"]);
+  });
+
   it("opens the standalone SSE stream when a request is accepted asynchronously", async () => {
     const requests: WebHttpRequest[] = [];
     const fetcher = queuedFetcher(

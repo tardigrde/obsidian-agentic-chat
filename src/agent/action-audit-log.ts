@@ -3,6 +3,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ObsidianSessionManager } from "../session/session-manager";
 import { redactValue } from "../privacy/redaction";
 import type { UndoEntry } from "./undo";
+import { noticeSafeUrl } from "../utils/url";
 import type {
   ActionAuditApprovalEvent,
   ActionAuditCheckpointEvent,
@@ -245,7 +246,7 @@ function diffSummaryForRename(raw: Record<string, unknown>, path: string | undef
 
 function egressForTool(toolName: string, args: unknown): ActionAuditEgress | undefined {
   if (toolName === "web_search") return { kind: "web", target: stringField(args, "query") };
-  if (toolName === "fetch_url" || toolName === "download_file") return { kind: "web", target: stringField(args, "url") };
+  if (toolName === "fetch_url" || toolName === "download_file") return { kind: "web", target: urlField(args, "url") };
   if (toolName.startsWith("mcp__")) return { kind: "mcp", target: toolName.split("__")[1] };
   return undefined;
 }
@@ -266,6 +267,12 @@ function stringField(value: unknown, key: string): string | undefined {
   if (!value || typeof value !== "object") return undefined;
   const raw = (value as Record<string, unknown>)[key];
   return typeof raw === "string" ? truncateString(raw) : undefined;
+}
+
+/** A URL argument as the audit keeps it: no userinfo, query, or hash, which can carry secrets. */
+function urlField(value: unknown, key: string): string | undefined {
+  const url = stringField(value, key);
+  return url === undefined ? undefined : noticeSafeUrl(url);
 }
 
 export function normalizePath(path: string): string {

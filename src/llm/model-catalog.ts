@@ -164,15 +164,17 @@ interface ModelListItem {
 
 /**
  * Parse one `/models` response body. Returns `null` when the body itself is
- * malformed; returns `[]` when it has no model list. Both callers treat `null`
+ * malformed (or no row is valid); returns `[]` when it has no model list. Both callers treat `null`
  * the same way they treated a failed shape check before this helper existed.
  */
 export function parseModelsPayload(data: unknown): ParsedModel[] | null {
   if (typeof data !== "object" || data === null) return null;
   if (!("data" in data) || data.data === undefined) return [];
   const rows = data.data;
-  if (!Array.isArray(rows) || !rows.every(isModelListItem)) return null;
-  return rows.map(parseModel);
+  if (!Array.isArray(rows)) return null;
+  // One bad row does not discard the catalog; a body with only bad rows is malformed.
+  const valid = rows.filter(isModelListItem);
+  return rows.length > 0 && valid.length === 0 ? null : valid.map(parseModel);
 }
 
 function isModelListItem(value: unknown): value is ModelListItem {

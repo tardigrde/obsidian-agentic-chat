@@ -187,7 +187,8 @@ export async function waitForCatalogFetchForTests(): Promise<void> {
 }
 
 function findInCache(cache: PricingCache, provider: string, modelId: string): CompactModelInfo | undefined {
-  if (cache.models[modelId]) return cache.models[modelId];
+  // Own keys only: a model id such as "constructor" is not a catalog row.
+  if (Object.prototype.hasOwnProperty.call(cache.models, modelId)) return cache.models[modelId];
 
   // For openai-compatible, try suffix match (e.g. "gpt-4o" → "openai/gpt-4o").
   // Only trust an unambiguous match: if several providers share the suffix we

@@ -300,6 +300,15 @@ describe("vault_inspect", () => {
     expect(properties.text).toContain('"status": "active"');
   });
 
+  it("searches a folder whose stored spelling is NFD when the call spells it NFC", async () => {
+    const stored = "Café".normalize("NFD");
+    const app = makeApp({ files: { [`${stored}/Needle.md`]: { content: "a needle" } } });
+
+    const { details } = await run(getDefaultTool(app, "vault_inspect"), { action: "search", query: "needle", path: "Café".normalize("NFC") });
+
+    expect(details).toMatchObject({ fileCount: 1, contentCount: 1 });
+  });
+
   it("says a file is a file, not folder-not-found, when listing a file", async () => {
     const app = makeApp({ files: { "Note.md": { content: "x\n" } } });
     const tool = createVaultTools(app).find((t) => t.name === "vault_inspect")!;
@@ -762,6 +771,19 @@ describe("read — dedup + size guardrail", () => {
     const read = createVaultTools(app).find((t) => t.name === "read")!;
     expect((await run(read, { path: "Old/napl\u00f3.md" })).text).toContain("kert");
     expect((await run(read, { path: "Notes/plan.constructor" })).text).toContain("plain text");
+  });
+
+  it("serves the text again after an edit was refused before the card", async () => {
+    const app = makeApp({ files: { "Note.md": { content: "hello world" } } });
+    const tools = createVaultTools(app, undefined, new ReadMemo());
+    const read = tools.find((t) => t.name === "read")!;
+    const edit = tools.find((t) => t.name === "edit") as PrecheckableTool;
+    await run(read, { path: "Note.md" });
+    // The refusal tells the model to read the file again, so the read must give the text.
+    await expect(edit.precheck!({ path: "Note.md", edits: [{ oldText: "nope", newText: "x" }] })).resolves.toMatch(/Read the file again/);
+    const again = await run(read, { path: "Note.md" });
+    expect(again.details.deduplicated).toBeFalsy();
+    expect(again.text).toContain("hello world");
   });
 
   it("returns content on the first read, a pointer on the second identical read", async () => {
