@@ -56,10 +56,13 @@ export class McpSseResponseIncompleteError extends Error {
   }
 }
 
+/** A body that starts like an SSE stream, whatever its content type says. */
+const SSE_FRAMING = /^\s*(event|data|id):/;
+
 /** The JSON-RPC error object in a body, or undefined when the body is not one. */
 export function parseJsonRpcErrorBody(text: string): JsonRpcFailure["error"] | undefined {
   // Some servers frame an HTTP error as SSE, like any other answer.
-  const bodies = /^\s*(event|data|id):/.test(text) ? sseEvents(text).map((event) => event.data) : [text];
+  const bodies = SSE_FRAMING.test(text) ? sseEvents(text).map((event) => event.data) : [text];
   for (const body of bodies) {
     let parsed: unknown;
     try {
@@ -97,7 +100,7 @@ export function parseJsonRpcResponse<T>(response: WebHttpResponse, id: number): 
 }
 
 function parseJsonBodyOrSse(text: string, contentType: string, id: number): unknown {
-  if (!/text\/event-stream/i.test(contentType) && !text.trimStart().startsWith("data:")) {
+  if (!/text\/event-stream/i.test(contentType) && !SSE_FRAMING.test(text)) {
     return JSON.parse(text || "{}");
   }
   let lastEventId: string | undefined;
@@ -113,6 +116,8 @@ function parseJsonBodyOrSse(text: string, contentType: string, id: number): unkn
     }
     const record = asRecord(parsed);
     if (record.id === id || record.id === String(id)) return parsed;
+    // A server that could not read the request id answers its error without one.
+    if (record.error && (record.id === null || record.id === undefined)) return parsed;
   }
   throw new McpSseResponseIncompleteError(lastEventId);
 }

@@ -168,5 +168,23 @@
     "old": "entry.from.toLowerCase() !== entry.to.toLowerCase() && ",
     "new": "",
     "fix": "1.3.0 hunt review"
+  },
+  {
+    "id": "EDIT-precheck-refusal-keeps-read-memo",
+    "claim": "NONE",
+    "fix": "rc.2 manual test (W10)",
+    "bug": "an edit refused before the card says \"read the file again\", and the read answers \"already read\"",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "if (result.failed.length > 0) memo?.invalidate(file.path);",
+    "new": ""
+  },
+  {
+    "id": "SEARCH-folder-nfd-misses",
+    "claim": "NONE",
+    "fix": "1.3.0 review (W13b)",
+    "bug": "a folder search finds nothing when the stored folder name is NFD",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "const target = path.normalize(\"NFC\");",
+    "new": "const target = path;"
   }
 ]

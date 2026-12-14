@@ -14,5 +14,14 @@
     "path": "src/utils/host-policy.ts",
     "old": "if (parsed.protocol === \"http:\" && !isLoopbackHost(parsed.hostname)) {",
     "new": "if (parsed.protocol === \"http:\" && !isLoopbackHost(parsed.hostname) && parsed.port === \"\") {"
+  },
+  {
+    "id": "MCP-sse-error-without-id",
+    "claim": "NONE",
+    "fix": "rc.2 batch review",
+    "bug": "an SSE-framed rejection with no request id gives no protocol fallback",
+    "path": "src/mcp/jsonrpc.ts",
+    "old": "if (record.error && (record.id === null || record.id === undefined)) return parsed;",
+    "new": ""
   }
 ]

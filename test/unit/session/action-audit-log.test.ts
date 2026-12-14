@@ -185,6 +185,7 @@ describe("AgentActionAuditRecorder", () => {
       });
 
       expect(event.egress).toEqual({ kind: "web", target: "https://example.com/a" });
+      expect(JSON.stringify(event)).not.toContain("secretword99");
     }
   });
 

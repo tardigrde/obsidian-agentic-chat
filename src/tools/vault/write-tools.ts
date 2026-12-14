@@ -105,13 +105,12 @@ export function createEditTool(
         const content = await app.vault.cachedRead(file);
         if (looksBinary(content)) return binaryWriteError(path, null).message;
         const result = applyExactEditsPartial(content, edits as Parameters<typeof applyExactEditsPartial>[1]);
-        if (result.failed.length === 0) return null;
         // The refusal says "read the file again", so that read must give the text.
-        memo?.invalidate(file.path);
+        if (result.failed.length > 0) memo?.invalidate(file.path);
         // A batch that only partly applies refuses whole: the approval card carries
         // no diff for it, so the user cannot review a partial change (V2).
         // The reason names no file text (the edit result's "closest line" hints quote the note).
-        return editBatchRefusal(path, edits.length, result);
+        return result.failed.length > 0 ? editBatchRefusal(path, edits.length, result) : null;
       } catch (error) {
         return errorMessage(error);
       }

@@ -116,10 +116,13 @@ describe("model catalog from an older release (U4 #6)", () => {
     expect(buildModel(config("deepseek/deepseek-v4-pro")).input).toEqual(["text"]);
   });
 
-  it("a model id that is an Object member name has no catalog row", () => {
+  it("a model id that is an Object member name has no catalog row", async () => {
+    // A miss asks for a refresh: answer it, so no fetch outlives the test.
+    requestUrl.mockResolvedValue({ status: 503, text: "{}" });
     seedPricingCacheForTests({});
     expect(findCatalogModel("openrouter", "constructor")).toBeUndefined();
     expect(isPricingUnknown("openrouter", "toString")).toBe(true);
+    await waitForCatalogFetchForTests();
   });
 
   it("a version 3 file is outdated after the default-effort bump (#593 B10)", async () => {

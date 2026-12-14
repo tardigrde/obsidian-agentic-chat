@@ -54,5 +54,23 @@
     "path": "src/agent/prompt-context.ts",
     "old": "const SECTION_STARTS = [`${CONTEXT_OPENING}\\n\\n`, SECTION_SEPARATOR];",
     "new": "const SECTION_STARTS = [`${CONTEXT_OPENING}\\n\\n`];"
+  },
+  {
+    "id": "AUDIT-egress-keeps-url-password",
+    "claim": "NONE",
+    "fix": "rc.2 manual test (W9)",
+    "bug": "the action audit stores a fetched URL with its password and query token",
+    "path": "src/agent/action-audit-log.ts",
+    "old": "return { kind: \"web\", target: urlField(args, \"url\") };",
+    "new": "return { kind: \"web\", target: stringField(args, \"url\") };"
+  },
+  {
+    "id": "REDACT-url-userinfo-kept",
+    "claim": "NONE",
+    "fix": "rc.2 manual test (W9)",
+    "bug": "redacted text keeps the password of a URL, so the audit args store it",
+    "path": "src/privacy/redaction.ts",
+    "old": "    .replace(URL_USERINFO_PATTERN, `$1${REDACTED_VALUE}@`)\n",
+    "new": ""
   }
 ]

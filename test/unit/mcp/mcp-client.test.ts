@@ -391,6 +391,20 @@ describe("McpHttpClient", () => {
     expect(protocols).toEqual(["2025-11-25", "2025-06-18"]);
   });
 
+  it("reads an SSE-framed rejection with no content type and no request id", async () => {
+    let inits = 0;
+    const fetcher: WebFetcher = async (request) => {
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string; params?: { protocolVersion?: string } };
+      if (body.method !== "initialize") return { status: 202, text: "", headers: {} };
+      inits += 1;
+      if (inits > 1) return jsonRpc(body.id ?? 0, { protocolVersion: body.params?.protocolVersion });
+      const error = { jsonrpc: "2.0", id: null, error: { code: -32602, message: "Unsupported protocol version: 2025-11-25" } };
+      return { status: 400, text: `event: message\ndata: ${JSON.stringify(error)}\n\n`, headers: {} };
+    };
+
+    await expect(new McpHttpClient({ server: server(), fetcher }).initialize()).resolves.toMatchObject({ protocolVersion: "2025-06-18" });
+  });
+
   it("opens the standalone SSE stream when a request is accepted asynchronously", async () => {
     const requests: WebHttpRequest[] = [];
     const fetcher = queuedFetcher(
