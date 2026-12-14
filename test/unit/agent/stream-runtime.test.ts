@@ -177,10 +177,25 @@ describe("AgentStreamRuntime", () => {
     const notices: Array<string | undefined> = [];
     const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn, onRetryStatus: (notice) => notices.push(notice) });
     await withFakeClock(async () => {
-      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      const outer = await runtime.buildStreamFn({ reportRetries: true })(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
       for await (const event of outer) void event;
     });
     expect(notices).toEqual(["Server error (503), retry 1 of 2", "Server error (503), retry 2 of 2", undefined]);
+  });
+
+  it("says nothing about the retries of a request that is not the chat's own turn", async () => {
+    const notices: Array<string | undefined> = [];
+    const streamSimpleFn: StreamSimpleFn = () => {
+      const inner = stream();
+      queueMicrotask(() => inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "503: Service Unavailable" } as never));
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn, onRetryStatus: (notice) => notices.push(notice) });
+    await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k", maxRetries: 2 });
+      for await (const _event of outer) void _event;
+    });
+    expect(notices).toEqual([]);
   });
 
   it("keeps the status of an HTML error page and drops the page", async () => {

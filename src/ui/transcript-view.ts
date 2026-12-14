@@ -399,15 +399,15 @@ export class TranscriptView {
     // A turn still in flight (a tab switch mid-run) keeps its activity open,
     // so the live steps that follow land in it.
     if (!(this.host.isStreaming?.() ?? false)) this.finishTurn();
-    else if (!this.activity) this.showWaiting();
+    else if (!this.activity || messages.at(-1)?.role !== "assistant") this.showWaiting();
     placeSummary();
     if (rendered === 0) this.host.renderEmptyState();
     this.scrollToBottom();
   }
 
-  /** A turn with no step yet (a tab switch while the request waits): put its Thinking line back. */
+  /** The turn waits for the model (a tab switch mid-run): mount the bubble its answer lands in. */
   private showWaiting(): void {
-    this.startTurn(true);
+    if (!this.activity) this.startTurn(true);
     this.runStartedAt = performance.now();
     this.bubble = this.newBubble();
     this.bubble.beginThinking();

@@ -185,7 +185,7 @@ export class ChatTabs {
    * (that would leave an empty conversation in history). A failed load closes
    * the tab again and rethrows.
    */
-  async addTabWith(load: (tab: ChatTab) => Promise<void>): Promise<void> {
+  async addTabWith(load: () => Promise<void>): Promise<void> {
     this.deps.endEditing();
     this.parkDraft();
     const previous = this.activeTab;
@@ -194,7 +194,7 @@ export class ChatTabs {
     this.activeIndex = this.tabs.length - 1;
     this.restoreDraft();
     try {
-      await load(tab);
+      await load(); // into the active tab, which is the new one
     } catch (error) {
       const failed = this.tabs.indexOf(tab);
       if (failed >= 0) {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { replayTextTurn } from "../../src/agent/replay-stream";
 import type { AgentService } from "../../src/agent/agent-service";
 import { mountChatView, settle, type MountedChatView } from "./support/mount-chat-view";
+import { shownNotices } from "./support/obsidian-dom";
 
 /** SESS-11 (history opens in a new tab) and SESS-12 (tabs come back). */
 
@@ -10,6 +11,7 @@ const views: MountedChatView[] = [];
 afterEach(async () => {
   for (const view of views.splice(0).reverse()) await view.close();
   document.body.empty();
+  shownNotices.length = 0;
 });
 
 type Internals = {
@@ -88,21 +90,22 @@ describe("history opens in a new tab", () => {
       ui.$<HTMLButtonElement>('[data-ac="tab-add"]')?.click();
       await settle();
     }
+    // The fifth tab holds a conversation, so it is not reused; then no tab holds the first one.
     await say(ui, "question beta");
-    // Tab 1 holds the first conversation, so open one that no tab holds.
-    await ui.send("/new");
-    await settle();
     tabs(ui)[0]?.click();
     await settle();
     await ui.send("/new");
     await settle();
     tabs(ui)[4]?.click();
     await settle();
+    expect(shownNotices).toHaveLength(0);
 
     await open(ui, first);
 
     expect(tabs(ui)).toHaveLength(5);
+    expect(activeIndex(ui)).toBe(4);
     expect(activePath(ui)).toBe(first);
+    expect(shownNotices).toContain("5 tabs are open, so this conversation replaced the current one.");
   });
 });
 

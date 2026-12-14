@@ -8,6 +8,12 @@ export interface StepResult {
   text: string;
 }
 
+/** A denied or stopped row is painted as "not run", never as an error. */
+export function syncRowState(step: { status: string; declined?: boolean; row: HTMLElement }): void {
+  step.row.toggleClass("is-declined", step.declined === true);
+  step.row.toggleClass("is-error", step.status === "error" && !step.declined);
+}
+
 /**
  * A denied or stopped call is no error: no "Error" label, and no canned stop
  * text. Returns true when the result section was removed.

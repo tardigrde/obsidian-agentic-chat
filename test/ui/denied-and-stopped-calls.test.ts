@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
 import { mountChatView, settle, type MountedChatView, type MountOptions } from "./support/mount-chat-view";
+import { shownNotices } from "./support/obsidian-dom";
 
 /** Behavior of the last polish before v1.0.0 (chaos findings). */
 
@@ -85,6 +86,18 @@ describe("denied and stopped calls", () => {
     ui.$<HTMLButtonElement>('[data-ac="stop"]')?.click();
     await ui.idle();
     expect(ui.$$(".agentic-chat-info-error")).toHaveLength(0);
+    expect(shownNotices).toContain("Can't switch mode while the agent is responding.");
+  });
+
+  it("does not paint a denied or stopped row as an error", async () => {
+    await mount([write], { approve: undefined });
+    await waitingCard();
+    ui.$<HTMLButtonElement>('[data-ac="stop"]')?.click();
+    await ui.idle();
+    const row = ui.$('[data-ac="step"]');
+    expect(row?.classList.contains("is-declined")).toBe(true);
+    expect(row?.classList.contains("is-error")).toBe(false);
+    expect(row?.querySelector(".agentic-chat-status-icon")?.classList.contains("is-partial")).toBe(true);
   });
 
   const headline = () => ui.$('[data-ac="activity"]');
@@ -123,6 +136,34 @@ describe("denied and stopped calls", () => {
     await sent;
     await ui.idle();
     expect(ui.$$('[data-ac="thought"].is-empty:not(.is-done)')).toHaveLength(0);
+  });
+
+  it("keeps the waiting line and the answer after a tab switch that lands between two steps", async () => {
+    const held = holds();
+    const read = replayToolCallTurn("call-r", "read", { path: "Notes/missing.md" });
+    await mount([read, { ...replayTextTurn("The second answer."), hold: true }], { waitForRelease: held.wait });
+    const sent = ui.send("read it");
+    await settle();
+    ui.$<HTMLButtonElement>('[data-ac="tab-add"]')?.click();
+    await settle();
+    ui.$$<HTMLElement>('[data-ac="tab"]')[0]?.click();
+    await settle();
+    expect(ui.$('[data-ac="thought"]')).not.toBeNull();
+    await held.release();
+    await sent;
+    await ui.idle();
+    expect(ui.root.textContent).toContain("The second answer.");
+  });
+
+  it("shows a call a reload cut off as not run", async () => {
+    await mount([]);
+    const transcript = (ui.view as unknown as { transcript: { renderTranscript: (messages: unknown[]) => void } }).transcript;
+    transcript.renderTranscript([
+      { role: "user", content: [{ type: "text", text: "create a note" }] },
+      { role: "assistant", content: [{ type: "toolCall", id: "c-1", name: "write", arguments: { path: "a.md", content: "x" } }] },
+    ]);
+    expect(notRunText()).toBe("· 1 not run");
+    expect(headline()?.getAttribute("data-ac-state")).toBe("partial");
   });
 
   it("still counts a call that failed", async () => {

@@ -2,7 +2,7 @@ import { setIcon } from "obsidian";
 import { isDeclinedRecord, type ApprovalRecord } from "../agent/approval-outcomes";
 import { isDeniedOrStoppedResult } from "../agent/denied-results";
 import { renderStatusIcon, type ActivityState } from "./status-icon";
-import { APPROVAL_RECORD_TEXT, syncStepResult, type StepResult } from "./step-result";
+import { APPROVAL_RECORD_TEXT, syncRowState, syncStepResult, type StepResult } from "./step-result";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText } from "./assistant-markdown";
 import { callPath, formatElapsed, formatShortElapsed, HIDE_RESULT_TOOLS, safeJson, truncateText } from "./format";
@@ -306,7 +306,7 @@ export class ActivityLine {
     }
     step.status = failed ? "error" : "done";
     step.row.removeClass("is-running");
-    step.row.addClass(failed ? "is-error" : "is-done");
+    if (!failed) step.row.addClass("is-done");
     step.row.setAttribute("data-ac-state", step.status);
     if (this.options.live) step.time.setText(formatElapsed(performance.now() - step.startedAt));
     this.syncStepIcon(step);
@@ -358,7 +358,6 @@ export class ActivityLine {
         step.status = "error";
         step.declined = true;
         step.row.removeClass("is-running");
-        step.row.addClass("is-error");
         step.row.setAttribute("data-ac-state", "error");
         this.syncStepIcon(step);
       }
@@ -395,6 +394,7 @@ export class ActivityLine {
     line.toggleClass("is-denied", isDeclinedRecord(outcome));
     // A typed deny reason replaces the result text, so the card's outcome counts too.
     if (isDeclinedRecord(outcome)) step.declined = true;
+    this.syncStepIcon(step);
     if (syncStepResult(step)) this.syncExpandable(step);
     this.refresh();
   }
@@ -472,9 +472,9 @@ export class ActivityLine {
   }
 
   private syncStepIcon(step: StepEntry): void {
+    syncRowState(step);
     // A subagent row's icon follows its child, which outlives the dispatch call.
-    if (this.childViews.has(step.id)) return;
-    renderStatusIcon(step.icon, step.status === "running" ? "running" : step.status);
+    if (!this.childViews.has(step.id)) renderStatusIcon(step.icon, step.declined ? "partial" : step.status);
   }
 
   private renderTime(): void {

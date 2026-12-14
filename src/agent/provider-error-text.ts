@@ -18,7 +18,8 @@ export function shortenEventError(event: unknown): void {
 }
 
 export function retryReason(classified: ClassifiedError): string {
-  const status = classified.status ?? Number(/\b([45]\d{2})\b/.exec(classified.message)?.[1]);
+  // A leading status only: a number inside the text ("after 500 ms") is not one.
+  const status = classified.status ?? Number(/^\s*([45]\d{2})\b/.exec(classified.message)?.[1]);
   if (status === 429) return "Rate limited (429)";
   if (status >= 500) return `Server error (${status})`;
   if (status >= 400) return `Request failed (${status})`;

@@ -55,8 +55,8 @@ back after a reload or an Obsidian restart. Up to five tabs sit in the header ro
 its number until you name it: double-click it (long-press on a phone), or use
 **Rename current tab**. `/new` starts a conversation in the current tab;
 `/sessions` browses, searches, reopens, renames, deletes (with confirmation), and
-clears sessions. A session you reopen gets its own tab. With five tabs open, it
-replaces the current tab.
+clears sessions. A session you reopen gets its own tab; if a tab already has it, the view switches there, and an empty tab is
+reused. With five tabs open, it replaces the current tab.
 
 Known limit: rename a session in its own tab. If two tabs have the same session
 open and you rename it in the other tab while the open tab is sending, the newest
