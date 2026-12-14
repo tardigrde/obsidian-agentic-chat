@@ -136,6 +136,11 @@ describe("parseModelsPayload", () => {
     expect(rows?.map((row) => row.id)).toEqual(["keep/me", "also/kept"]);
   });
 
+  it("drops only the bad row of a catalog, and calls a catalog of only bad rows malformed", () => {
+    expect(parseModelsPayload({ data: [{ id: "keep/me" }, { name: "no id" }, null] })?.map((row) => row.id)).toEqual(["keep/me"]);
+    expect(parseModelsPayload({ data: [{ name: "no id" }] })).toBeNull();
+  });
+
   it("catalog prices are never negative or non-finite", () => {
     const rows = parseModelsPayload({
       data: [{ id: "m", pricing: { prompt: "-1", completion: "1e307" } }],

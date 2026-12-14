@@ -83,6 +83,14 @@ function normalizeSearchKind(kind: string | undefined): SearchKind {
   throw new Error('search: kind must be "both", "files", or "content".');
 }
 
+/** Whether `path` is `rootPath` or under it. NFC, so a macOS NFD spelling still matches. */
+function isInScope(path: string, rootPath: string): boolean {
+  if (!rootPath) return true;
+  const target = path.normalize("NFC");
+  const root = rootPath.normalize("NFC");
+  return target === root || target.startsWith(`${root}/`);
+}
+
 function findVaultFiles(
   app: App,
   isIgnored: IgnoreMatcher,
@@ -95,7 +103,7 @@ function findVaultFiles(
     .getFiles()
     .map((file) => file.path)
     .filter((path) => !isIgnored(path))
-    .filter((path) => !rootPath || path === rootPath || path.startsWith(`${rootPath}/`))
+    .filter((path) => isInScope(path, rootPath))
     .filter((path) => matchesFindPattern(path, query, options))
     .sort((left, right) => left.localeCompare(right));
   const visible = matches.slice(0, maxResults);
@@ -187,6 +195,6 @@ function getSearchableFiles(app: App, rootPath: string, isIgnored: IgnoreMatcher
     .getFiles()
     .filter((file) => TEXT_EXTENSIONS.has(file.extension.toLowerCase()))
     .filter((file) => !isIgnored(file.path))
-    .filter((file) => !rootPath || file.path === rootPath || file.path.startsWith(`${rootPath}/`))
+    .filter((file) => isInScope(file.path, rootPath))
     .sort((left, right) => left.path.localeCompare(right.path));
 }

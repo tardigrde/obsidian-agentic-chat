@@ -38,6 +38,8 @@ const HIGH_ENTROPY_PATTERN = /\b(?=[A-Za-z0-9+/=]{32,}\b)(?=[A-Za-z0-9+/=]*[A-Za
 
 /** Same, without `/`: inside a URL, path segments are not secrets (U4 #16). */
 const HIGH_ENTROPY_NO_SLASH = /\b(?=[A-Za-z0-9+=]{32,}\b)(?=[A-Za-z0-9+=]*[A-Za-z])(?=[A-Za-z0-9+=]*\d)[A-Za-z0-9+]{32,}={0,2}\b/g;
+/** `user:password@` in any URL: a credential wherever the text is stored or exported. */
+const URL_USERINFO_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s"'<>/?#]+@/gi;
 const URL_PATTERN = /\bhttps?:\/\/[^\s"'<>()]+/gi;
 
 /**
@@ -77,6 +79,7 @@ export function isSensitiveKey(key: string): boolean {
 export function redactText(value: string, options: RedactTextOptions = {}): string {
   const maxLength = options.maxLength ?? DEFAULT_MAX_STRING_LENGTH;
   let redacted = value
+    .replace(URL_USERINFO_PATTERN, `$1${REDACTED_VALUE}@`)
     .replace(BEARER_PATTERN, `Bearer ${REDACTED_VALUE}`)
     .replace(BASIC_PATTERN, `Basic ${REDACTED_VALUE}`)
     .replace(PROVIDER_KEY_PATTERN, REDACTED_VALUE)

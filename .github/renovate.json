@@ -13,6 +13,12 @@
       "enabled": false
     },
     {
+      "description": "The workflow node-version uses the package actions/node-versions, which the rule above does not name; its dep name is node (#666).",
+      "matchDepNames": ["node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Dev tools never reach the shipped bundle and CI proves them: one PR for all minor and patch bumps. A major stays alone.",
       "groupName": "dev dependencies (minor and patch)",
       "matchDepTypes": ["devDependencies"],
