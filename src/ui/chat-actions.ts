@@ -182,11 +182,12 @@ export class ChatActions {
       await this.deps.switchToTab(openIn);
       return;
     }
+    // Already on screen: loading it again would stop its turn and deny a waiting approval.
+    if (this.deps.service().getSessionInfo()?.path === path) return;
     try {
       const current = this.deps.service();
-      const isOpenHere = current.getSessionInfo()?.path === path;
       const isEmpty = current.getMessages().length === 0 && !current.isStreaming();
-      if (isOpenHere || isEmpty) {
+      if (isEmpty) {
         await this.loadHere(path);
       } else if (tabs.allTabs().length < MAX_TABS) {
         await tabs.addTabWith(() => this.loadHere(path));

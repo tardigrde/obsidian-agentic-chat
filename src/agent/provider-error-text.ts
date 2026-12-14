@@ -9,7 +9,9 @@ const MAX_PROVIDER_ERROR_CHARS = 1_000;
 export function shortProviderError(message: string): string {
   const page = message.search(/<!doctype\b|<html\b/i);
   const text = page < 0 ? message : `${message.slice(0, page).trimEnd()} (the server sent an HTML page)`;
-  return text.length > MAX_PROVIDER_ERROR_CHARS ? `${text.slice(0, MAX_PROVIDER_ERROR_CHARS)}…` : text;
+  // "error (503): 503 ..." names the status twice.
+  const once = text.replace(/\((\d{3})\): \1(?!\d)/, "($1)");
+  return once.length > MAX_PROVIDER_ERROR_CHARS ? `${once.slice(0, MAX_PROVIDER_ERROR_CHARS)}…` : once;
 }
 
 /** Cuts the event's error in place and returns the event. */

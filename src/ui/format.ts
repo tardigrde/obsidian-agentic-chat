@@ -1,3 +1,4 @@
+import { redactUrlUserinfo } from "../utils/url";
 import { formatUsd } from "../utils/format-usd";
 import type { Usage } from "@earendil-works/pi-ai";
 
@@ -70,7 +71,8 @@ export function formatArgsReadable(rawArgs: string, maxValueChars = 160): string
   if (entries.length === 0) return "";
   return entries
     .map(([key, value]) => {
-      const raw = typeof value === "string" ? value : safeJson(value);
+      const full = typeof value === "string" ? value : safeJson(value);
+      const raw = key === "url" ? redactUrlUserinfo(full) : full;
       const collapsed = raw.replace(/\s+/g, " ").trim();
       const shown = collapsed.length > maxValueChars ? `${collapsed.slice(0, maxValueChars)}…` : collapsed;
       return `${key}: ${shown}`;

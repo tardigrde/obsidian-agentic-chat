@@ -35,9 +35,9 @@
     "id": "UI-transcript-scroll-downgrade",
     "claim": "NONE",
     "bug": "A later plain scroll request turns a pending forced scroll into a follow, so a new approval card is not scrolled into view when the user has scrolled up.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    else if (!alreadyScheduled) this.scheduledScroll = \"follow\";",
-    "new": "    else this.scheduledScroll = \"follow\";"
+    "path": "src/ui/scroll-pinning.ts",
+    "old": "    else if (!alreadyScheduled) this.scheduled = \"follow\";",
+    "new": "    else this.scheduled = \"follow\";"
   },
   {
     "id": "UI-tabs-add-keeps-edit",
@@ -206,8 +206,8 @@
     "claim": "TURN-15",
     "bug": "a turn whose write was stopped or denied still shows a green done headline",
     "path": "src/ui/activity-line.ts",
-    "old": "this.stateValue === \"done\" && notRun > 0 ? \"partial\" : this.stateValue;",
-    "new": "this.stateValue;",
+    "old": "else if (state === \"done\" && notRun + stopped > 0) state = \"partial\";",
+    "new": "",
     "fix": "rc.2 manual test (W4)"
   },
   {
@@ -245,5 +245,59 @@
     "old": "const slashStripped = readableSkillPrompt(withoutContext).replace(",
     "new": "const slashStripped = withoutContext.replace(",
     "fix": "rc.2 manual test (W11)"
+  },
+  {
+    "id": "UI-open-current-reloads-c1",
+    "claim": "SESS-11",
+    "bug": "Opening the conversation that is on screen reloads it, which stops the turn and denies a waiting approval.",
+    "path": "src/ui/chat-actions.ts",
+    "old": "    if (this.deps.service().getSessionInfo()?.path === path) return;\n",
+    "new": "",
+    "fix": "post-1.3.0 C1"
+  },
+  {
+    "id": "UI-fetch-row-password-u16",
+    "claim": "NONE",
+    "bug": "The fetch row shows the password of a fetched URL.",
+    "path": "src/ui/activity-summary.ts",
+    "old": "arg: redactUrlUserinfo(text(args.url))",
+    "new": "arg: text(args.url)",
+    "fix": "post-1.3.0 U16"
+  },
+  {
+    "id": "UI-redraw-drops-attachments-r1",
+    "claim": "SUB-9",
+    "bug": "A redrawn message loses its Attached label and its source chips.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    return attachedPaths(messageText(message)).map(",
+    "new": "    return attachedPaths(\"\").map(",
+    "fix": "post-1.3.0 R1"
+  },
+  {
+    "id": "UI-redraw-restarts-clock-u13",
+    "claim": "TURN-14",
+    "bug": "A tab switch while the model thinks starts the waiting time at zero again.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "        if (index === lastPrompt) this.resumeClock(message);\n",
+    "new": "",
+    "fix": "post-1.3.0 U13"
+  },
+  {
+    "id": "UI-headline-green-while-child-runs-n5",
+    "claim": "SUB-10",
+    "bug": "The headline is green while a background subagent still works.",
+    "path": "src/ui/activity-line.ts",
+    "old": "    if (childRunning && state !== \"needs-you\") state = \"running\";\n    else if",
+    "new": "    if",
+    "fix": "post-1.3.0 N5"
+  },
+  {
+    "id": "UI-headline-leading-dot-n4",
+    "claim": "NONE",
+    "bug": "A headline with only a not-run part starts with a dot.",
+    "path": "src/ui/activity-line.ts",
+    "old": "const dot = (before: boolean) => (before ? \"· \" : \"\");",
+    "new": "const dot = (_before: boolean) => \"· \";",
+    "fix": "post-1.3.0 N4"
   }
 ]

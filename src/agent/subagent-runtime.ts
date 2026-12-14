@@ -30,6 +30,7 @@ export interface SubagentRuntimeOptions {
   recordUsage: (usage: Usage, dispatchId: string) => void;
   /** The active session file a starting child belongs to, or null when none is open. */
   getSessionPath?: () => string | null;
+  getMessages?: () => readonly unknown[];
   /** Bill a call made after its session was cleared, for the spend ledger only. */
   recordLateUsage?: (usage: Usage) => void;
   /** Why no child may start now (a reached spend cap), or undefined. */
@@ -56,6 +57,7 @@ export class AgentSubagentRuntime {
   private readonly getSessionPath: (() => string | null) | undefined;
   private readonly recordLateUsage: ((usage: Usage) => void) | undefined;
   private readonly spendCapReason: (() => string | undefined) | undefined;
+  private readonly getMessages: (() => readonly unknown[]) | undefined;
   private readonly webFetch: WebFetcher;
   private readonly artifactStore: ToolArtifactStoreLike | undefined;
   private readonly toolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
@@ -72,6 +74,7 @@ export class AgentSubagentRuntime {
     this.buildStreamFn = options.buildStreamFn;
     this.recordUsage = options.recordUsage;
     this.getSessionPath = options.getSessionPath;
+    this.getMessages = options.getMessages;
     this.recordLateUsage = options.recordLateUsage;
     this.spendCapReason = options.spendCapReason;
     this.webFetch = options.webFetch;
@@ -89,6 +92,7 @@ export class AgentSubagentRuntime {
       recordLateUsage: this.recordLateUsage,
       spendCapReason: this.spendCapReason,
       maxParallel: () => DEFAULT_PARALLEL_SUBAGENTS,
+      history: () => JSON.stringify(this.getMessages?.() ?? []),
       registry: this.registry,
       artifactStore: this.artifactStore,
       background: this.background,

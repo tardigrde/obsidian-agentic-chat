@@ -90,5 +90,14 @@
     "path": "src/llm/capability-store.ts",
     "old": "const CACHE_VERSION = 4;",
     "new": "const CACHE_VERSION = 3;"
+  },
+  {
+    "id": "PROVIDER-status-twice-n9",
+    "claim": "NONE",
+    "bug": "A provider error names the HTTP status twice.",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "\\1(?!\\d)/, \"($1)\")",
+    "new": "\\1(?!\\d)x/, \"($1)\")",
+    "fix": "post-1.3.0 N9"
   }
 ]
