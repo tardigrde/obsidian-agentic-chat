@@ -108,7 +108,7 @@ describe("denied and stopped calls", () => {
     await waitingCard();
     ui.$<HTMLButtonElement>('[data-ac="stop"]')?.click();
     await ui.idle();
-    expect(notRunText()).toBe("· 1 not run");
+    expect(notRunText()).toBe("1 not run");
     expect(headline()?.getAttribute("data-ac-state")).toBe("partial");
     expect(ui.$(".agentic-chat-step-result")).toBeNull();
   });
@@ -117,7 +117,7 @@ describe("denied and stopped calls", () => {
     await mount([write, replayTextTurn("ok")], { approve: async () => ({ approved: false, remember: false, reason: "not this one" }) });
     await ui.send("create a note");
     await ui.idle();
-    expect(notRunText()).toBe("· 1 not run");
+    expect(notRunText()).toBe("1 not run");
     expect(headline()?.getAttribute("data-ac-state")).toBe("partial");
     expect(ui.$(".agentic-chat-step-section-label.is-result")?.textContent).toBe("Result");
   });
@@ -202,7 +202,7 @@ describe("denied and stopped calls", () => {
       { role: "user", content: [{ type: "text", text: "create a note" }] },
       { role: "assistant", content: [{ type: "toolCall", id: "c-1", name: "write", arguments: { path: "a.md", content: "x" } }] },
     ]);
-    expect(notRunText()).toBe("· 1 not run");
+    expect(notRunText()).toBe("1 not run");
     expect(headline()?.getAttribute("data-ac-state")).toBe("partial");
   });
 
@@ -210,6 +210,6 @@ describe("denied and stopped calls", () => {
     await mount([replayToolCallTurn("call-1", "read", { path: "Notes/missing.md" }), replayTextTurn("ok")]);
     await ui.send("read it");
     await ui.idle();
-    expect(failedText()).toBe("· 1 failed");
+    expect(failedText()).toBe("1 failed");
   });
 });

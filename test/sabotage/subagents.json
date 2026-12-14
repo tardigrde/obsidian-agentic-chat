@@ -72,5 +72,23 @@
     "path": "src/tools/subagent-tool.ts",
     "old": "      return action === \"start\" || action === \"continue\" ? refusal(() => startable(params)) : null;",
     "new": "      return action === \"never\" ? refusal(() => startable(params)) : null;"
+  },
+  {
+    "id": "SUB-id-restarts-n11",
+    "claim": "NONE",
+    "bug": "Subagent ids start again after a reload, so one chat has two sa-1.",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "    for (const [, used] of history.matchAll(/\\bsa-(\\d+)\\b/g)) this.childCounter = Math.max(this.childCounter, Number(used));\n",
+    "new": "",
+    "fix": "post-1.3.0 N11"
+  },
+  {
+    "id": "SUB-stop-button-lost-r2",
+    "claim": "NONE",
+    "bug": "The Stop button of a running subagent disappears when the dispatch result lands after a live update.",
+    "path": "src/ui/subagent-tree.ts",
+    "old": "const id = child?.stopId ?? child?.childId;",
+    "new": "const id = child?.stopId;",
+    "fix": "post-1.3.0 R2"
   }
 ]

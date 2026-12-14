@@ -10,7 +10,8 @@ import {
   rewriteAssistantMarkdownImages,
   sourceChipName,
 } from "./assistant-markdown";
-import type { ActivityLine, ReasoningEntry } from "./activity-line";
+import type { ActivityLine } from "./activity-line";
+import type { ReasoningEntry } from "./reasoning-entry";
 import { acHook } from "./test-hooks";
 import type { AskUserDetails } from "../tools/ask-user-tool";
 import { showErrorNotice, showNotice } from "./notifications";

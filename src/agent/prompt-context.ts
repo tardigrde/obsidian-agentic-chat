@@ -36,6 +36,8 @@ const CONTEXT_OPENING = "<context>\nThe user attached the following from their v
 const CONTEXT_CLOSING = "</context>";
 const SECTION_SEPARATOR = "\n\n---\n\n";
 
+// A section head, or the one-line stub of a note the model already holds.
+const ATTACHED_HEAD = /^(Contents of note|Selected text from|Folder listing for|Note) "([^"\n]+)"/;
 const SECTION_HEAD = /^(Contents of note|Selected text from|Folder listing for) "([^"\n]+)"/;
 
 /** The one-line stand-in for a section the model already holds verbatim, or null to keep it. */
@@ -112,6 +114,20 @@ export function composeContext(sections: readonly string[], pointer: string | nu
   }
   if (escaped.length === 0) return "";
   return `${CONTEXT_OPENING}\n\n${escaped.join(SECTION_SEPARATOR)}\n${CONTEXT_CLOSING}`;
+}
+
+/** What the user attached to a sent message, read back from its context block (the pointer to the active note is not one). */
+export function attachedPaths(text: string): { path: string; folder: boolean }[] {
+  const start = text.indexOf(CONTEXT_OPENING);
+  const end = text.indexOf(`\n${CONTEXT_CLOSING}`, start);
+  if (start !== 0 || end < 0) return [];
+  return text
+    .slice(CONTEXT_OPENING.length + 2, end)
+    .split(SECTION_SEPARATOR)
+    .flatMap((section) => {
+      const head = ATTACHED_HEAD.exec(section);
+      return head ? [{ path: head[2], folder: head[1] === "Folder listing for" }] : [];
+    });
 }
 
 export const FOCUS_HINT =

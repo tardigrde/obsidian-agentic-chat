@@ -186,5 +186,23 @@
     "path": "src/tools/vault/search-tools.ts",
     "old": "const target = path.normalize(\"NFC\");",
     "new": "const target = path;"
+  },
+  {
+    "id": "VAULT-regex-error-twice-n7",
+    "claim": "NONE",
+    "bug": "A bad regular expression says \"Invalid regular expression:\" twice.",
+    "path": "src/vault/search.ts",
+    "old": "replace(/^Invalid regular expression:\\s*/, \"\")",
+    "new": "replace(/^$/, \"\")",
+    "fix": "post-1.3.0 N7"
+  },
+  {
+    "id": "VAULT-empty-note-lines-n10",
+    "claim": "NONE",
+    "bug": "Reading an empty note says \"lines 1-0 of 1\".",
+    "path": "src/vault/truncate.ts",
+    "old": "if (slice.text === \"\" && slice.totalLines <= 1 && !slice.truncated) return",
+    "new": "if (false) return",
+    "fix": "post-1.3.0 N10"
   }
 ]

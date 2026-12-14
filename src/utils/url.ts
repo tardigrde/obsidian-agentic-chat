@@ -14,3 +14,8 @@ export function noticeSafeUrl(value: string): string {
     return "(invalid URL)";
   }
 }
+
+/** A URL as the chat shows it: a `user:password@` part is a credential. */
+export function redactUrlUserinfo(value: string): string {
+  return value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/i, "$1[redacted]@");
+}

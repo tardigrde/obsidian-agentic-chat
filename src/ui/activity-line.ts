@@ -11,6 +11,7 @@ import { renderAskUserStep, renderCallSection } from "./step-card";
 import { SubagentChildView, subagentChildren } from "./subagent-tree";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { acHook } from "./test-hooks";
+import { ReasoningEntry } from "./reasoning-entry";
 
 /** How the user settled an approval, as recorded on the step row. */
 export type { ApprovalRecord };
@@ -21,6 +22,8 @@ export type { ActivityState };
 export interface ActivityLineOptions {
   /** A live turn runs a timer; a replayed one shows no time. */
   live: boolean;
+  /** When the wait began (`performance.now` time), for a line rebuilt mid-turn. */
+  startedAt?: number;
   onOpenNote?: (path: string) => void;
   /** A folder path renders as plain text with a folder icon, never as a note link. */
   isFolder?: (path: string) => boolean;
@@ -47,75 +50,6 @@ interface StepEntry {
   /** Denied or stopped: not counted as failed. */
   declined?: boolean;
   result?: StepResult;
-}
-
-/**
- * The reasoning of one assistant message: its own row in the activity body,
- * in event order between the tool rows of its model call (U3 #3). Folded, as
- * in OpenCode desktop (U4 #3): bold `Thought` and its time, no body text; a
- * chevron shows on hover and focus; a click opens the full trace.
- */
-export class ReasoningEntry {
-  private readonly head: HTMLElement;
-  private readonly label: HTMLElement;
-  private readonly timeEl: HTMLElement;
-  private readonly body: HTMLElement;
-  private readonly startedAt = performance.now();
-
-  constructor(readonly el: HTMLElement) {
-    this.head = el.createDiv({
-      cls: "agentic-chat-thought-head",
-      attr: { role: "button", tabindex: "0", "aria-expanded": "false" },
-    });
-    this.label = this.head.createSpan({ cls: "agentic-chat-thought-label", text: "Thinking" });
-    this.timeEl = this.head.createSpan({ cls: "agentic-chat-thought-time" });
-    const chevron = this.head.createSpan({ cls: "agentic-chat-thought-chevron", attr: { "aria-hidden": "true" } });
-    setIcon(chevron, "chevron-right");
-    this.body = el.createDiv({ cls: "agentic-chat-thought-text" });
-    // A folded trace opens by click, Enter, or Space (keyboard users too).
-    const toggle = () => this.setExpanded(!el.hasClass("is-expanded"));
-    this.head.addEventListener("click", toggle);
-    this.head.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      toggle();
-    });
-    this.sync();
-  }
-
-  get text(): string {
-    return this.body.textContent ?? "";
-  }
-
-  get expanded(): boolean {
-    return this.el.hasClass("is-expanded");
-  }
-
-  setExpanded(expanded: boolean): void {
-    this.el.toggleClass("is-expanded", expanded);
-    this.head.setAttr("aria-expanded", String(expanded));
-  }
-
-  append(text: string): void {
-    this.body.appendText(text);
-    this.sync();
-  }
-
-  /** `Thought 3s`; a near-instant trace (history replay) shows `Thought` alone. */
-  settle(): void {
-    const elapsed = performance.now() - this.startedAt;
-    this.label.setText("Thought");
-    this.timeEl.setText(elapsed < 1000 ? "" : formatShortElapsed(elapsed));
-    this.el.addClass("is-done");
-  }
-
-  remove(): void {
-    this.el.remove();
-  }
-
-  private sync(): void {
-    this.el.toggleClass("is-empty", !this.text.trim());
-  }
 }
 
 /**
@@ -149,7 +83,7 @@ export class ActivityLine {
   private needsYou = false;
   private open = false;
   private finished = false;
-  private readonly startedAt = performance.now();
+  private readonly startedAt: number;
   private timer: number | null = null;
   private iconState: string | null = null;
   /** Step id -> the background child drawn in that row (U5 #2). */
@@ -159,6 +93,7 @@ export class ActivityLine {
     parent: HTMLElement,
     private readonly options: ActivityLineOptions,
   ) {
+    this.startedAt = options.startedAt ?? performance.now();
     this.el = acHook(parent.createDiv({ cls: "agentic-chat-activity" }), "activity");
     this.head = acHook(
       this.el.createEl("button", { cls: "agentic-chat-activity-head", attr: { type: "button", "aria-expanded": "false" } }),
@@ -290,7 +225,7 @@ export class ActivityLine {
       renderAskUserStep(step.detail, details);
     }
     this.syncExpandable(step);
-    this.options.onChange?.();
+    this.refresh();
   }
 
   endStep(id: string, result: string, isError: boolean, resultObject?: unknown): void {
@@ -431,6 +366,7 @@ export class ActivityLine {
       const id = view.childId;
       if (view.isRunning && (!id || !isRunning(id))) view.markInterrupted();
     }
+    this.refresh();
   }
 
   /** Whether a background child still runs in this segment (its row keeps a clock). */
@@ -485,15 +421,29 @@ export class ActivityLine {
   private refresh(): void {
     if (!this.finished) this.stateValue = this.needsYou ? "needs-you" : "running";
     const notRun = this.order.filter((step) => step.status === "error" && step.declined).length;
+    // A background child outlives its dispatch call: the line follows it (SUB-10).
+    const children = this.order.map((step) => (step.status === "done" ? this.childViews.get(step.id)?.status : undefined));
+    const childRunning = children.some((status) => status === "running" || status === "queued");
+    const stopped = children.filter((status) => status === "aborted").length;
+    const childFailed = children.filter((status) => status === "error").length;
     // Finished, but not all of it happened: never plain green (TURN-15).
-    const state = this.stateValue === "done" && notRun > 0 ? "partial" : this.stateValue;
+    let state = this.stateValue;
+    if (childRunning && state !== "needs-you") state = "running";
+    else if (state === "done" && childFailed > 0) state = "error";
+    else if (state === "done" && notRun + stopped > 0) state = "partial";
     this.el.setAttribute("data-ac-state", state);
     for (const name of ["running", "needs-you", "done", "partial", "error"]) this.el.toggleClass(`is-${name}`, state === name);
     if (this.iconState !== state) {
       this.iconState = state;
       renderStatusIcon(this.iconEl, state);
     }
-    const steps = this.order.map((step) => ({ name: step.name, rawArgs: step.rawArgs, status: step.status, declined: step.declined }));
+    const steps = this.order.map((step) => ({
+      name: step.name,
+      rawArgs: step.rawArgs,
+      status: step.status,
+      declined: step.declined,
+      childRunning: this.childViews.get(step.id)?.isRunning,
+    }));
     const summary = summarizeSteps(steps);
     const running = [...this.order].reverse().find((step) => step.status === "running");
     let text: string;
@@ -502,9 +452,12 @@ export class ActivityLine {
     else text = summary || (this.reasoning.some((entry) => entry.text.trim()) ? "Thought" : "");
     this.summaryEl.setText(text);
     this.stateEl.setText(state === "needs-you" ? "· needs you" : state === "running" && this.notice ? `· ${this.notice}` : "");
-    const failed = failedCount(steps);
-    this.failEl.setText(failed > 0 ? `· ${failed} failed` : "");
-    this.notRunEl.setText(notRun > 0 ? `· ${notRun} not run` : "");
+    const failed = failedCount(steps) + childFailed;
+    // A dot separates parts, so the first one has none.
+    const dot = (before: boolean) => (before ? "· " : "");
+    this.failEl.setText(failed > 0 ? `${dot(!!text)}${failed} failed` : "");
+    const unfinished = [notRun > 0 ? `${notRun} not run` : "", stopped > 0 ? `${stopped} stopped` : ""].filter(Boolean).join(" · ");
+    this.notRunEl.setText(unfinished ? `${dot(!!text || failed > 0)}${unfinished}` : "");
     this.renderTime();
     // A finished turn with no tool call and no reasoning has nothing to show.
     const empty = this.finished && this.order.length === 0 && !this.reasoning.some((entry) => entry.text.trim());

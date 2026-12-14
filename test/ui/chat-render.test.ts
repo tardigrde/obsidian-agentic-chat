@@ -259,8 +259,9 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(cls(row)).toContain("is-child-running");
     expect(row?.querySelector(".agentic-chat-status-icon .agentic-chat-spinner")).not.toBeNull();
     expect(lastAll('[data-ac="subagent-stop"]')).toHaveLength(1);
-    // The parent turn is over: its block head is settled, only the child's row runs.
-    expect(last('[data-ac="activity"]')?.getAttribute("data-ac-state")).toBe("done");
+    // The parent turn is over, but the headline follows the running child (SUB-10).
+    expect(last('[data-ac="activity"]')?.getAttribute("data-ac-state")).toBe("running");
+    expect(head()).toBe("Running 1 subagent");
     // The dispatch's "Started ..." text is not shown as a result section.
     expect(text(row)).not.toContain("Started subagent");
   });
@@ -281,6 +282,35 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(text(row?.querySelector(".agentic-chat-step-time"))).toBe("2m 5s · $0.01");
     expect(lastAll('[data-ac="subagent-stop"]')).toHaveLength(0);
     expect(text(last('[data-ac="subagent-report"]'))).toContain("found 3 notes");
+  });
+
+  it("keeps Stop when the dispatch result lands after a live update", () => {
+    startAssistantTurn();
+    ui.emit(toolStart("t-race", "subagent", { agent: "explorer", task: "task" }));
+    childUpdate("t-race", running);
+    const persisted = { ...running, stopId: undefined };
+    ui.emit({
+      type: "tool_execution_end",
+      toolCallId: "t-race",
+      result: { content: [{ type: "text", text: "started" }], details: { kind: "subagent", children: [persisted] } },
+      isError: false,
+    });
+    expect(lastAll('[data-ac="subagent-stop"]')).toHaveLength(1);
+  });
+
+  it("SUB-10: the headline says how the child ended: green, stopped, or failed", () => {
+    const state = () => last('[data-ac="activity"]')?.getAttribute("data-ac-state");
+    const tail = () => text(last(".agentic-chat-activity-not-run")) + text(last(".agentic-chat-activity-fail"));
+    for (const [status, expected, note] of [
+      ["done", "done", ""],
+      ["aborted", "partial", "· 1 stopped"],
+      ["error", "error", "· 1 failed"],
+    ]) {
+      dispatch({ id: `t-${status}`, contentText: "started", isError: false, children: [running] });
+      expect(state()).toBe("running");
+      childUpdate(`t-${status}`, { ...running, status });
+      expect([state(), head(), tail()]).toEqual([expected, "Ran 1 subagent", note]);
+    }
   });
 
   it("labels a stopped child as stopped, with a red icon, never a green check", () => {

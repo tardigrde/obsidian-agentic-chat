@@ -95,6 +95,10 @@ export class SubagentChildView {
     this.update({ ...this.child, status: "aborted", summary: "Stopped: the chat was reloaded or the session changed before it finished." });
   }
 
+  get status(): SubagentChildStatus["status"] | undefined {
+    return this.child?.status;
+  }
+
   /** The child is still running (its row spins; the turn may end without it). */
   get isRunning(): boolean {
     return this.child?.status === "running" || this.child?.status === "queued";
@@ -155,19 +159,20 @@ export class SubagentChildView {
 
   private renderStop(): void {
     const child = this.child;
-    const wanted = !!child && this.isRunning && !!child.stopId && !!this.options.onStopSubagentChild;
+    // Saved details carry no stopId (the dispatch result, a redraw); it is the child id.
+    const id = child?.stopId ?? child?.childId;
+    const wanted = this.isRunning && !!id && !!this.options.onStopSubagentChild;
     if (!wanted) {
       this.stopBtn?.remove();
       this.stopBtn = null;
       return;
     }
     if (this.stopBtn) return;
-    const id = child.stopId as string;
     const button = acHook(
       createEl("button", { cls: "agentic-chat-subagent-stop", text: "Stop", attr: { type: "button" } }),
       "subagent-stop",
     );
-    button.setAttr("aria-label", `Stop subagent ${child.agent}`);
+    button.setAttr("aria-label", `Stop subagent ${child?.agent}`);
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();

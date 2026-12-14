@@ -92,6 +92,15 @@
     "new": "const CACHE_VERSION = 3;"
   },
   {
+    "id": "PROVIDER-status-twice-n9",
+    "claim": "NONE",
+    "bug": "A provider error names the HTTP status twice.",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "\\1(?!\\d)/, \"($1)\")",
+    "new": "\\1(?!\\d)x/, \"($1)\")",
+    "fix": "post-1.3.0 N9"
+  },
+  {
     "id": "PROVIDER-mandatory-reasoning-off",
     "claim": "NONE",
     "bug": "Off is offered for a model that must reason, and the request fails with 400.",

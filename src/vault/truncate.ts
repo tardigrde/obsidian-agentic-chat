@@ -69,6 +69,7 @@ export function sliceTextByLines(content: string, options: TextSliceOptions = {}
 }
 
 export function formatTextSlice(path: string, slice: TextSlice): string {
+  if (slice.text === "" && slice.totalLines <= 1 && !slice.truncated) return `${path} is empty`;
   const header = `${path} lines ${slice.startLine}-${slice.endLine} of ${slice.totalLines}${
     slice.truncated ? " (truncated)" : ""
   }`;

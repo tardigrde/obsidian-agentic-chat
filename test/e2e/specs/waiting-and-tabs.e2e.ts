@@ -66,7 +66,42 @@ describe("waiting, not-run changes, and tabs", function () {
 
     const notRun = `${ACTIVITY}[data-ac-state="partial"] .agentic-chat-activity-not-run`;
     await expectUserSees(notRun);
-    await expect($(notRun)).toHaveText("· 1 not run");
+    await expect($(notRun)).toHaveText("1 not run");
+    // A stopped write has nothing to show in its open row: no grey bar.
+    await $(ACTIVITY + ' .agentic-chat-activity-head').click();
+    await expect($(`${ACTIVITY} .agentic-chat-step.is-open .agentic-chat-step-detail`)).not.toBeDisplayed();
+  });
+
+  it("keeps a waiting approval when you open its own conversation from history", async function () {
+    await newConversation();
+    await useGateway([tool("write", { path: "E2E-Held.md", content: "held" }), text("Left as it was.")]);
+    await submitComposer("Create the held note");
+    await waitForApproval();
+
+    await $('[aria-label="Conversation history"]').click();
+    await $(".agentic-chat-session-list").waitForExist();
+    await $(".agentic-chat-session-search").setValue("held note");
+    await $(".agentic-chat-session-row .agentic-chat-session-main").click();
+
+    await expectUserSees('[data-ac="approval"]');
+    await stopFromComposer();
+    await waitForIdle();
+  });
+
+  it("shows an attached note on the message and under the answer", async function () {
+    await newConversation();
+    await browser.executeObsidian(async ({ app }) => {
+      await app.vault.create("E2E-Attached.md", "attached text");
+    });
+    await useGateway([text("It says attached text.")]);
+    await $('[data-ac="composer-input"]').setValue("@E2E-Attac");
+    await browser.waitUntil(async () => (await browser.execute(() => document.body.innerText.includes("E2E-Attached.md"))) === true);
+    await browser.keys("Enter");
+    await ask("what does it say", "It says attached text.");
+
+    await expectUserSees(".agentic-chat-user-attachments");
+    const chip = '.agentic-chat-source-chip[title="E2E-Attached.md"]';
+    await expectUserSees(chip);
   });
 
   it("opens a conversation from history in a new tab, and brings the tabs back after a reload", async function () {

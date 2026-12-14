@@ -1,3 +1,4 @@
+import { redactUrlUserinfo } from "../utils/url";
 /**
  * Pure words for the activity line: one summary per turn
  * (`Searched vault, read 3 notes · 1 failed`) and the live action while a step
@@ -12,6 +13,8 @@ export interface SummaryStep {
   status: StepStatus;
   /** The user denied or stopped the call. */
   declined?: boolean;
+  /** The call started a background child that has not settled. */
+  childRunning?: boolean;
 }
 
 interface Verb {
@@ -92,6 +95,8 @@ export function stepVerb(name: string, rawArgs: string): Verb {
   }
 }
 
+const RUNNING_SUBAGENT: Verb = { key: "subagent-running", phrase: (n) => `running ${plural(n, "subagent")}` };
+
 function capitalize(value: string): string {
   return value ? value[0].toUpperCase() + value.slice(1) : value;
 }
@@ -106,7 +111,7 @@ export function summarizeSteps(steps: readonly SummaryStep[]): string {
   const groups = new Map<string, { verb: Verb; count: number }>();
   for (const step of steps) {
     if (step.status !== "done") continue;
-    const verb = stepVerb(step.name, step.rawArgs);
+    const verb = step.childRunning ? RUNNING_SUBAGENT : stepVerb(step.name, step.rawArgs);
     const group = groups.get(verb.key);
     if (group) group.count += 1;
     else {
@@ -209,7 +214,7 @@ function stepRowPartsRaw(name: string, rawArgs: string): { verb: string; arg: st
     case "set_properties":
       return { verb: "Properties", arg: path, path };
     case "fetch_url":
-      return { verb: "Fetch", arg: text(args.url), path: "" };
+      return { verb: "Fetch", arg: redactUrlUserinfo(text(args.url)), path: "" };
     case "web_search":
       return { verb: "Search web", arg: text(args.query), path: "" };
     case "vault_inspect": {
