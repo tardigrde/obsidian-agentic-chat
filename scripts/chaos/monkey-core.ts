@@ -77,10 +77,10 @@ export const DEFAULT_DRY_RUN_CAPS: ChaosCaps = {
  * One explorer call per step plus the plugin's own calls fit in maxCalls.
  */
 export const DEFAULT_EXPLORE_CAPS: ChaosCaps = {
-  maxSteps: 150,
-  maxSeconds: 1800,
-  maxCalls: 600,
-  maxTokens: 2_000_000,
+  maxSteps: 300,
+  maxSeconds: 3600,
+  maxCalls: 1200,
+  maxTokens: 12_000_000,
 };
 
 /** The only model a live chaos run may use unless the caller opts out. */
@@ -98,6 +98,13 @@ export function assertChaosModel(model: string, allowAnyModel = false): string {
   throw new ChaosGuardError(
     `chaos runs are locked to ${CHAOS_MODEL}; got ${trimmed}. Pass --allow-any-model to override.`,
   );
+}
+
+/** The miner reads the whole run, so its findings count: no PASS with findings (H7). */
+export function runVerdict(result: { failure?: string; code: number }, driver: string | undefined, mined: number | undefined): string {
+  if (result.failure || result.code !== 0) return "INCONCLUSIVE";
+  if (driver === "PASS" && (mined ?? 0) > 0) return "FINDINGS";
+  return driver ?? "INCONCLUSIVE";
 }
 
 export const TEMP_PREFIX = "chaos-monkey-";

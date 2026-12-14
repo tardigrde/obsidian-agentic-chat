@@ -319,7 +319,7 @@ function collectWindow(windowNumber: number, limit: number): RawWindow {
     const stop = view.querySelector<HTMLElement>('[data-ac="stop"]');
     const messagesEl = view.querySelector<HTMLElement>('[data-ac="messages"]');
     const messages = Array.from(view.querySelectorAll<HTMLElement>('[data-ac="user-message"], [data-ac="assistant-message"], [data-ac="info"], [data-ac="error"], [data-ac="ask-user"]'))
-      .slice(-4)
+      .slice(-12)
       .map((element) => ({
         role: (element.classList.contains("agentic-chat-user")
           ? "user"
@@ -336,6 +336,12 @@ function collectWindow(windowNumber: number, limit: number): RawWindow {
       approvalOpen: Boolean(document.querySelector('[data-ac="approval"]:not(.is-resolved)')),
       overflowX: Boolean(messagesEl && messagesEl.scrollWidth > messagesEl.clientWidth + 2),
       lastMessages: messages,
+      messageCount: view.querySelectorAll('[data-ac="user-message"], [data-ac="assistant-message"]').length,
+      status: flat(view.querySelector<HTMLElement>('[data-ac="status"]')?.innerText),
+      rows: Array.from(view.querySelectorAll<HTMLElement>('[data-ac="activity"], [data-ac="step"], [data-ac="subagent-event"], .agentic-chat-chip'))
+        .map((row) => flat(row.innerText).slice(0, 160))
+        .filter(Boolean)
+        .slice(-20),
     };
   }
 
@@ -375,6 +381,7 @@ async function observe(
   for (const { handle, index } of ordered) {
     try {
       await switchTo(handle);
+      await settle();
       const raw = (await browser.execute(collectWindow, index, index === 0 ? 140 : 90)) as RawWindow;
       windows.push({
         index,
@@ -445,15 +452,43 @@ async function chatRunning(): Promise<boolean> {
   });
 }
 
+/** Waits for the turn, and keeps the status texts that came and went (a retry line is gone by the next view). */
 async function waitForTurn(maxMs: number): Promise<string> {
   const deadline = Date.now() + maxMs;
+  const seen = new Set<string>();
+  const done = (result: string): string => (seen.size > 0 ? `${result} (status line showed: ${[...seen].slice(-6).join(" / ")})` : result);
   await browser.pause(400);
   while (Date.now() < deadline) {
-    if (!(await chatRunning())) return "turn finished";
-    if (await $('[data-ac="approval"]:not(.is-resolved)').isExisting()) return "approval requested";
+    if (!(await chatRunning())) return done("turn finished");
+    const status = await browser.execute(() => document.querySelector('[data-ac="status"]')?.textContent?.trim() ?? "");
+    // Seconds counters would make every sample new.
+    if (status) seen.add(status.replace(/\d+\s*s\b/g, "Ns"));
+    if (await $('[data-ac="approval"]:not(.is-resolved)').isExisting()) return done("approval requested");
     await browser.pause(700);
   }
-  return `turn still running after ${Math.round(maxMs / 1000)}s`;
+  return done(`turn still running after ${Math.round(maxMs / 1000)}s`);
+}
+
+/** A modal or menu can open late; read the window only when the DOM is quiet (H6). */
+async function settle(): Promise<void> {
+  await browser.execute(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const done = (): void => {
+          observer.disconnect();
+          window.clearTimeout(quiet);
+          window.clearTimeout(cap);
+          resolve(true);
+        };
+        let quiet = window.setTimeout(done, 250);
+        const cap = window.setTimeout(done, 2_000);
+        const observer = new MutationObserver(() => {
+          window.clearTimeout(quiet);
+          quiet = window.setTimeout(done, 250);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      }),
+  );
 }
 
 async function perform(
@@ -609,6 +644,14 @@ async function perform(
       await input.click();
       await input.setValue(decision.text);
       await browser.keys("Enter");
+      if (decision.stopAfter !== undefined) {
+        await browser.pause(decision.stopAfter * 1000);
+        const stop = $('[data-ac="stop"]');
+        if (!(await stop.isDisplayed())) return `sent; the turn ended before ${decision.stopAfter}s`;
+        await stop.click();
+        await browser.pause(600);
+        return `sent, then stopped after ${decision.stopAfter}s`;
+      }
       if (decision.wait === false) {
         await browser.pause(600);
         return "sent without waiting";
@@ -616,6 +659,8 @@ async function perform(
       return `sent; ${await waitForTurn(Math.max(10_000, Math.min(180_000, (secondsLeft() + 30) * 1000)))}`;
     }
     case "wait":
+      // A running turn needs no more wait steps: stay until it ends (H4).
+      if (await chatRunning()) return await waitForTurn(Math.max(decision.seconds, 90) * 1000);
       await browser.pause(decision.seconds * 1000);
       return `waited ${decision.seconds}s`;
     case "resize": {

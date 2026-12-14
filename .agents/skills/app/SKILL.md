@@ -96,13 +96,19 @@ filed: a human reads the drafts.
   (sleep, idle, lid switch) that ends with the run. If the system refuses the
   lock, the run goes on. Set `AGENTIC_CHAT_CHAOS_NO_INHIBIT=1` to turn it off.
 - The explorer and the miner share one severity scale (`SEVERITY_SCALE`).
-- `failure-paths` cannot test a bad key, offline, a rate limit, or a model
-  error yet: the explorer may not change the provider, and the driver has no
-  broken endpoint to offer.
+- `--faults` puts a local proxy in front of the plugin's provider. A prompt with
+  FAIL503, FLAKY503, FAIL429, BADKEY or FAILNET gets that error. Use it for
+  `failure-paths`. `AGENTIC_CHAT_CHAOS_WEB=1` turns web access on.
+- A live run sends one small request to the plugin's provider first, and stops
+  if it does not answer.
+- All charters, three at a time: `npm run chaos:all -- --faults`
+  (`--charters a,b`, `--parallel n`).
 - Model lock: the plugin, explorer, and miner use `deepseek/deepseek-v4.1-flash`.
 - Caps: steps, seconds, calls, tokens. Stop a run with
   `touch logs/chaos/<run>/CANCEL`.
 - `--replay <run>` repeats recorded decisions without explorer calls.
+- Findings are leads: many are false. `npm run chaos:check -- <run folder...>`
+  has a read-only worker mark each one against the code.
 - Check every finding in code or by replay before it becomes work. A real
   finding gets a deterministic test first (unit, replay, or e2e) that fails today.
 

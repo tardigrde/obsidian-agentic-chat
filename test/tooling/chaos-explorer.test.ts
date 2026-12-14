@@ -77,7 +77,7 @@ describe("chaos explore mode and caps", () => {
   });
 
   it("defaults explore to an open-ended budget", () => {
-    expect(DEFAULT_EXPLORE_CAPS).toEqual({ maxSteps: 150, maxSeconds: 1800, maxCalls: 600, maxTokens: 2_000_000 });
+    expect(DEFAULT_EXPLORE_CAPS).toEqual({ maxSteps: 300, maxSeconds: 3600, maxCalls: 1200, maxTokens: 12_000_000 });
   });
 
   it("does not let the dry-run call cap starve a generic run", () => {

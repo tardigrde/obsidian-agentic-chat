@@ -55,6 +55,8 @@
     "factory:stats": "node scripts/factory-stats.mjs",
     "factory:status": "node scripts/factory-status.mjs",
     "delegate": "bash scripts/delegate.sh",
+    "chaos:all": "tsx scripts/chaos/all.ts",
+    "chaos:check": "tsx scripts/chaos/check.ts",
     "chaos:mine": "tsx scripts/chaos/mine.ts",
     "pretest:e2e": "npm run build:e2e",
     "test:e2e": "node --import tsx scripts/run-e2e.ts",

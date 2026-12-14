@@ -1106,7 +1106,7 @@ describe("chaos monkey live driver", function () {
         // A `/responses` endpoint speaks the Responses API (for example Meta).
         openaiCompatibleApiFormat: plan.live && /\/responses\/?$/.test(plan.pluginBaseUrl ?? "") ? "responses" : "chat-completions",
         approval: { perTool: {} },
-        web: { enabled: false },
+        web: { enabled: process.env.AGENTIC_CHAT_CHAOS_WEB === "1" },
       });
       await openChat();
       await mark("chat open");
