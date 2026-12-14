@@ -27,11 +27,10 @@ describe("ScrollPin", () => {
     vi.stubGlobal("window", { requestAnimationFrame: (run: () => void) => frames.push(run), setTimeout: () => 1, clearTimeout: () => {} });
     const el = { scrollHeight: 1_000, clientHeight: 100, scrollTop: 0 };
     const pin = new ScrollPin(el as unknown as HTMLElement);
-    pin.markUserScrollIntent();
-    pin.update(); // the reader scrolled up
-
     pin.scrollToBottom({ force: true });
     pin.scrollToBottom();
+    pin.markUserScrollIntent();
+    pin.update(); // the reader scrolls up before the frame runs
     frames.forEach((run) => run());
 
     expect(el.scrollTop).toBe(1_000);
