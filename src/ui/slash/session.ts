@@ -16,8 +16,11 @@ export function createSessionWorkflow(ctx: SlashContext): SessionWorkflowControl
     loadSession: (path) => void ctx.loadSession(path),
     deleteSession: (path) => ctx.deleteSessionFromList(path),
     renameSession: (path, name) => ctx.service.renameSession(path, name),
-    openList: (sessions, activePath, callbacks) =>
-      new SessionListModal(ctx.app, sessions, activePath, callbacks).open(),
+    openList: (sessions, activePath, callbacks) => {
+      const modal = new SessionListModal(ctx.app, sessions, activePath, callbacks);
+      ctx.register(() => modal.close()); // a plugin reload must not leave it over the new chat
+      modal.open();
+    },
     afterClear: () => ctx.createSessionActivationCoordinator().afterSessionsCleared(),
     renderer: ctx.workflowRenderer(),
   });

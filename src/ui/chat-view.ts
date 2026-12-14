@@ -69,8 +69,7 @@ export class ChatView extends ItemView {
   private turnOwner?: ChatTurn;
   private actionsOwner?: ChatActions;
   private tabHeader?: TabHeaderElements;
-  // The current active note's path. View-level: it follows the focused leaf,
-  // not the conversation; each tab decides whether it is suppressed.
+  // The active note's path: it follows the focused leaf; each tab decides whether it is suppressed.
   private activeNotePath: string | null = null;
 
   private messagesEl!: HTMLElement;
@@ -918,6 +917,7 @@ export class ChatView extends ItemView {
       get app() { return view.app; },
       get inputEl() { return view.inputEl; },
       get activeNotePath() { return view.activeNotePath; },
+      register: (cleanup) => view.register(cleanup),
       clearEmptyState: () => view.clearEmptyState(),
       renderInfoMessage: (title, entries) => view.renderInfoMessage(title, entries),
       renderDoctorReport: (report) => {

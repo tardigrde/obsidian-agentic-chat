@@ -18,6 +18,8 @@ export interface SlashContext {
   service: AgentService;
   plugin: AgenticChatHost;
   app: App;
+  /** Run when the chat view closes (a plugin reload closes it). */
+  register(cleanup: () => void): void;
   clearEmptyState(): void;
   renderInfoMessage(title: string, entries: Array<[string, string]>): void;
   renderDoctorReport(report: DoctorReport): void;

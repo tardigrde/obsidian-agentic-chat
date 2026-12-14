@@ -102,7 +102,7 @@ function thinkingSupport(provider: ProviderId, capabilities: ModelCapabilities):
   // A source that knows only "can turn off" (on/off, no levels) offers Default and Off, never invented levels.
   const levels = capabilities.levels?.length ? capabilities.levels : capabilities.canDisable === true ? [] : unknownLevels(provider);
   // OpenRouter normalizes `none` for every model; elsewhere only a source that lists it.
-  const canDisable = provider === "openrouter" || capabilities.canDisable === true;
+  const canDisable = !capabilities.mandatory && (provider === "openrouter" || capabilities.canDisable === true);
   const values = capabilities.values ?? {};
   return {
     reasoning: true,
@@ -283,6 +283,7 @@ function catalogAnswer(info: CompactModelInfo): CapabilityAnswer {
   return {
     reasoning: info.re === 1 ? "yes" : "no",
     ...(levels?.length ? { levels, canDisable: typeof map?.off === "string", values: catalogValues(map) } : {}),
+    ...(info.mo ? { mandatory: true } : {}),
     ...(defaultLevel ? { defaultLevel } : {}),
     contextWindow: info.c,
     maxOutput: info.m,

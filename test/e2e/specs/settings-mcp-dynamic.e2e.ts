@@ -195,6 +195,79 @@ describe("settings MCP dynamic rows", function () {
     expect("servers" in settingsAfter.mcp).toBe(false);
   });
 
+  it("says why an address is refused, and when a taken name was changed", async function () {
+    const notices = async (): Promise<string> =>
+      await browser.execute(() => Array.from(document.querySelectorAll(".notice")).map((el) => el.textContent ?? "").join("\n"));
+    const add = async (address: string): Promise<void> => {
+      await setSettingTextByPlaceholder("Server name", "e2e-taken");
+      await setSettingTextByPlaceholder("MCP endpoint URL", address);
+      await clickMcpAddButton("Add MCP server");
+    };
+    // The settings window is still open from the test above.
+    try {
+      await add("not-a-url");
+      await browser.waitUntil(async () => (await notices()).includes("must be a valid absolute URL"), { timeoutMsg: "no reason for the bad address" });
+      await add(url);
+      await waitForSetting("Approval");
+      await add(url);
+      await browser.waitUntil(async () => (await notices()).includes('"e2e-taken" was taken.'), { timeoutMsg: "no word about the changed name" });
+    } finally {
+      await browser.executeObsidian(async ({ app }) => {
+        for (const folder of [".agentic-plugins/e2e-taken", ".agentic-plugins/e2e-taken-2"]) await app.vault.adapter.rmdir(folder, true).catch(() => undefined);
+      });
+    }
+  });
+
+  it("offers one sign-in button for an OAuth server before the first sign-in", async function () {
+    await closeAgenticChatSettings();
+    const setSignInServer = async (add: boolean): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, shouldAdd) => {
+        const plugin = (app as unknown as {
+          plugins: {
+            plugins: Record<
+              string,
+              {
+                settings: { mcp: { enabled: boolean }; plugins: { mcpState: Record<string, Record<string, unknown>> } };
+                pluginService?: { generateMcpServerPackage: (input: { serverName: string; url: string }) => Promise<{ rootPath: string }> };
+                saveSettings: () => Promise<void>;
+              }
+            >;
+          };
+        }).plugins.plugins["agentic-chat"];
+        const folder = ".agentic-plugins/e2e-signin";
+        const existing = app.vault.getAbstractFileByPath(folder);
+        if (existing) await app.vault.delete(existing, true);
+        const stateId = Object.keys(plugin.settings.plugins.mcpState).find((id) => id.includes("e2e_signin"));
+        if (stateId) delete plugin.settings.plugins.mcpState[stateId];
+        if (shouldAdd) {
+          plugin.settings.mcp.enabled = true;
+          if (!plugin.pluginService) throw new Error("pluginService is unavailable");
+          const before = new Set(Object.keys(plugin.settings.plugins.mcpState));
+          await plugin.pluginService.generateMcpServerPackage({
+            serverName: "e2e-signin",
+            url: "https://mcp.example.com/mcp",
+          });
+          const id = Object.keys(plugin.settings.plugins.mcpState).find((candidate) => !before.has(candidate));
+          if (!id) throw new Error("generated MCP package did not create state");
+          plugin.settings.plugins.mcpState[id].authType = "oauth"; // no token yet
+        }
+        await plugin.saveSettings();
+      }, add);
+    };
+    const labels = async (): Promise<string[]> =>
+      await browser.execute(() => Array.from(document.querySelectorAll("button")).map((b) => b.innerText.trim()));
+    await setSignInServer(true);
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      await browser.waitUntil(async () => (await labels()).includes("Authenticate & test"), { timeout: 5_000, timeoutMsg: "no sign-in button" });
+      expect(await labels()).not.toContain("Re-authenticate");
+    } finally {
+      await closeAgenticChatSettings();
+      await setSignInServer(false);
+    }
+  });
+
   it("shows the OAuth banner for a bare MCP server whose 401 advertises resource_metadata (no auto-redirect)", async function () {
     this.timeout(30_000);
     // Moved from composio-install.e2e.ts (#393 T13). A pending OAuth challenge

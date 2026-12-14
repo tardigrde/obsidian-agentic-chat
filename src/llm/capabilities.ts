@@ -15,6 +15,8 @@ export interface ModelCapabilities {
   levels?: ThinkingLevel[];
   /** The model can turn reasoning off (`none` / `off` / `false` listed). */
   canDisable?: boolean;
+  /** The source says reasoning cannot be turned off (OpenRouter `reasoning.mandatory`). */
+  mandatory?: boolean;
   /** The level the provider uses when the request names none. */
   defaultLevel?: ThinkingLevel;
   /**
@@ -74,6 +76,7 @@ export function mergeCapabilities(answers: Array<{ source: CapabilitySource; ans
       if (answer.values) merged.values = answer.values;
       merged.sources.levels = source;
     }
+    if (answer.mandatory) merged.mandatory = true;
     // A source that lists only on/off: no levels, but it knows whether the model can turn off.
     if (merged.levels === undefined && merged.canDisable === undefined && answer.levels === undefined && answer.canDisable !== undefined) {
       merged.canDisable = answer.canDisable;
@@ -208,6 +211,7 @@ export function parseModelList(payload: unknown, modelId: string): CapabilityAns
   if (!row) return undefined;
   const answer: CapabilityAnswer = {};
   const reasoning = isRecord(row.reasoning) ? row.reasoning : undefined;
+  if (reasoning?.mandatory === true) answer.mandatory = true;
   const efforts = strings(reasoning?.supported_efforts);
   if (efforts) Object.assign(answer, readEffortList(efforts, reasoning?.default_effort));
   const options = Array.isArray(row.reasoning_options) ? row.reasoning_options.filter(isRecord) : undefined;

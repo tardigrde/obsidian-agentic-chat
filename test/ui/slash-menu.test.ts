@@ -103,7 +103,7 @@ describe("slash menu", () => {
     expect(document.querySelector(".agentic-chat-session-list")).not.toBeNull();
   });
 
-  it("while the agent runs, a chosen command is routed like a normal send", async () => {
+  it("while the agent runs, a chosen command is queued like a typed one", async () => {
     const held = holds();
     await mount([replayTextTurn("answer", { hold: true })], { waitForRelease: held.wait });
     await typeAndOpen("/he");
@@ -112,7 +112,8 @@ describe("slash menu", () => {
     void view.service.sendPrompt("background turn");
     await settle();
     await press("Enter");
-    expect(ui.root.textContent).toContain("Wait for the agent to finish before running a slash command.");
+    expect(ui.root.textContent).toContain("Queued. It sends when this turn ends.");
+    expect(composer().value).toContain("/help");
     expect(helpShown()).toBe(false);
     await held.release();
     await ui.idle();

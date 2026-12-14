@@ -3,6 +3,7 @@ import { browser, expect, $ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { submitComposer, trashPaths, waitForIdle, waitForTranscript } from "../support/chat";
 import { held, text, type FakeGateway } from "../../support/fake-gateway";
+import { expectUserSees } from "../support/visible";
 import { closeGateway, useGateway } from "../support/wire";
 
 /**
@@ -67,6 +68,25 @@ describe("composer queue", () => {
     expect(bubbles).toHaveLength(2);
     expect(bubbles[1]).toContain("follow-up queued prompt");
     expect(await $(".agentic-chat-chip.is-pending").isExisting()).toBe(false);
+  });
+
+  it("shows the slash menu while a turn runs, and Enter queues the command with no error", async () => {
+    gateway = await useGateway([held(text("Third held answer."))], { newConversation: false });
+    await submitComposer("third held prompt");
+    await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
+    const input = await $('[data-ac="composer-input"]');
+    await input.click();
+    await input.setValue("/hel");
+    await browser.waitUntil(async () => await browser.execute(() => document.body.innerText.includes("/help")), { timeout: 5_000 });
+    await input.setValue("/help ");
+    await browser.keys("Enter");
+
+    await expectUserSees(".agentic-chat-chip.is-pending");
+    expect(await browser.execute(() => document.body.innerText.includes("Wait for the agent"))).toBe(false);
+    gateway.release();
+    await waitForIdle();
+    await browser.waitUntil(async () => (await input.getValue()) === "", { timeout: 5_000 });
+    expect(gateway.chatRequests).toHaveLength(1);
   });
 
   it("runs a queued slash command as a command and never sends it to the model", async () => {

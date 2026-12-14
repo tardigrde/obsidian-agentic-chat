@@ -99,5 +99,14 @@
     "old": "\\1(?!\\d)/, \"($1)\")",
     "new": "\\1(?!\\d)x/, \"($1)\")",
     "fix": "post-1.3.0 N9"
+  },
+  {
+    "id": "PROVIDER-mandatory-reasoning-off",
+    "claim": "NONE",
+    "bug": "Off is offered for a model that must reason, and the request fails with 400.",
+    "path": "src/llm/models.ts",
+    "old": "const canDisable = !capabilities.mandatory && (",
+    "new": "const canDisable = (",
+    "fix": "post-1.3.0 chaos run"
   }
 ]

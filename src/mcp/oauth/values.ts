@@ -1,3 +1,4 @@
+import { isLoopbackHost } from "../../utils/host-policy";
 import { errorMessage } from "../../utils/errors";
 
 export function parseJsonObject<T>(text: string, label: string): T {
@@ -45,6 +46,8 @@ export function normalizeHttpsUrl(input: string): URL {
   } catch {
     throw new Error(`Invalid MCP OAuth URL: ${input}`);
   }
-  if (parsed.protocol !== "https:") throw new Error(`MCP OAuth URLs must use https: ${input}`);
+  // MCP-2: plain http only on this machine. A remote server cannot point sign-in here (assertAdvertisedEndpoint).
+  const loopback = parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
+  if (parsed.protocol !== "https:" && !loopback) throw new Error(`MCP OAuth URLs must use https: ${input}`);
   return parsed;
 }

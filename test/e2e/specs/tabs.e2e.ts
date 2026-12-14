@@ -125,6 +125,7 @@ describe("tabs v2", function () {
       await browser.waitUntil(async () => (await tabCount()) === count + 1, { timeout: 5_000 });
     }
     expect(await $('[data-ac="tab-add"]').getAttribute("disabled")).not.toBeNull();
+    await expect($('[data-ac="tab-add"]')).toHaveAttribute("aria-label", "Up to 5 tabs. Close one to open another.");
     for (const [index, label] of ["Reading list", "Weekly review", "Vendor shortlist", "Daily notes", "Errands"].entries()) {
       await setLabelThroughService(index, label);
     }

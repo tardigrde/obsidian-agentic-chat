@@ -1,3 +1,4 @@
+import { slugifyPluginName } from "./plugins/manifest";
 import { type App, type ButtonComponent, Notice, Platform, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import type { AgenticChatHost } from "./plugin-host";
 import { type ApprovalPolicy, clearMcpPerToolApprovals, setPerToolApproval } from "./agent/approval";
@@ -145,17 +146,16 @@ export class McpSettingsSection {
                   return;
                 }
                 try {
-                  if (validateMcpUrl(url) !== null) throw new Error("only HTTPS (or loopback HTTP) endpoints are supported");
-                  // Package creation can fail mid-write (stale file tree, an
-                  // externally synced folder of the same name, interrupted writes);
-                  // surface it instead of dropping the rejection on the floor.
+                  const problem = validateMcpUrl(url);
+                  if (problem !== null) throw new Error(problem);
+                  // Creation can fail mid-write (stale tree, a synced folder of that name): show it.
                   const result = await this.host.plugin.pluginService.generateMcpServerPackage({ serverName: name, url });
                   this.pendingMcpServerName = "";
                   this.pendingMcpServerUrl = "";
-                  // The package is new; drop the once-only load guard so the next
-                  // redraw picks it up from the vault.
+                  // Drop the once-only load guard so the redraw picks up the new package.
                   this.host.invalidatePluginLoad();
-                  showNotice(`Agentic Chat MCP: created plugin package at ${result.rootPath}.`);
+                  const renamed = result.rootPath.split("/").pop() !== slugifyPluginName(name) ? ` "${name}" was taken.` : "";
+                  showNotice(`Agentic Chat MCP: created plugin package at ${result.rootPath}.${renamed}`);
                   this.host.redraw();
                 } catch (error) {
                   showErrorNotice(`Agentic Chat MCP: ${errorMessage(error)}`);
@@ -282,7 +282,7 @@ export class McpSettingsSection {
           });
         });
 
-        if (server.authType === "oauth") {
+        if (server.authType === "oauth" && !mcpTestButtonState(server).needsOAuthSignIn) {
           setting.addButton((button) =>
             button
               .setButtonText("Re-authenticate")

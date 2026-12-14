@@ -6,7 +6,6 @@ import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState, StagedPromptContext } from "./chat-tab-state";
 import { stagePromptContext } from "./chat-tab-state";
 import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, stripContextPreamble, type ComposerSubmitSource } from "./composer-input";
-import { parseSlashInput, retiredCommandHint } from "./commands";
 import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
@@ -80,8 +79,9 @@ export class ChatTurn {
           this.deps.renderErrorMessage("Wait for the agent to finish before saving a standing instruction.");
           return;
         }
+        // A command cannot steer a turn: it waits, and runs when the turn ends.
         if (text.startsWith("/")) {
-          this.deps.renderErrorMessage(retiredCommandHint(parseSlashInput(text).word) ?? "Wait for the agent to finish before running a slash command.");
+          composer.queueComposerPrompt();
           return;
         }
         composer.pushHistory(text);

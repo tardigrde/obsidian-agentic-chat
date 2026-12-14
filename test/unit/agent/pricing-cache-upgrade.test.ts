@@ -26,7 +26,9 @@ import {
   seedPricingCacheForTests,
   waitForCatalogFetchForTests,
 } from "../../../src/llm/pricing-cache";
-import { buildModel, type ModelConfig } from "../../../src/llm/models";
+import { buildModel, resolveTurnModel, thinkingChoices, type ModelConfig } from "../../../src/llm/models";
+import { parseModelList } from "../../../src/llm/capabilities";
+import { parseModelsPayload } from "../../../src/llm/model-catalog";
 import { FakeAdapter } from "../../support/fake-adapter";
 
 const FILE = ".obsidian/plugins/agentic-chat/pricing-cache.json";
@@ -71,6 +73,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("a model that must reason (OpenRouter reasoning.mandatory)", () => {
+  it("is not offered Off, and a stored Off runs as Default", () => {
+    seedPricingCacheForTests({});
+    const answer = parseModelList({ data: [{ id: "acme/thinker", reasoning: { mandatory: true, supported_efforts: ["high"] } }] }, "acme/thinker");
+    expect(answer?.mandatory).toBe(true);
+    expect(parseModelsPayload({ data: [{ id: "acme/thinker", reasoning: { mandatory: true } }] })?.[0].mandatoryReasoning).toBe(true);
+    seedPricingCacheForTests({
+      "acme/thinker": { id: "acme/thinker", n: "Thinker", c: 1000, m: 100, pi: 1, po: 1, pr: 0, pw: 0, t: 1, re: 1, tlm: null, mo: 1 },
+    });
+    expect(thinkingChoices(config("acme/thinker"))).not.toContain("off");
+    expect(resolveTurnModel(config("acme/thinker"), "off").choice).toBe("default");
+  });
+});
+
 describe("model catalog from an older release (U4 #6)", () => {
   it("a v1 file with no image flag never makes a vision model text-only, even when the refresh fails", async () => {
     requestUrl.mockResolvedValue({ status: 503, text: "{}" });
@@ -107,7 +123,7 @@ describe("model catalog from an older release (U4 #6)", () => {
     await waitForCatalogFetchForTests();
     expect(requestUrl).toHaveBeenCalledTimes(2);
     const written = JSON.parse(adapter.files.get(FILE) ?? "{}") as { version?: number; models: Record<string, { im?: number; de?: string }> };
-    expect(written.version).toBe(4);
+    expect(written.version).toBe(5);
     expect(written.models["deepseek/deepseek-v4-pro"]?.im).toBe(0);
     // The catalog default effort survives compaction into the cache file (#593 B10).
     expect(written.models["deepseek/deepseek-v4.1-flash-1017"]?.de).toBe("high");

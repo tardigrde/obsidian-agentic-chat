@@ -145,6 +145,8 @@ export interface ParsedModel {
   thinkingLevelMap: Record<ThinkingLevel, string | null> | null;
   /** Catalog `reasoning.default_effort` word, for the effort label only (#593 B10). */
   defaultEffort: string | null;
+  /** Catalog `reasoning.mandatory`: the model refuses a request that turns reasoning off. */
+  mandatoryReasoning?: true;
   /** `architecture.input_modalities` (for example `["text", "image"]`); empty when unknown. */
   inputModalities: string[];
 }
@@ -155,7 +157,7 @@ interface ModelListItem {
   context_length?: number;
   supported_parameters?: string[];
   supports_reasoning?: boolean;
-  reasoning?: { supported_efforts?: string[] | null; default_effort?: string } | null;
+  reasoning?: { supported_efforts?: string[] | null; default_effort?: string; mandatory?: boolean } | null;
   pricing?: Record<string, string>;
   top_provider?: Record<string, unknown>;
   architecture?: { input_modalities?: unknown } | null;
@@ -226,6 +228,7 @@ function parseModel(model: ModelListItem): ParsedModel {
     reasoningMetadata: Boolean(reasoning) || supportedParameters.includes("reasoning"),
     thinkingLevelMap: buildThinkingLevelMap(reasoning),
     defaultEffort: typeof reasoning?.default_effort === "string" ? reasoning.default_effort : null,
+    ...(reasoning?.mandatory === true ? { mandatoryReasoning: true as const } : {}),
     inputModalities: inputModalities(model),
   };
 }
