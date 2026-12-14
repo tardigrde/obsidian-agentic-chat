@@ -16,6 +16,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SESS-8 | The conversation history stays usable at phone width. | agreed 2026-12-04 | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` |
 | SESS-9 | The arrow keys, Home, and End move between tabs. | agreed 2026-12-04 | `test/ui/tab-strip.test.ts#Left, Right, Home, and End move and activate, wrapping at the ends` |
 | SESS-10 | A rewind or a compaction keeps file checkpoints, diagnostics, and entries the plugin does not know. | agreed 2026-12-08 | `test/unit/session/session-manager.test.ts#a rewind keeps the file checkpoint body, diagnostics, a legacy entry, and an unknown entry, once each` |
+| SESS-11 | A conversation you open from history opens in a new tab. If a tab already has it open, the view switches to that tab. An empty current tab is reused. With five tabs open, it replaces the current tab and a notice tells you. | agreed 2026-12-14 | `test/e2e/specs/waiting-and-tabs.e2e.ts#opens a conversation from history in a new tab, and brings the tabs back after a reload`, `test/ui/history-tabs.test.ts#adds a tab for a conversation from history, and switches to it when it is already open`, `test/ui/history-tabs.test.ts#reuses an empty current tab`, `test/ui/history-tabs.test.ts#replaces the current tab when five tabs are open` |
+| SESS-12 | After you reload the plugin or restart Obsidian, your open tabs come back, and the same tab is active. A tab whose conversation was deleted is left out. | agreed 2026-12-14 | `test/e2e/specs/waiting-and-tabs.e2e.ts#opens a conversation from history in a new tab, and brings the tabs back after a reload`, `test/ui/history-tabs.test.ts#restores the tabs and the active tab from the view state, and skips a missing conversation` |
 
 ## Sub-features
 
@@ -104,7 +106,8 @@ await $(".agentic-chat-session-list").waitForExist();
 | Compaction rewrite rejects a changed session | `src/agent/compaction-runtime.ts#AgentCompactionRuntime` | `test/unit/agent/compaction-runtime.test.ts#keeps guard stop notices out of the summary prompt (#283)`; `test/unit/session/session-invariants.test.ts#rejects a rewrite bound to a session that changed during the write` | `partial` |
 | A crash during rewrite keeps the old transcript or the new one | `src/session/session-manager.ts#replaceSessionFile` | `test/unit/session/session-rewrite-atomic.test.ts#keeps the original session when the rewrite write is torn` (unit only) | `partial` |
 | A slow append stays in its original session file | `src/session/session-manager.ts#appendEntry` | `test/unit/session/session-invariants.test.ts#does not append a slow entry to the new session after a swap` | `partial` |
-| Do not open one session in two tabs | `src/ui/slash/session.ts#exportSession` | no committed check | `NONE` |
+| Open from history in a new tab; switch when already open | `src/ui/chat-actions.ts#loadSession` | `test/e2e/specs/waiting-and-tabs.e2e.ts#opens a conversation from history in a new tab, and brings the tabs back after a reload` | `covered` |
+| Open tabs come back after a reload | `src/ui/chat-actions.ts#restoreTabs` | `test/e2e/specs/waiting-and-tabs.e2e.ts#opens a conversation from history in a new tab, and brings the tabs back after a reload` | `covered` |
 | History modal at phone width | `src/ui/session-list-modal.ts#onOpen` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
 | Delete asks to confirm | `src/ui/session-list-modal.ts#confirmDelete` | `test/e2e/specs/session-delete-tabs.e2e.ts#asks before it deletes a conversation`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the session history modal usable at phone width` | `covered` |
 
@@ -115,6 +118,8 @@ await $(".agentic-chat-session-list").waitForExist();
   tab resets the view to a fresh conversation instead.
 - The view does not load a session twice when another tab already has it open.
   It switches to the existing tab.
+- Open tabs are in the leaf's view state (`openTabs`, `activeTab`), not in the
+  plugin settings. Obsidian hands it back after `onOpen`.
 - Rename commits on Enter or blur. Escape cancels.
 - Delete asks first. After the confirm it removes the row before the file
   operation finishes. A failure restores

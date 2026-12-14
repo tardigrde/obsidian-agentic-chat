@@ -78,6 +78,53 @@ describe("denied and stopped calls", () => {
     expect(failedText()).toBe("");
   });
 
+  it("leaves no error in the chat for a mode switch refused while the turn ran", async () => {
+    await mount([write], { approve: undefined });
+    await waitingCard();
+    await (ui.view as unknown as { setMode: (mode: string) => Promise<boolean> }).setMode("yolo");
+    ui.$<HTMLButtonElement>('[data-ac="stop"]')?.click();
+    await ui.idle();
+    expect(ui.$$(".agentic-chat-info-error")).toHaveLength(0);
+  });
+
+  const headline = () => ui.$('[data-ac="activity"]');
+  const notRunText = () => ui.$$(".agentic-chat-activity-not-run").map((el) => el.textContent).join("");
+
+  it("does not show a plain green headline when a write was stopped, and no Error label", async () => {
+    await mount([write], { approve: undefined });
+    await waitingCard();
+    ui.$<HTMLButtonElement>('[data-ac="stop"]')?.click();
+    await ui.idle();
+    expect(notRunText()).toBe("· 1 not run");
+    expect(headline()?.getAttribute("data-ac-state")).toBe("partial");
+    expect(ui.$(".agentic-chat-step-result")).toBeNull();
+  });
+
+  it("counts a denied write as not run and shows the reason without an Error label", async () => {
+    await mount([write, replayTextTurn("ok")], { approve: async () => ({ approved: false, remember: false, reason: "not this one" }) });
+    await ui.send("create a note");
+    await ui.idle();
+    expect(notRunText()).toBe("· 1 not run");
+    expect(headline()?.getAttribute("data-ac-state")).toBe("partial");
+    expect(ui.$(".agentic-chat-step-section-label.is-result")?.textContent).toBe("Result");
+  });
+
+  it("keeps the Thinking line after a switch to another tab and back while it waits", async () => {
+    const held = holds();
+    await mount([{ ...replayTextTurn("ok"), hold: true }], { waitForRelease: held.wait });
+    const sent = ui.send("hi");
+    await settle();
+    ui.$<HTMLButtonElement>('[data-ac="tab-add"]')?.click();
+    await settle();
+    ui.$$<HTMLElement>('[data-ac="tab"]')[0]?.click();
+    await settle();
+    expect(ui.$('[data-ac="activity"]:not(.is-hidden) [data-ac="thought"]')).not.toBeNull();
+    await held.release();
+    await sent;
+    await ui.idle();
+    expect(ui.$$('[data-ac="thought"].is-empty:not(.is-done)')).toHaveLength(0);
+  });
+
   it("still counts a call that failed", async () => {
     await mount([replayToolCallTurn("call-1", "read", { path: "Notes/missing.md" }), replayTextTurn("ok")]);
     await ui.send("read it");

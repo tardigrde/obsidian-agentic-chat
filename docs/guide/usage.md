@@ -21,6 +21,11 @@ completes it, so you can type arguments.
 
 Tool calls render inline; expand one for arguments, results, and timing.
 
+While you wait for the model, the line shows the time waited. When a request
+fails and is retried, it also shows the attempt and a short reason. If a change
+did not run (you stopped or denied it, or a reload ended the turn), the line is
+orange and says how many did not run.
+
 Mutating calls follow the approval policy. When a call is set to **ask**, an
 approval card appears below the activity line with a line-level diff (red
 removed, green added): **Allow**, **Allow in this chat**, or **Deny** with an optional
@@ -45,12 +50,13 @@ to **Deny** under **Agent > Approval gates > Per-tool overrides**.
 
 ## Sessions and long chats
 
-Each chat is a session, saved as JSONL in the plugin folder and resumed on
-reload. Up to five tabs sit in the header row; `+` opens a new one. A tab shows
+Each chat is a session, saved as JSONL in the plugin folder. Your open tabs come
+back after a reload or an Obsidian restart. Up to five tabs sit in the header row; `+` opens a new one. A tab shows
 its number until you name it: double-click it (long-press on a phone), or use
 **Rename current tab**. `/new` starts a conversation in the current tab;
 `/sessions` browses, searches, reopens, renames, deletes (with confirmation), and
-clears sessions.
+clears sessions. A session you reopen gets its own tab. With five tabs open, it
+replaces the current tab.
 
 Known limit: rename a session in its own tab. If two tabs have the same session
 open and you rename it in the other tab while the open tab is sending, the newest

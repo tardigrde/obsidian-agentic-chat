@@ -159,6 +159,45 @@ describe("AgentStreamRuntime", () => {
     expect(afterText.text).toBe("Half an ans");
   });
 
+  it("says it is retrying, with the attempt and the reason, and clears that when the answer starts", async () => {
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      queueMicrotask(() => {
+        if (calls < 3) {
+          inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "503: Service Unavailable" } as never);
+          return;
+        }
+        inner.push({ type: "text_delta", contentIndex: 0, delta: "ok" } as never);
+        inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+      });
+      return inner;
+    };
+    const notices: Array<string | undefined> = [];
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn, onRetryStatus: (notice) => notices.push(notice) });
+    await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      for await (const event of outer) void event;
+    });
+    expect(notices).toEqual(["Server error (503), retry 1 of 2", "Server error (503), retry 2 of 2", undefined]);
+  });
+
+  it("keeps the status of an HTML error page and drops the page", async () => {
+    const page = 'openai-compatible API error (503): 503 <!DOCTYPE html><html lang="en" id="facebook"><body>' + "x".repeat(5_000) + "</body></html>";
+    const streamSimpleFn: StreamSimpleFn = () => {
+      const inner = stream();
+      queueMicrotask(() => inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: page } as never));
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const { value: message } = await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      return outer.result();
+    });
+    expect(message.errorMessage).toBe("openai-compatible API error (503): 503 (the server sent an HTML page)");
+  });
+
   it("sends nothing when the signal is already aborted (the spend cap stops a turn between model calls)", async () => {
     const calls: CapturedCall[] = [];
     const streamSimpleFn: StreamSimpleFn = (model, context, options) => {

@@ -6,9 +6,8 @@ import { lastIndex } from "../utils/last-index";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
-import { FOLDER_PREFIX } from "./autocomplete";
 import { stripContextPreamble } from "./composer-input";
-import { contextAttachmentLabel, type ContextAttachment } from "./context-attachments";
+import type { ContextAttachment } from "./context-attachments";
 import { addCompactionResult, renderCompactionPanel } from "./info-panel-renderer";
 import {
   assistantUsage,
@@ -22,7 +21,7 @@ import {
   type ToolResultLite,
 } from "../agent/message-content";
 import { acHook } from "./test-hooks";
-import { renderUserImageThumbs } from "./user-image-thumbs";
+import { renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta, truncateText } from "./format";
@@ -66,6 +65,8 @@ export class TranscriptView {
   // The open segment of the current turn: one activity line per run of steps
   // between two texts (U4 #1). A turn reads `[steps] text [steps] text`.
   private activity: ActivityLine | null = null;
+  private retryNotice: string | undefined;
+  private waitingBubble: AssistantBubble | null = null; // mounted by a redraw, before its message_start
   private turnSegments: ActivityLine[] = [];
   /** Files a child read, from its report: cited under the answer of the turn it lands in (U5 #14). */
   private readonly reportSources = new Set<string>();
@@ -130,6 +131,7 @@ export class TranscriptView {
       onChange: () => this.scrollToBottom(),
     });
     this.allSegments.add(segment);
+    segment.setNotice(this.retryNotice);
     this.activity = segment;
     this.turnSegments.push(segment);
     this.segmentBubbles = [];
@@ -222,8 +224,18 @@ export class TranscriptView {
     this.activity?.setNeedsYou(false);
   }
 
+  setRetryNotice(notice: string | undefined): void {
+    this.retryNotice = notice;
+    this.activity?.setNotice(notice);
+  }
+
   /** message_start for an assistant message. */
   beginAssistantMessage(): void {
+    // A redraw mid-run already mounted this message's bubble: keep it.
+    if (this.waitingBubble && this.waitingBubble === this.bubble) {
+      this.waitingBubble = null;
+      return;
+    }
     this.bubble?.dispose();
     this.bubble = this.newBubble();
     // The Thinking pill IS the turn's status: mount it immediately so any
@@ -387,9 +399,19 @@ export class TranscriptView {
     // A turn still in flight (a tab switch mid-run) keeps its activity open,
     // so the live steps that follow land in it.
     if (!(this.host.isStreaming?.() ?? false)) this.finishTurn();
+    else if (!this.activity) this.showWaiting();
     placeSummary();
     if (rendered === 0) this.host.renderEmptyState();
     this.scrollToBottom();
+  }
+
+  /** A turn with no step yet (a tab switch while the request waits): put its Thinking line back. */
+  private showWaiting(): void {
+    this.startTurn(true);
+    this.runStartedAt = performance.now();
+    this.bubble = this.newBubble();
+    this.bubble.beginThinking();
+    this.waitingBubble = this.bubble;
   }
 
   private renderAssistantMessage(
@@ -496,29 +518,7 @@ export class TranscriptView {
     options: { forceScroll?: boolean; historyImages?: MessageImageLite[] } = {},
   ): void {
     this.turnUsage = null;
-    const el = acHook(this.messagesEl.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
-    if (attachments.length > 0) {
-      const labels = attachments.map((entry) =>
-        typeof entry === "string" && entry.startsWith(FOLDER_PREFIX)
-          ? `${entry.slice(FOLDER_PREFIX.length)}/`
-          : contextAttachmentLabel(entry),
-      );
-      el.createDiv({ cls: "agentic-chat-user-attachments", text: `Attached: ${labels.join(", ")}` });
-    }
-    renderUserImageThumbs(el, this.host.app, attachments, options.historyImages);
-    el.createDiv({ cls: "agentic-chat-user-text", text });
-    // Persisted turns are editable: click to reload the prompt and rewrite it.
-    if (editIndex !== undefined) {
-      el.addClass("is-editable");
-      el.setAttribute("aria-label", "Click to edit and resend");
-      el.addEventListener("click", () => {
-        // Don't hijack a text selection inside this bubble (it's selectable for
-        // copying); a selection elsewhere on the page shouldn't block editing.
-        const selection = window.getSelection();
-        if (selection?.toString() && selection.anchorNode && el.contains(selection.anchorNode)) return;
-        this.host.beginEdit(editIndex, stripContextPreamble(text), el);
-      });
-    }
+    renderUserBubble(this.messagesEl, this.host, { text, attachments, editIndex, historyImages: options.historyImages });
     this.scrollToBottom({ force: options.forceScroll });
   }
 

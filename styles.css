@@ -845,12 +845,14 @@ body.is-mobile,
   white-space: nowrap;
 }
 
+.agentic-chat-activity-not-run,
 .agentic-chat-activity-state {
   flex: 0 0 auto;
   color: var(--ac-status-needs-you);
   white-space: nowrap;
 }
 
+.agentic-chat-activity-not-run:empty,
 .agentic-chat-activity-state:empty,
 .agentic-chat-activity-fail:empty,
 .agentic-chat-activity-time:empty {
@@ -911,6 +913,10 @@ body.is-mobile,
 
 .agentic-chat-status-icon.is-error {
   color: var(--ac-status-error);
+}
+
+.agentic-chat-status-icon.is-partial {
+  color: var(--ac-status-needs-you);
 }
 
 .agentic-chat-status-icon.is-needs-you {

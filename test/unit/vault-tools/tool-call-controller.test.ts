@@ -281,7 +281,7 @@ describe("AgentToolCallController", () => {
       args: { path: "Notes/a.md", content: "hi" },
     });
 
-    expect(decision).toEqual({ block: true, reason: STOPPED_APPROVAL_REASON });
+    expect(decision).toEqual({ block: true, reason: `The user denied this call. Their reason: ${STOPPED_APPROVAL_REASON}` });
     expect(controller.consumeStopRequested()).toBe(false);
   });
 
@@ -316,7 +316,8 @@ describe("AgentToolCallController", () => {
       args: { path: "Notes/a.md", content: "hi" },
     });
 
-    expect(decision).toEqual({ block: true, reason: "Wrong file — edit Notes/b.md instead" });
+    // The result says it was a denial; the bare words read as tool output.
+    expect(decision).toEqual({ block: true, reason: "The user denied this call. Their reason: Wrong file — edit Notes/b.md instead" });
     expect(requests).toHaveLength(1);
     const denied = approvals.find((approval) => approval.decision === "denied");
     expect(denied?.reason).toBe("Wrong file — edit Notes/b.md instead");

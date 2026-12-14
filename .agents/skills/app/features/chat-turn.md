@@ -18,6 +18,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | TURN-11 | A run ends when you press Stop, when the loop guard trips, or when the spend cap is reached. | agreed 2026-12-04 | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn`, `test/unit/agent/agent-service-approval.test.ts#loop guard soft-stops after 4 identical scripted tool batches and appends a plain-text message`, `test/unit/agent/agent-service-spend.test.ts#aborts an in-flight turn once the running turn crosses the spend cap` |
 | TURN-12 | A gateway that rejects `stream_options` still has its tokens counted, so the spend cap sees the turn. | agreed 2026-12-08 | `test/acceptance/provider-contract.test.ts#L2: a gateway that rejects stream_options still reports the tokens, so the spend cap sees the turn` |
 | TURN-13 | An OpenAI-compatible stream with no `finish_reason` ends as a normal answer, not an error. | agreed 2026-12-08 | `test/acceptance/provider-contract.test.ts#L4: a gateway that streams anyway, without finish_reason, gives a normal answer` |
+| TURN-14 | While you wait for the model, the chat shows how long you have waited. When a request fails and is retried, it says so, with the attempt number and a short reason. | agreed 2026-12-14 | `test/e2e/specs/waiting-and-tabs.e2e.ts#says a failed request is being retried, and shows the time waited`, `test/unit/agent/stream-runtime.test.ts#says it is retrying, with the attempt and the reason, and clears that when the answer starts` |
+| TURN-15 | If a change did not run because you stopped, denied, or reloaded, the activity headline is not plain green, and it says how many did not run. | agreed 2026-12-14 | `test/e2e/specs/waiting-and-tabs.e2e.ts#does not show a finished turn as plain green when a write did not run`, `test/ui/denied-and-stopped-calls.test.ts#does not show a plain green headline when a write was stopped, and no Error label` |
 
 ## Sub-features
 
@@ -68,7 +70,7 @@ await browser.waitUntil(async () =>
   `button=Deny`.
 - Side effect: `browser.executeObsidian(({ app, obsidian }, path) => ...)`.
 - Activity line: `[data-ac="activity"]` (`data-ac-state` running, needs-you,
-  done, error), `activity-head` (`aria-expanded`), `activity-body`, and one
+  done, partial, error), `activity-head` (`aria-expanded`), `activity-body`, and one
   `[data-ac="step"]` row per tool call (`data-ac-state` running, done, error).
   The body is collapsed by default, so its text is not in `innerText`.
 

@@ -28,6 +28,7 @@ import {
   sleepWithAbort,
   type ClassifiedError,
 } from "./error-classifier";
+import { retryReason, shortenEventError, shortProviderError } from "./provider-error-text";
 
 const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
 const X_TITLE = "Obsidian Agentic Chat";
@@ -202,6 +203,8 @@ export interface AgentStreamRuntimeOptions {
   streamSimpleFn?: StreamSimpleFn;
   /** Called once when a gateway first refuses a request field for a model (the thinking-off notice). */
   onRejectedField?: (model: Model<Api>, token: string) => void;
+  /** A retry is about to wait ("Server error (503), retry 1 of 2"), or undefined once it is over. */
+  onRetryStatus?: (notice: string | undefined) => void;
 }
 
 /** Set by `scripts/build.mjs`: true only in the e2e build, never in a release. */
@@ -231,11 +234,13 @@ export class AgentStreamRuntime {
   private readonly injectedStreamFn?: StreamFn;
   private readonly streamSimpleFn: StreamSimpleFn;
   private readonly onRejectedField?: (model: Model<Api>, token: string) => void;
+  private readonly onRetryStatus?: (notice: string | undefined) => void;
 
   constructor(options: AgentStreamRuntimeOptions) {
     this.getSettings = options.getSettings;
     this.injectedStreamFn = options.streamFn;
     this.onRejectedField = options.onRejectedField;
+    this.onRetryStatus = options.onRetryStatus;
     this.streamSimpleFn =
       options.streamSimpleFn ?? ((model, context, streamOptions) => sharedAgentModels().streamSimple(model, context, streamOptions));
   }
@@ -310,10 +315,15 @@ export class AgentStreamRuntime {
       const outcome = await this.attemptStream(model, context, streamOptions, signal, outer);
       const plan = this.planRetry(model, outcome, attempt, maxRetries, streamOptions, known, signal, seenPayload.keys);
       if (!plan) {
+        if (attempt > 0 && !outcome.hadContent) this.onRetryStatus?.(undefined);
         this.finishAttempt(outer, outcome, model, signal);
         return;
       }
-      if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal))) return;
+      if (!plan.free) this.onRetryStatus?.(`${retryReason(plan.classified)}, retry ${attempt + 1} of ${maxRetries}`);
+      if (!(await this.delayBeforeRetry(outcome, plan, attempt, maxRetries, outer, model, signal))) {
+        this.onRetryStatus?.(undefined);
+        return;
+      }
       if (!plan.free) attempt += 1;
     }
   }
@@ -346,17 +356,22 @@ export class AgentStreamRuntime {
       };
       const inner = this.streamSimpleFn(model, context, innerOptions);
       for await (const event of inner) {
+        shortenEventError(event);
         buffered.push(event);
-        if (isContentEvent(event)) hadContent = true;
+        if (isContentEvent(event) && !hadContent) {
+          hadContent = true;
+          this.onRetryStatus?.(undefined);
+        }
         if (hadContent) for (const held of buffered.splice(0)) outer.push(held as never);
         const eventError = eventErrorMessage(event);
         if (eventError !== undefined) errorMessage = eventError;
       }
       const result = await inner.result();
+      if (result.errorMessage) result.errorMessage = shortProviderError(result.errorMessage);
       return { kind: "result", buffered, hadContent, result, errorMessage: resultErrorMessage(result, errorMessage), retryAfterMs };
     } catch (error) {
       const classified = timeoutAbortAsTransient(classifyError(error), signal);
-      return { kind: "threw", buffered, hadContent, classified, errorMessage: classified.message, retryAfterMs };
+      return { kind: "threw", buffered, hadContent, classified, errorMessage: shortProviderError(classified.message), retryAfterMs };
     }
   }
 

@@ -281,6 +281,14 @@ describe("deriveAutoName", () => {
     expect(name).toBe("Summarize the quarterly report for the leadership team");
   });
 
+  it("names a skill run by the skill and the user's words, not by its XML", () => {
+    const block = '<skill name="self-test" location="Skills/self-test/SKILL.md">\nReferences are relative to Skills/self-test.\n\nRun the checks.\n</skill>';
+    expect(deriveAutoName(`${block}\n\nvault`)).toBe("Self-test vault");
+    expect(deriveAutoName(block)).toBe("Self-test");
+    // A name stored by an older release is the cut-off start of the block.
+    expect(deriveAutoName('<skill name="self-test" location="Skills/self-test/SKILL.md"> References are')).toBe("Self-test");
+  });
+
   it("strips an attachment context preamble", () => {
     expect(deriveAutoName("<context>\nlots of note text\n</context>\n\nWrite a summary")).toBe("Write a summary");
   });

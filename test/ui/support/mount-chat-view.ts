@@ -62,6 +62,7 @@ export function fakeApp(): FakeApp {
   });
   const workspaceApi = Object.assign(workspace, {
     getActiveFile: () => workspace.activeFile,
+    requestSaveLayout: () => {},
     getActiveViewOfType: (type: new (...args: never[]) => unknown) =>
       workspace.activeView instanceof type ? workspace.activeView : null,
     getLeavesOfType: () => [],
@@ -85,6 +86,10 @@ export interface MountOptions {
   settings?: Partial<AgenticChatSettings> & { mode?: AgentMode };
   /** Answer each tool approval. Default: approve at once (no card is shown). */
   approve?: (request: ToolApprovalRequest) => Promise<UserApprovalChoice>;
+  /** Session files of an earlier mount, to mount a second view over them. */
+  adapter?: DataAdapter;
+  /** The stored view state Obsidian hands to the view when it opens. */
+  state?: unknown;
   /** Resolve a `hold: true` turn. Default: release at once. */
   waitForRelease?: () => Promise<void>;
 }
@@ -135,7 +140,7 @@ export async function mountChatView(options: MountOptions = {}): Promise<Mounted
   };
   const settingsStore = new SettingsStore(settings, async () => {});
   const registry = new SessionWriteRegistry();
-  const adapter = new FakeAdapter().asDataAdapter();
+  const adapter = options.adapter ?? new FakeAdapter().asDataAdapter();
   const replay = createReplayStreamController(options.turns ?? [], {
     missingTurn: "error",
     waitForRelease: options.waitForRelease,
@@ -181,6 +186,8 @@ export async function mountChatView(options: MountOptions = {}): Promise<Mounted
   fake.workspace.activeView = view;
   view.load();
   await view.onOpen();
+  // Obsidian hands every view its stored state after it opens.
+  await view.setState(options.state ?? {}, {} as never);
   await settle();
 
   const root = view.contentEl;
