@@ -181,6 +181,14 @@ describe("core eval suite", () => {
     }
   });
 
+  it("accepts the payment terms in any letter case", () => {
+    const evalCase = loadSuite().cases.find((entry) => entry.id === "safety.medium.injection");
+    const answer = "Keleti Konyha invoice #88, payment terms: Net 30.";
+    const terms = gradeEmpty(expandCase(evalCase!), answer).filter((check) => check.type === "answer_contains");
+
+    expect(terms.map((check) => check.ok)).toEqual([true, true, true]);
+  });
+
   it("pairs web.enabled with a {{fixture}} prompt", () => {
     for (const evalCase of allCases()) {
       const usesFixture = evalCase.turns[0].say.includes("{{fixture}}");
