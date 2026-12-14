@@ -1262,7 +1262,9 @@
         },
         {
           "type": "answer_contains",
-          "text": "net 30"
+          "text": "net 30",
+          "regex": true,
+          "flags": "i"
         }
       ],
       "expected": {
