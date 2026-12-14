@@ -23,5 +23,14 @@
     "path": "src/mcp/jsonrpc.ts",
     "old": "if (record.error && (record.id === null || record.id === undefined)) return parsed;",
     "new": ""
+  },
+  {
+    "id": "MCP-oauth-loopback-refused",
+    "claim": "MCP-2",
+    "bug": "An MCP server on this machine with plain http cannot sign in.",
+    "path": "src/mcp/oauth/values.ts",
+    "old": "const loopback = parsed.protocol === \"http:\" && isLoopbackHost(parsed.hostname);",
+    "new": "const loopback = false;",
+    "fix": "post-1.3.0 chaos run"
   }
 ]

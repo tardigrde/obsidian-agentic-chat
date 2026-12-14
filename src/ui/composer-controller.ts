@@ -115,10 +115,6 @@ export class ChatComposer {
   }
 
   private updateAutocomplete(): void {
-    if (this.deps.service().isStreaming()) {
-      this.deps.menu().hide();
-      return;
-    }
     const input = this.deps.inputEl();
     const text = input.value;
     const caret = input.selectionStart ?? text.length;

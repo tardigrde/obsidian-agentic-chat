@@ -195,6 +195,29 @@ describe("settings MCP dynamic rows", function () {
     expect("servers" in settingsAfter.mcp).toBe(false);
   });
 
+  it("says why an address is refused, and when a taken name was changed", async function () {
+    const notices = async (): Promise<string> =>
+      await browser.execute(() => Array.from(document.querySelectorAll(".notice")).map((el) => el.textContent ?? "").join("\n"));
+    const add = async (address: string): Promise<void> => {
+      await setSettingTextByPlaceholder("Server name", "e2e-taken");
+      await setSettingTextByPlaceholder("MCP endpoint URL", address);
+      await clickMcpAddButton("Add MCP server");
+    };
+    // The settings window is still open from the test above.
+    try {
+      await add("not-a-url");
+      await browser.waitUntil(async () => (await notices()).includes("must be a valid absolute URL"), { timeoutMsg: "no reason for the bad address" });
+      await add(url);
+      await waitForSetting("Approval");
+      await add(url);
+      await browser.waitUntil(async () => (await notices()).includes('"e2e-taken" was taken.'), { timeoutMsg: "no word about the changed name" });
+    } finally {
+      await browser.executeObsidian(async ({ app }) => {
+        for (const folder of [".agentic-plugins/e2e-taken", ".agentic-plugins/e2e-taken-2"]) await app.vault.adapter.rmdir(folder, true).catch(() => undefined);
+      });
+    }
+  });
+
   it("shows the OAuth banner for a bare MCP server whose 401 advertises resource_metadata (no auto-redirect)", async function () {
     this.timeout(30_000);
     // Moved from composio-install.e2e.ts (#393 T13). A pending OAuth challenge
@@ -251,6 +274,8 @@ describe("settings MCP dynamic rows", function () {
           }),
         { timeout: 5_000, timeoutMsg: "the bare MCP OAuth banner or its Authenticate & test button did not render" },
       );
+      // No second sign-in button before the first sign-in.
+      expect(await browser.execute(() => Array.from(document.querySelectorAll("button")).some((b) => b.innerText.trim() === "Re-authenticate"))).toBe(false);
     } finally {
       await closeAgenticChatSettings();
       await setServer(false);

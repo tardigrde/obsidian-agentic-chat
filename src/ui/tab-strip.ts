@@ -111,7 +111,9 @@ export class TabStrip {
     this.activeIndex = activeIndex;
     this.el.add.disabled = !canAdd;
     this.el.add.setAttr("aria-disabled", String(!canAdd));
-    this.el.add.setAttr("title", canAdd ? "New tab" : `Up to ${maxTabs} tabs. Close one to open another.`);
+    const addLabel = canAdd ? "New tab" : `Up to ${maxTabs} tabs. Close one to open another.`;
+    this.el.add.setAttr("title", addLabel);
+    this.el.add.setAttr("aria-label", addLabel);
     if (this.isEditing) {
       // A status or label change waits: the rename re-renders when it ends.
       if (sameShape) return;

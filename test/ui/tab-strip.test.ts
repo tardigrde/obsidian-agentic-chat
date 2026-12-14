@@ -27,6 +27,8 @@ describe("tab strip", () => {
     }
     expect(labels()).toEqual(["1", "2", "3", "4", "5"]);
     expect(add?.disabled).toBe(true);
+    // Obsidian draws its tooltip from aria-label: the reason has to be there.
+    expect(add?.getAttribute("aria-label")).toBe("Up to 5 tabs. Close one to open another.");
     expect(ui.$$('[data-ac="tab"][aria-selected="true"]').map((el) => el.getAttribute("aria-label"))).toEqual(["Tab 5"]);
   });
 

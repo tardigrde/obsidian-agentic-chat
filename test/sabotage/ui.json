@@ -245,5 +245,32 @@
     "old": "const slashStripped = readableSkillPrompt(withoutContext).replace(",
     "new": "const slashStripped = withoutContext.replace(",
     "fix": "rc.2 manual test (W11)"
+  },
+  {
+    "id": "UI-slash-during-turn-errors",
+    "claim": "TURN-5",
+    "bug": "A slash command during a turn adds an error panel on every Enter.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "if (text.startsWith(\"/\")) {\n          composer.queueComposerPrompt();\n          return;\n        }",
+    "new": "if (text.startsWith(\"/\")) {\n          this.deps.renderErrorMessage(\"Wait for the agent to finish.\");\n          return;\n        }",
+    "fix": "post-1.3.0 chaos run"
+  },
+  {
+    "id": "UI-history-list-outlives-view",
+    "claim": "NONE",
+    "bug": "A plugin reload leaves the conversation list open over the chat.",
+    "path": "src/ui/slash/session.ts",
+    "old": "      ctx.register(() => modal.close()); // a plugin reload must not leave it over the new chat\n",
+    "new": "",
+    "fix": "post-1.3.0 chaos run"
+  },
+  {
+    "id": "UI-tab-cap-reason-lost",
+    "claim": "NONE",
+    "bug": "The disabled New tab button does not say why.",
+    "path": "src/ui/tab-strip.ts",
+    "old": "this.el.add.setAttr(\"aria-label\", addLabel);",
+    "new": "this.el.add.setAttr(\"aria-label\", \"New tab\");",
+    "fix": "post-1.3.0 chaos run"
   }
 ]
