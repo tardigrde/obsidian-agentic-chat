@@ -20,7 +20,7 @@
     "claim": "NONE",
     "bug": "The Ignored-paths setting saves a rule with a backslash that can never match (A12-M3).",
     "path": "src/settings-validation.ts",
-    "old": "    if (glob.includes(\"\\\\\") && !/^[^\\s/*?=#[\\]]+=/u.test(glob)) {",
+    "old": "    if (glob.includes(\"\\\\\") && !/^[^\\s/\\\\*?=#[\\]]+=/u.test(glob)) {",
     "new": "    if (false && glob.includes(\"\\\\\")) {"
   },
   {

@@ -132,9 +132,11 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
     expect(validateIgnoreRules("due-date=C:\\temp").ok).toBe(true);
     expect(validateIgnoreRules("my_key=C:\\temp").ok).toBe(true);
     // A character the property parser does not allow in a key makes it a path glob: refused.
-    for (const key of ["my key", "a*b", "a?b", "a#b", "a[b", "a]b"]) {
+    for (const key of ["my key", "a*b", "a?b", "a#b", "a[b", "a]b", "Private\\Secret"]) {
       expect(validateIgnoreRules(`${key}=C:\\temp`).ok, key).toBe(false);
     }
+    // A backslash before the first = is a Windows path to a file with an = in its name, not a property.
+    expect(validateIgnoreRules("Private\\Secret=2024.md").ok).toBe(false);
     // A slash in the "key" makes it a path glob, which a backslash can never match.
     expect(validateIgnoreRules("a/b=C:\\temp").ok).toBe(false);
   });
