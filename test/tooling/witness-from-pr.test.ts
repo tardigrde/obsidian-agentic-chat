@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, cpSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -414,6 +414,56 @@ describe("witness-from-pr", () => {
       expect(() => recordCrash("late", path.join(blocked, "inner"))).not.toThrow();
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("records the computed and the declared witness as the verifier decides (a stand-in verifier next to a copy of the script)", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "witness-verifier-"));
+    try {
+      const scripts = path.join(root, "tool", "scripts");
+      cpSync("scripts", scripts, { recursive: true });
+      const repo = path.join(root, "repo");
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      mkdirSync(path.join(repo, "test"), { recursive: true });
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo });
+      git("init");
+      git("config", "user.email", "witness@example.test");
+      git("config", "user.name", "Witness Test");
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 1;\n");
+      writeFileSync(path.join(repo, "test", "a.test.ts"), "export {};\n");
+      git("add", ".");
+      git("commit", "-m", "base");
+      const base = git("rev-parse", "HEAD").toString().trim();
+      writeFileSync(path.join(repo, "src", "a.ts"), "export const a = 2;\n");
+      writeFileSync(path.join(repo, "test", "a.test.ts"), "export const t = 1;\n");
+      git("add", ".");
+      git("commit", "-m", "change");
+      git("config", "core.excludesFile", "/dev/null");
+      writeFileSync(path.join(repo, ".git", "info", "exclude"), "logs/\n");
+      const recorded = () => JSON.parse(readFileSync(path.join(repo, "logs", "witness", "ci", "witness.json"), "utf8"));
+      const run = (exitCode: number, body: string) => {
+        writeFileSync(path.join(scripts, "verify-witness.mjs"), `process.exit(${exitCode});\n`);
+        return spawnSync(process.execPath, [path.join(scripts, "witness-from-pr.mjs")], { cwd: repo, env: { ...process.env, PR_BODY: body, PR_LABELS: "", BASE_SHA: base }, encoding: "utf8" });
+      };
+      const declared = "<!-- witness\ntest: test/a.test.ts\nsrc: src/a.ts\n-->";
+
+      expect(run(0, "").status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "PASS", reason: "computed from the diff" });
+      expect(recorded().block).toContain("test/a.test.ts");
+      expect(recorded().block).toContain("src/a.ts");
+      expect(run(1, "").status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(recorded().reason).toContain("no test fails");
+      expect(recorded().block).toBeUndefined();
+
+      expect(run(0, declared).status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "PASS", reason: "declared in the PR body" });
+      expect(recorded().block).toContain("src/a.ts");
+      expect(run(1, declared).status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL", reason: "declared in the PR body" });
+      expect(recorded().block).toContain("test/a.test.ts");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

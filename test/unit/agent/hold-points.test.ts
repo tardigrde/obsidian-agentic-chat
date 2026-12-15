@@ -444,3 +444,74 @@ describe("hold point: approval, calls that need no card or a remembered one", ()
     expect(stoppedReason).toContain(STOPPED_APPROVAL_REASON);
   });
 });
+
+describe("hold point: a subagent runs", () => {
+  const subagent = (id = "c1") => tools([{ id, name: "subagent", args: { agent: "explorer", task: "look" } }]);
+  // The fake gateway answers requests in order. The child asks first, then the parent continues.
+  const childStopped = (h: TurnHarness) => vi.waitFor(() => expect(h.service.hasRunningSubagents()).toBe(false), { timeout: 3000 });
+
+  // U5 #1 and #593 R1: a child that ends while the parent waits at the stream.
+  it("the child ends while the parent waits at the stream: the report comes after the parent's reply, in a new turn, in the same order after a reload", async () => {
+    const h = await makeTurnHarness({ turns: [subagent(), text("child done"), held(text("parent reply")), text("after the report")] });
+    h.send("go");
+    await h.streamReached(3);
+    await childStopped(h);
+    h.gateway.release();
+    await assertTurnInvariants(h);
+    const shape = h.service.getMessages().map((message) => message.role);
+    expect(shape).toEqual(["user", "assistant", "toolResult", "assistant", "user", "assistant"]);
+    const report = texts([h.service.getMessages()[4]]);
+    expect(report).toContain("subagent_report");
+    expect(texts([h.service.getMessages()[5]])).toContain("after the report");
+    expect(h.gateway.requests.filter((request) => request.path.endsWith("/chat/completions"))).toHaveLength(4);
+  });
+
+  // U5 #1: Stop on the parent is not a Stop on the child, and the report of a child that ran on does not start a turn after Stop.
+  it("Stop on the parent while the child runs: the child runs on, and its report starts no new turn", async () => {
+    const h = await makeTurnHarness({ turns: [subagent(), held(text("child report")), text("must not run")] });
+    h.send("go");
+    await h.streamReached(2);
+    expect(h.service.hasRunningSubagents()).toBe(true);
+    h.stop();
+    expect(h.service.hasRunningSubagents()).toBe(true);
+    h.gateway.release();
+    await childStopped(h);
+    expect(h.gateway.requests.filter((request) => request.path.endsWith("/chat/completions"))).toHaveLength(2);
+    expect(texts(h.service.getMessages())).not.toContain("must not run");
+    await h.settle();
+  });
+
+  // F4-2: a child's spend is saved only with its report. A report that never lands (Stop, spend cap) takes the spend with it.
+  it.fails("F4-2: the spend of a child that ran on after Stop is still counted after a reload", async () => {
+    const usage = { prompt_tokens: 1000, completion_tokens: 500 };
+    const h = await makeTurnHarness({ turns: [subagent(), held(text("child report", { usage })), text("must not run")] });
+    h.send("go");
+    await h.streamReached(2);
+    h.stop();
+    h.gateway.release();
+    await childStopped(h);
+    await h.settle();
+    const spent = h.service.getSessionUsage().cost.total;
+    await h.reload();
+    expect(h.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+  });
+
+  // U4 #9: the spend cap stops a running child; what it cost stays counted after a reload.
+  it.fails("F4-2: the spend cap ends the child, and the cost it billed stays counted after a reload", async () => {
+    const usage = { prompt_tokens: 1000, completion_tokens: 500 };
+    const h = await makeTurnHarness({
+      turns: [subagent(), held(text("child answer", { usage })), text("parent reply")],
+      settings: { notifications: { enabled: true, costAlertUsd: 0, costCapUsd: 0.01, totalCapUsd: 0 } as never },
+    });
+    h.send("go");
+    await h.streamReached(2);
+    h.gateway.release();
+    await childStopped(h);
+    await h.settle();
+    await vi.waitFor(() => expect(h.service.getSessionUsage().cost.total).toBeGreaterThan(0));
+    const spent = h.service.getSessionUsage().cost.total;
+    expect(spent).toBeGreaterThan(0);
+    await h.reload();
+    expect(h.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+  });
+});

@@ -24,9 +24,10 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Two triggers (CI, Witness) per push: write one at a time.
+    # Two triggers (CI, Witness) per push, and pushes follow each other: one write at a time per branch,
+    # so the head check and the write of one run are never mixed with another run of the same PR.
     concurrency:
-      group: numbers-${{ github.event.workflow_run.head_sha }}
+      group: numbers-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false
     steps:
       - name: Check out the trusted script (default branch)

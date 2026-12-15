@@ -213,9 +213,7 @@ export class FakeAdapter {
       return;
     }
     if (!this.folderExists(path)) throw new Error(`ENOENT: no such file or directory, rename '${path}'`);
-    this.folders.add(".trash");
     this.moveFolder(path, `.trash/${name}`);
-    this.folders.add(`.trash/${name}`);
     for (const folder of [...this.folders]) if (folder === path || folder.startsWith(`${path}/`)) this.folders.delete(folder);
   }
 
@@ -243,7 +241,6 @@ export class FakeAdapter {
       return;
     }
     if (this.folderExists(oldPath)) {
-      this.folders.add(oldPath); // an implied folder becomes a real one before it moves
       this.moveFolder(oldPath, newPath);
       return;
     }

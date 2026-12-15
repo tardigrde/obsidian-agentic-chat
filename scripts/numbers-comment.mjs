@@ -171,7 +171,8 @@ export function isNumbersComment(comment) {
 
 /**
  * Is `sha` still the head of the PR? A run for an older push skips instead of writing stale numbers.
- * The check is not atomic (the head can move between it and the write); the next run repairs the comment.
+ * GitHub comments have no compare-and-swap, so the check is not atomic. numbers.yml runs one job per
+ * branch at a time, which leaves only the moment between this check and the write; the next run repairs it.
  */
 export function isHeadCurrent({ repo, pr, sha, run = gh }) {
   const head = run(["api", `repos/${repo}/pulls/${pr}`, "--jq", ".head.sha"]).trim();

@@ -7,6 +7,7 @@ export class FakeVault {
   private readonly folders = new Map<string, TFolder>();
   private readonly diskOnlyFolders = new Set<string>();
   private readonly diskOnlyFiles = new Map<string, string>();
+  private readonly binaryBytes = new Map<string, { bytes: Uint8Array; text: string }>();
   private readonly adapterExistsOverrides = new Map<string, boolean>();
   private readonly rmdirErrors = new Map<string, { code?: string; message?: string }>();
   private readonly config = new Map<string, unknown>();
@@ -146,6 +147,7 @@ export class FakeVault {
   async modify(file: TFile, content: string): Promise<void> {
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
+    this.binaryBytes.delete(file.path); // a text write replaces the bytes, even with the same text
     entry.content = content;
     this.touch(entry.file, entry.content);
   }
@@ -153,7 +155,9 @@ export class FakeVault {
   async process(file: TFile, fn: (content: string) => string): Promise<string> {
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
-    entry.content = fn(entry.content);
+    const next = fn(entry.content); // a throwing transform writes nothing, so the bytes stay
+    this.binaryBytes.delete(file.path);
+    entry.content = next;
     this.touch(entry.file, entry.content);
     return entry.content;
   }
@@ -161,6 +165,7 @@ export class FakeVault {
   async append(file: TFile, content: string): Promise<void> {
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
+    this.binaryBytes.delete(file.path);
     entry.content += content;
     this.touch(entry.file, entry.content);
   }
@@ -168,9 +173,12 @@ export class FakeVault {
   /** Like Obsidian: `system: false` moves the file to the vault's `.trash`; the system trash removes it. */
   async trash(file: TFile, system = true): Promise<void> {
     const content = this.files.get(file.path)?.content;
+    const kept = this.binaryBytes.get(file.path);
+    this.binaryBytes.delete(file.path);
     if (!system && content !== undefined) {
       this.diskOnlyFolders.add(".trash");
       this.diskOnlyFiles.set(`.trash/${file.name}`, content);
+      if (kept) this.binaryBytes.set(`.trash/${file.name}`, kept);
     }
     this.files.delete(file.path);
     const siblings = file.parent?.children;
@@ -180,7 +188,11 @@ export class FakeVault {
 
   /** Obsidian's `vault.createBinary`; the fake stores text, as `adapter.writeBinary` does. */
   async createBinary(path: string, data: ArrayBuffer): Promise<TFile> {
-    return await this.create(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
+    const bytes = new Uint8Array(data.slice(0));
+    const text = new TextDecoder("utf-8").decode(bytes);
+    const file = await this.create(path, text);
+    this.binaryBytes.set(path, { bytes, text });
+    return file;
   }
 
   async createFolder(path: string): Promise<TFolder> {
@@ -229,6 +241,7 @@ export class FakeVault {
       throw new Error(`File not found: ${path}`);
     },
     write: async (path: string, content: string): Promise<void> => {
+      this.binaryBytes.delete(path);
       const entry = this.files.get(path);
       if (entry) {
         entry.content = String(content);
@@ -256,7 +269,17 @@ export class FakeVault {
     },
     // Bytes are kept as UTF-8 text here, and the file follows the rules of `write`: folder, overwrite, dot-folders.
     writeBinary: async (path: string, data: ArrayBuffer): Promise<void> => {
-      await this.adapter.write(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
+      const bytes = new Uint8Array(data.slice(0));
+      const text = new TextDecoder("utf-8").decode(bytes);
+      await this.adapter.write(path, text);
+      this.binaryBytes.set(path, { bytes, text });
+    },
+    // The bytes of a writeBinary file, as long as the text has not changed since; otherwise the text as UTF-8.
+    readBinary: async (path: string): Promise<ArrayBuffer> => {
+      const text = await this.adapter.read(path);
+      const kept = this.binaryBytes.get(path);
+      const bytes = kept && kept.text === text ? kept.bytes : new TextEncoder().encode(text);
+      return bytes.slice().buffer;
     },
     rename: async (from: string, to: string): Promise<void> => {
       // Like Obsidian: a missing source, an existing destination (file or folder) and a missing parent throw.
@@ -312,6 +335,10 @@ export class FakeVault {
   }
 
   private moveFileEntry(oldPath: string, newPath: string): void {
+    const bytes = this.binaryBytes.get(oldPath);
+    this.binaryBytes.delete(oldPath);
+    this.binaryBytes.delete(newPath);
+    if (bytes) this.binaryBytes.set(newPath, bytes);
     const entry = this.files.get(oldPath);
     if (!entry) {
       this.moveDiskOnlyFileEntry(oldPath, newPath);
@@ -385,6 +412,7 @@ export class FakeVault {
   }
 
   private deleteFilesUnder(path: string): void {
+    for (const key of [...this.binaryBytes.keys()]) if (this.isPathOrUnder(key, path)) this.binaryBytes.delete(key);
     for (const key of [...this.files.keys()]) {
       if (this.isPathOrUnder(key, path)) this.files.delete(key);
     }
@@ -499,6 +527,7 @@ type FakeVaultAdapter = {
   write(path: string, content: string): Promise<void>;
   mkdir(path: string): Promise<void>;
   writeBinary(path: string, data: ArrayBuffer): Promise<void>;
+  readBinary(path: string): Promise<ArrayBuffer>;
   rename(from: string, to: string): Promise<void>;
   rmdir(path: string, recursive: boolean): Promise<void>;
 };

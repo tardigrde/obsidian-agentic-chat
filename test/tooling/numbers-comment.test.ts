@@ -290,7 +290,7 @@ describe("numbers workflow structure", () => {
     const job = numbers.jobs.numbers;
     expect(job.if).toBe("github.event.workflow_run.event == 'pull_request'");
     expect(job["timeout-minutes"]).toBe(10);
-    expect(job.concurrency).toEqual({ group: "numbers-${{ github.event.workflow_run.head_sha }}", "cancel-in-progress": false });
+    expect(job.concurrency).toEqual({ group: "numbers-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}", "cancel-in-progress": false });
     for (const s of steps) if (s.uses) expect(s.uses).toMatch(pinned);
     expect(steps.find((s) => s.uses?.startsWith("actions/setup-node"))?.with?.["node-version"]).toBe("24");
   });
@@ -352,6 +352,20 @@ describe("numbers workflow structure", () => {
     const ci = load(".github/workflows/ci.yml");
     const uploads = Object.values(ci.jobs).flatMap((job) => job.steps.filter((s) => String(s.with?.name ?? "").startsWith("run-result-")));
     expect(uploads.length).toBeGreaterThan(0);
+    // The sabotage job shows in the comment too.
+    expect(uploads.map((s) => s.with?.name)).toContain("run-result-sabotage");
+    const sabotageSteps = ci.jobs.sabotage.steps;
+    const ranAt = sabotageSteps.findIndex((s) => s.run?.includes("verify -- sabotage"));
+    const uploadAt = sabotageSteps.findIndex((s) => s.with?.name === "run-result-sabotage");
+    expect(uploadAt).toBeGreaterThan(ranAt);
+    expect(ranAt).toBeGreaterThan(-1);
+    // Every upload step uses the one pinned action version and keeps the files the comment reads.
+    const pins = new Set(uploads.map((s) => s.uses));
+    expect(pins.size).toBe(1);
+    expect([...pins][0]).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/);
+    const sabotageUpload = sabotageSteps.find((s) => s.with?.name === "run-result-sabotage");
+    expect(String(sabotageUpload?.with?.path).split("\n").map((line: string) => line.trim()).filter(Boolean)).toEqual(["logs/verify/*/run-result.json", "logs/verify/*/summary.json"]);
+    expect(sabotageUpload?.with?.["retention-days"]).toBe(30);
     for (const s of uploads) {
       expect(s.if).toBe("always()");
       expect(String(s.with?.path)).toContain("run-result.json");
