@@ -102,7 +102,8 @@ const SHELL_DENY = ["*>*", "*--no-index*", "*--output*", "*--outFile*", "*--outD
  * command and process substitution, and a newline. Plus write flags in any
  * spelling (TypeScript options ignore case).
  */
-const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<(*", "*>(*", "*\n*", "*\r*", "*--out*", "*--OUT*", "*--Out*", "* -o=*", "*--output-file*", "*'*", "*\"*", "*\\*"];
+const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<(*", "*>(*", "*\n*", "*\r*", "*--out*", "*--OUT*", "*--Out*", "* -o=*", "*--output-file*", "*'*", "*\"*"];
+// Never a backslash in a pattern: OpenCode's matcher reads it as an escape, and "*\\*" denied every shell command (2026-12-15).
 
 /** A worker also type-checks and lints. Commit, push and add stay denied: the lead commits. */
 // Exact commands only: tsc and eslint have many flags that write files (any case, --cache-location, ...).
