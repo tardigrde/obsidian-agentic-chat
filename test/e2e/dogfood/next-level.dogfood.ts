@@ -543,10 +543,10 @@ describe("agentic-chat next-level dogfood", function () {
     expect(diagnostics).toContain("active");
 
     await runPrompt("Try to write while settings deny it.");
-    // Stop is hidden for a moment between the denied tool and the next model step, so
-    // waitForTurnToFinish can return early. restoreSafeSettings below then aborts the
-    // turn and the scripted model is one reply behind for every later turn. Wait for
-    // the turn's last message first.
+    // waitForTurnToFinish reads the page only, and the page can look idle before the
+    // turn has started or finished. The next test then reloads the plugin, which aborts
+    // the running turn, and the scripted model is one reply behind for every later
+    // turn. Wait for this turn's last message first.
     await browser.waitUntil(async () => (await transcriptText()).includes("Chaos settings denied risky tools cleanly."), {
       timeout: 10_000,
       timeoutMsg: "the chaos turn's final message did not appear",
