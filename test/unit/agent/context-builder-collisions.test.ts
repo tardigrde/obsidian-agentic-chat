@@ -36,4 +36,42 @@ describe("buildPromptContext filename collisions (M15, M30)", () => {
 
     expect(context).toContain("csharp guide body");
   });
+
+  it("A01-M15: a real file wins over the folder: prefix with its own spelling healed", async () => {
+    const fake = app();
+    await fake.vault.create("folder:Cafe\u{301}.md".normalize("NFC"), "composed body");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: ["folder:Cafe\u{301}.md"],
+      isPathIgnored: () => false,
+    });
+    expect(context).toContain("composed body");
+  });
+
+  it("A01-M30: a #-name typed in another Unicode spelling still finds the real file", async () => {
+    const fake = app();
+    await fake.vault.createFolder("Notes");
+    await fake.vault.create("Notes/C# Cafe\u{301}.md".normalize("NFC"), "csharp cafe body");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: ["Notes/C# Cafe\u{301}.md"],
+      isPathIgnored: () => false,
+    });
+    expect(context).toContain("csharp cafe body");
+  });
+
+  it("a heading ref still works when no file has that exact name", async () => {
+    const fake = app();
+    await fake.vault.create("Guide.md", "# Intro\nintro text\n# Other\nother text");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: ["Guide.md#Intro"],
+      isPathIgnored: () => false,
+    });
+    expect(context).toContain("intro text");
+    expect(context).not.toContain("other text");
+  });
 });

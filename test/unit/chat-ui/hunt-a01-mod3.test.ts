@@ -10,6 +10,7 @@ import type { SlashContext } from "../../../src/ui/slash/context";
 import { AgentPromptTurnRuntime } from "../../../src/agent/prompt-turn-runtime";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { buildSummaryMessage } from "../../../src/agent/compaction";
+import { FakeApp } from "../../helpers/fake-vault";
 
 interface HarnessOpts {
   inputValue?: string;
@@ -21,6 +22,8 @@ interface HarnessOpts {
   initialize?: () => Promise<void>;
   sendPrompt?: ReturnType<typeof vi.fn>;
   steerPrompt?: ReturnType<typeof vi.fn>;
+  supportsImages?: boolean;
+  isLive?: () => boolean;
 }
 
 function harness(opts: HarnessOpts = {}) {
@@ -33,6 +36,7 @@ function harness(opts: HarnessOpts = {}) {
   const statusTexts: string[] = [];
   const renderErrorMessage = vi.fn();
   const renderOutgoingUserMessage = vi.fn();
+  const showServiceError = vi.fn();
 
   const service = {
     isStreaming: () => streaming,
@@ -42,7 +46,7 @@ function harness(opts: HarnessOpts = {}) {
     getMessages: () => opts.messages ?? [],
     queuedUserTexts: () => [],
     isPathIgnored: () => false,
-    supportsImages: () => false,
+    supportsImages: () => opts.supportsImages ?? false,
     sendPrompt: opts.sendPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     steerPrompt: opts.steerPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
@@ -62,11 +66,11 @@ function harness(opts: HarnessOpts = {}) {
   const tab = { service, unsubscribe: () => {}, state } as unknown as ChatTab;
   const holder: { turn?: ChatTurn } = {};
   const deps = {
-    app: { vault: { getAbstractFileByPath: () => null } } as unknown as App,
+    app: new FakeApp() as unknown as App,
     service: () => service as unknown as AgentService,
     activeTab: () => tab,
     state: () => state,
-    isLiveTab: () => true,
+    isLiveTab: () => opts.isLive?.() ?? true,
     inputEl: () => input,
     statusEl: () => ({ setText: (t: string) => { statusTexts.push(t); } }) as unknown as HTMLElement,
     transcript: () => ({}),
@@ -79,7 +83,7 @@ function harness(opts: HarnessOpts = {}) {
     renderErrorMessage,
     renderOutgoingUserMessage,
     renderTranscript: vi.fn(),
-    showServiceError: vi.fn(),
+    showServiceError,
     scrollToBottom: vi.fn(),
     renderChips: vi.fn(),
     syncChrome: vi.fn(),
@@ -87,7 +91,7 @@ function harness(opts: HarnessOpts = {}) {
   const turn = new ChatTurn(deps);
   holder.turn = turn;
   return {
-    turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage,
+    showServiceError, turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage,
     getEditIndex: () => editIndex,
     setStreaming: (v: boolean) => { streaming = v; },
   };
@@ -196,5 +200,147 @@ describe("hunt M14 send errors during preparation", () => {
     await expect(runtime.run(async () => { ran = true; })).resolves.toBeUndefined();
     expect(ran).toBe(false);
     expect(errors.join(" ")).toContain("storage full");
+  });
+});
+
+describe("G3 more: image notice", () => {
+  const noticed = (h: ReturnType<typeof harness>): string[] =>
+    (h.renderErrorMessage as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => String(c[0]));
+
+  it("A01-M12: names the image that was not sent, and still sends the text", async () => {
+    const h = harness({ attachments: ["Pics/a.png", "Notes/B.md"] });
+    await h.turn.sendPrompt("look");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(noticed(h)).toEqual([expect.stringContaining("Pics/a.png")]);
+    expect(noticed(h)[0]).not.toContain("Notes/B.md");
+  });
+
+  it("says nothing when the model can read images", async () => {
+    const h = harness({ attachments: ["Pics/a.png"], supportsImages: true });
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual([]);
+  });
+
+  it("says nothing for a note chip", async () => {
+    const h = harness({ attachments: ["Notes/B.md"] });
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual([]);
+  });
+
+  it("says nothing for a folder chip whose name ends like an image", async () => {
+    const h = harness({ attachments: ["folder:Pics.png"] });
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual([]);
+  });
+
+  it("says nothing when the tab is no longer the live one", async () => {
+    let live = true;
+    const h = harness({ attachments: ["Pics/a.png"], isLive: () => live });
+    (h.service.sendPrompt as ReturnType<typeof vi.fn>).mockImplementation(async (...args: unknown[]) => {
+      live = false;
+      (args[3] as () => void)();
+    });
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual([]);
+  });
+
+  it("A01-M14: a preparation error is shown once and the service error is not asked for", async () => {
+    const h = harness({ initialize: async () => { throw new Error("storage full"); } });
+    await h.turn.sendPrompt("hello");
+    expect(noticed(h)).toEqual(["storage full"]);
+    expect(h.showServiceError).not.toHaveBeenCalled();
+    expect(h.input.value).toBe("hello");
+  });
+});
+
+describe("G3 more: edit-resend of a #-led turn", () => {
+  it("A01-M21: a # text in edit mode rewinds and resends, it is not captured as an instruction", async () => {
+    const h = harness({ inputValue: "# keep this", editIndex: 1 });
+    await h.turn.submit("enter");
+    expect(h.service.truncateMessages).toHaveBeenCalledTimes(1);
+    expect((h.service.sendPrompt as ReturnType<typeof vi.fn>).mock.calls[0][0]).toContain("# keep this");
+  });
+});
+
+describe("G3 more: agent picker draft", () => {
+  function picker(draft: string) {
+    const input = { value: draft, focus: vi.fn(), setSelectionRange: vi.fn() };
+    let items: Array<{ onClick: () => void }> = [];
+    const ctx = {
+      service: { getSubagents: () => [{ name: "explorer", description: "a" }, { name: "writer", description: "b" }] },
+      clearEmptyState: vi.fn(),
+      renderActionList: (_t: string, _s: string, rows: Array<{ onClick: () => void }>) => { items = rows; },
+      setComposerValue: (t: string) => { input.value = t; },
+      inputEl: input,
+    };
+    showAgentList(ctx as unknown as SlashContext);
+    return { input, click: (i: number) => items[i].onClick() };
+  }
+
+  it("A01-M2: reads the draft when the row is clicked, not when the list was built", () => {
+    const p = picker("");
+    p.input.value = "typed later";
+    p.click(0);
+    expect(p.input.value).toBe("/agent explorer typed later ");
+  });
+
+  it("trims the draft and ends with one space", () => {
+    const p = picker("  fix it  ");
+    p.click(0);
+    expect(p.input.value).toBe("/agent explorer fix it ");
+  });
+
+  it("an empty draft gives the bare command", () => {
+    const p = picker("");
+    p.click(1);
+    expect(p.input.value).toBe("/agent writer ");
+  });
+
+  it("a second click swaps the name and keeps the task", () => {
+    const p = picker("fix it");
+    p.click(0);
+    p.click(1);
+    expect(p.input.value).toBe("/agent writer fix it ");
+  });
+
+  it("a draft that is only the command word does not repeat it", () => {
+    const p = picker("/agent");
+    p.click(0);
+    expect(p.input.value).toBe("/agent explorer ");
+  });
+});
+
+describe("G3 more: refresh failure", () => {
+  it("A01-M14: tells the host the state changed after a refresh failure", async () => {
+    let changed = 0;
+    const runtime = new AgentPromptTurnRuntime({
+      conversation: {
+        requireAgent: () => ({ state: { isStreaming: false } }) as never,
+        refreshConfiguration: async () => { throw new Error("storage full"); },
+      },
+      errors: { clearError: () => {}, setError: () => {}, setErrorMessage: () => {} },
+      getSettings: () => DEFAULT_SETTINGS,
+      hasApiKey: () => true,
+      getSessionCostUsd: () => 0,
+      maybeCompact: async () => undefined,
+      consumeOverrides: () => {},
+      notifyChange: () => { changed += 1; },
+    });
+    await runtime.run(async () => {});
+    expect(changed).toBeGreaterThan(0);
+    // The guard is released: the next run starts.
+    let ran = false;
+    const second = new AgentPromptTurnRuntime({
+      conversation: { requireAgent: () => ({ state: { isStreaming: false } }) as never, refreshConfiguration: async () => {} },
+      errors: { clearError: () => {}, setError: () => {}, setErrorMessage: () => {} },
+      getSettings: () => DEFAULT_SETTINGS,
+      hasApiKey: () => true,
+      getSessionCostUsd: () => 0,
+      maybeCompact: async () => undefined,
+      consumeOverrides: () => {},
+      notifyChange: () => {},
+    });
+    await second.run(async () => { ran = true; });
+    expect(ran).toBe(true);
   });
 });

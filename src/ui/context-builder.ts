@@ -41,7 +41,7 @@ export async function buildPromptContext(options: PromptContextOptions): Promise
   for (const entry of options.attachments) {
     if (isTextContextAttachment(entry)) {
       sections.push(textContextSection(entry, entry.sourcePath ? options.isPathIgnored(entry.sourcePath) : false));
-    } else if (entry.startsWith(FOLDER_PREFIX) && !isVaultFile(options.app, entry)) {
+    } else if (entry.startsWith(FOLDER_PREFIX) && !findVaultFile(options.app, entry)) {
       const listing = folderListing(options, entry.slice(FOLDER_PREFIX.length));
       if (listing !== null) sections.push(listing);
     } else if (isImagePath(entry)) {
@@ -81,14 +81,10 @@ export async function loadImageAttachments(options: ImageAttachmentOptions): Pro
   return images;
 }
 
-/** An attachment string that names a real vault file exactly: the name wins over the `folder:` prefix and the `#`/`^` subref syntax. */
-function isVaultFile(app: App, entry: string): boolean {
-  return findVaultFile(app, entry) !== undefined;
-}
-
 async function loadAttachmentSection(options: PromptContextOptions, entry: string): Promise<string> {
   // A real file whose name contains # or ^ is that file, not a note with a subref.
-  const ref: VaultAttachmentRef = isVaultFile(options.app, entry) ? { path: entry, fragment: null } : parseVaultAttachmentRef(entry);
+  const named = findVaultFile(options.app, entry);
+  const ref: VaultAttachmentRef = named ? { path: named.path, fragment: null } : parseVaultAttachmentRef(entry);
   const displayPath = attachmentDisplayPath(ref);
   if (options.isPathIgnored(ref.path)) {
     return buildAttachmentSection({ path: displayPath, full: null, restricted: true });

@@ -9,6 +9,7 @@ import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, 
 import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
+import { FOLDER_PREFIX } from "./autocomplete";
 import { isImagePath } from "./image-attachments";
 import { errorMessage } from "../utils/errors";
 import { failedLastTurnIndex, lastUserTurn, toolResultText } from "../agent/message-content";
@@ -324,7 +325,7 @@ export class ChatTurn {
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
         // The model cannot read images (switched after attaching): say so, the text still went.
-        const dropped = service.supportsImages() ? [] : staged.attachments.filter((entry): entry is string => typeof entry === "string" && isImagePath(entry));
+        const dropped = service.supportsImages() ? [] : staged.attachments.filter((entry): entry is string => typeof entry === "string" && !entry.startsWith(FOLDER_PREFIX) && isImagePath(entry));
         if (dropped.length > 0 && this.deps.isLiveTab(tab)) {
           this.deps.renderErrorMessage(`Image not sent: ${dropped.join(", ")}. The current model cannot read images, so only the text was sent.`);
         }
