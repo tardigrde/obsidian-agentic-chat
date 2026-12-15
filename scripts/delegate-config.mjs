@@ -102,10 +102,11 @@ const SHELL_DENY = ["*>*", "*--no-index*", "*--output*", "*--outFile*", "*--outD
  * command and process substitution, and a newline. Plus write flags in any
  * spelling (TypeScript options ignore case).
  */
-const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<(*", "*>(*", "*\n*", "*\r*", "*--out*", "*--OUT*", "*--Out*", "* -o=*", "*--output-file*"];
+const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<(*", "*>(*", "*\n*", "*\r*", "*--out*", "*--OUT*", "*--Out*", "* -o=*", "*--output-file*", "*'*", "*\"*", "*\\*"];
 
 /** A worker also type-checks and lints. Commit, push and add stay denied: the lead commits. */
-const WORK_SHELL = ["npx tsc --noEmit *", "npx tsc --noEmit", "npx eslint *", "npm run lint", "npm run lint *", "npm run typecheck", "npm run typecheck *"];
+// Exact commands only: tsc and eslint have many flags that write files (any case, --cache-location, ...).
+const WORK_SHELL = ["npx tsc --noEmit", "npx tsc --noEmit -p .", "npm run lint", "npm run typecheck"];
 
 const rule = (action, resource, effect) => ({ action, resource, effect });
 const asResources = (relative) => [relative, `${relative}/*`];

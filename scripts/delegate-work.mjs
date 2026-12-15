@@ -50,20 +50,33 @@ const isDangerName = (part) => DANGER_NAMES.has(part) || part.startsWith(".") ||
 
 /**
  * Entries git never lists: FIFOs, sockets and devices (a FIFO in src/ blocks the
- * lead's next typecheck). Walks the allowed folders, not node_modules.
+ * lead's next typecheck), and links git hides. Walks the whole worktree except
+ * .git and the root node_modules link.
  */
-export function specialFiles(dir, roots) {
+export function specialFiles(dir, seen = new Set()) {
   const found = [];
   const walk = (relative) => {
     const full = path.join(dir, relative);
     const stat = lstatSync(full, { throwIfNoEntry: false });
-    if (!stat || stat.isSymbolicLink()) return;
+    if (!stat) return;
+    if (stat.isSymbolicLink()) {
+      // git hides a link to a tracked folder; the root links to main are checked elsewhere.
+      if (!WORKTREE_LINKS.includes(relative) && !seen.has(relative)) found.push(`${relative} (a new link that git does not show)`);
+      return;
+    }
     if (stat.isDirectory()) {
-      if (path.basename(relative) === "node_modules" || path.basename(relative) === ".git") return;
-      for (const name of readdirSync(full)) walk(path.join(relative, name));
-    } else if (!stat.isFile()) found.push(relative);
+      if (relative === ".git" || relative === "node_modules") return;
+      let names;
+      try {
+        names = readdirSync(full);
+      } catch {
+        found.push(`${relative}/ (a folder the audit cannot read)`);
+        return;
+      }
+      for (const name of names) walk(path.join(relative, name));
+    } else if (!stat.isFile()) found.push(`${relative} (a FIFO, socket or device; git does not show it)`);
   };
-  for (const root of roots) walk(root.replace(/\/$/, ""));
+  for (const name of readdirSync(dir)) walk(name);
   return found;
 }
 
@@ -92,15 +105,21 @@ function resolved(file) {
  * main checkout's node_modules.
  * @returns {{ changed: string[], flagged: string[] }}
  */
-export function auditWorktree({ main, dir, scope }) {
+export function auditWorktree({ main: mainPath, dir, scope }) {
+  const main = path.resolve(mainPath);
   // The worktree's .git and config stay read-only in the sandbox; the guard and the timeout are defense in depth.
-  const out = execFileSync("git", ["-c", "core.attributesFile=/dev/null", "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all"], { // NOSONAR:S4036 -- git from PATH, a developer tool.
-    cwd: dir,
-    encoding: "utf8",
-    timeout: 60_000,
-    maxBuffer: 256 * 1024 * 1024,
-    env: { ...process.env, ...gitGuardEnv() },
-  });
+  const env = { ...process.env, ...gitGuardEnv() };
+  // An inherited GIT_CONFIG_PARAMETERS or GIT_DIR would beat the guard.
+  for (const name of ["GIT_CONFIG_PARAMETERS", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]) delete env[name];
+  const git = (args) =>
+    execFileSync("git", ["-c", "core.attributesFile=/dev/null", ...args], { // NOSONAR:S4036 -- git from PATH, a developer tool.
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 60_000,
+      maxBuffer: 256 * 1024 * 1024,
+      env,
+    });
+  const out = git(["status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all"]);
   const entries = out.split("\0").filter(Boolean);
   const changed = [];
   for (let index = 0; index < entries.length; index += 1) {
@@ -136,10 +155,17 @@ export function auditWorktree({ main, dir, scope }) {
     else if (lstatSync(path.join(dir, file), { throwIfNoEntry: false })?.isSymbolicLink()) {
       const target = resolved(path.join(dir, file));
       if (target === null || (target !== root && !target.startsWith(`${root}/`))) flagged.push(`${file} (a link to ${target ?? readlinkSync(path.join(dir, file))}, outside the worktree)`);
+      else {
+        // A link inside the worktree may still point at a protected file or outside the allowed folders.
+        const inside = path.relative(root, target);
+        if (!allowed(inside) || inside.split("/").some(isDangerName) || isGuarded(inside)) flagged.push(`${file} (a link to ${inside}, outside the allowed folders)`);
+      }
     }
   }
   if (!linkIntact("node_modules")) flagged.push("node_modules (no longer the link to the main checkout)");
-  for (const file of specialFiles(dir, ALLOWED_ROOTS[scope])) flagged.push(`${file} (a FIFO, socket or device; git does not show it)`);
+  // Paths git already shows were checked above; the walk adds what git hides.
+  const seen = new Set([...git(["ls-files", "-z"]).split("\0").filter(Boolean), ...changed]);
+  flagged.push(...specialFiles(dir, seen));
   return { changed, flagged };
 }
 
@@ -173,7 +199,7 @@ function layout(main, dir) {
 export function probe(main, dir) {
   const base = { ...layout(main, dir), protect: mountable(dir, "product"), env: { PROBE_HOME: os.homedir(), PROBE_MAIN: main, PROBE_TREES: `${main}-worktrees` } };
   // null (a timeout or a spawn error) is not "blocked": it counts as broken.
-  const run = (command) => spawnSync("bwrap", sandboxArgs(base, ["bash", "-c", command]), { encoding: "utf8", timeout: 60_000 }).status; // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
+  const run = (command) => spawnSync("bwrap", sandboxArgs(base, ["bash", "-c", command]), { encoding: "utf8", timeout: 60_000, maxBuffer: 64 * 1024 * 1024 }).status; // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
   let bad = 0;
   for (const control of SANDBOX_CONTROLS) {
     const ok = run(control.command) === 0;
@@ -234,7 +260,12 @@ async function work(main, dir, promptFile, scope) {
     const proxySocket = path.join(runDir, "proxy.sock");
     await new Promise((resolve, reject) => {
       proxy.once("error", reject);
-      proxy.listen(proxySocket, resolve);
+      proxy.listen(proxySocket, () => {
+        proxy.off("error", reject);
+        // A later proxy error ends the run fast instead of a silent hang.
+        proxy.on("error", (error) => console.error(`delegate work: key proxy failed: ${error.message}`));
+        resolve();
+      });
     });
     return await runWorker({ main, dir, promptFile, scope, base, token, proxySocket, modelsFile, timeout });
   } finally {
@@ -274,6 +305,7 @@ async function runWorker({ main, dir, promptFile, scope, base, token, proxySocke
     }, timeout);
     child.on("error", (error) => {
       clearTimeout(timer);
+      release();
       console.error(`delegate work: could not start bwrap: ${error.message}`);
       resolve(1);
     });
@@ -285,10 +317,13 @@ async function runWorker({ main, dir, promptFile, scope, base, token, proxySocke
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
-    child.on("exit", (code) => {
-      clearTimeout(timer);
+    const release = () => {
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
+    };
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      release();
       if (interrupted) console.error("delegate work: interrupted; the audit still runs");
       resolve(interrupted ? 130 : timedOut ? 124 : (code ?? 1));
     });
@@ -329,9 +364,10 @@ async function main(argv) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    process.exit(await main(process.argv.slice(2)));
+    // exitCode, not exit(): exit() can cut a long audit list that goes into a pipe.
+    process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
     console.error(`delegate work: ${error instanceof Error ? error.message : "failed"}`);
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

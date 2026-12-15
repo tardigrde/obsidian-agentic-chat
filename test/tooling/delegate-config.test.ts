@@ -168,12 +168,12 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
   });
 
   it("may build and test, but not commit, push, fetch the web or write past the edit rule", () => {
-    for (const command of ["npx vitest run test/unit/a.test.ts", "npm run verify -- change test/unit/a.test.ts", "npx tsc --noEmit -p .", "npx tsc --noEmit", "npx eslint src/main.ts", "git diff", "git status"]) {
+    for (const command of ["npx vitest run test/unit/a.test.ts", "npm run verify -- change test/unit/a.test.ts", "npx tsc --noEmit -p .", "npx tsc --noEmit", "npm run lint", "git diff", "git status"]) {
       expect(decide(work, "shell", command), command).toBe("allow");
     }
     for (const command of ["git commit -m x", "git push", "git add .", "curl https://example.com", "ls > .git/config", "cat .env", "npx vitest run -u",
       "git status ; cat /home/u/repo/.env", "git status | tee package.json", "npx tsc --noEmit && rm -rf src", "npx vitest run $(cat x)", "npx eslint `id`", "git diff & sleep 1",
-      "git diff <(node src/evil.mjs)", "git diff >(touch x)", "git status \ncat .env", "npx tsc --noEmit src/a.ts --outfile /tmp/x.js", "npx tsc --noEmit --OUTDIR /tmp/o", "npx tsc src/a.ts", "npx eslint src -o=/tmp/r.txt", "npx eslint src --output-file /tmp/r.txt"]) {
+      "git diff <(node src/evil.mjs)", "git diff >(touch x)", "git status \ncat .env", "npx tsc --noEmit src/a.ts --outfile /tmp/x.js", "npx tsc --noEmit --OUTDIR /tmp/o", "npx tsc src/a.ts", "npx eslint src -o=/tmp/r.txt", "npx eslint src --output-file /tmp/r.txt", "npx tsc --noEmit --OuTfIlE /tmp/x.js", "npx eslint --cache --cache-location /tmp/c src", "npm run lint -- --fix", "npx eslint --fi''x src", "npx tsc --noEmit --o\"\"utFile x"]) {
       expect(decide(work, "shell", command), command).toBe("deny");
     }
     for (const action of ["webfetch", "websearch", "execute", "subagent"]) expect(decide(work, action, "*"), action).toBe("deny");

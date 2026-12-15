@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { auditWorktree, checkWorktree, mountable, timeoutMs } from "../../scripts/delegate-work.mjs";
+import { specialFiles, auditWorktree, checkWorktree, mountable, timeoutMs } from "../../scripts/delegate-work.mjs";
 
 const SCRIPT = path.resolve(__dirname, "../../scripts/delegate-work.mjs");
 
@@ -93,11 +93,52 @@ describe("delegate work: the audit after a worker run", () => {
     expect(flags(flagged, "test/vault/.obsidian/plugins/main.js")).toBe(true);
   });
 
-  it("flags a FIFO that git does not show", () => {
+  it("flags a folder it cannot read instead of crashing", () => {
     const f = fixture();
-    execFileSync("mkfifo", [path.join(f.dir, "src", "evil.ts")]);
+    const locked = path.join(f.dir, "src", "locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0);
+    try {
+      const { flagged } = auditWorktree({ ...f, scope: "product" });
+      expect(flagged.some((entry) => entry.startsWith("src/locked/ (a folder the audit cannot read)"))).toBe(true);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  it("flags FIFOs anywhere and new links that git does not show", () => {
+    const f = fixture();
+    mkdirSync(path.join(f.dir, "src", "deep", "node_modules"), { recursive: true });
+    for (const fifo of ["src/evil.ts", "rootfifo", "src/deep/node_modules/nm"]) execFileSync("mkfifo", [path.join(f.dir, fifo)]);
+    mkdirSync(path.join(f.dir, "scripts"), { recursive: true });
+    writeFileSync(path.join(f.dir, "scripts", "tool.mjs"), "\n");
+    execFileSync("git", ["add", "scripts/tool.mjs"], { cwd: f.dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "tool"], { cwd: f.dir });
+    symlinkSync("../scripts", path.join(f.dir, "src", "scriptlink"));
+    const { changed, flagged } = auditWorktree({ ...f, scope: "product" });
+    for (const fifo of ["src/evil.ts", "rootfifo", "src/deep/node_modules/nm"]) {
+      expect(flagged.some((entry) => entry.startsWith(`${fifo} (a FIFO`)), fifo).toBe(true);
+    }
+    // The lead sees the link: git lists it, or the walk flags it.
+    expect([...changed, ...flagged].some((entry) => entry.startsWith("src/scriptlink"))).toBe(true);
+    expect(specialFiles(f.dir, new Set())).toContain("src/scriptlink (a new link that git does not show)");
+  });
+
+  it("flags a new link inside the worktree that points at a protected or outside-scope file", () => {
+    const f = fixture();
+    writeFileSync(path.join(f.dir, "package.json"), "{}\n");
+    symlinkSync("../package.json", path.join(f.dir, "src", "pkg-link"));
     const { flagged } = auditWorktree({ ...f, scope: "product" });
-    expect(flagged.some((entry) => entry.startsWith("src/evil.ts (a FIFO"))).toBe(true);
+    expect(flagged.some((entry) => entry.startsWith("src/pkg-link (a link to package.json"))).toBe(true);
+  });
+
+  it("does not flag a committed link such as CLAUDE.md -> AGENTS.md", () => {
+    const f = fixture();
+    writeFileSync(path.join(f.dir, "AGENTS.md"), "\n");
+    symlinkSync("AGENTS.md", path.join(f.dir, "CLAUDE.md"));
+    execFileSync("git", ["add", "AGENTS.md", "CLAUDE.md"], { cwd: f.dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "links"], { cwd: f.dir });
+    expect(auditWorktree({ ...f, scope: "product" }).flagged).toEqual([]);
   });
 
   it("flags scripts/ in scope product but not in scope tooling", () => {
