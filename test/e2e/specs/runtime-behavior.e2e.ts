@@ -241,7 +241,10 @@ describe("agentic-chat runtime behavior", function () {
       { timeout: 5_000, timeoutMsg: "ignored active note still rendered an automatic context chip" },
     );
 
-    // A blocked send records no prompt (A01-M10), so this send needs a key and one scripted reply.
+    await sendPrompt("check ignored active note handling");
+    await expect($('[data-ac="error"]')).toHaveText(/Add a openrouter API key/);
+
+    // A blocked send records no prompt (A01-M10), so the prompt check sends again with a key and one scripted reply.
     const setKey = (key: string) =>
       browser.executeObsidian(async ({ app }, value) => {
         const plugin = (app as unknown as {
