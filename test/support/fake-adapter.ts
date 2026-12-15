@@ -231,7 +231,8 @@ export class FakeAdapter {
       this.moveFile(oldPath, newPath);
       return;
     }
-    if (this.folders.has(oldPath)) {
+    if (this.folderExists(oldPath)) {
+      this.folders.add(oldPath); // an implied folder becomes a real one before it moves
       this.moveFolder(oldPath, newPath);
       return;
     }

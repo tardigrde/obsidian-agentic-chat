@@ -17,6 +17,13 @@ describe("CrashingAdapter defaults", () => {
     expect(adapter.operations).toBe(2);
   });
 
+  it("a nested file without a folder entry is in a real folder: exists, list, rename", async () => {
+    const adapter = new CrashingAdapter(new Map([["d/f.md", "f"]]), new Set(), 99);
+    expect(await adapter.exists("d")).toBe(true);
+    await adapter.rename("d", "e");
+    expect((await adapter.list("")).folders).toEqual(["e"]);
+  });
+
   it("keeps the bytes of a binary file across a restart", async () => {
     const adapter = new CrashingAdapter(new Map(), new Set(["d"]), 99);
     await adapter.writeBinary("d/b.bin", new Uint8Array([0, 255]).buffer);

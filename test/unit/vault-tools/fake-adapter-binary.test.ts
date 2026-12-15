@@ -19,6 +19,50 @@ describe("FakeAdapter binary files", () => {
     expect((await adapter.stat("a.bin"))?.size).toBe(3);
   });
 
+  it("a folder implied only by a file under it exists, has a stat and can be renamed", async () => {
+    const adapter = new FakeAdapter();
+    adapter.files.set("x/y/z.md", "z"); // a test that fills the map directly
+    expect(await adapter.exists("x/y")).toBe(true);
+    expect((await adapter.stat("x"))?.type).toBe("folder");
+    await adapter.rename("x/y", "x/w");
+    expect(await adapter.read("x/w/z.md")).toBe("z");
+  });
+
+  it("trashLocal makes .trash a real folder: listed at the root and renamable", async () => {
+    const adapter = new FakeAdapter({ "f.md": "f" });
+    await adapter.trashLocal("f.md");
+    expect((await adapter.list("")).folders).toContain(".trash");
+    expect((await adapter.stat(".trash"))?.type).toBe("folder");
+    adapter.seed("g.md", "g");
+    await adapter.mkdir("d");
+    await adapter.trashLocal("d");
+    expect((await adapter.list(".trash")).folders).toContain(".trash/d");
+  });
+
+  it("an append to a binary file drops the bytes: readBinary and stat follow the text", async () => {
+    const adapter = new FakeAdapter();
+    adapter.seedBinary("a.bin", new Uint8Array([0, 255]));
+    await adapter.append("a.bin", "x");
+    expect([...new Uint8Array(await adapter.readBinary("a.bin"))]).toEqual([...new TextEncoder().encode(await adapter.read("a.bin"))]);
+    expect((await adapter.stat("a.bin"))?.size).toBe(new TextEncoder().encode(await adapter.read("a.bin")).length);
+  });
+
+  it("a rename over a binary destination replaces its bytes and keeps the source time", async () => {
+    const adapter = new FakeAdapter();
+    adapter.renameOverwrites = true;
+    adapter.seedBinary("dest.bin", new Uint8Array([9, 9]));
+    adapter.seed("src.md", "hi");
+    const before = (await adapter.stat("src.md"))?.mtime;
+    await adapter.rename("src.md", "dest.bin");
+    expect([...new Uint8Array(await adapter.readBinary("dest.bin"))]).toEqual([104, 105]);
+    expect((await adapter.stat("dest.bin"))?.mtime).toBe(before);
+    await adapter.mkdir("t");
+    adapter.seed("t/old.md", "o");
+    const oldTime = (await adapter.stat("t/old.md"))?.mtime;
+    await adapter.rename("t", "u");
+    expect((await adapter.stat("u/old.md"))?.mtime).toBe(oldTime);
+  });
+
   it("a seeded file puts its folders in place: they exist, have a stat, and can be renamed", async () => {
     const adapter = new FakeAdapter({ "x/y/z.md": "z" });
     expect(await adapter.exists("x/y")).toBe(true);
