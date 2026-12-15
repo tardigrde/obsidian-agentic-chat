@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -39,9 +40,9 @@ function listTs(dir: string): string[] {
   });
 }
 
-function directLookups(): Record<string, number> {
+function directLookups(root = "src/ui"): Record<string, number> {
   const found: Record<string, number> = {};
-  for (const file of listTs("src/ui")) {
+  for (const file of listTs(root)) {
     const count = countLookups(readFileSync(file, "utf8"));
     if (count > 0) found[file.split(path.sep).join("/")] = count;
   }
@@ -63,6 +64,20 @@ describe("vault path identity guard", () => {
     expect(countLookups("/** exact */ app.vault.getAbstractFileByPath(p)")).toBe(1);
     expect(countLookups("/*\n * app.vault.getFileByPath(p)\n */\nconst x = 1;")).toBe(0);
     expect(countLookups("findVaultEntry(app, p)")).toBe(0);
+  });
+
+  it("the scan reads nested folders and .tsx files", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "guard-"));
+    try {
+      mkdirSync(path.join(root, "a", "b"), { recursive: true });
+      writeFileSync(path.join(root, "a", "b", "deep.ts"), "app.vault.getFileByPath(p);\n");
+      writeFileSync(path.join(root, "view.tsx"), "app.vault.getAbstractFileByPath(p);\n");
+      writeFileSync(path.join(root, "clean.ts"), "findVaultEntry(app, p);\n");
+      const found = Object.keys(directLookups(root)).map((file) => path.relative(root, file.split("/").join(path.sep)));
+      expect(found.sort()).toEqual([path.join("a", "b", "deep.ts"), "view.tsx"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("every exception has a reason", () => {

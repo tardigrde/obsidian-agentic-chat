@@ -105,6 +105,13 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
     expect(createIgnoreMatcher(["./Secret.md"])("sub/Secret.md")).toBe(false);
   });
 
+  it("a glob part is left as typed: a trailing dot does not widen it", () => {
+    expect(createIgnoreMatcher(["Private*."])("Private/x.md")).toBe(false);
+    expect(createIgnoreMatcher(["Private*."])("PrivateX/x.md")).toBe(false);
+    expect(createIgnoreMatcher(["**."])("Private/x.md")).toBe(false);
+    expect(createIgnoreMatcher(["a*."])("ab./x.md")).toBe(false);
+  });
+
   it("a rule that is only ./ matches nothing, not everything", () => {
     expect(createIgnoreMatcher(["./"])("Notes/x.md")).toBe(false);
   });
@@ -124,6 +131,10 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
     expect(validateIgnoreRules("status=C:\\temp").ok).toBe(true);
     expect(validateIgnoreRules("due-date=C:\\temp").ok).toBe(true);
     expect(validateIgnoreRules("my_key=C:\\temp").ok).toBe(true);
+    // A character the property parser does not allow in a key makes it a path glob: refused.
+    for (const key of ["my key", "a*b", "a?b", "a#b", "a[b", "a]b"]) {
+      expect(validateIgnoreRules(`${key}=C:\\temp`).ok, key).toBe(false);
+    }
     // A slash in the "key" makes it a path glob, which a backslash can never match.
     expect(validateIgnoreRules("a/b=C:\\temp").ok).toBe(false);
   });
