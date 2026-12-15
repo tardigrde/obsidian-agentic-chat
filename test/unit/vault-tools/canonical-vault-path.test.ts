@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { canonicalVaultPath } from "../../../src/vault/path";
+import * as vaultPath from "../../../src/vault/path";
 
 /**
  * G1 owner: the one canonical spelling of a vault path for rule matching.
  * It is the function the ignore matcher used privately; it now lives next to the
  * other vault path rules in src/vault/path.ts so a fix lands in one place.
  */
+/** The function under test, or undefined while it is not exported: a missing export must fail an assertion, not throw. */
+function canonicalVaultPath(input: string): string | undefined {
+  const fn = (vaultPath as { canonicalVaultPath?: (path: string) => string }).canonicalVaultPath;
+  return typeof fn === "function" ? fn(input) : undefined;
+}
+
 describe("canonicalVaultPath", () => {
   const CASES: Array<[string, string, string]> = [
     ["plain", "Private/secret.md", "Private/secret.md"],
