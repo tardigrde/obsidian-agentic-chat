@@ -214,6 +214,13 @@ describe("G3 more: image notice", () => {
     expect(noticed(h)).toEqual(["Image not sent: Pics/a.png. The current model cannot read images, so only the text was sent."]);
   });
 
+  it("A01-M12: a steered send also names the image that was not sent", async () => {
+    const h = harness({ attachments: ["Pics/a.png"], streaming: true });
+    await h.turn.steerActiveTurn("look");
+    expect(h.service.steerPrompt).toHaveBeenCalledTimes(1);
+    expect(noticed(h)).toEqual(["Image not sent: Pics/a.png. The current model cannot read images, so only the text was sent."]);
+  });
+
   it("lists every image that was not sent", async () => {
     const h = harness({ attachments: ["Pics/a.png", "Pics/b.jpg"] });
     await h.turn.sendPrompt("look");

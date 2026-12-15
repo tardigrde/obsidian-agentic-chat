@@ -130,12 +130,15 @@ describe("a command that does send a prompt keeps its one bubble", () => {
     expect(el.textContent).toContain("NEXT-MESSAGE");
   });
 
-  it("a redraw of the transcript drops the pending slots", () => {
+  it("a redraw of the transcript drops every pending slot", () => {
     const { view, el } = setup({});
     view.renderOutgoingUserMessage("/skill y", []);
+    view.renderOutgoingUserMessage("/skill z", []);
     view.renderTranscript([], new Map(), []);
     view.endUserMessage(userMessage("AFTER-REDRAW"));
+    view.endUserMessage(userMessage("AFTER-REDRAW-2"));
     expect(el.textContent).toContain("AFTER-REDRAW");
+    expect(el.textContent).toContain("AFTER-REDRAW-2");
   });
 });
 
