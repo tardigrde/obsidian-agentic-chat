@@ -20,6 +20,7 @@ describe("CrashingAdapter defaults", () => {
   it("a nested file without a folder entry is in a real folder: exists, list, rename", async () => {
     const adapter = new CrashingAdapter(new Map([["d/f.md", "f"]]), new Set(), 99);
     expect(await adapter.exists("d")).toBe(true);
+    expect((await adapter.list("")).folders).toEqual(["d"]);
     await adapter.rename("d", "e");
     expect((await adapter.list("")).folders).toEqual(["e"]);
   });

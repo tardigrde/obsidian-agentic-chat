@@ -79,6 +79,31 @@ describe("FakeAdapter binary files", () => {
     expect((await adapter.stat("u/old.md"))?.mtime).toBe(oldTime);
   });
 
+  it("an implied folder lists its files, and is a listed folder after a rename and after a trash", async () => {
+    const adapter = new FakeAdapter();
+    adapter.files.set("x/y/z.md", "z");
+    expect((await adapter.list("x/y")).files).toEqual(["x/y/z.md"]);
+    await adapter.rename("x/y", "x/w");
+    expect((await adapter.list("x")).folders).toEqual(["x/w"]);
+    adapter.files.set("i/j/k.md", "k");
+    await adapter.trashLocal("i/j");
+    expect((await adapter.list("")).folders).toContain(".trash");
+    expect((await adapter.list(".trash")).folders).toEqual([".trash/j"]);
+    await adapter.mkdir("empty");
+    await adapter.trashLocal("empty");
+    expect((await adapter.list(".trash")).folders).toContain(".trash/empty");
+  });
+
+  it("a rename keeps the time of the file it moves, not the clock of the rename", async () => {
+    const adapter = new FakeAdapter();
+    adapter.seed("a.md", "a");
+    const before = (await adapter.stat("a.md"))?.mtime;
+    adapter.seed("b.md", "b");
+    adapter.seed("c.md", "c"); // the clock moves on
+    await adapter.rename("a.md", "d.md");
+    expect((await adapter.stat("d.md"))?.mtime).toBe(before);
+  });
+
   it("a seeded file puts its folders in place: they exist, have a stat, and can be renamed", async () => {
     const adapter = new FakeAdapter({ "x/y/z.md": "z" });
     expect(await adapter.exists("x/y")).toBe(true);
