@@ -35,6 +35,11 @@ describe("the invariants catch what they claim", () => {
   const lateWrites: [string, (h: TurnHarness) => Promise<unknown>][] = [
     ["create", (h) => h.vault.create("late.md", "x")],
     ["createBinary", (h) => h.vault.createBinary("late.bin", new TextEncoder().encode("x").buffer)],
+    ["process", (h) => h.vault.process(h.vault.getAbstractFileByPath("seed.md") as TFile, (text) => text + "x")],
+    ["modify", (h) => h.vault.modify(h.vault.getAbstractFileByPath("seed.md") as TFile, "x")],
+    ["append", (h) => h.vault.append(h.vault.getAbstractFileByPath("seed.md") as TFile, "x")],
+    ["trash", (h) => h.vault.trash(h.vault.getAbstractFileByPath("seed.md") as TFile, true)],
+    ["createFolder", (h) => h.vault.createFolder("late-folder")],
     ["adapter.write", (h) => h.vault.adapter.write("late.md", "x")],
     ["adapter.append", (h) => adapterOf(h).append("seed.md", "x")],
     ["adapter.writeBinary", (h) => h.vault.adapter.writeBinary("late.bin", new TextEncoder().encode("x").buffer)],
@@ -54,6 +59,36 @@ describe("the invariants catch what they claim", () => {
     await act(h);
     expect(h.writes.map((entry) => entry.op)).toContain(op);
     await expect(assertTurnInvariants(h, { noSession: true })).rejects.toThrow(/no vault write after Stop/);
+  });
+
+  it("the tracked fakes do what their names say, so a late row is not tracking a no-op", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.createBinary("bin.md", new TextEncoder().encode("bytes").buffer);
+    expect(await read(h, "bin.md")).toBe("bytes");
+    await adapterOf(h).append("bin.md", "+more");
+    expect(await h.vault.adapter.read("bin.md")).toBe("bytes+more");
+    await h.vault.adapter.mkdir(".hidden");
+    await h.vault.adapter.write(".hidden/x.md", "orig");
+    await adapterOf(h).append(".hidden/x.md", "+app");
+    expect(await h.vault.adapter.read(".hidden/x.md")).toBe("orig+app");
+    await adapterOf(h).remove(".hidden/x.md");
+    expect(await h.vault.adapter.exists(".hidden/x.md")).toBe(false);
+    await adapterOf(h).remove("bin.md");
+    expect(h.vault.getAbstractFileByPath("bin.md")).toBeNull();
+    await expect(adapterOf(h).remove("missing.md")).rejects.toThrow(/ENOENT/);
+  });
+
+  it("a write that fails still ends: endedAfterStop is set", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("dup.md", "a");
+    const hold = h.holdNextWrite();
+    const failing = h.vault.create("dup.md", "b").catch((error: unknown) => error);
+    await hold.reached();
+    h.stop();
+    hold.release();
+    expect(String(await failing)).toMatch(/already exists/);
+    expect(h.writes.at(-1)).toMatchObject({ op: "create", path: "dup.md", afterStop: false, endedAfterStop: true });
+    await assertTurnInvariants(h, { noSession: true });
   });
 
   it("a write that starts before Stop and ends after it is visible, and is not a write after Stop", async () => {
@@ -83,6 +118,26 @@ describe("the invariants catch what they claim", () => {
     await hold.reached();
     hold.release();
     await next;
+  });
+
+  it("an outside edit creates a new file without the hold and without a tracked write", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    const hold = h.holdNextWrite();
+    await expect(Promise.race([h.editOutside("fresh.md", "new").then(() => "done"), new Promise((resolve) => setTimeout(() => resolve("blocked"), 300))])).resolves.toBe("done");
+    expect(h.writes).toEqual([]);
+    expect(await read(h, "fresh.md")).toBe("new");
+    hold.release();
+  });
+
+  it("approval.reached() is once per card: a second call for the same card waits", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
+    h.send("write it");
+    await h.approval.reached();
+    const again = h.approval.reached().then(() => "reached");
+    await expect(Promise.race([again, new Promise((resolve) => setTimeout(() => resolve("waiting"), 150))])).resolves.toBe("waiting");
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    again.catch(() => undefined);
   });
 
   it("approval.reached() works after the card settled", async () => {

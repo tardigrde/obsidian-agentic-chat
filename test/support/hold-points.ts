@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { expect } from "vitest";
-import { type App, type TFile } from "obsidian";
+import { type App } from "obsidian";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type AgentService } from "../../src/agent/agent-service";
 import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../../src/agent/tool-call-controller";
@@ -25,7 +25,8 @@ import { type FakeGateway } from "./fake-gateway";
 const TRACKED_WRITES = {
   vault: ["create", "modify", "process", "append", "trash", "createFolder", "createBinary"],
   adapter: ["write", "append", "remove", "rename", "rmdir", "mkdir", "writeBinary", "trashLocal"],
-  fileManager: ["trashFile"],
+  // renameFile and processFrontMatter are tracked when the fake app has them (vaultBackedApp does not yet).
+  fileManager: ["trashFile", "renameFile", "processFrontMatter"],
 } as const;
 
 interface PendingApproval {
@@ -117,10 +118,13 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
   const originals = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const inside = new AsyncLocalStorage<boolean>();
   const track = (owner: object, method: string, label: string): void => {
+    if (typeof (owner as Record<string, unknown>)[method] !== "function") return;
     const original = (owner as Record<string, (...args: unknown[]) => Promise<unknown>>)[method].bind(owner);
     originals.set(label, original);
     (owner as Record<string, unknown>)[method] = async (...args: unknown[]) => {
       // A fake that implements one call with another (adapter.write -> create) is one write for the agent.
+      // Limit: a write that a tracked call's own callback starts later (a vault.process transform) counts as part of
+      // that call. src/ transforms are pure text functions, so nothing starts one today.
       if (inside.getStore()) return await original(...args);
       const target = args[0] as { path?: string } | string;
       const entry: VaultWrite = { op: label, path: typeof target === "string" ? target : String(target?.path), afterStop: stopped };
@@ -143,14 +147,12 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
   // Here they are plain stand-ins, only so a hold-point row can track the call.
   const fakeAdapter = vault.adapter as unknown as Record<string, (...args: never[]) => Promise<void>>;
   fakeAdapter.append ??= async (path: string, content: string) => {
-    const file = vault.getAbstractFileByPath(path) as TFile | null;
-    if (file) await vault.append(file, content);
-    else await vault.adapter.write(path, content);
+    const current = (await vault.adapter.exists(path)) ? await vault.adapter.read(path) : "";
+    await vault.adapter.write(path, current + content);
   };
   fakeAdapter.remove ??= async (path: string) => {
-    const file = vault.getAbstractFileByPath(path) as TFile | null;
-    if (!file) throw Object.assign(new Error(`ENOENT: no such file or directory, unlink '${path}'`), { code: "ENOENT" });
-    await vault.trash(file);
+    if (!(await vault.adapter.exists(path))) throw Object.assign(new Error(`ENOENT: no such file or directory, unlink '${path}'`), { code: "ENOENT" });
+    await vault.adapter.rmdir(path, false); // removes a file, also one that is not in the index
   };
   fakeAdapter.trashLocal ??= fakeAdapter.remove;
   for (const method of TRACKED_WRITES.vault) track(vault, method, method);
@@ -181,9 +183,10 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
     writes,
     errors,
     approval: {
+      // One call per card: each call consumes one opened card, in order, so two cards need two calls.
       reached: async () => {
-        if (queue.length <= acknowledged) await within(new Promise<void>((resolve) => waiters.push(resolve)), "an approval card");
-        acknowledged = queue.length;
+        while (queue.length <= acknowledged) await within(new Promise<void>((resolve) => waiters.push(resolve)), "an approval card");
+        acknowledged += 1;
       },
       approve: () => nextApproval().resolve({ approved: true, remember: false }),
       deny: () => nextApproval().resolve({ approved: false, remember: false }),

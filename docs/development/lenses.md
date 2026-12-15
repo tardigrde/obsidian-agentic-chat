@@ -35,9 +35,12 @@ Applies to: anything a turn runs through (`src/agent/`, `src/tools/`,
   card or a vault write; you act; `assertTurnInvariants` checks that no turn
   runs, every tool call has one result, a reload shows the same transcript
   and spend, and no vault write started after Stop. Every call that changes vault
-  files is tracked (`TRACKED_WRITES` in the harness: vault, `vault.adapter`, binary
-  and `fileManager.trashFile` calls), once when it starts and once when it ends, so a
-  write that ends after Stop is visible (`endedAfterStop`). A file behavior goes in
+  files that the fakes implement is tracked (`TRACKED_WRITES` in the harness: vault,
+  `vault.adapter`, binary and `fileManager.trashFile` calls; `fileManager.renameFile`,
+  `processFrontMatter` and `adapter.trashSystem` only once the fake app has them),
+  once when it starts and once when it ends, so a write that ends after Stop is
+  visible (`endedAfterStop`). A write a tracked call's own callback starts later
+  counts as part of that call. A file behavior goes in
   `test/support/vault-semantics.ts` (runs on the fakes and on real Obsidian).
 
 ## One owner per piece of state
