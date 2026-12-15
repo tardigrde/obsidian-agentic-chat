@@ -1,170 +1,250 @@
 [
-  {
-    "id": "TURN-blocked-send-draft",
-    "claim": "NONE",
-    "bug": "A blocked send drops its text when the user typed during preparation (A01-M1).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "setComposerValueQuiet(typed.trim() === \"\" ? text : (restoreUndeliveredText(\"\", [text, typed]) ?? typed));",
-    "new": "setComposerValueQuiet(typed.trim() === \"\" ? text : typed);"
-  },
-  {
-    "id": "TURN-edit-truncates-blocked",
-    "claim": "NONE",
-    "bug": "An edit-resend that cannot start (no key, spend cap) still rewinds the conversation first (A01-M6).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "      blocked = this.deps.service().promptBlockReason();",
-    "new": "      blocked = undefined;"
-  },
-  {
-    "id": "TURN-second-send-while-preparing",
-    "claim": "NONE",
-    "bug": "A second send during the first send's preparation goes through, so the messages can swap order (A01-M9).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {",
-    "new": "if (service.isTurnInFlight()) {"
-  },
-  {
-    "id": "TURN-stop-during-prepare",
-    "claim": "NONE",
-    "bug": "A steer or send still preparing when Stop is pressed starts a turn after the Stop (A01-M8).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "if (prep.stops !== stopsBefore) return;",
-    "new": "void stopsBefore;"
-  },
-  {
-    "id": "TURN-retry-blocked-snapshot",
-    "claim": "NONE",
-    "bug": "A blocked send records its snapshot, so Ask again re-sends text that never ran (A01-M10).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "      if (prep.stops !== stopsBefore) return;\n",
-    "new": "      if (prep.stops !== stopsBefore) return;\n      tab.state.lastSentPrompt = prepared.prompt;\n      tab.state.lastSentDisplay = text;\n"
-  },
-  {
-    "id": "TURN-guard-clears-edit",
-    "claim": "NONE",
-    "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
-    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
-  },
-  {
-    "id": "TURN-preparing-sticks",
-    "claim": "NONE",
-    "bug": "The preparing flag is not cleared when the send is accepted, so a queued message never flushes during the turn.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        if (owner && prep.owner === owner) prep.owner = null;\n        // The bubble renders",
-    "new": "        // The bubble renders"
-  },
-  {
-    "id": "TURN-edit-truncate-fails-loses-text",
-    "claim": "NONE",
-    "bug": "An edit-resend whose rewind fails drops the edited text from the composer.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        this.deps.renderErrorMessage(errorMessage(error));\n        this.restoreUnsentText(this.deps.activeTab(), text);\n        return;",
-    "new": "        this.deps.renderErrorMessage(errorMessage(error));\n        return;"
-  },
-  {
-    "id": "TURN-steer-clears-send-guard",
-    "claim": "NONE",
-    "bug": "A steer accepted while a send prepares clears that send's preparing guard, so a later submit reaches the service first.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        if (owner && prep.owner === owner) prep.owner = null;\n        // The bubble renders",
-    "new": "        prep.owner = null;\n        // The bubble renders"
-  },
-  {
-    "id": "TURN-finished-send-clears-newer-guard",
-    "claim": "NONE",
-    "bug": "A finished send clears the preparing guard of the send that started after it (a queued flush at turn end).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "      if (owner && prep.owner === owner) prep.owner = null;\n      if (!accepted)",
-    "new": "      if (owner) prep.owner = null;\n      if (!accepted)"
-  },
-  {
-    "id": "TURN-guard-and-stop-view-wide",
-    "claim": "NONE",
-    "bug": "The preparing guard and the Stop count are shared by all tabs: a send preparing in tab A refuses tab B, and a Stop in B cancels A.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    let entry = this.prep.get(state);\n    if (!entry) {\n      entry = { owner: null, stops: 0 };\n      this.prep.set(state, entry);",
-    "new": "    let entry = this.prep.get(this);\n    if (!entry) {\n      entry = { owner: null, stops: 0 };\n      this.prep.set(this, entry);"
-  },
-  {
-    "id": "TURN-snapshot-stores-typed-text",
-    "claim": "NONE",
-    "bug": "Ask again re-sends the typed text and loses the assembled context.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        tab.state.lastSentPrompt = prepared.prompt;",
-    "new": "        tab.state.lastSentPrompt = text;"
-  },
-  {
-    "id": "TURN-snapshot-display-is-prompt",
-    "claim": "NONE",
-    "bug": "The retry bubble shows the assembled prompt, context preamble included.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        tab.state.lastSentDisplay = text;",
-    "new": "        tab.state.lastSentDisplay = prepared.prompt;"
-  },
-  {
-    "id": "TURN-retry-transcript-first",
-    "claim": "NONE",
-    "bug": "Ask again prefers the transcript's last user turn over the accepted send's snapshot (A01-M10).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    const prompt = state.lastSentPrompt ?? lastTurn?.text;",
-    "new": "    const prompt = lastTurn?.text ?? state.lastSentPrompt;"
-  },
-  {
-    "id": "TURN-retry-ignores-preparing",
-    "claim": "NONE",
-    "bug": "Ask again runs ahead of a send that is still preparing, which reverses the order.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isStreaming() || this.prepOf(state).owner !== null) return;\n    // Bind the retry",
-    "new": "    if (service.isStreaming()) return;\n    // Bind the retry"
-  },
-  {
-    "id": "TURN-edit-rewind-unguarded",
-    "claim": "NONE",
-    "bug": "A second submit during an edit-resend's rewind passes the guard and reaches the service first.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    prep.owner = hold;\n",
-    "new": ""
-  },
-  {
-    "id": "TURN-snapshot-before-render",
-    "claim": "NONE",
-    "bug": "A send whose render fails restores its text but leaves a snapshot, so Ask again re-runs a send that never ran.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n",
-    "new": "        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n"
-  },
-  {
-    "id": "TURN-edit-render-fails-loses-text",
-    "claim": "NONE",
-    "bug": "An edit-resend whose transcript re-render throws after the rewind drops the edited text.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        await this.deps.service().truncateMessages(index);\n        this.deps.renderTranscript(this.deps.service().getMessages());\n      } catch",
-    "new": "        await this.deps.service().truncateMessages(index);\n      } catch"
-  },
-  {
-    "id": "TURN-edit-skips-transcript-render",
-    "claim": "NONE",
-    "bug": "After an edit-resend's rewind the transcript still shows the dropped turns.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        this.deps.renderTranscript(this.deps.service().getMessages());\n      } catch",
-    "new": "      } catch"
-  },
-  {
-    "id": "TURN-guard-split-clears-edit",
-    "claim": "NONE",
-    "bug": "The edit state is cleared before the preparing-send check, so a submit refused while a send prepares loses the edit (A01-M26).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
-    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
-  },
-  {
-    "id": "TURN-block-reason-key-only",
-    "claim": "NONE",
-    "bug": "promptBlockReason answers only for a missing key and ignores the spend cap, so a spend-capped edit-resend rewinds before its blocked send.",
-    "path": "src/agent/agent-service.ts",
-    "old": "    return this.promptTurns.blockReason();\n  }\n\n  /** `onAccepted` runs only when",
-    "new": "    const reason = this.promptTurns.blockReason();\n    return reason?.includes(\"API key\") ? reason : undefined;\n  }\n\n  /** `onAccepted` runs only when"
-  }
+ {
+  "id": "TURN-blocked-send-draft",
+  "claim": "NONE",
+  "bug": "A blocked send drops its text when the user typed during preparation (A01-M1).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "setComposerValueQuiet(typed.trim() === \"\" ? text : (restoreUndeliveredText(\"\", [text, typed]) ?? typed));",
+  "new": "setComposerValueQuiet(typed.trim() === \"\" ? text : typed);"
+ },
+ {
+  "id": "TURN-edit-truncates-blocked",
+  "claim": "NONE",
+  "bug": "An edit-resend that cannot start (no key, spend cap) still rewinds the conversation first (A01-M6).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "      blocked = this.deps.service().promptBlockReason();",
+  "new": "      blocked = undefined;"
+ },
+ {
+  "id": "TURN-second-send-while-preparing",
+  "claim": "NONE",
+  "bug": "A second send during the first send's preparation goes through, so the messages can swap order (A01-M9).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {",
+  "new": "if (service.isTurnInFlight()) {"
+ },
+ {
+  "id": "TURN-stop-during-prepare",
+  "claim": "NONE",
+  "bug": "A steer or send still preparing when Stop is pressed starts a turn after the Stop (A01-M8).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "if (prep.stops !== stopsBefore) return;",
+  "new": "void stopsBefore;"
+ },
+ {
+  "id": "TURN-retry-blocked-snapshot",
+  "claim": "NONE",
+  "bug": "A blocked send records its snapshot, so Ask again re-sends text that never ran (A01-M10).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "      if (prep.stops !== stopsBefore) return;\n",
+  "new": "      if (prep.stops !== stopsBefore) return;\n      tab.state.lastSentPrompt = prepared.prompt;\n      tab.state.lastSentDisplay = text;\n"
+ },
+ {
+  "id": "TURN-guard-clears-edit",
+  "claim": "NONE",
+  "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+  "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+ },
+ {
+  "id": "TURN-preparing-sticks",
+  "claim": "NONE",
+  "bug": "The preparing flag is not cleared when the send is accepted, so a queued message never flushes during the turn.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        if (owner && prep.owner === owner) prep.owner = null;\n        // The bubble renders",
+  "new": "        // The bubble renders"
+ },
+ {
+  "id": "TURN-edit-truncate-fails-loses-text",
+  "claim": "NONE",
+  "bug": "An edit-resend whose rewind fails drops the edited text from the composer.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        this.deps.renderErrorMessage(errorMessage(error));\n        this.restoreUnsentText(this.deps.activeTab(), text);\n        return;",
+  "new": "        this.deps.renderErrorMessage(errorMessage(error));\n        return;"
+ },
+ {
+  "id": "TURN-steer-clears-send-guard",
+  "claim": "NONE",
+  "bug": "A steer accepted while a send prepares clears that send's preparing guard, so a later submit reaches the service first.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        if (owner && prep.owner === owner) prep.owner = null;\n        // The bubble renders",
+  "new": "        prep.owner = null;\n        // The bubble renders"
+ },
+ {
+  "id": "TURN-finished-send-clears-newer-guard",
+  "claim": "NONE",
+  "bug": "A finished send clears the preparing guard of the send that started after it (a queued flush at turn end).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "      if (owner && prep.owner === owner) prep.owner = null;\n      if (!accepted)",
+  "new": "      if (owner) prep.owner = null;\n      if (!accepted)"
+ },
+ {
+  "id": "TURN-guard-and-stop-view-wide",
+  "claim": "NONE",
+  "bug": "The preparing guard and the Stop count are shared by all tabs: a send preparing in tab A refuses tab B, and a Stop in B cancels A.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    let entry = this.prep.get(state);\n    if (!entry) {\n      entry = { owner: null, stops: 0 };\n      this.prep.set(state, entry);",
+  "new": "    let entry = this.prep.get(this);\n    if (!entry) {\n      entry = { owner: null, stops: 0 };\n      this.prep.set(this, entry);"
+ },
+ {
+  "id": "TURN-snapshot-stores-typed-text",
+  "claim": "NONE",
+  "bug": "Ask again re-sends the typed text and loses the assembled context.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        tab.state.lastSentPrompt = prepared.prompt;",
+  "new": "        tab.state.lastSentPrompt = text;"
+ },
+ {
+  "id": "TURN-snapshot-display-is-prompt",
+  "claim": "NONE",
+  "bug": "The retry bubble shows the assembled prompt, context preamble included.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        tab.state.lastSentDisplay = text;",
+  "new": "        tab.state.lastSentDisplay = prepared.prompt;"
+ },
+ {
+  "id": "TURN-retry-transcript-first",
+  "claim": "NONE",
+  "bug": "Ask again prefers the transcript's last user turn over the accepted send's snapshot (A01-M10).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    const prompt = state.lastSentPrompt ?? lastTurn?.text;",
+  "new": "    const prompt = lastTurn?.text ?? state.lastSentPrompt;"
+ },
+ {
+  "id": "TURN-retry-ignores-preparing",
+  "claim": "NONE",
+  "bug": "Ask again runs ahead of a send that is still preparing, which reverses the order.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    if (service.isStreaming() || this.prepOf(state).owner !== null) return;\n    // Bind the retry",
+  "new": "    if (service.isStreaming()) return;\n    // Bind the retry"
+ },
+ {
+  "id": "TURN-edit-rewind-unguarded",
+  "claim": "NONE",
+  "bug": "A second submit during an edit-resend's rewind passes the guard and reaches the service first.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    prep.owner = hold;\n",
+  "new": ""
+ },
+ {
+  "id": "TURN-snapshot-before-render",
+  "claim": "NONE",
+  "bug": "A send whose render fails restores its text but leaves a snapshot, so Ask again re-runs a send that never ran.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n",
+  "new": "        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n"
+ },
+ {
+  "id": "TURN-edit-render-fails-loses-text",
+  "claim": "NONE",
+  "bug": "An edit-resend whose transcript re-render throws after the rewind drops the edited text.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        await this.deps.service().truncateMessages(index);\n        this.deps.renderTranscript(this.deps.service().getMessages());\n      } catch",
+  "new": "        await this.deps.service().truncateMessages(index);\n      } catch"
+ },
+ {
+  "id": "TURN-edit-skips-transcript-render",
+  "claim": "NONE",
+  "bug": "After an edit-resend's rewind the transcript still shows the dropped turns.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        this.deps.renderTranscript(this.deps.service().getMessages());\n      } catch",
+  "new": "      } catch"
+ },
+ {
+  "id": "TURN-guard-split-clears-edit",
+  "claim": "NONE",
+  "bug": "The edit state is cleared before the preparing-send check, so a submit refused while a send prepares loses the edit (A01-M26).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+  "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+ },
+ {
+  "id": "TURN-block-reason-key-only",
+  "claim": "NONE",
+  "bug": "promptBlockReason answers only for a missing key and ignores the spend cap, so a spend-capped edit-resend rewinds before its blocked send.",
+  "path": "src/agent/agent-service.ts",
+  "old": "    return this.promptTurns.blockReason();\n  }\n\n  /** `onAccepted` runs only when",
+  "new": "    const reason = this.promptTurns.blockReason();\n    return reason?.includes(\"API key\") ? reason : undefined;\n  }\n\n  /** `onAccepted` runs only when"
+ },
+ {
+  "id": "TURN-folder-prefix-beats-file",
+  "claim": "NONE",
+  "bug": "A real file whose name starts with folder: is listed as a folder, so its text never reaches the model (A01-M15).",
+  "path": "src/ui/context-builder.ts",
+  "old": "entry.startsWith(FOLDER_PREFIX) && !isVaultFile(options.app, entry)",
+  "new": "entry.startsWith(FOLDER_PREFIX)"
+ },
+ {
+  "id": "TURN-hash-name-parsed-as-subref",
+  "claim": "NONE",
+  "bug": "A real file whose name contains # is parsed as a heading ref and attached as a missing note (A01-M30).",
+  "path": "src/ui/context-builder.ts",
+  "old": "isVaultFile(options.app, entry) ? { path: entry, fragment: null } : parseVaultAttachmentRef(entry)",
+  "new": "parseVaultAttachmentRef(entry)"
+ },
+ {
+  "id": "TURN-refresh-throw-rejects",
+  "claim": "NONE",
+  "bug": "A throwing settings refresh before a turn rejects the send silently instead of showing the error (A01-M14).",
+  "path": "src/agent/prompt-turn-runtime.ts",
+  "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
+  "new": "        throw error;\n      }\n      const compactionError"
+ },
+ {
+  "id": "TURN-slot-never-released",
+  "claim": "NONE",
+  "bug": "The pending slot of a command that sends no prompt is never given back, so the next real user message is swallowed (A01-M13).",
+  "path": "src/ui/transcript-view.ts",
+  "old": "      if (at >= 0) this.locallyRenderedUserMessages.splice(at, 1);",
+  "new": "      void at;"
+ },
+ {
+  "id": "TURN-skill-keeps-slot",
+  "claim": "NONE",
+  "bug": "A failed /skill keeps its pending slot (A01-M13).",
+  "path": "src/ui/slash/agents.ts",
+  "old": "  // An unknown skill sends no prompt, so no message_end claims the bubble's slot.\n  release?.();",
+  "new": "  // An unknown skill sends no prompt, so no message_end claims the bubble's slot."
+ },
+ {
+  "id": "TURN-picker-erases-draft",
+  "claim": "NONE",
+  "bug": "Picking a subagent row overwrites the unsent draft (A01-M2).",
+  "path": "src/ui/slash/agents.ts",
+  "old": "`/agent ${subagent.name} ${ctx.inputEl.value.trim()}`.trimEnd()",
+  "new": "`/agent ${subagent.name} `.trimEnd()"
+ },
+ {
+  "id": "TURN-edit-slash-reroutes",
+  "claim": "NONE",
+  "bug": "An edit-resend whose text starts with / runs as a command instead of rewinding and resending (A01-M21).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    if (editIndex !== null) {\n      await this.editAndResend(editIndex, text);\n      return;\n    }\n    if (text === \"#\") {",
+  "new": "    if (text === \"#\") {"
+ },
+ {
+  "id": "TURN-edit-takes-staged-chips",
+  "claim": "NONE",
+  "bug": "An edit-resend consumes the chips staged for the next message (A01-M11).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "await this.dispatchPrompt(text, \"send\", { withChips: false });",
+  "new": "await this.dispatchPrompt(text, \"send\");"
+ },
+ {
+  "id": "TURN-prep-error-rethrown",
+  "claim": "NONE",
+  "bug": "A preparation error is rethrown with no message shown to the user (A01-M14).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "      this.deps.renderErrorMessage(errorMessage(error));\n      return;\n    } finally {\n      if (owner",
+  "new": "      throw error;\n    } finally {\n      if (owner"
+ },
+ {
+  "id": "TURN-image-drop-silent",
+  "claim": "NONE",
+  "bug": "An image attachment is dropped without a word when the model cannot read images (A01-M12, A06-M24).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "if (dropped.length > 0 && this.deps.isLiveTab(tab)) {",
+  "new": "if (dropped.length < 0 && this.deps.isLiveTab(tab)) {"
+ }
 ]
