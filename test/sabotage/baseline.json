@@ -225,7 +225,7 @@
     "TURN-image-notice-on-folder-chip",
     "TURN-init-keeps-slot",
     "TURN-picker-erases-draft",
-    "TURN-picker-reads-draft-early",
+    "TURN-picker-repeats-command",
     "TURN-prep-error-rethrown",
     "TURN-preparing-sticks",
     "TURN-refresh-throw-keeps-ui-stale",

@@ -212,7 +212,7 @@
     "claim": "NONE",
     "bug": "Picking a subagent row overwrites the unsent draft (A01-M2).",
     "path": "src/ui/slash/agents.ts",
-    "old": "`/agent ${subagent.name} ${ctx.inputEl.value.trim()}`.trimEnd()",
+    "old": "`/agent ${subagent.name} ${ctx.inputEl.value.replace(/^\\/agent(\\s+\\S*)?\\s*/, \"\").trim()}`.trimEnd()",
     "new": "`/agent ${subagent.name} `.trimEnd()"
   },
   {
@@ -264,14 +264,6 @@
     "new": "    await ctx.service.invokeInit(instructions);\n  } finally {"
   },
   {
-    "id": "TURN-picker-reads-draft-early",
-    "claim": "NONE",
-    "bug": "The picker reads the draft when the list is built, so a draft typed later is erased (A01-M2).",
-    "path": "src/ui/slash/agents.ts",
-    "old": "`/agent ${subagent.name} ${ctx.inputEl.value.replace(/^\\/agent(\\s+\\S*)?\\s*/, \"\").trim()}`.trimEnd() + \" \"",
-    "new": "`/agent ${subagent.name} ${\"\"}`.trimEnd() + \" \""
-  },
-  {
     "id": "TURN-refresh-throw-keeps-ui-stale",
     "claim": "NONE",
     "bug": "A failed refresh does not tell the host the state changed, so the error stays unseen (A01-M14).",
@@ -302,5 +294,13 @@
     "path": "src/ui/pending-user-slots.ts",
     "old": "    return this.slots.shift() !== undefined;",
     "new": "    return this.slots.pop() !== undefined;"
+  },
+  {
+    "id": "TURN-picker-repeats-command",
+    "claim": "NONE",
+    "bug": "A second picker click repeats the command word in front of the task (A01-M2).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "ctx.inputEl.value.replace(/^\\/agent(\\s+\\S*)?\\s*/, \"\").trim()",
+    "new": "ctx.inputEl.value.trim()"
   }
 ]
