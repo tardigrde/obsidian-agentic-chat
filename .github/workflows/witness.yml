@@ -62,6 +62,16 @@ jobs:
         working-directory: pr
         run: node ../trusted/scripts/witness-from-pr.mjs
 
+      # The sticky numbers comment (numbers.yml) reads this result.
+      - name: Upload the witness result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: witness-block
+          path: pr/logs/witness/ci/witness.json
+          retention-days: 30
+          if-no-files-found: ignore
+
       # Agreed claims (BRAIN-44 P6) belong to the owner: a change to one, or to
       # a test it cites, needs the claims-approved label. The guard comes from
       # the trusted base; the first PR that adds it has no base copy to run.

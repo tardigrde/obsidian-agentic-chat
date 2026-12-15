@@ -16,29 +16,19 @@ Found by: <layer>
 
 <!-- What this covers, what it leaves out, and who or what it touches. -->
 
-## Witness
+## Witness and counts
+
+CI writes both into one sticky comment on this PR (`<!-- agentic-chat:numbers -->`):
+the test counts of every job and the witness it computed from the diff. Do not
+type them here; a typed copy goes stale on the next push.
 
 <!--
-The witness is the smallest check that fails before the fix and passes after it.
-CI runs the block below when this PR changes `src/`.
-Use one `test:` line and one `src:` line per changed source path. A `src:` path
-may be under `src/` or `scripts/`, and may be a file this PR deletes.
-A pure deletion uses `kind: removal` with `gone: <path>` and `absent: <text>` lines.
-A pure refactor uses the `no-behavior-change` label instead of this block.
-Keep the block empty when this PR has no source change.
+Add a witness block only when the sticky comment says CI could not compute the
+witness (format: docs/development/trust.md). A pure refactor uses the
+no-behavior-change label instead.
 -->
 
-<!-- witness
-# test: test/example.test.ts
-# src: src/example.ts
--->
-
-```bash
-# Command used to prove the witness
-```
-
-Before: `FAIL` — test name, assertion, and counts
-After: `PASS` — test name, assertion, and counts
+What you tested by hand, if anything (free text):
 
 ## Verification
 
@@ -48,8 +38,7 @@ npm run verify -- change <witness>
 npm run verify -- check
 ```
 
-Do not paste test counts here: they go stale after the next push. The
-latest verdict comment carries the counts at its head.
+Run them; do not paste their counts here.
 
 ## UI evidence
 

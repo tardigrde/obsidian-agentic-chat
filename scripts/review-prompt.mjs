@@ -46,6 +46,8 @@ Focus: ${focus}
    dynamic text, listeners or intervals not registered for cleanup, vault writes outside app.vault); tests that mock
    the subject or cannot fail, a skip that is not flaky #issue, a test file missing from test/manifest.json; a gate
    that passes without running its checks; committed data.json, sessions/ or .env. Ignore style and missing docs.
+   CI writes the test counts and the computed witness into a sticky PR comment marked
+   \`<!-- agentic-chat:numbers -->\`. A PR body without a witness block or counts is correct: do not report it.
 4. Decide whether runtime behavior changes. "none" only for a refactor you checked against the diff.
 
 Shell output redirection (>) is denied; read files with the read tool.
