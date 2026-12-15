@@ -18,6 +18,9 @@ describe("canonicalVaultPath", () => {
     ["empty", "", ""],
     ["root", "/", ""],
     ["case is kept", "PRIVATE/Secret.md", "PRIVATE/Secret.md"],
+    ["outer spaces are kept", " Private/secret.md ", " Private/secret.md "],
+    ["a segment of three dots is kept", "Notes/.../Private/secret.md", "Notes/.../Private/secret.md"],
+    ["a compatibility character is kept (NFC, not NFKC)", "ﬁle/secret.md", "ﬁle/secret.md"],
     // Today a .. segment is dropped, not resolved: Notes/../Private/x.md reads as Notes/Private/x.md.
     ["a .. segment is dropped", "Notes/../Private/secret.md", "Notes/Private/secret.md"],
   ];
