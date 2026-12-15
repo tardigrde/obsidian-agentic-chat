@@ -1,339 +1,339 @@
 [
-  {
-    "id": "UI-approval-focus-steal",
-    "claim": "NONE",
-    "bug": "A new approval card takes focus even while the user is typing in the composer, so their next Enter allows a vault change they did not review.",
-    "path": "src/ui/approval-card.ts",
-    "old": "    if (this.settled || composerHasText) return;",
-    "new": "    if (this.settled) return;"
-  },
-  {
-    "id": "UI-approval-blocked-grant",
-    "claim": "NONE",
-    "bug": "On a card for a path the tool refuses, \"Allow in this chat\" stays enabled and saves a chat-wide grant for that tool, so later calls to allowed paths skip the approval card.",
-    "path": "src/ui/approval-card.ts",
-    "old": "    allow.disabled = always.disabled = this.blocked;",
-    "new": "    allow.disabled = this.blocked;"
-  },
-  {
-    "id": "UI-transcript-approval-reorder",
-    "claim": "NONE",
-    "bug": "A call id that is recorded a second time keeps its old place in the approval map, so the 200-record cap can evict it and a replayed step row loses its \"Allowed by you\" or \"Denied by you\" line.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "  private rememberApprovalOutcome(id: string, outcome: ApprovalRecord): void {\n    this.approvalOutcomes.delete(id);",
-    "new": "  private rememberApprovalOutcome(id: string, outcome: ApprovalRecord): void {"
-  },
-  {
-    "id": "UI-transcript-source-bubble",
-    "claim": "NONE",
-    "bug": "A turn with several assistant texts puts the cited source chips under its first text instead of the final answer, so the user reads the sources against the wrong paragraph.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    const answer = [...this.turnBubbles].reverse().find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);",
-    "new": "    const answer = [...this.turnBubbles].find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);"
-  },
-  {
-    "id": "UI-transcript-scroll-downgrade",
-    "claim": "NONE",
-    "bug": "A later plain scroll request turns a pending forced scroll into a follow, so a new approval card is not scrolled into view when the user has scrolled up.",
-    "path": "src/ui/scroll-pinning.ts",
-    "old": "    else if (!alreadyScheduled) this.scheduled = \"follow\";",
-    "new": "    else this.scheduled = \"follow\";"
-  },
-  {
-    "id": "UI-tabs-add-keeps-edit",
-    "claim": "NONE",
-    "bug": "Opening a new tab during an edit keeps the edit index, so the first message in the new tab rewinds and rewrites a turn of the previous conversation.",
-    "path": "src/ui/chat-tabs.ts",
-    "old": "    if (this.tabs.length >= MAX_TABS) return;\n    this.deps.endEditing();\n    this.parkDraft();",
-    "new": "    if (this.tabs.length >= MAX_TABS) return;\n    this.parkDraft();"
-  },
-  {
-    "id": "UI-turn-restore-inverted",
-    "claim": "NONE",
-    "bug": "A send that fails (no key, spend cap, session swap) no longer restores the prompt, so the user's message is lost, and a newly typed draft is overwritten.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "typed.trim() === \"\" ? text :",
-    "new": "typed.trim() !== \"\" ? text :"
-  },
-  {
-    "id": "UI-turn-flush-while-streaming",
-    "claim": "NONE",
-    "bug": "A queued prompt flushes on any service change, including during the running turn, so the held draft is sent at once instead of after the turn.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (!state.queuedPromptArmed || service.isStreaming() || this.prepOf(state).owner !== null) return;",
-    "new": "    if (!state.queuedPromptArmed) return;"
-  },
-  {
-    "id": "UI-composer-chip-remove-inverted",
-    "claim": "NONE",
-    "bug": "Clicking the x on one context chip removes every other attachment and keeps the one the user meant to drop, so the next prompt carries the wrong vault context.",
-    "path": "src/ui/composer-controller.ts",
-    "old": "          state.attachments = state.attachments.filter((a) => contextAttachmentKey(a) !== key);",
-    "new": "          state.attachments = state.attachments.filter((a) => contextAttachmentKey(a) === key);"
-  },
-  {
-    "id": "UI-autocomplete-mention-split",
-    "claim": "NONE",
-    "bug": "A mention that has both a heading and a block reference is split at the later delimiter, so the suggestion and the attachment name the wrong note or section.",
-    "path": "src/ui/autocomplete.ts",
-    "old": "  else delimiter = Math.min(hash, caret);",
-    "new": "  else delimiter = Math.max(hash, caret);"
-  },
-  {
-    "id": "UI-commands-retired-order",
-    "claim": "NONE",
-    "bug": "A removed command such as /todo shows \"Unknown command\" instead of its replacement hint, so users get no guidance for the command they remember.",
-    "path": "src/ui/chat-actions.ts",
-    "old": "      return this.showRetiredCommandHint(word) || this.showUnknownCommandHint(word);",
-    "new": "      return this.showUnknownCommandHint(word) || this.showRetiredCommandHint(word);"
-  },
-  {
-    "id": "UI-actions-skill-prefix",
-    "claim": "NONE",
-    "bug": "A bare slash word matches the first skill whose name merely starts with it, so a typo such as /plan runs a different skill, and a lone slash runs an arbitrary skill that can change the vault.",
-    "path": "src/ui/chat-actions.ts",
-    "old": "      const skill = this.deps.service().getSkills().find((item) => item.name.toLowerCase() === word.toLowerCase());",
-    "new": "      const skill = this.deps.service().getSkills().find((item) => item.name.toLowerCase().startsWith(word.toLowerCase()));"
-  },
-  {
-    "id": "UI-sessions-clear-name",
-    "claim": "NONE",
-    "bug": "Submitting an empty rename no longer clears a custom conversation name, so a wrong title cannot be removed.",
-    "path": "src/ui/session-list-state.ts",
-    "old": "  const hadCustomName = !!session.name?.trim();\n  const current = sessionRenameDraft(session);\n  const next = rawName.trim();\n  const changed = next !== current;\n  const clearsCustomName = next.length === 0 && hadCustomName;\n  return changed && (next.length > 0 || clearsCustomName) ? next : null;",
-    "new": "  const current = sessionRenameDraft(session);\n  const next = rawName.trim();\n  const changed = next !== current;\n  return changed && next.length > 0 ? next : null;"
-  },
-  {
-    "id": "UI-context-pointer-first",
-    "claim": "NONE",
-    "bug": "The active-note dedupe reads the first pointer the model held, not the latest, so going A to B to A suppresses the pointer and the model keeps treating B as the active note.",
-    "path": "src/agent/prompt-context.ts",
-    "old": "  const start = sentText.lastIndexOf(marker);",
-    "new": "  const start = sentText.indexOf(marker);"
-  },
-  {
-    "id": "UI-blocked-send-stale-bubble",
-    "claim": "NONE",
-    "fix": "40e3da0a (#579)",
-    "bug": "The user bubble renders before the service accepts the send, so a blocked send (spend cap, no key, session changed) leaves a stale bubble and a pending transcript slot, and the next user message is skipped (#579).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        accepted = true;\n        if (kind === \"steer\" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });\n        tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));\n        if (this.deps.isLiveTab(tab)) this.deps.renderChips();\n      };\n      if (kind === \"send\") {\n        // A send attempt repins the transcript (#579): the scroll follows the intent, while the\n        // bubble above follows acceptance, so a blocked send shows the error, not a stale bubble.\n        this.deps.scrollToBottom({ force: true });\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);",
-    "new": "        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        accepted = true;\n        if (kind === \"steer\" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });\n        tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));\n        if (this.deps.isLiveTab(tab)) this.deps.renderChips();\n      };\n      if (kind === \"send\") {\n        // A send attempt repins the transcript (#579): the scroll follows the intent, while the\n        // bubble above follows acceptance, so a blocked send shows the error, not a stale bubble.\n        this.deps.scrollToBottom({ force: true });\n        this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);"
-  },
-  {
-    "id": "UI-midturn-report-above-later-steps",
-    "claim": "NONE",
-    "fix": "ab1701ac (#593 R1)",
-    "bug": "a subagent report steered into a running turn renders below the parent's later steps (they land in the segment above it); replay shows the right order",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    if (!report) return false;\n    this.finishTurn();\n",
-    "new": "    if (!report) return false;\n"
-  },
-  {
-    "id": "UI-text-after-call-above-row",
-    "claim": "NONE",
-    "bug": "Text a model writes after a tool call in the same message renders above that call's row, so the transcript reads out of order.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    const { lead: text, after } = textAroundToolCalls(message);",
-    "new": "    const { lead: text, after } = { lead: messageText(message), after: new Map<string, string>() };",
-    "fix": "3a08286d (#593 follow-up)"
-  },
-  {
-    "id": "UI-command-error-hidden-by-turn-text",
-    "claim": "NONE",
-    "bug": "A command's error is hidden when a failed turn used the same words, because the panel is deduplicated by comparing text.",
-    "path": "src/ui/chat-view.ts",
-    "old": "    const error = this.service.getError({ turns: false });",
-    "new": "    const error = this.service.getError();",
-    "fix": "#426 item 8"
-  },
-  {
-    "id": "UI-rename-commits-on-blur-to-nowhere",
-    "claim": "NONE",
-    "bug": "The inline session rename commits on any blur, so switching apps or a slow frame closes the input before the user is done.",
-    "path": "src/ui/session-list-modal.ts",
-    "old": "      if (event.relatedTarget) void commit(true);",
-    "new": "      void commit(true);",
-    "fix": "#426 item 9"
-  },
-  {
-    "id": "UI-blocked-send-loses-text-after-tab-switch",
-    "claim": "NONE",
-    "fix": "1.3.0 group G",
-    "bug": "A blocked send whose tab switched during preparation drops its composer text instead of parking it in that tab's draft.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (!this.deps.isLiveTab(tab)) {\n      // The tab is in the background: park the text in its own draft, so a\n      // blocked send after a tab switch does not lose what deliver() cleared.\n      const parked = restoreUndeliveredText(tab.state.draft, [text]);\n      if (parked !== null) tab.state.draft = parked;\n      return;\n    }",
-    "new": "    if (!this.deps.isLiveTab(tab)) return;"
-  },
-  {
-    "id": "UI-copy-split-answer-last-fragment",
-    "claim": "NONE",
-    "fix": "1.3.0 group G",
-    "bug": "Copy on a split answer copies only the last text fragment, so the user pastes an incomplete answer.",
-    "path": "src/ui/assistant-bubble.ts",
-    "old": "      await navigator.clipboard.writeText(this.copyText || this.markdown);",
-    "new": "      await navigator.clipboard.writeText(this.markdown);"
-  },
-  {
-    "id": "UI-ask-record-after-following-text",
-    "claim": "NONE",
-    "fix": "1.3.0 group G",
-    "bug": "An answered ask_user record anchors after the text that follows the call instead of after the text before it, so it misattributes the answer.",
-    "path": "src/ui/assistant-bubble.ts",
-    "old": "    if (isAskUserDetails(details) && details.status === \"answered\") this.renderAnsweredQuestion(details, this.stepAnchors.get(id) ?? this.el);",
-    "new": "    if (isAskUserDetails(details) && details.status === \"answered\") this.renderAnsweredQuestion(details);"
-  },
-  {
-    "id": "UI-text-after-survives-reset",
-    "claim": "NONE",
-    "fix": "1.3.0 group G",
-    "bug": "Pending text after a call survives a transcript reset and lands in the next session's transcript on finishTurn.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    this.turnSegments = [];\n    this.bubble = null;\n    this.textAfter = null;",
-    "new": "    this.turnSegments = [];\n    this.bubble = null;"
-  },
-  {
-    "id": "UI-user-counter-before-render",
-    "claim": "NONE",
-    "fix": "1.3.0 group G",
-    "bug": "The user-bubble counter increments before the render, so a render failure leaves a pending slot that swallows the next user message.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });\n    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;",
-    "new": "    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;\n    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });"
-  },
-  {
-    "id": "UI-not-run-turn-plain-green",
-    "claim": "TURN-15",
-    "bug": "a turn whose write was stopped or denied still shows a green done headline",
-    "path": "src/ui/activity-line.ts",
-    "old": "else if (state === \"done\" && notRun + stopped > 0) state = \"partial\";",
-    "new": "",
-    "fix": "rc.2 manual test (W4)"
-  },
-  {
-    "id": "UI-thinking-line-lost-on-tab-switch",
-    "claim": "NONE",
-    "bug": "a tab switch while the request waits drops the Thinking line, so the turn looks dead",
-    "path": "src/ui/transcript-view.ts",
-    "old": "else if (!this.activity || messages.at(-1)?.role !== \"assistant\") this.showWaiting();",
-    "new": "",
-    "fix": "rc.2 manual test (W3)"
-  },
-  {
-    "id": "UI-blocked-mode-switch-stays-in-chat",
-    "claim": "NONE",
-    "bug": "a refused mode switch leaves an error in the chat that is no longer true after the turn",
-    "path": "src/ui/chat-view.ts",
-    "old": "if (current !== mode) showNotice(blocked);",
-    "new": "if (current !== mode) this.renderErrorMessage(blocked);",
-    "fix": "chaos explore 2026-12-13"
-  },
-  {
-    "id": "UI-retry-is-silent",
-    "claim": "TURN-14",
-    "bug": "a failed request is retried with no sign in the chat, so the turn looks stuck",
-    "path": "src/agent/agent-service.ts",
-    "old": "onRetryStatus: (notice) => this.streamNotices.setRetry(notice),",
-    "new": "onRetryStatus: () => undefined,",
-    "fix": "rc.2 manual test (W1)"
-  },
-  {
-    "id": "UI-skill-xml-names-the-session",
-    "claim": "NONE",
-    "bug": "a conversation started with a skill is named after the skill XML",
-    "path": "src/session/session-title.ts",
-    "old": "const slashStripped = readableSkillPrompt(withoutContext).replace(",
-    "new": "const slashStripped = withoutContext.replace(",
-    "fix": "rc.2 manual test (W11)"
-  },
-  {
-    "id": "UI-open-current-reloads-c1",
-    "claim": "SESS-11",
-    "bug": "Opening the conversation that is on screen reloads it, which stops the turn and denies a waiting approval.",
-    "path": "src/ui/chat-actions.ts",
-    "old": "    if (this.deps.service().getSessionInfo()?.path === path) return;\n",
-    "new": "",
-    "fix": "post-1.3.0 C1"
-  },
-  {
-    "id": "UI-fetch-row-password-u16",
-    "claim": "NONE",
-    "bug": "The fetch row shows the password of a fetched URL.",
-    "path": "src/ui/activity-summary.ts",
-    "old": "arg: redactUrlUserinfo(text(args.url))",
-    "new": "arg: text(args.url)",
-    "fix": "post-1.3.0 U16"
-  },
-  {
-    "id": "UI-redraw-drops-attachments-r1",
-    "claim": "SUB-9",
-    "bug": "A redrawn message loses its Attached label and its source chips.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    return attachedPaths(messageText(message)).map(",
-    "new": "    return attachedPaths(\"\").map(",
-    "fix": "post-1.3.0 R1"
-  },
-  {
-    "id": "UI-redraw-restarts-clock-u13",
-    "claim": "TURN-14",
-    "bug": "A tab switch while the model thinks starts the waiting time at zero again.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "        if (index === lastPrompt) this.resumeClock(message);\n",
-    "new": "",
-    "fix": "post-1.3.0 U13"
-  },
-  {
-    "id": "UI-headline-green-while-child-runs-n5",
-    "claim": "SUB-10",
-    "bug": "The headline is green while a background subagent still works.",
-    "path": "src/ui/activity-line.ts",
-    "old": "    if (childRunning && state !== \"needs-you\") state = \"running\";\n    else if",
-    "new": "    if",
-    "fix": "post-1.3.0 N5"
-  },
-  {
-    "id": "UI-headline-leading-dot-n4",
-    "claim": "NONE",
-    "bug": "A headline with only a not-run part starts with a dot.",
-    "path": "src/ui/activity-line.ts",
-    "old": "const dot = (before: boolean) => (before ? \"· \" : \"\");",
-    "new": "const dot = (_before: boolean) => \"· \";",
-    "fix": "post-1.3.0 N4"
-  },
-  {
-    "id": "UI-slash-during-turn-errors",
-    "claim": "TURN-5",
-    "bug": "A slash command during a turn adds an error panel on every Enter.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "if (text.startsWith(\"/\")) {\n          composer.queueComposerPrompt();\n          return;\n        }",
-    "new": "if (text.startsWith(\"/\")) {\n          this.deps.renderErrorMessage(\"Wait for the agent to finish.\");\n          return;\n        }",
-    "fix": "post-1.3.0 chaos run"
-  },
-  {
-    "id": "UI-history-list-outlives-view",
-    "claim": "NONE",
-    "bug": "A plugin reload leaves the conversation list open over the chat.",
-    "path": "src/ui/slash/session.ts",
-    "old": "      ctx.register(() => modal.close()); // a plugin reload must not leave it over the new chat\n",
-    "new": "",
-    "fix": "post-1.3.0 chaos run"
-  },
-  {
-    "id": "UI-tab-cap-reason-lost",
-    "claim": "NONE",
-    "bug": "The disabled New tab button does not say why.",
-    "path": "src/ui/tab-strip.ts",
-    "old": "this.el.add.setAttr(\"aria-label\", addLabel);",
-    "new": "this.el.add.setAttr(\"aria-label\", \"New tab\");",
-    "fix": "post-1.3.0 chaos run"
-  },
-  {
-    "id": "UI-signin-offered-twice",
-    "claim": "NONE",
-    "bug": "An OAuth server that never signed in shows two sign-in buttons.",
-    "path": "src/settings-mcp-section.ts",
-    "old": "if (server.authType === \"oauth\" && !mcpTestButtonState(server).needsOAuthSignIn) {",
-    "new": "if (server.authType === \"oauth\") {",
-    "fix": "post-1.3.0 chaos run"
-  }
+ {
+  "id": "UI-approval-focus-steal",
+  "claim": "NONE",
+  "bug": "A new approval card takes focus even while the user is typing in the composer, so their next Enter allows a vault change they did not review.",
+  "path": "src/ui/approval-card.ts",
+  "old": "    if (this.settled || composerHasText) return;",
+  "new": "    if (this.settled) return;"
+ },
+ {
+  "id": "UI-approval-blocked-grant",
+  "claim": "NONE",
+  "bug": "On a card for a path the tool refuses, \"Allow in this chat\" stays enabled and saves a chat-wide grant for that tool, so later calls to allowed paths skip the approval card.",
+  "path": "src/ui/approval-card.ts",
+  "old": "    allow.disabled = always.disabled = this.blocked;",
+  "new": "    allow.disabled = this.blocked;"
+ },
+ {
+  "id": "UI-transcript-approval-reorder",
+  "claim": "NONE",
+  "bug": "A call id that is recorded a second time keeps its old place in the approval map, so the 200-record cap can evict it and a replayed step row loses its \"Allowed by you\" or \"Denied by you\" line.",
+  "path": "src/ui/transcript-view.ts",
+  "old": "  private rememberApprovalOutcome(id: string, outcome: ApprovalRecord): void {\n    this.approvalOutcomes.delete(id);",
+  "new": "  private rememberApprovalOutcome(id: string, outcome: ApprovalRecord): void {"
+ },
+ {
+  "id": "UI-transcript-source-bubble",
+  "claim": "NONE",
+  "bug": "A turn with several assistant texts puts the cited source chips under its first text instead of the final answer, so the user reads the sources against the wrong paragraph.",
+  "path": "src/ui/transcript-view.ts",
+  "old": "    const answer = [...this.turnBubbles].reverse().find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);",
+  "new": "    const answer = [...this.turnBubbles].find((bubble) => bubble.hasText) ?? this.turnBubbles.at(-1);"
+ },
+ {
+  "id": "UI-transcript-scroll-downgrade",
+  "claim": "NONE",
+  "bug": "A later plain scroll request turns a pending forced scroll into a follow, so a new approval card is not scrolled into view when the user has scrolled up.",
+  "path": "src/ui/scroll-pinning.ts",
+  "old": "    else if (!alreadyScheduled) this.scheduled = \"follow\";",
+  "new": "    else this.scheduled = \"follow\";"
+ },
+ {
+  "id": "UI-tabs-add-keeps-edit",
+  "claim": "NONE",
+  "bug": "Opening a new tab during an edit keeps the edit index, so the first message in the new tab rewinds and rewrites a turn of the previous conversation.",
+  "path": "src/ui/chat-tabs.ts",
+  "old": "    if (this.tabs.length >= MAX_TABS) return;\n    this.deps.endEditing();\n    this.parkDraft();",
+  "new": "    if (this.tabs.length >= MAX_TABS) return;\n    this.parkDraft();"
+ },
+ {
+  "id": "UI-turn-restore-inverted",
+  "claim": "NONE",
+  "bug": "A send that fails (no key, spend cap, session swap) no longer restores the prompt, so the user's message is lost, and a newly typed draft is overwritten.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "typed.trim() === \"\" ? text :",
+  "new": "typed.trim() !== \"\" ? text :"
+ },
+ {
+  "id": "UI-turn-flush-while-streaming",
+  "claim": "NONE",
+  "bug": "A queued prompt flushes on any service change, including during the running turn, so the held draft is sent at once instead of after the turn.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    if (!state.queuedPromptArmed || service.isStreaming() || this.prepOf(state).owner !== null) return;",
+  "new": "    if (!state.queuedPromptArmed) return;"
+ },
+ {
+  "id": "UI-composer-chip-remove-inverted",
+  "claim": "NONE",
+  "bug": "Clicking the x on one context chip removes every other attachment and keeps the one the user meant to drop, so the next prompt carries the wrong vault context.",
+  "path": "src/ui/composer-controller.ts",
+  "old": "          state.attachments = state.attachments.filter((a) => contextAttachmentKey(a) !== key);",
+  "new": "          state.attachments = state.attachments.filter((a) => contextAttachmentKey(a) === key);"
+ },
+ {
+  "id": "UI-autocomplete-mention-split",
+  "claim": "NONE",
+  "bug": "A mention that has both a heading and a block reference is split at the later delimiter, so the suggestion and the attachment name the wrong note or section.",
+  "path": "src/ui/autocomplete.ts",
+  "old": "  else delimiter = Math.min(hash, caret);",
+  "new": "  else delimiter = Math.max(hash, caret);"
+ },
+ {
+  "id": "UI-commands-retired-order",
+  "claim": "NONE",
+  "bug": "A removed command such as /todo shows \"Unknown command\" instead of its replacement hint, so users get no guidance for the command they remember.",
+  "path": "src/ui/chat-actions.ts",
+  "old": "      return this.showRetiredCommandHint(word) || this.showUnknownCommandHint(word);",
+  "new": "      return this.showUnknownCommandHint(word) || this.showRetiredCommandHint(word);"
+ },
+ {
+  "id": "UI-actions-skill-prefix",
+  "claim": "NONE",
+  "bug": "A bare slash word matches the first skill whose name merely starts with it, so a typo such as /plan runs a different skill, and a lone slash runs an arbitrary skill that can change the vault.",
+  "path": "src/ui/chat-actions.ts",
+  "old": "      const skill = this.deps.service().getSkills().find((item) => item.name.toLowerCase() === word.toLowerCase());",
+  "new": "      const skill = this.deps.service().getSkills().find((item) => item.name.toLowerCase().startsWith(word.toLowerCase()));"
+ },
+ {
+  "id": "UI-sessions-clear-name",
+  "claim": "NONE",
+  "bug": "Submitting an empty rename no longer clears a custom conversation name, so a wrong title cannot be removed.",
+  "path": "src/ui/session-list-state.ts",
+  "old": "  const hadCustomName = !!session.name?.trim();\n  const current = sessionRenameDraft(session);\n  const next = rawName.trim();\n  const changed = next !== current;\n  const clearsCustomName = next.length === 0 && hadCustomName;\n  return changed && (next.length > 0 || clearsCustomName) ? next : null;",
+  "new": "  const current = sessionRenameDraft(session);\n  const next = rawName.trim();\n  const changed = next !== current;\n  return changed && next.length > 0 ? next : null;"
+ },
+ {
+  "id": "UI-context-pointer-first",
+  "claim": "NONE",
+  "bug": "The active-note dedupe reads the first pointer the model held, not the latest, so going A to B to A suppresses the pointer and the model keeps treating B as the active note.",
+  "path": "src/agent/prompt-context.ts",
+  "old": "  const start = sentText.lastIndexOf(marker);",
+  "new": "  const start = sentText.indexOf(marker);"
+ },
+ {
+  "id": "UI-blocked-send-stale-bubble",
+  "claim": "NONE",
+  "fix": "40e3da0a (#579)",
+  "bug": "The user bubble renders before the service accepts the send, so a blocked send (spend cap, no key, session changed) leaves a stale bubble and a pending transcript slot, and the next user message is skipped (#579).",
+  "path": "src/ui/chat-turn.ts",
+  "old": "        this.deps.scrollToBottom({ force: true });\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);",
+  "new": "        this.deps.scrollToBottom({ force: true });\n        this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);"
+ },
+ {
+  "id": "UI-midturn-report-above-later-steps",
+  "claim": "NONE",
+  "fix": "ab1701ac (#593 R1)",
+  "bug": "a subagent report steered into a running turn renders below the parent's later steps (they land in the segment above it); replay shows the right order",
+  "path": "src/ui/transcript-view.ts",
+  "old": "    if (!report) return false;\n    this.finishTurn();\n",
+  "new": "    if (!report) return false;\n"
+ },
+ {
+  "id": "UI-text-after-call-above-row",
+  "claim": "NONE",
+  "bug": "Text a model writes after a tool call in the same message renders above that call's row, so the transcript reads out of order.",
+  "path": "src/ui/transcript-view.ts",
+  "old": "    const { lead: text, after } = textAroundToolCalls(message);",
+  "new": "    const { lead: text, after } = { lead: messageText(message), after: new Map<string, string>() };",
+  "fix": "3a08286d (#593 follow-up)"
+ },
+ {
+  "id": "UI-command-error-hidden-by-turn-text",
+  "claim": "NONE",
+  "bug": "A command's error is hidden when a failed turn used the same words, because the panel is deduplicated by comparing text.",
+  "path": "src/ui/chat-view.ts",
+  "old": "    const error = this.service.getError({ turns: false });",
+  "new": "    const error = this.service.getError();",
+  "fix": "#426 item 8"
+ },
+ {
+  "id": "UI-rename-commits-on-blur-to-nowhere",
+  "claim": "NONE",
+  "bug": "The inline session rename commits on any blur, so switching apps or a slow frame closes the input before the user is done.",
+  "path": "src/ui/session-list-modal.ts",
+  "old": "      if (event.relatedTarget) void commit(true);",
+  "new": "      void commit(true);",
+  "fix": "#426 item 9"
+ },
+ {
+  "id": "UI-blocked-send-loses-text-after-tab-switch",
+  "claim": "NONE",
+  "fix": "1.3.0 group G",
+  "bug": "A blocked send whose tab switched during preparation drops its composer text instead of parking it in that tab's draft.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "    if (!this.deps.isLiveTab(tab)) {\n      // The tab is in the background: park the text in its own draft, so a\n      // blocked send after a tab switch does not lose what deliver() cleared.\n      const parked = restoreUndeliveredText(tab.state.draft, [text]);\n      if (parked !== null) tab.state.draft = parked;\n      return;\n    }",
+  "new": "    if (!this.deps.isLiveTab(tab)) return;"
+ },
+ {
+  "id": "UI-copy-split-answer-last-fragment",
+  "claim": "NONE",
+  "fix": "1.3.0 group G",
+  "bug": "Copy on a split answer copies only the last text fragment, so the user pastes an incomplete answer.",
+  "path": "src/ui/assistant-bubble.ts",
+  "old": "      await navigator.clipboard.writeText(this.copyText || this.markdown);",
+  "new": "      await navigator.clipboard.writeText(this.markdown);"
+ },
+ {
+  "id": "UI-ask-record-after-following-text",
+  "claim": "NONE",
+  "fix": "1.3.0 group G",
+  "bug": "An answered ask_user record anchors after the text that follows the call instead of after the text before it, so it misattributes the answer.",
+  "path": "src/ui/assistant-bubble.ts",
+  "old": "    if (isAskUserDetails(details) && details.status === \"answered\") this.renderAnsweredQuestion(details, this.stepAnchors.get(id) ?? this.el);",
+  "new": "    if (isAskUserDetails(details) && details.status === \"answered\") this.renderAnsweredQuestion(details);"
+ },
+ {
+  "id": "UI-text-after-survives-reset",
+  "claim": "NONE",
+  "fix": "1.3.0 group G",
+  "bug": "Pending text after a call survives a transcript reset and lands in the next session's transcript on finishTurn.",
+  "path": "src/ui/transcript-view.ts",
+  "old": "    this.turnSegments = [];\n    this.bubble = null;\n    this.textAfter = null;",
+  "new": "    this.turnSegments = [];\n    this.bubble = null;"
+ },
+ {
+  "id": "UI-user-counter-before-render",
+  "claim": "NONE",
+  "fix": "1.3.0 group G",
+  "bug": "The user-bubble counter increments before the render, so a render failure leaves a pending slot that swallows the next user message.",
+  "path": "src/ui/transcript-view.ts",
+  "old": "    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });\n    if (!pendingMessageEnd) return () => {};\n    const slot = {};\n    this.locallyRenderedUserMessages.push(slot);",
+  "new": "    const slot = {};\n    if (pendingMessageEnd) this.locallyRenderedUserMessages.push(slot);\n    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });\n    if (!pendingMessageEnd) return () => {};"
+ },
+ {
+  "id": "UI-not-run-turn-plain-green",
+  "claim": "TURN-15",
+  "bug": "a turn whose write was stopped or denied still shows a green done headline",
+  "path": "src/ui/activity-line.ts",
+  "old": "else if (state === \"done\" && notRun + stopped > 0) state = \"partial\";",
+  "new": "",
+  "fix": "rc.2 manual test (W4)"
+ },
+ {
+  "id": "UI-thinking-line-lost-on-tab-switch",
+  "claim": "NONE",
+  "bug": "a tab switch while the request waits drops the Thinking line, so the turn looks dead",
+  "path": "src/ui/transcript-view.ts",
+  "old": "else if (!this.activity || messages.at(-1)?.role !== \"assistant\") this.showWaiting();",
+  "new": "",
+  "fix": "rc.2 manual test (W3)"
+ },
+ {
+  "id": "UI-blocked-mode-switch-stays-in-chat",
+  "claim": "NONE",
+  "bug": "a refused mode switch leaves an error in the chat that is no longer true after the turn",
+  "path": "src/ui/chat-view.ts",
+  "old": "if (current !== mode) showNotice(blocked);",
+  "new": "if (current !== mode) this.renderErrorMessage(blocked);",
+  "fix": "chaos explore 2026-12-13"
+ },
+ {
+  "id": "UI-retry-is-silent",
+  "claim": "TURN-14",
+  "bug": "a failed request is retried with no sign in the chat, so the turn looks stuck",
+  "path": "src/agent/agent-service.ts",
+  "old": "onRetryStatus: (notice) => this.streamNotices.setRetry(notice),",
+  "new": "onRetryStatus: () => undefined,",
+  "fix": "rc.2 manual test (W1)"
+ },
+ {
+  "id": "UI-skill-xml-names-the-session",
+  "claim": "NONE",
+  "bug": "a conversation started with a skill is named after the skill XML",
+  "path": "src/session/session-title.ts",
+  "old": "const slashStripped = readableSkillPrompt(withoutContext).replace(",
+  "new": "const slashStripped = withoutContext.replace(",
+  "fix": "rc.2 manual test (W11)"
+ },
+ {
+  "id": "UI-open-current-reloads-c1",
+  "claim": "SESS-11",
+  "bug": "Opening the conversation that is on screen reloads it, which stops the turn and denies a waiting approval.",
+  "path": "src/ui/chat-actions.ts",
+  "old": "    if (this.deps.service().getSessionInfo()?.path === path) return;\n",
+  "new": "",
+  "fix": "post-1.3.0 C1"
+ },
+ {
+  "id": "UI-fetch-row-password-u16",
+  "claim": "NONE",
+  "bug": "The fetch row shows the password of a fetched URL.",
+  "path": "src/ui/activity-summary.ts",
+  "old": "arg: redactUrlUserinfo(text(args.url))",
+  "new": "arg: text(args.url)",
+  "fix": "post-1.3.0 U16"
+ },
+ {
+  "id": "UI-redraw-drops-attachments-r1",
+  "claim": "SUB-9",
+  "bug": "A redrawn message loses its Attached label and its source chips.",
+  "path": "src/ui/transcript-view.ts",
+  "old": "    return attachedPaths(messageText(message)).map(",
+  "new": "    return attachedPaths(\"\").map(",
+  "fix": "post-1.3.0 R1"
+ },
+ {
+  "id": "UI-redraw-restarts-clock-u13",
+  "claim": "TURN-14",
+  "bug": "A tab switch while the model thinks starts the waiting time at zero again.",
+  "path": "src/ui/transcript-view.ts",
+  "old": "        if (index === lastPrompt) this.resumeClock(message);\n",
+  "new": "",
+  "fix": "post-1.3.0 U13"
+ },
+ {
+  "id": "UI-headline-green-while-child-runs-n5",
+  "claim": "SUB-10",
+  "bug": "The headline is green while a background subagent still works.",
+  "path": "src/ui/activity-line.ts",
+  "old": "    if (childRunning && state !== \"needs-you\") state = \"running\";\n    else if",
+  "new": "    if",
+  "fix": "post-1.3.0 N5"
+ },
+ {
+  "id": "UI-headline-leading-dot-n4",
+  "claim": "NONE",
+  "bug": "A headline with only a not-run part starts with a dot.",
+  "path": "src/ui/activity-line.ts",
+  "old": "const dot = (before: boolean) => (before ? \"· \" : \"\");",
+  "new": "const dot = (_before: boolean) => \"· \";",
+  "fix": "post-1.3.0 N4"
+ },
+ {
+  "id": "UI-slash-during-turn-errors",
+  "claim": "TURN-5",
+  "bug": "A slash command during a turn adds an error panel on every Enter.",
+  "path": "src/ui/chat-turn.ts",
+  "old": "if (text.startsWith(\"/\")) {\n          composer.queueComposerPrompt();\n          return;\n        }",
+  "new": "if (text.startsWith(\"/\")) {\n          this.deps.renderErrorMessage(\"Wait for the agent to finish.\");\n          return;\n        }",
+  "fix": "post-1.3.0 chaos run"
+ },
+ {
+  "id": "UI-history-list-outlives-view",
+  "claim": "NONE",
+  "bug": "A plugin reload leaves the conversation list open over the chat.",
+  "path": "src/ui/slash/session.ts",
+  "old": "      ctx.register(() => modal.close()); // a plugin reload must not leave it over the new chat\n",
+  "new": "",
+  "fix": "post-1.3.0 chaos run"
+ },
+ {
+  "id": "UI-tab-cap-reason-lost",
+  "claim": "NONE",
+  "bug": "The disabled New tab button does not say why.",
+  "path": "src/ui/tab-strip.ts",
+  "old": "this.el.add.setAttr(\"aria-label\", addLabel);",
+  "new": "this.el.add.setAttr(\"aria-label\", \"New tab\");",
+  "fix": "post-1.3.0 chaos run"
+ },
+ {
+  "id": "UI-signin-offered-twice",
+  "claim": "NONE",
+  "bug": "An OAuth server that never signed in shows two sign-in buttons.",
+  "path": "src/settings-mcp-section.ts",
+  "old": "if (server.authType === \"oauth\" && !mcpTestButtonState(server).needsOAuthSignIn) {",
+  "new": "if (server.authType === \"oauth\") {",
+  "fix": "post-1.3.0 chaos run"
+ }
 ]
