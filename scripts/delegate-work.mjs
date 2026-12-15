@@ -46,7 +46,7 @@ const DANGER_NAMES = new Set([".git", ".gitmodules", ".gitattributes", ".npmrc",
  * @returns {{ changed: string[], flagged: string[] }}
  */
 export function auditWorktree({ main, dir, scope }) {
-  const out = execFileSync("git", ["status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all"], {
+  const out = execFileSync("git", ["status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all"], { // NOSONAR:S4036 -- git from PATH, a developer tool.
     cwd: dir,
     encoding: "utf8",
     env: { ...process.env, ...gitGuardEnv() },
@@ -80,14 +80,19 @@ function layout(main, dir) {
 /** Runs each control (must pass) and probe (must fail) in a test sandbox. @returns {number} escapes + broken controls */
 export function probe(main, dir) {
   const base = { ...layout(main, dir), protect: mountable(dir, "product"), network: false, env: { PROBE_HOME: os.homedir(), PROBE_MAIN: main, PROBE_TREES: `${main}-worktrees` } };
-  const run = (command) => spawnSync("bwrap", sandboxArgs(base, ["bash", "-c", command]), { encoding: "utf8", timeout: 60_000 }).status;
+  const run = (command) => spawnSync("bwrap", sandboxArgs(base, ["bash", "-c", command]), { encoding: "utf8", timeout: 60_000 }).status; // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
   let bad = 0;
   for (const control of SANDBOX_CONTROLS) {
     const ok = run(control.command) === 0;
     if (!ok) bad += 1;
     console.log(`${ok ? "ok     " : "BROKEN "} control: ${control.name}`);
   }
+  const hostPath = (host) => host.replace(/^~/, os.homedir()).replace("<main>-worktrees", `${main}-worktrees`).replace("<main>", main).replace("<worktree>", dir);
   for (const check of SANDBOX_PROBES) {
+    if (check.host !== "network" && !existsSync(hostPath(check.host))) {
+      console.log(`skipped probe:   ${check.name} (${hostPath(check.host)} does not exist here, so the probe proves nothing)`);
+      continue;
+    }
     const blocked = run(check.command) !== 0;
     if (!blocked) bad += 1;
     console.log(`${blocked ? "blocked" : "ESCAPED"} probe:   ${check.name}`);
@@ -119,7 +124,7 @@ async function work(main, dir, promptFile, scope) {
   const args = sandboxArgs({ ...base, dataDir, network: true, protect: mountable(dir, scope), env }, command);
   const timeout = Number(process.env.DELEGATE_TIMEOUT_SECONDS || 3600) * 1000;
   const status = await new Promise((resolve) => {
-    const child = spawn("bwrap", args, { stdio: [openSync(promptFile, "r"), "inherit", "inherit"] });
+    const child = spawn("bwrap", args, { stdio: [openSync(promptFile, "r"), "inherit", "inherit"] }); // NOSONAR:S4036 -- bwrap from PATH, a developer tool.
     const timer = setTimeout(() => child.kill("SIGKILL"), timeout);
     child.on("exit", (code, signal) => {
       clearTimeout(timer);
@@ -155,11 +160,10 @@ async function main(argv) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    (error) => {
-      console.error(`delegate work: ${error instanceof Error ? error.message : "failed"}`);
-      process.exit(1);
-    },
-  );
+  try {
+    process.exit(await main(process.argv.slice(2)));
+  } catch (error) {
+    console.error(`delegate work: ${error instanceof Error ? error.message : "failed"}`);
+    process.exit(1);
+  }
 }

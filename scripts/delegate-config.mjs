@@ -144,8 +144,7 @@ export function sandboxArgs({ main, dir, home, nodeDir, toolDirs = [], dataDir, 
   const ro = (path) => ["--ro-bind-try", path, path];
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc", "--tmpfs", "/tmp"];
   for (const path of hidden) args.push("--tmpfs", path);
-  args.push(...ro(`${main}/.git`), ...ro(nodeModules), ...ro(nodeDir));
-  for (const path of toolDirs) args.push(...ro(path));
+  args.push(...ro(`${main}/.git`), ...ro(nodeModules), ...ro(nodeDir), ...toolDirs.flatMap(ro));
   if (dataDir && network) args.push("--bind", dataDir, `${home}/.local/share/opencode`);
   args.push("--bind", dir, dir);
   for (const relative of protect) args.push(...ro(`${dir}/${relative}`));

@@ -173,13 +173,13 @@ EOF
 
 # The sandbox code runs from the main checkout, never from a worker's worktree.
 do_work() { # <worktree> <prompt-file> [--tooling]
-  local w scope=product prompt log status=0
-  w=$(tree "$1")
-  prompt=$(realpath "$2") || die "no prompt file $2"
-  [ "${3:-}" = "--tooling" ] && scope=tooling
+  local name=$1 prompt_arg=$2 flag=${3:-} w scope=product prompt log status=0
+  w=$(tree "$name")
+  prompt=$(realpath "$prompt_arg") || die "no prompt file $prompt_arg"
+  [[ "$flag" == "--tooling" ]] && scope=tooling
   command -v bwrap > /dev/null || die "work needs bwrap (bubblewrap)"
   mkdir -p "$MAIN/logs/delegate"
-  log="$MAIN/logs/delegate/work-$1.log"
+  log="$MAIN/logs/delegate/work-$name.log"
   node --env-file-if-exists="$MAIN/.env" "$MAIN/scripts/delegate-work.mjs" work "$MAIN" "$w" "$prompt" "$scope" 2>&1 \
     | node "$MAIN/scripts/redact-log.mjs" | tee "$log" || status=$?
   echo "log: $log"
@@ -187,7 +187,8 @@ do_work() { # <worktree> <prompt-file> [--tooling]
 }
 
 do_sandbox() { # <worktree>
-  local w; w=$(tree "$1")
+  local name=$1 w
+  w=$(tree "$name")
   command -v bwrap > /dev/null || die "sandbox needs bwrap (bubblewrap)"
   node "$MAIN/scripts/delegate-work.mjs" probe "$MAIN" "$w"
 }
@@ -203,11 +204,11 @@ case "$cmd" in
     do_research "$1" "$2"
     ;;
   work)
-    [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: work <worktree> <prompt-file> [--tooling]"
+    [[ $# -ge 2 && $# -le 3 ]] || die "usage: work <worktree> <prompt-file> [--tooling]"
     do_work "$@"
     ;;
   sandbox)
-    [ $# -eq 1 ] || die "usage: sandbox <worktree>"
+    [[ $# -eq 1 ]] || die "usage: sandbox <worktree>"
     do_sandbox "$1"
     ;;
   *) usage >&2; exit 1 ;;

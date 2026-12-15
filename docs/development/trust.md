@@ -111,18 +111,23 @@ CODEOWNERS names gate files. Required: `ci`, `e2e`, `witness`, `review`.
 
 `npm run delegate -- work <worktree> <prompt-file> [--tooling]` lets a
 DeepSeek worker implement in one task worktree (owner decision, 2026-12-15).
-`npm run delegate -- sandbox <worktree>` checks that the sandbox holds. It
-needs Linux with `bwrap` (bubblewrap) and `OPENCODE_GO_API_KEY` in the
-environment or the main checkout's `.env`. `scripts/delegate-work.mjs` has
-four layers; each one alone stops the 2026-11-13 escape (a worker that made git
-run its own script):
+`npm run delegate -- sandbox <worktree>` runs escape probes in a test sandbox
+(no network, product scope) and says which probes it could not check. Both need
+Linux with `bwrap` (bubblewrap) and the main checkout's `node_modules`; they
+run the sandbox scripts of the main checkout, never the worktree's. `work` also
+needs `OPENCODE_GO_API_KEY` in the environment or the main checkout's `.env`.
+`scripts/delegate-work.mjs` has four layers against the 2026-11-13 escape (a
+worker that made git run its own script). Layers 1 to 3 each block it during the
+run; layer 4 finds what is left in the worktree after the run:
 
-1. **Bubblewrap.** Only the worktree is writable. Its `.git` file, package
+1. **Bubblewrap.** Only the worktree keeps what the worker writes; `/tmp` and
+   home are empty folders that are gone after the run. In the worktree, the `.git` file, package
    files, `scripts/`, `config/`, the rules (`AGENTS.md`, `.agents/`) and
    CI files are read-only. Home, the main checkout and the other worktrees are
    empty. No host environment passes in.
-2. **OpenCode permissions** (`delegatePermissions`, mode `work`): no web, no
-   commit, add or push, no edit of the protected paths.
+2. **OpenCode permissions** (`delegatePermissions`, mode `work`): no web
+   tools, no commit, add or push, no edit of the protected paths. The network
+   itself is not cut (see below).
 3. **No real key.** The key stays in the parent process, which runs a loopback
    key proxy (`scripts/key-proxy.mjs`). The worker gets a one-run token and an
    empty OpenCode data folder: no other sessions and no other providers.
