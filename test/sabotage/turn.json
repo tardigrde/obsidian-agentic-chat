@@ -150,5 +150,20 @@
     "path": "src/ui/chat-turn.ts",
     "old": "        this.deps.renderTranscript(this.deps.service().getMessages());\n      } catch",
     "new": "      } catch"
+  },
+  {
+    "id": "TURN-guard-split-clears-edit",
+    "claim": "NONE",
+    "bug": "The edit state is cleared before the preparing-send check, so a submit refused while a send prepares loses the edit (A01-M26).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+  },
+  {
+    "id": "TURN-block-reason-key-only",
+    "claim": "NONE",
+    "bug": "promptBlockReason answers only for a missing key and ignores the spend cap, so a spend-capped edit-resend rewinds before its blocked send.",
+    "path": "src/agent/agent-service.ts",
+    "new": "promptBlockReason(): string | undefined { const reason = this.promptTurns.blockReason(); return reason?.includes(\"API key\") ? reason : undefined; }"
   }
 ]

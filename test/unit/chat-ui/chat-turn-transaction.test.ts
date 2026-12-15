@@ -351,6 +351,25 @@ describe("ChatTurn: the preparing guard has one owner", () => {
   });
 });
 
+describe("ChatTurn: a refused submit keeps the edit (A01-M26), also while a send prepares", () => {
+  it("keeps the edit state when a send is still preparing", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({ inputValue: "first", initialize: () => gate });
+    const first = h.turn.submit("enter");
+    await tick();
+    const endedBefore = h.composer.endEditing.mock.calls.length;
+    h.composer.editIndex = 1;
+    h.input.value = "edited";
+    await h.turn.submit("enter");
+    expect(h.composer.endEditing.mock.calls.length).toBe(endedBefore);
+    expect(h.composer.editIndex).toBe(1);
+    expect(h.statusTexts.join(" ")).toContain("already starting");
+    release();
+    await first;
+  });
+});
+
 describe("ChatTurn: Ask again and edit-resend respect the preparing guard", () => {
   it("Ask again does not run ahead of a send that is still preparing", async () => {
     let release!: () => void;
