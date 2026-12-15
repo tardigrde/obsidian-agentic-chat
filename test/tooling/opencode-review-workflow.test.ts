@@ -45,6 +45,7 @@ const AFTER_CI =
 describe("opencode-pr-review workflow", () => {
   it("has exactly one job and no env, defaults or services at any level", () => {
     expect(Object.keys(wf).sort()).toEqual(["concurrency", "jobs", "name", "on", "permissions"]);
+    expect(wf.name).toBe("OpenCode PR review");
     expect(Object.keys(wf.jobs)).toEqual(["review"]);
     expect(Object.keys(job).sort()).toEqual(["environment", "if", "permissions", "runs-on", "steps", "strategy", "timeout-minutes"]);
     expect(wf.concurrency).toEqual({
@@ -60,8 +61,7 @@ describe("opencode-pr-review workflow", () => {
   });
 
   it("reviews only a green same-repo PR that is not a bot's; a manual run needs the owner", () => {
-    const condition = (job.if ?? "").replace(/^\$\{\{\s*|\s*\}\}$/g, "");
-    expect(condition).toBe(`${MANUAL} || ${AFTER_CI}`);
+    expect(job.if).toBe(`\${{ ${MANUAL} || ${AFTER_CI} }}`);
   });
 
   it("holds the key in the agent-review Environment and reads the model from its variable", () => {
@@ -86,6 +86,7 @@ describe("opencode-pr-review workflow", () => {
     });
     const ids = job.strategy?.matrix.include.map((entry) => entry.id) ?? [];
     expect(new Set(ids).size).toBe(ids.length);
+    expect(Object.keys(job.strategy ?? {}).sort()).toEqual(["fail-fast", "matrix", "max-parallel"]);
     expect(job.strategy?.["fail-fast"]).toBe(false);
     expect(job.strategy?.["max-parallel"]).toBe(2);
   });
