@@ -339,6 +339,59 @@ describe("ChatTurn: the preparing guard has one owner", () => {
   });
 });
 
+describe("ChatTurn: Ask again and edit-resend respect the preparing guard", () => {
+  it("Ask again does not run ahead of a send that is still preparing", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({ inputValue: "new message", messages: [userMessage("Q")], initialize: () => gate });
+    h.state.lastSentPrompt = "old prompt";
+    const sending = h.turn.submit("enter");
+    await tick();
+    await h.turn.retryLast();
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    release();
+    await sending;
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(String(h.service.sendPrompt.mock.calls[0][0])).toContain("new message");
+  });
+
+  it("a second submit during an edit-resend's rewind is refused", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness();
+    h.service.truncateMessages.mockImplementationOnce(async () => { await gate; return 1; });
+    const editing = h.turn.editAndResend(1, "edited");
+    await tick();
+    h.input.value = "second";
+    await h.turn.submit("enter");
+    expect(h.statusTexts.join(" ")).toContain("already starting");
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    release();
+    await editing;
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(String(h.service.sendPrompt.mock.calls[0][0])).toContain("edited");
+  });
+
+  it("the edit-resend releases the guard when the rewind fails", async () => {
+    const h = harness();
+    h.service.truncateMessages.mockRejectedValueOnce(new Error("session changed"));
+    await h.turn.editAndResend(1, "edited");
+    h.input.value = "next";
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(h.statusTexts.join(" ")).not.toContain("already starting");
+  });
+
+  it("a send whose render fails restores its text and leaves no snapshot", async () => {
+    const h = harness();
+    h.renderOutgoingUserMessage.mockImplementationOnce(() => { throw new Error("render failed"); });
+    await h.turn.sendPrompt("hello").catch(() => undefined);
+    expect(h.state.lastSentPrompt).toBeNull();
+    expect(h.state.lastSentDisplay).toBeNull();
+    expect(h.input.value).toContain("hello");
+  });
+});
+
 describe("ChatTurn: a Stop during preparation", () => {
   it("cancels a send that was still preparing and keeps its text", async () => {
     let release!: () => void;

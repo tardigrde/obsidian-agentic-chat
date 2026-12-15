@@ -203,16 +203,25 @@ export class ChatTurn {
       this.restoreUnsentText(this.deps.activeTab(), text);
       return;
     }
+    // Hold the guard over the rewind: a second submit during it must not reach the service first.
+    // The send below takes the guard over; this only clears it if the send never started.
+    const prep = this.prepOf(this.deps.state());
+    const hold = Symbol("edit");
+    prep.owner = hold;
     try {
-      await this.deps.service().truncateMessages(index);
-    } catch (error) {
-      // A failed session rewrite must not silently swallow the edit.
-      this.deps.renderErrorMessage(errorMessage(error));
-      this.restoreUnsentText(this.deps.activeTab(), text);
-      return;
+      try {
+        await this.deps.service().truncateMessages(index);
+      } catch (error) {
+        // A failed session rewrite must not silently swallow the edit.
+        this.deps.renderErrorMessage(errorMessage(error));
+        this.restoreUnsentText(this.deps.activeTab(), text);
+        return;
+      }
+      this.deps.renderTranscript(this.deps.service().getMessages());
+      await this.deps.sendPrompt(text);
+    } finally {
+      if (prep.owner === hold) prep.owner = null;
     }
-    this.deps.renderTranscript(this.deps.service().getMessages());
-    await this.deps.sendPrompt(text);
   }
 
   /**
@@ -296,15 +305,16 @@ export class ChatTurn {
       const sent = (): void => {
         // From here the service's own in-flight flag guards the next send.
         if (owner && prep.owner === owner) prep.owner = null;
-        // The retry snapshot is what was really sent, so only an accepted send records it.
-        tab.state.lastSentPrompt = prepared.prompt;
-        tab.state.lastSentDisplay = text;
         // The bubble renders only on acceptance (#579): a blocked send (no key, spend cap,
         // session changed) must leave no bubble and no pending slot in the transcript counter.
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
         // Render before marking acceptance: a render failure leaves the send unaccepted, so the
         // text restores in the finally below instead of vanishing with a turn that never ran.
         if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);
+        // The retry snapshot is what was really sent, so only an accepted send records it, and only
+        // after the render above: a send that restores its text must not leave a snapshot behind.
+        tab.state.lastSentPrompt = prepared.prompt;
+        tab.state.lastSentDisplay = text;
         accepted = true;
         if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
@@ -353,7 +363,8 @@ export class ChatTurn {
     const tab = this.deps.activeTab();
     const service = tab.service;
     const state = this.deps.state();
-    if (service.isStreaming()) return;
+    // A send that is still preparing goes first: Ask again must not run ahead of it.
+    if (service.isStreaming() || this.prepOf(state).owner !== null) return;
     // Bind the retry to the session that is active now: the transcript rewrite
     // below can await, and a same-tab session load during that await must not
     // receive this prompt.
