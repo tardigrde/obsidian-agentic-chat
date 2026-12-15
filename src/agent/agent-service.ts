@@ -666,6 +666,11 @@ export class AgentService {
     }
   }
 
+  /** Why a prompt cannot start now (no key, spend cap), or undefined. The check the run itself makes first. */
+  promptBlockReason(): string | undefined {
+    return this.promptTurns.blockReason();
+  }
+
   /** `onAccepted` runs only when the turn really starts, not when it is blocked. */
   async sendPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: () => void): Promise<void> {
     const trimmed = prompt.trim();

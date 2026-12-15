@@ -61,6 +61,11 @@ export interface ChatTurnDeps {
 export class ChatTurn {
   constructor(private readonly deps: ChatTurnDeps) {}
 
+  /** True while a send prepares its prompt (before the service marks a turn in flight). */
+  private preparing = false;
+  /** Counts Stop presses: a send or steer that started preparing before one must not start after it. */
+  private stopCount = 0;
+
   async submit(source: ComposerSubmitSource): Promise<void> {
     const composer = this.deps.composer();
     const input = this.deps.inputEl();
@@ -93,14 +98,16 @@ export class ChatTurn {
         break;
     }
 
-    const editIndex = composer.editIndex;
-    composer.endEditing(false);
-
-    // The guard closes the window between "not streaming" and "prompt started".
-    if (service.isTurnInFlight()) {
+    // The guard closes the window between "not streaming" and "prompt started": the service
+    // flips its flag only when the run starts, so a send that is still preparing counts too.
+    // It runs before the edit state is cleared: a refused submit keeps the edit.
+    if (service.isTurnInFlight() || this.preparing) {
       this.deps.statusEl().setText("A turn is already starting — wait for it to finish, then send again.");
       return;
     }
+
+    const editIndex = composer.editIndex;
+    composer.endEditing(false);
 
     composer.pushHistory(text);
     await this.deliver(text, editIndex);
@@ -136,6 +143,7 @@ export class ChatTurn {
     // A held draft must not auto-send after a stop. The text stays in the
     // composer so the next Enter sends it as a replacement turn.
     this.deps.composer().clearQueuedPrompt();
+    this.stopCount += 1;
     this.deps.service().abort();
   }
 
@@ -148,7 +156,8 @@ export class ChatTurn {
     if (swapState !== "idle" && swapState !== "live") return;
     // Disarming before the first await is the re-entrancy guard. A second flag
     // held for the whole turn left a message queued during that turn stuck.
-    if (!state.queuedPromptArmed || service.isStreaming()) return;
+    // A send that is still preparing keeps the queue armed: its turn end flushes it.
+    if (!state.queuedPromptArmed || service.isStreaming() || this.preparing) return;
     const input = this.deps.inputEl();
     const text = input.value.trim();
     state.queuedPromptArmed = false;
@@ -168,6 +177,14 @@ export class ChatTurn {
 
   /** Rewind to `index`, drop that turn and everything after, then send the edit. */
   async editAndResend(index: number, text: string): Promise<void> {
+    // A send that cannot start (no key, spend cap) must leave the conversation as it is:
+    // the rewind below is the one step that cannot be undone.
+    const blocked = this.deps.service().promptBlockReason();
+    if (blocked) {
+      this.deps.renderErrorMessage(blocked);
+      this.restoreUnsentText(this.deps.activeTab(), text);
+      return;
+    }
     try {
       await this.deps.service().truncateMessages(index);
     } catch (error) {
@@ -247,13 +264,20 @@ export class ChatTurn {
     const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
     this.deps.clearEmptyState();
     let accepted = false;
+    const stopsBefore = this.stopCount;
+    if (kind === "send") this.preparing = true;
     try {
       const prepared = await this.preparePromptSend(tab, staged, text);
       if (!prepared) return;
-      tab.state.lastSentPrompt = prepared.prompt;
-      tab.state.lastSentDisplay = text;
+      // A Stop pressed while this was preparing cancels it: the text goes back to the composer.
+      if (this.stopCount !== stopsBefore) return;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
+        // From here the service's own in-flight flag guards the next send.
+        this.preparing = false;
+        // The retry snapshot is what was really sent, so only an accepted send records it.
+        tab.state.lastSentPrompt = prepared.prompt;
+        tab.state.lastSentDisplay = text;
         // The bubble renders only on acceptance (#579): a blocked send (no key, spend cap,
         // session changed) must leave no bubble and no pending slot in the transcript counter.
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
@@ -279,6 +303,7 @@ export class ChatTurn {
       if (!this.deps.isLiveTab(tab)) return;
       throw error;
     } finally {
+      if (kind === "send") this.preparing = false;
       if (!accepted) this.restoreUnsentText(tab, text);
     }
     this.deps.showServiceError();
@@ -297,8 +322,9 @@ export class ChatTurn {
       if (parked !== null) tab.state.draft = parked;
       return;
     }
-    if (this.deps.inputEl().value.trim() !== "") return;
-    this.deps.composer().setComposerValueQuiet(text);
+    // Text typed while the send prepared stays: the blocked text goes in front of it.
+    const typed = this.deps.inputEl().value;
+    this.deps.composer().setComposerValueQuiet(typed.trim() === "" ? text : (restoreUndeliveredText("", [text, typed]) ?? typed));
   }
 
   /** Re-run the conversation's last user turn (inline "Ask again" action). */
@@ -313,12 +339,12 @@ export class ChatTurn {
     let sessionToken = service.getSessionToken();
     const messages = service.getMessages();
     const lastTurn = lastUserTurn(messages);
-    const prompt = state.lastSentPrompt ?? lastTurn?.text;
+    // The last user turn of the transcript is what the model got; the snapshot is only the
+    // fallback when the transcript has none.
+    const prompt = lastTurn?.text ?? state.lastSentPrompt;
     if (!prompt) return;
-    // Pair images with the text they were sent with: a stale lastSentPrompt
-    // from a blocked send must not pick up an older turn's images.
     const images = lastTurn?.text === prompt ? lastTurn.images : [];
-    const display = state.lastSentDisplay ?? stripContextPreamble(prompt);
+    const display = state.lastSentPrompt === prompt ? (state.lastSentDisplay ?? stripContextPreamble(prompt)) : stripContextPreamble(prompt);
     // A failed turn is replaced, not repeated: drop only the trailing failed
     // assistant reply (if any) and continue from the kept user message and tool
     // results, so the model sees the prompt once. Only when it is the turn

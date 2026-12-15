@@ -1,0 +1,58 @@
+[
+  {
+    "id": "TURN-blocked-send-draft",
+    "claim": "NONE",
+    "bug": "A blocked send drops its text when the user typed during preparation (A01-M1).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "setComposerValueQuiet(typed.trim() === \"\" ? text : (restoreUndeliveredText(\"\", [text, typed]) ?? typed));",
+    "new": "setComposerValueQuiet(typed.trim() === \"\" ? text : typed);"
+  },
+  {
+    "id": "TURN-edit-truncates-blocked",
+    "claim": "NONE",
+    "bug": "An edit-resend that cannot start (no key, spend cap) still rewinds the conversation first (A01-M6).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "const blocked = this.deps.service().promptBlockReason();",
+    "new": "const blocked = undefined as string | undefined;"
+  },
+  {
+    "id": "TURN-second-send-while-preparing",
+    "claim": "NONE",
+    "bug": "A second send during the first send's preparation goes through, so the messages can swap order (A01-M9).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "if (service.isTurnInFlight() || this.preparing) {",
+    "new": "if (service.isTurnInFlight()) {"
+  },
+  {
+    "id": "TURN-stop-during-prepare",
+    "claim": "NONE",
+    "bug": "A steer or send still preparing when Stop is pressed starts a turn after the Stop (A01-M8).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "if (this.stopCount !== stopsBefore) return;",
+    "new": "void stopsBefore;"
+  },
+  {
+    "id": "TURN-retry-blocked-snapshot",
+    "claim": "NONE",
+    "bug": "Ask again re-sends the text of a blocked send instead of the last transcript turn (A01-M10).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "const prompt = lastTurn?.text ?? state.lastSentPrompt;",
+    "new": "const prompt = state.lastSentPrompt ?? lastTurn?.text;"
+  },
+  {
+    "id": "TURN-guard-clears-edit",
+    "claim": "NONE",
+    "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (service.isTurnInFlight() || this.preparing) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.preparing) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+  },
+  {
+    "id": "TURN-preparing-sticks",
+    "claim": "NONE",
+    "bug": "The preparing flag is not cleared when the send is accepted, so a queued message never flushes during the turn.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        this.preparing = false;\n        // The retry snapshot",
+    "new": "        // The retry snapshot"
+  }
+]

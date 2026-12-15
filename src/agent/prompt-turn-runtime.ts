@@ -115,7 +115,7 @@ export class AgentPromptTurnRuntime {
     this.options.notifyChange();
   }
 
-  private blockReason(): string | undefined {
+  blockReason(): string | undefined {
     const settings = this.options.getSettings();
     return promptRunBlockReason({
       isStreaming: this.options.conversation.requireAgent().state.isStreaming,

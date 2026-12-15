@@ -6,7 +6,7 @@ import type { ChatTab } from "../../../src/ui/chat-tabs";
 import type { AgentService } from "../../../src/agent/agent-service";
 
 describe("ChatTurn edit-resend blocked by the provider gate (M6)", () => {
-  it.fails("A01-M6: does not truncate the conversation when the edited send never starts", async () => {
+  it("A01-M6: does not truncate the conversation when the edited send never starts", async () => {
     const truncateMessages = vi.fn(async () => 1);
     const fakeService = {
       initialize: async () => {},
@@ -18,6 +18,8 @@ describe("ChatTurn edit-resend blocked by the provider gate (M6)", () => {
       isPathIgnored: () => false,
       supportsImages: () => false,
       truncateMessages,
+      // The preflight a real service makes first (no key / spend cap).
+      promptBlockReason: () => "No API key is set.",
       // Blocked shape (no API key / spend cap): the runtime returns without
       // ever calling the acceptance callback, as in chat-turn-blocked-send.
       sendPrompt: vi.fn(async () => {}),
