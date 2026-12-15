@@ -43,4 +43,42 @@ describe("FakeVault adapter.writeBinary", () => {
     await vault.adapter.write("a.bin", "text");
     expect(await read()).toEqual([116, 101, 120, 116]);
   });
+
+  it("trash moves the bytes to .trash or drops them; a text write with the same text replaces them", async () => {
+    const vault = new FakeVault();
+    const raw = new Uint8Array([0, 255, 120]);
+    const text = new TextDecoder().decode(raw);
+    const encoded = [...new TextEncoder().encode(text)];
+    const bytes = async (path: string) => [...new Uint8Array(await vault.adapter.readBinary(path))];
+    const made = await vault.createBinary("a.bin", raw.buffer);
+    await vault.trash(made, false);
+    expect(await bytes(".trash/a.bin")).toEqual([0, 255, 120]);
+    await vault.adapter.write("a.bin", text);
+    expect(await bytes("a.bin")).toEqual(encoded); // a new file, not the deleted one
+    await vault.adapter.writeBinary("b.bin", raw.buffer);
+    await vault.adapter.write("b.bin", text); // the same text, written as text
+    expect(await bytes("b.bin")).toEqual(encoded);
+    await vault.adapter.writeBinary("c.bin", raw.buffer);
+    await vault.modify(vault.getAbstractFileByPath("c.bin") as never, text);
+    expect(await bytes("c.bin")).toEqual(encoded);
+  });
+
+  it("createBinary copies the buffer, and a folder rename or delete carries every file under it", async () => {
+    const vault = new FakeVault();
+    const buffer = new Uint8Array([0, 255]).buffer;
+    await vault.createBinary("keep.bin", buffer);
+    new Uint8Array(buffer)[0] = 9; // the caller reuses its buffer
+    const bytes = async (path: string) => [...new Uint8Array(await vault.adapter.readBinary(path))];
+    expect(await bytes("keep.bin")).toEqual([0, 255]);
+    await vault.adapter.mkdir("dir");
+    await vault.adapter.mkdir("dir/sub");
+    await vault.adapter.writeBinary("dir/sub/a.bin", new Uint8Array([0, 255, 1]).buffer);
+    await vault.adapter.rename("dir", "moved");
+    expect(await bytes("moved/sub/a.bin")).toEqual([0, 255, 1]);
+    await vault.adapter.rmdir("moved", true);
+    await vault.adapter.mkdir("moved");
+    await vault.adapter.mkdir("moved/sub");
+    await vault.create("moved/sub/a.bin", new TextDecoder().decode(new Uint8Array([0, 255, 1]))); // a new file at the old path
+    expect(await bytes("moved/sub/a.bin")).toEqual([...new TextEncoder().encode(new TextDecoder().decode(new Uint8Array([0, 255, 1])))]);
+  });
 });

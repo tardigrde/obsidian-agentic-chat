@@ -145,6 +145,7 @@ export class FakeVault {
   }
 
   async modify(file: TFile, content: string): Promise<void> {
+    this.binaryBytes.delete(file.path); // a text write replaces the bytes, even with the same text
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
     entry.content = content;
@@ -152,6 +153,7 @@ export class FakeVault {
   }
 
   async process(file: TFile, fn: (content: string) => string): Promise<string> {
+    this.binaryBytes.delete(file.path);
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
     entry.content = fn(entry.content);
@@ -160,6 +162,7 @@ export class FakeVault {
   }
 
   async append(file: TFile, content: string): Promise<void> {
+    this.binaryBytes.delete(file.path);
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
     entry.content += content;
@@ -169,9 +172,12 @@ export class FakeVault {
   /** Like Obsidian: `system: false` moves the file to the vault's `.trash`; the system trash removes it. */
   async trash(file: TFile, system = true): Promise<void> {
     const content = this.files.get(file.path)?.content;
+    const kept = this.binaryBytes.get(file.path);
+    this.binaryBytes.delete(file.path);
     if (!system && content !== undefined) {
       this.diskOnlyFolders.add(".trash");
       this.diskOnlyFiles.set(`.trash/${file.name}`, content);
+      if (kept) this.binaryBytes.set(`.trash/${file.name}`, kept);
     }
     this.files.delete(file.path);
     const siblings = file.parent?.children;
@@ -234,6 +240,7 @@ export class FakeVault {
       throw new Error(`File not found: ${path}`);
     },
     write: async (path: string, content: string): Promise<void> => {
+      this.binaryBytes.delete(path);
       const entry = this.files.get(path);
       if (entry) {
         entry.content = String(content);

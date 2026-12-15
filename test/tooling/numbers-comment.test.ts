@@ -359,10 +359,13 @@ describe("numbers workflow structure", () => {
     const uploadAt = sabotageSteps.findIndex((s) => s.with?.name === "run-result-sabotage");
     expect(uploadAt).toBeGreaterThan(ranAt);
     expect(ranAt).toBeGreaterThan(-1);
-    for (const s of uploads) {
-      expect(s.uses).toMatch(/@[0-9a-f]{40}\b/);
-      expect(String(s.with?.path)).toContain("summary.json");
-    }
+    // Every upload step uses the one pinned action version and keeps the files the comment reads.
+    const pins = new Set(uploads.map((s) => s.uses));
+    expect(pins.size).toBe(1);
+    expect([...pins][0]).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/);
+    const sabotageUpload = sabotageSteps.find((s) => s.with?.name === "run-result-sabotage");
+    expect(String(sabotageUpload?.with?.path).split("\n").map((line: string) => line.trim()).filter(Boolean)).toEqual(["logs/verify/*/run-result.json", "logs/verify/*/summary.json"]);
+    expect(sabotageUpload?.with?.["retention-days"]).toBe(30);
     for (const s of uploads) {
       expect(s.if).toBe("always()");
       expect(String(s.with?.path)).toContain("run-result.json");
