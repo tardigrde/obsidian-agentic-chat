@@ -44,15 +44,13 @@ export class CrashingAdapter extends FakeAdapter {
     private readonly options: CrashOptions = {},
   ) {
     super();
+    this.renameOverwrites = options.renameOverwrites !== false;
     for (const [path, content] of files) this.files.set(path, content);
     for (const folder of folders) this.folders.add(folder);
     for (const name of MUTATIONS) {
       const original = (FakeAdapter.prototype[name] as (...args: unknown[]) => Promise<void>).bind(this);
       this[name] = (async (...args: unknown[]) => {
         this.step();
-        if (name === "rename" && this.options.renameOverwrites === false && this.files.has(String(args[1]))) {
-          throw new Error(`Destination file already exists: ${String(args[1])}`);
-        }
         return await original(...args);
       }) as never;
     }
