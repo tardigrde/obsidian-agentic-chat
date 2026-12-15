@@ -195,9 +195,9 @@
     "id": "TURN-slot-never-released",
     "claim": "NONE",
     "bug": "The pending slot of a command that sends no prompt is never given back, so the next real user message is swallowed (A01-M13).",
-    "path": "src/ui/transcript-view.ts",
-    "old": "      if (at >= 0) this.locallyRenderedUserMessages.splice(at, 1);",
-    "new": "      void at;"
+    "path": "src/ui/pending-user-slots.ts",
+    "old": "      this.slots = this.slots.filter((entry) => entry !== slot);",
+    "new": "      void slot;"
   },
   {
     "id": "TURN-skill-keeps-slot",

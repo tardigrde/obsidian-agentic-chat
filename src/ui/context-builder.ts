@@ -10,6 +10,7 @@ import { arrayBufferToBase64, imageMimeType, isImagePath } from "./image-attachm
 import { shrinkImageForModel, type ImageCodec } from "./image-shrink";
 import { extractNoteSlice } from "./note-slices";
 import { composeContext } from "../agent/prompt-context";
+import { findVaultFile } from "../vault/path-lookup";
 import { selectionForPath } from "../vault/editor-for-path";
 
 export interface PromptContextOptions {
@@ -82,7 +83,7 @@ export async function loadImageAttachments(options: ImageAttachmentOptions): Pro
 
 /** An attachment string that names a real vault file exactly: the name wins over the `folder:` prefix and the `#`/`^` subref syntax. */
 function isVaultFile(app: App, entry: string): boolean {
-  return app.vault.getAbstractFileByPath(entry) instanceof TFile;
+  return findVaultFile(app, entry) !== undefined;
 }
 
 async function loadAttachmentSection(options: PromptContextOptions, entry: string): Promise<string> {

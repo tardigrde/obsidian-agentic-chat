@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 const EXACT_LOOKUPS: Record<string, { count: number; why: string }> = {
   "src/ui/user-image-thumbs.ts": { count: 1, why: "the path was stored by the plugin itself when the image was attached" },
   "src/ui/assistant-markdown.ts": { count: 1, why: "fallback after the metadata cache link resolution (resolveLink heals first)" },
-  "src/ui/context-builder.ts": { count: 3, why: "attachment chips and folder context: paths chosen in the picker. Known gap A01-M15/G3 (a folder: prefix wins over a file)" },
+  "src/ui/context-builder.ts": { count: 3, why: "attachment chips and folder context: paths chosen in the picker; a name that is a real file wins over the folder: prefix and the #/^ subref (A01-M15, A01-M30)" },
   "src/ui/composer-controller.ts": { count: 1, why: "a chip path from the picker; the file is opened or checked, never written" },
 };
 
