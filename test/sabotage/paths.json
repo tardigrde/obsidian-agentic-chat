@@ -12,15 +12,15 @@
     "claim": "NONE",
     "bug": "A rule typed as ./Private/ or Notes//Private/ never matches again, so the user believes a folder is hidden that is not (A12-M3).",
     "path": "src/vault/ignore.ts",
-    "old": "  return rule.replace(/^(?:\\.\\/)+/, \"\").replace(/\\/{2,}/g, \"/\");",
-    "new": "  return rule;"
+    "old": "    if (part === \"\") continue;",
+    "new": "    if (part === \"\") kept.push(part);"
   },
   {
     "id": "PATH-validator-backslash",
     "claim": "NONE",
     "bug": "The Ignored-paths setting saves a rule with a backslash that can never match (A12-M3).",
     "path": "src/settings-validation.ts",
-    "old": "    if (glob.includes(\"\\\\\")) {",
+    "old": "    if (glob.includes(\"\\\\\") && !/^[^\\s/*?=#[\\]]+=/u.test(glob)) {",
     "new": "    if (false && glob.includes(\"\\\\\")) {"
   },
   {
@@ -46,5 +46,21 @@
     "path": "src/ui/autocomplete.ts",
     "old": "  return text.normalize(\"NFC\").toLowerCase().indexOf(query.normalize(\"NFC\").toLowerCase());",
     "new": "  return text.toLowerCase().indexOf(query.toLowerCase());"
+  },
+  {
+    "id": "PATH-rule-anchor-lost",
+    "claim": "NONE",
+    "bug": "A rule typed ./Private/ loses its root anchor and hides every folder named Private at any depth (A12-M3 review).",
+    "path": "src/vault/ignore.ts",
+    "old": "healed = `/${healed}`;",
+    "new": "healed = healed;"
+  },
+  {
+    "id": "PATH-rule-trailing-dot",
+    "claim": "NONE",
+    "bug": "A rule typed Private./ matches nothing, while the same folder is read as Private on the path side (A08-M7 review).",
+    "path": "src/vault/ignore.ts",
+    "old": "    const name = part.replace(/[. ]+$/, \"\");",
+    "new": "    const name = part;"
   }
 ]

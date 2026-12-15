@@ -89,6 +89,22 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
     }
   });
 
+  it("a rule typed with a trailing dot or space names the folder the path side names", () => {
+    for (const rule of ["Private./", "Notes/Private ./", "Notes/Private./", "Notes/./Private/", "Notes/.../Private/"]) {
+      expect(createIgnoreMatcher([rule])("Notes/Private/x.md"), rule).toBe(true);
+    }
+    expect(createIgnoreMatcher(["Private./"])("Private./x.md")).toBe(true);
+  });
+
+  it("a rule with ./ or a doubled slash in front stays anchored at the vault root", () => {
+    for (const rule of ["./Private/", "./Private", ".//Private/"]) {
+      const match = createIgnoreMatcher([rule]);
+      expect(match("Private/x.md"), rule).toBe(true);
+      expect(match("Notes/Private/x.md"), rule).toBe(false);
+    }
+    expect(createIgnoreMatcher(["./Secret.md"])("sub/Secret.md")).toBe(false);
+  });
+
   it("a rule that is only ./ matches nothing, not everything", () => {
     expect(createIgnoreMatcher(["./"])("Notes/x.md")).toBe(false);
   });
@@ -102,6 +118,10 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
   it("a backslash in any rule of the list is refused, not only in the first", () => {
     expect(validateIgnoreRules("ok.md\nPrivate\\Secret.md").ok).toBe(false);
     expect(validateIgnoreRules("ok.md, Private\\Secret.md").ok).toBe(false);
+  });
+
+  it("a property rule may hold a backslash in its value", () => {
+    expect(validateIgnoreRules("status=C:\\temp").ok).toBe(true);
   });
 
   it("a rule without a backslash is still saved", () => {

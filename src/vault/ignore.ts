@@ -93,12 +93,27 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
 }
 
 /**
- * A rule typed as `./Private/` or `Notes//Private/` names the same folder as `Private/`
- * and `Notes/Private/`: the subject path is collapsed the same way
- * (see canonicalVaultPath), and a leading `/` still anchors the rule.
+ * A rule typed as `./Private/`, `Notes//Private/` or `Private./` names the same folder as
+ * `/Private/`, `Notes/Private/` and `Private/`: the rule is healed the way the subject path is
+ * (see canonicalVaultPath), and a rule that had a slash stays anchored.
  */
 function healRuleSpelling(rule: string): string {
-  return rule.replace(/^(?:\.\/)+/, "").replace(/\/{2,}/g, "/");
+  const wasAnchored = rule.replace(/\/+$/, "").includes("/");
+  const lead = rule.startsWith("/") ? "/" : "";
+  const parts = rule.split("/");
+  const kept: string[] = [];
+  for (const part of parts) {
+    // The empty first part is a leading "/", the empty last part is a folder mark: both stay.
+    if (part === "") continue;
+    // The same rule as canonicalVaultPath: a trailing dot or space is not part of the name.
+    const name = part.replace(/[. ]+$/, "");
+    // A part of only dots and spaces (`.`, `...`) is no name at all.
+    if (name) kept.push(name);
+  }
+  let healed = lead + kept.join("/") + (rule.endsWith("/") && kept.length > 0 ? "/" : "");
+  // `./Private/` meant "from the vault root": keep it anchored once the `./` is gone.
+  if (wasAnchored && !healed.startsWith("/") && !healed.replace(/\/+$/, "").includes("/")) healed = `/${healed}`;
+  return healed;
 }
 
 /** A folder-contents pattern ends in `/**`: the folder itself must match too, not only its children. */
