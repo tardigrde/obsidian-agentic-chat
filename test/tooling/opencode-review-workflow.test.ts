@@ -23,6 +23,7 @@ type Job = {
   steps: Step[];
 };
 type Workflow = {
+  name?: string;
   on: Record<string, unknown>;
   permissions?: Record<string, string>;
   concurrency?: { group: string; "cancel-in-progress": boolean };
@@ -42,8 +43,19 @@ const AFTER_CI =
   "(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))";
 
 describe("opencode-pr-review workflow", () => {
+  it("has exactly one job and no env, defaults or services at any level", () => {
+    expect(Object.keys(wf).sort()).toEqual(["concurrency", "jobs", "name", "on", "permissions"]);
+    expect(Object.keys(wf.jobs)).toEqual(["review"]);
+    expect(Object.keys(job).sort()).toEqual(["environment", "if", "permissions", "runs-on", "steps", "strategy", "timeout-minutes"]);
+    expect(wf.concurrency).toEqual({
+      group: "opencode-pr-review-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.run_id }}",
+      "cancel-in-progress": true,
+    });
+  });
+
   it("starts after a green CI run or by the owner, never from the PR branch", () => {
     expect(Object.keys(wf.on).sort()).toEqual(["workflow_dispatch", "workflow_run"]);
+    expect(wf.on.workflow_dispatch).toEqual({ inputs: { pr: { description: "Pull request number to review", required: true, type: "string" } } });
     expect(wf.on.workflow_run).toEqual({ workflows: ["CI"], types: ["completed"] });
   });
 
@@ -66,8 +78,13 @@ describe("opencode-pr-review workflow", () => {
   });
 
   it("runs two different reviewers in parallel", () => {
+    expect(job.strategy?.matrix).toEqual({
+      include: [
+        { id: "correctness", focus: "correctness of the change, with a failing command as proof" },
+        { id: "tests", focus: "does every new or changed test fail when the code it guards is broken" },
+      ],
+    });
     const ids = job.strategy?.matrix.include.map((entry) => entry.id) ?? [];
-    expect(ids).toEqual(["correctness", "tests"]);
     expect(new Set(ids).size).toBe(ids.length);
     expect(job.strategy?.["fail-fast"]).toBe(false);
     expect(job.strategy?.["max-parallel"]).toBe(2);
