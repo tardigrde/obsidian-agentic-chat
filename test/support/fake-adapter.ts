@@ -26,7 +26,7 @@ export class FakeAdapter {
   private clock = 1_000;
   private readonly faults = new Map<string, AdapterFault[]>();
   /** Bytes of a file written with writeBinary; `files` holds its text view. Any text write drops them. */
-  private readonly binary = new Map<string, Uint8Array>();
+  protected readonly binary = new Map<string, Uint8Array>();
 
   constructor(initialFiles: Record<string, string> = {}) {
     // A seeded file sits in real folders: seeding creates the parents, the rules below do not.
@@ -38,6 +38,7 @@ export class FakeAdapter {
 
   /** Put a file in place with its folders, as a test fixture: the write rules do not apply to seeding. */
   seed(path: string, data: string): this {
+    this.binary.delete(path);
     this.files.set(path, data);
     this.addParents(path);
     this.touch(path);
@@ -49,6 +50,25 @@ export class FakeAdapter {
     this.seed(path, new TextDecoder("utf-8").decode(bytes));
     this.binary.set(path, bytes.slice());
     return this;
+  }
+
+  /** Forget a file: its text, its bytes and its time. */
+  private dropFile(path: string): void {
+    this.files.delete(path);
+    this.binary.delete(path);
+    this.mtimes.delete(path);
+  }
+
+  /** Move a file with its text, its bytes and its time; whatever was at `to` is replaced. */
+  private moveFile(from: string, to: string): void {
+    const content = this.files.get(from) as string;
+    const bytes = this.binary.get(from);
+    const mtime = this.mtimes.get(from);
+    this.dropFile(from);
+    this.dropFile(to);
+    this.files.set(to, content);
+    if (bytes) this.binary.set(to, bytes);
+    this.mtimes.set(to, mtime ?? this.clock);
   }
 
   private addParents(path: string): void {
@@ -158,7 +178,7 @@ export class FakeAdapter {
   }
 
   async exists(path: string): Promise<boolean> {
-    return this.files.has(path) || this.folders.has(path);
+    return this.files.has(path) || this.folderExists(path);
   }
 
   /** Like Obsidian: creates missing parents; an existing folder is fine. */
@@ -170,9 +190,7 @@ export class FakeAdapter {
   /** Like Obsidian: removing a missing file throws. */
   async remove(path: string): Promise<void> {
     if (!this.files.has(path)) throw new Error(`ENOENT: no such file or directory, unlink '${path}'`);
-    this.files.delete(path);
-    this.binary.delete(path);
-    this.mtimes.delete(path);
+    this.dropFile(path);
   }
 
   /** Obsidian's vault trash: moves a file or a folder to `.trash/<name>`; a missing path throws. */
@@ -180,9 +198,8 @@ export class FakeAdapter {
     const name = path.slice(path.lastIndexOf("/") + 1);
     const content = this.files.get(path);
     if (content !== undefined) {
-      this.files.set(`.trash/${name}`, content);
-      this.files.delete(path);
-      this.mtimes.delete(path);
+      this.folders.add(".trash");
+      this.moveFile(path, `.trash/${name}`);
       return;
     }
     if (!this.folderExists(path)) throw new Error(`ENOENT: no such file or directory, rename '${path}'`);
@@ -195,17 +212,13 @@ export class FakeAdapter {
   /** Like Obsidian: a file is removed; a folder needs recursive=true, even an empty one; a missing path throws. */
   async rmdir(path: string, recursive: boolean): Promise<void> {
     if (this.files.has(path)) {
-      this.files.delete(path);
-      this.mtimes.delete(path);
+      this.dropFile(path);
       return;
     }
     if (!this.folderExists(path)) throw new Error(`ENOENT: no such file or directory, lstat '${path}'`);
     if (!recursive) throw new Error(`Path is a directory: rm returned EISDIR (is a directory) ${path}`);
     const under = (key: string) => key === path || key.startsWith(`${path}/`);
-    for (const key of [...this.files.keys()].filter(under)) {
-      this.files.delete(key);
-      this.mtimes.delete(key);
-    }
+    for (const key of [...this.files.keys()].filter(under)) this.dropFile(key);
     for (const key of [...this.folders].filter(under)) this.folders.delete(key);
   }
 
@@ -214,12 +227,8 @@ export class FakeAdapter {
     if (!this.files.has(oldPath) && !this.folderExists(oldPath)) throw new Error(`Not found: ${oldPath}`);
     if (this.folderExists(newPath) || (this.files.has(newPath) && !this.renameOverwrites)) throw new Error(`Destination file already exists: ${newPath}`);
     if (!this.folderExists(this.parentOf(newPath))) throw Object.assign(new Error(`ENOENT: no such file or directory, rename '${oldPath}' -> '${newPath}'`), { code: "ENOENT" });
-    const content = this.files.get(oldPath);
-    if (content !== undefined) {
-      this.files.set(newPath, content);
-      this.files.delete(oldPath);
-      this.mtimes.set(newPath, this.mtimes.get(oldPath) ?? this.clock);
-      this.mtimes.delete(oldPath);
+    if (this.files.has(oldPath)) {
+      this.moveFile(oldPath, newPath);
       return;
     }
     if (this.folders.has(oldPath)) {
@@ -243,8 +252,8 @@ export class FakeAdapter {
     path: string,
   ): Promise<{ type: "file" | "folder"; ctime: number; mtime: number; size: number } | null> {
     const content = this.files.get(path);
-    if (content !== undefined) return { type: "file", ctime: 0, mtime: this.mtimes.get(path) ?? 0, size: new TextEncoder().encode(content).length };
-    if (this.folders.has(path)) return { type: "folder", ctime: 0, mtime: 0, size: 0 };
+    if (content !== undefined) return { type: "file", ctime: 0, mtime: this.mtimes.get(path) ?? 0, size: this.binary.get(path)?.length ?? new TextEncoder().encode(content).length };
+    if (this.folderExists(path)) return { type: "folder", ctime: 0, mtime: 0, size: 0 };
     return null;
   }
 
@@ -261,13 +270,7 @@ export class FakeAdapter {
     }
     for (const file of [...this.files.keys()]) {
       if (file.startsWith(`${oldPath}/`)) {
-        const content = this.files.get(file) as string;
-        this.files.delete(file);
-        const moved = `${newPath}${file.slice(oldPath.length)}`;
-        this.files.set(moved, content);
-        const mtime = this.mtimes.get(file);
-        this.mtimes.delete(file);
-        if (mtime !== undefined) this.mtimes.set(moved, mtime);
+        this.moveFile(file, `${newPath}${file.slice(oldPath.length)}`);
       }
     }
   }

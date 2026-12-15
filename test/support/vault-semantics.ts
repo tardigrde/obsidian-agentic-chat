@@ -306,9 +306,10 @@ export const VAULT_SEMANTICS: SemanticsCase[] = [
     name: "adapter: trashLocal of a file, a folder, and a missing path",
     needs: ["trashLocal"],
     run: async (vault, _parseYaml, dir) => {
-      await vault.adapter.mkdir(`${dir}/folder`);
-      await vault.adapter.write(`${dir}/folder/in.md`, "i");
-      await vault.adapter.write(`${dir}/f.md`, "f");
+      const unique = `t-${dir.split("/").pop()}`; // the trash is shared, so the names must not repeat
+      await vault.adapter.mkdir(`${dir}/${unique}`);
+      await vault.adapter.write(`${dir}/${unique}/in.md`, "i");
+      await vault.adapter.write(`${dir}/${unique}.md`, "f");
       // A TypeError means the method is missing, not that it refused.
       const outcome = async (action: () => Promise<unknown>) => {
         try {
@@ -320,14 +321,16 @@ export const VAULT_SEMANTICS: SemanticsCase[] = [
       };
       const adapter = vault.adapter as unknown as { trashLocal(path: string): Promise<void> };
       return {
-        file: await outcome(() => adapter.trashLocal(`${dir}/f.md`)),
-        fileGone: !(await vault.adapter.exists(`${dir}/f.md`)),
-        folder: await outcome(() => adapter.trashLocal(`${dir}/folder`)),
-        folderGone: !(await vault.adapter.exists(`${dir}/folder`)),
+        file: await outcome(() => adapter.trashLocal(`${dir}/${unique}.md`)),
+        fileGone: !(await vault.adapter.exists(`${dir}/${unique}.md`)),
+        folder: await outcome(() => adapter.trashLocal(`${dir}/${unique}`)),
+        folderGone: !(await vault.adapter.exists(`${dir}/${unique}`)),
+        folderInTrash: await vault.adapter.exists(`.trash/${unique}/in.md`),
+        inTrash: await vault.adapter.exists(`.trash/${unique}.md`),
         missing: await outcome(() => adapter.trashLocal(`${dir}/none.md`)),
       };
     },
-    expected: { file: "ok", fileGone: true, folder: "ok", folderGone: true, missing: "threw" },
+    expected: { file: "ok", fileGone: true, folder: "ok", folderGone: true, folderInTrash: true, inTrash: true, missing: "threw" },
   },
   {
     // src/session/session-manager.ts renames a temp file over a session; src/tools/vault/write-tools.ts renames notes.
@@ -350,6 +353,7 @@ export const VAULT_SEMANTICS: SemanticsCase[] = [
       return {
         ok: await outcome(() => vault.adapter.rename(`${dir}/f.md`, `${dir}/g.md`)),
         moved: [await vault.adapter.exists(`${dir}/f.md`), await vault.adapter.exists(`${dir}/g.md`)],
+        missingSource: await outcome(() => vault.adapter.rename(`${dir}/none.md`, `${dir}/x.md`)),
         missingParent: await outcome(() => vault.adapter.rename(`${dir}/g.md`, `${dir}/nope/g.md`)),
         ontoFolder: await outcome(() => vault.adapter.rename(`${dir}/g.md`, `${dir}/b`)),
         gStillThere: await vault.adapter.exists(`${dir}/g.md`),
@@ -357,7 +361,7 @@ export const VAULT_SEMANTICS: SemanticsCase[] = [
         folderMoved: [await vault.adapter.exists(`${dir}/a`), await vault.adapter.exists(`${dir}/b/in.md`)],
       };
     },
-    expected: { ok: "ok", moved: [false, true], missingParent: "threw", ontoFolder: "threw", gStillThere: true, folderOntoFolder: "threw", folderMoved: [true, false] },
+    expected: { ok: "ok", moved: [false, true], missingSource: "threw", missingParent: "threw", ontoFolder: "threw", gStillThere: true, folderOntoFolder: "threw", folderMoved: [true, false] },
   },
   {
     // src/session/session-manager.ts and src/retrieval stat a file or folder before reading it.

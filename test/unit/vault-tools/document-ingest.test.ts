@@ -300,9 +300,9 @@ describe("document source ingestion", () => {
 
   it("refuses a private document and writes no artifact (#493)", async () => {
     const adapter = new MemoryAdapter();
-    adapter.seed(
+    adapter.seedBinary(
       "Private/plan.epub",
-      binaryString(zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Secret plan.</p></body></html>" })),
+      (zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Secret plan.</p></body></html>" })),
     );
     const { store, writes } = memoryArtifactStore();
     const tools = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, (path) => path.startsWith("Private/"));
@@ -314,9 +314,9 @@ describe("document source ingestion", () => {
 
   it("imports EPUB through the generic document tool without returning full text inline", async () => {
     const adapter = new MemoryAdapter();
-    adapter.seed(
+    adapter.seedBinary(
       "Books/research.epub",
-      binaryString(zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Long source body for an EPUB.</p></body></html>" })),
+      (zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Long source body for an EPUB.</p></body></html>" })),
     );
     const { store, writes } = memoryArtifactStore();
     const tools = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false);
@@ -500,12 +500,6 @@ function concatBytes(parts: Uint8Array[]): Uint8Array {
     output.set(part, offset);
     offset += part.length;
   }
-  return output;
-}
-
-function binaryString(bytes: Uint8Array): string {
-  let output = "";
-  for (const byte of bytes) output += String.fromCharCode(byte);
   return output;
 }
 

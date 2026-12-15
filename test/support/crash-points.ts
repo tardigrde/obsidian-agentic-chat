@@ -46,7 +46,7 @@ export class CrashingAdapter extends FakeAdapter {
   ) {
     super();
     this.renameOverwrites = options.renameOverwrites === true;
-    for (const [path, content] of files) this.files.set(path, content);
+    for (const [path, content] of files) this.seed(path, content);
     for (const folder of folders) this.folders.add(folder);
     for (const name of MUTATIONS) {
       const original = (FakeAdapter.prototype[name] as (...args: unknown[]) => Promise<void>).bind(this);
@@ -73,7 +73,9 @@ export class CrashingAdapter extends FakeAdapter {
 
   /** The files after a restart: a live adapter on what the crash left on disk. */
   restart(): FakeAdapter {
-    return new CrashingAdapter(this.files, this.folders, 0, this.options);
+    const next = new CrashingAdapter(this.files, this.folders, 0, this.options);
+    for (const [path, bytes] of this.binary) next.binary.set(path, bytes.slice());
+    return next;
   }
 }
 

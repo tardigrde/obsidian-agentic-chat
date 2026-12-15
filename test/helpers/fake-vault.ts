@@ -255,7 +255,11 @@ export class FakeVault {
       if (parent && !(await this.adapterExists(parent))) {
         throw Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: "ENOENT" });
       }
-      await this.create(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
+      // Like Obsidian: an existing file is overwritten.
+      const text = new TextDecoder("utf-8").decode(new Uint8Array(data));
+      const existing = this.getAbstractFileByPath(path);
+      if (existing) await this.modify(existing as TFile, text);
+      else await this.create(path, text);
     },
     rename: async (from: string, to: string): Promise<void> => {
       // Like Obsidian: a missing source, an existing destination (file or folder) and a missing parent throw.
