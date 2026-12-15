@@ -1,0 +1,81 @@
+name: OpenCode PR review
+
+# Dogfood of tardigrde/opencode-pr-review (factory v4, B3). Advisory: it posts
+# review comments and never writes a commit status, so it cannot block a merge.
+# It runs beside the current Agent review (agent-review.yml), in parallel.
+#
+# Protected mode (see the action README): the workflow file runs from `main`, the
+# key lives in the Environment `agent-review` and in a proxy that the model
+# process cannot read, and the model runs as another unix user in its own copy of
+# the PR. A fork PR is never reviewed automatically. The model comes from the
+# Environment variable OPENCODE_REVIEW_MODEL, so a model switch needs no PR.
+#
+# The owner wanted it to start together with CI (`requested`, 2026-12-15). The
+# action cannot do that: protected mode refuses a CI run whose conclusion is not
+# `success` (scripts/protected.mjs, v1.4.0), and a `requested` run has none. So
+# it starts when CI has finished green, in parallel with the Agent review.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to review
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opencode-pr-review-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # NOSONAR:S8232 -- same reasoning as agent-review.yml: a manual run is matched by numeric account id, a workflow_run only for a same-repo PR (head repository id). The branch test only skips bot PRs.
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')) }} # NOSONAR:S8232 -- see the comment above
+    runs-on: ubuntu-latest
+    environment: agent-review
+    # The setup command (900 s) and the model run (1800 s) must fit, plus checkout and the CLI install.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      # OpenCode Go allows about 6 parallel calls per model.
+      max-parallel: 2
+      matrix:
+        include:
+          - id: correctness
+            focus: correctness of the change, with a failing command as proof
+          - id: tests
+            focus: does every new or changed test fail when the code it guards is broken
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # NOSONAR:S7631 -- the reviewer checks out PR code on purpose; the action runs it as another unix user with no key and no token (protected mode).
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || format('refs/pull/{0}/head', inputs.pr) }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - uses: tardigrde/opencode-pr-review@f106e5fc88612679ddf8d94842da012901c50436 # v1.4.0
+        with:
+          mode: protected
+          pr-number: ${{ inputs.pr }}
+          allowed-dispatchers: ${{ github.repository_owner_id }}
+          model: ${{ vars.OPENCODE_REVIEW_MODEL }}
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          reviewer-id: ${{ matrix.id }}
+          focus: ${{ matrix.focus }}
+          allow-shell: "true"
+          setup-command: npm ci --ignore-scripts
+          max-findings: 10
+          severity-threshold: medium
