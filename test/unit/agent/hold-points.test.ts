@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { type TFile } from "obsidian";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
+import { STOPPED_APPROVAL_REASON } from "../../../src/agent/tool-call-controller";
 import { held, text, tools } from "../../support/fake-gateway";
 import { persistedActionAuditEvents, wireUserTexts } from "../../support/agent-service-harness";
 import { assertTurnInvariants, expectPairedToolCalls, makeTurnHarness, type TurnHarness } from "../../support/hold-points";
@@ -438,5 +439,8 @@ describe("hold point: approval, calls that need no card or a remembered one", ()
     expect(h.vault.getAbstractFileByPath("note.md")).toBeNull();
     const events = await persistedActionAuditEvents(h.adapter, h.service);
     expect(decisions(events)).toContainEqual(["denied", "write"]);
+    // The saved record tells Stop from Deny: a reload shows "Stopped by you", not "Denied by you".
+    const stoppedReason = events.flatMap((event) => ("reason" in event && typeof event.reason === "string" ? [event.reason] : []));
+    expect(stoppedReason).toContain(STOPPED_APPROVAL_REASON);
   });
 });
