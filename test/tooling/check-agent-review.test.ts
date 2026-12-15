@@ -103,6 +103,12 @@ describe("review prompt (shared by the local and the CI reviewer)", () => {
     expect(text).toContain("Write ONLY this JSON to logs/delegate/review-7.json");
   });
 
+  it("does not ask for a PR-body witness or counts: CI writes them in the sticky comment", () => {
+    const text = buildReviewPrompt({ pr: "7", work: "/w", head: "abc", out: "o.json", focus: "x" });
+    expect(text).toContain("<!-- agentic-chat:numbers -->");
+    expect(text).toContain("do not report it");
+  });
+
   it("in CI mode points at a file, not at gh", () => {
     const text = buildReviewPrompt({ pr: "7", work: "/w", head: "abc", out: "o.json", focus: "x", ciPrFile: "logs/delegate/pr-7.md" });
     expect(text).toContain("logs/delegate/pr-7.md");

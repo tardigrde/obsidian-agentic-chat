@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the decision and the witness output. */
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -426,7 +426,19 @@ function changedFiles(base, cwd) {
     .filter(Boolean);
 }
 
+/**
+ * The result for the sticky numbers comment (scripts/numbers-comment.mjs): CI
+ * reads this file, so nobody types the witness result into the PR body.
+ */
+export function recordWitness(state, reason, block, dir = path.resolve("logs/witness/ci")) {
+  mkdirSync(dir, { recursive: true });
+  // The PR can carry its own file, a link or a folder at this path: replace it, never write through it.
+  rmSync(path.join(dir, "witness.json"), { recursive: true, force: true });
+  writeFileSync(path.join(dir, "witness.json"), `${JSON.stringify({ state, reason, ...(block ? { block } : {}) })}\n`);
+}
+
 function fail(message) {
+  recordWitness("FAIL", message);
   console.error(`witness: invalid PR evidence (${message})`);
   console.error(
     [
@@ -451,7 +463,30 @@ function fail(message) {
   process.exitCode = 1;
 }
 
+/** Record a crashed Witness job as FAIL (the sticky comment must not show "not finished"). Never throws. */
+export function recordCrash(error, dir) {
+  try {
+    recordWitness("FAIL", `the witness job crashed: ${error instanceof Error ? error.message : String(error)}`, undefined, dir);
+  } catch {
+    // The record path itself is blocked: the first error is the one to show.
+  }
+}
+
+/** Run the job; a crash is recorded as FAIL and then thrown again. */
+export function guarded(job, dir) {
+  try {
+    job();
+  } catch (error) {
+    recordCrash(error, dir);
+    throw error;
+  }
+}
+
 function main() {
+  guarded(run);
+}
+
+function run() {
   const labels = String(process.env.PR_LABELS ?? "")
     .split(",")
     .map((label) => label.trim())
@@ -477,11 +512,13 @@ function main() {
   if (decision.action === "refactor") {
     const refactor = checkRefactor({ base, cwd });
     console.log(`witness: ${OPT_OUT_LABEL} ${refactor.verdict} (${refactor.route}): ${refactor.reason}`);
+    recordWitness(refactor.verdict, `${OPT_OUT_LABEL} (${refactor.route}): ${refactor.reason}`);
     process.exitCode = refactor.verdict === "PASS" ? 0 : 1;
     return;
   }
   if (decision.action === "skip") {
     console.log(`witness: skipped (${decision.reason})`);
+    recordWitness("skipped", decision.reason);
     return;
   }
   if (decision.action === "fail") {
@@ -494,6 +531,7 @@ function main() {
     for (const result of removal.results) {
       console.log(`  ${result.ok ? "ok  " : "FAIL"} ${result.check} (${result.detail})`);
     }
+    recordWitness(removal.verdict, removal.results.map((result) => `${result.check} (${result.detail})`).join("; "));
     process.exitCode = removal.verdict === "PASS" ? 0 : 1;
     return;
   }
@@ -509,6 +547,7 @@ function main() {
     const proof = proveComputed({ tests: decision.tests, sources: decision.sources, run });
     if (proof.ok) {
       console.log(`witness: computed witness PASS (${proof.test}; reverted ${proof.sources.join(", ")})`);
+      recordWitness("PASS", "computed from the diff", formatWitnessBlock({ testFile: proof.test, sources: proof.sources }));
       return;
     }
     fail(`no test fails when the changed src/ files are reverted (tried ${proof.tried.length} combination(s)); add a test that fails without your change, or a witness block in the PR body`);
@@ -530,6 +569,11 @@ function main() {
   console.log(`witness: ${decision.spec.testFile} against ${base}`);
   const result = spawnSync(process.execPath, args, { stdio: "inherit" });
   process.exitCode = result.status ?? 1;
+  recordWitness(
+    process.exitCode === 0 ? "PASS" : "FAIL",
+    "declared in the PR body",
+    formatWitnessBlock({ testFile: decision.spec.testFile, sources: decision.spec.sources }),
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

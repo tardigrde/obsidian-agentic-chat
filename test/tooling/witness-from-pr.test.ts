@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,6 +14,9 @@ import {
   validateWitnessSpec,
   witnessDecision,
   formatWitnessBlock,
+  guarded,
+  recordCrash,
+  recordWitness,
   upsertWitnessBlock,
 } from "../../scripts/witness-from-pr.mjs";
 
@@ -333,6 +336,109 @@ describe("witness-from-pr", () => {
     });
     expect(missingBase.status).toBe(1);
     expect(missingBase.stderr).toContain("BASE_SHA");
+  });
+
+  it("writes the result the sticky numbers comment reads (logs/witness/ci/witness.json)", () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "witness-record-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo });
+      git("init");
+      git("config", "user.email", "witness@example.test");
+      git("config", "user.name", "Witness Test");
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      writeFileSync(path.join(repo, "src", "gone.ts"), "export const a = 1;\n");
+      git("add", ".");
+      git("commit", "-m", "base");
+      const base = git("rev-parse", "HEAD").toString().trim();
+      const recorded = () => JSON.parse(readFileSync(path.join(repo, "logs", "witness", "ci", "witness.json"), "utf8"));
+      const run = (body: string, baseSha = base) =>
+        spawnSync(process.execPath, [CLI], { cwd: repo, env: { ...process.env, PR_BODY: body, PR_LABELS: "", BASE_SHA: baseSha }, encoding: "utf8" });
+
+      expect(run("no block").status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "skipped" });
+
+      const invalid = run("<!-- witness\ntest: not-a-test\nsrc: src/x.ts\n-->");
+      expect(invalid.status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(recorded().reason).toContain("outside test/");
+
+      git("rm", "-q", "src/gone.ts");
+      git("commit", "-m", "remove");
+      expect(run("<!-- witness\nkind: removal\ngone: src/gone.ts\n-->").status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "PASS" });
+      expect(recorded().reason).toContain("gone: src/gone.ts");
+
+      // A pure refactor: the label proves it (no existing test changed).
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      writeFileSync(path.join(repo, "src", "other.ts"), "export const b = 1;\n");
+      writeFileSync(path.join(repo, ".git", "info", "exclude"), "logs/\n"); // the earlier runs left logs/witness/ci/witness.json
+      git("add", ".");
+      git("commit", "-m", "add");
+      const refactor = spawnSync(process.execPath, [CLI], { cwd: repo, env: { ...process.env, PR_BODY: "none", PR_LABELS: "no-behavior-change", BASE_SHA: base }, encoding: "utf8" });
+      expect(refactor.stderr + refactor.stdout).toContain("no-behavior-change PASS");
+      expect(refactor.status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "PASS" });
+      expect(recorded().reason).toContain("no-behavior-change");
+
+      // An unproven label (a change outside src/, test/, docs/) is recorded as FAIL, and so is a removal that did not happen.
+      writeFileSync(path.join(repo, "package.json"), "{}\n");
+      git("add", ".");
+      git("commit", "-m", "package");
+      const unproven = spawnSync(process.execPath, [CLI], { cwd: repo, env: { ...process.env, PR_BODY: "none", PR_LABELS: "no-behavior-change", BASE_SHA: base }, encoding: "utf8" });
+      expect(unproven.status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(run("<!-- witness\nkind: removal\ngone: src/other.ts\n-->").status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(recorded().reason).toContain("src/other.ts");
+
+      // A file, a link or a folder the PR left at the result path is replaced, not written through.
+      const target = path.join(repo, "logs", "witness", "ci", "witness.json");
+      rmSync(target);
+      mkdirSync(target);
+      writeFileSync(path.join(target, "witness.json"), JSON.stringify({ state: "PASS", reason: "planted" }));
+      expect(run("no block", "").status).toBe(1); // no BASE_SHA: fail() records
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(recorded().reason).not.toBe("planted");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("a crash is recorded as FAIL, and a blocked record path does not hide the crash", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "witness-crash-"));
+    try {
+      recordCrash(new Error("boom"), dir);
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toEqual({ state: "FAIL", reason: "the witness job crashed: boom" });
+      const blocked = path.join(dir, "blocked");
+      writeFileSync(blocked, "a file where the folder should be");
+      expect(() => recordCrash("late", path.join(blocked, "inner"))).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("guarded records a crash as FAIL and throws it again", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "witness-guarded-"));
+    try {
+      expect(() => guarded(() => { throw new Error("kaboom"); }, dir)).toThrow("kaboom");
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toMatchObject({ state: "FAIL", reason: expect.stringContaining("kaboom") });
+      expect(() => guarded(() => undefined, dir)).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("recordWitness keeps the generated block and omits it when there is none", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "witness-record-"));
+    try {
+      const block = formatWitnessBlock({ testFile: "test/a.test.ts", sources: ["src/a.ts"] });
+      recordWitness("PASS", "computed from the diff", block, dir);
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toEqual({ state: "PASS", reason: "computed from the diff", block });
+      recordWitness("FAIL", "no test fails", undefined, dir);
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toEqual({ state: "FAIL", reason: "no test fails" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("runs the verifier next to itself, not the one in the measured checkout", () => {

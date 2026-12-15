@@ -1,0 +1,87 @@
+name: Numbers
+
+# One sticky PR comment (<!-- agentic-chat:numbers -->) that CI rewrites on each
+# push: the test counts of every CI job and the witness result. Nobody types
+# these numbers in the PR body (factory v4, W2).
+#
+# workflow_run keeps the write token away from PR code: this workflow and its
+# script come from the default branch, and the artifacts of the PR run are only
+# parsed as JSON, never run. That also covers fork PRs.
+on:
+  workflow_run:
+    workflows: [CI, Witness]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  numbers:
+    # Only pull request runs have a comment to write.
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Two triggers (CI, Witness) per push: write one at a time.
+    concurrency:
+      group: numbers-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the trusted script (default branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Collect the artifacts of the latest CI and Witness runs at this head
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p numbers-artifacts
+          for workflow in ci.yml witness.yml; do
+            # Completed runs only: a run that is still going has no artifacts yet and would hide the last result.
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$HEAD_SHA" --event pull_request --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [[ -z "$run_id" ]]; then continue; fi
+            echo "$workflow=$run_id" >> "$GITHUB_OUTPUT"
+            # Each workflow supplies only its own artifacts: a PR can change ci.yml, so a forged
+            # "witness-block" from the CI run must never count. A missing artifact is not an error here.
+            if [[ "$workflow" == ci.yml ]]; then
+              gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'run-result-*' --pattern 'dogfood-scripted' || true
+            else
+              gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'witness-block' || true
+            fi
+          done
+
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          FROM_RUN: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+          number="$FROM_RUN"
+          if [[ -z "$number" ]]; then
+            # Fork PRs have no pull_requests entry on the run: ask by commit.
+            number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state == "open")][0].number // empty')
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Write the sticky comment
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ steps.collect.outputs['ci.yml'] && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, steps.collect.outputs['ci.yml']) || '' }}
+          WITNESS_URL: ${{ steps.collect.outputs['witness.yml'] && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, steps.collect.outputs['witness.yml']) || '' }}
+        run: node scripts/numbers-comment.mjs numbers-artifacts

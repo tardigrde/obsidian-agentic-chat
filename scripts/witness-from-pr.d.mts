@@ -42,3 +42,6 @@ export function checkRemoval(input: { base: string; spec: WitnessSpec; cwd?: str
 export function checkRefactor(input: { base: string; cwd?: string; bundle?: (dir: string) => string }): RefactorResult;
 export function computedTests(changedFiles: string[], root?: string): string[];
 export function proveComputed(input: { tests: string[]; sources: string[]; run: (test: string, sources: string[]) => number }): { ok: boolean; test?: string; sources?: string[]; tried: string[] };
+export function guarded(job: () => void, dir?: string): void;
+export function recordCrash(error: unknown, dir?: string): void;
+export function recordWitness(state: string, reason: string, block?: string, dir?: string): void;

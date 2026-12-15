@@ -51,6 +51,15 @@ byte-identical to the merge-base. A refactor that edits old tests
 and changes the bundle needs a witness. A PR that
 changes only tests, docs, or tooling skips the witness run.
 
+## The sticky numbers comment
+
+CI writes the test counts of every job and the witness result into one PR
+comment marked `<!-- agentic-chat:numbers -->`, and rewrites it on each push
+(`.github/workflows/numbers.yml`, `scripts/numbers-comment.mjs`). Nobody types
+those numbers in the PR body. The workflow runs from the default branch on
+`workflow_run`, so fork PRs get the comment too and PR code never holds the
+write token; it reads the uploaded artifacts as JSON only.
+
 ## Agent review
 
 After `ci` and `e2e` are green, run
