@@ -20,7 +20,7 @@
     "claim": "NONE",
     "bug": "A second send during the first send's preparation goes through, so the messages can swap order (A01-M9).",
     "path": "src/ui/chat-turn.ts",
-    "old": "if (service.isTurnInFlight() || this.preparing) {",
+    "old": "if (service.isTurnInFlight() || this.preparing !== null) {",
     "new": "if (service.isTurnInFlight()) {"
   },
   {
@@ -44,15 +44,15 @@
     "claim": "NONE",
     "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.preparing) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
-    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.preparing) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.preparing !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.preparing !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-preparing-sticks",
     "claim": "NONE",
     "bug": "The preparing flag is not cleared when the send is accepted, so a queued message never flushes during the turn.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        this.preparing = false;\n        // The retry snapshot",
+    "old": "        if (owner && this.preparing === owner) this.preparing = null;\n        // The retry snapshot",
     "new": "        // The retry snapshot"
   },
   {
