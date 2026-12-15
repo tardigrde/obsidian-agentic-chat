@@ -548,7 +548,7 @@ describe("agentic-chat next-level dogfood", function () {
     // the running turn, and the scripted model is one reply behind for every later
     // turn. Wait for this turn's last message first.
     await browser.waitUntil(async () => (await transcriptText()).includes("Chaos settings denied risky tools cleanly."), {
-      timeout: 10_000,
+      timeout: TURN_TIMEOUT_MS,
       timeoutMsg: "the chaos turn's final message did not appear",
     });
     expect(await noteExists("Generated/Denied Should Not Exist.md")).toBe(false);
