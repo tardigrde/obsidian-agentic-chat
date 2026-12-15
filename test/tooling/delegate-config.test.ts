@@ -167,6 +167,13 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
     }
   });
 
+  it("lets a worker run a command with a path (OpenCode turns a backslash into a slash, so a backslash rule denied them all)", () => {
+    const work = delegatePermissions({ mode: "work", main: "/home/u/repo", edit: "/home/u/repo-worktrees/w1", scope: "tooling" });
+    expect(decide(work, "shell", "npx vitest run --config config/vitest.config.ts test/unit/a.test.ts")).toBe("allow");
+    expect(wildcardMatch("*\\*", "ls src/a.ts")).toBe(true);
+    expect(work.filter((rule) => rule.action === "shell" && rule.resource.includes("\\")).map((rule) => rule.resource)).toEqual([]);
+  });
+
   it("may build and test, but not commit, push, fetch the web or write past the edit rule", () => {
     for (const command of ["npx vitest run test/unit/a.test.ts", "npm run verify -- change test/unit/a.test.ts", "npx tsc --noEmit -p .", "npx tsc --noEmit", "npm run lint", "git diff", "git status"]) {
       expect(decide(work, "shell", command), command).toBe("allow");

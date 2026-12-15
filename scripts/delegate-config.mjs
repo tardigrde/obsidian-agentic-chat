@@ -102,7 +102,8 @@ const SHELL_DENY = ["*>*", "*--no-index*", "*--output*", "*--outFile*", "*--outD
  * command and process substitution, and a newline. Plus write flags in any
  * spelling (TypeScript options ignore case).
  */
-const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<(*", "*>(*", "*\n*", "*\r*", "*--out*", "*--OUT*", "*--Out*", "* -o=*", "*--output-file*", "*'*", "*\"*", "*\\*"];
+const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<(*", "*>(*", "*\n*", "*\r*", "*--out*", "*--OUT*", "*--Out*", "* -o=*", "*--output-file*", "*'*", "*\"*"];
+// Never a backslash in a pattern: OpenCode turns it into a slash, so "*\\*" denied every command with a path (2026-12-15).
 
 /** A worker also type-checks and lints. Commit, push and add stay denied: the lead commits. */
 // Exact commands only: tsc and eslint have many flags that write files (any case, --cache-location, ...).
@@ -206,10 +207,14 @@ export const SANDBOX_CONTROLS = [
 ];
 
 /**
- * Matches an OpenCode V2 wildcard: `*` is any run of characters, `?` one
- * character, and a pattern ending in " *" also matches the bare command.
+ * Matches an OpenCode V2 wildcard (its matcher in OpenCode 2.5.1): every
+ * backslash becomes a slash in the pattern and the value first, `*` is any
+ * run of characters, `?` one character, and a pattern ending in " *" also
+ * matches the bare command.
  */
-export function wildcardMatch(pattern, value) {
+export function wildcardMatch(rawPattern, rawValue) {
+  const pattern = rawPattern.replaceAll("\\", "/");
+  const value = rawValue.replaceAll("\\", "/");
   if (pattern.endsWith(" *") && value === pattern.slice(0, -2)) return true;
   const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[\\s\\S]*").replace(/\?/g, "[\\s\\S]");
   return new RegExp(`^${source}$`).test(value);
