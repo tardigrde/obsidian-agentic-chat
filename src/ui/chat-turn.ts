@@ -211,13 +211,13 @@ export class ChatTurn {
     try {
       try {
         await this.deps.service().truncateMessages(index);
+        this.deps.renderTranscript(this.deps.service().getMessages());
       } catch (error) {
-        // A failed session rewrite must not silently swallow the edit.
+        // A failed session rewrite or re-render must not silently swallow the edit.
         this.deps.renderErrorMessage(errorMessage(error));
         this.restoreUnsentText(this.deps.activeTab(), text);
         return;
       }
-      this.deps.renderTranscript(this.deps.service().getMessages());
       await this.deps.sendPrompt(text);
     } finally {
       if (prep.owner === hold) prep.owner = null;

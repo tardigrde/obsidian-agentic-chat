@@ -33,6 +33,7 @@ function harness(opts: Opts = {}) {
   let streaming = opts.streaming ?? false;
   const renderOutgoingUserMessage = vi.fn();
   const renderErrorMessage = vi.fn();
+  const renderTranscript = vi.fn();
   const statusTexts: string[] = [];
   let live = opts.live ?? true;
   const service = {
@@ -80,7 +81,7 @@ function harness(opts: Opts = {}) {
     sendPrompt: async (text: string) => holder.turn?.sendPrompt(text),
     renderErrorMessage,
     renderOutgoingUserMessage,
-    renderTranscript: vi.fn(),
+    renderTranscript,
     showServiceError: vi.fn(),
     scrollToBottom: vi.fn(),
     renderChips: vi.fn(),
@@ -88,7 +89,7 @@ function harness(opts: Opts = {}) {
   } as unknown as ChatTurnDeps;
   const turn = new ChatTurn(deps);
   holder.turn = turn;
-  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; } };
+  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderTranscript, renderOutgoingUserMessage, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; } };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -122,11 +123,22 @@ describe("ChatTurn: a blocked edit-resend", () => {
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
   });
 
-  it("rewinds and sends when nothing blocks", async () => {
-    const h = harness();
+  it("rewinds, shows the shortened transcript and sends when nothing blocks", async () => {
+    const kept = [userMessage("kept")];
+    const h = harness({ messages: kept });
     await h.turn.editAndResend(1, "edited");
     expect(h.service.truncateMessages).toHaveBeenCalledWith(1);
+    expect(h.renderTranscript).toHaveBeenCalledWith(kept);
     expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the edited text when showing the shortened transcript fails", async () => {
+    const h = harness();
+    h.renderTranscript.mockImplementationOnce(() => { throw new Error("render failed"); });
+    await h.turn.editAndResend(1, "edited");
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("render failed");
+    expect(h.input.value).toBe("edited");
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
   });
 });
 
