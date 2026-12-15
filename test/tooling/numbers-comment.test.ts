@@ -132,6 +132,14 @@ describe("numbers comment", () => {
       writeFileSync(path.join(dir, "outside.json"), JSON.stringify({ state: "PASS" }));
       symlinkSync(path.join(dir, "outside.json"), path.join(dir, "witness-block", "witness.json"));
       expect(readWitness(dir)).toBeNull();
+      // The folder itself is a link to somewhere else.
+      const outside = mkdtempSync(path.join(tmpdir(), "outside-"));
+      writeFileSync(path.join(outside, "witness.json"), JSON.stringify({ state: "PASS" }));
+      const second = mkdtempSync(path.join(tmpdir(), "numbers-"));
+      symlinkSync(outside, path.join(second, "witness-block"));
+      expect(readWitness(second)).toBeNull();
+      rmSync(outside, { recursive: true, force: true });
+      rmSync(second, { recursive: true, force: true });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -253,7 +261,7 @@ describe("numbers workflow contract", () => {
     expect(numbers).toContain("--pattern 'witness-block' ||");
     expect(numbers).not.toMatch(/--pattern 'run-result-\*' --pattern 'witness-block'/);
     expect(numbers).toContain("--status completed");
-    expect(witness).toContain("rm -f pr/logs/witness/ci/witness.json");
+    expect(witness).toContain("rm -rf pr/logs/witness/ci/witness.json");
     expect(ci).toContain("name: run-result-ci");
     expect(ci).toContain("name: run-result-e2e-");
   });
@@ -268,6 +276,14 @@ describe("numbers workflow structure", () => {
   const steps = numbers.jobs.numbers.steps;
   const step = (id: string) => steps.find((s) => s.id === id) as Step;
   const pinned = /@[0-9a-f]{40}\b/;
+
+  it("runs when CI or Witness completes", () => {
+    const raw = loadYaml(readFileSync(".github/workflows/numbers.yml", "utf8")) as { on: { workflow_run: { workflows: string[]; types: string[] } } };
+    expect(raw.on.workflow_run).toEqual({ workflows: ["CI", "Witness"], types: ["completed"] });
+    const order = steps.map((s) => s.id ?? s.name ?? s.uses);
+    expect(order.indexOf("collect")).toBeLessThan(order.indexOf("pr"));
+    expect(order.indexOf("pr")).toBeLessThan(steps.findIndex((s) => s.run?.includes("numbers-comment.mjs")));
+  });
 
   it("has the permissions and guards of the write job, and nothing more", () => {
     expect(numbers.permissions).toEqual({ contents: "read", actions: "read", "pull-requests": "write", issues: "write" });
@@ -327,7 +343,7 @@ describe("numbers workflow structure", () => {
     expect(list[upload].uses).toMatch(pinned);
     expect(list[upload].with).toMatchObject({ path: "pr/logs/witness/ci/witness.json", "if-no-files-found": "ignore" });
     // Before anything runs, a result file that came with the PR is removed.
-    const drop = list.findIndex((s) => s.run?.includes("rm -f pr/logs/witness/ci/witness.json"));
+    const drop = list.findIndex((s) => s.run?.includes("rm -rf pr/logs/witness/ci/witness.json"));
     expect(drop).toBeGreaterThan(-1);
     expect(drop).toBeLessThan(ran);
   });

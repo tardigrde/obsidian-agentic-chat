@@ -432,6 +432,8 @@ function changedFiles(base, cwd) {
  */
 export function recordWitness(state, reason, block, dir = path.resolve("logs/witness/ci")) {
   mkdirSync(dir, { recursive: true });
+  // The PR can carry its own file, a link or a folder at this path: replace it, never write through it.
+  rmSync(path.join(dir, "witness.json"), { recursive: true, force: true });
   writeFileSync(path.join(dir, "witness.json"), `${JSON.stringify({ state, reason, ...(block ? { block } : {}) })}\n`);
 }
 
@@ -470,13 +472,18 @@ export function recordCrash(error, dir) {
   }
 }
 
-function main() {
+/** Run the job; a crash is recorded as FAIL and then thrown again. */
+export function guarded(job, dir) {
   try {
-    run();
+    job();
   } catch (error) {
-    recordCrash(error);
+    recordCrash(error, dir);
     throw error;
   }
+}
+
+function main() {
+  guarded(run);
 }
 
 function run() {

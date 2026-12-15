@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the comment or the dry-run result. */
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
@@ -197,6 +197,9 @@ export function upsertComment({ repo, pr, body, run = gh }) {
 export function readWitness(dir) {
   const file = path.join(dir, "witness-block", "witness.json");
   if (!existsSync(file) || lstatSync(file).isSymbolicLink()) return null;
+  // A link higher up (the witness-block folder itself) must not lead out of the artifact folder either.
+  const root = realpathSync(dir);
+  if (!realpathSync(file).startsWith(root + path.sep)) return null;
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {

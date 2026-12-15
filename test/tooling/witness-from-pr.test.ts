@@ -14,6 +14,7 @@ import {
   validateWitnessSpec,
   witnessDecision,
   formatWitnessBlock,
+  guarded,
   recordCrash,
   recordWitness,
   upsertWitnessBlock,
@@ -378,6 +379,26 @@ describe("witness-from-pr", () => {
       expect(refactor.status).toBe(0);
       expect(recorded()).toMatchObject({ state: "PASS" });
       expect(recorded().reason).toContain("no-behavior-change");
+
+      // An unproven label (a change outside src/, test/, docs/) is recorded as FAIL, and so is a removal that did not happen.
+      writeFileSync(path.join(repo, "package.json"), "{}\n");
+      git("add", ".");
+      git("commit", "-m", "package");
+      const unproven = spawnSync(process.execPath, [CLI], { cwd: repo, env: { ...process.env, PR_BODY: "none", PR_LABELS: "no-behavior-change", BASE_SHA: base }, encoding: "utf8" });
+      expect(unproven.status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(run("<!-- witness\nkind: removal\ngone: src/other.ts\n-->").status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(recorded().reason).toContain("src/other.ts");
+
+      // A file, a link or a folder the PR left at the result path is replaced, not written through.
+      const target = path.join(repo, "logs", "witness", "ci", "witness.json");
+      rmSync(target);
+      mkdirSync(target);
+      writeFileSync(path.join(target, "witness.json"), JSON.stringify({ state: "PASS", reason: "planted" }));
+      expect(run("no block", "").status).toBe(1); // no BASE_SHA: fail() records
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(recorded().reason).not.toBe("planted");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -391,6 +412,17 @@ describe("witness-from-pr", () => {
       const blocked = path.join(dir, "blocked");
       writeFileSync(blocked, "a file where the folder should be");
       expect(() => recordCrash("late", path.join(blocked, "inner"))).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("guarded records a crash as FAIL and throws it again", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "witness-guarded-"));
+    try {
+      expect(() => guarded(() => { throw new Error("kaboom"); }, dir)).toThrow("kaboom");
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toMatchObject({ state: "FAIL", reason: expect.stringContaining("kaboom") });
+      expect(() => guarded(() => undefined, dir)).not.toThrow();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

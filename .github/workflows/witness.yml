@@ -48,7 +48,7 @@ jobs:
 
       # The PR could carry its own result file: only this run may write one.
       - name: Drop a result file that came with the PR
-        run: rm -f pr/logs/witness/ci/witness.json
+        run: rm -rf pr/logs/witness/ci/witness.json
 
       - name: Install dependencies
         working-directory: pr
