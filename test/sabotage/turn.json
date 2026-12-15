@@ -60,8 +60,8 @@
     "claim": "NONE",
     "bug": "An edit-resend whose rewind fails drops the edited text from the composer.",
     "path": "src/ui/chat-turn.ts",
-    "old": "      this.deps.renderErrorMessage(errorMessage(error));\n      this.restoreUnsentText(this.deps.activeTab(), text);\n      return;",
-    "new": "      this.deps.renderErrorMessage(errorMessage(error));\n      return;"
+    "old": "        this.deps.renderErrorMessage(errorMessage(error));\n        this.restoreUnsentText(this.deps.activeTab(), text);\n        return;",
+    "new": "        this.deps.renderErrorMessage(errorMessage(error));\n        return;"
   },
   {
     "id": "TURN-steer-clears-send-guard",
