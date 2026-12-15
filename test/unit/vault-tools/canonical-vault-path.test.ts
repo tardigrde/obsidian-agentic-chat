@@ -24,8 +24,14 @@ describe("canonicalVaultPath", () => {
     ["empty", "", ""],
     ["root", "/", ""],
     ["case is kept", "PRIVATE/Secret.md", "PRIVATE/Secret.md"],
-    ["outer spaces are kept", " Private/secret.md ", " Private/secret.md "],
-    ["a segment of three dots is kept", "Notes/.../Private/secret.md", "Notes/.../Private/secret.md"],
+    ["a leading space is kept", " Private/secret.md", " Private/secret.md"],
+    // A08-M7: Windows drops a trailing dot or space of each segment.
+    ["a trailing dot of a folder is dropped", "Private./secret.md", "Private/secret.md"],
+    ["a trailing space of a folder is dropped", "Private /secret.md", "Private/secret.md"],
+    ["a trailing dot and space of the file name is dropped", "Private/secret.md. ", "Private/secret.md"],
+    ["several trailing dots are dropped", ".obsidian.../plugins/x.json", ".obsidian/plugins/x.json"],
+    ["a segment of only dots is no name", "Notes/.../Private/secret.md", "Notes/Private/secret.md"],
+    ["a leading dot is part of the name", ".git/config", ".git/config"],
     ["a compatibility character is kept (NFC, not NFKC)", "ﬁle/secret.md", "ﬁle/secret.md"],
     // Today a .. segment is dropped, not resolved: Notes/../Private/x.md reads as Notes/Private/x.md.
     ["a .. segment is dropped", "Notes/../Private/secret.md", "Notes/Private/secret.md"],

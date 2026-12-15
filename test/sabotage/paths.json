@@ -1,0 +1,50 @@
+[
+  {
+    "id": "PATH-trailing-dot-space",
+    "claim": "NONE",
+    "bug": "A folder spelled with a trailing dot or space (Windows) is no longer matched by an ignore or private rule, so Private./secret.md is readable (A08-M7).",
+    "path": "src/vault/path.ts",
+    "old": "    const segment = raw.replace(/[. ]+$/, \"\");",
+    "new": "    const segment = raw;"
+  },
+  {
+    "id": "PATH-rule-spelling-heal",
+    "claim": "NONE",
+    "bug": "A rule typed as ./Private/ or Notes//Private/ never matches again, so the user believes a folder is hidden that is not (A12-M3).",
+    "path": "src/vault/ignore.ts",
+    "old": "  return rule.replace(/^(?:\\.\\/)+/, \"\").replace(/\\/{2,}/g, \"/\");",
+    "new": "  return rule;"
+  },
+  {
+    "id": "PATH-validator-backslash",
+    "claim": "NONE",
+    "bug": "The Ignored-paths setting saves a rule with a backslash that can never match (A12-M3).",
+    "path": "src/settings-validation.ts",
+    "old": "    if (glob.includes(\"\\\\\")) {",
+    "new": "    if (false && glob.includes(\"\\\\\")) {"
+  },
+  {
+    "id": "PATH-approval-exact-lookup",
+    "claim": "APPR-2",
+    "bug": "The approval card looks up the exact spelling, so a write to an NFD path over an NFC note previews as Create and a delete previews +0 -0 (A02-M6).",
+    "path": "src/ui/approval-card.ts",
+    "old": "const file = findVaultEntry(this.app, normalizeVaultPath(path));",
+    "new": "const file = this.app.vault.getAbstractFileByPath(normalizeVaultPath(path));"
+  },
+  {
+    "id": "PATH-link-exact-lookup",
+    "claim": "NONE",
+    "bug": "A chat link with an NFD folder or note path is not found, so a folder link shows Not found or creates a note (A02-M12).",
+    "path": "src/ui/vault-open.ts",
+    "old": "const entry = findVaultEntry(app, linkpath);",
+    "new": "const entry = app.vault.getAbstractFileByPath(linkpath);"
+  },
+  {
+    "id": "PATH-mention-nfc",
+    "claim": "NONE",
+    "bug": "The @ menu compares bytes, so a composed query misses a decomposed file name (A01-M16).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "  return text.normalize(\"NFC\").toLowerCase().indexOf(query.normalize(\"NFC\").toLowerCase());",
+    "new": "  return text.toLowerCase().indexOf(query.toLowerCase());"
+  }
+]

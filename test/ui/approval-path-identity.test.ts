@@ -9,12 +9,11 @@ import { shownNotices } from "./support/obsidian-dom";
  * G1 (vault path identity), UI rows. The vault stores NFC paths; the model may
  * send the NFD spelling. The tool layer heals this (findVaultEntry,
  * findVaultFile), so the approval card must preview the exact change (APPR-2)
- * and the step links must open the real entry. Today the card and the links
- * look up the exact spelling only.
+ * and the step links must open the real entry. Both go through findVaultEntry.
  *
- * Known bugs (`it.fails`, finding id first; each flips to `it` in the PR that
- * fixes it). A04-M9, A05-M2 and A08-M2 are the same cause as A02-M6 and have no
- * rows of their own.
+ * The rows of fixed bugs carry the finding id first; they were `it.fails` rows
+ * until the fix. A04-M9, A05-M2 and A08-M2 are the same cause as A02-M6 and have
+ * no rows of their own.
  */
 
 const NOTE_NFC = "Notes/Café.md";
@@ -58,8 +57,8 @@ describe("G1 today: the exact spelling previews the real change", () => {
   });
 });
 
-describe("G1 known bugs: approval preview with an NFD path to an NFC note", () => {
-  it.fails("A02-M6: write previews an edit of the existing note, not a create", async () => {
+describe("G1 fixed: approval preview with an NFD path to an NFC note", () => {
+  it("A02-M6: write previews an edit of the existing note, not a create", async () => {
     const app = fakeApp();
     await seedFile(app, NOTE_NFC, "old line\nsecond line");
     ask(app, "write", { path: NOTE_NFD, content: "new line\nsecond line" });
@@ -68,7 +67,7 @@ describe("G1 known bugs: approval preview with an NFD path to an NFC note", () =
     expect(summaries()).toEqual(["+1 −1"]);
   });
 
-  it.fails("A02-M6: delete previews the real contents, not +0 −0", async () => {
+  it("A02-M6: delete previews the real contents, not +0 −0", async () => {
     const app = fakeApp();
     await seedFile(app, NOTE_NFC, "old line\nsecond line");
     ask(app, "delete", { path: NOTE_NFD });
@@ -77,7 +76,7 @@ describe("G1 known bugs: approval preview with an NFD path to an NFC note", () =
     expect(summaries()).toEqual(["+0 −2"]);
   });
 
-  it.fails("A02-M6: edit previews the exact diff, not the raw arguments", async () => {
+  it("A02-M6: edit previews the exact diff, not the raw arguments", async () => {
     const app = fakeApp();
     await seedFile(app, NOTE_NFC, "old line\nsecond line");
     ask(app, "edit", { path: NOTE_NFD, edits: [{ oldText: "old line", newText: "new line" }] });
@@ -87,8 +86,8 @@ describe("G1 known bugs: approval preview with an NFD path to an NFC note", () =
   });
 });
 
-describe("G1 known bugs: step links and chips with NFD paths", () => {
-  it.fails("A02-M12: an NFD folder path is still a folder, not a note link", async () => {
+describe("G1 fixed: step links and chips with NFD paths", () => {
+  it("A02-M12: an NFD folder path is still a folder, not a note link", async () => {
     const app = fakeApp();
     await seedFile(app, `${FOLDER_NFC}/inside.md`);
     expect(FOLDER_NFD).not.toBe(FOLDER_NFC);
@@ -98,7 +97,7 @@ describe("G1 known bugs: step links and chips with NFD paths", () => {
     expect(app.workspace.opened).toEqual([]);
   });
 
-  it.fails("A02-M12: an NFD note path opens the NFC note", async () => {
+  it("A02-M12: an NFD note path opens the NFC note", async () => {
     const app = fakeApp();
     await seedFile(app, NOTE_NFC, "x");
     openVaultPath(app.app, NOTE_NFD);

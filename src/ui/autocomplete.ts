@@ -97,7 +97,8 @@ export function detectQuery(text: string, caret: number): AcQuery | null {
 /** Position of `query` in `text` (case-insensitive); -1 when absent. Lower = earlier = better. */
 function matchScore(query: string, text: string): number {
   if (!query) return 0;
-  return text.toLowerCase().indexOf(query.toLowerCase());
+  // NFC on both sides: a name stored decomposed (macOS) must match a composed query.
+  return text.normalize("NFC").toLowerCase().indexOf(query.normalize("NFC").toLowerCase());
 }
 
 interface Scored<T> {

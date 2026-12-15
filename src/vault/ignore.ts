@@ -51,8 +51,10 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
   const seen = new Set<string>();
   const healed: string[] = [];
   for (const raw of patterns) {
-    const trimmed = raw.normalize("NFC").trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
+    const typed = raw.normalize("NFC").trim();
+    if (!typed || typed.startsWith("#")) continue;
+    const trimmed = healRuleSpelling(typed);
+    if (!trimmed) continue;
     if (trimmed.length > MAX_VAULT_IGNORE_LENGTH) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
@@ -88,6 +90,15 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
     const normalized = canonicalVaultPath(path);
     return singles.some((re) => matchesAsPathOrFolder(re, normalized));
   };
+}
+
+/**
+ * A rule typed as `./Private/` or `Notes//Private/` names the same folder as `Private/`
+ * and `Notes/Private/`: the subject path is collapsed the same way
+ * (see canonicalVaultPath), and a leading `/` still anchors the rule.
+ */
+function healRuleSpelling(rule: string): string {
+  return rule.replace(/^(?:\.\/)+/, "").replace(/\/{2,}/g, "/");
 }
 
 /** A folder-contents pattern ends in `/**`: the folder itself must match too, not only its children. */
