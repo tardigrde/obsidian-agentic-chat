@@ -15,6 +15,15 @@ interface AdapterFault {
 export class FakeAdapter {
   readonly files = new Map<string, string>();
   readonly folders = new Set<string>();
+  /**
+   * Desktop Obsidian refuses to rename onto an existing file (measured in
+   * test/e2e/specs/vault-semantics.e2e.ts). `DataAdapter` does not promise
+   * either way, so a test may opt in to an adapter that overwrites.
+   */
+  renameOverwrites = false;
+  /** mtime per file: stable between writes, like a real file system. */
+  private readonly mtimes = new Map<string, number>();
+  private clock = 1_000;
   private readonly faults = new Map<string, AdapterFault[]>();
 
   constructor(initialFiles: Record<string, string> = {}) {
@@ -61,14 +70,22 @@ export class FakeAdapter {
     if (fault.error) throw fault.error;
   }
 
+  private touch(path: string): void {
+    this.clock += 1;
+    this.mtimes.set(path, this.clock);
+  }
+
   async write(path: string, data: string): Promise<void> {
     await this.applyFault("write", path);
     this.files.set(path, data);
+    this.touch(path);
   }
 
+  /** Like Obsidian: append creates a missing file. */
   async append(path: string, data: string): Promise<void> {
     await this.applyFault("append", path);
     this.files.set(path, (this.files.get(path) ?? "") + data);
+    this.touch(path);
   }
 
   async read(path: string): Promise<string> {
@@ -82,13 +99,17 @@ export class FakeAdapter {
     return this.files.has(path) || this.folders.has(path);
   }
 
+  /** Like Obsidian: creates missing parents; an existing folder is fine. */
   async mkdir(path: string): Promise<void> {
-    this.folders.add(path);
+    const parts = path.split("/");
+    for (let index = 1; index <= parts.length; index += 1) this.folders.add(parts.slice(0, index).join("/"));
   }
 
+  /** Like Obsidian: removing a missing file throws. */
   async remove(path: string): Promise<void> {
+    if (!this.files.has(path)) throw new Error(`ENOENT: no such file or directory, unlink '${path}'`);
     this.files.delete(path);
-    this.folders.delete(path);
+    this.mtimes.delete(path);
   }
 
   /** Obsidian's vault trash: moves a file to `.trash/<file name>`. */
@@ -99,11 +120,16 @@ export class FakeAdapter {
     this.files.delete(path);
   }
 
+  /** Like Obsidian: a missing source or an existing destination throws. */
   async rename(oldPath: string, newPath: string): Promise<void> {
+    if (!this.files.has(oldPath) && !this.folders.has(oldPath)) throw new Error(`Not found: ${oldPath}`);
+    if (this.folders.has(newPath) || (this.files.has(newPath) && !this.renameOverwrites)) throw new Error(`Destination file already exists: ${newPath}`);
     const content = this.files.get(oldPath);
     if (content !== undefined) {
       this.files.set(newPath, content);
       this.files.delete(oldPath);
+      this.mtimes.set(newPath, this.mtimes.get(oldPath) ?? this.clock);
+      this.mtimes.delete(oldPath);
       return;
     }
     if (this.folders.has(oldPath)) {
@@ -113,19 +139,19 @@ export class FakeAdapter {
     throw new Error(`Not found: ${oldPath}`);
   }
 
+  /** Like Obsidian: direct children only, as full paths. */
   async list(path: string): Promise<{ files: string[]; folders: string[] }> {
     const prefix = path ? `${path}/` : "";
-    const files = [...this.files.keys()].filter((file) => file.startsWith(prefix));
-    const folders = [...this.folders].filter((folder) => folder.startsWith(prefix));
-    return { files, folders };
+    const direct = (entry: string) => entry.startsWith(prefix) && !entry.slice(prefix.length).includes("/") && entry.length > prefix.length;
+    return { files: [...this.files.keys()].filter(direct), folders: [...this.folders].filter(direct) };
   }
 
   async stat(
     path: string,
   ): Promise<{ type: "file" | "folder"; ctime: number; mtime: number; size: number } | null> {
     const content = this.files.get(path);
-    if (content !== undefined) return { type: "file", ctime: 0, mtime: Date.now(), size: content.length };
-    if (this.folders.has(path)) return { type: "folder", ctime: 0, mtime: Date.now(), size: 0 };
+    if (content !== undefined) return { type: "file", ctime: 0, mtime: this.mtimes.get(path) ?? 0, size: content.length };
+    if (this.folders.has(path)) return { type: "folder", ctime: 0, mtime: 0, size: 0 };
     return null;
   }
 

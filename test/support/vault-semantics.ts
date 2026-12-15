@@ -28,6 +28,11 @@ export interface SemanticsVault {
     read(path: string): Promise<string>;
     exists(path: string): Promise<boolean>;
     mkdir(path: string): Promise<void>;
+    append(path: string, content: string): Promise<void>;
+    remove(path: string): Promise<void>;
+    rename(from: string, to: string): Promise<void>;
+    list(path: string): Promise<{ files: string[]; folders: string[] }>;
+    stat(path: string): Promise<{ type: string; mtime: number; size: number } | null>;
   };
 }
 
@@ -37,9 +42,102 @@ export interface SemanticsCase {
   name: string;
   run: SemanticsRun;
   expected: unknown;
+  /** Adapter methods the case calls beyond read, write, exists, mkdir and list; a fake without them does not run it. */
+  needs?: string[];
 }
 
 export const VAULT_SEMANTICS: SemanticsCase[] = [
+  {
+    name: "adapter: remove, read and rename of a missing path",
+    needs: ["remove"],
+    run: async (vault, _parseYaml, dir) => {
+      await vault.adapter.mkdir(dir);
+      const outcome = async (action: () => Promise<unknown>) => {
+        try {
+          await action();
+          return "ok";
+        } catch {
+          return "threw";
+        }
+      };
+      return {
+        remove: await outcome(() => vault.adapter.remove(`${dir}/missing.md`)),
+        read: await outcome(() => vault.adapter.read(`${dir}/missing.md`)),
+        rename: await outcome(() => vault.adapter.rename(`${dir}/missing.md`, `${dir}/other.md`)),
+      };
+    },
+    expected: { remove: "threw", read: "threw", rename: "threw" },
+  },
+  {
+    name: "adapter: append to a missing file, rename onto an existing file",
+    needs: ["append"],
+    run: async (vault, _parseYaml, dir) => {
+      await vault.adapter.mkdir(dir);
+      let append = "ok";
+      try {
+        await vault.adapter.append(`${dir}/new.md`, "x");
+      } catch {
+        append = "threw";
+      }
+      await vault.adapter.write(`${dir}/a.md`, "A");
+      await vault.adapter.write(`${dir}/b.md`, "B");
+      let rename = "ok";
+      try {
+        await vault.adapter.rename(`${dir}/a.md`, `${dir}/b.md`);
+      } catch {
+        rename = "threw";
+      }
+      return {
+        append,
+        appended: (await vault.adapter.exists(`${dir}/new.md`)) ? await vault.adapter.read(`${dir}/new.md`) : null,
+        rename,
+        a: (await vault.adapter.exists(`${dir}/a.md`)) ? await vault.adapter.read(`${dir}/a.md`) : null,
+        b: await vault.adapter.read(`${dir}/b.md`),
+      };
+    },
+    expected: { append: "ok", appended: "x", rename: "threw", a: "A", b: "B" },
+  },
+  {
+    name: "adapter: list gives direct children only, as full paths",
+    run: async (vault, _parseYaml, dir) => {
+      await vault.adapter.mkdir(`${dir}/sub/deep`);
+      await vault.adapter.write(`${dir}/top.md`, "t");
+      await vault.adapter.write(`${dir}/sub/inner.md`, "i");
+      await vault.adapter.write(`${dir}/sub/deep/d.md`, "d");
+      const listed = await vault.adapter.list(dir);
+      const relative = (paths: string[]) => paths.map((entry) => entry.slice(dir.length + 1)).sort();
+      return { files: relative(listed.files), folders: relative(listed.folders), nestedMkdir: await vault.adapter.exists(`${dir}/sub/deep`) };
+    },
+    expected: { files: ["top.md"], folders: ["sub"], nestedMkdir: true },
+  },
+  {
+    name: "adapter: mkdir of an existing folder; stat is stable and changes after a write",
+    needs: ["stat"],
+    run: async (vault, _parseYaml, dir) => {
+      await vault.adapter.mkdir(dir);
+      let mkdirAgain = "ok";
+      try {
+        await vault.adapter.mkdir(dir);
+      } catch {
+        mkdirAgain = "threw";
+      }
+      await vault.adapter.write(`${dir}/s.md`, "ab");
+      const first = await vault.adapter.stat(`${dir}/s.md`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const second = await vault.adapter.stat(`${dir}/s.md`);
+      await vault.adapter.write(`${dir}/s.md`, "abcd");
+      const third = await vault.adapter.stat(`${dir}/s.md`);
+      return {
+        mkdirAgain,
+        type: first?.type,
+        stable: first?.mtime === second?.mtime,
+        newerAfterWrite: (third?.mtime ?? 0) > (first?.mtime ?? 0),
+        size: third?.size,
+        missing: await vault.adapter.stat(`${dir}/none.md`),
+      };
+    },
+    expected: { mkdirAgain: "ok", type: "file", stable: true, newerAfterWrite: true, size: 4, missing: null },
+  },
   {
     name: "create on an existing path fails and keeps the first content",
     run: async (vault, _parseYaml, dir) => {
