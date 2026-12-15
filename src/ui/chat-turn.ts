@@ -196,6 +196,7 @@ export class ChatTurn {
     } catch (error) {
       // A failed session rewrite must not silently swallow the edit.
       this.deps.renderErrorMessage(errorMessage(error));
+      this.restoreUnsentText(this.deps.activeTab(), text);
       return;
     }
     this.deps.renderTranscript(this.deps.service().getMessages());
@@ -345,12 +346,12 @@ export class ChatTurn {
     let sessionToken = service.getSessionToken();
     const messages = service.getMessages();
     const lastTurn = lastUserTurn(messages);
-    // The last user turn of the transcript is what the model got; the snapshot is only the
-    // fallback when the transcript has none.
-    const prompt = lastTurn?.text ?? state.lastSentPrompt;
+    const prompt = state.lastSentPrompt ?? lastTurn?.text;
     if (!prompt) return;
+    // Pair images with the text they were sent with: a stale lastSentPrompt
+    // from a blocked send must not pick up an older turn's images.
     const images = lastTurn?.text === prompt ? lastTurn.images : [];
-    const display = state.lastSentPrompt === prompt ? (state.lastSentDisplay ?? stripContextPreamble(prompt)) : stripContextPreamble(prompt);
+    const display = state.lastSentDisplay ?? stripContextPreamble(prompt);
     // A failed turn is replaced, not repeated: drop only the trailing failed
     // assistant reply (if any) and continue from the kept user message and tool
     // results, so the model sees the prompt once. Only when it is the turn

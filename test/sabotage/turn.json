@@ -12,8 +12,8 @@
     "claim": "NONE",
     "bug": "An edit-resend that cannot start (no key, spend cap) still rewinds the conversation first (A01-M6).",
     "path": "src/ui/chat-turn.ts",
-    "old": "const blocked = this.deps.service().promptBlockReason();",
-    "new": "const blocked = undefined as string | undefined;"
+    "old": "      blocked = this.deps.service().promptBlockReason();",
+    "new": "      blocked = undefined;"
   },
   {
     "id": "TURN-second-send-while-preparing",
@@ -34,10 +34,10 @@
   {
     "id": "TURN-retry-blocked-snapshot",
     "claim": "NONE",
-    "bug": "Ask again re-sends the text of a blocked send instead of the last transcript turn (A01-M10).",
+    "bug": "A blocked send records its snapshot, so Ask again re-sends text that never ran (A01-M10).",
     "path": "src/ui/chat-turn.ts",
-    "old": "const prompt = lastTurn?.text ?? state.lastSentPrompt;",
-    "new": "const prompt = state.lastSentPrompt ?? lastTurn?.text;"
+    "old": "      if (this.stopCount !== stopsBefore) return;\n",
+    "new": "      if (this.stopCount !== stopsBefore) return;\n      tab.state.lastSentPrompt = prepared.prompt;\n      tab.state.lastSentDisplay = text;\n"
   },
   {
     "id": "TURN-guard-clears-edit",
@@ -54,5 +54,13 @@
     "path": "src/ui/chat-turn.ts",
     "old": "        this.preparing = false;\n        // The retry snapshot",
     "new": "        // The retry snapshot"
+  },
+  {
+    "id": "TURN-edit-truncate-fails-loses-text",
+    "claim": "NONE",
+    "bug": "An edit-resend whose rewind fails drops the edited text from the composer.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "      this.deps.renderErrorMessage(errorMessage(error));\n      this.restoreUnsentText(this.deps.activeTab(), text);\n      return;",
+    "new": "      this.deps.renderErrorMessage(errorMessage(error));\n      return;"
   }
 ]

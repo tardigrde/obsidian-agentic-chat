@@ -206,6 +206,7 @@
     "SUBAGENT-unknown-agent-blocked-by-settings",
     "TRASH-permanent-label",
     "TURN-blocked-send-draft",
+    "TURN-edit-truncate-fails-loses-text",
     "TURN-edit-truncates-blocked",
     "TURN-guard-clears-edit",
     "TURN-preparing-sticks",

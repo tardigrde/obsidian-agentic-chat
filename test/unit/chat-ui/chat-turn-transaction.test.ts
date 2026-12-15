@@ -27,7 +27,7 @@ function harness(opts: Opts = {}) {
   const state = freshChatTabState();
   state.queuedPromptArmed = opts.armed ?? false;
   const input = { value: opts.inputValue ?? "" } as unknown as HTMLTextAreaElement & { value: string };
-  const accept = opts.accept ?? true;
+  let accept = opts.accept ?? true;
   let streaming = opts.streaming ?? false;
   const renderOutgoingUserMessage = vi.fn();
   const renderErrorMessage = vi.fn();
@@ -86,7 +86,7 @@ function harness(opts: Opts = {}) {
   } as unknown as ChatTurnDeps;
   const turn = new ChatTurn(deps);
   holder.turn = turn;
-  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; } };
+  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; } };
 }
 
 const userMessage = (text: string): AgentMessage => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 } as AgentMessage);
@@ -107,6 +107,15 @@ describe("ChatTurn: a blocked edit-resend", () => {
     expect(h.renderErrorMessage).toHaveBeenCalledWith("No live agent.");
     expect(h.input.value).toBe("edited");
     expect(h.service.truncateMessages).not.toHaveBeenCalled();
+  });
+
+  it("keeps the edited text when the rewind itself fails", async () => {
+    const h = harness();
+    h.service.truncateMessages.mockRejectedValueOnce(new Error("session changed"));
+    await h.turn.editAndResend(1, "edited");
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("session changed");
+    expect(h.input.value).toBe("edited");
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
   });
 
   it("rewinds and sends when nothing blocks", async () => {
@@ -158,14 +167,6 @@ describe("ChatTurn: the retry snapshot and the preparing flag", () => {
     expect(h.statusTexts.join(" ")).not.toContain("already starting");
   });
 
-  it("Ask again shows the transcript turn, not the typed text of a blocked send", async () => {
-    const h = harness({ messages: [userMessage("Q")] });
-    h.state.lastSentPrompt = "blocked snapshot";
-    h.state.lastSentDisplay = "blocked typed";
-    await h.turn.retryLast();
-    expect(h.renderOutgoingUserMessage.mock.calls[0][0]).toBe("Q");
-  });
-
   it("Ask again falls back to the snapshot when the transcript has no user turn", async () => {
     const h = harness();
     h.state.lastSentPrompt = "snapshot text";
@@ -174,11 +175,15 @@ describe("ChatTurn: the retry snapshot and the preparing flag", () => {
     expect(h.service.sendPrompt.mock.calls[0][0]).toBe("snapshot text");
   });
 
-  it("Ask again uses the last transcript turn over a different snapshot", async () => {
+  it("A01-M10: Ask again re-runs the last accepted send, not a blocked one", async () => {
     const h = harness({ messages: [userMessage("Q")] });
-    h.state.lastSentPrompt = "blocked snapshot";
+    await h.turn.sendPrompt("Q");
+    h.setAccept(false);
+    await h.turn.sendPrompt("blocked typed");
+    h.service.sendPrompt.mockClear();
     await h.turn.retryLast();
     expect(h.service.sendPrompt.mock.calls[0][0]).toBe("Q");
+    expect(h.renderOutgoingUserMessage).not.toHaveBeenCalledWith("blocked typed", expect.anything(), expect.anything());
   });
 });
 
