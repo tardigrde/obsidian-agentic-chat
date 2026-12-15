@@ -22,6 +22,7 @@ const MAX_RELATED_TESTS = 6;
 /** Design lenses (docs/development/lenses.md) and the paths that call for them. */
 export const LENSES = [
   { heading: "Writes: run twice, crash halfway", globs: ["src/session/**", "src/settings*", "src/vault/**", "src/retrieval/**"] },
+  { heading: "Failure cases: Stop, reload, race", globs: ["src/agent/**", "src/tools/**", "src/session/**", "src/ui/chat-*", "src/ui/approval-card.ts"] },
   { heading: "Model the domain", globs: ["src/agent/**", "src/ui/chat-tab-state.ts", "src/ui/chrome-state.ts"] },
   { heading: "Boundaries", globs: ["src/llm/**", "src/mcp/**", "src/tools/**", "src/network/**"] },
   { heading: "Experience first", globs: ["src/ui/**", "styles.css", "src/settings-tab*"] },
