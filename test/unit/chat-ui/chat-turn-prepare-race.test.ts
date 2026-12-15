@@ -6,7 +6,7 @@ import type { ChatTab } from "../../../src/ui/chat-tabs";
 import type { AgentService } from "../../../src/agent/agent-service";
 
 describe("ChatTurn second send during preparation (M9)", () => {
-  it.fails("A01-M9: keeps the first send first: a submit during preparation is guarded", async () => {
+  it("A01-M9: keeps the first send first: a submit during preparation is guarded", async () => {
     let releaseFirst!: () => void;
     const gate = new Promise<void>((resolve) => {
       releaseFirst = resolve;

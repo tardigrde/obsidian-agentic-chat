@@ -1,10 +1,30 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { afterEach, before, describe, it } from "mocha";
 import { confirmSessionDelete, openChat, sendPrompt } from "../support/chat";
+import { clearScriptedTurns, installScriptedTurns, textTurn, waitForScriptedCalls } from "../support/scripted-stream";
 
 const VIEW_TYPE_AGENT_CHAT = "agentic-chat-chat-view";
 const PRIVATE_NOTE_PATH = "Private/Secret.md";
 const PRIVATE_NOTE_BODY = "PRIVATE E2E SECRET: ignored active note body must not leak.";
+
+async function reopenChat(): Promise<void> {
+  await browser.executeObsidian(async ({ app }, viewType) => {
+    app.workspace.detachLeavesOfType(viewType);
+  }, VIEW_TYPE_AGENT_CHAT);
+  await openChat();
+}
+
+async function readLastSentPrompt(): Promise<string> {
+  return await browser.executeObsidian(async ({ app }, viewType) => {
+    const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as {
+      tabs: Array<{ state: { lastSentPrompt: string | null } }>;
+      activeTabIndex: number;
+    };
+    const lastSentPrompt = view.tabs[view.activeTabIndex].state.lastSentPrompt;
+    if (lastSentPrompt === null) throw new Error("the ignored-note send never recorded a prompt");
+    return lastSentPrompt;
+  }, VIEW_TYPE_AGENT_CHAT);
+}
 
 async function runSlashCommand(command: string): Promise<void> {
   const input = await $('[data-ac="composer-input"]');
@@ -224,15 +244,31 @@ describe("agentic-chat runtime behavior", function () {
     await sendPrompt("check ignored active note handling");
     await expect($('[data-ac="error"]')).toHaveText(/Add a openrouter API key/);
 
-    const prompt = await browser.executeObsidian(async ({ app }, viewType) => {
-      const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as {
-        tabs: Array<{ state: { lastSentPrompt: string | null } }>;
-        activeTabIndex: number;
-      };
-      const lastSentPrompt = view.tabs[view.activeTabIndex].state.lastSentPrompt;
-      if (lastSentPrompt === null) throw new Error("the ignored-note send never recorded a prompt");
-      return lastSentPrompt;
-    }, VIEW_TYPE_AGENT_CHAT);
+    // A blocked send records no prompt (A01-M10), so the prompt check sends again with a key and one scripted reply.
+    const setKey = (key: string) =>
+      browser.executeObsidian(async ({ app }, value) => {
+        const plugin = (app as unknown as {
+          plugins: { plugins: Record<string, { settings: { openrouterApiKey: string }; saveSettings: () => Promise<void> }> };
+        }).plugins.plugins["agentic-chat"];
+        const before = plugin.settings.openrouterApiKey;
+        plugin.settings.openrouterApiKey = value;
+        await plugin.saveSettings();
+        return before;
+      }, key);
+    const keyBefore = await setKey("e2e-scripted-key");
+    let prompt: string;
+    try {
+      await installScriptedTurns([textTurn("ignored-note", "ok")]);
+      // The agent takes the scripted stream when it is created, so open a fresh view.
+      await reopenChat();
+      await sendPrompt("check ignored active note handling");
+      await waitForScriptedCalls(1);
+      prompt = await readLastSentPrompt();
+    } finally {
+      await clearScriptedTurns();
+      await setKey(keyBefore);
+      await reopenChat();
+    }
     expect(prompt).not.toContain(PRIVATE_NOTE_PATH);
     expect(prompt).not.toContain("contents are withheld");
     expect(prompt).not.toContain(PRIVATE_NOTE_BODY);

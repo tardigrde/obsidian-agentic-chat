@@ -7,7 +7,7 @@ import type { AgentService } from "../../../src/agent/agent-service";
 import { FakeApp } from "../../helpers/fake-vault";
 
 describe("M1 blocked send loses text typed during preparation", () => {
-  it.fails("A01-M1: appends the blocked text to a draft typed while preparing, keeping its chips", async () => {
+  it("A01-M1: appends the blocked text to a draft typed while preparing, keeping its chips", async () => {
     const fakeApp = new FakeApp();
     await fakeApp.vault.create("Other.md", "other body");
     const input = { value: "" };

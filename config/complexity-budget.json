@@ -1,7 +1,7 @@
 {
   "maxNewFileLines": 500,
   "fileLines": {
-    "src/agent/agent-service.ts": 1128,
+    "src/agent/agent-service.ts": 1133,
     "src/mcp/client.ts": 656,
     "src/plugins/manifest.ts": 574,
     "src/retrieval/document-ingest.ts": 536,

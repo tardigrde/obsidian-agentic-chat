@@ -46,6 +46,7 @@ function harness(opts: HarnessOpts = {}) {
     sendPrompt: opts.sendPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     steerPrompt: opts.steerPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
+    promptBlockReason: () => undefined,
     abort: vi.fn(() => { streaming = false; }),
     continueTurn: vi.fn(async () => {}),
     reportSessionChanged: vi.fn(),
@@ -113,7 +114,7 @@ describe("hunt M2 subagent picker draft", () => {
 });
 
 describe("hunt M26 guarded edit submit", () => {
-  it.fails("A01-M26: a submit rejected by the in-flight guard keeps the edit state", async () => {
+  it("A01-M26: a submit rejected by the in-flight guard keeps the edit state", async () => {
     const h = harness({ inputValue: "edited text", editIndex: 2, inFlight: true });
     await h.turn.submit("enter");
     expect(h.statusTexts.some((t) => t.includes("already starting"))).toBe(true);
@@ -151,7 +152,7 @@ describe("hunt M11 edit-resend staged chips", () => {
 });
 
 describe("hunt M8 steer preparation and Stop", () => {
-  it.fails("A01-M8: a steer still preparing when Stop is pressed does not start a turn", async () => {
+  it("A01-M8: a steer still preparing when Stop is pressed does not start a turn", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const steerPrompt = vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); });

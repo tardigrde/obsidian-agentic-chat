@@ -61,6 +61,23 @@ export interface ChatTurnDeps {
 export class ChatTurn {
   constructor(private readonly deps: ChatTurnDeps) {}
 
+  /**
+   * Per tab (one ChatTurn serves every tab of the view). `owner` is the send that is preparing its
+   * prompt (before the service marks a turn in flight), or null; a dispatch clears it only while it
+   * still owns it, so a steer or an older send cannot clear a newer send's guard. `stops` counts Stop
+   * presses: a send or steer that started preparing before one must not start after it.
+   */
+  private readonly prep = new WeakMap<object, { owner: symbol | null; stops: number }>();
+
+  private prepOf(state: object): { owner: symbol | null; stops: number } {
+    let entry = this.prep.get(state);
+    if (!entry) {
+      entry = { owner: null, stops: 0 };
+      this.prep.set(state, entry);
+    }
+    return entry;
+  }
+
   async submit(source: ComposerSubmitSource): Promise<void> {
     const composer = this.deps.composer();
     const input = this.deps.inputEl();
@@ -93,14 +110,16 @@ export class ChatTurn {
         break;
     }
 
-    const editIndex = composer.editIndex;
-    composer.endEditing(false);
-
-    // The guard closes the window between "not streaming" and "prompt started".
-    if (service.isTurnInFlight()) {
+    // The guard closes the window between "not streaming" and "prompt started": the service
+    // flips its flag only when the run starts, so a send that is still preparing counts too.
+    // It runs before the edit state is cleared: a refused submit keeps the edit.
+    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {
       this.deps.statusEl().setText("A turn is already starting — wait for it to finish, then send again.");
       return;
     }
+
+    const editIndex = composer.editIndex;
+    composer.endEditing(false);
 
     composer.pushHistory(text);
     await this.deliver(text, editIndex);
@@ -136,6 +155,7 @@ export class ChatTurn {
     // A held draft must not auto-send after a stop. The text stays in the
     // composer so the next Enter sends it as a replacement turn.
     this.deps.composer().clearQueuedPrompt();
+    this.prepOf(this.deps.state()).stops += 1;
     this.deps.service().abort();
   }
 
@@ -148,7 +168,8 @@ export class ChatTurn {
     if (swapState !== "idle" && swapState !== "live") return;
     // Disarming before the first await is the re-entrancy guard. A second flag
     // held for the whole turn left a message queued during that turn stuck.
-    if (!state.queuedPromptArmed || service.isStreaming()) return;
+    // A send that is still preparing keeps the queue armed: its turn end flushes it.
+    if (!state.queuedPromptArmed || service.isStreaming() || this.prepOf(state).owner !== null) return;
     const input = this.deps.inputEl();
     const text = input.value.trim();
     state.queuedPromptArmed = false;
@@ -168,15 +189,39 @@ export class ChatTurn {
 
   /** Rewind to `index`, drop that turn and everything after, then send the edit. */
   async editAndResend(index: number, text: string): Promise<void> {
+    // A send that cannot start (no key, spend cap) must leave the conversation as it is:
+    // the rewind below is the one step that cannot be undone.
+    let blocked: string | undefined;
     try {
-      await this.deps.service().truncateMessages(index);
+      blocked = this.deps.service().promptBlockReason();
     } catch (error) {
-      // A failed session rewrite must not silently swallow the edit.
-      this.deps.renderErrorMessage(errorMessage(error));
+      // No live agent to ask (a swap is under way): refuse like a blocked send, keep the text.
+      blocked = errorMessage(error);
+    }
+    if (blocked) {
+      this.deps.renderErrorMessage(blocked);
+      this.restoreUnsentText(this.deps.activeTab(), text);
       return;
     }
-    this.deps.renderTranscript(this.deps.service().getMessages());
-    await this.deps.sendPrompt(text);
+    // Hold the guard over the rewind: a second submit during it must not reach the service first.
+    // The send below takes the guard over; this only clears it if the send never started.
+    const prep = this.prepOf(this.deps.state());
+    const hold = Symbol("edit");
+    prep.owner = hold;
+    try {
+      try {
+        await this.deps.service().truncateMessages(index);
+        this.deps.renderTranscript(this.deps.service().getMessages());
+      } catch (error) {
+        // A failed session rewrite or re-render must not silently swallow the edit.
+        this.deps.renderErrorMessage(errorMessage(error));
+        this.restoreUnsentText(this.deps.activeTab(), text);
+        return;
+      }
+      await this.deps.sendPrompt(text);
+    } finally {
+      if (prep.owner === hold) prep.owner = null;
+    }
   }
 
   /**
@@ -247,19 +292,29 @@ export class ChatTurn {
     const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
     this.deps.clearEmptyState();
     let accepted = false;
+    const prep = this.prepOf(tab.state);
+    const stopsBefore = prep.stops;
+    const owner = kind === "send" ? Symbol("send") : null;
+    if (owner) prep.owner = owner;
     try {
       const prepared = await this.preparePromptSend(tab, staged, text);
       if (!prepared) return;
-      tab.state.lastSentPrompt = prepared.prompt;
-      tab.state.lastSentDisplay = text;
+      // A Stop pressed while this was preparing cancels it: the text goes back to the composer.
+      if (prep.stops !== stopsBefore) return;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
+        // From here the service's own in-flight flag guards the next send.
+        if (owner && prep.owner === owner) prep.owner = null;
         // The bubble renders only on acceptance (#579): a blocked send (no key, spend cap,
         // session changed) must leave no bubble and no pending slot in the transcript counter.
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
         // Render before marking acceptance: a render failure leaves the send unaccepted, so the
         // text restores in the finally below instead of vanishing with a turn that never ran.
         if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);
+        // The retry snapshot is what was really sent, so only an accepted send records it, and only
+        // after the render above: a send that restores its text must not leave a snapshot behind.
+        tab.state.lastSentPrompt = prepared.prompt;
+        tab.state.lastSentDisplay = text;
         accepted = true;
         if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
@@ -279,6 +334,7 @@ export class ChatTurn {
       if (!this.deps.isLiveTab(tab)) return;
       throw error;
     } finally {
+      if (owner && prep.owner === owner) prep.owner = null;
       if (!accepted) this.restoreUnsentText(tab, text);
     }
     this.deps.showServiceError();
@@ -297,8 +353,9 @@ export class ChatTurn {
       if (parked !== null) tab.state.draft = parked;
       return;
     }
-    if (this.deps.inputEl().value.trim() !== "") return;
-    this.deps.composer().setComposerValueQuiet(text);
+    // Text typed while the send prepared stays: the blocked text goes in front of it.
+    const typed = this.deps.inputEl().value;
+    this.deps.composer().setComposerValueQuiet(typed.trim() === "" ? text : (restoreUndeliveredText("", [text, typed]) ?? typed));
   }
 
   /** Re-run the conversation's last user turn (inline "Ask again" action). */
@@ -306,7 +363,8 @@ export class ChatTurn {
     const tab = this.deps.activeTab();
     const service = tab.service;
     const state = this.deps.state();
-    if (service.isStreaming()) return;
+    // A send that is still preparing goes first: Ask again must not run ahead of it.
+    if (service.isStreaming() || this.prepOf(state).owner !== null) return;
     // Bind the retry to the session that is active now: the transcript rewrite
     // below can await, and a same-tab session load during that await must not
     // receive this prompt.
