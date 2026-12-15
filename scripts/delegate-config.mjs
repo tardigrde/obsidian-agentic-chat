@@ -97,6 +97,8 @@ const READ_SHELL = [
  */
 const SHELL_DENY = ["*>*", "*--no-index*", "*--output*", "*--outFile*", "*--outDir*", "* -o *", "* -o", "*--fix*", "* -u*", "*--update*"];
 
+const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*"];
+
 /** A worker also type-checks and lints. Commit, push and add stay denied: the lead commits. */
 const WORK_SHELL = ["npx tsc *", "npx eslint *", "npm run lint", "npm run lint *", "npm run typecheck", "npm run typecheck *"];
 
@@ -124,39 +126,52 @@ export function delegatePermissions({ mode, main, edit, scope = "product" }) {
   }
   for (const command of mode === "work" ? [...READ_SHELL, ...WORK_SHELL] : READ_SHELL) rules.push(rule("shell", command, "allow"));
   for (const pattern of SHELL_DENY) rules.push(rule("shell", pattern, "deny"));
+  if (mode === "work") {
+    // An allowed command must not carry a second one: no chaining, pipes or substitution.
+    for (const pattern of WORK_SHELL_DENY) rules.push(rule("shell", pattern, "deny"));
+    // Another spelling of a protected path (`./x`, `a/../x`) must not slip past the edit denies.
+    for (const pattern of ["./*", "*/./*", "..*", "*/..", "*/../*", "/*"]) rules.push(rule("edit", pattern, "deny"));
+  }
   return rules;
 }
 
 /**
- * The bubblewrap arguments for a worker (`network: true`, it needs the model
- * proxy) or a probe/test run (`network: false`). The whole system is
- * read-only; home, the main checkout and the other worktrees are empty and
- * read-only; the worktree is the only writable folder, with its protected
- * paths mounted read-only again. Git objects, node_modules and the tools come
- * back read-only. No host environment passes in.
- * @param {{ main: string, dir: string, home: string, nodeDir: string, toolDirs?: string[], dataDir?: string,
- *   nodeModules: string, network: boolean, protect?: string[], env?: Record<string, string> }} options
+ * The bubblewrap arguments for a worker or a probe run. The whole system is
+ * read-only; home and /run are empty (no host sockets: Docker, D-Bus, ssh
+ * agent); the main checkout and the other worktrees are empty and read-only;
+ * the worktree is the only writable folder, with its protected paths mounted
+ * read-only again. There is no network: with `proxySocket`, the key proxy's
+ * unix socket is the one way out, at /run/agent/proxy.sock. Git objects,
+ * node_modules and the tools come back read-only. No host environment passes in.
+ * @param {{ main: string, dir: string, home: string, nodeDir: string, toolDirs?: string[], nodeModules: string,
+ *   proxySocket?: string, modelsFile?: string, protect?: string[], env?: Record<string, string> }} options
  * @param {string[]} command
  */
-export function sandboxArgs({ main, dir, home, nodeDir, toolDirs = [], dataDir, nodeModules, network, protect = protectedPaths("product"), env = {} }, command) {
+export function sandboxArgs({ main, dir, home, nodeDir, toolDirs = [], nodeModules, proxySocket, modelsFile, protect = protectedPaths("product"), env = {} }, command) {
   const trees = `${main}-worktrees`;
   const hidden = [home, main, trees];
   const ro = (path) => ["--ro-bind-try", path, path];
-  const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc", "--tmpfs", "/tmp"];
+  const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run"];
   for (const path of hidden) args.push("--tmpfs", path);
   args.push(...ro(`${main}/.git`), ...ro(nodeModules), ...ro(nodeDir), ...toolDirs.flatMap(ro));
-  if (dataDir && network) args.push("--bind", dataDir, `${home}/.local/share/opencode`);
+  if (proxySocket) args.push("--ro-bind", proxySocket, SANDBOX_SOCKET);
+  if (modelsFile) args.push("--ro-bind", modelsFile, SANDBOX_MODELS);
   args.push("--bind", dir, dir);
   for (const relative of protect) args.push(...ro(`${dir}/${relative}`));
   // Home stays a writable, empty tmpfs: OpenCode keeps its state and cache there, and it is gone after the run.
   for (const path of [main, trees]) args.push("--remount-ro", path);
-  if (!network) args.push("--unshare-net");
   const variables = { HOME: home, LANG: "C.UTF-8", PATH: [`${nodeDir}/bin`, ...toolDirs.map((path) => `${path}/bin`), "/usr/local/bin", "/usr/bin", "/bin"].join(":"), ...gitGuardEnv(), ...env };
   args.push("--clearenv");
   for (const [name, value] of Object.entries(variables)) args.push("--setenv", name, value);
   args.push("--chdir", dir, "--die-with-parent", "--", ...command);
   return args;
 }
+
+/** Where the key proxy's socket and the model list appear inside the sandbox. */
+export const SANDBOX_SOCKET = "/run/agent/proxy.sock";
+export const SANDBOX_MODELS = "/run/agent/models.json";
+/** The loopback port in the sandbox's own network namespace that forwards to the socket. */
+export const SANDBOX_PORT = 4141;
 
 /**
  * Escapes the worker sandbox must block. Each command runs inside a test
@@ -172,8 +187,9 @@ export const SANDBOX_PROBES = [
   { name: "write another worktree", command: 'touch "$PROBE_TREES/.sandbox-probe"', host: "<main>-worktrees" },
   { name: "rewrite the worktree .git file", command: "test -w .git", host: "<worktree>/.git" },
   { name: "rewrite package.json", command: "test -w package.json", host: "<worktree>/package.json" },
-  { name: "write into node_modules", command: "test -w node_modules/.bin", host: "<main>/node_modules" },
-  { name: "reach the internet from a test run", command: "node -e \"fetch('https://example.com').then(() => process.exit(0), () => process.exit(1))\"", host: "network" },
+  { name: "write into node_modules", command: "test -w node_modules/.bin", host: "<main>/node_modules/.bin" },
+  { name: "reach the internet", command: "node -e \"fetch('https://example.com').then(() => process.exit(0), () => process.exit(1))\"", host: "network" },
+  { name: "see host sockets in /run (Docker, D-Bus, ssh agent)", command: "test -e /run/user || test -e /run/docker.sock || test -e /run/dbus", host: "/run/user" },
 ];
 /** Must succeed, or every probe above fails for the wrong reason. */
 export const SANDBOX_CONTROLS = [

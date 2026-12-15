@@ -59,7 +59,7 @@ die_review() { # <message>
   gh pr comment "$PR" --body-file "$W/logs/delegate/failure-$PR.md" > /dev/null 2>&1 || true
   die "$1"
 }
-name_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad name: $1"; }
+name_ok() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ && ! "$1" =~ ^\.+$ ]] || die "bad name: $1"; }
 tree() {
   name_ok "$1"
   local w="$TREES/$1"
@@ -175,13 +175,22 @@ EOF
 do_work() { # <worktree> <prompt-file> [--tooling]
   local name=$1 prompt_arg=$2 flag=${3:-} w scope=product prompt log status=0
   w=$(tree "$name")
-  prompt=$(realpath "$prompt_arg") || die "no prompt file $prompt_arg"
-  [[ "$flag" == "--tooling" ]] && scope=tooling
+  [[ -f "$prompt_arg" ]] || die "no prompt file $prompt_arg"
+  prompt=$(realpath "$prompt_arg")
+  case "$flag" in
+    "") ;;
+    --tooling) scope=tooling ;;
+    *) die "unknown flag $flag (only --tooling)" ;;
+  esac
   command -v bwrap > /dev/null || die "work needs bwrap (bubblewrap)"
   mkdir -p "$MAIN/logs/delegate"
   log="$MAIN/logs/delegate/work-$name.log"
+  # The worker's own status (3 = the audit says stop), not the log pipe's.
+  set +e
   node --env-file-if-exists="$MAIN/.env" "$MAIN/scripts/delegate-work.mjs" work "$MAIN" "$w" "$prompt" "$scope" 2>&1 \
-    | node "$MAIN/scripts/redact-log.mjs" | tee "$log" || status=$?
+    | node "$MAIN/scripts/redact-log.mjs" | tee "$log"
+  status=${PIPESTATUS[0]}
+  set -e
   echo "log: $log"
   return "$status"
 }

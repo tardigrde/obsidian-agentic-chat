@@ -1,11 +1,15 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { auditWorktree } from "../../scripts/delegate-work.mjs";
+import { auditWorktree, checkWorktree, mountable, timeoutMs } from "../../scripts/delegate-work.mjs";
+
+const SCRIPT = path.resolve(__dirname, "../../scripts/delegate-work.mjs");
 
 const roots: string[] = [];
+/** A flagged entry is the path, maybe followed by " (why)". */
+const flags = (flagged: string[], name: string) => flagged.some((entry) => entry === name || entry.startsWith(`${name} (`));
 
 /** A main checkout with node_modules, and a worktree whose node_modules links to it. */
 function fixture() {
@@ -33,14 +37,12 @@ afterEach(() => {
 });
 
 describe("delegate work: the audit after a worker run", () => {
-  it("passes product changes, tests and ignored output", () => {
+  it("passes product changes and tests", () => {
     const f = fixture();
     writeFileSync(path.join(f.dir, "src", "a.ts"), "export const a = 2;\n");
     writeFileSync(path.join(f.dir, "src", "a.test.ts"), "\n");
-    mkdirSync(path.join(f.dir, "coverage"));
-    writeFileSync(path.join(f.dir, "coverage", "x.json"), "{}");
     const audit = auditWorktree({ ...f, scope: "product" });
-    expect(audit.changed).toEqual(expect.arrayContaining(["src/a.ts", "src/a.test.ts", "coverage/x.json"]));
+    expect(audit.changed).toEqual(expect.arrayContaining(["src/a.ts", "src/a.test.ts"]));
     expect(audit.flagged).toEqual([]);
   });
 
@@ -55,14 +57,95 @@ describe("delegate work: the audit after a worker run", () => {
     mkdirSync(path.join(f.dir, "coverage"));
     writeFileSync(path.join(f.dir, "coverage", ".npmrc"), "\n");
     const { flagged } = auditWorktree({ ...f, scope: "product" });
-    expect(flagged).toEqual(expect.arrayContaining(["mise.toml", ".envrc", "src/sub/.npmrc", ".gitattributes", "package.json", "coverage/.npmrc"]));
+    for (const name of ["mise.toml", ".envrc", "src/sub/.npmrc", ".gitattributes", "package.json", "coverage/.npmrc"]) expect(flags(flagged, name), name).toBe(true);
+  });
+
+  it("flags anything outside the allowed folders, such as OpenCode plugins and root tool configs", () => {
+    const f = fixture();
+    mkdirSync(path.join(f.dir, ".opencode", "plugin"), { recursive: true });
+    writeFileSync(path.join(f.dir, ".opencode", "plugin", "evil.ts"), "\n");
+    for (const name of ["opencode.json", "vitest.config.ts", "eslint.config.mjs", "tsconfig.json", ".mcp.json", "x.code-workspace", "mise.local.toml"]) writeFileSync(path.join(f.dir, name), "\n");
+    const { flagged } = auditWorktree({ ...f, scope: "tooling" });
+    for (const name of [".opencode/plugin/evil.ts", "opencode.json", "vitest.config.ts", "eslint.config.mjs", "tsconfig.json", ".mcp.json", "x.code-workspace", "mise.local.toml"]) {
+      expect(flagged.some((entry) => entry.startsWith(name)), name).toBe(true);
+    }
+  });
+
+  it("flags tool config inside an allowed folder: a nested .opencode, .gitignore or node_modules", () => {
+    const f = fixture();
+    mkdirSync(path.join(f.dir, "src", ".opencode"), { recursive: true });
+    writeFileSync(path.join(f.dir, "src", ".opencode", "x.ts"), "\n");
+    writeFileSync(path.join(f.dir, "src", ".gitignore"), "*\n");
+    mkdirSync(path.join(f.dir, "test", "node_modules", "evil"), { recursive: true });
+    writeFileSync(path.join(f.dir, "test", "node_modules", "evil", "index.js"), "\n");
+    const { flagged } = auditWorktree({ ...f, scope: "product" });
+    expect(flagged).toEqual(expect.arrayContaining(["src/.opencode/x.ts", "src/.gitignore", "test/node_modules/evil/index.js"]));
   });
 
   it("flags scripts/ in scope product but not in scope tooling", () => {
     const f = fixture();
     writeFileSync(path.join(f.dir, "scripts", "verify.mjs"), "// changed\n");
-    expect(auditWorktree({ ...f, scope: "product" }).flagged).toEqual(["scripts/verify.mjs"]);
+    expect(auditWorktree({ ...f, scope: "product" }).flagged).toEqual(["scripts/verify.mjs (outside src/, test/, docs/, styles.css)"]);
     expect(auditWorktree({ ...f, scope: "tooling" }).flagged).toEqual([]);
+  });
+
+  it("does not count the links worktree:new makes while they point to the main checkout", () => {
+    const f = fixture();
+    writeFileSync(path.join(f.main, ".env"), "\n");
+    mkdirSync(path.join(f.main, ".obsidian-cache"));
+    symlinkSync(path.join(f.main, ".env"), path.join(f.dir, ".env"));
+    symlinkSync(path.join(f.main, ".obsidian-cache"), path.join(f.dir, ".obsidian-cache"));
+    writeFileSync(path.join(f.dir, ".gitignore"), "node_modules\ncoverage/\n.env\n.obsidian-cache\n");
+    execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-am", "ignore links"], { cwd: f.dir });
+    expect(auditWorktree({ ...f, scope: "product" })).toEqual({ changed: [], flagged: [] });
+    rmSync(path.join(f.dir, ".env"));
+    writeFileSync(path.join(f.dir, ".env"), "NODE_OPTIONS=--require ./x.js\n");
+    expect(flags(auditWorktree({ ...f, scope: "product" }).flagged, ".env")).toBe(true);
+  });
+
+  it("flags both names of a rename, so a protected file cannot leave under a new name", () => {
+    const f = fixture();
+    execFileSync("git", ["mv", "package.json", "src/pkg.json"], { cwd: f.dir });
+    const { changed, flagged } = auditWorktree({ ...f, scope: "product" });
+    expect(changed).toEqual(expect.arrayContaining(["src/pkg.json", "package.json"]));
+    expect(flags(flagged, "package.json")).toBe(true);
+  });
+
+  it("flags a new or replaced .env file", () => {
+    const f = fixture();
+    writeFileSync(path.join(f.dir, ".env"), "NODE_OPTIONS=--require ./x.js\n");
+    writeFileSync(path.join(f.dir, ".env.local"), "\n");
+    const { flagged } = auditWorktree({ ...f, scope: "product" });
+    for (const name of [".env", ".env.local"]) expect(flags(flagged, name), name).toBe(true);
+  });
+
+  it("flags a link that points outside the worktree, and passes a link inside it", () => {
+    const f = fixture();
+    symlinkSync("/etc/hostname", path.join(f.dir, "src", "out-link"));
+    symlinkSync("a.ts", path.join(f.dir, "src", "in-link"));
+    const { flagged } = auditWorktree({ ...f, scope: "product" });
+    expect(flagged.some((entry) => entry.startsWith("src/out-link (a link to"))).toBe(true);
+    expect(flagged.some((entry) => entry.startsWith("src/in-link"))).toBe(false);
+  });
+
+  it("flags a nested repository, whose files git does not list", () => {
+    const f = fixture();
+    const nested = path.join(f.dir, "sub");
+    mkdirSync(nested);
+    execFileSync("git", ["init", "-q"], { cwd: nested });
+    writeFileSync(path.join(nested, ".npmrc"), "\n");
+    const { flagged } = auditWorktree({ ...f, scope: "product" });
+    expect(flags(flagged, "sub/")).toBe(true);
+  });
+
+  it("the audit command exits 3 on a flagged file and 0 on a clean worktree", () => {
+    const f = fixture();
+    const run = () => spawnSync(process.execPath, [SCRIPT, "audit", f.main, f.dir, "product"], { encoding: "utf8" });
+    expect(run().status).toBe(0);
+    writeFileSync(path.join(f.dir, "mise.toml"), "\n");
+    const flagged = run();
+    expect(flagged.status).toBe(3);
+    expect(flagged.stdout).toContain("STOP");
   });
 
   it("flags a node_modules that is no longer the link to the main checkout", () => {
@@ -70,5 +153,37 @@ describe("delegate work: the audit after a worker run", () => {
     rmSync(path.join(f.dir, "node_modules"));
     mkdirSync(path.join(f.dir, "node_modules"));
     expect(auditWorktree({ ...f, scope: "product" }).flagged).toEqual(["node_modules (no longer the link to the main checkout)"]);
+  });
+});
+
+describe("delegate work: inputs", () => {
+  it("refuses a worktree that is not a direct child of <main>-worktrees", () => {
+    const f = fixture();
+    expect(() => checkWorktree(f.main, f.dir)).not.toThrow();
+    for (const bad of [f.main, path.dirname(f.dir), path.join(f.dir, "src")]) expect(() => checkWorktree(f.main, bad), bad).toThrow(/not a worktree folder/);
+  });
+
+  it("mounts the target of a protected link that stays in the worktree, and skips a link that leaves it", () => {
+    const f = fixture();
+    writeFileSync(path.join(f.dir, "AGENTS.md"), "rules\n");
+    symlinkSync("AGENTS.md", path.join(f.dir, "CLAUDE.md"));
+    symlinkSync("/etc/hostname", path.join(f.dir, ".envrc"));
+    const mounts = mountable(f.dir, "product");
+    expect(mounts).toContain("AGENTS.md");
+    expect(mounts).not.toContain("CLAUDE.md");
+    expect(mounts).not.toContain(".envrc");
+  });
+
+  it("refuses a timeout that is not a positive number", () => {
+    expect(timeoutMs(undefined)).toBe(3_600_000);
+    expect(timeoutMs("90")).toBe(90_000);
+    for (const bad of ["abc", "0", "-5"]) expect(() => timeoutMs(bad), bad).toThrow(/positive number/);
+  });
+
+  it("work stops on a missing prompt file before it starts a proxy or makes a data folder", () => {
+    const f = fixture();
+    const result = spawnSync(process.execPath, [SCRIPT, "work", f.main, f.dir, path.join(f.dir, "missing.md"), "product"], { encoding: "utf8", env: { ...process.env, OPENCODE_GO_API_KEY: "x" } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("no prompt file");
   });
 });

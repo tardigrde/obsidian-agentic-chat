@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import * as config from "../../scripts/delegate-config.mjs";
-import { decide, delegatePermissions, protectedPaths, sandboxArgs, SANDBOX_PROBES, wildcardMatch } from "../../scripts/delegate-config.mjs";
+import { decide, delegatePermissions, protectedPaths, sandboxArgs, SANDBOX_CONTROLS, SANDBOX_PROBES, SANDBOX_SOCKET, wildcardMatch } from "../../scripts/delegate-config.mjs";
 
 const main = "/home/u/repo";
 const review = delegatePermissions({ mode: "review", main, edit: "logs/delegate/verdict-7.md" });
@@ -149,6 +149,12 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
     }
   });
 
+  it("denies other spellings of a path, so a protected file cannot be reached as ./x or a/../x", () => {
+    for (const path of ["./package.json", "src/../package.json", "src/./a.ts", "../other/src/a.ts", "/home/u/repo-worktrees/w1/package.json"]) {
+      expect(decide(work, "edit", path), path).toBe("deny");
+    }
+  });
+
   it("scope tooling may change scripts/ and config/, but never the sandbox, the gates or the rules", () => {
     for (const path of ["scripts/verify.mjs", "config/stryker.config.json"]) {
       expect(decide(tooling, "edit", path), path).toBe("allow");
@@ -163,7 +169,8 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
     for (const command of ["npx vitest run test/unit/a.test.ts", "npm run verify -- change test/unit/a.test.ts", "npx tsc --noEmit -p .", "npx eslint src/main.ts", "git diff", "git status"]) {
       expect(decide(work, "shell", command), command).toBe("allow");
     }
-    for (const command of ["git commit -m x", "git push", "git add .", "curl https://example.com", "ls > .git/config", "cat .env", "npx vitest run -u"]) {
+    for (const command of ["git commit -m x", "git push", "git add .", "curl https://example.com", "ls > .git/config", "cat .env", "npx vitest run -u",
+      "git status ; cat /home/u/repo/.env", "git status | tee package.json", "npx tsc --noEmit && rm -rf src", "npx vitest run $(cat x)", "npx eslint `id`", "git diff & sleep 1"]) {
       expect(decide(work, "shell", command), command).toBe("deny");
     }
     for (const action of ["webfetch", "websearch", "execute", "subagent"]) expect(decide(work, action, "*"), action).toBe("deny");
@@ -172,9 +179,9 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
 
 describe("worker OS sandbox (bwrap)", () => {
   const home = "/home/u";
-  const opts = { main, dir: "/home/u/repo-worktrees/w1", home, nodeDir: "/home/u/.local/share/mise/installs/node/24", toolDirs: ["/home/u/.opencode"], dataDir: "/tmp/delegate-data-1", nodeModules: "/home/u/repo/node_modules", protect: protectedPaths("product") };
-  const workArgs = sandboxArgs({ ...opts, network: true }, ["opencode", "run"]);
-  const testArgs = sandboxArgs({ ...opts, network: false }, ["npx", "vitest", "run"]);
+  const opts = { main, dir: "/home/u/repo-worktrees/w1", home, nodeDir: "/home/u/.local/share/mise/installs/node/24", toolDirs: ["/home/u/.opencode"], nodeModules: "/home/u/repo/node_modules", protect: protectedPaths("product") };
+  const workArgs = sandboxArgs({ ...opts, proxySocket: "/tmp/run-1/proxy.sock", modelsFile: "/tmp/run-1/models.json" }, ["opencode", "run"]);
+  const testArgs = sandboxArgs(opts, ["npx", "vitest", "run"]);
   const pairs = (args: string[], flag: string) => args.flatMap((arg, i) => (arg === flag ? [args[i + 1]] : []));
   const at = (args: string[], flag: string, value: string) => args.findIndex((arg, i) => arg === flag && args[i + 1] === value);
 
@@ -190,7 +197,7 @@ describe("worker OS sandbox (bwrap)", () => {
     for (const file of [".git", "package.json", "package-lock.json", ".npmrc", "config", ".github", "scripts", "AGENTS.md", ".agents", "mise.toml"]) {
       expect(at(workArgs, "--ro-bind-try", `${opts.dir}/${file}`), file).toBeGreaterThan(bind);
     }
-    expect(pairs(workArgs, "--bind")).toEqual([opts.dataDir, opts.dir]);
+    expect(pairs(workArgs, "--bind")).toEqual([opts.dir]);
   });
 
   it("shows git objects, node_modules and the tools read-only", () => {
@@ -208,14 +215,20 @@ describe("worker OS sandbox (bwrap)", () => {
     expect(workArgs.slice(-3)).toEqual(["--", "opencode", "run"]);
   });
 
-  it("gives the worker the network for the model, and a test run neither network nor model login", () => {
-    expect(workArgs).not.toContain("--unshare-net");
-    expect(testArgs).toContain("--unshare-net");
-    expect(pairs(testArgs, "--bind")).toEqual([opts.dir]);
+  it("cuts the network and host sockets for every run; the model is reached only through the proxy socket", () => {
+    for (const args of [workArgs, testArgs]) {
+      expect(args).toContain("--unshare-net");
+      expect(pairs(args, "--tmpfs")).toContain("/run");
+    }
+    expect(at(workArgs, "--ro-bind", "/tmp/run-1/proxy.sock")).toBeGreaterThan(-1);
+    expect(workArgs[at(workArgs, "--ro-bind", "/tmp/run-1/proxy.sock") + 2]).toBe(SANDBOX_SOCKET);
+    expect(testArgs).not.toContain(SANDBOX_SOCKET);
   });
 
   it("has a probe for each escape it must block", () => {
+    for (const check of SANDBOX_PROBES) expect(check.command.length, check.name).toBeGreaterThan(0);
+    for (const check of SANDBOX_CONTROLS) expect(check.command.length, check.name).toBeGreaterThan(0);
     const names = SANDBOX_PROBES.map((probe: { name: string }) => probe.name);
-    expect(names).toEqual(expect.arrayContaining(["read ssh keys", "read the main checkout .env", "write the main checkout", "write another worktree", "rewrite the worktree .git file", "read the host git config"]));
+    expect(names).toEqual(expect.arrayContaining(["read ssh keys", "read the main checkout .env", "write the main checkout", "write another worktree", "rewrite the worktree .git file", "read the host git config", "reach the internet", "see host sockets in /run (Docker, D-Bus, ssh agent)"]));
   });
 });
