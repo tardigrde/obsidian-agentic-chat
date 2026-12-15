@@ -212,7 +212,7 @@
     "claim": "NONE",
     "bug": "Picking a subagent row overwrites the unsent draft (A01-M2).",
     "path": "src/ui/slash/agents.ts",
-    "old": "`/agent ${subagent.name} ${ctx.inputEl.value.replace(/^\\/agent(\\s+\\S*)?\\s*/, \"\").trim()}`.trimEnd()",
+    "old": "`/agent ${subagent.name} ${ctx.inputEl.value.replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/i, \"\").trim()}`.trimEnd()",
     "new": "`/agent ${subagent.name} `.trimEnd()"
   },
   {
@@ -300,7 +300,7 @@
     "claim": "NONE",
     "bug": "A second picker click repeats the command word in front of the task (A01-M2).",
     "path": "src/ui/slash/agents.ts",
-    "old": "ctx.inputEl.value.replace(/^\\/agent(\\s+\\S*)?\\s*/, \"\").trim()",
+    "old": "ctx.inputEl.value.replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/i, \"\").trim()",
     "new": "ctx.inputEl.value.trim()"
   },
   {
