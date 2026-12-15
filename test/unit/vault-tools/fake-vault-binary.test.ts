@@ -15,4 +15,18 @@ describe("FakeVault adapter.writeBinary", () => {
     expect(vault.getAbstractFileByPath(".hidden/b.bin")).toBeNull();
     await expect(vault.adapter.writeBinary("nope/b.md", new Uint8Array([1]).buffer)).rejects.toThrow(/ENOENT/);
   });
+
+  it("keeps the bytes with the file: createBinary, rename, and a delete that is followed by a new file", async () => {
+    const vault = new FakeVault();
+    await vault.adapter.mkdir("d");
+    const raw = new Uint8Array([0, 255, 120]);
+    await vault.createBinary("d/a.bin", raw.buffer);
+    const bytes = async (path: string) => [...new Uint8Array(await vault.adapter.readBinary(path))];
+    expect(await bytes("d/a.bin")).toEqual([0, 255, 120]);
+    await vault.adapter.rename("d/a.bin", "d/b.bin");
+    expect(await bytes("d/b.bin")).toEqual([0, 255, 120]);
+    await vault.adapter.rmdir("d/b.bin", false);
+    await vault.adapter.write("d/b.bin", new TextDecoder().decode(raw)); // the same text, new file
+    expect(await bytes("d/b.bin")).toEqual([...new TextEncoder().encode(new TextDecoder().decode(raw))]);
+  });
 });

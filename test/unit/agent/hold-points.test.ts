@@ -497,7 +497,7 @@ describe("hold point: a subagent runs", () => {
   });
 
   // U4 #9: the spend cap stops a running child; what it cost stays counted after a reload.
-  it.fails("F4-2: the spend cap stops the child while it runs: its cost stays counted after a reload", async () => {
+  it.fails("F4-2: the spend cap ends the child, and the cost it billed stays counted after a reload", async () => {
     const usage = { prompt_tokens: 1000, completion_tokens: 500 };
     const h = await makeTurnHarness({
       turns: [subagent(), held(text("child answer", { usage })), text("parent reply")],
@@ -508,7 +508,7 @@ describe("hold point: a subagent runs", () => {
     h.gateway.release();
     await childStopped(h);
     await h.settle();
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await vi.waitFor(() => expect(h.service.getSessionUsage().cost.total).toBeGreaterThan(0));
     const spent = h.service.getSessionUsage().cost.total;
     expect(spent).toBeGreaterThan(0);
     await h.reload();

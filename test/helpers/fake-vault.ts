@@ -181,7 +181,11 @@ export class FakeVault {
 
   /** Obsidian's `vault.createBinary`; the fake stores text, as `adapter.writeBinary` does. */
   async createBinary(path: string, data: ArrayBuffer): Promise<TFile> {
-    return await this.create(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
+    const bytes = new Uint8Array(data.slice(0));
+    const text = new TextDecoder("utf-8").decode(bytes);
+    const file = await this.create(path, text);
+    this.binaryBytes.set(path, { bytes, text });
+    return file;
   }
 
   async createFolder(path: string): Promise<TFolder> {
@@ -323,6 +327,10 @@ export class FakeVault {
   }
 
   private moveFileEntry(oldPath: string, newPath: string): void {
+    const bytes = this.binaryBytes.get(oldPath);
+    this.binaryBytes.delete(oldPath);
+    this.binaryBytes.delete(newPath);
+    if (bytes) this.binaryBytes.set(newPath, bytes);
     const entry = this.files.get(oldPath);
     if (!entry) {
       this.moveDiskOnlyFileEntry(oldPath, newPath);
@@ -396,6 +404,7 @@ export class FakeVault {
   }
 
   private deleteFilesUnder(path: string): void {
+    for (const key of [...this.binaryBytes.keys()]) if (this.isPathOrUnder(key, path)) this.binaryBytes.delete(key);
     for (const key of [...this.files.keys()]) {
       if (this.isPathOrUnder(key, path)) this.files.delete(key);
     }
