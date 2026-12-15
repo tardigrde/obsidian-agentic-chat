@@ -150,8 +150,18 @@ export class FakeAdapter {
   async append(path: string, data: string): Promise<void> {
     await this.applyFault("append", path);
     this.requireParent(path);
-    this.binary.delete(path);
-    this.files.set(path, (this.files.get(path) ?? "") + data);
+    const kept = this.binary.get(path);
+    if (kept) {
+      // Append adds bytes; the bytes already there stay as they are.
+      const added = new TextEncoder().encode(data);
+      const joined = new Uint8Array(kept.length + added.length);
+      joined.set(kept);
+      joined.set(added, kept.length);
+      this.binary.set(path, joined);
+      this.files.set(path, new TextDecoder("utf-8").decode(joined));
+    } else {
+      this.files.set(path, (this.files.get(path) ?? "") + data);
+    }
     this.touch(path);
   }
 
@@ -225,6 +235,7 @@ export class FakeAdapter {
   /** Like Obsidian: a missing source, an existing destination or a missing parent folder throws. */
   async rename(oldPath: string, newPath: string): Promise<void> {
     if (!this.files.has(oldPath) && !this.folderExists(oldPath)) throw new Error(`Not found: ${oldPath}`);
+    if (!this.files.has(oldPath) && this.files.has(newPath)) throw new Error(`Destination file already exists: ${newPath}`); // a folder never replaces a file
     if (this.folderExists(newPath) || (this.files.has(newPath) && !this.renameOverwrites)) throw new Error(`Destination file already exists: ${newPath}`);
     if (!this.folderExists(this.parentOf(newPath))) throw Object.assign(new Error(`ENOENT: no such file or directory, rename '${oldPath}' -> '${newPath}'`), { code: "ENOENT" });
     if (this.files.has(oldPath)) {
@@ -246,7 +257,14 @@ export class FakeAdapter {
     if (!this.folderExists(bare)) throw new Error(`ENOENT: no such file or directory, scandir '${path}'`);
     const prefix = bare ? `${bare}/` : "";
     const direct = (entry: string) => entry.startsWith(prefix) && !entry.slice(prefix.length).includes("/") && entry.length > prefix.length;
-    return { files: [...this.files.keys()].filter(direct), folders: [...this.folders].filter(direct) };
+    // A folder is also implied by a file or a folder further down.
+    const implied = new Set<string>();
+    for (const key of [...this.files.keys(), ...this.folders]) {
+      if (!key.startsWith(prefix)) continue;
+      const rest = key.slice(prefix.length);
+      if (rest.includes("/")) implied.add(`${prefix}${rest.slice(0, rest.indexOf("/"))}`);
+    }
+    return { files: [...this.files.keys()].filter(direct), folders: [...new Set([...[...this.folders].filter(direct), ...implied])] };
   }
 
   async stat(

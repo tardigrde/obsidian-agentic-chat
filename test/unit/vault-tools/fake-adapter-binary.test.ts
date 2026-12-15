@@ -39,12 +39,28 @@ describe("FakeAdapter binary files", () => {
     expect((await adapter.list(".trash")).folders).toContain(".trash/d");
   });
 
-  it("an append to a binary file drops the bytes: readBinary and stat follow the text", async () => {
+  it("an append to a binary file keeps the bytes it has and adds the new ones", async () => {
     const adapter = new FakeAdapter();
     adapter.seedBinary("a.bin", new Uint8Array([0, 255]));
     await adapter.append("a.bin", "x");
-    expect([...new Uint8Array(await adapter.readBinary("a.bin"))]).toEqual([...new TextEncoder().encode(await adapter.read("a.bin"))]);
-    expect((await adapter.stat("a.bin"))?.size).toBe(new TextEncoder().encode(await adapter.read("a.bin")).length);
+    expect([...new Uint8Array(await adapter.readBinary("a.bin"))]).toEqual([0, 255, 120]);
+    expect((await adapter.stat("a.bin"))?.size).toBe(3);
+  });
+
+  it("list shows a folder that only a file or a folder further down implies", async () => {
+    const adapter = new FakeAdapter();
+    adapter.files.set("a/b/c/f.md", "f");
+    expect((await adapter.list("")).folders).toEqual(["a"]);
+    expect((await adapter.list("a")).folders).toEqual(["a/b"]);
+    expect((await adapter.list("a/b")).folders).toEqual(["a/b/c"]);
+  });
+
+  it("a folder is never renamed onto a file, even when files may be overwritten", async () => {
+    const adapter = new FakeAdapter({ "dir/in.md": "i", "dest.md": "d" });
+    adapter.renameOverwrites = true;
+    await expect(adapter.rename("dir", "dest.md")).rejects.toThrow(/already exists/);
+    expect(await adapter.read("dest.md")).toBe("d");
+    expect(await adapter.exists("dir/in.md")).toBe(true);
   });
 
   it("a rename over a binary destination replaces its bytes and keeps the source time", async () => {

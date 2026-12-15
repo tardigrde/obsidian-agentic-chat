@@ -73,7 +73,12 @@ export class CrashingAdapter extends FakeAdapter {
 
   /** The files after a restart: a live adapter on what the crash left on disk. */
   restart(): FakeAdapter {
-    const next = new CrashingAdapter(this.files, this.folders, 0, this.options);
+    return this.cloneAt(0);
+  }
+
+  /** A new adapter on the same files, folders and bytes that crashes at file change `crashAt` (0: never). */
+  cloneAt(crashAt: number): CrashingAdapter {
+    const next = new CrashingAdapter(this.files, this.folders, crashAt, this.options);
     for (const [path, bytes] of this.binary) next.binary.set(path, bytes.slice());
     return next;
   }
@@ -120,7 +125,7 @@ export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps
   for (let step = 1; step <= steps; step += 1) {
     const prepared = make(0);
     await scenario.prepare?.(prepared);
-    const adapter = new CrashingAdapter(prepared.files, prepared.folders, step, scenario.options);
+    const adapter = prepared.cloneAt(step);
     await scenario.write(adapter).catch((error: unknown) => {
       if (!(error instanceof CrashError) && !adapter.dead) throw error;
     });

@@ -249,17 +249,9 @@ export class FakeVault {
       if (isHiddenPath(path)) this.diskOnlyFolders.add(path);
       else await this.ensureFolderChain(path);
     },
+    // Bytes are kept as UTF-8 text here, and the file follows the rules of `write`: folder, overwrite, dot-folders.
     writeBinary: async (path: string, data: ArrayBuffer): Promise<void> => {
-      // Like Obsidian: no folder is created for the file.
-      const parent = this.parentPathOf(path);
-      if (parent && !(await this.adapterExists(parent))) {
-        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: "ENOENT" });
-      }
-      // Like Obsidian: an existing file is overwritten.
-      const text = new TextDecoder("utf-8").decode(new Uint8Array(data));
-      const existing = this.getAbstractFileByPath(path);
-      if (existing) await this.modify(existing as TFile, text);
-      else await this.create(path, text);
+      await this.adapter.write(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
     },
     rename: async (from: string, to: string): Promise<void> => {
       // Like Obsidian: a missing source, an existing destination (file or folder) and a missing parent throw.

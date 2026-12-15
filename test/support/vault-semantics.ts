@@ -358,10 +358,11 @@ export const VAULT_SEMANTICS: SemanticsCase[] = [
         ontoFolder: await outcome(() => vault.adapter.rename(`${dir}/g.md`, `${dir}/b`)),
         gStillThere: await vault.adapter.exists(`${dir}/g.md`),
         folderOntoFolder: await outcome(() => vault.adapter.rename(`${dir}/a`, `${dir}/b`)),
+        folderOntoFile: await outcome(() => vault.adapter.rename(`${dir}/b`, `${dir}/g.md`)),
         folderMoved: [await vault.adapter.exists(`${dir}/a`), await vault.adapter.exists(`${dir}/b/in.md`)],
       };
     },
-    expected: { ok: "ok", moved: [false, true], missingSource: "threw", missingParent: "threw", ontoFolder: "threw", gStillThere: true, folderOntoFolder: "threw", folderMoved: [true, false] },
+    expected: { ok: "ok", moved: [false, true], missingSource: "threw", missingParent: "threw", ontoFolder: "threw", gStillThere: true, folderOntoFolder: "threw", folderOntoFile: "threw", folderMoved: [true, false] },
   },
   {
     // src/session/session-manager.ts and src/retrieval stat a file or folder before reading it.
