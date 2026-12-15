@@ -31,4 +31,14 @@ describe("A01-M13 through the real ChatView", () => {
     await settle();
     expect(userBubbles().some((text) => text.includes("STEERED-AFTER"))).toBe(true);
   });
+
+  it("a # instruction that sends no prompt does not swallow the next user message", async () => {
+    ui = await mountChatView({ turns: [replayTextTurn("ok")], settings: { openrouterApiKey: "" } });
+    await ui.send("# remember this");
+    await ui.idle();
+    expect(ui.calls()).toBe(0);
+    ui.emit({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "STEERED-AFTER" }], timestamp: 1 } });
+    await settle();
+    expect(userBubbles().some((text) => text.includes("STEERED-AFTER"))).toBe(true);
+  });
 });

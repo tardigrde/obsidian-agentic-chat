@@ -244,8 +244,8 @@
     "claim": "NONE",
     "bug": "An image attachment is dropped without a word when the model cannot read images (A01-M12, A06-M24).",
     "path": "src/ui/chat-turn.ts",
-    "old": "if (dropped.length > 0 && this.deps.isLiveTab(tab)) {",
-    "new": "if (dropped.length < 0 && this.deps.isLiveTab(tab)) {"
+    "old": "if (prepared.unsent.length > 0 && this.deps.isLiveTab(tab)) {",
+    "new": "if (prepared.unsent.length < 0 && this.deps.isLiveTab(tab)) {"
   },
   {
     "id": "TURN-agent-keeps-slot",
@@ -276,8 +276,8 @@
     "claim": "NONE",
     "bug": "A folder chip whose name ends like an image gets the not-sent image notice (A01-M12).",
     "path": "src/ui/chat-turn.ts",
-    "old": "typeof entry === \"string\" && !entry.startsWith(FOLDER_PREFIX) && isImagePath(entry)",
-    "new": "typeof entry === \"string\" && isImagePath(entry)"
+    "old": "(!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined)",
+    "new": "true"
   },
   {
     "id": "TURN-slot-release-clears-all",
@@ -316,8 +316,8 @@
     "claim": "NONE",
     "bug": "The image notice reads the path of a text-selection chip and throws inside the send (A01-M12).",
     "path": "src/ui/chat-turn.ts",
-    "old": "typeof entry === \"string\" && !entry.startsWith(FOLDER_PREFIX) && isImagePath(entry)",
-    "new": "!entry.startsWith(FOLDER_PREFIX) && isImagePath(entry as string)"
+    "old": "(entry): entry is string => typeof entry === \"string\" && isImagePath(entry)",
+    "new": "(entry): entry is string => isImagePath(entry as string)"
   },
   {
     "id": "TURN-prep-error-in-background-tab",
@@ -350,5 +350,29 @@
     "path": "src/ui/slash/agents.ts",
     "old": "replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/i, \"\")",
     "new": "replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/, \"\")"
+  },
+  {
+    "id": "TURN-notice-rereads-support",
+    "claim": "NONE",
+    "bug": "The notice asks the model's image support again at acceptance, so it can disagree with what was prepared (A01-M12).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "unsent: supportsImages ? [] : unsentImageChips(app, staged.attachments)",
+    "new": "unsent: service.supportsImages() ? [] : unsentImageChips(app, staged.attachments)"
+  },
+  {
+    "id": "TURN-notice-skips-real-folder-named-file",
+    "claim": "NONE",
+    "bug": "A real image file whose name starts with folder: gets no not-sent notice (A01-M12).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "(!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined)",
+    "new": "!entry.startsWith(FOLDER_PREFIX)"
+  },
+  {
+    "id": "TURN-view-turn-deps-drops-release",
+    "claim": "NONE",
+    "bug": "ChatView does not hand the slot release back to the # instruction, so a blocked # leaks its slot (A01-M13).",
+    "path": "src/ui/chat-view.ts",
+    "old": "renderOutgoingUserMessage: (text, attachments, images) => this.renderOutgoingUserMessage(text, attachments, images),",
+    "new": "renderOutgoingUserMessage: (text, attachments, images) => { this.renderOutgoingUserMessage(text, attachments, images); },"
   }
 ]

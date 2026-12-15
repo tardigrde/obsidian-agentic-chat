@@ -22,11 +22,12 @@ interface HarnessOpts {
   initialize?: () => Promise<void>;
   sendPrompt?: ReturnType<typeof vi.fn>;
   steerPrompt?: ReturnType<typeof vi.fn>;
-  supportsImages?: boolean;
+  supportsImages?: boolean | (() => boolean);
   isLive?: () => boolean;
 }
 
 function harness(opts: HarnessOpts = {}) {
+  const fakeApp = new FakeApp();
   const state = freshChatTabState();
   if (opts.attachments) state.attachments = [...opts.attachments];
   const input = { value: opts.inputValue ?? "" } as unknown as HTMLTextAreaElement & { value: string };
@@ -46,7 +47,7 @@ function harness(opts: HarnessOpts = {}) {
     getMessages: () => opts.messages ?? [],
     queuedUserTexts: () => [],
     isPathIgnored: () => false,
-    supportsImages: () => opts.supportsImages ?? false,
+    supportsImages: () => (typeof opts.supportsImages === "function" ? opts.supportsImages() : (opts.supportsImages ?? false)),
     sendPrompt: opts.sendPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     steerPrompt: opts.steerPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
@@ -66,7 +67,7 @@ function harness(opts: HarnessOpts = {}) {
   const tab = { service, unsubscribe: () => {}, state } as unknown as ChatTab;
   const holder: { turn?: ChatTurn } = {};
   const deps = {
-    app: new FakeApp() as unknown as App,
+    app: fakeApp as unknown as App,
     service: () => service as unknown as AgentService,
     activeTab: () => tab,
     state: () => state,
@@ -91,7 +92,7 @@ function harness(opts: HarnessOpts = {}) {
   const turn = new ChatTurn(deps);
   holder.turn = turn;
   return {
-    showServiceError, turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage,
+    showServiceError, app: fakeApp, turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage,
     getEditIndex: () => editIndex,
     setStreaming: (v: boolean) => { streaming = v; },
   };
@@ -147,7 +148,9 @@ describe("hunt M20 Ask again after reload", () => {
 describe("hunt M11 edit-resend staged chips", () => {
   it("A01-M11: does not consume chips staged for the next message", async () => {
     const h = harness({ inputValue: "edited A", editIndex: 0, attachments: ["Notes/B.md"] });
+    await h.app.vault.create("Notes/B.md", "CHIP-B-BODY");
     await h.turn.submit("enter");
+    expect((h.service.sendPrompt as ReturnType<typeof vi.fn>).mock.calls[0][0]).not.toContain("CHIP-B-BODY");
     expect(h.renderOutgoingUserMessage).toHaveBeenCalledTimes(1);
     const sentAttachments = (h.renderOutgoingUserMessage as ReturnType<typeof vi.fn>).mock.calls[0][1];
     expect(sentAttachments).not.toContain("Notes/B.md");
@@ -219,6 +222,30 @@ describe("G3 more: image notice", () => {
     await h.turn.steerActiveTurn("look");
     expect(h.service.steerPrompt).toHaveBeenCalledTimes(1);
     expect(noticed(h)).toEqual(["Image not sent: Pics/a.png. The current model cannot read images, so only the text was sent."]);
+  });
+
+  it("A01-M12: the notice follows what was prepared when the model's support flips after preparing", async () => {
+    let calls = 0;
+    const h = harness({ attachments: ["Pics/a.png"], supportsImages: () => calls++ > 0 });
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual(["Image not sent: Pics/a.png. The current model cannot read images, so only the text was sent."]);
+    let seen = 0;
+    const g = harness({ attachments: ["Pics/a.png"], supportsImages: () => seen++ === 0 });
+    await g.turn.sendPrompt("look");
+    expect(noticed(g)).toEqual([]);
+  });
+
+  it("A01-M12: a real image file named like a folder chip is announced", async () => {
+    const h = harness({ attachments: ["folder:Pics.png"] });
+    await h.app.vault.create("folder:Pics.png", "x");
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual(["Image not sent: folder:Pics.png. The current model cannot read images, so only the text was sent."]);
+  });
+
+  it("A01-M12: a send that is never accepted does not announce anything", async () => {
+    const h = harness({ attachments: ["Pics/a.png"], sendPrompt: vi.fn(async () => {}) });
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual([]);
   });
 
   it("lists every image that was not sent", async () => {
@@ -379,11 +406,12 @@ describe("G3 more: agent picker draft", () => {
 describe("G3 more: refresh failure", () => {
   it("A01-M14: tells the host the state changed after a refresh failure", async () => {
     let changed = 0;
+    let failRefresh = true;
     const order: string[] = [];
     const runtime = new AgentPromptTurnRuntime({
       conversation: {
         requireAgent: () => ({ state: { isStreaming: false } }) as never,
-        refreshConfiguration: async () => { throw new Error("storage full"); },
+        refreshConfiguration: async () => { if (failRefresh) throw new Error("storage full"); },
       },
       errors: { clearError: () => {}, setError: () => { order.push("setError"); }, setErrorMessage: () => {} },
       getSettings: () => DEFAULT_SETTINGS,
@@ -397,19 +425,10 @@ describe("G3 more: refresh failure", () => {
     expect(changed).toBeGreaterThan(0);
     // The error is set first, so the change notice renders it.
     expect(order).toEqual(["setError", "notifyChange"]);
-    // The guard is released: the next run starts.
+    // The guard is released: the same runtime starts the next turn once the refresh works again.
+    failRefresh = false;
     let ran = false;
-    const second = new AgentPromptTurnRuntime({
-      conversation: { requireAgent: () => ({ state: { isStreaming: false } }) as never, refreshConfiguration: async () => {} },
-      errors: { clearError: () => {}, setError: () => {}, setErrorMessage: () => {} },
-      getSettings: () => DEFAULT_SETTINGS,
-      hasApiKey: () => true,
-      getSessionCostUsd: () => 0,
-      maybeCompact: async () => undefined,
-      consumeOverrides: () => {},
-      notifyChange: () => {},
-    });
-    await second.run(async () => { ran = true; });
+    await runtime.run(async () => { ran = true; });
     expect(ran).toBe(true);
   });
 });

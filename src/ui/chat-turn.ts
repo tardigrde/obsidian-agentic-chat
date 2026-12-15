@@ -10,6 +10,7 @@ import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
 import { FOLDER_PREFIX } from "./autocomplete";
+import { findVaultFile } from "../vault/path-lookup";
 import { isImagePath } from "./image-attachments";
 import { errorMessage } from "../utils/errors";
 import { failedLastTurnIndex, lastUserTurn, toolResultText } from "../agent/message-content";
@@ -237,7 +238,7 @@ export class ChatTurn {
     tab: ChatTab,
     staged: StagedPromptContext,
     text: string,
-  ): Promise<{ prompt: string; images: ImageContent[]; sessionToken: number } | null> {
+  ): Promise<{ prompt: string; images: ImageContent[]; sessionToken: number; unsent: string[] } | null> {
     const service = tab.service;
     const app = this.deps.app;
     // A fresh tab has no session yet. Create/continue it before sampling the
@@ -268,13 +269,11 @@ export class ChatTurn {
     if (!stillBound()) return null;
     const prompt = assemblePrompt(context, text);
     // Image attachments ride as multimodal content parts, not text context.
-    const images = await loadContextImageAttachments({
-      app,
-      attachments: staged.attachments,
-      supportsImages: service.supportsImages(),
-    });
+    // One reading of the model's support decides both what is loaded and what the user is told.
+    const supportsImages = service.supportsImages();
+    const images = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
     if (!stillBound()) return null;
-    return { prompt, images, sessionToken };
+    return { prompt, images, sessionToken, unsent: supportsImages ? [] : unsentImageChips(app, staged.attachments) };
   }
 
   async sendPrompt(text: string): Promise<void> {
@@ -325,9 +324,8 @@ export class ChatTurn {
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
         // The model cannot read images (switched after attaching): say so, the text still went.
-        const dropped = service.supportsImages() ? [] : staged.attachments.filter((entry): entry is string => typeof entry === "string" && !entry.startsWith(FOLDER_PREFIX) && isImagePath(entry));
-        if (dropped.length > 0 && this.deps.isLiveTab(tab)) {
-          this.deps.renderErrorMessage(`Image not sent: ${dropped.join(", ")}. The current model cannot read images, so only the text was sent.`);
+        if (prepared.unsent.length > 0 && this.deps.isLiveTab(tab)) {
+          this.deps.renderErrorMessage(`Image not sent: ${prepared.unsent.join(", ")}. The current model cannot read images, so only the text was sent.`);
         }
       };
       if (kind === "send") {
@@ -491,4 +489,11 @@ export class ChatTurn {
     }
     this.deps.scrollToBottom();
   }
+}
+
+/** The image chips the model will not get. A `folder:` chip is a folder, unless a real file has that name. */
+function unsentImageChips(app: App, attachments: ContextAttachment[]): string[] {
+  return attachments.filter(
+    (entry): entry is string => typeof entry === "string" && isImagePath(entry) && (!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined),
+  );
 }
