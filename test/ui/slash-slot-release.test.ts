@@ -122,3 +122,42 @@ describe("a command that does send a prompt keeps its one bubble", () => {
     expect(el.textContent).toContain("AFTER-REDRAW");
   });
 });
+
+describe("pending bubble slots, through the view", () => {
+  const count = (el: HTMLElement, text: string): number => (el.textContent ?? "").split(text).length - 1;
+
+  it("each message_end claims one local bubble, the third message draws", () => {
+    const { view, el } = setup({});
+    view.renderOutgoingUserMessage("LOCAL-ONE", []);
+    view.renderOutgoingUserMessage("LOCAL-TWO", []);
+    view.endUserMessage(userMessage("BODY-ONE"));
+    view.endUserMessage(userMessage("BODY-TWO"));
+    expect(count(el, "BODY-ONE") + count(el, "BODY-TWO")).toBe(0);
+    view.endUserMessage(userMessage("BODY-THREE"));
+    expect(count(el, "BODY-THREE")).toBe(1);
+  });
+
+  it("giving one slot back leaves the other slot for its message_end", () => {
+    const { view, el } = setup({});
+    const releaseFirst = view.renderOutgoingUserMessage("LOCAL-ONE", []);
+    view.renderOutgoingUserMessage("LOCAL-TWO", []);
+    releaseFirst();
+    view.endUserMessage(userMessage("BODY-ONE"));
+    expect(count(el, "BODY-ONE")).toBe(0);
+    view.endUserMessage(userMessage("BODY-TWO"));
+    expect(count(el, "BODY-TWO")).toBe(1);
+  });
+
+  it("giving a slot back after its message_end took it does not take another", () => {
+    const { view, el } = setup({});
+    const release = view.renderOutgoingUserMessage("LOCAL-ONE", []);
+    view.renderOutgoingUserMessage("LOCAL-TWO", []);
+    view.endUserMessage(userMessage("BODY-ONE"));
+    release();
+    release();
+    view.endUserMessage(userMessage("BODY-TWO"));
+    expect(count(el, "BODY-ONE") + count(el, "BODY-TWO")).toBe(0);
+    view.endUserMessage(userMessage("BODY-THREE"));
+    expect(count(el, "BODY-THREE")).toBe(1);
+  });
+});
