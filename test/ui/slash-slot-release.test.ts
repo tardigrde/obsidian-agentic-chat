@@ -81,27 +81,27 @@ describe("a command that sends no prompt gives its bubble slot back", () => {
 
 describe("a command that does send a prompt keeps its one bubble", () => {
   it("/skill: the message_end during the call claims the slot, no second bubble", async () => {
-    let view!: TranscriptView;
-    const made = setup({ invokeSkill: vi.fn(async () => { view.endUserMessage(userMessage("SKILL-BODY")); }) });
-    view = made.view;
+    const holder: { view?: TranscriptView } = {};
+    const made = setup({ invokeSkill: vi.fn(async () => { holder.view?.endUserMessage(userMessage("SKILL-BODY")); }) });
+    holder.view = made.view;
     await runSkill(made.ctx, "x", "");
     expect(made.count("/skill x")).toBe(1);
     expect(made.count("SKILL-BODY")).toBe(0);
   });
 
   it("/agent: the message_end during the call claims the slot", async () => {
-    let view!: TranscriptView;
-    const made = setup({ invokeAgent: vi.fn(async () => { view.endUserMessage(userMessage("AGENT-BODY")); }) });
-    view = made.view;
+    const holder: { view?: TranscriptView } = {};
+    const made = setup({ invokeAgent: vi.fn(async () => { holder.view?.endUserMessage(userMessage("AGENT-BODY")); }) });
+    holder.view = made.view;
     await runAgent(made.ctx, "scout", "look");
     expect(made.count("/agent scout look")).toBe(1);
     expect(made.count("AGENT-BODY")).toBe(0);
   });
 
   it("/init: the message_end during the call claims the slot", async () => {
-    let view!: TranscriptView;
-    const made = setup({ invokeInit: vi.fn(async () => { view.endUserMessage(userMessage("INIT-BODY")); }) });
-    view = made.view;
+    const holder: { view?: TranscriptView } = {};
+    const made = setup({ invokeInit: vi.fn(async () => { holder.view?.endUserMessage(userMessage("INIT-BODY")); }) });
+    holder.view = made.view;
     await runInit(made.ctx, "");
     expect(made.count("/init")).toBe(1);
     expect(made.count("INIT-BODY")).toBe(0);
@@ -117,7 +117,7 @@ describe("a command that does send a prompt keeps its one bubble", () => {
   it("a redraw of the transcript drops the pending slots", () => {
     const { view, el } = setup({});
     view.renderOutgoingUserMessage("/skill y", []);
-    view.renderTranscript([], [], []);
+    view.renderTranscript([], new Map(), []);
     view.endUserMessage(userMessage("AFTER-REDRAW"));
     expect(el.textContent).toContain("AFTER-REDRAW");
   });
