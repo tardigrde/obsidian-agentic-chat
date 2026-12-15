@@ -302,5 +302,37 @@
     "path": "src/ui/slash/agents.ts",
     "old": "ctx.inputEl.value.replace(/^\\/agent(\\s+\\S*)?\\s*/, \"\").trim()",
     "new": "ctx.inputEl.value.trim()"
+  },
+  {
+    "id": "TURN-view-drops-release",
+    "claim": "NONE",
+    "bug": "ChatView does not hand the slot release back to the slash commands, so a failed /skill swallows the next user message (A01-M13).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    return this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);",
+    "new": "    this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);\n    return () => {};"
+  },
+  {
+    "id": "TURN-image-notice-crashes-on-text-chip",
+    "claim": "NONE",
+    "bug": "The image notice reads the path of a text-selection chip and throws inside the send (A01-M12).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "typeof entry === \"string\" && !entry.startsWith(FOLDER_PREFIX) && isImagePath(entry)",
+    "new": "!entry.startsWith(FOLDER_PREFIX) && isImagePath(entry as string)"
+  },
+  {
+    "id": "TURN-prep-error-in-background-tab",
+    "claim": "NONE",
+    "bug": "A preparation error of a background tab is drawn into the live transcript (A01-M14).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    } catch (error) {\n      if (!this.deps.isLiveTab(tab)) return;\n      // A failure while preparing",
+    "new": "    } catch (error) {\n      // A failure while preparing"
+  },
+  {
+    "id": "TURN-refresh-notify-before-error",
+    "claim": "NONE",
+    "bug": "The change notice goes out before the refresh error is set, so the host draws the old state (A01-M14).",
+    "path": "src/agent/prompt-turn-runtime.ts",
+    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
+    "new": "        this.options.notifyChange();\n        this.options.errors.setError(error);\n        return;\n      }\n      const compactionError"
   }
 ]

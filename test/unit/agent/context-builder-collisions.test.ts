@@ -62,6 +62,19 @@ describe("buildPromptContext filename collisions (M15, M30)", () => {
     expect(context).toContain("csharp cafe body");
   });
 
+  it("A01-M30: a real file whose name contains ^ is that file, not a block ref", async () => {
+    const fake = app();
+    await fake.vault.createFolder("Notes");
+    await fake.vault.create("Notes/A^B.md", "caret file body");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: ["Notes/A^B.md"],
+      isPathIgnored: () => false,
+    });
+    expect(context).toContain("caret file body");
+  });
+
   it("a heading ref still works when no file has that exact name", async () => {
     const fake = app();
     await fake.vault.create("Guide.md", "# Intro\nintro text\n# Other\nother text");

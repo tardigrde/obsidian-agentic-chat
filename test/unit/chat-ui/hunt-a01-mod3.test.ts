@@ -244,6 +244,22 @@ describe("G3 more: image notice", () => {
     expect(noticed(h)).toEqual([]);
   });
 
+  it("says nothing for a text-selection chip and does not throw", async () => {
+    const chip = { type: "text", id: "t1", label: "Selection", text: "picked words" };
+    const h = harness({ supportsImages: false });
+    h.state.attachments = [chip as never];
+    await h.turn.sendPrompt("look");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(noticed(h)).toEqual([]);
+  });
+
+  it("A01-M14: a preparation error in a background tab is not shown in the live transcript", async () => {
+    let live = true;
+    const h = harness({ isLive: () => live, initialize: async () => { live = false; throw new Error("storage full"); } });
+    await h.turn.sendPrompt("hello");
+    expect(noticed(h)).toEqual([]);
+  });
+
   it("A01-M14: a preparation error is shown once and the service error is not asked for", async () => {
     const h = harness({ initialize: async () => { throw new Error("storage full"); } });
     await h.turn.sendPrompt("hello");
@@ -313,21 +329,24 @@ describe("G3 more: agent picker draft", () => {
 describe("G3 more: refresh failure", () => {
   it("A01-M14: tells the host the state changed after a refresh failure", async () => {
     let changed = 0;
+    const order: string[] = [];
     const runtime = new AgentPromptTurnRuntime({
       conversation: {
         requireAgent: () => ({ state: { isStreaming: false } }) as never,
         refreshConfiguration: async () => { throw new Error("storage full"); },
       },
-      errors: { clearError: () => {}, setError: () => {}, setErrorMessage: () => {} },
+      errors: { clearError: () => {}, setError: () => { order.push("setError"); }, setErrorMessage: () => {} },
       getSettings: () => DEFAULT_SETTINGS,
       hasApiKey: () => true,
       getSessionCostUsd: () => 0,
       maybeCompact: async () => undefined,
       consumeOverrides: () => {},
-      notifyChange: () => { changed += 1; },
+      notifyChange: () => { changed += 1; order.push("notifyChange"); },
     });
     await runtime.run(async () => {});
     expect(changed).toBeGreaterThan(0);
+    // The error is set first, so the change notice renders it.
+    expect(order).toEqual(["setError", "notifyChange"]);
     // The guard is released: the next run starts.
     let ran = false;
     const second = new AgentPromptTurnRuntime({
