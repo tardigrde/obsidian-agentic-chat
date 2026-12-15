@@ -107,6 +107,36 @@ How the key stays out of reach of the PR's code:
 One account: `Reviewer` is a name, so independence is a convention, not a check.
 CODEOWNERS names gate files. Required: `ci`, `e2e`, `witness`, `review`.
 
+## Workers that edit
+
+`npm run delegate -- work <worktree> <prompt-file> [--tooling]` lets a
+DeepSeek worker implement in one task worktree (owner decision, 2026-12-15).
+`npm run delegate -- sandbox <worktree>` checks that the sandbox holds. It
+needs Linux with `bwrap` (bubblewrap) and `OPENCODE_GO_API_KEY` in the
+environment or the main checkout's `.env`. `scripts/delegate-work.mjs` has
+four layers; each one alone stops the 2026-11-13 escape (a worker that made git
+run its own script):
+
+1. **Bubblewrap.** Only the worktree is writable. Its `.git` file, package
+   files, `scripts/`, `config/`, the rules (`AGENTS.md`, `.agents/`) and
+   CI files are read-only. Home, the main checkout and the other worktrees are
+   empty. No host environment passes in.
+2. **OpenCode permissions** (`delegatePermissions`, mode `work`): no web, no
+   commit, add or push, no edit of the protected paths.
+3. **No real key.** The key stays in the parent process, which runs a loopback
+   key proxy (`scripts/key-proxy.mjs`). The worker gets a one-run token and an
+   empty OpenCode data folder: no other sessions and no other providers.
+4. **Audit.** After the run, the script lists every changed, new or ignored
+   file and stops (exit 3) on a file that could run code outside the sandbox:
+   git, npm, mise or direnv config, a protected path, or a `node_modules` that
+   is no longer the link to the main checkout.
+
+`--tooling` lets the worker change `scripts/` and `config/`, but never the
+sandbox scripts, CI files or the rules. The network stays open because the model
+needs it, so a worker can send out what it can read: the worktree. The lead
+reads the whole diff before running anything in the worktree outside the
+sandbox.
+
 ## Adding a gate
 
 A new check starts as a report that cannot fail. It may block only after it

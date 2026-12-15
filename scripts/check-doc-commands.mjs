@@ -33,8 +33,8 @@ export const IGNORED_DOCS = [
  */
 export const RETIRED_ARGS = [
   {
-    pattern: /\bnpm run delegate -- (work|ship|recheck|update)\b/,
-    hint: "delegate keeps only `review` and `research`; the lead agent implements and fixes",
+    pattern: /\bnpm run delegate -- (ship|recheck|update)\b/,
+    hint: "delegate has `review`, `research`, `work` and `sandbox`; the lead commits and opens the PR",
   },
   {
     pattern: /\bnpm run verify -- explore\b[^`\n]*--mode (focused|generic)\b/,

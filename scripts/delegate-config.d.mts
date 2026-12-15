@@ -1,4 +1,13 @@
 export type DelegateRule = { action: string; resource: string; effect: "allow" | "deny" | "ask" };
-export function delegatePermissions(options: { mode: "review"; main: string; edit: string }): DelegateRule[];
+export type WorkScope = "product" | "tooling";
+export function delegatePermissions(options: { mode: "review" | "work"; main: string; edit: string; scope?: WorkScope }): DelegateRule[];
+export function protectedPaths(scope?: WorkScope): string[];
 export function wildcardMatch(pattern: string, value: string): boolean;
 export function decide(rules: DelegateRule[], action: string, resource: string): "allow" | "deny" | "ask";
+export function gitGuardEnv(): Record<string, string>;
+export function sandboxArgs(
+  options: { main: string; dir: string; home: string; nodeDir: string; toolDirs?: string[]; dataDir?: string; nodeModules: string; network: boolean; protect?: string[]; env?: Record<string, string> },
+  command: string[],
+): string[];
+export const SANDBOX_PROBES: { name: string; command: string; host: string }[];
+export const SANDBOX_CONTROLS: { name: string; command: string }[];

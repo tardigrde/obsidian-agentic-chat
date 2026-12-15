@@ -32,8 +32,9 @@ directly needs no skill: run the targeted lane.
 
 Roles: the lead agent implements and fixes. A reviewer agent
 (`npm run delegate -- review`) reviews; a research agent
-(`npm run delegate -- research`) answers read-only questions. Workers run
-`opencode-go/deepseek-v4.1-flash` in a sandbox and never edit the repo.
+(`npm run delegate -- research`) answers read-only questions. A worker
+(`npm run delegate -- work`) edits one worktree in a sandbox; the lead reads
+its diff, commits, and opens the PR.
 
 After a big change (a new tool, a new UI entry point, a prompt rewrite, or 3+
 merged PRs), **propose** `npm run verify -- explore --mode explore --live` to

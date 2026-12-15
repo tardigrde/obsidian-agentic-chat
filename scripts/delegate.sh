@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Run a headless opencode reviewer or researcher. The lead agent implements and
-# fixes; a delegate only reviews or researches (#393 T26).
+# Run a headless opencode reviewer, researcher, or worker.
 #
 #   npm run delegate -- review   <pr> <worktree> "<focus>"
 #   npm run delegate -- research <name> "<question>"
+#   npm run delegate -- work     <worktree> <prompt-file> [--tooling]
+#   npm run delegate -- sandbox  <worktree>
 #
 # review:   read-only verify-pr review of a PR in its worktree, after ci and
 #           e2e pass at its head. The model may write only
@@ -12,6 +13,12 @@
 #           and gated by the `review` check: one verdict per head (BRAIN-44 P3).
 # research: read-only question about the code in the main checkout; may write
 #           only logs/delegate/research-<name>.md.
+# work:     a worker edits one task worktree in bubblewrap, with a one-run token
+#           to a local key proxy (scripts/delegate-work.mjs). It never commits;
+#           the lead reads the diff, commits and opens the PR. --tooling lets it
+#           change scripts/ and config/ (never the sandbox or the gates).
+#           Key: OPENCODE_GO_API_KEY, from the environment or the main .env.
+# sandbox:  run the escape probes for a worktree; exit 1 if one escapes.
 #
 # Sandbox: `opencode run --standalone` with OpenCode V2 `permissions` rules in
 # OPENCODE_CONFIG_CONTENT (see scripts/delegate-config.mjs). Without --standalone
@@ -28,6 +35,8 @@ Usage: npm run delegate -- <subcommand> ...
 Subcommands:
   review   <pr> <worktree> "<focus>"   agent review of a PR; posts the verdict
   research <name> "<question>"         read-only research; writes a report
+  work     <worktree> <prompt-file> [--tooling]   a worker edits the worktree in a sandbox
+  sandbox  <worktree>                   check that the worker sandbox holds
 EOF
 }
 
@@ -162,6 +171,27 @@ EOF
   return "$status"
 }
 
+# The sandbox code runs from the main checkout, never from a worker's worktree.
+do_work() { # <worktree> <prompt-file> [--tooling]
+  local w scope=product prompt log status=0
+  w=$(tree "$1")
+  prompt=$(realpath "$2") || die "no prompt file $2"
+  [ "${3:-}" = "--tooling" ] && scope=tooling
+  command -v bwrap > /dev/null || die "work needs bwrap (bubblewrap)"
+  mkdir -p "$MAIN/logs/delegate"
+  log="$MAIN/logs/delegate/work-$1.log"
+  node --env-file-if-exists="$MAIN/.env" "$MAIN/scripts/delegate-work.mjs" work "$MAIN" "$w" "$prompt" "$scope" 2>&1 \
+    | node "$MAIN/scripts/redact-log.mjs" | tee "$log" || status=$?
+  echo "log: $log"
+  return "$status"
+}
+
+do_sandbox() { # <worktree>
+  local w; w=$(tree "$1")
+  command -v bwrap > /dev/null || die "sandbox needs bwrap (bubblewrap)"
+  node "$MAIN/scripts/delegate-work.mjs" probe "$MAIN" "$w"
+}
+
 cmd=${1:-}; shift || true
 case "$cmd" in
   review)
@@ -171,6 +201,14 @@ case "$cmd" in
   research)
     [ $# -eq 2 ] || die "usage: research <name> \"<question>\""
     do_research "$1" "$2"
+    ;;
+  work)
+    [ $# -ge 2 ] && [ $# -le 3 ] || die "usage: work <worktree> <prompt-file> [--tooling]"
+    do_work "$@"
+    ;;
+  sandbox)
+    [ $# -eq 1 ] || die "usage: sandbox <worktree>"
+    do_sandbox "$1"
     ;;
   *) usage >&2; exit 1 ;;
 esac

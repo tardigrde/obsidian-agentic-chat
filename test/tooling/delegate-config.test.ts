@@ -1,29 +1,31 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import * as config from "../../scripts/delegate-config.mjs";
-import { decide, delegatePermissions, wildcardMatch } from "../../scripts/delegate-config.mjs";
+import { decide, delegatePermissions, protectedPaths, sandboxArgs, SANDBOX_PROBES, wildcardMatch } from "../../scripts/delegate-config.mjs";
 
 const main = "/home/u/repo";
 const review = delegatePermissions({ mode: "review", main, edit: "logs/delegate/verdict-7.md" });
 const research = delegatePermissions({ mode: "review", main, edit: "logs/delegate/research-x.md" });
+const work = delegatePermissions({ mode: "work", main, edit: "*" });
+const tooling = delegatePermissions({ mode: "work", main, edit: "*", scope: "tooling" });
 
 describe("delegate commands (#393 T26)", () => {
-  it("--help lists exactly review and research: the lead agent implements", () => {
+  it("--help lists review, research, work and sandbox (owner decision W, 2026-12-15)", () => {
     const result = spawnSync("bash", ["scripts/delegate.sh", "--help"], { encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
     const subcommands = result.stdout
       .split("\n")
       .filter((line) => /^ {2}[a-z]+ /.test(line))
       .map((line) => line.trim().split(/\s+/)[0]);
-    expect(subcommands).toEqual(["review", "research"]);
+    expect(subcommands).toEqual(["review", "research", "work", "sandbox"]);
   });
 
-  it("refuses a removed subcommand and a worker sandbox", () => {
-    for (const removed of ["work", "ship", "recheck", "update"]) {
+  it("refuses a removed subcommand and an unknown sandbox mode", () => {
+    for (const removed of ["ship", "recheck", "update"]) {
       const result = spawnSync("bash", ["scripts/delegate.sh", removed, "x"], { encoding: "utf8" });
       expect(result.status, removed).not.toBe(0);
     }
-    expect(() => delegatePermissions({ mode: "work" as "review", main, edit: "*" })).toThrow(/read-only/);
+    expect(() => delegatePermissions({ mode: "admin" as "review", main, edit: "*" })).toThrow(/mode/);
   });
 });
 
@@ -128,3 +130,92 @@ describe("delegate sandbox: git cannot run delegate code", () => {
   });
 });
 
+
+describe("worker that edits (owner decision W, 2026-12-15)", () => {
+  it("may edit product code, tests and docs in its worktree", () => {
+    for (const path of ["src/main.ts", "src/ui/chat-view.ts", "test/unit/a.test.ts", "docs/guide/usage.md", "styles.css"]) {
+      expect(decide(work, "edit", path), path).toBe("allow");
+    }
+  });
+
+  it("may not edit what changes the lead's tools, the gates or the rules", () => {
+    for (const path of [
+      ".git", ".git/config", "sub/.git", ".gitattributes", ".npmrc", "node_modules/x.js",
+      "package.json", "package-lock.json", ".github/workflows/ci.yml", "config/vitest.config.ts",
+      "scripts/delegate.sh", "scripts/delegate-config.mjs", "scripts/verify.mjs", "AGENTS.md", "CLAUDE.md", "mise.toml", ".envrc", ".tool-versions",
+      ".agents/skills/ship-change/SKILL.md", ".claude/settings.json", ".env", "sub/.env.local",
+    ]) {
+      expect(decide(work, "edit", path), path).toBe("deny");
+    }
+  });
+
+  it("scope tooling may change scripts/ and config/, but never the sandbox, the gates or the rules", () => {
+    for (const path of ["scripts/verify.mjs", "config/stryker.config.json"]) {
+      expect(decide(tooling, "edit", path), path).toBe("allow");
+      expect(decide(work, "edit", path), path).toBe("deny");
+    }
+    for (const path of ["scripts/delegate.sh", "scripts/delegate-config.mjs", "scripts/key-proxy.mjs", ".github/workflows/ci.yml", "AGENTS.md", "package.json", "mise.toml"]) {
+      expect(decide(tooling, "edit", path), path).toBe("deny");
+    }
+  });
+
+  it("may build and test, but not commit, push, fetch the web or write past the edit rule", () => {
+    for (const command of ["npx vitest run test/unit/a.test.ts", "npm run verify -- change test/unit/a.test.ts", "npx tsc --noEmit -p .", "npx eslint src/main.ts", "git diff", "git status"]) {
+      expect(decide(work, "shell", command), command).toBe("allow");
+    }
+    for (const command of ["git commit -m x", "git push", "git add .", "curl https://example.com", "ls > .git/config", "cat .env", "npx vitest run -u"]) {
+      expect(decide(work, "shell", command), command).toBe("deny");
+    }
+    for (const action of ["webfetch", "websearch", "execute", "subagent"]) expect(decide(work, action, "*"), action).toBe("deny");
+  });
+});
+
+describe("worker OS sandbox (bwrap)", () => {
+  const home = "/home/u";
+  const opts = { main, dir: "/home/u/repo-worktrees/w1", home, nodeDir: "/home/u/.local/share/mise/installs/node/24", toolDirs: ["/home/u/.opencode"], dataDir: "/tmp/delegate-data-1", nodeModules: "/home/u/repo/node_modules", protect: protectedPaths("product") };
+  const workArgs = sandboxArgs({ ...opts, network: true }, ["opencode", "run"]);
+  const testArgs = sandboxArgs({ ...opts, network: false }, ["npx", "vitest", "run"]);
+  const pairs = (args: string[], flag: string) => args.flatMap((arg, i) => (arg === flag ? [args[i + 1]] : []));
+  const at = (args: string[], flag: string, value: string) => args.findIndex((arg, i) => arg === flag && args[i + 1] === value);
+
+  it("mounts the whole system read-only, empties home, and makes the main checkout and the other worktrees empty and read-only", () => {
+    expect(workArgs.slice(0, 3)).toEqual(["--ro-bind", "/", "/"]);
+    expect(pairs(workArgs, "--tmpfs")).toEqual(expect.arrayContaining(["/tmp", home, main, `${main}-worktrees`]));
+    expect(pairs(workArgs, "--remount-ro")).toEqual([main, `${main}-worktrees`]);
+  });
+
+  it("makes only the worktree writable, after the hides, and keeps its git and package files read-only", () => {
+    const bind = at(workArgs, "--bind", opts.dir);
+    expect(bind).toBeGreaterThan(at(workArgs, "--tmpfs", `${main}-worktrees`));
+    for (const file of [".git", "package.json", "package-lock.json", ".npmrc", "config", ".github", "scripts", "AGENTS.md", ".agents", "mise.toml"]) {
+      expect(at(workArgs, "--ro-bind-try", `${opts.dir}/${file}`), file).toBeGreaterThan(bind);
+    }
+    expect(pairs(workArgs, "--bind")).toEqual([opts.dataDir, opts.dir]);
+  });
+
+  it("shows git objects, node_modules and the tools read-only", () => {
+    for (const path of [`${main}/.git`, opts.nodeModules, opts.nodeDir, "/home/u/.opencode"]) {
+      expect(pairs(workArgs, "--ro-bind-try"), path).toContain(path);
+    }
+  });
+
+  it("passes no host environment and dies with its parent", () => {
+    expect(workArgs).toContain("--clearenv");
+    expect(workArgs).toContain("--die-with-parent");
+    expect(workArgs).toContain("--unshare-pid");
+    const envNames = pairs(workArgs, "--setenv");
+    expect(envNames).not.toEqual(expect.arrayContaining(["OPENCODE_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "SSH_AUTH_SOCK"]));
+    expect(workArgs.slice(-3)).toEqual(["--", "opencode", "run"]);
+  });
+
+  it("gives the worker the network for the model, and a test run neither network nor model login", () => {
+    expect(workArgs).not.toContain("--unshare-net");
+    expect(testArgs).toContain("--unshare-net");
+    expect(pairs(testArgs, "--bind")).toEqual([opts.dir]);
+  });
+
+  it("has a probe for each escape it must block", () => {
+    const names = SANDBOX_PROBES.map((probe: { name: string }) => probe.name);
+    expect(names).toEqual(expect.arrayContaining(["read ssh keys", "read the main checkout .env", "write the main checkout", "write another worktree", "rewrite the worktree .git file", "read the host git config"]));
+  });
+});
