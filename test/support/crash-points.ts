@@ -15,7 +15,7 @@ import { FakeAdapter } from "./fake-adapter";
  * wrapped; code that needs another adapter method cannot run on the fake.
  */
 
-const MUTATIONS = ["write", "append", "remove", "rename", "mkdir", "trashLocal"] as const;
+const MUTATIONS = ["write", "append", "remove", "rename", "mkdir", "trashLocal", "rmdir", "writeBinary"] as const;
 
 export class CrashError extends Error {
   constructor(readonly step: number) {
@@ -27,7 +27,8 @@ export class CrashError extends Error {
 export interface CrashOptions {
   /**
    * Behave like an adapter that refuses to rename over an existing file
-   * (`DataAdapter.rename` does not promise to overwrite). Default: overwrite.
+   * (`DataAdapter.rename` does not promise to overwrite). Default: refuse, like desktop
+   * Obsidian (test/support/vault-semantics.ts). Pass `true` for an adapter that overwrites.
    */
   renameOverwrites?: boolean;
 }
@@ -44,7 +45,7 @@ export class CrashingAdapter extends FakeAdapter {
     private readonly options: CrashOptions = {},
   ) {
     super();
-    this.renameOverwrites = options.renameOverwrites !== false;
+    this.renameOverwrites = options.renameOverwrites === true;
     for (const [path, content] of files) this.files.set(path, content);
     for (const folder of folders) this.folders.add(folder);
     for (const name of MUTATIONS) {

@@ -25,9 +25,52 @@ export class FakeAdapter {
   private readonly mtimes = new Map<string, number>();
   private clock = 1_000;
   private readonly faults = new Map<string, AdapterFault[]>();
+  /** Bytes of a file written with writeBinary; `files` holds its text view. Any text write drops them. */
+  private readonly binary = new Map<string, Uint8Array>();
 
   constructor(initialFiles: Record<string, string> = {}) {
-    for (const [path, content] of Object.entries(initialFiles)) this.files.set(path, content);
+    // A seeded file sits in real folders: seeding creates the parents, the rules below do not.
+    for (const [path, content] of Object.entries(initialFiles)) {
+      this.files.set(path, content);
+      this.addParents(path);
+    }
+  }
+
+  /** Put a file in place with its folders, as a test fixture: the write rules do not apply to seeding. */
+  seed(path: string, data: string): this {
+    this.files.set(path, data);
+    this.addParents(path);
+    this.touch(path);
+    return this;
+  }
+
+  /** Like `seed`, for a file with bytes that are not UTF-8 text (a PDF). */
+  seedBinary(path: string, bytes: Uint8Array): this {
+    this.seed(path, new TextDecoder("utf-8").decode(bytes));
+    this.binary.set(path, bytes.slice());
+    return this;
+  }
+
+  private addParents(path: string): void {
+    const parts = path.split("/");
+    for (let index = 1; index < parts.length; index += 1) this.folders.add(parts.slice(0, index).join("/"));
+  }
+
+  private parentOf(path: string): string {
+    return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  }
+
+  /** A folder exists when it was made, or when something is stored under it. */
+  private folderExists(path: string): boolean {
+    if (path === "" || this.folders.has(path)) return true;
+    const prefix = `${path}/`;
+    return [...this.files.keys(), ...this.folders].some((key) => key.startsWith(prefix));
+  }
+
+  /** Like Obsidian (measured in test/e2e/specs/vault-semantics.e2e.ts): a write into a missing folder fails. */
+  private requireParent(path: string): void {
+    const parent = this.parentOf(path);
+    if (!this.folderExists(parent)) throw Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: "ENOENT" });
   }
 
   failNextWrite(path: string, error: Error): this {
@@ -77,15 +120,34 @@ export class FakeAdapter {
 
   async write(path: string, data: string): Promise<void> {
     await this.applyFault("write", path);
+    this.requireParent(path);
+    this.binary.delete(path);
     this.files.set(path, data);
     this.touch(path);
   }
 
-  /** Like Obsidian: append creates a missing file. */
+  /** Like Obsidian: append creates a missing file, but not its folder. */
   async append(path: string, data: string): Promise<void> {
     await this.applyFault("append", path);
+    this.requireParent(path);
+    this.binary.delete(path);
     this.files.set(path, (this.files.get(path) ?? "") + data);
     this.touch(path);
+  }
+
+  /** Like Obsidian: the bytes round-trip; a missing parent folder or a missing file throws. */
+  async writeBinary(path: string, data: ArrayBuffer): Promise<void> {
+    this.requireParent(path);
+    const bytes = new Uint8Array(data.slice(0));
+    this.binary.set(path, bytes);
+    this.files.set(path, new TextDecoder("utf-8").decode(bytes));
+    this.touch(path);
+  }
+
+  async readBinary(path: string): Promise<ArrayBuffer> {
+    const bytes = this.binary.get(path) ?? (this.files.has(path) ? new TextEncoder().encode(this.files.get(path)) : undefined);
+    if (!bytes) throw new Error(`ENOENT: no such file or directory, open '${path}'`);
+    return bytes.slice().buffer;
   }
 
   async read(path: string): Promise<string> {
@@ -109,21 +171,49 @@ export class FakeAdapter {
   async remove(path: string): Promise<void> {
     if (!this.files.has(path)) throw new Error(`ENOENT: no such file or directory, unlink '${path}'`);
     this.files.delete(path);
+    this.binary.delete(path);
     this.mtimes.delete(path);
   }
 
-  /** Obsidian's vault trash: moves a file to `.trash/<file name>`. */
+  /** Obsidian's vault trash: moves a file or a folder to `.trash/<name>`; a missing path throws. */
   async trashLocal(path: string): Promise<void> {
+    const name = path.slice(path.lastIndexOf("/") + 1);
     const content = this.files.get(path);
-    if (content === undefined) throw new Error(`ENOENT: ${path}`);
-    this.files.set(`.trash/${path.slice(path.lastIndexOf("/") + 1)}`, content);
-    this.files.delete(path);
+    if (content !== undefined) {
+      this.files.set(`.trash/${name}`, content);
+      this.files.delete(path);
+      this.mtimes.delete(path);
+      return;
+    }
+    if (!this.folderExists(path)) throw new Error(`ENOENT: no such file or directory, rename '${path}'`);
+    this.folders.add(".trash");
+    this.moveFolder(path, `.trash/${name}`);
+    this.folders.add(`.trash/${name}`);
+    for (const folder of [...this.folders]) if (folder === path || folder.startsWith(`${path}/`)) this.folders.delete(folder);
   }
 
-  /** Like Obsidian: a missing source or an existing destination throws. */
+  /** Like Obsidian: a file is removed; a folder needs recursive=true, even an empty one; a missing path throws. */
+  async rmdir(path: string, recursive: boolean): Promise<void> {
+    if (this.files.has(path)) {
+      this.files.delete(path);
+      this.mtimes.delete(path);
+      return;
+    }
+    if (!this.folderExists(path)) throw new Error(`ENOENT: no such file or directory, lstat '${path}'`);
+    if (!recursive) throw new Error(`Path is a directory: rm returned EISDIR (is a directory) ${path}`);
+    const under = (key: string) => key === path || key.startsWith(`${path}/`);
+    for (const key of [...this.files.keys()].filter(under)) {
+      this.files.delete(key);
+      this.mtimes.delete(key);
+    }
+    for (const key of [...this.folders].filter(under)) this.folders.delete(key);
+  }
+
+  /** Like Obsidian: a missing source, an existing destination or a missing parent folder throws. */
   async rename(oldPath: string, newPath: string): Promise<void> {
-    if (!this.files.has(oldPath) && !this.folders.has(oldPath)) throw new Error(`Not found: ${oldPath}`);
-    if (this.folders.has(newPath) || (this.files.has(newPath) && !this.renameOverwrites)) throw new Error(`Destination file already exists: ${newPath}`);
+    if (!this.files.has(oldPath) && !this.folderExists(oldPath)) throw new Error(`Not found: ${oldPath}`);
+    if (this.folderExists(newPath) || (this.files.has(newPath) && !this.renameOverwrites)) throw new Error(`Destination file already exists: ${newPath}`);
+    if (!this.folderExists(this.parentOf(newPath))) throw Object.assign(new Error(`ENOENT: no such file or directory, rename '${oldPath}' -> '${newPath}'`), { code: "ENOENT" });
     const content = this.files.get(oldPath);
     if (content !== undefined) {
       this.files.set(newPath, content);
@@ -139,9 +229,12 @@ export class FakeAdapter {
     throw new Error(`Not found: ${oldPath}`);
   }
 
-  /** Like Obsidian: direct children only, as full paths. */
+  /** Like Obsidian: direct children only, as full paths; a missing path or a file throws. */
   async list(path: string): Promise<{ files: string[]; folders: string[] }> {
-    const prefix = path ? `${path}/` : "";
+    const bare = path.replace(/\/+$/, "");
+    if (this.files.has(bare)) throw new Error(`ENOTDIR: not a directory, scandir '${path}'`);
+    if (!this.folderExists(bare)) throw new Error(`ENOENT: no such file or directory, scandir '${path}'`);
+    const prefix = bare ? `${bare}/` : "";
     const direct = (entry: string) => entry.startsWith(prefix) && !entry.slice(prefix.length).includes("/") && entry.length > prefix.length;
     return { files: [...this.files.keys()].filter(direct), folders: [...this.folders].filter(direct) };
   }

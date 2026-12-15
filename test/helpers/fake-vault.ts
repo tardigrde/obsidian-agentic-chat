@@ -200,6 +200,13 @@ export class FakeVault {
     exists: async (path: string): Promise<boolean> => await this.adapterExists(path),
     list: async (path: string): Promise<{ folders: string[]; files: string[] }> => {
       const normalized = path === "/" ? "" : path.replace(/\/+$/, "");
+      // Like Obsidian (measured in test/e2e/specs/vault-semantics.e2e.ts): a missing path or a file throws.
+      if (normalized && (this.files.has(normalized) || this.diskOnlyFiles.has(normalized))) {
+        throw Object.assign(new Error(`ENOTDIR: not a directory, scandir '${path}'`), { code: "ENOTDIR" });
+      }
+      if (normalized && !(await this.adapterExists(normalized))) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, scandir '${path}'`), { code: "ENOENT" });
+      }
       const prefix = normalized ? `${normalized}/` : "";
       const topLevel = (key: string): boolean => (prefix ? key.startsWith(prefix) && !key.slice(prefix.length).includes("/") : !key.includes("/"));
       const folderKeys = new Set<string>([...this.folders.keys(), ...this.diskOnlyFolders]);
@@ -243,15 +250,30 @@ export class FakeVault {
       else await this.ensureFolderChain(path);
     },
     writeBinary: async (path: string, data: ArrayBuffer): Promise<void> => {
+      // Like Obsidian: no folder is created for the file.
+      const parent = this.parentPathOf(path);
+      if (parent && !(await this.adapterExists(parent))) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: "ENOENT" });
+      }
       await this.create(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
     },
     rename: async (from: string, to: string): Promise<void> => {
+      // Like Obsidian: a missing source, an existing destination (file or folder) and a missing parent throw.
+      if (!(await this.adapterExists(from))) throw Object.assign(new Error(`ENOENT: no such file or directory, rename '${from}'`), { code: "ENOENT" });
+      if (await this.adapterExists(to)) throw new Error("Destination file already exists!");
+      const parent = this.parentPathOf(to);
+      if (parent && !(await this.adapterExists(parent))) {
+        throw Object.assign(new Error(`ENOENT: no such file or directory, rename '${from}' -> '${to}'`), { code: "ENOENT" });
+      }
       this.renameFileEntries(from, to);
       this.renameFolderEntries(from, to);
     },
-    rmdir: async (path: string, _recursive: boolean): Promise<void> => {
+    rmdir: async (path: string, recursive: boolean): Promise<void> => {
       this.throwIfRmdirError(path);
-      if (this.shouldSkipRmdir(path)) return;
+      if (!(await this.adapterExists(path))) throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${path}'`), { code: "ENOENT" });
+      const isFile = this.files.has(path) || this.diskOnlyFiles.has(path);
+      // Like Obsidian: a file is removed; a folder needs recursive=true, even an empty one.
+      if (!isFile && !recursive) throw new Error(`Path is a directory: rm returned EISDIR (is a directory) ${path}`);
       this.deleteFilesUnder(path);
       this.deleteFoldersUnder(path);
     },

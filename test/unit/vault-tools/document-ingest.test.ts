@@ -300,7 +300,7 @@ describe("document source ingestion", () => {
 
   it("refuses a private document and writes no artifact (#493)", async () => {
     const adapter = new MemoryAdapter();
-    await adapter.write(
+    adapter.seed(
       "Private/plan.epub",
       binaryString(zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Secret plan.</p></body></html>" })),
     );
@@ -314,7 +314,7 @@ describe("document source ingestion", () => {
 
   it("imports EPUB through the generic document tool without returning full text inline", async () => {
     const adapter = new MemoryAdapter();
-    await adapter.write(
+    adapter.seed(
       "Books/research.epub",
       binaryString(zipFixture({ "OEBPS/chapter.xhtml": "<html><body><p>Long source body for an EPUB.</p></body></html>" })),
     );
