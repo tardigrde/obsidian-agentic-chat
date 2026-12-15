@@ -1,8 +1,8 @@
 # Development guide
 
 ```bash
-npm install
-npm run dev
+npm ci
+npm run verify -- check --no-app
 ```
 
 ## Dogfood vault
@@ -10,7 +10,8 @@ npm run dev
 Use `~/MyTestVault` unless you need another vault. The scripts have no default
 vault: pass the path, or set `AGENTIC_CHAT_VAULT`. On a fresh clone, start with
 `dev:vault`. `install:local` builds the production bundle first, then copies it
-(`--no-build` copies the existing `main.js`).
+(`--no-build` copies the existing `main.js`). `dev:vault` needs a vault folder
+that has a `.obsidian` folder.
 
 ```bash
 npm run dev:vault -- ~/MyTestVault       # build, install, and watch

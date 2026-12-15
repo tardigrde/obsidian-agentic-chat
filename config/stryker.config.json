@@ -27,7 +27,8 @@
     ".agents",
     ".github",
     "logs",
-    "docs",
+    "docs/**",
+    "!docs/reference/settings.md",
     ".obsidian-cache",
     ".stryker-tmp",
     "test/e2e"

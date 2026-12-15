@@ -5,6 +5,7 @@ import os from "node:os";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 import { createLineRedactor, createRedactor } from "./redact-log.mjs";
 import { LANE_NAMES, RETIRED_LANES, lanes, usage } from "./verify-lanes.mjs";
 import { runSteps } from "./lib/run-steps.mjs";
@@ -120,8 +121,14 @@ function countFor(text, word) {
   return undefined;
 }
 
-function parseVitest(output) {
-  for (const line of output.split("\n")) {
+/** Color codes in a summary line (a terminal, or a runner that forces color). */
+function stripAnsi(text) {
+  // Any CSI sequence (colors, cursor moves), like scripts/verify-witness.mjs.
+  return text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g"), "");
+}
+
+export function parseVitest(output) {
+  for (const line of stripAnsi(output).split("\n")) {
     const trimmed = line.trim();
     if (!trimmed.startsWith("Tests")) continue;
     const open = trimmed.indexOf("(");
@@ -141,14 +148,14 @@ function parseVitest(output) {
   return null;
 }
 
-function parseMocha(output) {
+export function parseMocha(output) {
   // WDIO prints one summary per spec file. Sum every summary so the lane
   // reports the whole suite, not just the first spec.
   let passed = 0;
   let failed = 0;
   let skipped = 0;
   let sawSummary = false;
-  for (const line of output.split("\n")) {
+  for (const line of stripAnsi(output).split("\n")) {
     const parts = line.trim().split(/\s+/);
     if (parts.length < 2 || !/^\d+$/.test(parts[0])) continue;
     const count = Number(parts[0]);
@@ -167,7 +174,7 @@ function parseMocha(output) {
 }
 
 function parseWdioSpecs(output) {
-  for (const line of output.split("\n")) {
+  for (const line of stripAnsi(output).split("\n")) {
     const trimmed = line.trim();
     if (!trimmed.startsWith("Spec Files:")) continue;
     const tokens = trimmed.split(/\s+/);
@@ -490,5 +497,6 @@ async function main() {
   return 0;
 }
 
-const exitCode = await main();
-process.exitCode = exitCode;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await main();
+}

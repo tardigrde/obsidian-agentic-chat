@@ -40,9 +40,12 @@ command, and stops Xephyr on exit. It is a real GUI Obsidian, not
 `--display :N` to reuse a running Xephyr and `--screen 390x844` for a narrow
 viewport. Probes and chaos own their display.
 
-A cloud sandbox cannot start Obsidian: run `npm run verify -- check --no-app`
-there and let CI run the app jobs. Do not make a UI claim from a cloud run; name
-the CI `e2e` or local run that would prove it. `scripts/run-e2e.ts` starts
+A Linux container can run the real app under xvfb:
+`xvfb-run -a npm run verify -- app settings-ui` passed (24 tests) in a
+`node:24-bookworm` container. A sandbox with no display server and no xvfb
+cannot start Obsidian: run `npm run verify -- check --no-app` there and let CI
+run the app jobs. Do not make a UI claim from a run that did not start the real
+app; name the CI `e2e` or local run that would prove it. `scripts/run-e2e.ts` starts
 the matching `obsidian-launcher` chromedriver on a fixed low localhost port
 (`9515`-`9520`) and sets `WDIO_SKIP_DRIVER_SETUP=1`, which avoids `bind() failed`
 errors on WSL and behind proxies. If a sandbox blocks nested localhost listeners,

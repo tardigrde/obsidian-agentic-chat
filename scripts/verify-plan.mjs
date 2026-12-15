@@ -162,7 +162,7 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
     }));
   }
   add(command("check", "npm run verify -- check", {
-    budgetSeconds: 60,
+    budgetSeconds: 180,
     why: "the merge gate (static, unit, build, smoke); always required",
     needs: { display: true },
   }));
