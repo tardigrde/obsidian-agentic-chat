@@ -60,8 +60,12 @@ export interface TurnHarness {
     /** Resolves when an approval card is open and waits. */
     reached(): Promise<void>;
     approve(): void;
+    /** "Allow in this chat": approve, and remember the grant for this tool until the chat ends. */
+    approveAlways(): void;
     deny(): void;
     pending(): number;
+    /** How many cards have opened so far (a call that needs no card adds none). */
+    opened(): number;
   };
   /** The "stream" hold point: wait until the gateway holds chat request `n`. */
   streamReached(n?: number): Promise<void>;
@@ -189,8 +193,10 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
         acknowledged += 1;
       },
       approve: () => nextApproval().resolve({ approved: true, remember: false }),
+      approveAlways: () => nextApproval().resolve({ approved: true, remember: true }),
       deny: () => nextApproval().resolve({ approved: false, remember: false }),
       pending: () => queue.filter((entry) => !entry.settled).length,
+      opened: () => queue.length,
     },
     streamReached: (n = 1) => within(gateway.waitForRequests(n), `chat request ${n} at the gateway`, 2000),
     holdNextWrite() {
