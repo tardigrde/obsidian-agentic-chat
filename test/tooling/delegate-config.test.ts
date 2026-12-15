@@ -167,8 +167,10 @@ describe("worker that edits (owner decision W, 2026-12-15)", () => {
     }
   });
 
-  it("has no backslash in a shell pattern: OpenCode reads it as an escape and the rule then denies every command", () => {
+  it("lets a worker run a command with a path (OpenCode turns a backslash into a slash, so a backslash rule denied them all)", () => {
     const work = delegatePermissions({ mode: "work", main: "/home/u/repo", edit: "/home/u/repo-worktrees/w1", scope: "tooling" });
+    expect(decide(work, "shell", "npx vitest run --config config/vitest.config.ts test/unit/a.test.ts")).toBe("allow");
+    expect(wildcardMatch("*\\*", "ls src/a.ts")).toBe(true);
     expect(work.filter((rule) => rule.action === "shell" && rule.resource.includes("\\")).map((rule) => rule.resource)).toEqual([]);
   });
 
