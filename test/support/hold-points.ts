@@ -24,7 +24,7 @@ import { type FakeGateway } from "./fake-gateway";
 /** Every call that changes vault files. The harness records each one when it starts and when it ends. */
 const TRACKED_WRITES = {
   vault: ["create", "modify", "process", "append", "trash", "createFolder", "createBinary"],
-  adapter: ["write", "append", "remove", "rename", "rmdir", "mkdir", "writeBinary", "trashLocal"],
+  adapter: ["write", "append", "remove", "rename", "rmdir", "mkdir", "writeBinary", "trashLocal", "trashSystem"],
   // renameFile and processFrontMatter are tracked when the fake app has them (vaultBackedApp does not yet).
   fileManager: ["trashFile", "renameFile", "processFrontMatter"],
 } as const;

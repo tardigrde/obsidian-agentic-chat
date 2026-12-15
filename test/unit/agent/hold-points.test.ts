@@ -78,6 +78,50 @@ describe("the invariants catch what they claim", () => {
     await expect(adapterOf(h).remove("missing.md")).rejects.toThrow(/ENOENT/);
   });
 
+  it("a write before Stop is recorded with its path and is not a write after Stop", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("seed.md", "s");
+    h.writes.length = 0;
+    const file = h.vault.getAbstractFileByPath("seed.md") as TFile;
+    await h.vault.modify(file, "m");
+    await h.vault.process(file, (value) => value + "p");
+    await h.vault.append(file, "a");
+    await h.app.fileManager.trashFile(file);
+    expect(h.writes.map((entry) => [entry.op, entry.path, entry.afterStop, entry.endedAfterStop])).toEqual([
+      ["modify", "seed.md", false, false],
+      ["process", "seed.md", false, false],
+      ["append", "seed.md", false, false],
+      ["fileManager.trashFile", "seed.md", false, false],
+    ]);
+    await assertTurnInvariants(h, { noSession: true });
+  });
+
+  it("the tracked stand-ins and createBinary behave: trashLocal removes, a missing file is appended to, a duplicate throws", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("gone.md", "x");
+    await adapterOf(h).trashLocal("gone.md");
+    expect(await h.vault.adapter.exists("gone.md")).toBe(false);
+    await adapterOf(h).append("fresh.md", "new");
+    expect(await h.vault.adapter.read("fresh.md")).toBe("new");
+    const made = await h.vault.createBinary("b.md", new TextEncoder().encode("1").buffer);
+    expect(made.path).toBe("b.md");
+    await expect(h.vault.createBinary("b.md", new TextEncoder().encode("2").buffer)).rejects.toThrow(/already exists/);
+    expect(await read(h, "b.md")).toBe("1");
+  });
+
+  it("a held write does not hold the next one: the hold is used once", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    const hold = h.holdNextWrite();
+    const first = h.vault.create("first.md", "1");
+    await hold.reached();
+    await h.vault.create("second.md", "2"); // not held, so this ends while the first waits
+    expect(await read(h, "second.md")).toBe("2");
+    expect(h.vault.getAbstractFileByPath("first.md")).toBeNull();
+    hold.release();
+    await first;
+    expect(await read(h, "first.md")).toBe("1");
+  });
+
   it("a write that fails still ends: endedAfterStop is set", async () => {
     const h = await makeTurnHarness({ turns: [text("hi")] });
     await h.vault.create("dup.md", "a");
@@ -133,6 +177,31 @@ describe("the invariants catch what they claim", () => {
     const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
     h.send("write it");
     await h.approval.reached();
+    const again = h.approval.reached().then(() => "reached");
+    await expect(Promise.race([again, new Promise((resolve) => setTimeout(() => resolve("waiting"), 150))])).resolves.toBe("waiting");
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    again.catch(() => undefined);
+  });
+
+  it("approval.reached(): two calls made before the card opens take one card, not two", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
+    const first = h.approval.reached().then(() => "first");
+    const second = h.approval.reached().then(() => "second");
+    h.send("write it");
+    await expect(first).resolves.toBe("first");
+    await expect(Promise.race([second, new Promise((resolve) => setTimeout(() => resolve("waiting"), 150))])).resolves.toBe("waiting");
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    second.catch(() => undefined);
+  });
+
+  it("approval.reached(): each card needs its own call, the second card too", async () => {
+    const h = await makeTurnHarness({ turns: [tools([{ id: "c1", name: "write", args: { path: "a.md", content: "a" } }, { id: "c2", name: "write", args: { path: "b.md", content: "b" } }]), text("done")] });
+    h.send("write both");
+    await h.approval.reached();
+    h.approval.approve();
+    await h.approval.reached(); // the second card
     const again = h.approval.reached().then(() => "reached");
     await expect(Promise.race([again, new Promise((resolve) => setTimeout(() => resolve("waiting"), 150))])).resolves.toBe("waiting");
     h.approval.approve();
