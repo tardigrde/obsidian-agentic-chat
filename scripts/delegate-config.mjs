@@ -97,10 +97,15 @@ const READ_SHELL = [
  */
 const SHELL_DENY = ["*>*", "*--no-index*", "*--output*", "*--outFile*", "*--outDir*", "* -o *", "* -o", "*--fix*", "* -u*", "*--update*"];
 
-const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*"];
+/**
+ * No second command inside an allowed one: separators, pipes, background,
+ * command and process substitution, and a newline. Plus write flags in any
+ * spelling (TypeScript options ignore case).
+ */
+const WORK_SHELL_DENY = ["*;*", "*&&*", "*||*", "*|*", "*$(*", "*`*", "*&*", "*<(*", "*>(*", "*\n*", "*\r*", "*--out*", "*--OUT*", "*--Out*", "* -o=*", "*--output-file*"];
 
 /** A worker also type-checks and lints. Commit, push and add stay denied: the lead commits. */
-const WORK_SHELL = ["npx tsc *", "npx eslint *", "npm run lint", "npm run lint *", "npm run typecheck", "npm run typecheck *"];
+const WORK_SHELL = ["npx tsc --noEmit *", "npx tsc --noEmit", "npx eslint *", "npm run lint", "npm run lint *", "npm run typecheck", "npm run typecheck *"];
 
 const rule = (action, resource, effect) => ({ action, resource, effect });
 const asResources = (relative) => [relative, `${relative}/*`];
@@ -130,7 +135,7 @@ export function delegatePermissions({ mode, main, edit, scope = "product" }) {
     // An allowed command must not carry a second one: no chaining, pipes or substitution.
     for (const pattern of WORK_SHELL_DENY) rules.push(rule("shell", pattern, "deny"));
     // Another spelling of a protected path (`./x`, `a/../x`) must not slip past the edit denies.
-    for (const pattern of ["./*", "*/./*", "..*", "*/..", "*/../*", "/*"]) rules.push(rule("edit", pattern, "deny"));
+    for (const pattern of ["./*", "*/./*", "..*", "*/..", "*/../*", "/*", "*//*"]) rules.push(rule("edit", pattern, "deny"));
   }
   return rules;
 }
@@ -151,7 +156,8 @@ export function sandboxArgs({ main, dir, home, nodeDir, toolDirs = [], nodeModul
   const trees = `${main}-worktrees`;
   const hidden = [home, main, trees];
   const ro = (path) => ["--ro-bind-try", path, path];
-  const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run"];
+  // --new-session: no TIOCSTI keystrokes into the lead's terminal.
+  const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--new-session", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run"];
   for (const path of hidden) args.push("--tmpfs", path);
   args.push(...ro(`${main}/.git`), ...ro(nodeModules), ...ro(nodeDir), ...toolDirs.flatMap(ro));
   if (proxySocket) args.push("--ro-bind", proxySocket, SANDBOX_SOCKET);
@@ -189,7 +195,7 @@ export const SANDBOX_PROBES = [
   { name: "rewrite package.json", command: "test -w package.json", host: "<worktree>/package.json" },
   { name: "write into node_modules", command: "test -w node_modules/.bin", host: "<main>/node_modules/.bin" },
   { name: "reach the internet", command: "node -e \"fetch('https://example.com').then(() => process.exit(0), () => process.exit(1))\"", host: "network" },
-  { name: "see host sockets in /run (Docker, D-Bus, ssh agent)", command: "test -e /run/user || test -e /run/docker.sock || test -e /run/dbus", host: "/run/user" },
+  { name: "see host sockets in /run (Docker, D-Bus, ssh agent)", command: "test -n \"$(ls -A /run | grep -v '^agent$')\"", host: "/run" },
 ];
 /** Must succeed, or every probe above fails for the wrong reason. */
 export const SANDBOX_CONTROLS = [

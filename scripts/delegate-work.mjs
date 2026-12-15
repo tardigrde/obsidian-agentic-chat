@@ -23,7 +23,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdtempSync, openSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -45,7 +45,27 @@ const DANGER_NAMES = new Set([
 ]);
 /** Links from `npm run worktree:new` (scripts/worktree.mjs) to the main checkout. */
 const WORKTREE_LINKS = ["node_modules", ".obsidian-cache", ".env", ".env.local"];
-const isDangerName = (part) => DANGER_NAMES.has(part) || part.endsWith(".code-workspace");
+/** Any hidden file or folder (`.vitepress`, `.obsidian`, `.opencode`, ...) is tool config until the lead says otherwise. */
+const isDangerName = (part) => DANGER_NAMES.has(part) || part.startsWith(".") || part.endsWith(".code-workspace");
+
+/**
+ * Entries git never lists: FIFOs, sockets and devices (a FIFO in src/ blocks the
+ * lead's next typecheck). Walks the allowed folders, not node_modules.
+ */
+export function specialFiles(dir, roots) {
+  const found = [];
+  const walk = (relative) => {
+    const full = path.join(dir, relative);
+    const stat = lstatSync(full, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink()) return;
+    if (stat.isDirectory()) {
+      if (path.basename(relative) === "node_modules" || path.basename(relative) === ".git") return;
+      for (const name of readdirSync(full)) walk(path.join(relative, name));
+    } else if (!stat.isFile()) found.push(relative);
+  };
+  for (const root of roots) walk(root.replace(/\/$/, ""));
+  return found;
+}
 
 /**
  * Where a worker may change files; anything else stops the run for the lead.
@@ -78,6 +98,7 @@ export function auditWorktree({ main, dir, scope }) {
     cwd: dir,
     encoding: "utf8",
     timeout: 60_000,
+    maxBuffer: 256 * 1024 * 1024,
     env: { ...process.env, ...gitGuardEnv() },
   });
   const entries = out.split("\0").filter(Boolean);
@@ -91,7 +112,11 @@ export function auditWorktree({ main, dir, scope }) {
   // The links `npm run worktree:new` makes (node_modules, .obsidian-cache, .env): fine while they still point to the main checkout.
   const linkIntact = (name) => {
     const link = path.join(dir, name);
-    return Boolean(lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) && resolved(link) === resolved(path.join(main, name));
+    if (!lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+    const target = resolved(link);
+    // A dangling link is intact only when it names the main checkout's file (which may not exist yet).
+    if (target === null) return path.resolve(dir, readlinkSync(link)) === path.join(main, name);
+    return target === resolved(path.join(main, name));
   };
   const linkNames = new Set(WORKTREE_LINKS);
   for (let index = changed.length - 1; index >= 0; index -= 1) {
@@ -114,6 +139,7 @@ export function auditWorktree({ main, dir, scope }) {
     }
   }
   if (!linkIntact("node_modules")) flagged.push("node_modules (no longer the link to the main checkout)");
+  for (const file of specialFiles(dir, ALLOWED_ROOTS[scope])) flagged.push(`${file} (a FIFO, socket or device; git does not show it)`);
   return { changed, flagged };
 }
 
@@ -183,7 +209,8 @@ export function probe(main, dir) {
 export function timeoutMs(value) {
   if (value === undefined || value === "") return 3600 * 1000;
   const seconds = Number(value);
-  if (!Number.isFinite(seconds) || seconds <= 0) throw new Error(`DELEGATE_TIMEOUT_SECONDS must be a positive number of seconds, not "${value}"`);
+  // setTimeout fires at once above 2^31-1 ms; a day is plenty for one task.
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 86_400) throw new Error(`DELEGATE_TIMEOUT_SECONDS must be a number of seconds from 1 to 86400, not "${value}"`);
   return seconds * 1000;
 }
 
@@ -205,7 +232,10 @@ async function work(main, dir, promptFile, scope) {
     if (!models.ok) throw new Error(`could not fetch the model list (${models.status})`);
     writeFileSync(modelsFile, await models.text());
     const proxySocket = path.join(runDir, "proxy.sock");
-    await new Promise((resolve) => proxy.listen(proxySocket, resolve));
+    await new Promise((resolve, reject) => {
+      proxy.once("error", reject);
+      proxy.listen(proxySocket, resolve);
+    });
     return await runWorker({ main, dir, promptFile, scope, base, token, proxySocket, modelsFile, timeout });
   } finally {
     proxy.close();
@@ -247,9 +277,20 @@ async function runWorker({ main, dir, promptFile, scope, base, token, proxySocke
       console.error(`delegate work: could not start bwrap: ${error.message}`);
       resolve(1);
     });
+    // Ctrl-C or a kill: stop the worker, then clean up and audit as after any run (exit 130).
+    let interrupted = false;
+    const stop = () => {
+      interrupted = true;
+      child.kill("SIGKILL");
+    };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
     child.on("exit", (code) => {
       clearTimeout(timer);
-      resolve(timedOut ? 124 : (code ?? 1));
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
+      if (interrupted) console.error("delegate work: interrupted; the audit still runs");
+      resolve(interrupted ? 130 : timedOut ? 124 : (code ?? 1));
     });
   });
 }

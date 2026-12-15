@@ -82,6 +82,24 @@ describe("delegate work: the audit after a worker run", () => {
     expect(flagged).toEqual(expect.arrayContaining(["src/.opencode/x.ts", "src/.gitignore", "test/node_modules/evil/index.js"]));
   });
 
+  it("flags hidden tool config inside an allowed folder, such as docs/.vitepress and a test vault's .obsidian", () => {
+    const f = fixture();
+    mkdirSync(path.join(f.dir, "docs", ".vitepress"), { recursive: true });
+    writeFileSync(path.join(f.dir, "docs", ".vitepress", "config.mts"), "\n");
+    mkdirSync(path.join(f.dir, "test", "vault", ".obsidian", "plugins"), { recursive: true });
+    writeFileSync(path.join(f.dir, "test", "vault", ".obsidian", "plugins", "main.js"), "\n");
+    const { flagged } = auditWorktree({ ...f, scope: "product" });
+    expect(flags(flagged, "docs/.vitepress/config.mts")).toBe(true);
+    expect(flags(flagged, "test/vault/.obsidian/plugins/main.js")).toBe(true);
+  });
+
+  it("flags a FIFO that git does not show", () => {
+    const f = fixture();
+    execFileSync("mkfifo", [path.join(f.dir, "src", "evil.ts")]);
+    const { flagged } = auditWorktree({ ...f, scope: "product" });
+    expect(flagged.some((entry) => entry.startsWith("src/evil.ts (a FIFO"))).toBe(true);
+  });
+
   it("flags scripts/ in scope product but not in scope tooling", () => {
     const f = fixture();
     writeFileSync(path.join(f.dir, "scripts", "verify.mjs"), "// changed\n");
@@ -101,6 +119,14 @@ describe("delegate work: the audit after a worker run", () => {
     rmSync(path.join(f.dir, ".env"));
     writeFileSync(path.join(f.dir, ".env"), "NODE_OPTIONS=--require ./x.js\n");
     expect(flags(auditWorktree({ ...f, scope: "product" }).flagged, ".env")).toBe(true);
+    // A dangling link counts as intact only when it names the main checkout's file.
+    rmSync(path.join(f.dir, ".env"));
+    symlinkSync("/nonexistent/evil.env", path.join(f.dir, ".env"));
+    expect(flags(auditWorktree({ ...f, scope: "product" }).flagged, ".env")).toBe(true);
+    rmSync(path.join(f.dir, ".env"));
+    rmSync(path.join(f.main, ".env"));
+    symlinkSync(path.join(f.main, ".env"), path.join(f.dir, ".env"));
+    expect(auditWorktree({ ...f, scope: "product" }).flagged).toEqual([]);
   });
 
   it("flags both names of a rename, so a protected file cannot leave under a new name", () => {
@@ -117,6 +143,8 @@ describe("delegate work: the audit after a worker run", () => {
     writeFileSync(path.join(f.dir, ".env.local"), "\n");
     const { flagged } = auditWorktree({ ...f, scope: "product" });
     for (const name of [".env", ".env.local"]) expect(flags(flagged, name), name).toBe(true);
+    writeFileSync(path.join(f.dir, "src", ".env"), "\n");
+    expect(flags(auditWorktree({ ...f, scope: "product" }).flagged, "src/.env")).toBe(true);
   });
 
   it("flags a link that points outside the worktree, and passes a link inside it", () => {
@@ -128,14 +156,14 @@ describe("delegate work: the audit after a worker run", () => {
     expect(flagged.some((entry) => entry.startsWith("src/in-link"))).toBe(false);
   });
 
-  it("flags a nested repository, whose files git does not list", () => {
+  it("flags a nested repository inside an allowed folder, whose files git does not list", () => {
     const f = fixture();
-    const nested = path.join(f.dir, "sub");
+    const nested = path.join(f.dir, "src", "sub");
     mkdirSync(nested);
     execFileSync("git", ["init", "-q"], { cwd: nested });
     writeFileSync(path.join(nested, ".npmrc"), "\n");
     const { flagged } = auditWorktree({ ...f, scope: "product" });
-    expect(flags(flagged, "sub/")).toBe(true);
+    expect(flagged.some((entry) => entry.startsWith("src/sub/ (a folder git does not list"))).toBe(true);
   });
 
   it("the audit command exits 3 on a flagged file and 0 on a clean worktree", () => {
@@ -177,7 +205,7 @@ describe("delegate work: inputs", () => {
   it("refuses a timeout that is not a positive number", () => {
     expect(timeoutMs(undefined)).toBe(3_600_000);
     expect(timeoutMs("90")).toBe(90_000);
-    for (const bad of ["abc", "0", "-5"]) expect(() => timeoutMs(bad), bad).toThrow(/positive number/);
+    for (const bad of ["abc", "0", "-5", "86401", "3000000"]) expect(() => timeoutMs(bad), bad).toThrow(/from 1 to 86400/);
   });
 
   it("work stops on a missing prompt file before it starts a proxy or makes a data folder", () => {

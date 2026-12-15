@@ -139,9 +139,11 @@ each block it during the run; layer 4 finds what is left after the run:
 4. **Audit.** After the run, the script lists every changed, new or ignored
    path and stops (exit 3) on any path outside `src/`, `test/`, `docs/` and
    `styles.css` (plus `scripts/` and `config/` with `--tooling`), on tool
-   config anywhere (git, npm, mise, direnv, OpenCode, editors, MCP, `.env`), on
-   a link that leads out of the worktree, on a nested repository, and on a
-   `node_modules` that is no longer the link to the main checkout.
+   config anywhere (any hidden file or folder such as `.vitepress` or
+   `.obsidian`, `package.json`, mise, `.env`, `node_modules`), on a link that
+   leads out of the worktree, on a nested repository, on a FIFO, socket or
+   device, and on a `node_modules` that is no longer the link to the main
+   checkout.
 
 `--tooling` never lets the worker change the sandbox scripts, CI files or the
 rules. The worker can read the system, the main checkout's `.git` and
