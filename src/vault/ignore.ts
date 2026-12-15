@@ -5,7 +5,7 @@
 // route around them. Excluded paths are made invisible, not merely denied.
 
 import { compileGitignorePatternSource } from "./glob-pattern";
-import { canonicalVaultPath } from "./path";
+import { canonicalVaultPath, trimTrailing } from "./path";
 
 export type IgnoreMatcher = (path: string) => boolean;
 
@@ -98,7 +98,7 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
  * (see canonicalVaultPath), and a rule that had a slash stays anchored.
  */
 function healRuleSpelling(rule: string): string {
-  const wasAnchored = rule.replace(/\/+$/, "").includes("/");
+  const wasAnchored = trimTrailing(rule, "/").includes("/");
   const lead = rule.startsWith("/") ? "/" : "";
   const parts = rule.split("/");
   const kept: string[] = [];
@@ -106,13 +106,14 @@ function healRuleSpelling(rule: string): string {
     // The empty first part is a leading "/", the empty last part is a folder mark: both stay.
     if (part === "") continue;
     // The same rule as canonicalVaultPath: a trailing dot or space is not part of the name.
-    const name = part.replace(/[. ]+$/, "");
+    // A glob part (`**.`, `a*.`) is left as typed: stripping could turn it into another glob.
+    const name = /[*?[]/.test(part) ? part : trimTrailing(part, ". ");
     // A part of only dots and spaces (`.`, `...`) is no name at all.
     if (name) kept.push(name);
   }
   let healed = lead + kept.join("/") + (rule.endsWith("/") && kept.length > 0 ? "/" : "");
   // `./Private/` meant "from the vault root": keep it anchored once the `./` is gone.
-  if (wasAnchored && !healed.startsWith("/") && !healed.replace(/\/+$/, "").includes("/")) healed = `/${healed}`;
+  if (wasAnchored && !healed.startsWith("/") && !trimTrailing(healed, "/").includes("/")) healed = `/${healed}`;
   return healed;
 }
 

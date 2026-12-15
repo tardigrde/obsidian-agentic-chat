@@ -97,7 +97,7 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
   });
 
   it("a rule with ./ or a doubled slash in front stays anchored at the vault root", () => {
-    for (const rule of ["./Private/", "./Private", ".//Private/"]) {
+    for (const rule of ["./Private/", "./Private", ".//Private/", ".../Private/"]) {
       const match = createIgnoreMatcher([rule]);
       expect(match("Private/x.md"), rule).toBe(true);
       expect(match("Notes/Private/x.md"), rule).toBe(false);
@@ -120,8 +120,12 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
     expect(validateIgnoreRules("ok.md, Private\\Secret.md").ok).toBe(false);
   });
 
-  it("a property rule may hold a backslash in its value", () => {
+  it("a property rule may hold a backslash in its value, whatever its key looks like", () => {
     expect(validateIgnoreRules("status=C:\\temp").ok).toBe(true);
+    expect(validateIgnoreRules("due-date=C:\\temp").ok).toBe(true);
+    expect(validateIgnoreRules("my_key=C:\\temp").ok).toBe(true);
+    // A slash in the "key" makes it a path glob, which a backslash can never match.
+    expect(validateIgnoreRules("a/b=C:\\temp").ok).toBe(false);
   });
 
   it("a rule without a backslash is still saved", () => {
@@ -147,15 +151,17 @@ describe("G1 fixed: ignore matching", () => {
   });
 
   // A12-M3: the validator promises that every saved rule is one the matcher applies.
+  it("A12-M3: a rule with a backslash is refused at save time", () => {
+    expect(validateIgnoreRules("Private\\Secret.md").ok).toBe(false);
+  });
+
   for (const [rule, subject] of [
-    ["Private\\Secret.md", "Private/Secret.md"],
     ["./Private/", "Private/Secret.md"],
     ["Private//Secret.md", "Private/Secret.md"],
   ] as Array<[string, string]>) {
-    it(`A12-M3: a rule typed as ${JSON.stringify(rule)} is refused at save time or hides the path`, () => {
-      const refused = !validateIgnoreRules(rule).ok;
-      const hides = createPrivateMatcher(rule)(subject);
-      expect(refused || hides).toBe(true);
+    it(`A12-M3: a rule typed as ${JSON.stringify(rule)} is saved and hides the path`, () => {
+      expect(validateIgnoreRules(rule).ok).toBe(true);
+      expect(createPrivateMatcher(rule)(subject)).toBe(true);
     });
   }
 });

@@ -24,8 +24,9 @@ const EXACT_LOOKUPS: Record<string, { count: number; why: string }> = {
 /** Every spelling counts: `app.vault.getFileByPath`, a split line, a destructured name, `["getFileByPath"]`. */
 export function countLookups(source: string): number {
   const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
     .split("\n")
-    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+    .filter((line) => !/^\s*\/\//.test(line))
     .join("\n");
   return (code.match(/\b(?:getAbstractFileByPath|getFileByPath)\b/g) ?? []).length;
 }
@@ -58,7 +59,9 @@ describe("vault path identity guard", () => {
     expect(countLookups("app.vault.\n  getAbstractFileByPath(p)")).toBe(1);
     expect(countLookups("const { getFileByPath } = app.vault;")).toBe(1);
     expect(countLookups('app.vault["getFileByPath"](p)')).toBe(1);
-    expect(countLookups("// app.vault.getFileByPath(p)\n * getFileByPath")).toBe(0);
+    expect(countLookups("// app.vault.getFileByPath(p)\n/* getFileByPath */")).toBe(0);
+    expect(countLookups("/** exact */ app.vault.getAbstractFileByPath(p)")).toBe(1);
+    expect(countLookups("/*\n * app.vault.getFileByPath(p)\n */\nconst x = 1;")).toBe(0);
     expect(countLookups("findVaultEntry(app, p)")).toBe(0);
   });
 

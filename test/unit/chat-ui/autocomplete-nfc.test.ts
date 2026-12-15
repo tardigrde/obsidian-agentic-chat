@@ -30,4 +30,15 @@ describe("G1 fixed: the @ menu and NFC/NFD", () => {
     expect(items).toHaveLength(1);
     expect(items[0].value).toBe(nfcPath);
   });
+
+  it("a lowercase query still finds a differently cased note, with NFC and NFD mixed", () => {
+    const query = detectQuery("@café", 5);
+    expect(query?.kind).toBe("mention");
+    const items = suggest(query!, {
+      commands: [],
+      skills: [],
+      files: [{ path: "Notes/Café.md".normalize("NFD"), type: "file", name: "Café.md".normalize("NFD") }],
+    });
+    expect(items).toHaveLength(1);
+  });
 });

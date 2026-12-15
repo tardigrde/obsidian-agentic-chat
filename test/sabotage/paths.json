@@ -4,8 +4,8 @@
     "claim": "NONE",
     "bug": "A folder spelled with a trailing dot or space (Windows) is no longer matched by an ignore or private rule, so Private./secret.md is readable (A08-M7).",
     "path": "src/vault/path.ts",
-    "old": "    const segment = raw.replace(/[. ]+$/, \"\");",
-    "new": "    const segment = raw;"
+    "old": "const segment = trimTrailing(raw, \". \");",
+    "new": "const segment = raw;"
   },
   {
     "id": "PATH-rule-spelling-heal",
@@ -60,7 +60,7 @@
     "claim": "NONE",
     "bug": "A rule typed Private./ matches nothing, while the same folder is read as Private on the path side (A08-M7 review).",
     "path": "src/vault/ignore.ts",
-    "old": "    const name = part.replace(/[. ]+$/, \"\");",
-    "new": "    const name = part;"
+    "old": "/[*?[]/.test(part) ? part : trimTrailing(part, \". \");",
+    "new": "part;"
   }
 ]

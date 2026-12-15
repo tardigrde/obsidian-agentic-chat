@@ -67,6 +67,15 @@ describe("G1 fixed: approval preview with an NFD path to an NFC note", () => {
     expect(summaries()).toEqual(["+1 −1"]);
   });
 
+  it("A02-M6: a ./ and backslash spelling of the NFD path still previews the edit", async () => {
+    const app = fakeApp();
+    await seedFile(app, NOTE_NFC, "old line\nsecond line");
+    ask(app, "write", { path: `./Notes\\${"Café.md".normalize("NFD")}`, content: "new line\nsecond line" });
+    await settle();
+    expect(title()).toMatch(/^Edit /);
+    expect(summaries()).toEqual(["+1 −1"]);
+  });
+
   it("A02-M6: delete previews the real contents, not +0 −0", async () => {
     const app = fakeApp();
     await seedFile(app, NOTE_NFC, "old line\nsecond line");

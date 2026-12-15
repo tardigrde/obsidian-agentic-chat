@@ -1,4 +1,5 @@
 import { TFile, TFolder, type App } from "obsidian";
+import { trimTrailing } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
 import { showErrorNotice, showNotice } from "./notifications";
 
@@ -30,7 +31,7 @@ export function openVaultPath(app: App, target: string, newLeaf = false): void {
 /** True when `path` names a vault folder (a folder is never a note link). */
 export function isVaultFolder(app: App, path: string): boolean {
   if (!path) return false;
-  return findVaultEntry(app, path.replace(/\/+$/, "")) instanceof TFolder;
+  return findVaultEntry(app, trimTrailing(path, "/")) instanceof TFolder;
 }
 
 function resolveLink(app: App, linktext: string): TFile | null {
