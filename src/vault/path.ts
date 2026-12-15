@@ -48,15 +48,25 @@ export function normalizeFolderPath(input: string, options: VaultPathOptions = {
 /**
  * The canonical spelling of a vault path for rule matching (ignore and private
  * rules): slashes forward, empty and `.` segments gone, a leading slash gone,
- * NFC. It never throws: a `..` segment is dropped, not resolved. Callers should
+ * NFC, and no trailing dot or space on a segment (Windows). It never throws: a `..` segment is dropped, not resolved. Callers should
  * already have run {@link normalizeVaultPath}; the matchers also see raw paths
  * (defense in depth). Case is kept; the matchers compare case-insensitively.
  */
+/** `text` without the characters of `chars` at its end. A loop, not a regex: no backtracking. */
+export function trimTrailing(text: string, chars: string): string {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
 export function canonicalVaultPath(path: string): string {
   const segments: string[] = [];
-  for (const segment of path.replaceAll("\\", "/").split("/")) {
-    if (!segment || segment === "." || segment === "..") continue;
-    segments.push(segment);
+  for (const raw of path.replaceAll("\\", "/").split("/")) {
+    if (!raw || raw === "." || raw === "..") continue;
+    // Windows drops a trailing dot or space of each segment, so `Private./x.md` is `Private/x.md`.
+    // Rules are matched against the real name; a segment of only dots and spaces is no name at all.
+    const segment = trimTrailing(raw, ". ");
+    if (segment) segments.push(segment);
   }
   return segments.join("/").normalize("NFC");
 }

@@ -5,7 +5,7 @@
 // route around them. Excluded paths are made invisible, not merely denied.
 
 import { compileGitignorePatternSource } from "./glob-pattern";
-import { canonicalVaultPath } from "./path";
+import { canonicalVaultPath, trimTrailing } from "./path";
 
 export type IgnoreMatcher = (path: string) => boolean;
 
@@ -51,8 +51,10 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
   const seen = new Set<string>();
   const healed: string[] = [];
   for (const raw of patterns) {
-    const trimmed = raw.normalize("NFC").trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
+    const typed = raw.normalize("NFC").trim();
+    if (!typed || typed.startsWith("#")) continue;
+    const trimmed = healRuleSpelling(typed);
+    if (!trimmed) continue;
     if (trimmed.length > MAX_VAULT_IGNORE_LENGTH) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
@@ -88,6 +90,31 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
     const normalized = canonicalVaultPath(path);
     return singles.some((re) => matchesAsPathOrFolder(re, normalized));
   };
+}
+
+/**
+ * A rule typed as `./Private/`, `Notes//Private/` or `Private./` names the same folder as
+ * `/Private/`, `Notes/Private/` and `Private/`: the rule is healed the way the subject path is
+ * (see canonicalVaultPath), and a rule that had a slash stays anchored.
+ */
+function healRuleSpelling(rule: string): string {
+  const wasAnchored = trimTrailing(rule, "/").includes("/");
+  const lead = rule.startsWith("/") ? "/" : "";
+  const parts = rule.split("/");
+  const kept: string[] = [];
+  for (const part of parts) {
+    // The empty first part is a leading "/", the empty last part is a folder mark: both stay.
+    if (part === "") continue;
+    // The same rule as canonicalVaultPath: a trailing dot or space is not part of the name.
+    // A glob part (`**.`, `a*.`) is left as typed: stripping could turn it into another glob.
+    const name = /[*?[]/.test(part) ? part : trimTrailing(part, ". ");
+    // A part of only dots and spaces (`.`, `...`) is no name at all.
+    if (name) kept.push(name);
+  }
+  let healed = lead + kept.join("/") + (rule.endsWith("/") && kept.length > 0 ? "/" : "");
+  // `./Private/` meant "from the vault root": keep it anchored once the `./` is gone.
+  if (wasAnchored && !healed.startsWith("/") && !trimTrailing(healed, "/").includes("/")) healed = `/${healed}`;
+  return healed;
 }
 
 /** A folder-contents pattern ends in `/**`: the folder itself must match too, not only its children. */

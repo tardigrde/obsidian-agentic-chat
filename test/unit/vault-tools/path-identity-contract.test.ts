@@ -10,8 +10,8 @@ import { validateIgnoreRules } from "../../../src/settings-validation";
  * the Ignored-paths validator must only save rules that the matcher applies.
  *
  * The first block pins what works today, so a move behind one owner cannot
- * lose it. The `it.fails` rows are known bugs (finding id first): each one
- * flips to `it` in the PR that fixes it (docs/development/testing.md).
+ * lose it. The last block holds the rows of fixed bugs (finding id first), which
+ * were `it.fails` rows until the fix (docs/development/testing.md).
  */
 
 const matchers = {
@@ -80,33 +80,101 @@ describe("G1 today: an anchored rule (it contains a slash) needs the spelling co
   });
 });
 
-describe("G1 known bugs: ignore matching", () => {
-  it.fails("A08-M7: a trailing dot in a folder segment (Windows) still hides the folder", () => {
+describe("G1 rule spelling: the matcher heals what the validator cannot refuse", () => {
+  it("a rule typed with a leading ./ or a doubled slash names the same folder", () => {
+    for (const rule of ["./Notes/Private/", "Notes//Private/", "././Notes/Private", "/Notes//Private/", "Notes///Private//", "Notes//Private//deep/"]) {
+      const path = rule.includes("deep") ? "Notes/Private/deep/x.md" : "Notes/Private/x.md";
+      expect(createIgnoreMatcher([rule])(path), rule).toBe(true);
+      expect(createPrivateMatcher(rule, ".obsidian")(path), rule).toBe(true);
+    }
+  });
+
+  it("a rule typed with a trailing dot or space names the folder the path side names", () => {
+    for (const rule of ["Private./", "Notes/Private ./", "Notes/Private./", "Notes/./Private/", "Notes/.../Private/"]) {
+      expect(createIgnoreMatcher([rule])("Notes/Private/x.md"), rule).toBe(true);
+    }
+    expect(createIgnoreMatcher(["Private./"])("Private./x.md")).toBe(true);
+  });
+
+  it("a rule with ./ or a doubled slash in front stays anchored at the vault root", () => {
+    for (const rule of ["./Private/", "./Private", ".//Private/", ".../Private/"]) {
+      const match = createIgnoreMatcher([rule]);
+      expect(match("Private/x.md"), rule).toBe(true);
+      expect(match("Notes/Private/x.md"), rule).toBe(false);
+    }
+    expect(createIgnoreMatcher(["./Secret.md"])("sub/Secret.md")).toBe(false);
+  });
+
+  it("a glob part is left as typed: a trailing dot does not widen it", () => {
+    expect(createIgnoreMatcher(["Private*."])("Private/x.md")).toBe(false);
+    expect(createIgnoreMatcher(["Private*."])("PrivateX/x.md")).toBe(false);
+    expect(createIgnoreMatcher(["**."])("Private/x.md")).toBe(false);
+    expect(createIgnoreMatcher(["a*."])("ab./x.md")).toBe(false);
+  });
+
+  it("a rule that is only ./ matches nothing, not everything", () => {
+    expect(createIgnoreMatcher(["./"])("Notes/x.md")).toBe(false);
+  });
+
+  it("a rule with a backslash is refused at save time, with a message that says what to write", () => {
+    const result = validateIgnoreRules("Private\\Secret.md");
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).toContain("backslash");
+  });
+
+  it("a backslash in any rule of the list is refused, not only in the first", () => {
+    expect(validateIgnoreRules("ok.md\nPrivate\\Secret.md").ok).toBe(false);
+    expect(validateIgnoreRules("ok.md, Private\\Secret.md").ok).toBe(false);
+  });
+
+  it("a property rule may hold a backslash in its value, whatever its key looks like", () => {
+    expect(validateIgnoreRules("status=C:\\temp").ok).toBe(true);
+    expect(validateIgnoreRules("due-date=C:\\temp").ok).toBe(true);
+    expect(validateIgnoreRules("my_key=C:\\temp").ok).toBe(true);
+    // A character the property parser does not allow in a key makes it a path glob: refused.
+    for (const key of ["my key", "a*b", "a?b", "a#b", "a[b", "a]b", "Private\\Secret"]) {
+      expect(validateIgnoreRules(`${key}=C:\\temp`).ok, key).toBe(false);
+    }
+    // A backslash before the first = is a Windows path to a file with an = in its name, not a property.
+    expect(validateIgnoreRules("Private\\Secret=2024.md").ok).toBe(false);
+    // A slash in the "key" makes it a path glob, which a backslash can never match.
+    expect(validateIgnoreRules("a/b=C:\\temp").ok).toBe(false);
+  });
+
+  it("a rule without a backslash is still saved", () => {
+    expect(validateIgnoreRules("Private/Secret.md\n*.tmp").ok).toBe(true);
+  });
+});
+
+describe("G1 fixed: ignore matching", () => {
+  it("A08-M7: a trailing dot in a folder segment (Windows) still hides the folder", () => {
     expect(matchers.private("Private./secret.md")).toBe(true);
     expect(matchers.ignore("Private./secret.md")).toBe(true);
   });
 
-  it.fails("A08-M7: a trailing space in a folder segment (Windows) still hides the folder", () => {
+  it("A08-M7: a trailing space in a folder segment (Windows) still hides the folder", () => {
     expect(matchers.private("Private /secret.md")).toBe(true);
     expect(matchers.ignore("Private /secret.md")).toBe(true);
   });
 
-  it.fails("A08-M7: a protected folder spelled with a trailing dot stays protected", () => {
+  it("A08-M7: a protected folder spelled with a trailing dot stays protected", () => {
     const matcher = createPrivateMatcher("", ".obsidian");
     expect(matcher(".obsidian./plugins/other/data.json")).toBe(true);
     expect(matcher(".git./config")).toBe(true);
   });
 
   // A12-M3: the validator promises that every saved rule is one the matcher applies.
+  it("A12-M3: a rule with a backslash is refused at save time", () => {
+    expect(validateIgnoreRules("Private\\Secret.md").ok).toBe(false);
+  });
+
   for (const [rule, subject] of [
-    ["Private\\Secret.md", "Private/Secret.md"],
     ["./Private/", "Private/Secret.md"],
     ["Private//Secret.md", "Private/Secret.md"],
   ] as Array<[string, string]>) {
-    it.fails(`A12-M3: a rule typed as ${JSON.stringify(rule)} is refused at save time or hides the path`, () => {
-      const refused = !validateIgnoreRules(rule).ok;
-      const hides = createPrivateMatcher(rule)(subject);
-      expect(refused || hides).toBe(true);
+    it(`A12-M3: a rule typed as ${JSON.stringify(rule)} is saved and hides the path`, () => {
+      expect(validateIgnoreRules(rule).ok).toBe(true);
+      expect(createPrivateMatcher(rule)(subject)).toBe(true);
     });
   }
 });

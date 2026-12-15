@@ -27,7 +27,7 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 
 ### Ignored files
 
-- **Ignored paths**: private rules, comma- or newline-separated: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). A matching note is private: the agent cannot read, list, search, or change it. A rule for a folder's contents (`private/*`, `**/private/**`) also hides the folder itself. See [Privacy](../guide/privacy.md#private-notes).
+- **Ignored paths**: private rules, comma- or newline-separated: a path glob or name, a `#tag`, or a `key=value` property (`key=` for any value). A matching note is private: the agent cannot read, list, search, or change it. A rule for a folder's contents (`private/*`, `**/private/**`) also hides the folder itself. Write `/` between folders: a rule with a backslash is refused when you save, because a vault name cannot hold one. A leading `./` and a doubled `//` are ignored. See [Privacy](../guide/privacy.md#private-notes).
 
 ### Approval
 

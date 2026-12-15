@@ -41,6 +41,10 @@ export function validateIgnoreRules(raw: string, configDir?: string): Validation
     if (glob.length > MAX_VAULT_IGNORE_LENGTH) {
       return fail(`The rule "${shown(glob)}" is ${glob.length} characters (the limit is ${MAX_VAULT_IGNORE_LENGTH}). It would be ignored, so nothing is saved.`);
     }
+    // A property rule (`key=value`) may hold a backslash in its value; only a path rule never matches one.
+    if (glob.includes("\\") && !/^[^\s/\\*?=#[\]]+=/u.test(glob)) {
+      return fail(`The rule "${shown(glob)}" has a backslash. A backslash never matches (a vault name cannot hold one): write / between folders. Not saved.`);
+    }
     if (compileGitignorePatternSource(glob) === null) {
       return fail(`The rule "${shown(glob)}" has too many ** parts and would never match. Use one ** per rule. Not saved.`);
     }

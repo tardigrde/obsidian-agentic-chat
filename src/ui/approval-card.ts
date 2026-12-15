@@ -5,6 +5,7 @@ import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from 
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, type CompactDiffWindow, type DiffLine } from "../vault/diff";
 import { disallowedToolPath, normalizeVaultPath } from "../vault/path";
+import { findVaultEntry } from "../vault/path-lookup";
 import { acHook } from "./test-hooks";
 import { isVaultFolder } from "./vault-open";
 
@@ -265,7 +266,7 @@ export class ApprovalCard {
     const path = typeof rawPath === "string" ? rawPath : "";
     let current: string | null = null;
     if (path && approvalPreviewNeedsContent(this.request.toolName)) {
-      const file = this.app.vault.getAbstractFileByPath(normalizeVaultPath(path));
+      const file = findVaultEntry(this.app, normalizeVaultPath(path));
       if (file instanceof TFile) {
         try {
           current = await this.app.vault.cachedRead(file);

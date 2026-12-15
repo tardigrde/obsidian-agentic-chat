@@ -1,4 +1,6 @@
 import { TFile, TFolder, type App } from "obsidian";
+import { trimTrailing } from "../vault/path";
+import { findVaultEntry } from "../vault/path-lookup";
 import { showErrorNotice, showNotice } from "./notifications";
 
 /**
@@ -13,7 +15,7 @@ export function openVaultPath(app: App, target: string, newLeaf = false): void {
   const linkpath = (hash >= 0 ? target.slice(0, hash) : target).replace(/\/+$/, "");
   const subpath = hash >= 0 ? target.slice(hash) : "";
   if (!linkpath) return;
-  const entry = app.vault.getAbstractFileByPath(linkpath);
+  const entry = findVaultEntry(app, linkpath);
   if (entry instanceof TFolder) {
     revealFolder(app, entry);
     return;
@@ -29,7 +31,7 @@ export function openVaultPath(app: App, target: string, newLeaf = false): void {
 /** True when `path` names a vault folder (a folder is never a note link). */
 export function isVaultFolder(app: App, path: string): boolean {
   if (!path) return false;
-  return app.vault.getAbstractFileByPath(path.replace(/\/+$/, "")) instanceof TFolder;
+  return findVaultEntry(app, trimTrailing(path, "/")) instanceof TFolder;
 }
 
 function resolveLink(app: App, linktext: string): TFile | null {
