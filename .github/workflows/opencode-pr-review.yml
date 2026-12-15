@@ -10,14 +10,15 @@ name: OpenCode PR review
 # the PR. A fork PR is never reviewed automatically. The model comes from the
 # Environment variable OPENCODE_REVIEW_MODEL, so a model switch needs no PR.
 #
-# It starts together with CI (`requested`), as the owner decided on 2026-12-15.
-# If the action refuses a not-yet-finished CI run, change `requested` to
-# `completed` and add the conclusion check back (see agent-review.yml).
+# The owner wanted it to start together with CI (`requested`, 2026-12-15). The
+# action cannot do that: protected mode refuses a CI run whose conclusion is not
+# `success` (scripts/protected.mjs, v1.4.0), and a `requested` run has none. So
+# it starts when CI has finished green, in parallel with the Agent review.
 
 on:
   workflow_run:
     workflows: [CI]
-    types: [requested]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -35,10 +36,11 @@ concurrency:
 jobs:
   review:
     # NOSONAR:S8232 -- same reasoning as agent-review.yml: a manual run is matched by numeric account id, a workflow_run only for a same-repo PR (head repository id). The branch test only skips bot PRs.
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor) || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')) }} # NOSONAR:S8232 -- see the comment above
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')) }} # NOSONAR:S8232 -- see the comment above
     runs-on: ubuntu-latest
     environment: agent-review
-    timeout-minutes: 45
+    # The setup command (900 s) and the model run (1800 s) must fit, plus checkout and the CLI install.
+    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: write
