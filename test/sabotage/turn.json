@@ -164,6 +164,7 @@
     "claim": "NONE",
     "bug": "promptBlockReason answers only for a missing key and ignores the spend cap, so a spend-capped edit-resend rewinds before its blocked send.",
     "path": "src/agent/agent-service.ts",
-    "new": "promptBlockReason(): string | undefined { const reason = this.promptTurns.blockReason(); return reason?.includes(\"API key\") ? reason : undefined; }"
+    "old": "    return this.promptTurns.blockReason();\n  }\n\n  /** `onAccepted` runs only when",
+    "new": "    const reason = this.promptTurns.blockReason();\n    return reason?.includes(\"API key\") ? reason : undefined;\n  }\n\n  /** `onAccepted` runs only when"
   }
 ]
