@@ -123,7 +123,8 @@ function countFor(text, word) {
 
 /** Color codes in a summary line (a terminal, or a runner that forces color). */
 function stripAnsi(text) {
-  return text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "");
+  // Any CSI sequence (colors, cursor moves), like scripts/verify-witness.mjs.
+  return text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g"), "");
 }
 
 export function parseVitest(output) {
@@ -173,7 +174,7 @@ export function parseMocha(output) {
 }
 
 function parseWdioSpecs(output) {
-  for (const line of output.split("\n")) {
+  for (const line of stripAnsi(output).split("\n")) {
     const trimmed = line.trim();
     if (!trimmed.startsWith("Spec Files:")) continue;
     const tokens = trimmed.split(/\s+/);

@@ -101,7 +101,7 @@ npm run verify -- check --no-app   # the merge gate without Obsidian
 npm run verify -- plan             # what your diff must pass
 ```
 
-`npm run dev:vault` builds into a vault with hot reload. It needs a vault folder that has a `.obsidian` folder.
+`npm run dev:vault` builds into a vault and watches (hot reload needs the hot-reload plugin in that vault). It needs a vault folder that has a `.obsidian` folder.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. A change to the model or provider code needs a manual
 `npm run verify:provider-live` run (live credentials required). Architecture, test
