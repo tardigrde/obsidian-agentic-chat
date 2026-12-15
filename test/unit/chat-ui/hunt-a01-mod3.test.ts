@@ -211,8 +211,13 @@ describe("G3 more: image notice", () => {
     const h = harness({ attachments: ["Pics/a.png", "Notes/B.md"] });
     await h.turn.sendPrompt("look");
     expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
-    expect(noticed(h)).toEqual([expect.stringContaining("Pics/a.png")]);
-    expect(noticed(h)[0]).not.toContain("Notes/B.md");
+    expect(noticed(h)).toEqual(["Image not sent: Pics/a.png. The current model cannot read images, so only the text was sent."]);
+  });
+
+  it("lists every image that was not sent", async () => {
+    const h = harness({ attachments: ["Pics/a.png", "Pics/b.jpg"] });
+    await h.turn.sendPrompt("look");
+    expect(noticed(h)).toEqual(["Image not sent: Pics/a.png, Pics/b.jpg. The current model cannot read images, so only the text was sent."]);
   });
 
   it("says nothing when the model can read images", async () => {
@@ -278,6 +283,26 @@ describe("G3 more: edit-resend of a #-led turn", () => {
   });
 });
 
+describe("G3 more: # instruction slot", () => {
+  it("A01-M13: a # instruction that sends no prompt gives its bubble slot back", async () => {
+    const release = vi.fn();
+    const h = harness({});
+    (h.renderOutgoingUserMessage as ReturnType<typeof vi.fn>).mockReturnValue(release);
+    (h.service as unknown as { invokeInstruction: () => Promise<void> }).invokeInstruction = async () => {};
+    await h.turn.captureInlineInstruction("remember this");
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("A01-M13: a # instruction whose call throws still gives the slot back", async () => {
+    const release = vi.fn();
+    const h = harness({});
+    (h.renderOutgoingUserMessage as ReturnType<typeof vi.fn>).mockReturnValue(release);
+    (h.service as unknown as { invokeInstruction: () => Promise<void> }).invokeInstruction = async () => { throw new Error("boom"); };
+    await expect(h.turn.captureInlineInstruction("remember this")).rejects.toThrow("boom");
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("G3 more: agent picker draft", () => {
   function picker(draft: string) {
     const input = { value: draft, focus: vi.fn(), setSelectionRange: vi.fn() };
@@ -317,6 +342,24 @@ describe("G3 more: agent picker draft", () => {
     p.click(0);
     p.click(1);
     expect(p.input.value).toBe("/agent writer fix it ");
+  });
+
+  it("a draft that starts with the command in other case or after spaces does not repeat it", () => {
+    const upper = picker("/AGENT explorer fix");
+    upper.click(1);
+    expect(upper.input.value).toBe("/agent writer fix ");
+    const spaced = picker("  /agent explorer fix");
+    spaced.click(1);
+    expect(spaced.input.value).toBe("/agent writer fix ");
+  });
+
+  it("text that only looks like the command word stays in the task", () => {
+    const glued = picker("/agentxyz fix");
+    glued.click(0);
+    expect(glued.input.value).toBe("/agent explorer /agentxyz fix ");
+    const mid = picker("please /agent x");
+    mid.click(0);
+    expect(mid.input.value).toBe("/agent explorer please /agent x ");
   });
 
   it("a draft that is only the command word does not repeat it", () => {

@@ -79,6 +79,22 @@ describe("a command that sends no prompt gives its bubble slot back", () => {
   });
 });
 
+describe("a command whose call throws gives its slot back", () => {
+  it("A01-M13: /agent whose call throws", async () => {
+    const { view, ctx, el } = setup({ invokeAgent: vi.fn(async () => { throw new Error("boom"); }) });
+    await expect(runAgent(ctx, "scout", "look")).rejects.toThrow("boom");
+    view.endUserMessage(userMessage("STEERED-TEXT"));
+    expect(el.textContent).toContain("STEERED-TEXT");
+  });
+
+  it("A01-M13: /init whose call throws", async () => {
+    const { view, ctx, el } = setup({ invokeInit: vi.fn(async () => { throw new Error("boom"); }) });
+    await expect(runInit(ctx, "")).rejects.toThrow("boom");
+    view.endUserMessage(userMessage("STEERED-TEXT"));
+    expect(el.textContent).toContain("STEERED-TEXT");
+  });
+});
+
 describe("a command that does send a prompt keeps its one bubble", () => {
   it("/skill: the message_end during the call claims the slot, no second bubble", async () => {
     const holder: { view?: TranscriptView } = {};

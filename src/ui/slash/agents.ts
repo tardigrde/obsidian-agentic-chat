@@ -81,7 +81,7 @@ export function showAgentList(ctx: SlashContext): void {
       detail: subagent.description,
       icon: "bot",
       // A draft typed before the picker opened becomes the task: picking a row must not erase it.
-      onClick: () => prefillComposer(ctx, `/agent ${subagent.name} ${ctx.inputEl.value.replace(/^\/agent(\s+\S*)?\s*/, "").trim()}`.trimEnd() + " "),
+      onClick: () => prefillComposer(ctx, `/agent ${subagent.name} ${ctx.inputEl.value.replace(/^\s*\/agent(?=\s|$)(\s+\S*)?\s*/i, "").trim()}`.trimEnd() + " "),
     })),
   );
 }

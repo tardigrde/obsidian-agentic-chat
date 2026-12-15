@@ -334,5 +334,21 @@
     "path": "src/agent/prompt-turn-runtime.ts",
     "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
     "new": "        this.options.notifyChange();\n        this.options.errors.setError(error);\n        return;\n      }\n      const compactionError"
+  },
+  {
+    "id": "TURN-instruction-keeps-slot",
+    "claim": "NONE",
+    "bug": "A # instruction that sends no prompt keeps its pending bubble slot (A01-M13).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "      await this.deps.service().invokeInstruction(instruction);\n    } finally {\n      release?.();",
+    "new": "      await this.deps.service().invokeInstruction(instruction);\n    } finally {"
+  },
+  {
+    "id": "TURN-picker-case-sensitive",
+    "claim": "NONE",
+    "bug": "The picker repeats the command word when the draft starts with it in another case (A01-M2).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/i, \"\")",
+    "new": "replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/, \"\")"
   }
 ]

@@ -48,7 +48,7 @@ export interface ChatTurnDeps {
   handleSlashCommand: (raw: string) => Promise<boolean>;
   sendPrompt: (text: string) => Promise<void>;
   renderErrorMessage: (message: string) => void;
-  renderOutgoingUserMessage: (text: string, attachments: ContextAttachment[], images?: ImageContent[]) => void;
+  renderOutgoingUserMessage: (text: string, attachments: ContextAttachment[], images?: ImageContent[]) => (() => void) | void;
   renderTranscript: (messages: AgentMessage[]) => void;
   showServiceError: () => void;
   scrollToBottom: (options?: { force?: boolean }) => void;
@@ -433,8 +433,12 @@ export class ChatTurn {
 
   async captureInlineInstruction(instruction: string): Promise<void> {
     this.deps.clearEmptyState();
-    this.deps.renderOutgoingUserMessage(`# ${instruction}`, []);
-    await this.deps.service().invokeInstruction(instruction);
+    const release = this.deps.renderOutgoingUserMessage(`# ${instruction}`, []);
+    try {
+      await this.deps.service().invokeInstruction(instruction);
+    } finally {
+      release?.();
+    }
     this.deps.showServiceError();
   }
 
