@@ -107,6 +107,50 @@ How the key stays out of reach of the PR's code:
 One account: `Reviewer` is a name, so independence is a convention, not a check.
 CODEOWNERS names gate files. Required: `ci`, `e2e`, `witness`, `review`.
 
+## Workers that edit
+
+`npm run delegate -- work <worktree> <prompt-file> [--tooling]` lets a worker
+implement in one task worktree (owner decision, 2026-12-15). The model is
+`DELEGATE_MODEL` (default `opencode-go/deepseek-v4.1-flash`; the OpenCode Go
+key also serves `opencode-go/muse-ember-1.1-free`). It never commits: the lead
+reads the diff, commits and opens the PR.
+`npm run delegate -- sandbox <worktree>` runs the escape probes and says which
+ones it could not check.
+Both need Linux with `bwrap` (bubblewrap) and the main checkout's
+`node_modules`, and they run the sandbox scripts of the main checkout, never the
+worktree's. `work` also needs `OPENCODE_GO_API_KEY` in the environment or the
+main checkout's `.env`. `scripts/delegate-work.mjs` has four layers against the
+2026-11-13 escape (a worker that made git run its own script). Layers 1 to 3
+each block it during the run; layer 4 finds what is left after the run:
+
+1. **Bubblewrap, no network.** Only the worktree keeps what the worker writes;
+   `/tmp` and home are empty folders that are gone after the run, and `/run` is
+   empty (no Docker, D-Bus or ssh-agent socket). In the worktree, the `.git`
+   file, package files, `scripts/`, `config/`, the rules (`AGENTS.md`,
+   `.agents/`) and CI files are read-only. The main checkout and the other
+   worktrees are empty. There is no network and no host environment.
+2. **OpenCode permissions** (`delegatePermissions`, mode `work`): no web tools,
+   no commit, add or push, no chained shell commands, no edit of the protected
+   paths or of other spellings of a path.
+3. **No real key.** The key stays in the parent process, which runs the key
+   proxy (`scripts/key-proxy.mjs`) on a unix socket. The socket is the only way
+   out of the sandbox. The worker gets a one-run token and an empty OpenCode data
+   folder: no other sessions and no other providers.
+4. **Audit.** After the run, the script lists every changed, new or ignored
+   path and stops (exit 3) on any path outside `src/`, `test/`, `docs/` and
+   `styles.css` (plus `scripts/` and `config/` with `--tooling`), on tool
+   config anywhere (any hidden file or folder such as `.vitepress` or
+   `.obsidian`, `package.json`, mise, `.env`, `node_modules`), on a link that
+   leads out of the worktree, on a nested repository, on a FIFO, socket or
+   device, and on a `node_modules` that is no longer the link to the main
+   checkout.
+
+`--tooling` never lets the worker change the sandbox scripts, CI files or the
+rules. The worker can read the system, the main checkout's `.git` and
+`node_modules` (read-only); with no network, only the model sees what it reads.
+Tests the worker writes run on the host when the lead runs them: the lead reads
+the whole diff first.
+
 ## Adding a gate
 
 A new check starts as a report that cannot fail. It may block only after it
