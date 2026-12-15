@@ -19,6 +19,24 @@ Applies to: sessions, settings, the vault index, any file the plugin writes
   restarts on what is left, and runs your check; `runOnceAndTwice` returns the
   files after one run and after two, for you to compare.
 
+## Failure cases: Stop, reload, race
+
+Applies to: anything a turn runs through (`src/agent/`, `src/tools/`,
+`src/session/`, `src/ui/chat-*`, `src/ui/approval-card.ts`).
+
+- Which of these apply: Stop, reload, a second tab, an outside edit of the
+  same file, a race between two turns, a gateway error, odd input, a settings
+  change mid-turn, unload, offline, the spend cap? The 2026-12-14 hunt found
+  most of its bugs in these cases.
+- For each one that applies: what must the user see, and what must the vault
+  and the saved session hold?
+- Proof: a row in `test/unit/agent/hold-points.test.ts`. `makeTurnHarness`
+  (`test/support/hold-points.ts`) holds a turn at the stream, the approval
+  card or a vault write; you act; `assertTurnInvariants` checks that no turn
+  runs, every tool call has one result, a reload shows the same transcript
+  and spend, and nothing was written after Stop. A file behavior goes in
+  `test/support/vault-semantics.ts` (runs on the fakes and on real Obsidian).
+
 ## One owner per piece of state
 
 Applies to: a new module-level `Map`, `Set`, array, or object; a new cache.

@@ -4,7 +4,7 @@ import { afterEach } from "vitest";
 import { type AssistantMessage, type Model, type TranscriptContext, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { type AgentMessage, type StreamFn } from "@earendil-works/pi-agent-core";
 import { AgentService } from "../../src/agent/agent-service";
-import { type UserApprovalChoice } from "../../src/agent/tool-call-controller";
+import { type ToolApprovalRequest, type UserApprovalChoice } from "../../src/agent/tool-call-controller";
 import { type AskUserHandler } from "../../src/tools/ask-user-tool";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../src/session/session-manager";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../src/settings-schema";
@@ -250,7 +250,7 @@ export interface GatewayServiceOptions {
   /** Merged over the defaults (spend caps, approval). `settings.notifications` is merged one level down. */
   settings?: Partial<AgenticChatSettings>;
   mode?: AgentMode;
-  confirmToolCall?: () => Promise<UserApprovalChoice>;
+  confirmToolCall?: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   askUser?: AskUserHandler;
   saveSettings?: () => Promise<void>;
   /** Reuse this gateway (a second tab of the same plugin): no new fake is installed. */
