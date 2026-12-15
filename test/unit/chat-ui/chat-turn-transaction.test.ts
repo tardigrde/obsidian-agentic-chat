@@ -1,0 +1,267 @@
+import { describe, expect, it, vi } from "vitest";
+import type { App } from "obsidian";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { ChatTurn, type ChatTurnDeps } from "../../../src/ui/chat-turn";
+import { freshChatTabState } from "../../../src/ui/chat-tab-state";
+import type { ChatTab } from "../../../src/ui/chat-tabs";
+import type { AgentService } from "../../../src/agent/agent-service";
+
+/**
+ * The ChatTurn send transaction: what a send keeps, restores and records when it is
+ * accepted, blocked, cancelled or refused. Rows for the paths around the G3 fixes
+ * A01-M1, M6, M8, M9, M10 and M26.
+ */
+
+interface Opts {
+  inputValue?: string;
+  messages?: AgentMessage[];
+  initialize?: () => Promise<void>;
+  accept?: boolean;
+  blockReason?: () => string | undefined;
+  armed?: boolean;
+  streaming?: boolean;
+  live?: boolean;
+}
+
+function harness(opts: Opts = {}) {
+  const state = freshChatTabState();
+  state.queuedPromptArmed = opts.armed ?? false;
+  const input = { value: opts.inputValue ?? "" } as unknown as HTMLTextAreaElement & { value: string };
+  const accept = opts.accept ?? true;
+  let streaming = opts.streaming ?? false;
+  const renderOutgoingUserMessage = vi.fn();
+  const renderErrorMessage = vi.fn();
+  const statusTexts: string[] = [];
+  let live = opts.live ?? true;
+  const service = {
+    isStreaming: () => streaming,
+    isTurnInFlight: () => false,
+    initialize: opts.initialize ?? (async () => {}),
+    getSessionToken: () => 1,
+    getSessionSwapState: () => "idle",
+    getMessages: () => opts.messages ?? [],
+    queuedUserTexts: () => [],
+    isPathIgnored: () => false,
+    supportsImages: () => false,
+    sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as (() => void) | undefined)?.(); }),
+    steerPrompt: vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
+    truncateMessages: vi.fn(async () => 1),
+    promptBlockReason: opts.blockReason ?? (() => undefined),
+    abort: vi.fn(),
+    continueTurn: vi.fn(async () => {}),
+    reportSessionChanged: vi.fn(),
+  };
+  const composer = {
+    queueComposerPrompt: vi.fn(),
+    pushHistory: vi.fn(),
+    clearQueuedPrompt: vi.fn(),
+    endEditing: vi.fn(),
+    setComposerValueQuiet: vi.fn((v: string) => { input.value = v; }),
+    editIndex: null as number | null,
+  };
+  const tab = { service, unsubscribe: () => {}, state } as unknown as ChatTab;
+  const holder: { turn?: ChatTurn } = {};
+  const deps = {
+    app: { vault: { getAbstractFileByPath: () => null } } as unknown as App,
+    service: () => service as unknown as AgentService,
+    activeTab: () => tab,
+    state: () => state,
+    isLiveTab: () => live,
+    inputEl: () => input,
+    statusEl: () => ({ setText: (t: string) => { statusTexts.push(t); } }) as unknown as HTMLElement,
+    transcript: () => ({}),
+    chrome: () => ({ setRunning: vi.fn(), notifyTurnComplete: vi.fn() }),
+    composer: () => composer,
+    clearEmptyState: vi.fn(),
+    effectiveActiveNote: () => null,
+    handleSlashCommand: async () => false,
+    sendPrompt: async (text: string) => holder.turn?.sendPrompt(text),
+    renderErrorMessage,
+    renderOutgoingUserMessage,
+    renderTranscript: vi.fn(),
+    showServiceError: vi.fn(),
+    scrollToBottom: vi.fn(),
+    renderChips: vi.fn(),
+    syncChrome: vi.fn(),
+  } as unknown as ChatTurnDeps;
+  const turn = new ChatTurn(deps);
+  holder.turn = turn;
+  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; } };
+}
+
+const userMessage = (text: string): AgentMessage => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 } as AgentMessage);
+
+describe("ChatTurn: a blocked edit-resend", () => {
+  it("shows the reason, restores the edited text and leaves the conversation alone", async () => {
+    const h = harness({ blockReason: () => "Add a key." });
+    await h.turn.editAndResend(1, "edited");
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("Add a key.");
+    expect(h.input.value).toBe("edited");
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("treats a service that cannot answer (no live agent) as blocked, not as a crash", async () => {
+    const h = harness({ blockReason: () => { throw new Error("No live agent."); } });
+    await h.turn.editAndResend(1, "edited");
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("No live agent.");
+    expect(h.input.value).toBe("edited");
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+  });
+
+  it("rewinds and sends when nothing blocks", async () => {
+    const h = harness();
+    await h.turn.editAndResend(1, "edited");
+    expect(h.service.truncateMessages).toHaveBeenCalledWith(1);
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ChatTurn: the retry snapshot and the preparing flag", () => {
+  it("records the snapshot when a send is accepted", async () => {
+    const h = harness();
+    await h.turn.sendPrompt("hello");
+    expect(h.state.lastSentPrompt).toContain("hello");
+    expect(h.state.lastSentDisplay).toBe("hello");
+  });
+
+  it("does not record the snapshot for a blocked send", async () => {
+    const h = harness({ accept: false });
+    await h.turn.sendPrompt("hello");
+    expect(h.state.lastSentPrompt).toBeNull();
+    expect(h.state.lastSentDisplay).toBeNull();
+  });
+
+  it("a blocked send does not leave the next send refused", async () => {
+    const h = harness({ accept: false, inputValue: "one" });
+    await h.turn.submit("enter");
+    h.input.value = "two";
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(2);
+    expect(h.statusTexts.join(" ")).not.toContain("already starting");
+  });
+
+  it("a send whose preparation throws does not leave the next send refused", async () => {
+    let calls = 0;
+    const h = harness({
+      inputValue: "one",
+      initialize: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("storage full");
+      },
+    });
+    // How the failure surfaces is A01-M14; this row only pins that the next send is not refused.
+    await h.turn.submit("enter").catch(() => undefined);
+    h.input.value = "two";
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(h.statusTexts.join(" ")).not.toContain("already starting");
+  });
+
+  it("Ask again shows the transcript turn, not the typed text of a blocked send", async () => {
+    const h = harness({ messages: [userMessage("Q")] });
+    h.state.lastSentPrompt = "blocked snapshot";
+    h.state.lastSentDisplay = "blocked typed";
+    await h.turn.retryLast();
+    expect(h.renderOutgoingUserMessage.mock.calls[0][0]).toBe("Q");
+  });
+
+  it("Ask again falls back to the snapshot when the transcript has no user turn", async () => {
+    const h = harness();
+    h.state.lastSentPrompt = "snapshot text";
+    h.state.lastSentDisplay = "typed";
+    await h.turn.retryLast();
+    expect(h.service.sendPrompt.mock.calls[0][0]).toBe("snapshot text");
+  });
+
+  it("Ask again uses the last transcript turn over a different snapshot", async () => {
+    const h = harness({ messages: [userMessage("Q")] });
+    h.state.lastSentPrompt = "blocked snapshot";
+    await h.turn.retryLast();
+    expect(h.service.sendPrompt.mock.calls[0][0]).toBe("Q");
+  });
+});
+
+describe("ChatTurn: text restored after a blocked send", () => {
+  it("puts the blocked text in front of what the user typed meanwhile", async () => {
+    const h = harness({
+      accept: false,
+      initialize: async () => {
+        h.input.value = "typed later";
+      },
+    });
+    await h.turn.sendPrompt("blocked first");
+    expect(h.input.value.indexOf("blocked first")).toBeGreaterThanOrEqual(0);
+    expect(h.input.value.indexOf("blocked first")).toBeLessThan(h.input.value.indexOf("typed later"));
+  });
+
+  it("parks the text in the draft of a tab that is no longer live", async () => {
+    const h = harness({ accept: false, live: true });
+    h.setLive(false);
+    await h.turn.sendPrompt("parked text");
+    expect(h.state.draft).toContain("parked text");
+    expect(h.input.value).toBe("");
+  });
+});
+
+describe("ChatTurn: the queued prompt while a send prepares", () => {
+  it("stays armed and sends nothing while a send is still preparing", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({ inputValue: "first", initialize: () => gate, armed: true });
+    const pending = h.turn.submit("enter");
+    await Promise.resolve();
+    await h.turn.flushQueuedPromptIfReady();
+    expect(h.state.queuedPromptArmed).toBe(true);
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    release();
+    await pending;
+  });
+});
+
+describe("ChatTurn: a steer that prepares", () => {
+  it("does not refuse a send once the turn has ended", async () => {
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({
+      inputValue: "steer text",
+      streaming: true,
+      initialize: async () => {
+        calls += 1;
+        if (calls === 1) await gate;
+      },
+    });
+    const steering = h.turn.submit("enter");
+    await Promise.resolve();
+    h.setStreaming(false);
+    h.input.value = "next message";
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(h.statusTexts.join(" ")).not.toContain("already starting");
+    release();
+    await steering;
+  });
+});
+
+describe("ChatTurn: a Stop during preparation", () => {
+  it("cancels a send that was still preparing and keeps its text", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({ inputValue: "send me", initialize: () => gate });
+    const pending = h.turn.submit("enter");
+    await Promise.resolve();
+    h.turn.stopActiveTurn();
+    release();
+    await pending;
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(h.input.value).toBe("send me");
+  });
+
+  it("does not cancel a later send", async () => {
+    const h = harness({ inputValue: "later" });
+    h.turn.stopActiveTurn();
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+  });
+});

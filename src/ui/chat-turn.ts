@@ -179,7 +179,13 @@ export class ChatTurn {
   async editAndResend(index: number, text: string): Promise<void> {
     // A send that cannot start (no key, spend cap) must leave the conversation as it is:
     // the rewind below is the one step that cannot be undone.
-    const blocked = this.deps.service().promptBlockReason();
+    let blocked: string | undefined;
+    try {
+      blocked = this.deps.service().promptBlockReason();
+    } catch (error) {
+      // No live agent to ask (a swap is under way): refuse like a blocked send, keep the text.
+      blocked = errorMessage(error);
+    }
     if (blocked) {
       this.deps.renderErrorMessage(blocked);
       this.restoreUnsentText(this.deps.activeTab(), text);
