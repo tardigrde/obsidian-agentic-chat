@@ -81,4 +81,25 @@ describe("FakeVault adapter.writeBinary", () => {
     await vault.create("moved/sub/a.bin", new TextDecoder().decode(new Uint8Array([0, 255, 1]))); // a new file at the old path
     expect(await bytes("moved/sub/a.bin")).toEqual([...new TextEncoder().encode(new TextDecoder().decode(new Uint8Array([0, 255, 1])))]);
   });
+
+  it("process and append replace the bytes, a throwing process keeps them, and trash drops them from the old path", async () => {
+    const vault = new FakeVault();
+    const raw = new Uint8Array([0, 255, 120]);
+    const text = new TextDecoder().decode(raw);
+    const encoded = [...new TextEncoder().encode(text)];
+    const bytes = async (path: string) => [...new Uint8Array(await vault.adapter.readBinary(path))];
+    const file = async (path: string) => await vault.createBinary(path, raw.buffer);
+    const a = await file("a.bin");
+    await expect(vault.process(a, () => { throw new Error("boom"); })).rejects.toThrow("boom");
+    expect(await bytes("a.bin")).toEqual([0, 255, 120]);
+    await vault.process(a, (current) => current); // the same text, written by process
+    expect(await bytes("a.bin")).toEqual(encoded);
+    const b = await file("b.bin");
+    await vault.append(b, ""); // an empty append is still a text write
+    expect(await bytes("b.bin")).toEqual(encoded);
+    const c = await file("c.bin");
+    await vault.trash(c, true);
+    await vault.create("c.bin", text); // a new file at the old path
+    expect(await bytes("c.bin")).toEqual(encoded);
+  });
 });

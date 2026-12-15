@@ -145,26 +145,27 @@ export class FakeVault {
   }
 
   async modify(file: TFile, content: string): Promise<void> {
-    this.binaryBytes.delete(file.path); // a text write replaces the bytes, even with the same text
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
+    this.binaryBytes.delete(file.path); // a text write replaces the bytes, even with the same text
     entry.content = content;
     this.touch(entry.file, entry.content);
   }
 
   async process(file: TFile, fn: (content: string) => string): Promise<string> {
-    this.binaryBytes.delete(file.path);
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
-    entry.content = fn(entry.content);
+    const next = fn(entry.content); // a throwing transform writes nothing, so the bytes stay
+    this.binaryBytes.delete(file.path);
+    entry.content = next;
     this.touch(entry.file, entry.content);
     return entry.content;
   }
 
   async append(file: TFile, content: string): Promise<void> {
-    this.binaryBytes.delete(file.path);
     const entry = this.files.get(file.path);
     if (!entry) throw new Error(`File not found: ${file.path}`);
+    this.binaryBytes.delete(file.path);
     entry.content += content;
     this.touch(entry.file, entry.content);
   }
