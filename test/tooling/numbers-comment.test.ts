@@ -354,6 +354,15 @@ describe("numbers workflow structure", () => {
     expect(uploads.length).toBeGreaterThan(0);
     // The sabotage job shows in the comment too.
     expect(uploads.map((s) => s.with?.name)).toContain("run-result-sabotage");
+    const sabotageSteps = ci.jobs.sabotage.steps;
+    const ranAt = sabotageSteps.findIndex((s) => s.run?.includes("verify -- sabotage"));
+    const uploadAt = sabotageSteps.findIndex((s) => s.with?.name === "run-result-sabotage");
+    expect(uploadAt).toBeGreaterThan(ranAt);
+    expect(ranAt).toBeGreaterThan(-1);
+    for (const s of uploads) {
+      expect(s.uses).toMatch(/@[0-9a-f]{40}\b/);
+      expect(String(s.with?.path)).toContain("summary.json");
+    }
     for (const s of uploads) {
       expect(s.if).toBe("always()");
       expect(String(s.with?.path)).toContain("run-result.json");

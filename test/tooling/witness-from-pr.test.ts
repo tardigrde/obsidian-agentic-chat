@@ -450,15 +450,18 @@ describe("witness-from-pr", () => {
       expect(run(0, "").status).toBe(0);
       expect(recorded()).toMatchObject({ state: "PASS", reason: "computed from the diff" });
       expect(recorded().block).toContain("test/a.test.ts");
+      expect(recorded().block).toContain("src/a.ts");
       expect(run(1, "").status).toBe(1);
       expect(recorded()).toMatchObject({ state: "FAIL" });
       expect(recorded().reason).toContain("no test fails");
+      expect(recorded().block).toBeUndefined();
 
       expect(run(0, declared).status).toBe(0);
       expect(recorded()).toMatchObject({ state: "PASS", reason: "declared in the PR body" });
       expect(recorded().block).toContain("src/a.ts");
       expect(run(1, declared).status).toBe(1);
       expect(recorded()).toMatchObject({ state: "FAIL", reason: "declared in the PR body" });
+      expect(recorded().block).toContain("test/a.test.ts");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

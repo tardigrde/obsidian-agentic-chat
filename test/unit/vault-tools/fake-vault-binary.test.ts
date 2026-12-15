@@ -29,4 +29,18 @@ describe("FakeVault adapter.writeBinary", () => {
     await vault.adapter.write("d/b.bin", new TextDecoder().decode(raw)); // the same text, new file
     expect(await bytes("d/b.bin")).toEqual([...new TextEncoder().encode(new TextDecoder().decode(raw))]);
   });
+
+  it("a text write after writeBinary wins over the kept bytes, and the caller's buffer is not shared", async () => {
+    const vault = new FakeVault();
+    const buffer = new Uint8Array([0, 255]).buffer;
+    await vault.adapter.writeBinary("a.bin", buffer);
+    new Uint8Array(buffer)[0] = 9; // the caller reuses its buffer
+    const read = async () => [...new Uint8Array(await vault.adapter.readBinary("a.bin"))];
+    expect(await read()).toEqual([0, 255]);
+    const view = new Uint8Array(await vault.adapter.readBinary("a.bin"));
+    view[0] = 7; // the reader changes what it got
+    expect(await read()).toEqual([0, 255]);
+    await vault.adapter.write("a.bin", "text");
+    expect(await read()).toEqual([116, 101, 120, 116]);
+  });
 });
