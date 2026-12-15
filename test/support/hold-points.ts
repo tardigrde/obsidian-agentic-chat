@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { expect } from "vitest";
+import { type App } from "obsidian";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type AgentService } from "../../src/agent/agent-service";
 import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../../src/agent/tool-call-controller";
@@ -16,7 +18,16 @@ import { type FakeGateway } from "./fake-gateway";
  * Hold points today:
  * - "stream": a held gateway turn (`held(text(...))`); `gateway.waitForRequests(n)` reaches it, `gateway.release()` ends it.
  * - "approval": the approval card is open; `h.approval.reached()`, then `approve()`, `deny()` or an action.
+ * - "write": `h.holdNextWrite()` holds the next tracked write (see `TRACKED_WRITES`).
  */
+
+/** Every call that changes vault files. The harness records each one when it starts and when it ends. */
+const TRACKED_WRITES = {
+  vault: ["create", "modify", "process", "append", "trash", "createFolder", "createBinary"],
+  adapter: ["write", "append", "remove", "rename", "rmdir", "mkdir", "writeBinary", "trashLocal", "trashSystem"],
+  // renameFile and processFrontMatter are tracked when the fake app has them (vaultBackedApp does not yet).
+  fileManager: ["trashFile", "renameFile", "processFrontMatter"],
+} as const;
 
 interface PendingApproval {
   resolve: (choice: UserApprovalChoice) => void;
@@ -25,15 +36,21 @@ interface PendingApproval {
 
 /** One change to the vault, for the "no write after Stop" invariant. */
 export interface VaultWrite {
+  /** The call: a `FakeVault` method, `adapter.<method>`, or `fileManager.trashFile`. */
   op: string;
   path: string;
+  /** Stop had been pressed when the write started. The invariant fails on this. */
   afterStop: boolean;
+  /** Set when the write ends: was Stop pressed by then? `undefined` while it runs. A write that started before Stop may finish after it. */
+  endedAfterStop?: boolean;
 }
 
 export interface TurnHarness {
   gateway: FakeGateway;
   adapter: FakeAdapter;
   vault: FakeVault;
+  /** The app the tabs run on: `app.fileManager.trashFile` is tracked too. */
+  app: App;
   /** Every live tab; the first is the tab the scenario started in. */
   tabs: AgentService[];
   /** The current tab: the one that sent last, or the last one opened. */
@@ -69,6 +86,9 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
   const { app, vault } = vaultBackedApp();
   const queue: PendingApproval[] = [];
   const waiters: Array<() => void> = [];
+  // How many opened cards a `reached()` call has already returned for. A card that settled
+  // before the row asked (Stop, a quick approve) still counts as reached once.
+  let acknowledged = 0;
   // Like the approval card (src/ui/approval-card.ts): an aborted turn settles the card as stopped.
   const confirmToolCall = (_request: unknown, signal?: AbortSignal): Promise<UserApprovalChoice> =>
     new Promise((resolve) => {
@@ -94,20 +114,50 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
   let sender: AgentService | undefined;
 
   let writeHold: { gate: Promise<void>; started: () => void } | undefined;
-  for (const op of ["create", "modify", "process", "append", "trash", "createFolder"] as const) {
-    const original = (vault[op] as (...args: unknown[]) => Promise<unknown>).bind(vault);
-    (vault as unknown as Record<string, unknown>)[op] = async (...args: unknown[]) => {
+  // The original, untracked calls: an outside edit must not be a write of the agent, and must not wait on a hold.
+  const originals = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+  const inside = new AsyncLocalStorage<boolean>();
+  const track = (owner: object, method: string, label: string): void => {
+    if (typeof (owner as Record<string, unknown>)[method] !== "function") return;
+    const original = (owner as Record<string, (...args: unknown[]) => Promise<unknown>>)[method].bind(owner);
+    originals.set(label, original);
+    (owner as Record<string, unknown>)[method] = async (...args: unknown[]) => {
+      // A fake that implements one call with another (adapter.write -> create) is one write for the agent.
+      // Limit: a write that a tracked call's own callback starts later (a vault.process transform) counts as part of
+      // that call. src/ transforms are pure text functions, so nothing starts one today.
+      if (inside.getStore()) return await original(...args);
       const target = args[0] as { path?: string } | string;
-      writes.push({ op, path: typeof target === "string" ? target : String(target?.path), afterStop: stopped });
+      const entry: VaultWrite = { op: label, path: typeof target === "string" ? target : String(target?.path), afterStop: stopped };
+      writes.push(entry);
       const hold = writeHold;
       if (hold) {
         writeHold = undefined;
         hold.started();
         await hold.gate;
       }
-      return await original(...args);
+      try {
+        return await inside.run(true, () => original(...args));
+      } finally {
+        entry.endedAfterStop = stopped;
+      }
     };
-  }
+  };
+  // src/ calls these three (src/tools/vault/adapter-trash.ts) but FakeVault.adapter does not have them yet:
+  // vault-semantics rows list them in "needs", so adding them there is W3's job, with real-Obsidian values.
+  // Here they are plain stand-ins, only so a hold-point row can track the call.
+  const fakeAdapter = vault.adapter as unknown as Record<string, (...args: never[]) => Promise<void>>;
+  fakeAdapter.append ??= async (path: string, content: string) => {
+    const current = (await vault.adapter.exists(path)) ? await vault.adapter.read(path) : "";
+    await vault.adapter.write(path, current + content);
+  };
+  fakeAdapter.remove ??= async (path: string) => {
+    if (!(await vault.adapter.exists(path))) throw Object.assign(new Error(`ENOENT: no such file or directory, unlink '${path}'`), { code: "ENOENT" });
+    await vault.adapter.rmdir(path, false); // removes a file, also one that is not in the index
+  };
+  fakeAdapter.trashLocal ??= fakeAdapter.remove;
+  for (const method of TRACKED_WRITES.vault) track(vault, method, method);
+  for (const method of TRACKED_WRITES.adapter) track(vault.adapter, method, `adapter.${method}`);
+  for (const method of TRACKED_WRITES.fileManager) track(app.fileManager, method, `fileManager.${method}`);
 
   const nextApproval = (): PendingApproval => {
     const open = queue.find((entry) => !entry.settled);
@@ -125,6 +175,7 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
     gateway,
     adapter,
     vault,
+    app,
     tabs,
     get service() {
       return sender && tabs.includes(sender) ? sender : tabs[tabs.length - 1];
@@ -132,10 +183,11 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
     writes,
     errors,
     approval: {
-      reached: () =>
-        queue.some((entry) => !entry.settled)
-          ? Promise.resolve()
-          : within(new Promise<void>((resolve) => waiters.push(resolve)), "an approval card"),
+      // One call per card: each call consumes one opened card, in order, so two cards need two calls.
+      reached: async () => {
+        while (queue.length <= acknowledged) await within(new Promise<void>((resolve) => waiters.push(resolve)), "an approval card");
+        acknowledged += 1;
+      },
       approve: () => nextApproval().resolve({ approved: true, remember: false }),
       deny: () => nextApproval().resolve({ approved: false, remember: false }),
       pending: () => queue.filter((entry) => !entry.settled).length,
@@ -169,9 +221,8 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
     },
     async editOutside(path, content) {
       const file = vault.getAbstractFileByPath(path);
-      if (file) await vault.modify(file as never, content);
-      else await vault.create(path, content);
-      writes.pop(); // not the agent's write
+      if (file) await originals.get("modify")?.(file, content);
+      else await originals.get("create")?.(path, content);
     },
     async settle() {
       while (turns.length > 0) await turns.shift();

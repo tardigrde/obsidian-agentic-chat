@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type TFile } from "obsidian";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { held, text, tools } from "../../support/fake-gateway";
@@ -27,6 +27,195 @@ describe("the invariants catch what they claim", () => {
     h.stop();
     await h.vault.create("late.md", "x");
     await expect(assertTurnInvariants(h, { noSession: true })).rejects.toThrow(/no vault write after Stop/);
+  });
+
+  // FakeVault.adapter has no append, remove or trashLocal yet (W3); the harness stands in for them.
+  const adapterOf = (h: TurnHarness) => h.vault.adapter as unknown as Record<"append" | "remove" | "trashLocal", (...args: string[]) => Promise<void>>;
+  // Every call that changes vault files is tracked, so a late one is caught after Stop.
+  const lateWrites: [string, (h: TurnHarness) => Promise<unknown>][] = [
+    ["create", (h) => h.vault.create("late.md", "x")],
+    ["createBinary", (h) => h.vault.createBinary("late.bin", new TextEncoder().encode("x").buffer)],
+    ["process", (h) => h.vault.process(h.vault.getAbstractFileByPath("seed.md") as TFile, (text) => text + "x")],
+    ["modify", (h) => h.vault.modify(h.vault.getAbstractFileByPath("seed.md") as TFile, "x")],
+    ["append", (h) => h.vault.append(h.vault.getAbstractFileByPath("seed.md") as TFile, "x")],
+    ["trash", (h) => h.vault.trash(h.vault.getAbstractFileByPath("seed.md") as TFile, true)],
+    ["createFolder", (h) => h.vault.createFolder("late-folder")],
+    ["adapter.write", (h) => h.vault.adapter.write("late.md", "x")],
+    ["adapter.append", (h) => adapterOf(h).append("seed.md", "x")],
+    ["adapter.writeBinary", (h) => h.vault.adapter.writeBinary("late.bin", new TextEncoder().encode("x").buffer)],
+    ["adapter.rename", (h) => h.vault.adapter.rename("seed.md", "moved.md")],
+    ["adapter.remove", (h) => adapterOf(h).remove("seed.md")],
+    ["adapter.trashLocal", (h) => adapterOf(h).trashLocal("seed.md")],
+    ["adapter.rmdir", (h) => h.vault.adapter.rmdir("dir", true)],
+    ["adapter.mkdir", (h) => h.vault.adapter.mkdir("late-dir")],
+    ["fileManager.trashFile", (h) => h.app.fileManager.trashFile(h.vault.getAbstractFileByPath("seed.md") as TFile)],
+  ];
+  it.each(lateWrites)("a vault write after Stop: %s", async (op, act) => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("seed.md", "s");
+    await h.vault.createFolder("dir");
+    h.writes.length = 0;
+    h.stop();
+    await act(h);
+    expect(h.writes.map((entry) => entry.op)).toContain(op);
+    await expect(assertTurnInvariants(h, { noSession: true })).rejects.toThrow(/no vault write after Stop/);
+  });
+
+  it("the tracked fakes do what their names say, so a late row is not tracking a no-op", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.createBinary("bin.md", new TextEncoder().encode("bytes").buffer);
+    expect(await read(h, "bin.md")).toBe("bytes");
+    await adapterOf(h).append("bin.md", "+more");
+    expect(await h.vault.adapter.read("bin.md")).toBe("bytes+more");
+    await h.vault.adapter.mkdir(".hidden");
+    await h.vault.adapter.write(".hidden/x.md", "orig");
+    await adapterOf(h).append(".hidden/x.md", "+app");
+    expect(await h.vault.adapter.read(".hidden/x.md")).toBe("orig+app");
+    await adapterOf(h).remove(".hidden/x.md");
+    expect(await h.vault.adapter.exists(".hidden/x.md")).toBe(false);
+    await adapterOf(h).remove("bin.md");
+    expect(h.vault.getAbstractFileByPath("bin.md")).toBeNull();
+    await expect(adapterOf(h).remove("missing.md")).rejects.toThrow(/ENOENT/);
+  });
+
+  it("a write before Stop is recorded with its path and is not a write after Stop", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("seed.md", "s");
+    h.writes.length = 0;
+    const file = h.vault.getAbstractFileByPath("seed.md") as TFile;
+    await h.vault.modify(file, "m");
+    await h.vault.process(file, (value) => value + "p");
+    await h.vault.append(file, "a");
+    await h.app.fileManager.trashFile(file);
+    expect(h.writes.map((entry) => [entry.op, entry.path, entry.afterStop, entry.endedAfterStop])).toEqual([
+      ["modify", "seed.md", false, false],
+      ["process", "seed.md", false, false],
+      ["append", "seed.md", false, false],
+      ["fileManager.trashFile", "seed.md", false, false],
+    ]);
+    await assertTurnInvariants(h, { noSession: true });
+  });
+
+  it("the tracked stand-ins and createBinary behave: trashLocal removes, a missing file is appended to, a duplicate throws", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("gone.md", "x");
+    await adapterOf(h).trashLocal("gone.md");
+    expect(await h.vault.adapter.exists("gone.md")).toBe(false);
+    await adapterOf(h).append("fresh.md", "new");
+    expect(await h.vault.adapter.read("fresh.md")).toBe("new");
+    const made = await h.vault.createBinary("b.md", new TextEncoder().encode("1").buffer);
+    expect(made.path).toBe("b.md");
+    await expect(h.vault.createBinary("b.md", new TextEncoder().encode("2").buffer)).rejects.toThrow(/already exists/);
+    expect(await read(h, "b.md")).toBe("1");
+  });
+
+  it("a held write does not hold the next one: the hold is used once", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    const hold = h.holdNextWrite();
+    const first = h.vault.create("first.md", "1");
+    await hold.reached();
+    await h.vault.create("second.md", "2"); // not held, so this ends while the first waits
+    expect(await read(h, "second.md")).toBe("2");
+    expect(h.vault.getAbstractFileByPath("first.md")).toBeNull();
+    hold.release();
+    await first;
+    expect(await read(h, "first.md")).toBe("1");
+  });
+
+  it("a write that fails still ends: endedAfterStop is set", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("dup.md", "a");
+    const hold = h.holdNextWrite();
+    const failing = h.vault.create("dup.md", "b").catch((error: unknown) => error);
+    await hold.reached();
+    h.stop();
+    hold.release();
+    expect(String(await failing)).toMatch(/already exists/);
+    expect(h.writes.at(-1)).toMatchObject({ op: "create", path: "dup.md", afterStop: false, endedAfterStop: true });
+    await assertTurnInvariants(h, { noSession: true });
+  });
+
+  it("a write that starts before Stop and ends after it is visible, and is not a write after Stop", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    const hold = h.holdNextWrite();
+    const pending = h.vault.adapter.write("slow.md", "x");
+    await hold.reached();
+    expect(h.writes.find((entry) => entry.op === "adapter.write")).toMatchObject({ afterStop: false });
+    expect(h.writes.find((entry) => entry.op === "adapter.write")?.endedAfterStop).toBeUndefined();
+    h.stop();
+    hold.release();
+    await pending;
+    expect(h.writes.find((entry) => entry.op === "adapter.write")).toMatchObject({ afterStop: false, endedAfterStop: true });
+    await assertTurnInvariants(h, { noSession: true });
+  });
+
+  it("an outside edit is not blocked by an armed write hold, and is not the agent's write", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("note.md", "v1");
+    h.writes.length = 0;
+    const hold = h.holdNextWrite();
+    await expect(Promise.race([h.editOutside("note.md", "v2").then(() => "done"), new Promise((resolve) => setTimeout(() => resolve("blocked"), 300))])).resolves.toBe("done");
+    expect(h.writes).toEqual([]);
+    expect(await read(h, "note.md")).toBe("v2");
+    // The hold is still armed for the agent's next write.
+    const next = h.vault.create("other.md", "x");
+    await hold.reached();
+    hold.release();
+    await next;
+  });
+
+  it("an outside edit creates a new file without the hold and without a tracked write", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    const hold = h.holdNextWrite();
+    await expect(Promise.race([h.editOutside("fresh.md", "new").then(() => "done"), new Promise((resolve) => setTimeout(() => resolve("blocked"), 300))])).resolves.toBe("done");
+    expect(h.writes).toEqual([]);
+    expect(await read(h, "fresh.md")).toBe("new");
+    hold.release();
+  });
+
+  it("approval.reached() is once per card: a second call for the same card waits", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
+    h.send("write it");
+    await h.approval.reached();
+    const again = h.approval.reached().then(() => "reached");
+    await expect(Promise.race([again, new Promise((resolve) => setTimeout(() => resolve("waiting"), 150))])).resolves.toBe("waiting");
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    again.catch(() => undefined);
+  });
+
+  it("approval.reached(): two calls made before the card opens take one card, not two", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
+    const first = h.approval.reached().then(() => "first");
+    const second = h.approval.reached().then(() => "second");
+    h.send("write it");
+    await expect(first).resolves.toBe("first");
+    await expect(Promise.race([second, new Promise((resolve) => setTimeout(() => resolve("waiting"), 150))])).resolves.toBe("waiting");
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    second.catch(() => undefined);
+  });
+
+  it("approval.reached(): each card needs its own call, the second card too", async () => {
+    const h = await makeTurnHarness({ turns: [tools([{ id: "c1", name: "write", args: { path: "a.md", content: "a" } }, { id: "c2", name: "write", args: { path: "b.md", content: "b" } }]), text("done")] });
+    h.send("write both");
+    await h.approval.reached();
+    h.approval.approve();
+    await h.approval.reached(); // the second card
+    const again = h.approval.reached().then(() => "reached");
+    await expect(Promise.race([again, new Promise((resolve) => setTimeout(() => resolve("waiting"), 150))])).resolves.toBe("waiting");
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    again.catch(() => undefined);
+  });
+
+  it("approval.reached() works after the card settled", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
+    h.send("write it");
+    await vi.waitFor(() => expect(h.approval.pending()).toBe(1));
+    h.stop(); // the card settles as stopped before the row asks
+    await h.approval.reached();
+    await assertTurnInvariants(h);
   });
 
   it("a turn that threw", async () => {

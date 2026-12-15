@@ -76,6 +76,10 @@ verdict per head (BRAIN-44 P3):
    opened by a bot (Renovate, Dependabot) needs
    no verdict. A push makes the verdict stale.
 
+The local reviewer (`delegate review`, `delegate research`) runs on the host with
+read-only rules, but it may chain shell commands. A prompt injection in a PR
+could chain a write, so the lead reads every diff before it runs anything.
+
 ### The CI reviewer
 
 `.github/workflows/agent-review.yml` runs the same verifier in CI. It starts
