@@ -150,7 +150,7 @@ export class FakeAdapter {
     path: string,
   ): Promise<{ type: "file" | "folder"; ctime: number; mtime: number; size: number } | null> {
     const content = this.files.get(path);
-    if (content !== undefined) return { type: "file", ctime: 0, mtime: this.mtimes.get(path) ?? 0, size: content.length };
+    if (content !== undefined) return { type: "file", ctime: 0, mtime: this.mtimes.get(path) ?? 0, size: new TextEncoder().encode(content).length };
     if (this.folders.has(path)) return { type: "folder", ctime: 0, mtime: 0, size: 0 };
     return null;
   }
@@ -170,7 +170,11 @@ export class FakeAdapter {
       if (file.startsWith(`${oldPath}/`)) {
         const content = this.files.get(file) as string;
         this.files.delete(file);
-        this.files.set(`${newPath}${file.slice(oldPath.length)}`, content);
+        const moved = `${newPath}${file.slice(oldPath.length)}`;
+        this.files.set(moved, content);
+        const mtime = this.mtimes.get(file);
+        this.mtimes.delete(file);
+        if (mtime !== undefined) this.mtimes.set(moved, mtime);
       }
     }
   }

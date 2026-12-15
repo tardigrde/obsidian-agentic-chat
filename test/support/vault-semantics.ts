@@ -49,15 +49,16 @@ export interface SemanticsCase {
 export const VAULT_SEMANTICS: SemanticsCase[] = [
   {
     name: "adapter: remove, read and rename of a missing path",
-    needs: ["remove"],
+    needs: ["remove", "rename"],
     run: async (vault, _parseYaml, dir) => {
       await vault.adapter.mkdir(dir);
+      // A TypeError means the method is missing, not that it refused.
       const outcome = async (action: () => Promise<unknown>) => {
         try {
           await action();
           return "ok";
-        } catch {
-          return "threw";
+        } catch (error) {
+          return error instanceof TypeError ? "missing method" : "threw";
         }
       };
       return {
@@ -70,7 +71,7 @@ export const VAULT_SEMANTICS: SemanticsCase[] = [
   },
   {
     name: "adapter: append to a missing file, rename onto an existing file",
-    needs: ["append"],
+    needs: ["append", "rename"],
     run: async (vault, _parseYaml, dir) => {
       await vault.adapter.mkdir(dir);
       let append = "ok";
@@ -125,7 +126,7 @@ export const VAULT_SEMANTICS: SemanticsCase[] = [
       const first = await vault.adapter.stat(`${dir}/s.md`);
       await new Promise((resolve) => setTimeout(resolve, 30));
       const second = await vault.adapter.stat(`${dir}/s.md`);
-      await vault.adapter.write(`${dir}/s.md`, "abcd");
+      await vault.adapter.write(`${dir}/s.md`, "éé");
       const third = await vault.adapter.stat(`${dir}/s.md`);
       return {
         mkdirAgain,
