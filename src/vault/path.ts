@@ -46,6 +46,22 @@ export function normalizeFolderPath(input: string, options: VaultPathOptions = {
 }
 
 /**
+ * The canonical spelling of a vault path for rule matching (ignore and private
+ * rules): slashes forward, empty and `.` segments gone, a leading slash gone,
+ * NFC. It never throws: a `..` segment is dropped, not resolved. Callers should
+ * already have run {@link normalizeVaultPath}; the matchers also see raw paths
+ * (defense in depth). Case is kept; the matchers compare case-insensitively.
+ */
+export function canonicalVaultPath(path: string): string {
+  const segments: string[] = [];
+  for (const segment of path.replaceAll("\\", "/").split("/")) {
+    if (!segment || segment === "." || segment === "..") continue;
+    segments.push(segment);
+  }
+  return segments.join("/").normalize("NFC");
+}
+
+/**
  * Normalize a lookup key for retrieval matching: case-insensitive, slash
  * separated, and without a leading slash. It deliberately keeps trailing and
  * `.`/`..` segments because note links may contain them. Do not use it for

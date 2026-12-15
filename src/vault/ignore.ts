@@ -5,6 +5,7 @@
 // route around them. Excluded paths are made invisible, not merely denied.
 
 import { compileGitignorePatternSource } from "./glob-pattern";
+import { canonicalVaultPath } from "./path";
 
 export type IgnoreMatcher = (path: string) => boolean;
 
@@ -72,7 +73,7 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
     combined = null;
   }
   if (combined) {
-    return (path) => matchesAsPathOrFolder(combined, canonicalizeVaultPathForIgnore(path));
+    return (path) => matchesAsPathOrFolder(combined, canonicalVaultPath(path));
   }
   // Fallback: compile each source individually and test sequentially if combined is too large.
   const singles = sources.map((source) => {
@@ -84,7 +85,7 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
   }).filter((re): re is RegExp => re !== null);
   if (singles.length === 0) return () => false;
   return (path) => {
-    const normalized = canonicalizeVaultPathForIgnore(path);
+    const normalized = canonicalVaultPath(path);
     return singles.some((re) => matchesAsPathOrFolder(re, normalized));
   };
 }
@@ -92,18 +93,4 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
 /** A folder-contents pattern ends in `/**`: the folder itself must match too, not only its children. */
 function matchesAsPathOrFolder(re: RegExp, canonicalPath: string): boolean {
   return re.test(canonicalPath) || (canonicalPath !== "" && re.test(`${canonicalPath}/`));
-}
-
-function canonicalizeVaultPathForIgnore(path: string): string {
-  // Defense-in-depth: callers should already normalize via normalizeVaultPath,
-  // but the matcher is also used via runtime-resource-state.
-  // Canonicalize slashes, collapse `.` segments, strip leading `/`, NFC-normalize.
-  const withForwardSlashes = path.replaceAll("\\", "/");
-  const segments: string[] = [];
-  for (const segment of withForwardSlashes.split("/")) {
-    if (!segment || segment === ".") continue;
-    if (segment === "..") continue;
-    segments.push(segment);
-  }
-  return segments.join("/").normalize("NFC");
 }

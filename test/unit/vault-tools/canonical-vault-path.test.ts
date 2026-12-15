@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { canonicalVaultPath } from "../../../src/vault/path";
+
+/**
+ * G1 owner: the one canonical spelling of a vault path for rule matching.
+ * It is the function the ignore matcher used privately; it now lives next to the
+ * other vault path rules in src/vault/path.ts so a fix lands in one place.
+ */
+describe("canonicalVaultPath", () => {
+  const CASES: Array<[string, string, string]> = [
+    ["plain", "Private/secret.md", "Private/secret.md"],
+    ["backslashes", "Private\\secret.md", "Private/secret.md"],
+    ["leading ./", "./Private/secret.md", "Private/secret.md"],
+    ["inner ./", "Notes/./Private/secret.md", "Notes/Private/secret.md"],
+    ["doubled slash", "Private//secret.md", "Private/secret.md"],
+    ["leading slash", "/Private/secret.md", "Private/secret.md"],
+    ["trailing slash", "Private/", "Private"],
+    ["empty", "", ""],
+    ["root", "/", ""],
+    ["case is kept", "PRIVATE/Secret.md", "PRIVATE/Secret.md"],
+    // Today a .. segment is dropped, not resolved: Notes/../Private/x.md reads as Notes/Private/x.md.
+    ["a .. segment is dropped", "Notes/../Private/secret.md", "Notes/Private/secret.md"],
+  ];
+  for (const [name, input, expected] of CASES) {
+    it(`${name}`, () => {
+      expect(canonicalVaultPath(input)).toBe(expected);
+    });
+  }
+
+  it("turns an NFD spelling into NFC", () => {
+    const nfd = "Café/secret.md".normalize("NFD");
+    expect(nfd).not.toBe("Café/secret.md".normalize("NFC"));
+    expect(canonicalVaultPath(nfd)).toBe("Café/secret.md".normalize("NFC"));
+  });
+});
