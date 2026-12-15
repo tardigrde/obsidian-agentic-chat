@@ -20,7 +20,7 @@
     "claim": "NONE",
     "bug": "A second send during the first send's preparation goes through, so the messages can swap order (A01-M9).",
     "path": "src/ui/chat-turn.ts",
-    "old": "if (service.isTurnInFlight() || this.preparing !== null) {",
+    "old": "if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {",
     "new": "if (service.isTurnInFlight()) {"
   },
   {
@@ -28,7 +28,7 @@
     "claim": "NONE",
     "bug": "A steer or send still preparing when Stop is pressed starts a turn after the Stop (A01-M8).",
     "path": "src/ui/chat-turn.ts",
-    "old": "if (this.stopCount !== stopsBefore) return;",
+    "old": "if (prep.stops !== stopsBefore) return;",
     "new": "void stopsBefore;"
   },
   {
@@ -36,23 +36,23 @@
     "claim": "NONE",
     "bug": "A blocked send records its snapshot, so Ask again re-sends text that never ran (A01-M10).",
     "path": "src/ui/chat-turn.ts",
-    "old": "      if (this.stopCount !== stopsBefore) return;\n",
-    "new": "      if (this.stopCount !== stopsBefore) return;\n      tab.state.lastSentPrompt = prepared.prompt;\n      tab.state.lastSentDisplay = text;\n"
+    "old": "      if (prep.stops !== stopsBefore) return;\n",
+    "new": "      if (prep.stops !== stopsBefore) return;\n      tab.state.lastSentPrompt = prepared.prompt;\n      tab.state.lastSentDisplay = text;\n"
   },
   {
     "id": "TURN-guard-clears-edit",
     "claim": "NONE",
     "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.preparing !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
-    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.preparing !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-preparing-sticks",
     "claim": "NONE",
     "bug": "The preparing flag is not cleared when the send is accepted, so a queued message never flushes during the turn.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (owner && this.preparing === owner) this.preparing = null;\n        // The retry snapshot",
+    "old": "        if (owner && prep.owner === owner) prep.owner = null;\n        // The retry snapshot",
     "new": "        // The retry snapshot"
   },
   {
@@ -68,16 +68,16 @@
     "claim": "NONE",
     "bug": "A steer accepted while a send prepares clears that send's preparing guard, so a later submit reaches the service first.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (owner && this.preparing === owner) this.preparing = null;\n        // The retry snapshot",
-    "new": "        this.preparing = null;\n        // The retry snapshot"
+    "old": "        if (owner && prep.owner === owner) prep.owner = null;\n        // The retry snapshot",
+    "new": "        prep.owner = null;\n        // The retry snapshot"
   },
   {
     "id": "TURN-finished-send-clears-newer-guard",
     "claim": "NONE",
     "bug": "A finished send clears the preparing guard of the send that started after it (a queued flush at turn end).",
     "path": "src/ui/chat-turn.ts",
-    "old": "      if (owner && this.preparing === owner) this.preparing = null;\n      if (!accepted)",
-    "new": "      if (owner) this.preparing = null;\n      if (!accepted)"
+    "old": "      if (owner && prep.owner === owner) prep.owner = null;\n      if (!accepted)",
+    "new": "      if (owner) prep.owner = null;\n      if (!accepted)"
   },
   {
     "id": "TURN-guard-and-stop-view-wide",

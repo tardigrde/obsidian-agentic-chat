@@ -60,7 +60,7 @@
     "claim": "NONE",
     "bug": "A queued prompt flushes on any service change, including during the running turn, so the held draft is sent at once instead of after the turn.",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (!state.queuedPromptArmed || service.isStreaming() || this.preparing !== null) return;",
+    "old": "    if (!state.queuedPromptArmed || service.isStreaming() || this.prepOf(state).owner !== null) return;",
     "new": "    if (!state.queuedPromptArmed) return;"
   },
   {
