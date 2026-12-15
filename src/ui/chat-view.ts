@@ -1047,8 +1047,8 @@ export class ChatView extends ItemView {
     attachments: ContextAttachment[],
     images?: ImageContent[],
     pendingMessageEnd = true,
-  ): void {
-    this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);
+  ): () => void {
+    return this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);
   }
 
   private scrollToBottom(options: { force?: boolean } = {}): void {

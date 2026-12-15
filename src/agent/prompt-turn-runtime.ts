@@ -82,7 +82,14 @@ export class AgentPromptTurnRuntime {
         this.sessionChanged();
         return;
       }
-      await this.options.conversation.refreshConfiguration();
+      try {
+        await this.options.conversation.refreshConfiguration();
+      } catch (error) {
+        // A failed settings/skills refresh is the turn's error, not an unhandled rejection.
+        this.options.errors.setError(error);
+        this.options.notifyChange();
+        return;
+      }
       const compactionError = await this.options.maybeCompact();
       if (sessionToken !== undefined && this.options.sessionToken?.() !== sessionToken) {
         this.sessionChanged();

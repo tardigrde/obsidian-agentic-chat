@@ -6,7 +6,7 @@ import type { ChatTab } from "../../../src/ui/chat-tabs";
 import type { AgentService } from "../../../src/agent/agent-service";
 
 describe("hunt M24: image dropped at send is not silent", () => {
-  it.fails("A06-M24: shows a reason or keeps the chip when the model cannot take the attached image", async () => {
+  it("A06-M24: shows a reason or keeps the chip when the model cannot take the attached image", async () => {
     const sentPrompts: string[] = [];
     const fakeService = {
       initialize: async () => undefined,

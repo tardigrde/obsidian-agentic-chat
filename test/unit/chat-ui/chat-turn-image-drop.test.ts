@@ -6,7 +6,7 @@ import type { ChatTab } from "../../../src/ui/chat-tabs";
 import type { AgentService } from "../../../src/agent/agent-service";
 
 describe("ChatTurn image attachment the model cannot take (M12)", () => {
-  it.fails("A01-M12: does not silently send: it warns the user or keeps the chips/text", async () => {
+  it("A01-M12: does not silently send: it warns the user or keeps the chips/text", async () => {
     const fakeService = {
       initialize: async () => {},
       getSessionToken: () => 1,

@@ -8,7 +8,8 @@ import { stagePromptContext } from "./chat-tab-state";
 import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, stripContextPreamble, type ComposerSubmitSource } from "./composer-input";
 import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
-import type { ContextAttachment } from "./context-attachments";
+import { isTextContextAttachment, type ContextAttachment } from "./context-attachments";
+import { isImagePath } from "./image-attachments";
 import { errorMessage } from "../utils/errors";
 import { failedLastTurnIndex, lastUserTurn, toolResultText } from "../agent/message-content";
 import { safeJson } from "./format";
@@ -133,6 +134,11 @@ export class ChatTurn {
     const input = this.deps.inputEl();
     input.value = "";
     autoGrow(input);
+    // An edit rewrites a sent turn: its text is a prompt, even when it starts with "/" or "#".
+    if (editIndex !== null) {
+      await this.editAndResend(editIndex, text);
+      return;
+    }
     if (text === "#") {
       this.deps.renderErrorMessage("Add instruction text after #.");
       return;
@@ -143,10 +149,6 @@ export class ChatTurn {
       return;
     }
     if (text.startsWith("/") && (await this.deps.handleSlashCommand(text))) return;
-    if (editIndex !== null) {
-      await this.editAndResend(editIndex, text);
-      return;
-    }
     await this.deps.sendPrompt(text);
   }
 
@@ -218,7 +220,8 @@ export class ChatTurn {
         this.restoreUnsentText(this.deps.activeTab(), text);
         return;
       }
-      await this.deps.sendPrompt(text);
+      // Chips staged for the next message are not part of the rewritten turn: they stay staged.
+      await this.dispatchPrompt(text, "send", { withChips: false });
     } finally {
       if (prep.owner === hold) prep.owner = null;
     }
@@ -286,10 +289,11 @@ export class ChatTurn {
    * turn ("steer"): stage context from the active tab, build the prompt (the
    * dedupe reads the session's own messages), and hand it to the service.
    */
-  private async dispatchPrompt(text: string, kind: "send" | "steer"): Promise<void> {
+  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean } = {}): Promise<void> {
     const tab = this.deps.activeTab();
     const service = tab.service;
     const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
+    if (options.withChips === false) staged.attachments = [];
     this.deps.clearEmptyState();
     let accepted = false;
     const prep = this.prepOf(tab.state);
@@ -319,6 +323,11 @@ export class ChatTurn {
         if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
+        // The model cannot read images (switched after attaching): say so, the text still went.
+        const dropped = service.supportsImages() ? [] : staged.attachments.filter((entry) => !isTextContextAttachment(entry) && isImagePath(entry));
+        if (dropped.length > 0 && this.deps.isLiveTab(tab)) {
+          this.deps.renderErrorMessage(`Image not sent: ${dropped.join(", ")}. The current model cannot read images, so only the text was sent.`);
+        }
       };
       if (kind === "send") {
         // A send attempt repins the transcript (#579): the scroll follows the intent, while the
@@ -332,7 +341,9 @@ export class ChatTurn {
       if (!this.deps.isLiveTab(tab)) return;
     } catch (error) {
       if (!this.deps.isLiveTab(tab)) return;
-      throw error;
+      // A failure while preparing (storage, vault read) is shown, not left as a silent rejection.
+      this.deps.renderErrorMessage(errorMessage(error));
+      return;
     } finally {
       if (owner && prep.owner === owner) prep.owner = null;
       if (!accepted) this.restoreUnsentText(tab, text);

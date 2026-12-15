@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe("M13 failed slash leaves a stale slot; next steered bubble vanishes", () => {
-  it.fails("A01-M13: a failed /skill does not swallow the next user message_end", async () => {
+  it("A01-M13: a failed /skill does not swallow the next user message_end", async () => {
     vi.stubGlobal("ResizeObserver", NoopResizeObserver);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       callback(0);

@@ -13,12 +13,14 @@ export async function runSkill(
   }
   ctx.clearEmptyState();
   const extraPart = extra ? ` ${extra}` : "";
-  ctx.renderOutgoingUserMessage(display ?? `/skill ${name}${extraPart}`, []);
+  const release = ctx.renderOutgoingUserMessage(display ?? `/skill ${name}${extraPart}`, []);
   const skill = ctx.service.getSkills().find((item) => item.name.toLowerCase() === name.toLowerCase());
   // Visible success signal: /skill otherwise injects silently and the
   // transcript jumps straight to the first thought/tool step.
   if (skill) ctx.renderInfoMessage("Skill", [[skill.name, skill.description]]);
   await ctx.service.invokeSkill(name, extra || undefined);
+  // An unknown skill sends no prompt, so no message_end claims the bubble's slot.
+  release?.();
   ctx.showServiceError();
 }
 
@@ -49,8 +51,9 @@ export async function runAgent(ctx: SlashContext, name: string | undefined, task
   }
   ctx.clearEmptyState();
   const taskPart = task ? ` ${task}` : "";
-  ctx.renderOutgoingUserMessage(`/agent ${name}${taskPart}`, []);
+  const release = ctx.renderOutgoingUserMessage(`/agent ${name}${taskPart}`, []);
   await ctx.service.invokeAgent(name, task);
+  release?.();
   ctx.showServiceError();
 }
 
@@ -71,7 +74,8 @@ export function showAgentList(ctx: SlashContext): void {
       label: subagent.name,
       detail: subagent.description,
       icon: "bot",
-      onClick: () => prefillComposer(ctx, `/agent ${subagent.name} `),
+      // A draft typed before the picker opened becomes the task: picking a row must not erase it.
+      onClick: () => prefillComposer(ctx, `/agent ${subagent.name} ${ctx.inputEl.value.trim()}`.trimEnd() + " "),
     })),
   );
 }
@@ -89,7 +93,8 @@ export async function runInit(ctx: SlashContext, instructions = ""): Promise<voi
   ctx.clearEmptyState();
   const initPart = instructions.trim() ? ` ${instructions.trim()}` : "";
   const display = `/init${initPart}`;
-  ctx.renderOutgoingUserMessage(display, []);
+  const release = ctx.renderOutgoingUserMessage(display, []);
   await ctx.service.invokeInit(instructions);
+  release?.();
   ctx.showServiceError();
 }

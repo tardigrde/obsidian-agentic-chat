@@ -6,7 +6,7 @@ import type { ChatTab } from "../../../src/ui/chat-tabs";
 import type { AgentService } from "../../../src/agent/agent-service";
 
 describe("ChatTurn edit-resend of a slash-led turn (M21)", () => {
-  it.fails("A01-M21: rewinds and resends the edited text instead of running it as a command", async () => {
+  it("A01-M21: rewinds and resends the edited text instead of running it as a command", async () => {
     const truncateMessages = vi.fn(async () => 1);
     const fakeService = {
       initialize: async () => {},
@@ -17,6 +17,7 @@ describe("ChatTurn edit-resend of a slash-led turn (M21)", () => {
       queuedUserTexts: () => [],
       isPathIgnored: () => false,
       supportsImages: () => false,
+      promptBlockReason: () => undefined,
       truncateMessages,
       sendPrompt: vi.fn(async (_prompt: string, _images: unknown, _token: number, onAccepted?: () => void) => {
         onAccepted?.();

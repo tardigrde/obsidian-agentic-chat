@@ -3,7 +3,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import { isInstructionFilePath } from "../agent/instructions";
 import { buildAttachmentSection } from "./attachments";
 import { buildActiveNotePointer, MAX_OPEN_NOTES } from "./active-note";
-import { attachmentDisplayPath, parseVaultAttachmentRef } from "./attachment-ref";
+import { attachmentDisplayPath, parseVaultAttachmentRef, type VaultAttachmentRef } from "./attachment-ref";
 import { FOLDER_PREFIX } from "./autocomplete";
 import { isTextContextAttachment, textContextSection, type ContextAttachment } from "./context-attachments";
 import { arrayBufferToBase64, imageMimeType, isImagePath } from "./image-attachments";
@@ -40,7 +40,7 @@ export async function buildPromptContext(options: PromptContextOptions): Promise
   for (const entry of options.attachments) {
     if (isTextContextAttachment(entry)) {
       sections.push(textContextSection(entry, entry.sourcePath ? options.isPathIgnored(entry.sourcePath) : false));
-    } else if (entry.startsWith(FOLDER_PREFIX)) {
+    } else if (entry.startsWith(FOLDER_PREFIX) && !isVaultFile(options.app, entry)) {
       const listing = folderListing(options, entry.slice(FOLDER_PREFIX.length));
       if (listing !== null) sections.push(listing);
     } else if (isImagePath(entry)) {
@@ -80,8 +80,14 @@ export async function loadImageAttachments(options: ImageAttachmentOptions): Pro
   return images;
 }
 
+/** An attachment string that names a real vault file exactly: the name wins over the `folder:` prefix and the `#`/`^` subref syntax. */
+function isVaultFile(app: App, entry: string): boolean {
+  return app.vault.getAbstractFileByPath(entry) instanceof TFile;
+}
+
 async function loadAttachmentSection(options: PromptContextOptions, entry: string): Promise<string> {
-  const ref = parseVaultAttachmentRef(entry);
+  // A real file whose name contains # or ^ is that file, not a note with a subref.
+  const ref: VaultAttachmentRef = isVaultFile(options.app, entry) ? { path: entry, fragment: null } : parseVaultAttachmentRef(entry);
   const displayPath = attachmentDisplayPath(ref);
   if (options.isPathIgnored(ref.path)) {
     return buildAttachmentSection({ path: displayPath, full: null, restricted: true });

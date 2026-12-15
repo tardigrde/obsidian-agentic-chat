@@ -97,7 +97,7 @@ const user = (text: string): AgentMessage => ({ role: "user", content: [{ type: 
 const assistant = (): AgentMessage => ({ role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 } as unknown as AgentMessage);
 
 describe("hunt M2 subagent picker draft", () => {
-  it.fails("A01-M2: clicking a picker row does not overwrite an unsent draft", () => {
+  it("A01-M2: clicking a picker row does not overwrite an unsent draft", () => {
     const input = { value: "my unsent draft", focus: vi.fn(), setSelectionRange: vi.fn() };
     let items: Array<{ onClick: () => void }> = [];
     const ctx = {
@@ -141,7 +141,7 @@ describe("hunt M20 Ask again after reload", () => {
 });
 
 describe("hunt M11 edit-resend staged chips", () => {
-  it.fails("A01-M11: does not consume chips staged for the next message", async () => {
+  it("A01-M11: does not consume chips staged for the next message", async () => {
     const h = harness({ inputValue: "edited A", editIndex: 0, attachments: ["Notes/B.md"] });
     await h.turn.submit("enter");
     expect(h.renderOutgoingUserMessage).toHaveBeenCalledTimes(1);
@@ -166,13 +166,13 @@ describe("hunt M8 steer preparation and Stop", () => {
 });
 
 describe("hunt M14 send errors during preparation", () => {
-  it.fails("A01-M14: a throwing preparation shows an error instead of rejecting silently", async () => {
+  it("A01-M14: a throwing preparation shows an error instead of rejecting silently", async () => {
     const h = harness({ initialize: async () => { throw new Error("storage full"); } });
     await expect(h.turn.sendPrompt("hello")).resolves.toBeUndefined();
     expect(h.renderErrorMessage).toHaveBeenCalledWith(expect.stringContaining("storage full"));
   });
 
-  it.fails("A01-M14: the prompt runtime captures refresh failures as the service error", async () => {
+  it("A01-M14: the prompt runtime captures refresh failures as the service error", async () => {
     const errors: string[] = [];
     const agent = { state: { isStreaming: false } };
     const runtime = new AgentPromptTurnRuntime({
