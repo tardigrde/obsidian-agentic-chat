@@ -13,6 +13,7 @@ describe("writeFileAtomically under the crash lens", () => {
     const { steps } = await crashAtEveryStep({
       files: { "folder/note.md": "old" },
       folders: ["folder"],
+      options: { renameOverwrites: true },
       write: (adapter) => writeFileAtomically(data(adapter), "folder/note.md", "new"),
       check: async (adapter, _step, finished) => {
         expect(finished ? ["new"] : ["old", "new"]).toContain(await adapter.read("folder/note.md"));

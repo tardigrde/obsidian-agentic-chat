@@ -146,6 +146,7 @@ describe("open tabs come back", () => {
   it("loads only conversations of its own list, not any file the layout names", async () => {
     const ui = await mount();
     const [first] = await twoConversations(ui);
+    await ui.adapter.mkdir("Private");
     await ui.adapter.write("Private/looks-like-a-session.md", await ui.adapter.read(first));
 
     const again = await mount({ adapter: ui.adapter, state: { openTabs: ["Private/looks-like-a-session.md"], activeTab: 0 } });

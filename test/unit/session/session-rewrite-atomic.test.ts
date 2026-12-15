@@ -328,8 +328,8 @@ describe("ObsidianSessionManager.rewriteMessages atomicity", () => {
       if (target.includes(".tmp.") && !checked) {
         checked = true;
         const ownedTemp = target;
-        right.files.set(ownedTemp, "orphan");
-        right.files.set(tempPath, "orphan");
+        right.seed(ownedTemp, "orphan");
+        right.seed(tempPath, "orphan");
         await new ObsidianSessionManager(right.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry()).listSessions();
         expect(right.files.has(ownedTemp)).toBe(false);
         expect(right.files.has(tempPath)).toBe(false);

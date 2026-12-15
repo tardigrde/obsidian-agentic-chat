@@ -15,7 +15,7 @@ import { FakeAdapter } from "./fake-adapter";
  * wrapped; code that needs another adapter method cannot run on the fake.
  */
 
-const MUTATIONS = ["write", "append", "remove", "rename", "mkdir", "trashLocal"] as const;
+const MUTATIONS = ["write", "append", "remove", "rename", "mkdir", "trashLocal", "rmdir", "writeBinary"] as const;
 
 export class CrashError extends Error {
   constructor(readonly step: number) {
@@ -27,7 +27,8 @@ export class CrashError extends Error {
 export interface CrashOptions {
   /**
    * Behave like an adapter that refuses to rename over an existing file
-   * (`DataAdapter.rename` does not promise to overwrite). Default: overwrite.
+   * (`DataAdapter.rename` does not promise to overwrite). Default: refuse, like desktop
+   * Obsidian (test/support/vault-semantics.ts). Pass `true` for an adapter that overwrites.
    */
   renameOverwrites?: boolean;
 }
@@ -44,8 +45,8 @@ export class CrashingAdapter extends FakeAdapter {
     private readonly options: CrashOptions = {},
   ) {
     super();
-    this.renameOverwrites = options.renameOverwrites !== false;
-    for (const [path, content] of files) this.files.set(path, content);
+    this.renameOverwrites = options.renameOverwrites === true;
+    for (const [path, content] of files) this.seed(path, content);
     for (const folder of folders) this.folders.add(folder);
     for (const name of MUTATIONS) {
       const original = (FakeAdapter.prototype[name] as (...args: unknown[]) => Promise<void>).bind(this);
@@ -72,7 +73,14 @@ export class CrashingAdapter extends FakeAdapter {
 
   /** The files after a restart: a live adapter on what the crash left on disk. */
   restart(): FakeAdapter {
-    return new CrashingAdapter(this.files, this.folders, 0, this.options);
+    return this.cloneAt(0);
+  }
+
+  /** A new adapter on the same files, folders and bytes that crashes at file change `crashAt` (0: never). */
+  cloneAt(crashAt: number): CrashingAdapter {
+    const next = new CrashingAdapter(this.files, this.folders, crashAt, this.options);
+    for (const [path, bytes] of this.binary) next.binary.set(path, bytes.slice());
+    return next;
   }
 }
 
@@ -117,7 +125,7 @@ export async function crashAtEveryStep(scenario: CrashScenario): Promise<{ steps
   for (let step = 1; step <= steps; step += 1) {
     const prepared = make(0);
     await scenario.prepare?.(prepared);
-    const adapter = new CrashingAdapter(prepared.files, prepared.folders, step, scenario.options);
+    const adapter = prepared.cloneAt(step);
     await scenario.write(adapter).catch((error: unknown) => {
       if (!(error instanceof CrashError) && !adapter.dead) throw error;
     });

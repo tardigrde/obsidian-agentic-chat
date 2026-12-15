@@ -83,10 +83,6 @@ const PDF_FIXTURE = buildPdf([LINES]);
 const PDF_FLATE = buildPdf([["Compressed streams are the common case."], ["Page two of the compressed file."]], { compress: true });
 
 /** Latin-1 string of the bytes, for the text-only memory adapter. */
-function latin1(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
-}
-
 function memoryArtifactStore(): { store: ToolArtifactStoreLike; writes: ToolArtifactWriteInput[] } {
   const writes: ToolArtifactWriteInput[] = [];
   const artifacts = new Map<string, { metadata: ToolArtifactMetadata; text: string }>();
@@ -248,7 +244,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
 
   it("imports a vault PDF through the agent document tool without stuffing full text into the response", async () => {
     const adapter = new MemoryAdapter();
-    await adapter.write("Research/embeddings.pdf", latin1(PDF_FLATE));
+    adapter.seedBinary("Research/embeddings.pdf", PDF_FLATE);
     const { store, writes } = memoryArtifactStore();
     const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false, loadPdf);
 
@@ -275,7 +271,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
 
   it("rejects unsupported vault paths before reading the file", async () => {
     const adapter = new MemoryAdapter();
-    await adapter.write("Research/source.txt", "not a pdf");
+    adapter.seed("Research/source.txt", "not a pdf");
     const { store } = memoryArtifactStore();
     const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false, loadPdf);
 
@@ -284,7 +280,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
 
   it("refuses a too-large PDF by its stat size before reading the file (B1)", async () => {
     const adapter = new MemoryAdapter();
-    await adapter.write("Research/huge.pdf", latin1(PDF_FLATE));
+    adapter.seedBinary("Research/huge.pdf", PDF_FLATE);
     const data = adapter.asDataAdapter();
     let reads = 0;
     const sized = {
@@ -308,7 +304,7 @@ describe("PDF source ingestion (pdf.js, U4 #10)", () => {
 
   it("stops the import when the tool signal is aborted (B1)", async () => {
     const adapter = new MemoryAdapter();
-    await adapter.write("Research/embeddings.pdf", latin1(PDF_FLATE));
+    adapter.seedBinary("Research/embeddings.pdf", PDF_FLATE);
     const { store, writes } = memoryArtifactStore();
     const [tool] = createDocumentTools({ vault: { adapter: adapter.asDataAdapter() } } as unknown as App, store, () => false, loadPdf);
     const controller = new AbortController();
