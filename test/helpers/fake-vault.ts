@@ -178,6 +178,11 @@ export class FakeVault {
     if (siblings && index >= 0) siblings.splice(index, 1);
   }
 
+  /** Obsidian's `vault.createBinary`; the fake stores text, as `adapter.writeBinary` does. */
+  async createBinary(path: string, data: ArrayBuffer): Promise<TFile> {
+    return await this.create(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
+  }
+
   async createFolder(path: string): Promise<TFolder> {
     if (this.folders.has(path) || this.files.has(path)) {
       throw new Error(`Folder already exists: ${path}`);

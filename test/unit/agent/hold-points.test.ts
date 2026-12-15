@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type TFile } from "obsidian";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { held, text, tools } from "../../support/fake-gateway";
@@ -27,6 +27,71 @@ describe("the invariants catch what they claim", () => {
     h.stop();
     await h.vault.create("late.md", "x");
     await expect(assertTurnInvariants(h, { noSession: true })).rejects.toThrow(/no vault write after Stop/);
+  });
+
+  // FakeVault.adapter has no append, remove or trashLocal yet (W3); the harness stands in for them.
+  const adapterOf = (h: TurnHarness) => h.vault.adapter as unknown as Record<"append" | "remove" | "trashLocal", (...args: string[]) => Promise<void>>;
+  // Every call that changes vault files is tracked, so a late one is caught after Stop.
+  const lateWrites: [string, (h: TurnHarness) => Promise<unknown>][] = [
+    ["create", (h) => h.vault.create("late.md", "x")],
+    ["createBinary", (h) => h.vault.createBinary("late.bin", new TextEncoder().encode("x").buffer)],
+    ["adapter.write", (h) => h.vault.adapter.write("late.md", "x")],
+    ["adapter.append", (h) => adapterOf(h).append("seed.md", "x")],
+    ["adapter.writeBinary", (h) => h.vault.adapter.writeBinary("late.bin", new TextEncoder().encode("x").buffer)],
+    ["adapter.rename", (h) => h.vault.adapter.rename("seed.md", "moved.md")],
+    ["adapter.remove", (h) => adapterOf(h).remove("seed.md")],
+    ["adapter.trashLocal", (h) => adapterOf(h).trashLocal("seed.md")],
+    ["adapter.rmdir", (h) => h.vault.adapter.rmdir("dir", true)],
+    ["adapter.mkdir", (h) => h.vault.adapter.mkdir("late-dir")],
+    ["fileManager.trashFile", (h) => h.app.fileManager.trashFile(h.vault.getAbstractFileByPath("seed.md") as TFile)],
+  ];
+  it.each(lateWrites)("a vault write after Stop: %s", async (op, act) => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("seed.md", "s");
+    await h.vault.createFolder("dir");
+    h.writes.length = 0;
+    h.stop();
+    await act(h);
+    expect(h.writes.map((entry) => entry.op)).toContain(op);
+    await expect(assertTurnInvariants(h, { noSession: true })).rejects.toThrow(/no vault write after Stop/);
+  });
+
+  it("a write that starts before Stop and ends after it is visible, and is not a write after Stop", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    const hold = h.holdNextWrite();
+    const pending = h.vault.adapter.write("slow.md", "x");
+    await hold.reached();
+    expect(h.writes.find((entry) => entry.op === "adapter.write")).toMatchObject({ afterStop: false });
+    expect(h.writes.find((entry) => entry.op === "adapter.write")?.endedAfterStop).toBeUndefined();
+    h.stop();
+    hold.release();
+    await pending;
+    expect(h.writes.find((entry) => entry.op === "adapter.write")).toMatchObject({ afterStop: false, endedAfterStop: true });
+    await assertTurnInvariants(h, { noSession: true });
+  });
+
+  it("an outside edit is not blocked by an armed write hold, and is not the agent's write", async () => {
+    const h = await makeTurnHarness({ turns: [text("hi")] });
+    await h.vault.create("note.md", "v1");
+    h.writes.length = 0;
+    const hold = h.holdNextWrite();
+    await expect(Promise.race([h.editOutside("note.md", "v2").then(() => "done"), new Promise((resolve) => setTimeout(() => resolve("blocked"), 300))])).resolves.toBe("done");
+    expect(h.writes).toEqual([]);
+    expect(await read(h, "note.md")).toBe("v2");
+    // The hold is still armed for the agent's next write.
+    const next = h.vault.create("other.md", "x");
+    await hold.reached();
+    hold.release();
+    await next;
+  });
+
+  it("approval.reached() works after the card settled", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
+    h.send("write it");
+    await vi.waitFor(() => expect(h.approval.pending()).toBe(1));
+    h.stop(); // the card settles as stopped before the row asks
+    await h.approval.reached();
+    await assertTurnInvariants(h);
   });
 
   it("a turn that threw", async () => {
