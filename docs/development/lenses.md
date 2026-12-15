@@ -34,7 +34,8 @@ Applies to: anything a turn runs through (`src/agent/`, `src/tools/`,
   (`test/support/hold-points.ts`) holds a turn at the stream, the approval
   card or a vault write; you act; `assertTurnInvariants` checks that no turn
   runs, every tool call has one result, a reload shows the same transcript
-  and spend, and nothing was written after Stop. A file behavior goes in
+  and spend, and no vault write (create, modify, process, append, trash) started
+  after Stop; adapter and binary writes are not tracked yet. A file behavior goes in
   `test/support/vault-semantics.ts` (runs on the fakes and on real Obsidian).
 
 ## One owner per piece of state

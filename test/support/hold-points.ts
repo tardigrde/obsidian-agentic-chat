@@ -9,8 +9,8 @@ import { type FakeAdapter } from "./fake-adapter";
 import { type FakeGateway } from "./fake-gateway";
 
 /**
- * Hold points: stop a turn at a known place, act (Stop, reload, a second tab,
- * an outside edit, another message), then check the same invariants after
+ * Hold points: stop a turn at a known place, act (Stop, reload, an outside
+ * edit, another message), then check the same invariants after
  * every scenario. Spec: logs/factory-v4/specs/D-test-foundations.md (D2).
  *
  * Hold points today:
@@ -46,6 +46,8 @@ export interface TurnHarness {
     deny(): void;
     pending(): number;
   };
+  /** The "stream" hold point: wait until the gateway holds chat request `n`. */
+  streamReached(n?: number): Promise<void>;
   /** Hold the next vault write ("write" hold point): `reached()` when it starts, `release()` lets it finish. */
   holdNextWrite(): { reached(): Promise<void>; release(): void };
   /** A second message while a turn runs, as the composer sends it (steer). */
@@ -138,6 +140,7 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
       deny: () => nextApproval().resolve({ approved: false, remember: false }),
       pending: () => queue.filter((entry) => !entry.settled).length,
     },
+    streamReached: (n = 1) => within(gateway.waitForRequests(n), `chat request ${n} at the gateway`, 2000),
     holdNextWrite() {
       let release = () => {};
       let started = () => {};

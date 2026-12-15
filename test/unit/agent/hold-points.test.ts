@@ -49,7 +49,7 @@ describe("hold point: stream", () => {
   it("Stop while the reply streams: the reply is not shown and no new request starts", async () => {
     const h = await makeTurnHarness({ turns: [held(text("never shown"))] });
     h.send("hello");
-    await h.gateway.waitForRequests(1);
+    await h.streamReached();
     h.stop();
     h.gateway.release();
     await assertTurnInvariants(h);
@@ -60,7 +60,7 @@ describe("hold point: stream", () => {
   it("reload while the reply streams: the reloaded tab shows the user's message", async () => {
     const h = await makeTurnHarness({ turns: [held(text("never shown"))] });
     h.send("hello");
-    await h.gateway.waitForRequests(1);
+    await h.streamReached();
     await h.reload();
     h.gateway.release();
     await assertTurnInvariants(h);
@@ -70,7 +70,7 @@ describe("hold point: stream", () => {
   it("a steered second message while the reply streams reaches the model", async () => {
     const h = await makeTurnHarness({ turns: [held(text("first")), text("second")] });
     h.send("one");
-    await h.gateway.waitForRequests(1);
+    await h.streamReached();
     h.steer("two");
     h.gateway.release();
     await assertTurnInvariants(h);
@@ -131,6 +131,7 @@ describe("hold point: approval", () => {
     await assertTurnInvariants(h);
     expect(h.vault.getAbstractFileByPath("note.md")).toBeNull();
     expect(texts(h.service.getMessages())).not.toContain("never");
+    expect(toolResultText(h)).toContain("The turn was stopped before approval.");
   });
 
   it("reload while the approval card waits: no write, the reloaded tab keeps the conversation", async () => {
