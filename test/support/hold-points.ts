@@ -48,14 +48,14 @@ export interface TurnHarness {
   };
   /** Hold the next vault write ("write" hold point): `reached()` when it starts, `release()` lets it finish. */
   holdNextWrite(): { reached(): Promise<void>; release(): void };
+  /** A second message while a turn runs, as the composer sends it (steer). */
+  steer(text: string, tab?: AgentService): void;
   /** Start a turn and do not wait for it; `settle()` waits. */
   send(text: string, tab?: AgentService): void;
   /** The user presses Stop. Vault writes after this count as "after Stop". */
   stop(tab?: AgentService): void;
   /** Obsidian reloads: every tab is disposed, a new tab opens the same session on the same files. */
   reload(): Promise<AgentService>;
-  /** A second tab opens the same session while the first one lives. */
-  secondTab(): Promise<AgentService>;
   /** Another app changes a vault file. */
   editOutside(path: string, content: string): Promise<void>;
   /** Wait until every started turn has ended. Errors are kept in `errors`. */
@@ -81,7 +81,8 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
       else signal?.addEventListener("abort", stop, { once: true });
       while (waiters.length > 0) waiters.shift()?.();
     });
-  const first = await makeGatewayService({ ...options, app, confirmToolCall: options.confirmToolCall ?? confirmToolCall });
+  if (options.confirmToolCall) throw new Error("makeTurnHarness: the harness owns the approval card; use h.approval");
+  const first = await makeGatewayService({ ...options, app, confirmToolCall });
   const { gateway, adapter, settings } = first;
   const tabs: AgentService[] = [first.service];
   const turns: Array<Promise<void>> = [];
@@ -112,9 +113,8 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
     open.settled = true;
     return open;
   };
-  const openTab = async (): Promise<AgentService> => {
-    const path = tabs.at(-1)?.getSessionInfo()?.path;
-    const next = await makeGatewayService({ ...options, turns: [], sharedGateway: gateway, adapter, settings, app, confirmToolCall: options.confirmToolCall ?? confirmToolCall });
+  const openTab = async (path: string | undefined): Promise<AgentService> => {
+    const next = await makeGatewayService({ ...options, turns: [], sharedGateway: gateway, adapter, settings, app, confirmToolCall });
     if (path) await next.service.loadSession(path);
     return next.service;
   };
@@ -133,7 +133,7 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
       reached: () =>
         queue.some((entry) => !entry.settled)
           ? Promise.resolve()
-          : new Promise<void>((resolve) => waiters.push(resolve)),
+          : within(new Promise<void>((resolve) => waiters.push(resolve)), "an approval card"),
       approve: () => nextApproval().resolve({ approved: true, remember: false }),
       deny: () => nextApproval().resolve({ approved: false, remember: false }),
       pending: () => queue.filter((entry) => !entry.settled).length,
@@ -143,7 +143,10 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
       let started = () => {};
       const reached = new Promise<void>((resolve) => (started = resolve));
       writeHold = { gate: new Promise<void>((resolve) => (release = resolve)), started };
-      return { reached: () => reached, release: () => release() };
+      return { reached: () => within(reached, "a vault write"), release: () => release() };
+    },
+    steer(text, tab = harness.service) {
+      turns.push(tab.steerPrompt(text).catch((error: unknown) => void errors.push(error)));
     },
     send(text, tab = harness.service) {
       sender = tab;
@@ -154,15 +157,11 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
       tab.abort();
     },
     async reload() {
+      const path = harness.service.getSessionInfo()?.path;
       for (const tab of tabs.splice(0)) await tab.dispose();
-      const next = await openTab();
+      const next = await openTab(path);
       tabs.push(next);
       sender = next;
-      return next;
-    },
-    async secondTab() {
-      const next = await openTab();
-      tabs.push(next);
       return next;
     },
     async editOutside(path, content) {
@@ -176,6 +175,19 @@ export async function makeTurnHarness(options: GatewayServiceOptions): Promise<T
     },
   };
   return harness;
+}
+
+/** A hold that is never reached fails with its name, not as a bare test timeout. */
+async function within<T>(promise: Promise<T>, what: string, ms = 2000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`hold point: ${what} was not reached within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function toolCallIds(messages: readonly AgentMessage[]): string[] {
@@ -200,29 +212,52 @@ async function savedMessages(adapter: FakeAdapter, path: string): Promise<AgentM
   return entries.filter((entry) => entry.type === "message").map((entry) => entry.message as AgentMessage);
 }
 
+export interface InvariantOptions {
+  /** The row expects a turn to throw (it then checks `harness.errors` itself). */
+  allowErrors?: boolean;
+  /** The row expects no saved session (nothing reached the session file). */
+  noSession?: boolean;
+}
+
 /**
- * The invariants every scenario must keep once it has settled:
- * no turn runs, no approval card waits, every tool call has one result (live
- * and saved), the session file parses, a reload shows the same transcript and
- * the same spend, and no vault write happened after Stop.
+ * The invariants every scenario must keep once it has settled: no turn throws,
+ * no turn runs in any tab, no approval card waits, every tool call has one
+ * result (live in every tab, and saved), every line of the session file is
+ * JSON, a reload shows the same transcript (roles and text) and the same
+ * spend, and no tracked vault write started after Stop.
  */
-export async function assertTurnInvariants(harness: TurnHarness): Promise<void> {
-  await harness.settle();
+export async function assertTurnInvariants(harness: TurnHarness, options: InvariantOptions = {}): Promise<void> {
+  await within(harness.settle(), "the end of every turn", 3000);
+  if (!options.allowErrors) expect(harness.errors.map(String), "no turn threw").toEqual([]);
   for (const [index, tab] of harness.tabs.entries()) {
     expect(tab.isTurnInFlight(), `tab ${index}: no turn in flight`).toBe(false);
-    expect(tab.isStreaming(), `tab ${index}: not streaming`).toBe(false);
+    expectPairedToolCalls(tab.getMessages(), `tab ${index} live`);
   }
   expect(harness.approval.pending(), "no approval card waits without a turn").toBe(0);
   expect(harness.writes.filter((write) => write.afterStop), "no vault write after Stop").toEqual([]);
   const tab = harness.service;
   const path = tab.getSessionInfo()?.path;
-  expectPairedToolCalls(tab.getMessages(), "live");
-  if (!path || !(await harness.adapter.exists(path))) return;
-  const saved = await savedMessages(harness.adapter, path);
-  expectPairedToolCalls(saved, "saved");
+  const exists = Boolean(path) && (await harness.adapter.exists(path as string));
+  expect(exists, "the session is saved").toBe(!options.noSession);
+  if (!exists) return;
+  const raw = await harness.adapter.read(path as string);
+  const bad = raw.split("\n").filter((line) => line.trim()).filter((line) => {
+    try {
+      JSON.parse(line);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(bad, "every saved line is JSON").toEqual([]);
+  expectPairedToolCalls(await savedMessages(harness.adapter, path as string), "saved");
   const reloaded = await makeGatewayService({ turns: [], sharedGateway: harness.gateway, adapter: harness.adapter, app: vaultBackedApp().app });
-  await reloaded.service.loadSession(path);
-  expect(reloaded.service.getMessages().map((message) => message.role), "a reload shows the same transcript").toEqual(tab.getMessages().map((message) => message.role));
-  expect(reloaded.service.getSessionUsage().cost.total, "a reload shows the same spend").toBeCloseTo(tab.getSessionUsage().cost.total, 10);
-  await reloaded.service.dispose();
+  try {
+    await reloaded.service.loadSession(path as string);
+    const shape = (messages: readonly AgentMessage[]) => messages.map((message) => `${message.role}:${JSON.stringify((message as { content?: unknown }).content ?? "")}`);
+    expect(shape(reloaded.service.getMessages()), "a reload shows the same transcript").toEqual(shape(tab.getMessages()));
+    expect(reloaded.service.getSessionUsage().cost.total, "a reload shows the same spend").toBeCloseTo(tab.getSessionUsage().cost.total, 10);
+  } finally {
+    await reloaded.service.dispose();
+  }
 }
