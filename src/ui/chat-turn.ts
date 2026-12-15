@@ -62,7 +62,8 @@ export class ChatTurn {
   constructor(private readonly deps: ChatTurnDeps) {}
 
   /** True while a send prepares its prompt (before the service marks a turn in flight). */
-  private preparing = false;
+  /** The send that is preparing, or null. A dispatch clears it only while it still owns it, so a steer or an older send cannot clear a newer send's guard. */
+  private preparing: symbol | null = null;
   /** Counts Stop presses: a send or steer that started preparing before one must not start after it. */
   private stopCount = 0;
 
@@ -101,7 +102,7 @@ export class ChatTurn {
     // The guard closes the window between "not streaming" and "prompt started": the service
     // flips its flag only when the run starts, so a send that is still preparing counts too.
     // It runs before the edit state is cleared: a refused submit keeps the edit.
-    if (service.isTurnInFlight() || this.preparing) {
+    if (service.isTurnInFlight() || this.preparing !== null) {
       this.deps.statusEl().setText("A turn is already starting — wait for it to finish, then send again.");
       return;
     }
@@ -157,7 +158,7 @@ export class ChatTurn {
     // Disarming before the first await is the re-entrancy guard. A second flag
     // held for the whole turn left a message queued during that turn stuck.
     // A send that is still preparing keeps the queue armed: its turn end flushes it.
-    if (!state.queuedPromptArmed || service.isStreaming() || this.preparing) return;
+    if (!state.queuedPromptArmed || service.isStreaming() || this.preparing !== null) return;
     const input = this.deps.inputEl();
     const text = input.value.trim();
     state.queuedPromptArmed = false;
@@ -272,7 +273,8 @@ export class ChatTurn {
     this.deps.clearEmptyState();
     let accepted = false;
     const stopsBefore = this.stopCount;
-    if (kind === "send") this.preparing = true;
+    const owner = kind === "send" ? Symbol("send") : null;
+    if (owner) this.preparing = owner;
     try {
       const prepared = await this.preparePromptSend(tab, staged, text);
       if (!prepared) return;
@@ -281,7 +283,7 @@ export class ChatTurn {
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
         // From here the service's own in-flight flag guards the next send.
-        this.preparing = false;
+        if (owner && this.preparing === owner) this.preparing = null;
         // The retry snapshot is what was really sent, so only an accepted send records it.
         tab.state.lastSentPrompt = prepared.prompt;
         tab.state.lastSentDisplay = text;
@@ -310,7 +312,7 @@ export class ChatTurn {
       if (!this.deps.isLiveTab(tab)) return;
       throw error;
     } finally {
-      if (kind === "send") this.preparing = false;
+      if (owner && this.preparing === owner) this.preparing = null;
       if (!accepted) this.restoreUnsentText(tab, text);
     }
     this.deps.showServiceError();

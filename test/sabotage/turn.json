@@ -62,5 +62,21 @@
     "path": "src/ui/chat-turn.ts",
     "old": "      this.deps.renderErrorMessage(errorMessage(error));\n      this.restoreUnsentText(this.deps.activeTab(), text);\n      return;",
     "new": "      this.deps.renderErrorMessage(errorMessage(error));\n      return;"
+  },
+  {
+    "id": "TURN-steer-clears-send-guard",
+    "claim": "NONE",
+    "bug": "A steer accepted while a send prepares clears that send's preparing guard, so a later submit reaches the service first.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        if (owner && this.preparing === owner) this.preparing = null;\n        // The retry snapshot",
+    "new": "        this.preparing = null;\n        // The retry snapshot"
+  },
+  {
+    "id": "TURN-finished-send-clears-newer-guard",
+    "claim": "NONE",
+    "bug": "A finished send clears the preparing guard of the send that started after it (a queued flush at turn end).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "      if (owner && this.preparing === owner) this.preparing = null;\n      if (!accepted)",
+    "new": "      if (owner) this.preparing = null;\n      if (!accepted)"
   }
 ]

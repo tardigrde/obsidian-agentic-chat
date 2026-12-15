@@ -89,6 +89,8 @@ function harness(opts: Opts = {}) {
   return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderOutgoingUserMessage, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; } };
 }
 
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 const userMessage = (text: string): AgentMessage => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 } as AgentMessage);
 
 describe("ChatTurn: a blocked edit-resend", () => {
@@ -246,6 +248,79 @@ describe("ChatTurn: a steer that prepares", () => {
     expect(h.statusTexts.join(" ")).not.toContain("already starting");
     release();
     await steering;
+  });
+});
+
+describe("ChatTurn: the preparing guard has one owner", () => {
+  it("a steer accepted while a send prepares does not clear that send's guard", async () => {
+    let calls = 0;
+    let releaseSteer!: () => void;
+    let releaseSend!: () => void;
+    const steerGate = new Promise<void>((resolve) => { releaseSteer = resolve; });
+    const sendGate = new Promise<void>((resolve) => { releaseSend = resolve; });
+    const h = harness({
+      inputValue: "steer text",
+      streaming: true,
+      initialize: async () => {
+        calls += 1;
+        if (calls === 2) await sendGate;
+      },
+    });
+    // The steer is prepared and waits at the service until the new send is preparing.
+    h.service.steerPrompt.mockImplementationOnce(async (...args: unknown[]) => {
+      await steerGate;
+      (args[3] as () => void)();
+    });
+    const steering = h.turn.submit("enter");
+    await tick();
+    h.setStreaming(false);
+    h.input.value = "second";
+    const second = h.turn.submit("enter");
+    await tick();
+    releaseSteer();
+    await steering;
+    h.input.value = "third";
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(h.statusTexts.join(" ")).toContain("already starting");
+    releaseSend();
+    await second;
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(String(h.service.sendPrompt.mock.calls[0][0])).toContain("second");
+  });
+
+  it("a finished send does not clear the guard of the send that started after it", async () => {
+    let calls = 0;
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const secondGate = new Promise<void>((resolve) => { releaseSecond = resolve; });
+    const h = harness({
+      inputValue: "first",
+      initialize: async () => {
+        calls += 1;
+        if (calls === 2) await secondGate;
+      },
+    });
+    // The first turn is accepted and then runs until firstGate opens (its service call settles at turn end).
+    h.service.sendPrompt.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[3] as () => void)();
+      await firstGate;
+    });
+    const first = h.turn.submit("enter");
+    await tick();
+    await tick();
+    h.input.value = "second";
+    const second = h.turn.submit("enter");
+    await tick();
+    releaseFirst();
+    await first;
+    h.input.value = "third";
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(h.statusTexts.join(" ")).toContain("already starting");
+    releaseSecond();
+    await second;
   });
 });
 
