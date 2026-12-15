@@ -33,7 +33,7 @@ function makeTab(initialize: () => Promise<void> = async () => {}) {
   return { state, service, tab: { service, unsubscribe: () => {}, state } as unknown as ChatTab };
 }
 
-function harness(tabA: ReturnType<typeof makeTab>, tabB: ReturnType<typeof makeTab>) {
+function harness(tabA: ReturnType<typeof makeTab>) {
   const input = { value: "" } as unknown as HTMLTextAreaElement & { value: string };
   const statusTexts: string[] = [];
   let current = tabA;
@@ -80,7 +80,7 @@ describe("ChatTurn: the preparing guard and Stop belong to one tab", () => {
     const gateA = new Promise<void>((resolve) => { releaseA = resolve; });
     const a = makeTab(() => gateA);
     const b = makeTab();
-    const h = harness(a, b);
+    const h = harness(a);
     h.input.value = "from A";
     const sendingA = h.turn.submit("enter");
     await tick();
@@ -98,7 +98,7 @@ describe("ChatTurn: the preparing guard and Stop belong to one tab", () => {
     let releaseA!: () => void;
     const gateA = new Promise<void>((resolve) => { releaseA = resolve; });
     const a = makeTab(() => gateA);
-    const h = harness(a, makeTab());
+    const h = harness(a);
     h.input.value = "first";
     const sendingA = h.turn.submit("enter");
     await tick();
@@ -116,7 +116,7 @@ describe("ChatTurn: the preparing guard and Stop belong to one tab", () => {
     const gateA = new Promise<void>((resolve) => { releaseA = resolve; });
     const a = makeTab(() => gateA);
     const b = makeTab();
-    const h = harness(a, b);
+    const h = harness(a);
     h.input.value = "from A";
     const sendingA = h.turn.submit("enter");
     await tick();
