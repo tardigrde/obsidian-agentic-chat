@@ -131,7 +131,9 @@ describe("hold point: approval", () => {
     await assertTurnInvariants(h);
     expect(h.vault.getAbstractFileByPath("note.md")).toBeNull();
     expect(texts(h.service.getMessages())).not.toContain("never");
-    expect(toolResultText(h)).toContain("The turn was stopped before approval.");
+    // The call ends as stopped or aborted, never as a plain "declined" (that would blame the user).
+    expect(toolResultText(h)).toMatch(/stopped before approval|Operation aborted/);
+    expect(toolResultText(h)).not.toMatch(/declined/i);
   });
 
   it("reload while the approval card waits: no write, the reloaded tab keeps the conversation", async () => {
