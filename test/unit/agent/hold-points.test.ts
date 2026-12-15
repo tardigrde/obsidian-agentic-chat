@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type TFile } from "obsidian";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { held, text, tools } from "../../support/fake-gateway";
-import { wireUserTexts } from "../../support/agent-service-harness";
+import { persistedActionAuditEvents, wireUserTexts } from "../../support/agent-service-harness";
 import { assertTurnInvariants, expectPairedToolCalls, makeTurnHarness, type TurnHarness } from "../../support/hold-points";
 
 /**
@@ -346,5 +346,97 @@ describe("hold point: approval", () => {
     h.approval.approve();
     await assertTurnInvariants(h);
     expect(await read(h, "note.md")).toBe("the user's edit");
+  });
+});
+
+const decisions = (events: Awaited<ReturnType<typeof persistedActionAuditEvents>>) =>
+  events.flatMap((event) => ("decision" in event && "toolName" in event ? [[event.decision, event.toolName]] : []));
+
+describe("hold point: approval, calls that need no card or a remembered one", () => {
+  const edit = (path: string, content: string, id: string) => ({ id, name: "write", args: { path, content } });
+
+  // A5 (Allow in this chat): the grant is per tool and lasts the chat.
+  it("Allow in this chat: the next call of the same tool needs no card", async () => {
+    const h = await makeTurnHarness({ turns: [write("a.md", "a", "c1"), write("b.md", "b", "c2"), text("done")] });
+    h.send("write two notes");
+    await h.approval.reached();
+    h.approval.approveAlways();
+    await assertTurnInvariants(h);
+    expect(h.approval.opened()).toBe(1);
+    expect(await read(h, "a.md")).toBe("a");
+    expect(await read(h, "b.md")).toBe("b");
+  });
+
+  it("Allow in this chat is for one tool: another tool still asks", async () => {
+    const h = await makeTurnHarness({
+      turns: [write("a.md", "a", "c1"), tools([{ id: "c2", name: "edit", args: { path: "seed.md", edits: [{ oldText: "old", newText: "new" }] } }]), text("done")],
+    });
+    await h.vault.create("seed.md", "old");
+    h.send("write, then edit");
+    await h.approval.reached();
+    h.approval.approveAlways();
+    await h.approval.reached();
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    expect(h.approval.opened()).toBe(2);
+    expect(await read(h, "seed.md")).toBe("new");
+  });
+
+  it("approve once: the next call of the same tool asks again", async () => {
+    const h = await makeTurnHarness({ turns: [write("a.md", "a", "c1"), write("b.md", "b", "c2"), text("done")] });
+    h.send("write two notes");
+    await h.approval.reached();
+    h.approval.approve();
+    await h.approval.reached();
+    h.approval.approve();
+    await assertTurnInvariants(h);
+    expect(h.approval.opened()).toBe(2);
+  });
+
+  // Chaos A4, A13 (APPR-9): a path the file tools refuse fails before any card.
+  it.each(["../escape.md", "/abs/escape.md"])("a write to %s opens no card, writes nothing, and the model gets the path error", async (target) => {
+    const h = await makeTurnHarness({ turns: [tools([edit(target, "x", "c1")]), text("done")] });
+    h.send("write outside");
+    await assertTurnInvariants(h);
+    expect(h.approval.opened()).toBe(0);
+    expect(h.writes).toEqual([]);
+    expect(toolResultText(h)).toContain("This path is not allowed");
+  });
+
+  // U4 #11: a private path is blocked before the card, and the denial is recorded.
+  it("a write to a private path opens no card, writes nothing, and is recorded as denied", async () => {
+    const h = await makeTurnHarness({ turns: [write("Private/secret.md", "x"), text("done")], settings: { ignoredGlobs: "Private/**" } });
+    h.send("write secret");
+    await assertTurnInvariants(h);
+    expect(h.approval.opened()).toBe(0);
+    expect(h.writes).toEqual([]);
+    expect(h.vault.getAbstractFileByPath("Private/secret.md")).toBeNull();
+    const events = await persistedActionAuditEvents(h.adapter, h.service);
+    expect(decisions(events)).toContainEqual(["denied", "write"]);
+  });
+
+  // TURN-15: a denied or stopped write is in the saved record, and a reload keeps it.
+  it("deny: the saved audit records the denial, and a reload still has it", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("done")] });
+    h.send("write it");
+    await h.approval.reached();
+    h.approval.deny();
+    await assertTurnInvariants(h);
+    expect(h.vault.getAbstractFileByPath("note.md")).toBeNull();
+    const before = decisions(await persistedActionAuditEvents(h.adapter, h.service));
+    expect(before).toContainEqual(["denied", "write"]);
+    await h.reload();
+    expect(decisions(await persistedActionAuditEvents(h.adapter, h.service))).toEqual(before);
+  });
+
+  it("Stop at the card: the saved audit records a denial and nothing is written", async () => {
+    const h = await makeTurnHarness({ turns: [write("note.md", "hi"), text("never")] });
+    h.send("write it");
+    await h.approval.reached();
+    h.stop();
+    await assertTurnInvariants(h);
+    expect(h.vault.getAbstractFileByPath("note.md")).toBeNull();
+    const events = await persistedActionAuditEvents(h.adapter, h.service);
+    expect(decisions(events)).toContainEqual(["denied", "write"]);
   });
 });
