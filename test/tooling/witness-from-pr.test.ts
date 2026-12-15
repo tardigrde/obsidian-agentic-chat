@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import {
   validateWitnessSpec,
   witnessDecision,
   formatWitnessBlock,
+  recordWitness,
   upsertWitnessBlock,
 } from "../../scripts/witness-from-pr.mjs";
 
@@ -333,6 +334,53 @@ describe("witness-from-pr", () => {
     });
     expect(missingBase.status).toBe(1);
     expect(missingBase.stderr).toContain("BASE_SHA");
+  });
+
+  it("writes the result the sticky numbers comment reads (logs/witness/ci/witness.json)", () => {
+    const repo = mkdtempSync(path.join(os.tmpdir(), "witness-record-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: repo });
+      git("init");
+      git("config", "user.email", "witness@example.test");
+      git("config", "user.name", "Witness Test");
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      writeFileSync(path.join(repo, "src", "gone.ts"), "export const a = 1;\n");
+      git("add", ".");
+      git("commit", "-m", "base");
+      const base = git("rev-parse", "HEAD").toString().trim();
+      const recorded = () => JSON.parse(readFileSync(path.join(repo, "logs", "witness", "ci", "witness.json"), "utf8"));
+      const run = (body: string, baseSha = base) =>
+        spawnSync(process.execPath, [CLI], { cwd: repo, env: { ...process.env, PR_BODY: body, PR_LABELS: "", BASE_SHA: baseSha }, encoding: "utf8" });
+
+      expect(run("no block").status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "skipped" });
+
+      const invalid = run("<!-- witness\ntest: not-a-test\nsrc: src/x.ts\n-->");
+      expect(invalid.status).toBe(1);
+      expect(recorded()).toMatchObject({ state: "FAIL" });
+      expect(recorded().reason).toContain("outside test/");
+
+      git("rm", "-q", "src/gone.ts");
+      git("commit", "-m", "remove");
+      expect(run("<!-- witness\nkind: removal\ngone: src/gone.ts\n-->").status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "PASS" });
+      expect(recorded().reason).toContain("gone: src/gone.ts");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("recordWitness keeps the generated block and omits it when there is none", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "witness-record-"));
+    try {
+      const block = formatWitnessBlock({ testFile: "test/a.test.ts", sources: ["src/a.ts"] });
+      recordWitness("PASS", "computed from the diff", block, dir);
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toEqual({ state: "PASS", reason: "computed from the diff", block });
+      recordWitness("FAIL", "no test fails", undefined, dir);
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toEqual({ state: "FAIL", reason: "no test fails" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("runs the verifier next to itself, not the one in the measured checkout", () => {

@@ -23,6 +23,7 @@ jobs:
     # Only pull request runs have a comment to write.
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Two triggers (CI, Witness) per push: write one at a time.
     concurrency:
       group: numbers-${{ github.event.workflow_run.head_sha }}
@@ -31,6 +32,7 @@ jobs:
       - name: Check out the trusted script (default branch)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -46,11 +48,17 @@ jobs:
           set -euo pipefail
           mkdir -p numbers-artifacts
           for workflow in ci.yml witness.yml; do
-            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$HEAD_SHA" --event pull_request --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            # Completed runs only: a run that is still going has no artifacts yet and would hide the last result.
+            run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$HEAD_SHA" --event pull_request --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
             if [[ -z "$run_id" ]]; then continue; fi
             echo "$workflow=$run_id" >> "$GITHUB_OUTPUT"
-            # A missing artifact (job skipped, draft PR) is not an error here.
-            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'run-result-*' --pattern 'witness-block' --pattern 'dogfood-scripted' || true
+            # Each workflow supplies only its own artifacts: a PR can change ci.yml, so a forged
+            # "witness-block" from the CI run must never count. A missing artifact is not an error here.
+            if [[ "$workflow" == ci.yml ]]; then
+              gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'run-result-*' --pattern 'dogfood-scripted' || true
+            else
+              gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'witness-block' || true
+            fi
           done
 
       - name: Find the pull request
@@ -74,6 +82,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.collect.outputs['ci.yml'] }}
-          WITNESS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.collect.outputs['witness.yml'] }}
+          RUN_URL: ${{ steps.collect.outputs['ci.yml'] && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, steps.collect.outputs['ci.yml']) || '' }}
+          WITNESS_URL: ${{ steps.collect.outputs['witness.yml'] && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, steps.collect.outputs['witness.yml']) || '' }}
         run: node scripts/numbers-comment.mjs numbers-artifacts

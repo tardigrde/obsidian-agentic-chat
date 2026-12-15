@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the comment or the dry-run result. */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
@@ -25,6 +25,22 @@ export function countsLine(result) {
     .filter(([, counts]) => (counts?.total ?? 0) > 0)
     .map(([tier, counts]) => `${tier} ${counts.passed ?? 0} passed, ${counts.failed ?? 0} failed, ${counts.skipped ?? 0} skipped`);
   return tiers.length > 0 ? tiers.join("; ") : "no test counts";
+}
+
+/** Text from a PR path or a check: one line, no HTML comment, so it cannot forge the marker or a verdict line. */
+function inline(value) {
+  return String(value ?? "").replaceAll(/\s+/g, " ").replaceAll("<!--", "&lt;!--").trim();
+}
+
+/** A code fence longer than any backtick run inside `text`, so the text cannot close it. */
+function fenced(text) {
+  // check-review-gate.mjs reads any "Verdict:" style line of a bot comment: a path with a newline must not forge one.
+  const safe = text
+    .replaceAll("<!--", "&lt;!--")
+    .replaceAll(/^([\s*]*)(verdict|head|reviewer|patch|fast lane):/gim, "$1$2 :");
+  const longest = Math.max(0, ...(safe.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return [fence, safe, fence];
 }
 
 function cell(value) {
@@ -63,8 +79,8 @@ export function buildNumbersComment({ sha, jobs, witness, runUrl = "", witnessUr
   if (!witness) {
     lines.push("", "Not finished at this head yet.");
   } else {
-    lines.push("", `${witness.state}${witness.reason ? `: ${witness.reason}` : ""}`);
-    if (witness.block) lines.push("", "```", witness.block, "```");
+    lines.push("", `${inline(witness.state)}${witness.reason ? `: ${inline(witness.reason)}` : ""}`);
+    if (witness.block) lines.push("", ...fenced(String(witness.block)));
   }
   const links = [];
   if (runUrl) links.push(`[CI run and artifacts](${runUrl})`);
@@ -73,13 +89,17 @@ export function buildNumbersComment({ sha, jobs, witness, runUrl = "", witnessUr
   return `${lines.join("\n")}\n`;
 }
 
-/** Every `run-result.json` under `dir`, named by its parent artifact folder. */
+/**
+ * Every `run-result.json` under `dir`, named by its artifact folder. One CI job can run
+ * `verify` several times and upload one result each, so a result also carries its lane.
+ * A symlink is skipped: an artifact is data, and a link must not lead the reader out of it.
+ */
 export function readJobs(dir) {
   if (!existsSync(dir)) return [];
   const jobs = [];
   for (const entry of readdirSync(dir)) {
     const folder = path.join(dir, entry);
-    if (!statSync(folder).isDirectory()) continue;
+    if (!lstatSync(folder).isDirectory()) continue;
     for (const file of findFiles(folder, "run-result.json")) {
       let result = null;
       try {
@@ -90,14 +110,28 @@ export function readJobs(dir) {
       jobs.push({ name: entry.replace(/^run-result-/, ""), result });
     }
   }
-  return jobs;
+  return labelRuns(jobs);
+}
+
+/** Two results of one job get their lane (and arguments) in the name, so no two rows look alike. */
+function labelRuns(jobs) {
+  const seen = new Map();
+  for (const { name } of jobs) seen.set(name, (seen.get(name) ?? 0) + 1);
+  return jobs.map((job) => {
+    if (seen.get(job.name) === 1 || !job.result) return job;
+    const args = Array.isArray(job.result.args) ? job.result.args.join(" ") : "";
+    const lane = [job.result.lane, args].filter(Boolean).join(" ");
+    return { ...job, name: lane ? `${job.name} (${lane})` : job.name };
+  });
 }
 
 function findFiles(dir, name) {
   const found = [];
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
-    if (statSync(full).isDirectory()) found.push(...findFiles(full, name));
+    const stat = lstatSync(full);
+    if (stat.isSymbolicLink()) continue;
+    if (stat.isDirectory()) found.push(...findFiles(full, name));
     else if (entry === name) found.push(full);
   }
   return found;
@@ -109,12 +143,26 @@ function gh(args, input) {
   return result.stdout;
 }
 
-/** Update the comment that carries the marker, or create it. */
+/**
+ * The sticky comment: it starts with the marker and a bot wrote it. A person quoting the
+ * marker, or a verdict comment that mentions it, is never edited.
+ */
+export function isNumbersComment(comment) {
+  return String(comment?.body ?? "").startsWith(NUMBERS_MARKER) && comment?.user?.type === "Bot";
+}
+
+/** Is `sha` still the head of the PR? A late run for an older push must not overwrite newer numbers. */
+export function isHeadCurrent({ repo, pr, sha, run = gh }) {
+  const head = run(["api", `repos/${repo}/pulls/${pr}`, "--jq", ".head.sha"]).trim();
+  return head === sha;
+}
+
+/** Update the sticky comment, or create it. */
 export function upsertComment({ repo, pr, body, run = gh }) {
   const comments = JSON.parse(
     run(["api", "--paginate", "--slurp", `repos/${repo}/issues/${pr}/comments`]) || "[]",
   ).flat();
-  const existing = comments.find((comment) => String(comment.body ?? "").includes(NUMBERS_MARKER));
+  const existing = comments.find(isNumbersComment);
   const payload = JSON.stringify({ body });
   if (existing) {
     run(["api", "--method", "PATCH", `repos/${repo}/issues/comments/${existing.id}`, "--input", "-"], payload);
@@ -124,7 +172,8 @@ export function upsertComment({ repo, pr, body, run = gh }) {
   return { action: "created" };
 }
 
-function readWitness(dir) {
+/** The Witness job's result, or null when its artifact is not there (yet). */
+export function readWitness(dir) {
   const file = path.join(dir, "witness-block", "witness.json");
   if (!existsSync(file)) return null;
   try {
@@ -134,22 +183,36 @@ function readWitness(dir) {
   }
 }
 
-function main() {
-  const [dir = "numbers-artifacts"] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-  const dryRun = process.argv.includes("--dry-run");
-  const body = buildNumbersComment({
-    sha: process.env.HEAD_SHA ?? "unknown",
+/** The comment for the artifacts in `dir`; `env` supplies HEAD_SHA, RUN_URL and WITNESS_URL. */
+export function renderFromDir(dir, env = process.env) {
+  return buildNumbersComment({
+    sha: env.HEAD_SHA ?? "unknown",
     jobs: readJobs(dir),
     witness: readWitness(dir),
-    runUrl: process.env.RUN_URL ?? "",
-    witnessUrl: process.env.WITNESS_URL ?? "",
+    runUrl: env.RUN_URL ?? "",
+    witnessUrl: env.WITNESS_URL ?? "",
   });
-  if (dryRun) {
-    console.log(body);
+}
+
+/** Write the comment unless the PR head moved on since this run started. */
+export function publish({ dir, env = process.env, run = gh }) {
+  const { GITHUB_REPOSITORY: repo, PR_NUMBER: pr, HEAD_SHA: sha } = env;
+  if (!isHeadCurrent({ repo, pr, sha, run })) return { action: "skipped" };
+  return upsertComment({ repo, pr, body: renderFromDir(dir, env), run });
+}
+
+function main() {
+  const [dir = "numbers-artifacts"] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+  if (process.argv.includes("--dry-run")) {
+    console.log(renderFromDir(dir));
     return;
   }
-  const outcome = upsertComment({ repo: process.env.GITHUB_REPOSITORY, pr: process.env.PR_NUMBER, body });
-  console.log(`numbers: comment ${outcome.action}`);
+  const outcome = publish({ dir });
+  console.log(
+    outcome.action === "skipped"
+      ? "numbers: skipped, the PR head moved on; a newer run writes the numbers"
+      : `numbers: comment ${outcome.action}`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

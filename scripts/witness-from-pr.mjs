@@ -430,8 +430,7 @@ function changedFiles(base, cwd) {
  * The result for the sticky numbers comment (scripts/numbers-comment.mjs): CI
  * reads this file, so nobody types the witness result into the PR body.
  */
-function recordWitness(state, reason, block) {
-  const dir = path.resolve("logs/witness/ci");
+export function recordWitness(state, reason, block, dir = path.resolve("logs/witness/ci")) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "witness.json"), `${JSON.stringify({ state, reason, ...(block ? { block } : {}) })}\n`);
 }
@@ -463,6 +462,16 @@ function fail(message) {
 }
 
 function main() {
+  try {
+    run();
+  } catch (error) {
+    // The sticky comment must show a crashed Witness job as FAIL, not as "not finished".
+    recordWitness("FAIL", `the witness job crashed: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
+  }
+}
+
+function run() {
   const labels = String(process.env.PR_LABELS ?? "")
     .split(",")
     .map((label) => label.trim())
