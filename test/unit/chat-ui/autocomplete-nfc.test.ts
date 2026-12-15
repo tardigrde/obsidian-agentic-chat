@@ -16,4 +16,18 @@ describe("G1 known bugs: the @ menu and NFC/NFD", () => {
     expect(items).toHaveLength(1);
     expect(items[0].value).toBe(nfdPath);
   });
+
+  it.fails("A01-M16: an NFD query finds a note stored under an NFC name", () => {
+    const nfcPath = "Notes/Café.md".normalize("NFC");
+    const nfdQuery = "Café".normalize("NFD");
+    const query = detectQuery(`@${nfdQuery}`, 1 + nfdQuery.length);
+    expect(query?.kind).toBe("mention");
+    const items = suggest(query!, {
+      commands: [],
+      skills: [],
+      files: [{ path: nfcPath, type: "file", name: "Café.md".normalize("NFC") }],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].value).toBe(nfcPath);
+  });
 });

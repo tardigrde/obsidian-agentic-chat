@@ -53,6 +53,33 @@ describe("G1 today: spellings that already reach the rule", () => {
   });
 });
 
+describe("G1 today: an anchored rule (it contains a slash) needs the spelling collapsed first", () => {
+  // `Notes/Private/` is anchored to the vault root, so `./`, `//` and a leading `/` only match when
+  // the matcher collapses them. The unanchored `Private/` rows above would match without that step.
+  const anchored = {
+    ignore: createIgnoreMatcher(["Notes/Private/"]),
+    private: createPrivateMatcher("Notes/Private/", ".obsidian"),
+  };
+  const SPELLINGS: Array<[string, string]> = [
+    ["plain", "Notes/Private/x.md"],
+    ["leading ./", "./Notes/Private/x.md"],
+    ["doubled slash", "Notes//Private/x.md"],
+    ["leading slash", "/Notes/Private/x.md"],
+    ["backslashes", "Notes\\Private\\x.md"],
+  ];
+  for (const [name, spelling] of SPELLINGS) {
+    for (const [kind, matcher] of Object.entries(anchored)) {
+      it(`${kind} matcher hides the ${name} spelling of an anchored rule`, () => {
+        expect(matcher(spelling)).toBe(true);
+      });
+    }
+  }
+
+  it("does not hide the same folder name deeper in the tree", () => {
+    for (const matcher of Object.values(anchored)) expect(matcher("Other/Notes/Private/x.md")).toBe(false);
+  });
+});
+
 describe("G1 known bugs: ignore matching", () => {
   it.fails("A08-M7: a trailing dot in a folder segment (Windows) still hides the folder", () => {
     expect(matchers.private("Private./secret.md")).toBe(true);
