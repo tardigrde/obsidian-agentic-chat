@@ -4,6 +4,16 @@ The full process is in [`AGENTS.md`](AGENTS.md) and
 [`docs/development/`](docs/development/index.md). This page is the short path
 for a first change.
 
+## What you need
+
+| Command | Needs |
+| --- | --- |
+| `npm ci`, `npm run verify -- check --no-app` | Node 24+, npm 11+. Nothing else. |
+| `npm run verify -- app <spec>` | A display (or `xvfb-run -a`). The first run downloads Obsidian and chromedriver into `.obsidian-cache` (network needed). |
+| `npm run verify -- eval` | Your provider key as `AGENTIC_CHAT_API_KEY`, in the environment or in `.env` passed with `--env-file .env`. It drives real Obsidian, so it also needs a display or `xvfb-run -a`. |
+| `npm run delegate -- ...` | A local `opencode` install. `work` also needs `OPENCODE_GO_API_KEY`, in the environment or in the main checkout's `.env`. Optional: maintainers use it; contributors can skip it. |
+| `gh` commands in the docs | The GitHub CLI, logged in. Optional. |
+
 ## Setup
 
 You need git and Node 24 with npm 11 (`.nvmrc`; `engines` in `package.json`).

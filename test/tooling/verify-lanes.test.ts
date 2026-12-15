@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_EXPLORE_CAPS } from "../../scripts/chaos/monkey-core";
 import { LANE_NAMES, RETIRED_LANES, lanes, resolveSpec } from "../../scripts/verify-lanes.mjs";
+import { parseMocha, parseVitest } from "../../scripts/verify.mjs";
 
 type Step = { label: string; command: string; args: string[]; expectTests: boolean; env?: Record<string, string> };
 const build = (name: string, args: string[] = []) => (lanes as Record<string, (a: string[]) => Step[]>)[name](args);
@@ -125,6 +126,18 @@ describe("verify lanes", () => {
     const result = spawnSync(process.execPath, ["scripts/verify.mjs", "fast"], { encoding: "utf8" });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("npm run verify -- check");
+  });
+
+  it("parses a vitest summary line with color codes", () => {
+    const esc = String.fromCharCode(27);
+    const line = `${esc}[2m      Tests ${esc}[22m ${esc}[1m${esc}[32m5290 passed${esc}[39m${esc}[22m${esc}[90m (5290)${esc}[39m`;
+    expect(parseVitest(line)).toMatchObject({ passed: 5290, total: 5290 });
+  });
+
+  it("parses a mocha summary line with color codes", () => {
+    const esc = String.fromCharCode(27);
+    const line = `${esc}[32m  24 passing${esc}[39m`;
+    expect(parseMocha(line)).toMatchObject({ passed: 24, total: 24 });
   });
 });
 
