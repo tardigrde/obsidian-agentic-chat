@@ -7,6 +7,13 @@ const VIEW_TYPE_AGENT_CHAT = "agentic-chat-chat-view";
 const PRIVATE_NOTE_PATH = "Private/Secret.md";
 const PRIVATE_NOTE_BODY = "PRIVATE E2E SECRET: ignored active note body must not leak.";
 
+async function reopenChat(): Promise<void> {
+  await browser.executeObsidian(async ({ app }, viewType) => {
+    app.workspace.detachLeavesOfType(viewType);
+  }, VIEW_TYPE_AGENT_CHAT);
+  await openChat();
+}
+
 async function readLastSentPrompt(): Promise<string> {
   return await browser.executeObsidian(async ({ app }, viewType) => {
     const view = app.workspace.getLeavesOfType(viewType)[0]?.view as unknown as {
@@ -249,12 +256,15 @@ describe("agentic-chat runtime behavior", function () {
     let prompt: string;
     try {
       await installScriptedTurns([textTurn("ignored-note", "ok")]);
+      // The agent takes the scripted stream when it is created, so open a fresh view.
+      await reopenChat();
       await sendPrompt("check ignored active note handling");
       await waitForScriptedCalls(1);
       prompt = await readLastSentPrompt();
     } finally {
       await clearScriptedTurns();
       await setKey(keyBefore);
+      await reopenChat();
     }
     expect(prompt).not.toContain(PRIVATE_NOTE_PATH);
     expect(prompt).not.toContain("contents are withheld");
