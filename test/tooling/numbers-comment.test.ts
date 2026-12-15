@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { load as loadYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { parseVerdict } from "../../scripts/check-review-gate.mjs";
 import {
@@ -110,6 +111,30 @@ describe("numbers comment", () => {
     expect(second).toEqual({ action: "updated", id: 11 });
     expect(calls.at(-1)?.args).toEqual(["api", "--method", "PATCH", "repos/o/r/issues/comments/11", "--input", "-"]);
     expect(JSON.parse(calls.at(-1)?.input ?? "{}")).toEqual({ body: "B2" });
+  });
+
+  it("keeps the marker out of table cells and tells identical results apart", () => {
+    const body = buildNumbersComment({
+      sha: "abc",
+      jobs: [{ name: "ci", result: { ...RESULT, mode: NUMBERS_MARKER } }],
+      witness: null,
+    });
+    expect(body.split(NUMBERS_MARKER)).toHaveLength(2);
+    const dir = mkdtempSync(path.join(tmpdir(), "numbers-"));
+    try {
+      for (const name of ["a", "b"]) {
+        mkdirSync(path.join(dir, "run-result-e2e-1", name), { recursive: true });
+        writeFileSync(path.join(dir, "run-result-e2e-1", name, "run-result.json"), JSON.stringify({ ...RESULT, lane: "app", args: [] }));
+      }
+      expect(readJobs(dir).map((job) => job.name).sort()).toEqual(["e2e-1 (app) #1", "e2e-1 (app) #2"]);
+      // A witness.json that is a link to a file outside the artifact is not read.
+      mkdirSync(path.join(dir, "witness-block"));
+      writeFileSync(path.join(dir, "outside.json"), JSON.stringify({ state: "PASS" }));
+      symlinkSync(path.join(dir, "outside.json"), path.join(dir, "witness-block", "witness.json"));
+      expect(readWitness(dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("edits only a bot comment that starts with the marker", () => {
@@ -228,7 +253,92 @@ describe("numbers workflow contract", () => {
     expect(numbers).toContain("--pattern 'witness-block' ||");
     expect(numbers).not.toMatch(/--pattern 'run-result-\*' --pattern 'witness-block'/);
     expect(numbers).toContain("--status completed");
+    expect(witness).toContain("rm -f pr/logs/witness/ci/witness.json");
     expect(ci).toContain("name: run-result-ci");
     expect(ci).toContain("name: run-result-e2e-");
+  });
+});
+
+// The structure of the workflow files, parsed: a swapped branch or a dropped guard changes a value here.
+describe("numbers workflow structure", () => {
+  type Step = { name?: string; id?: string; if?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, string> };
+  type Workflow = { permissions?: Record<string, string>; jobs: Record<string, { if?: string; "timeout-minutes"?: number; concurrency?: { group: string; "cancel-in-progress": boolean }; steps: Step[] }> };
+  const load = (file: string) => loadYaml(readFileSync(file, "utf8")) as Workflow;
+  const numbers = load(".github/workflows/numbers.yml");
+  const steps = numbers.jobs.numbers.steps;
+  const step = (id: string) => steps.find((s) => s.id === id) as Step;
+  const pinned = /@[0-9a-f]{40}\b/;
+
+  it("has the permissions and guards of the write job, and nothing more", () => {
+    expect(numbers.permissions).toEqual({ contents: "read", actions: "read", "pull-requests": "write", issues: "write" });
+    const job = numbers.jobs.numbers;
+    expect(job.if).toBe("github.event.workflow_run.event == 'pull_request'");
+    expect(job["timeout-minutes"]).toBe(10);
+    expect(job.concurrency).toEqual({ group: "numbers-${{ github.event.workflow_run.head_sha }}", "cancel-in-progress": false });
+    for (const s of steps) if (s.uses) expect(s.uses).toMatch(pinned);
+    expect(steps.find((s) => s.uses?.startsWith("actions/setup-node"))?.with?.["node-version"]).toBe("24");
+  });
+
+  it("downloads each workflow's own artifacts, completed runs of this head only", () => {
+    const run = (step("collect").run as string).replace(/^\s*#.*$/gm, "");
+    expect(step("collect").env).toMatchObject({ GH_TOKEN: "${{ github.token }}", HEAD_SHA: "${{ github.event.workflow_run.head_sha }}" });
+    expect(run).toContain("set -euo pipefail");
+    expect(run).toContain("mkdir -p numbers-artifacts");
+    expect(run).toContain("for workflow in ci.yml witness.yml; do");
+    expect(run).toContain('--commit "$HEAD_SHA" --event pull_request --status completed --limit 1');
+    expect(run).toContain("databaseId");
+    expect(run).toContain('echo "$workflow=$run_id" >> "$GITHUB_OUTPUT"');
+    const [ciBranch, witnessBranch] = run.split(/\n\s*else\n/);
+    expect(ciBranch).toContain("--pattern 'run-result-*'");
+    expect(ciBranch).toContain("--pattern 'dogfood-scripted'");
+    expect(ciBranch).not.toContain("witness-block");
+    expect(witnessBranch).toContain("--pattern 'witness-block'");
+    expect(witnessBranch).not.toContain("run-result");
+    expect(ciBranch).toMatch(/if \[\[ "\$workflow" == ci\.yml \]\]/);
+    for (const branch of [ciBranch, witnessBranch]) expect(branch).toContain("--dir numbers-artifacts");
+    expect(ciBranch.match(/\|\| true/g)).toHaveLength(1); // a missing artifact is not an error
+  });
+
+  it("finds the PR of a fork by its commit, open PRs only, and writes only when it found one", () => {
+    const pr = step("pr");
+    expect(pr.env).toMatchObject({ HEAD_SHA: "${{ github.event.workflow_run.head_sha }}", FROM_RUN: "${{ github.event.workflow_run.pull_requests[0].number }}" });
+    expect(pr.run).toContain('number="$FROM_RUN"');
+    expect(pr.run).toContain('commits/$HEAD_SHA/pulls');
+    expect(pr.run).toContain('select(.state == "open")');
+    const write = steps.find((s) => s.run?.includes("scripts/numbers-comment.mjs")) as Step;
+    expect(write.run).toBe("node scripts/numbers-comment.mjs numbers-artifacts");
+    expect(write.if).toBe("steps.pr.outputs.number != ''");
+    expect(write.env).toMatchObject({ PR_NUMBER: "${{ steps.pr.outputs.number }}", HEAD_SHA: "${{ github.event.workflow_run.head_sha }}" });
+    expect(write.env?.RUN_URL).toContain("steps.collect.outputs['ci.yml']");
+    expect(write.env?.RUN_URL).not.toContain("witness.yml");
+    expect(write.env?.WITNESS_URL).toContain("steps.collect.outputs['witness.yml']");
+    expect(write.env?.WITNESS_URL).not.toContain("ci.yml");
+  });
+
+  it("uploads the witness result even when the witness step fails, after that step ran", () => {
+    const witness = load(".github/workflows/witness.yml");
+    const list = Object.values(witness.jobs)[0].steps;
+    const upload = list.findIndex((s) => s.with?.name === "witness-block");
+    const ran = list.findIndex((s) => s.run?.includes("witness-from-pr.mjs"));
+    expect(upload).toBeGreaterThan(-1);
+    expect(ran).toBeGreaterThan(-1);
+    expect(upload).toBeGreaterThan(ran);
+    expect(list[upload].if).toBe("always()");
+    expect(list[upload].uses).toMatch(pinned);
+    expect(list[upload].with).toMatchObject({ path: "pr/logs/witness/ci/witness.json", "if-no-files-found": "ignore" });
+    // Before anything runs, a result file that came with the PR is removed.
+    const drop = list.findIndex((s) => s.run?.includes("rm -f pr/logs/witness/ci/witness.json"));
+    expect(drop).toBeGreaterThan(-1);
+    expect(drop).toBeLessThan(ran);
+  });
+
+  it("uploads the CI results the numbers comment reads", () => {
+    const ci = load(".github/workflows/ci.yml");
+    const uploads = Object.values(ci.jobs).flatMap((job) => job.steps.filter((s) => String(s.with?.name ?? "").startsWith("run-result-")));
+    expect(uploads.length).toBeGreaterThan(0);
+    for (const s of uploads) {
+      expect(s.if).toBe("always()");
+      expect(String(s.with?.path)).toContain("run-result.json");
+    }
   });
 });

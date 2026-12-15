@@ -461,12 +461,20 @@ function fail(message) {
   process.exitCode = 1;
 }
 
+/** Record a crashed Witness job as FAIL (the sticky comment must not show "not finished"). Never throws. */
+export function recordCrash(error, dir) {
+  try {
+    recordWitness("FAIL", `the witness job crashed: ${error instanceof Error ? error.message : String(error)}`, undefined, dir);
+  } catch {
+    // The record path itself is blocked: the first error is the one to show.
+  }
+}
+
 function main() {
   try {
     run();
   } catch (error) {
-    // The sticky comment must show a crashed Witness job as FAIL, not as "not finished".
-    recordWitness("FAIL", `the witness job crashed: ${error instanceof Error ? error.message : String(error)}`);
+    recordCrash(error);
     throw error;
   }
 }

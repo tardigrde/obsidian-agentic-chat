@@ -14,6 +14,7 @@ import {
   validateWitnessSpec,
   witnessDecision,
   formatWitnessBlock,
+  recordCrash,
   recordWitness,
   upsertWitnessBlock,
 } from "../../scripts/witness-from-pr.mjs";
@@ -365,8 +366,33 @@ describe("witness-from-pr", () => {
       expect(run("<!-- witness\nkind: removal\ngone: src/gone.ts\n-->").status).toBe(0);
       expect(recorded()).toMatchObject({ state: "PASS" });
       expect(recorded().reason).toContain("gone: src/gone.ts");
+
+      // A pure refactor: the label proves it (no existing test changed).
+      mkdirSync(path.join(repo, "src"), { recursive: true });
+      writeFileSync(path.join(repo, "src", "other.ts"), "export const b = 1;\n");
+      writeFileSync(path.join(repo, ".git", "info", "exclude"), "logs/\n"); // the earlier runs left logs/witness/ci/witness.json
+      git("add", ".");
+      git("commit", "-m", "add");
+      const refactor = spawnSync(process.execPath, [CLI], { cwd: repo, env: { ...process.env, PR_BODY: "none", PR_LABELS: "no-behavior-change", BASE_SHA: base }, encoding: "utf8" });
+      expect(refactor.stderr + refactor.stdout).toContain("no-behavior-change PASS");
+      expect(refactor.status).toBe(0);
+      expect(recorded()).toMatchObject({ state: "PASS" });
+      expect(recorded().reason).toContain("no-behavior-change");
     } finally {
       rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("a crash is recorded as FAIL, and a blocked record path does not hide the crash", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "witness-crash-"));
+    try {
+      recordCrash(new Error("boom"), dir);
+      expect(JSON.parse(readFileSync(path.join(dir, "witness.json"), "utf8"))).toEqual({ state: "FAIL", reason: "the witness job crashed: boom" });
+      const blocked = path.join(dir, "blocked");
+      writeFileSync(blocked, "a file where the folder should be");
+      expect(() => recordCrash("late", path.join(blocked, "inner"))).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

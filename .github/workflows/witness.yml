@@ -46,6 +46,10 @@ jobs:
           cache: npm
           cache-dependency-path: pr/package-lock.json
 
+      # The PR could carry its own result file: only this run may write one.
+      - name: Drop a result file that came with the PR
+        run: rm -f pr/logs/witness/ci/witness.json
+
       - name: Install dependencies
         working-directory: pr
         run: npm ci --ignore-scripts # NOSONAR:S6505 -- project install, not a global package install.

@@ -44,7 +44,10 @@ function fenced(text) {
 }
 
 function cell(value) {
-  return String(value ?? "").replaceAll("|", "\\|").replaceAll(/\r?\n/g, " ");
+  return String(value ?? "")
+    .replaceAll("|", "\\|")
+    .replaceAll(/\r?\n/g, " ")
+    .replaceAll("<!--", "&lt;!--");
 }
 
 /**
@@ -113,15 +116,30 @@ export function readJobs(dir) {
   return labelRuns(jobs);
 }
 
-/** Two results of one job get their lane (and arguments) in the name, so no two rows look alike. */
+/**
+ * Two results of one job get their lane (and arguments) in the name; if that still leaves two alike
+ * (the same command twice, or torn files), a number follows. So no two rows look alike.
+ */
 function labelRuns(jobs) {
-  const seen = new Map();
-  for (const { name } of jobs) seen.set(name, (seen.get(name) ?? 0) + 1);
-  return jobs.map((job) => {
-    if (seen.get(job.name) === 1 || !job.result) return job;
+  const count = (list) => {
+    const seen = new Map();
+    for (const { name } of list) seen.set(name, (seen.get(name) ?? 0) + 1);
+    return seen;
+  };
+  const first = count(jobs);
+  const labelled = jobs.map((job) => {
+    if (first.get(job.name) === 1 || !job.result) return job;
     const args = Array.isArray(job.result.args) ? job.result.args.join(" ") : "";
     const lane = [job.result.lane, args].filter(Boolean).join(" ");
     return { ...job, name: lane ? `${job.name} (${lane})` : job.name };
+  });
+  const second = count(labelled);
+  const index = new Map();
+  return labelled.map((job) => {
+    if (second.get(job.name) === 1) return job;
+    const next = (index.get(job.name) ?? 0) + 1;
+    index.set(job.name, next);
+    return { ...job, name: `${job.name} #${next}` };
   });
 }
 
@@ -151,7 +169,10 @@ export function isNumbersComment(comment) {
   return String(comment?.body ?? "").startsWith(NUMBERS_MARKER) && comment?.user?.type === "Bot";
 }
 
-/** Is `sha` still the head of the PR? A late run for an older push must not overwrite newer numbers. */
+/**
+ * Is `sha` still the head of the PR? A run for an older push skips instead of writing stale numbers.
+ * The check is not atomic (the head can move between it and the write); the next run repairs the comment.
+ */
 export function isHeadCurrent({ repo, pr, sha, run = gh }) {
   const head = run(["api", `repos/${repo}/pulls/${pr}`, "--jq", ".head.sha"]).trim();
   return head === sha;
@@ -172,10 +193,10 @@ export function upsertComment({ repo, pr, body, run = gh }) {
   return { action: "created" };
 }
 
-/** The Witness job's result, or null when its artifact is not there (yet). */
+/** The Witness job's result, or null when its artifact is not there (yet). A symlink is not followed. */
 export function readWitness(dir) {
   const file = path.join(dir, "witness-block", "witness.json");
-  if (!existsSync(file)) return null;
+  if (!existsSync(file) || lstatSync(file).isSymbolicLink()) return null;
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
