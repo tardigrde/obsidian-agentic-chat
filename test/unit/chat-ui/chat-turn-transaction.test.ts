@@ -21,6 +21,8 @@ interface Opts {
   armed?: boolean;
   streaming?: boolean;
   live?: boolean;
+  /** The active note the context preamble names, so the sent prompt differs from the typed text. */
+  activeNote?: string | null;
 }
 
 function harness(opts: Opts = {}) {
@@ -62,7 +64,7 @@ function harness(opts: Opts = {}) {
   const tab = { service, unsubscribe: () => {}, state } as unknown as ChatTab;
   const holder: { turn?: ChatTurn } = {};
   const deps = {
-    app: { vault: { getAbstractFileByPath: () => null } } as unknown as App,
+    app: { vault: { getAbstractFileByPath: () => null }, workspace: { iterateAllLeaves: () => undefined, getActiveViewOfType: () => null, activeEditor: null } } as unknown as App,
     service: () => service as unknown as AgentService,
     activeTab: () => tab,
     state: () => state,
@@ -73,7 +75,7 @@ function harness(opts: Opts = {}) {
     chrome: () => ({ setRunning: vi.fn(), notifyTurnComplete: vi.fn() }),
     composer: () => composer,
     clearEmptyState: vi.fn(),
-    effectiveActiveNote: () => null,
+    effectiveActiveNote: () => opts.activeNote ?? null,
     handleSlashCommand: async () => false,
     sendPrompt: async (text: string) => holder.turn?.sendPrompt(text),
     renderErrorMessage,
@@ -129,11 +131,15 @@ describe("ChatTurn: a blocked edit-resend", () => {
 });
 
 describe("ChatTurn: the retry snapshot and the preparing flag", () => {
-  it("records the snapshot when a send is accepted", async () => {
-    const h = harness();
+  it("records the assembled prompt and the typed text when a send is accepted", async () => {
+    const h = harness({ activeNote: "Notes/Plan.md" });
     await h.turn.sendPrompt("hello");
-    expect(h.state.lastSentPrompt).toContain("hello");
+    const sent = String(h.service.sendPrompt.mock.calls[0][0]);
+    // The prompt carries the context preamble; the display is only what the user typed.
+    expect(sent).toContain('Active note "Notes/Plan.md"');
+    expect(h.state.lastSentPrompt).toBe(sent);
     expect(h.state.lastSentDisplay).toBe("hello");
+    expect(h.state.lastSentDisplay).not.toBe(h.state.lastSentPrompt);
   });
 
   it("does not record the snapshot for a blocked send", async () => {
@@ -177,15 +183,24 @@ describe("ChatTurn: the retry snapshot and the preparing flag", () => {
     expect(h.service.sendPrompt.mock.calls[0][0]).toBe("snapshot text");
   });
 
-  it("A01-M10: Ask again re-runs the last accepted send, not a blocked one", async () => {
-    const h = harness({ messages: [userMessage("Q")] });
+  it("A01-M10: Ask again re-runs the last accepted send, not a blocked one or the transcript's last turn", async () => {
+    // The transcript's last user turn differs from the snapshot on purpose: Ask again is snapshot-first.
+    const h = harness({ activeNote: "Notes/Plan.md", messages: [userMessage("older transcript turn")] });
     await h.turn.sendPrompt("Q");
+    const accepted = String(h.service.sendPrompt.mock.calls[0][0]);
     h.setAccept(false);
     await h.turn.sendPrompt("blocked typed");
     h.service.sendPrompt.mockClear();
+    h.setAccept(true);
     await h.turn.retryLast();
-    expect(h.service.sendPrompt.mock.calls[0][0]).toBe("Q");
+    expect(h.service.sendPrompt.mock.calls[0][0]).toBe(accepted);
     expect(h.renderOutgoingUserMessage).not.toHaveBeenCalledWith("blocked typed", expect.anything(), expect.anything());
+  });
+
+  it("Ask again uses the transcript's last user turn when nothing was sent in this view", async () => {
+    const h = harness({ messages: [userMessage("from the transcript")] });
+    await h.turn.retryLast();
+    expect(String(h.service.sendPrompt.mock.calls[0][0])).toContain("from the transcript");
   });
 });
 

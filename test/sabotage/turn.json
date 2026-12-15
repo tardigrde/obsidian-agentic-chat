@@ -78,5 +78,37 @@
     "path": "src/ui/chat-turn.ts",
     "old": "      if (owner && this.preparing === owner) this.preparing = null;\n      if (!accepted)",
     "new": "      if (owner) this.preparing = null;\n      if (!accepted)"
+  },
+  {
+    "id": "TURN-guard-and-stop-view-wide",
+    "claim": "NONE",
+    "bug": "The preparing guard and the Stop count are shared by all tabs: a send preparing in tab A refuses tab B, and a Stop in B cancels A.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    let entry = this.prep.get(state);\n    if (!entry) {\n      entry = { owner: null, stops: 0 };\n      this.prep.set(state, entry);",
+    "new": "    let entry = this.prep.get(this);\n    if (!entry) {\n      entry = { owner: null, stops: 0 };\n      this.prep.set(this, entry);"
+  },
+  {
+    "id": "TURN-snapshot-stores-typed-text",
+    "claim": "NONE",
+    "bug": "Ask again re-sends the typed text and loses the assembled context.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        tab.state.lastSentPrompt = prepared.prompt;",
+    "new": "        tab.state.lastSentPrompt = text;"
+  },
+  {
+    "id": "TURN-snapshot-display-is-prompt",
+    "claim": "NONE",
+    "bug": "The retry bubble shows the assembled prompt, context preamble included.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        tab.state.lastSentDisplay = text;",
+    "new": "        tab.state.lastSentDisplay = prepared.prompt;"
+  },
+  {
+    "id": "TURN-retry-transcript-first",
+    "claim": "NONE",
+    "bug": "Ask again prefers the transcript's last user turn over the accepted send's snapshot (A01-M10).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    const prompt = state.lastSentPrompt ?? lastTurn?.text;",
+    "new": "    const prompt = lastTurn?.text ?? state.lastSentPrompt;"
   }
 ]

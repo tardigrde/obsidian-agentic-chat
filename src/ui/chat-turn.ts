@@ -61,11 +61,22 @@ export interface ChatTurnDeps {
 export class ChatTurn {
   constructor(private readonly deps: ChatTurnDeps) {}
 
-  /** True while a send prepares its prompt (before the service marks a turn in flight). */
-  /** The send that is preparing, or null. A dispatch clears it only while it still owns it, so a steer or an older send cannot clear a newer send's guard. */
-  private preparing: symbol | null = null;
-  /** Counts Stop presses: a send or steer that started preparing before one must not start after it. */
-  private stopCount = 0;
+  /**
+   * Per tab (one ChatTurn serves every tab of the view). `owner` is the send that is preparing its
+   * prompt (before the service marks a turn in flight), or null; a dispatch clears it only while it
+   * still owns it, so a steer or an older send cannot clear a newer send's guard. `stops` counts Stop
+   * presses: a send or steer that started preparing before one must not start after it.
+   */
+  private readonly prep = new WeakMap<object, { owner: symbol | null; stops: number }>();
+
+  private prepOf(state: object): { owner: symbol | null; stops: number } {
+    let entry = this.prep.get(state);
+    if (!entry) {
+      entry = { owner: null, stops: 0 };
+      this.prep.set(state, entry);
+    }
+    return entry;
+  }
 
   async submit(source: ComposerSubmitSource): Promise<void> {
     const composer = this.deps.composer();
@@ -102,7 +113,7 @@ export class ChatTurn {
     // The guard closes the window between "not streaming" and "prompt started": the service
     // flips its flag only when the run starts, so a send that is still preparing counts too.
     // It runs before the edit state is cleared: a refused submit keeps the edit.
-    if (service.isTurnInFlight() || this.preparing !== null) {
+    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {
       this.deps.statusEl().setText("A turn is already starting — wait for it to finish, then send again.");
       return;
     }
@@ -144,7 +155,7 @@ export class ChatTurn {
     // A held draft must not auto-send after a stop. The text stays in the
     // composer so the next Enter sends it as a replacement turn.
     this.deps.composer().clearQueuedPrompt();
-    this.stopCount += 1;
+    this.prepOf(this.deps.state()).stops += 1;
     this.deps.service().abort();
   }
 
@@ -158,7 +169,7 @@ export class ChatTurn {
     // Disarming before the first await is the re-entrancy guard. A second flag
     // held for the whole turn left a message queued during that turn stuck.
     // A send that is still preparing keeps the queue armed: its turn end flushes it.
-    if (!state.queuedPromptArmed || service.isStreaming() || this.preparing !== null) return;
+    if (!state.queuedPromptArmed || service.isStreaming() || this.prepOf(state).owner !== null) return;
     const input = this.deps.inputEl();
     const text = input.value.trim();
     state.queuedPromptArmed = false;
@@ -272,18 +283,19 @@ export class ChatTurn {
     const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
     this.deps.clearEmptyState();
     let accepted = false;
-    const stopsBefore = this.stopCount;
+    const prep = this.prepOf(tab.state);
+    const stopsBefore = prep.stops;
     const owner = kind === "send" ? Symbol("send") : null;
-    if (owner) this.preparing = owner;
+    if (owner) prep.owner = owner;
     try {
       const prepared = await this.preparePromptSend(tab, staged, text);
       if (!prepared) return;
       // A Stop pressed while this was preparing cancels it: the text goes back to the composer.
-      if (this.stopCount !== stopsBefore) return;
+      if (prep.stops !== stopsBefore) return;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (): void => {
         // From here the service's own in-flight flag guards the next send.
-        if (owner && this.preparing === owner) this.preparing = null;
+        if (owner && prep.owner === owner) prep.owner = null;
         // The retry snapshot is what was really sent, so only an accepted send records it.
         tab.state.lastSentPrompt = prepared.prompt;
         tab.state.lastSentDisplay = text;
@@ -312,7 +324,7 @@ export class ChatTurn {
       if (!this.deps.isLiveTab(tab)) return;
       throw error;
     } finally {
-      if (owner && this.preparing === owner) this.preparing = null;
+      if (owner && prep.owner === owner) prep.owner = null;
       if (!accepted) this.restoreUnsentText(tab, text);
     }
     this.deps.showServiceError();
