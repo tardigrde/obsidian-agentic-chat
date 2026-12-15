@@ -7,6 +7,7 @@ export class FakeVault {
   private readonly folders = new Map<string, TFolder>();
   private readonly diskOnlyFolders = new Set<string>();
   private readonly diskOnlyFiles = new Map<string, string>();
+  private readonly binaryBytes = new Map<string, { bytes: Uint8Array; text: string }>();
   private readonly adapterExistsOverrides = new Map<string, boolean>();
   private readonly rmdirErrors = new Map<string, { code?: string; message?: string }>();
   private readonly config = new Map<string, unknown>();
@@ -256,7 +257,17 @@ export class FakeVault {
     },
     // Bytes are kept as UTF-8 text here, and the file follows the rules of `write`: folder, overwrite, dot-folders.
     writeBinary: async (path: string, data: ArrayBuffer): Promise<void> => {
-      await this.adapter.write(path, new TextDecoder("utf-8").decode(new Uint8Array(data)));
+      const bytes = new Uint8Array(data.slice(0));
+      const text = new TextDecoder("utf-8").decode(bytes);
+      await this.adapter.write(path, text);
+      this.binaryBytes.set(path, { bytes, text });
+    },
+    // The bytes of a writeBinary file, as long as the text has not changed since; otherwise the text as UTF-8.
+    readBinary: async (path: string): Promise<ArrayBuffer> => {
+      const text = await this.adapter.read(path);
+      const kept = this.binaryBytes.get(path);
+      const bytes = kept && kept.text === text ? kept.bytes : new TextEncoder().encode(text);
+      return bytes.slice().buffer;
     },
     rename: async (from: string, to: string): Promise<void> => {
       // Like Obsidian: a missing source, an existing destination (file or folder) and a missing parent throw.
@@ -499,6 +510,7 @@ type FakeVaultAdapter = {
   write(path: string, content: string): Promise<void>;
   mkdir(path: string): Promise<void>;
   writeBinary(path: string, data: ArrayBuffer): Promise<void>;
+  readBinary(path: string): Promise<ArrayBuffer>;
   rename(from: string, to: string): Promise<void>;
   rmdir(path: string, recursive: boolean): Promise<void>;
 };

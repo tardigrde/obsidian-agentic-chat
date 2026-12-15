@@ -290,7 +290,7 @@ describe("numbers workflow structure", () => {
     const job = numbers.jobs.numbers;
     expect(job.if).toBe("github.event.workflow_run.event == 'pull_request'");
     expect(job["timeout-minutes"]).toBe(10);
-    expect(job.concurrency).toEqual({ group: "numbers-${{ github.event.workflow_run.head_sha }}", "cancel-in-progress": false });
+    expect(job.concurrency).toEqual({ group: "numbers-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}", "cancel-in-progress": false });
     for (const s of steps) if (s.uses) expect(s.uses).toMatch(pinned);
     expect(steps.find((s) => s.uses?.startsWith("actions/setup-node"))?.with?.["node-version"]).toBe("24");
   });
@@ -352,6 +352,8 @@ describe("numbers workflow structure", () => {
     const ci = load(".github/workflows/ci.yml");
     const uploads = Object.values(ci.jobs).flatMap((job) => job.steps.filter((s) => String(s.with?.name ?? "").startsWith("run-result-")));
     expect(uploads.length).toBeGreaterThan(0);
+    // The sabotage job shows in the comment too.
+    expect(uploads.map((s) => s.with?.name)).toContain("run-result-sabotage");
     for (const s of uploads) {
       expect(s.if).toBe("always()");
       expect(String(s.with?.path)).toContain("run-result.json");

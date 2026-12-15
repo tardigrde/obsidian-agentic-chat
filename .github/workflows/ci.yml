@@ -212,6 +212,16 @@ jobs:
       - name: Sabotage (corpus entries this diff touches)
         run: npm run verify -- sabotage --diff "origin/${{ github.base_ref }}" # NOSONAR:S6505 -- runs the project verify script, not a package install.
 
+      - name: Upload run result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: run-result-sabotage
+          path: |
+            logs/verify/*/run-result.json
+            logs/verify/*/summary.json
+          retention-days: 30
+
   # T2: the scripted dogfood eval in its own job, so its red names itself on
   # the PR page instead of hiding inside `e2e` (it caught the #391 production
   # import crash). Not a required check until the owner adds it.
