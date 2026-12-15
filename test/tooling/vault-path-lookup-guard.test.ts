@@ -21,22 +21,27 @@ const EXACT_LOOKUPS: Record<string, { count: number; why: string }> = {
   "src/ui/composer-controller.ts": { count: 1, why: "a chip path from the picker; the file is opened or checked, never written" },
 };
 
+/** Every spelling counts: `app.vault.getFileByPath`, a split line, a destructured name, `["getFileByPath"]`. */
+export function countLookups(source: string): number {
+  const code = source
+    .split("\n")
+    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+    .join("\n");
+  return (code.match(/\b(?:getAbstractFileByPath|getFileByPath)\b/g) ?? []).length;
+}
+
 function listTs(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return listTs(full);
-    return entry.name.endsWith(".ts") ? [full] : [];
+    return /\.tsx?$/.test(entry.name) ? [full] : [];
   });
 }
 
 function directLookups(): Record<string, number> {
   const found: Record<string, number> = {};
   for (const file of listTs("src/ui")) {
-    const code = readFileSync(file, "utf8")
-      .split("\n")
-      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
-      .join("\n");
-    const count = (code.match(/\.(?:getAbstractFileByPath|getFileByPath)\b/g) ?? []).length;
+    const count = countLookups(readFileSync(file, "utf8"));
     if (count > 0) found[file.split(path.sep).join("/")] = count;
   }
   return found;
@@ -46,6 +51,15 @@ describe("vault path identity guard", () => {
   it("src/ui/ looks up a file by an exact path only where this list says it may", () => {
     const expected = Object.fromEntries(Object.entries(EXACT_LOOKUPS).map(([file, { count }]) => [file, count]));
     expect(directLookups()).toEqual(expected);
+  });
+
+  it("counts every spelling of a direct lookup", () => {
+    expect(countLookups("app.vault.getFileByPath(p)")).toBe(1);
+    expect(countLookups("app.vault.\n  getAbstractFileByPath(p)")).toBe(1);
+    expect(countLookups("const { getFileByPath } = app.vault;")).toBe(1);
+    expect(countLookups('app.vault["getFileByPath"](p)')).toBe(1);
+    expect(countLookups("// app.vault.getFileByPath(p)\n * getFileByPath")).toBe(0);
+    expect(countLookups("findVaultEntry(app, p)")).toBe(0);
   });
 
   it("every exception has a reason", () => {

@@ -82,9 +82,10 @@ describe("G1 today: an anchored rule (it contains a slash) needs the spelling co
 
 describe("G1 rule spelling: the matcher heals what the validator cannot refuse", () => {
   it("a rule typed with a leading ./ or a doubled slash names the same folder", () => {
-    for (const rule of ["./Notes/Private/", "Notes//Private/", "././Notes/Private", "/Notes//Private/"]) {
-      expect(createIgnoreMatcher([rule])("Notes/Private/x.md"), rule).toBe(true);
-      expect(createPrivateMatcher(rule, ".obsidian")("Notes/Private/x.md"), rule).toBe(true);
+    for (const rule of ["./Notes/Private/", "Notes//Private/", "././Notes/Private", "/Notes//Private/", "Notes///Private//", "Notes//Private//deep/"]) {
+      const path = rule.includes("deep") ? "Notes/Private/deep/x.md" : "Notes/Private/x.md";
+      expect(createIgnoreMatcher([rule])(path), rule).toBe(true);
+      expect(createPrivateMatcher(rule, ".obsidian")(path), rule).toBe(true);
     }
   });
 
@@ -96,6 +97,11 @@ describe("G1 rule spelling: the matcher heals what the validator cannot refuse",
     const result = validateIgnoreRules("Private\\Secret.md");
     expect(result.ok).toBe(false);
     expect(JSON.stringify(result)).toContain("backslash");
+  });
+
+  it("a backslash in any rule of the list is refused, not only in the first", () => {
+    expect(validateIgnoreRules("ok.md\nPrivate\\Secret.md").ok).toBe(false);
+    expect(validateIgnoreRules("ok.md, Private\\Secret.md").ok).toBe(false);
   });
 
   it("a rule without a backslash is still saved", () => {
