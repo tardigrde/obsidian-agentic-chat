@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { TFile, TFolder } from "obsidian";
-import { applyUndo, captureUndo } from "../../../src/agent/undo";
+import { applyUndo, captureUndo, summarizeFileBody } from "../../../src/agent/undo";
 import { FakeApp } from "../../helpers/fake-vault";
 
 /** Tiny in-memory vault backing the undo capture/apply round-trips. */
@@ -70,7 +70,7 @@ describe("captureUndo + applyUndo", () => {
   it("reverts a write that created a new file by removing it", async () => {
     const { app, files } = makeApp();
     const entry = await captureUndo(app, "write", { path: "n.md", content: "hi" });
-    expect(entry).toEqual({ kind: "content", path: "n.md", before: null });
+    expect(entry).toEqual({ kind: "content", path: "n.md", before: null, afterSummary: summarizeFileBody("hi") });
     files.set("n.md", "hi");
     await applyUndo(app, entry!);
     expect(files.has("n.md")).toBe(false);
