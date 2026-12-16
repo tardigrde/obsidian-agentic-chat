@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { TFile, TFolder } from "obsidian";
-import { applyUndo, captureUndo, summarizeFileBody } from "../../../src/agent/undo";
+import { applyUndo, captureUndo } from "../../../src/agent/undo";
 import { sha256Hex } from "../../../src/utils/sha256";
 import { FakeApp } from "../../helpers/fake-vault";
 
