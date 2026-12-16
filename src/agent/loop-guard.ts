@@ -179,21 +179,19 @@ export class AgentLoopGuard {
   }
 }
 
-const childGuards = new WeakMap<object, AgentLoopGuard>();
+const CHILD_GUARD = Symbol("childLoopGuard");
+type GuardedChild = { [CHILD_GUARD]?: AgentLoopGuard };
 
 /** The loop guard of one subagent child: the parent's rule, one streak per child. */
 export function guardForChild(child: object): AgentLoopGuard {
-  let guard = childGuards.get(child);
-  if (!guard) {
-    guard = new AgentLoopGuard();
-    childGuards.set(child, guard);
-  }
-  return guard;
+  const holder = child as GuardedChild;
+  holder[CHILD_GUARD] ??= new AgentLoopGuard();
+  return holder[CHILD_GUARD];
 }
 
 /** The notice of the guard that ended this child's run, if any. The streak is then forgotten: a continued child starts fresh. */
 export function takeChildLoopNotice(child: object): string | null {
-  const guard = childGuards.get(child);
+  const guard = (child as GuardedChild)[CHILD_GUARD];
   const notice = guard?.noticeText ?? null;
   guard?.reset();
   return notice;
