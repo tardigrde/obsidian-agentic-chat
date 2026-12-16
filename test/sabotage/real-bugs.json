@@ -797,8 +797,8 @@
     "fix": "1.3.0 hunt review",
     "bug": "undo misses a new file the vault indexed under NFC",
     "path": "src/agent/undo.ts",
-    "old": "  const existing = findVaultEntry(app, entry.path);\n  if (entry.before === null) {",
-    "new": "  const existing = app.vault.getAbstractFileByPath(entry.path);\n  if (entry.before === null) {"
+    "old": "  const existing = findVaultEntry(app, entry.path);\n",
+    "new": "  const existing = app.vault.getAbstractFileByPath(entry.path);\n"
   },
   {
     "id": "SESSION-skipped-line-breaks-chain",
