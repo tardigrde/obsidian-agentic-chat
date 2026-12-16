@@ -176,7 +176,8 @@ describe("captureUndo + applyUndo", () => {
       path: nfc.normalize("NFD"),
       edits: [{ oldText: "original", newText: "x" }],
     });
-    expect(entry).toMatchObject({ kind: "content", before: "original-body" });
+    // The after body is the applied edit ("x-body"), not the body before it.
+    expect(entry).toMatchObject({ kind: "content", before: "original-body", afterSummary: summarizeFileBody("x-body") });
   });
 
   it("never throws on capture failure", async () => {
