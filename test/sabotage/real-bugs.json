@@ -1024,5 +1024,23 @@
     "old": "  stopIfAborted(signal, bypassed);\n  await step(folder);",
     "new": "  await step(folder);",
     "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "STOP-delete-start-check-removed",
+    "claim": "NONE",
+    "bug": "A delete looks at the disk before it notices Stop (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const path = normalizeMutablePath(",
+    "new": "    execute: async (_id, params, signal) => {\n      const path = normalizeMutablePath(",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-abort-hides-bypassed",
+    "claim": "NONE",
+    "bug": "A Stop part way through a permanent delete does not name the files already gone (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "throw new Error(bypassed.length > 0 ? `Aborted. Already deleted without trash: ${bypassed.join(\", \")}.` : \"Aborted.\");",
+    "new": "throw new Error(\"Aborted.\");",
+    "fix": "G6 stop fixes (#699)"
   }
 ]

@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/setting
 import type { SubagentReport } from "../../../src/tools/subagent-tool";
 import type { WebFetcher } from "../../../src/tools/web-fetch";
 import type { AgentToolCallController } from "../../../src/agent/tool-call-controller";
+import { guardForChild } from "../../../src/agent/loop-guard";
 
 /** How a child settles when its run ends early: the loop guard fired, or its reply was cut at the output limit (A07-M9, A07-M21). */
 function assistant(model: Model<"openai-completions">, content: unknown[], stopReason: string) {
@@ -82,6 +83,13 @@ function setup(script: Script) {
 }
 
 describe("a child that ends early does not settle as done", () => {
+  it("A07-M9: each child has its own guard, so one child cannot end another", () => {
+    const a = {};
+    const b = {};
+    expect(guardForChild(a)).toBe(guardForChild(a));
+    expect(guardForChild(a)).not.toBe(guardForChild(b));
+  });
+
   it("A07-M9: a child the loop guard ended settles as an error that names the loop", async () => {
     const { run } = setup((n, model) => (n <= 8 ? toolTurn(model, `c${n}`) : textTurn(model, "finally")));
     const child = await run({ agent: "editor", task: "read the missing note" }, 1);

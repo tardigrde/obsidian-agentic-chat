@@ -29,9 +29,10 @@ function folderWithFiles() {
 }
 
 
-function deleteApp(files: Map<string, TFile>, folders: Map<string, TFolder>, trashed: string[], onTrash?: (entry: TFile | TFolder) => void, adapter: object = {}) {
+function deleteApp(files: Map<string, TFile>, folders: Map<string, TFolder>, trashed: string[], onTrash?: (entry: TFile | TFolder) => void, adapter: object = {}, trashOption = "system") {
   return {
     vault: {
+      getConfig: (key: string) => (key === "trashOption" ? trashOption : undefined),
       getAbstractFileByPath: (path: string) => files.get(path) ?? folders.get(path) ?? null,
       getFileByPath: (path: string) => files.get(path) ?? null,
       getAllLoadedFiles: () => [...folders.values(), ...files.values()],
@@ -53,14 +54,34 @@ function deleteApp(files: Map<string, TFile>, folders: Map<string, TFolder>, tra
 }
 
 describe("A08-M1 Stop reaches every delete and rename step", () => {
-  it("a delete that is already aborted trashes nothing", async () => {
+  it("a delete that is already aborted trashes nothing and does not even look at the disk", async () => {
+    const { files, folders } = folderWithFiles();
+    const trashed: string[] = [];
+    const looked: string[] = [];
+    const adapter = {
+      stat: async () => void looked.push("stat"),
+      list: async () => void looked.push("list"),
+    };
+    const controller = new AbortController();
+    controller.abort();
+    const tool = createDeleteTool(deleteApp(files, folders, trashed, undefined, adapter), () => false);
+    await expect(tool.execute("d", { path: "Full", recursive: true }, controller.signal)).rejects.toThrow(/abort/i);
+    expect(trashed).toEqual([]);
+    expect(looked).toEqual([]);
+  });
+
+  it("Stop part way through a permanent delete names the files that are already gone", async () => {
     const { files, folders } = folderWithFiles();
     const trashed: string[] = [];
     const controller = new AbortController();
-    controller.abort();
-    const tool = createDeleteTool(deleteApp(files, folders, trashed), () => false);
-    await expect(tool.execute("d", { path: "Full", recursive: true }, controller.signal)).rejects.toThrow(/abort/i);
-    expect(trashed).toEqual([]);
+    const app = deleteApp(files, folders, trashed, (entry) => {
+      if (entry.path === "Full/A.md") controller.abort();
+    }, {}, "none");
+    const tool = createDeleteTool(app, () => false);
+    await expect(tool.execute("d", { path: "Full", recursive: true }, controller.signal)).rejects.toThrow(
+      /abort.*already deleted without trash: Full\/A\.md/i,
+    );
+    expect(trashed).toEqual(["Full/A.md"]);
   });
 
   it("Stop while the last file is being trashed leaves the folder alone", async () => {
