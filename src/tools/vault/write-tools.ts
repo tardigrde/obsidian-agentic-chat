@@ -22,6 +22,7 @@ import {
   adapterDeletionMessage,
   adapterPathExists,
   inspectAdapterTarget,
+  type AdapterDeletionTarget,
   trashAdapterFile,
   trashAdapterFolder,
   recursiveDeletionMessage,
@@ -285,10 +286,17 @@ async function deleteIndexedEntry(
   }
   if (entry.children.length === 0) {
     // The index can miss dot-files: a plain delete must not take them (the precheck says so too).
+    let onDisk: AdapterDeletionTarget | undefined;
     if (!recursive && app.vault.adapter) {
-      const target = await inspectAdapterTarget(app.vault.adapter, entry.path);
-      if (target.isFolder && target.childCount > 0) throw new Error(folderNotEmpty(entry.path, target.childCount));
+      try {
+        onDisk = await inspectAdapterTarget(app.vault.adapter, entry.path);
+      } catch (error) {
+        // A folder the disk no longer has is still deletable through the vault index.
+        if (!/not found/i.test(errorMessage(error))) throw error;
+      }
     }
+    throwIfAborted(signal); // Stop during the inspection wins over the refusal below
+    if (onDisk?.isFolder && onDisk.childCount > 0) throw new Error(folderNotEmpty(entry.path, onDisk.childCount));
     const disposition = await trashVaultEntry(app, entry);
     memo?.invalidate(path);
     return textResult(adapterDeletionMessage(path, disposition), { path, kind: "folder", ...bypassed(disposition) });

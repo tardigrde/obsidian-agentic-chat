@@ -70,4 +70,40 @@ describe("hunt M10: index-empty folder with disk-only contents", () => {
     const del = createVaultTools(app, () => false, new ReadMemo()).find((tool) => tool.name === "delete");
     await expect(del!.execute("call-1", { path: "Notes" } as never)).rejects.toThrow(/Folder not empty/);
   });
+
+  it("A05-M10: a Stop during the disk inspection still stops the delete", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const folder = new TFolder();
+    folder.path = "Notes";
+    folder.name = "Notes";
+    folder.children = [];
+    let statCalls = 0;
+    const app = {
+      vault: {
+        getAbstractFileByPath: (path: string) => (path === "Notes" ? folder : null),
+        getFileByPath: () => null,
+        getFiles: () => [],
+        getAllLoadedFiles: () => [folder],
+        adapter: {
+          exists: async () => true,
+          // The first stat is the delete guard's tree check; the second is the empty-folder inspection.
+          stat: async () => {
+            statCalls += 1;
+            if (statCalls >= 2) await gate;
+            return { type: "folder" };
+          },
+          list: async () => ({ folders: [], files: ["Notes/.hidden"] }),
+        },
+      },
+      fileManager: { trashFile: async () => undefined },
+    } as unknown as App;
+    const del = createVaultTools(app, () => false, new ReadMemo()).find((tool) => tool.name === "delete");
+    const controller = new AbortController();
+    const pending = del!.execute("call-1", { path: "Notes" } as never, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    release();
+    await expect(pending).rejects.toThrow(/abort/i);
+  });
 });
