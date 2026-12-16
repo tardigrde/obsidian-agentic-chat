@@ -31,7 +31,7 @@ function folderWithFiles() {
 }
 
 describe("M1 mutating tools honour Stop", () => {
-  it.fails("A08-M1: recursive delete stops between entries after Stop", async () => {
+  it("A08-M1: recursive delete stops between entries after Stop", async () => {
     const { files, folders } = folderWithFiles();
     const controller = new AbortController();
     const trashed: string[] = [];
@@ -66,7 +66,7 @@ describe("M1 mutating tools honour Stop", () => {
     expect(files.has("Full/C.md")).toBe(true);
   });
 
-  it.fails("A08-M1: rename with an already-aborted signal writes nothing", async () => {
+  it("A08-M1: rename with an already-aborted signal writes nothing", async () => {
     const file = new TFile();
     file.path = "Note.md";
     file.name = "Note.md";

@@ -10,6 +10,7 @@ import {
 import { MAX_PDF_BYTES, MAX_PDF_BYTES_MOBILE, PdfArtifactDeduper, pdfTooLargeError, type PdfJsLike, type PdfJsLoader } from "../retrieval/pdf-ingest";
 import type { IgnoreMatcher } from "../vault/ignore";
 import { normalizeVisibleVaultPath } from "./vault/shared";
+import { throwIfAborted } from "../utils/async";
 import { toolResult } from "./result";
 
 const ImportDocumentParameters = Type.Object({
@@ -57,6 +58,8 @@ function createImportDocumentTool(
       }
 
       const data = await readSourceData(adapter, path);
+      // Stop during the read: do not extract or write the artifact afterwards.
+      throwIfAborted(signal);
       // Bound explicitly to avoid the Obsidian scan treating this artifact writer
       // as a DOM document.write sink.
       const writeDocumentArtifact = documentArtifacts.write.bind(documentArtifacts);

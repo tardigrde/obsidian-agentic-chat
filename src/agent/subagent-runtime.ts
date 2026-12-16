@@ -15,6 +15,7 @@ import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import { ReadMemo } from "../vault/read-memo";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import { isToolDenied } from "./approval-policy";
+import { AgentLoopGuard } from "./loop-guard";
 import { unavailableToolsNotice } from "./unavailable-tools";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { CHILD_PROMPT_OPENING, type Subagent } from "./subagents";
@@ -126,6 +127,8 @@ export class AgentSubagentRuntime {
     const denied = candidates.filter((tool) => isToolDenied(tool.name, this.getMode(), settings)).map((tool) => tool.name);
     const tools = candidates.filter((tool) => !denied.includes(tool.name));
     const turn = resolveTurnModel(childModelConfig(settings, subagent.model), settings.thinkingLevel);
+    // A looping child ends like a looping parent: the same guard, one per child.
+    const loopGuard = new AgentLoopGuard();
     const child = new Agent({
       streamFn: this.buildStreamFn(),
       initialState: {
@@ -144,6 +147,7 @@ export class AgentSubagentRuntime {
       beforeToolCall: (context, signal) =>
         this.toolCalls.beforeToolCall(namespaceBeforeToolCall(context, childNamespace), signal),
       afterToolCall: (context) => this.toolCalls.afterToolCall(namespaceAfterToolCall(context, childNamespace)),
+      finishTurn: (turn) => loopGuard.finishTurn(turn),
       toolExecution: "sequential",
     });
     return child;

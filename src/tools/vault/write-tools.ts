@@ -5,6 +5,7 @@ import { binaryKindByExtension, binaryWriteError, looksBinary } from "../../vaul
 import { applyExactEditsPartial, editFailureKind, type EditApplyResult } from "../../vault/edit";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { findVaultEntry } from "../../vault/path-lookup";
+import { throwIfAborted } from "../../utils/async";
 import { errorMessage } from "../../utils/errors";
 import { refusal, type PrecheckableTool } from "../precheck";
 import type { ReadMemo } from "../../vault/read-memo";
@@ -197,7 +198,8 @@ export function createRenameTool(
   return {
     ...vaultToolDefinition("rename"),
     precheck: (args) => refusal(() => check(args as { path: string; newPath: string })),
-    execute: async (_id, params) => {
+    execute: async (_id, params, signal) => {
+      throwIfAborted(signal);
       const { path, file, newPath } = check(params);
       await ensureVaultParentFolder(app, newPath);
       await renameVaultEntry(app, file, newPath);
@@ -238,14 +240,15 @@ export function createDeleteTool(
         return errorMessage(error);
       }
     },
-    execute: async (_id, params) => {
+    execute: async (_id, params, signal) => {
+      throwIfAborted(signal);
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       const recursive = params.recursive === true;
       const entry = findVaultEntry(app, path);
       const canonicalPath = entry?.path ?? path;
       // Also without `recursive`: a folder the index calls empty can hold dot-files.
       await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);
-      const indexed = entry ? await deleteIndexedEntry(app, entry, canonicalPath, recursive, memo) : null;
+      const indexed = entry ? await deleteIndexedEntry(app, entry, canonicalPath, recursive, memo, signal) : null;
       return indexed ?? deleteStaleEntry(app, path, recursive, memo);
     },
   };
@@ -257,6 +260,7 @@ async function deleteIndexedEntry(
   path: string,
   recursive: boolean,
   memo: ReadMemo | undefined,
+  signal?: AbortSignal,
 ): Promise<AgentToolResult<Record<string, unknown>> | null> {
   if (entry instanceof TFile) {
     const disposition = await trashVaultEntry(app, entry);
@@ -276,7 +280,7 @@ async function deleteIndexedEntry(
   // trash semantics match single-file deletes (no adapter needed —
   // works in tests and offline). No per-file undo is captured, so a
   // recursive delete is OS-trash-only: /undo covers single files.
-  const bypassedPaths = await trashTreeFolderRecursive(app, entry);
+  const bypassedPaths = await trashTreeFolderRecursive(app, entry, signal);
   memo?.invalidate(path);
   return textResult(recursiveDeletionMessage(path, bypassedPaths), {
     path,

@@ -934,5 +934,50 @@
     "path": "src/session/jsonl.ts",
     "old": "for (let hops = skipped.size; hops > 0 && entry.parentId && skipped.has(entry.parentId); hops--) entry.parentId",
     "new": "while (entry.parentId && skipped.has(entry.parentId)) entry.parentId"
+  },
+  {
+    "id": "STOP-delete-ignores-signal",
+    "claim": "NONE",
+    "bug": "A recursive delete keeps trashing entries after Stop (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "    throwIfAborted(signal);\n    if (child instanceof TFolder)",
+    "new": "    if (child instanceof TFolder)",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-rename-ignores-signal",
+    "claim": "NONE",
+    "bug": "A rename starts after Stop (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = check(params);",
+    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = check(params);",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-import-writes-after-stop",
+    "claim": "NONE",
+    "bug": "A non-PDF import extracts and writes its artifact after Stop (A08-M9).",
+    "path": "src/tools/document-tools.ts",
+    "old": "      throwIfAborted(signal);\n      // Bound explicitly",
+    "new": "      // Bound explicitly",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "CHILD-no-loop-guard",
+    "claim": "NONE",
+    "bug": "A looping child is never stopped by the loop guard (A07-M9).",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "      finishTurn: (turn) => loopGuard.finishTurn(turn),\n",
+    "new": "",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "CHILD-cut-off-reports-done",
+    "claim": "NONE",
+    "bug": "A child cut off at the output limit settles as a finished report (A07-M21).",
+    "path": "src/tools/subagent-cut-off.ts",
+    "old": "last?.stopReason === \"length\"",
+    "new": "last?.stopReason === \"length-never\"",
+    "fix": "G6 stop fixes (#699)"
   }
 ]
