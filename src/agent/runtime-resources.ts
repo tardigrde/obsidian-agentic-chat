@@ -20,6 +20,7 @@ import { createMcpFetcher } from "../mcp/fetcher";
 import { effectiveProxy } from "../network/proxy";
 import { createMcpToolsWithDiagnostics, type McpServerDiagnostic } from "../mcp/tools";
 import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/settings";
+import { reconcileMovedMcpServers } from "../mcp/server-state";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { type IgnoreMatcher } from "../vault/ignore";
@@ -131,6 +132,9 @@ export async function loadAgentRuntimeResources(
   // state (enabled/approval/auth/knownTools/oauth) lives in settings.plugins.mcpState
   // keyed by stable id. There is no second server list in settings.
   const pluginServers = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.mcpServers);
+  // Persist what a moved endpoint loses before the first approval check: the gate
+  // reads the saved state, so a stale Allow would outlive the move (A05-M4).
+  if (reconcileMovedMcpServers(settings, pluginServers)) await onSettingsChanged?.();
   const mcpServers = resolveMcpServers(settings, pluginServers);
   // Plugin servers are runtime copies: their shape comes from mcp.json and their
   // auth state comes from settings.plugins.mcpState. A refresh or challenge

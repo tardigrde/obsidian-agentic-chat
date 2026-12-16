@@ -1,4 +1,5 @@
 import { clearMcpPerToolApprovals, type ApprovalPolicy, type ApprovalSettings } from "../agent/approval";
+import { mcpCredentialResourceChanged } from "../settings-mcp-state";
 import { mcpServerStateFromServer, type McpServerSettings, type McpServerState } from "./settings";
 
 /** Client-owned MCP state must not survive a server move: tokens, credentials, tools, OAuth. */
@@ -36,13 +37,18 @@ export function reconcileMovedMcpServers(
   let mutated = false;
   for (const server of servers) {
     const state = target.plugins.mcpState[server.id];
-    if (!state || state.lastUrl === server.url) continue;
-    if (state.lastUrl) {
+    if (!state) continue;
+    // One rule for "the same server": the normalized resource, as the settings edit uses.
+    // A formatting-only URL change is not a move, so it keeps auth, tools and approvals.
+    if (state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url)) {
       clearAuthForUrlChange(state);
-      clearMcpPerToolApprovals(target.approval, server.id);
+      // A move drops the old Allow (the user allowed the old server), never a Deny or Ask.
+      clearMcpPerToolApprovals(target.approval, server.id, { keepStricter: true });
     }
-    state.lastUrl = server.url;
-    mutated = true;
+    if (state.lastUrl !== server.url) {
+      state.lastUrl = server.url;
+      mutated = true;
+    }
   }
   return mutated;
 }

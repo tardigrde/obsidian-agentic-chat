@@ -6,7 +6,7 @@ import { createMcpServerState } from "../../../src/mcp/settings";
 /** Hunt A05 checks: M5 (moved MCP endpoint keeps per-tool Ask/Deny), M23 (ignored skills not listed). */
 
 describe("A05-M5 a moved MCP endpoint", () => {
-  it.fails("A05-M5: drops per-tool Allow but keeps per-tool Deny and Ask", () => {
+  it("A05-M5: drops per-tool Allow but keeps per-tool Deny and Ask", () => {
     const settings = {
       plugins: {
         mcpState: {

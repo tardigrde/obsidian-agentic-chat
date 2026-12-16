@@ -1087,5 +1087,32 @@
     "old": "          if (preview.found && preview.snapshot !== content) throw changedSincePreview(existing.path);\n",
     "new": "",
     "fix": "G6a write after an edit (A02-M3)"
+  },
+  {
+    "id": "MCP-move-keeps-old-allow-rows",
+    "claim": "NONE",
+    "bug": "A moved MCP endpoint keeps the old server's per-tool Allow rows (A05-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (options.keepStricter && (value === \"deny\" || value === \"ask\")) continue;\n",
+    "new": "",
+    "fix": "G8a moved endpoint (A05-M5)"
+  },
+  {
+    "id": "MCP-move-compares-raw-url",
+    "claim": "NONE",
+    "bug": "A formatting-only MCP URL edit clears sign-in and approvals (A11-M18).",
+    "path": "src/mcp/server-state.ts",
+    "old": "    if (state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url)) {\n",
+    "new": "    if (state.lastUrl && state.lastUrl !== server.url) {\n",
+    "fix": "G8a moved endpoint (A11-M18)"
+  },
+  {
+    "id": "MCP-move-not-reconciled-at-load",
+    "claim": "NONE",
+    "bug": "The approval gate reads a stale Allow after a restart because the moved endpoint is not reconciled at load (A05-M4).",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "  if (reconcileMovedMcpServers(settings, pluginServers)) await onSettingsChanged?.();\n",
+    "new": "",
+    "fix": "G8a moved endpoint (A05-M4)"
   }
 ]

@@ -8,6 +8,7 @@ import {
   type McpServerState,
 } from "../mcp/settings";
 import { clearAuthForUrlChange } from "../mcp/server-state";
+import { mcpCredentialResourceChanged } from "../settings-mcp-state";
 import { parseSkillMarkdown } from "../skills/skill-format";
 import { sha256Hex } from "../utils/sha256";
 import {
@@ -346,7 +347,8 @@ export function resolveMcpServers(
     if (!state) return server;
     // mcp.json moved the URL: never replay tokens, tools, or a challenge minted
     // for the old host, even before the settings reconcile persists the clear.
-    const urlChanged = Boolean(state.lastUrl && state.lastUrl !== server.url);
+    // The same normalized-resource rule as the reconcile: a formatting-only change is no move.
+    const urlChanged = Boolean(state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url));
     const effective = urlChanged ? clearAuthForUrlChange({ ...state }) : state;
     if (urlChanged) effective.lastUrl = server.url;
     const copy: McpServerSettings = { ...server, oauth: { ...server.oauth }, knownTools: [...server.knownTools] };

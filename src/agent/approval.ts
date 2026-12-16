@@ -64,12 +64,18 @@ export function healPerToolMap(raw: unknown): Record<string, ApprovalPolicy> {
   return out;
 }
 
-export function clearMcpPerToolApprovals(approval: ApprovalSettings, serverId: string): Record<string, ApprovalPolicy> {
+export function clearMcpPerToolApprovals(
+  approval: ApprovalSettings,
+  serverId: string,
+  options: { keepStricter?: boolean } = {},
+): Record<string, ApprovalPolicy> {
   const prefix = mcpToolPrefix(serverId);
   const removed: Record<string, ApprovalPolicy> = {};
   for (const key of Object.keys(approval.perTool)) {
     if (!key.startsWith(prefix)) continue;
     const value = getPerToolApproval(approval, key);
+    // A moved server loses its Allows, but a Deny or Ask can only be stricter on the new one.
+    if (options.keepStricter && (value === "deny" || value === "ask")) continue;
     if (value) removed[key] = value;
     clearPerToolApproval(approval, key);
   }
