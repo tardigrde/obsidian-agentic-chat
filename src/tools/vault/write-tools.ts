@@ -65,7 +65,10 @@ export function createWriteTool(
     const key = previewKey(path, content);
     const queue = previews.get(key);
     if (!queue || queue.length === 0) return;
-    queue.shift();
+    // The blocked call's own snapshot is the newest: its precheck pushed it
+    // just before the gate blocked it. Removing the tail keeps an approved
+    // twin's snapshot queued for its execute.
+    queue.pop();
     if (queue.length === 0) previews.delete(key);
   };
   return {

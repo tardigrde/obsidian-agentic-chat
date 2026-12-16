@@ -827,7 +827,7 @@ export class AgentService {
   abort(): void {
     const agent = this.agent;
     if (!agent) return;
-    this.reports.pauseAfterStop();
+    this.reports.pauseAfterStop(); this.sessionState.writePreviews.clear(); // prepared writes that never execute lose their previews
     this.steering.stop(agent);
     this.reports.keepDrained(this.steering.takeDrainedReports(), { startsTurn: true });
     void agent.waitForIdle().then(() => this.notifyChange());

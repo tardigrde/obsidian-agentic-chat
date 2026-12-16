@@ -132,6 +132,7 @@ function makeRuntime(options: {
   webFetch?: WebFetcher;
   artifactStore?: ToolArtifactStoreLike;
   toolCalls?: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
+  writePreviews?: Map<string, (string | null)[]>;
   app?: App;
   /** Read on every resources call, so a test can swap in a new matcher like a settings edit does. */
   ignoreMatcher?: () => (path: string) => boolean;
@@ -144,11 +145,34 @@ function makeRuntime(options: {
     recordUsage: (usage) => options.recordUsage?.(usage),
     webFetch: options.webFetch ?? noopWebFetch,
     artifactStore: options.artifactStore,
+    writePreviews: options.writePreviews,
     toolCalls: options.toolCalls ?? noopToolCalls,
   });
 }
 
 describe("AgentSubagentRuntime", () => {
+  it("records a child write preview in the shared store from the runtime options (A02-M3)", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create("Notes/Note.md", "v1");
+    const writePreviews = new Map<string, (string | null)[]>();
+    const runtime = makeRuntime({ app: fake as unknown as App, writePreviews });
+    const child = runtime.createChildAgent(SUBAGENT);
+    const write = child.state.tools.find((tool) => tool.name === "write") as
+      | {
+          precheck?: (args: unknown) => Promise<unknown>;
+          execute: (id: string, params: { path: string; content: string }) => Promise<unknown>;
+        }
+      | undefined;
+    expect(write).toBeDefined();
+
+    await write?.precheck?.({ path: "Notes/Note.md", content: "agent text" });
+    expect([...writePreviews.values()]).toEqual([["v1"]]);
+
+    await write?.execute("c1", { path: "Notes/Note.md", content: "agent text" });
+    expect(fake.vault.contentOf("Notes/Note.md")).toBe("agent text");
+    expect(writePreviews.size).toBe(0);
+  });
+
   it("creates child agents with subagent prompt, model override, and parent-denied tools stripped", () => {
     const runtime = makeRuntime({
       settings: settings({
