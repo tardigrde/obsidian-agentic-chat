@@ -11,7 +11,7 @@ The rules are in [AGENTS.md](https://github.com/tardigrde/obsidian-agentic-chat/
 the one rules list. This page explains how the witness and the review enforce
 rules 1 and 8 (rule 1 includes `no-behavior-change`).
 
-CI calls no model except the CI reviewer (`agent-review.yml`), whose key lives in a
+CI calls no model except the two reviewers (`opencode-pr-review.yml`), whose key lives in a
 protected Environment behind a proxy (below). Every other CI job is deterministic. The
 test manifest check enforces that every test file is listed in `test/manifest.json`.
 
@@ -62,57 +62,53 @@ write token; it reads the uploaded artifacts as JSON only.
 
 ## Agent review
 
-After `ci` and `e2e` are green, run
-`npm run delegate -- review <pr> <worktree> "<focus>"` (see `@verify-pr`). One
-verdict per head (BRAIN-44 P3):
+CI runs two reviewers of
+[opencode-pr-review](https://github.com/tardigrde/opencode-pr-review) in
+parallel (`.github/workflows/opencode-pr-review.yml`), after a green `CI` on a
+same-repo PR (not Renovate, not a fork). The owner can start them by hand:
+`gh workflow run opencode-pr-review.yml -f pr=<number>`.
 
-1. The verifier (deepseek-v4.1-flash; in CI the `agent-review` workflow after a
-   green `CI`, or a local run) proves the witness and reports each finding with
-   the command it ran and that command's output. It writes only
-   `logs/delegate/review-<pr>.json`. No finder runs: no other model reviews
-   the PR.
-2. `scripts/verdict.mjs` refuses an unproven review (nothing is posted) and
-   computes the verdict: `FAIL` for a confirmed blocking finding; `PASS+NOTES`
-   for a confirmed note; otherwise `PASS`. The model never types the verdict.
-3. The script posts it and re-runs the required `review` check, which fails
-   until the first verdict at the head is `PASS` or `PASS+NOTES`. The first
-   verdict at a head is final: a `FAIL` needs a fix and a new head. Each run
-   of the check records the verdict it saw as an annotation on its own check
-   run, which cannot be deleted; a later run keeps the first record, PASS or
-   FAIL, so deleting or editing the comment does not change it. A run records
-   a PASS only when it passes. An edited verdict comment with no record is
-   recorded as FAIL: the head is burned, and only a new head can pass. A PR
-   opened by a bot (Renovate, Dependabot) needs
-   no verdict. A push makes the verdict stale.
+| Reviewer | Prompt | Access | Blocks |
+|---|---|---|---|
+| bug hunter | `.github/review/hunter.md` | shell, a throwaway copy it may edit | yes |
+| design | `.github/review/design.md` | read only | never |
 
-The local reviewer (`delegate review`, `delegate research`) runs on the host with
+Each posts its findings as inline threads. Answer every thread and resolve it; the ruleset needs no open thread. The
+answers: `Fixed in <sha>`, `Not a bug`, or `Partly fixed`.
+
+The `verdict` job turns the hunter's findings file into one verdict per diff
+(BRAIN-44 P3):
+
+1. Only a finding with a proof (a command and its output) counts.
+2. `scripts/post-verdict.mjs` computes `FAIL` for a proven, new, `high`
+   finding, `PASS+NOTES` for any other proven finding, otherwise `PASS`. The
+   model never types the verdict.
+3. It posts the comment (`Reviewer: agent-review ...`, with `Patch:`) and the
+   `review/verdict` status. The required `review` check fails until the first
+   verdict at the head is `PASS` or `PASS+NOTES`. The first verdict at a head
+   is final: a `FAIL` needs a fix and a new head. Each run of the check records
+   the verdict it saw as an annotation on its own check run, which cannot be
+   deleted, so deleting or editing the comment does not change it. A PR opened
+   by a bot (Renovate, Dependabot) needs no verdict. A push makes the verdict
+   stale.
+
+The gate trusts a verdict from `github-actions[bot]` only when the reviewer
+name starts with `agent-review`. A hunter run that times out, is skipped or
+writes no findings gives an error status, not a pass.
+
+How the key stays out of reach of the PR's code (the action's protected mode):
+
+- The workflow, the prompts and every script run from `main`. The Environment
+  `agent-review` allows `main` only, so a branch cannot read the key.
+- The PR is data. The model runs as another unix user in its own copy of the
+  PR, with no GitHub token and no model key.
+- The key lives in a proxy that the model process cannot read.
+- The spend cap of the key bounds the worst case.
+
+The local reviewer (`npm run delegate -- review <pr> <worktree> "<focus>"`, see
+`@verify-pr`) still writes a verdict the same way. It runs on the host with
 read-only rules, but it may chain shell commands. A prompt injection in a PR
 could chain a write, so the lead reads every diff before it runs anything.
-
-### The CI reviewer
-
-`.github/workflows/agent-review.yml` runs the same verifier in CI. It starts
-by itself after a green `CI` on a same-repo PR (not Renovate, not a fork). The
-owner can start it by hand: `gh workflow run agent-review.yml -f pr=<number>`.
-It posts the verdict comment
-(`Reviewer: agent-review ...`, with `Patch:`), one inline thread per confirmed
-finding, and the `review/verdict` status. The gate trusts a verdict from
-`github-actions[bot]` only when the reviewer name starts with `agent-review`.
-Answer every thread (`Fixed in <sha>`, `Not a bug`, or `Partly fixed`) and
-resolve it; the ruleset needs no open thread.
-
-How the key stays out of reach of the PR's code:
-
-- The workflow file and every script run from `main`. The Environment
-  `agent-review` allows `main` only, so a branch cannot read the key.
-- The PR is data. It is copied to a workspace of the unix user `agentrun`. The
-  verifier runs as that user with no GitHub token and no model key.
-- The key lives in `scripts/key-proxy.mjs`, running as user `nobody`. The
-  verifier gets the proxy URL and a one-run token. The proxy forwards only
-  `POST /v1/chat/completions` and `POST /v1/responses`, stops after one hour,
-  and the token is useless after the job. `/proc/<pid>/environ` of another user
-  is not readable.
-- The spend cap of the key bounds the worst case.
 
 `verify-witness` writes the witness block from a passing run
 (`--pr <number>` puts it in the PR body), so it is never typed.

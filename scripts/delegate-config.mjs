@@ -49,6 +49,28 @@ export function gitGuardEnv() {
   return env;
 }
 
+/** A sandboxed model run sees the proxy, a one-run token, and nothing else. */
+export function agentEnv({ home, pathEnv, port, token, permissions }) {
+  const config = {
+    permissions,
+    provider: { "opencode-go": { options: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: token } } },
+  };
+  return {
+    PATH: pathEnv,
+    HOME: home,
+    LANG: "C.UTF-8",
+    XDG_CONFIG_HOME: `${home}/.config`,
+    XDG_DATA_HOME: `${home}/.local/share`,
+    XDG_CACHE_HOME: `${home}/.cache`,
+    OPENCODE_API_KEY: token,
+    OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE: "1",
+    CI: "1",
+    ...gitGuardEnv(),
+  };
+}
+
 /**
  * Files a worker never changes: they decide what runs outside the sandbox
  * (git, npm, mise, direnv), the gates, or the rules. In bubblewrap the ones that
@@ -60,7 +82,7 @@ const GATE_PATHS = [
   ".git", ".gitmodules", ".gitattributes", ".npmrc", "package.json", "package-lock.json",
   ".github", "AGENTS.md", "CLAUDE.md", ".agents", ".claude",
   "mise.toml", ".mise.toml", ".mise", ".tool-versions", ".envrc", ".husky", ".vscode",
-  "scripts/delegate.sh", "scripts/delegate-config.mjs", "scripts/delegate-work.mjs", "scripts/key-proxy.mjs", "scripts/agent-review.mjs",
+  "scripts/delegate.sh", "scripts/delegate-config.mjs", "scripts/delegate-work.mjs", "scripts/key-proxy.mjs", "scripts/post-verdict.mjs",
 ];
 const PRODUCT_ONLY = ["scripts", "config"];
 

@@ -73,10 +73,9 @@ Brackets name the script or CI check that enforces a rule.
    [contract snapshot]. A major release deletes every entry that is due.
    Details: [contract.md](docs/development/contract.md).
 8. **One review verdict per diff.** After CI is green, a reviewer agent that
-   did not write the PR gives the verdict (CI: starts after green CI, or `gh workflow run
-   agent-review.yml -f pr=<n>`; local: `npm run delegate -- review`). A script
-   writes it from proven findings, keyed to the diff; the first is final [review
-   check]. A bot PR (Renovate) needs no verdict. At most 3 review rounds;
+   did not write the PR gives the verdict (CI: the bug hunter, or `gh
+   workflow run opencode-pr-review.yml -f pr=<n>`; local: `npm run delegate -- review`). A script writes it from
+   proven findings, keyed to the diff; the first is final [review check]. A bot PR (Renovate) needs no verdict. At most 3 review rounds;
    after the third, fix what was confirmed and ask the owner.
 9. **Merge.** Default: only after the owner writes "merge"; green checks are
    not permission. An agent may merge on its own when every required check is

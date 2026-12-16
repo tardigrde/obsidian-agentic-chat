@@ -4,6 +4,7 @@ export function delegatePermissions(options: { mode: "review" | "work"; main: st
 export function protectedPaths(scope?: WorkScope): string[];
 export function wildcardMatch(pattern: string, value: string): boolean;
 export function decide(rules: DelegateRule[], action: string, resource: string): "allow" | "deny" | "ask";
+export function agentEnv(input: { home: string; pathEnv: string; port: string | number; token: string; permissions: unknown }): Record<string, string>;
 export function gitGuardEnv(): Record<string, string>;
 export function sandboxArgs(
   options: { main: string; dir: string; home: string; nodeDir: string; toolDirs?: string[]; nodeModules: string; proxySocket?: string; modelsFile?: string; protect?: string[]; env?: Record<string, string> },

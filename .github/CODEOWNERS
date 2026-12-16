@@ -10,4 +10,7 @@
 /scripts/verify-witness.mjs @tardigrde
 /scripts/witness-from-pr.mjs @tardigrde
 /scripts/check-*.mjs @tardigrde
+/scripts/post-verdict.mjs @tardigrde
+/scripts/verdict.mjs @tardigrde
+/.github/review/ @tardigrde
 /test/manifest.json @tardigrde

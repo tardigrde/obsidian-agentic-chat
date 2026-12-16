@@ -1,8 +1,10 @@
 name: OpenCode PR review
 
-# Dogfood of tardigrde/opencode-pr-review (factory v4, B3). Advisory: it posts
-# review comments and never writes a commit status, so it cannot block a merge.
-# It runs beside the current Agent review (agent-review.yml), in parallel.
+# The CI review: two reviewers of tardigrde/opencode-pr-review, in parallel.
+# - hunter: finds bugs and proves them with commands. Its proven findings become
+#   the verdict that the required `review` gate reads (job `verdict`).
+# - design: read-only; architecture, reuse and intent. It never blocks.
+# Prompts: .github/review/. Both are read from the default branch.
 #
 # Protected mode (see the action README): the workflow file runs from `main`, the
 # key lives in the Environment `agent-review` and in a proxy that the model
@@ -10,10 +12,7 @@ name: OpenCode PR review
 # the PR. A fork PR is never reviewed automatically. The model comes from the
 # Environment variable OPENCODE_REVIEW_MODEL, so a model switch needs no PR.
 #
-# The owner wanted it to start together with CI (`requested`, 2026-12-15). The
-# action cannot do that: protected mode refuses a CI run whose conclusion is not
-# `success` (scripts/protected.mjs, v1.4.0), and a `requested` run has none. So
-# it starts when CI has finished green, in parallel with the Agent review.
+# It starts when CI has finished green: the action refuses other conclusions.
 
 on:
   workflow_run:
@@ -35,7 +34,7 @@ concurrency:
 
 jobs:
   review:
-    # NOSONAR:S8232 -- same reasoning as agent-review.yml: a manual run is matched by numeric account id, a workflow_run only for a same-repo PR (head repository id). The branch test only skips bot PRs.
+    # NOSONAR:S8232 -- the values are not trusted as identity: a manual run is matched by numeric account id, a workflow_run only for a same-repo PR (head repository id). The branch test only skips bot PRs.
     if: ${{ (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')) }} # NOSONAR:S8232 -- see the comment above
     runs-on: ubuntu-latest
     environment: agent-review
@@ -50,10 +49,18 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - id: correctness
-            focus: correctness of the change, with a failing command as proof
-          - id: tests
-            focus: does every new or changed test fail when the code it guards is broken
+          - id: hunter
+            allow-shell: "true"
+            setup-command: npm ci --ignore-scripts
+            max-steps: 90
+            timeout-seconds: 1500
+            max-findings: 10
+          - id: design
+            allow-shell: "false"
+            setup-command: ""
+            max-steps: 50
+            timeout-seconds: 900
+            max-findings: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # NOSONAR:S7631 -- the reviewer checks out PR code on purpose; the action runs it as another unix user with no key and no token (protected mode).
         with:
@@ -65,7 +72,8 @@ jobs:
         with:
           node-version: "24"
 
-      - uses: tardigrde/opencode-pr-review@f106e5fc88612679ddf8d94842da012901c50436 # v1.4.0
+      - id: review
+        uses: tardigrde/opencode-pr-review@f106e5fc88612679ddf8d94842da012901c50436 # v1.4.0
         with:
           mode: protected
           pr-number: ${{ inputs.pr }}
@@ -74,8 +82,80 @@ jobs:
           opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           reviewer-id: ${{ matrix.id }}
-          focus: ${{ matrix.focus }}
-          allow-shell: "true"
-          setup-command: npm ci --ignore-scripts
-          max-findings: 10
-          severity-threshold: medium
+          prompt-file: .github/review/${{ matrix.id }}.md
+          allow-shell: ${{ matrix.allow-shell }}
+          setup-command: ${{ matrix.setup-command }}
+          max-steps: ${{ matrix.max-steps }}
+          timeout-seconds: ${{ matrix.timeout-seconds }}
+          max-findings: ${{ matrix.max-findings }}
+          severity-threshold: low
+          # A run started by the owner reviews the same head again.
+          force: ${{ github.event_name == 'workflow_dispatch' }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.id == 'hunter' && steps.review.outputs.findings-file != ''
+        with:
+          name: hunter-findings
+          path: ${{ steps.review.outputs.findings-file }}
+
+  verdict:
+    needs: review
+    # Also after a failed reviewer: a missing hunter result must show as an error status.
+    if: ${{ !cancelled() && needs.review.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+      checks: read
+    steps:
+      - name: Which pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_PR: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
+          RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          number="$INPUT_PR"
+          [[ "$number" =~ ^[0-9]+$ ]] || { echo "no pull request for this run"; exit 1; }
+          head="${RUN_HEAD:-$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .head.sha)}"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the trusted scripts (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+
+      - name: Check out the PR head (data only, for the diff)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # NOSONAR:S7631 -- the PR code is only read by git diff here; nothing from it runs.
+        with:
+          ref: ${{ steps.pr.outputs.head }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: hunter-findings
+          path: findings
+
+      - name: Post the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+          PR_DIR: ${{ github.workspace }}/pr
+        run: |
+          export FINDINGS_FILE="$(find findings -name '*.json' 2>/dev/null | head -1)"
+          node trusted/scripts/post-verdict.mjs

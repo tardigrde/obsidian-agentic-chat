@@ -28,8 +28,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { agentEnv } from "./agent-review.mjs";
-import { delegatePermissions, gitGuardEnv, protectedPaths, SANDBOX_CONTROLS, SANDBOX_MODELS, SANDBOX_PORT, SANDBOX_PROBES, SANDBOX_SOCKET, sandboxArgs } from "./delegate-config.mjs";
+import { agentEnv, delegatePermissions, gitGuardEnv, protectedPaths, SANDBOX_CONTROLS, SANDBOX_MODELS, SANDBOX_PORT, SANDBOX_PROBES, SANDBOX_SOCKET, sandboxArgs } from "./delegate-config.mjs";
 import { createKeyProxy } from "./key-proxy.mjs";
 
 const OPENCODE_DIR = path.join(os.homedir(), ".opencode");

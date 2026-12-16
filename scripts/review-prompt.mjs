@@ -2,7 +2,7 @@
 /* eslint-disable no-console -- CLI prints the prompt. */
 /**
  * The verifier prompt, shared by the local reviewer (`scripts/delegate.sh review`)
- * and the CI reviewer (`.github/workflows/agent-review.yml`), so the two cannot
+ * and nothing else: CI uses `.github/review/`), so the two cannot
  * drift apart.
  *
  *   node scripts/review-prompt.mjs <pr> <work-dir> <head> <out-json> "<focus>" [--ci <pr-text-file>]
