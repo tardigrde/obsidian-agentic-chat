@@ -42,6 +42,21 @@ export function createWriteTool(
   memo?: ReadMemo,
   pluginsFolder?: string,
 ): PrecheckableTool<typeof WriteParameters> {
+  // The content seen at preview time, per write call. The approval card can
+  // wait while the note changes; `execute` refuses a write whose preview
+  // snapshot no longer matches. Keyed by path + proposed content (the
+  // precheck gets no call id), queued so two calls on one file each keep
+  // their own snapshot. `null` means the file did not exist at preview.
+  const previews = new Map<string, (string | null)[]>();
+  const previewKey = (path: string, content: string) => `${path}\u0000${content}`;
+  const takePreview = (path: string, content: string): { found: true; snapshot: string | null } | { found: false } => {
+    const key = previewKey(path, content);
+    const queue = previews.get(key);
+    if (!queue || queue.length === 0) return { found: false };
+    const snapshot = queue.shift() ?? null;
+    if (queue.length === 0) previews.delete(key);
+    return { found: true, snapshot };
+  };
   return {
     ...vaultToolDefinition("write"),
     precheck: (args) =>
@@ -53,10 +68,21 @@ export function createWriteTool(
         if (entry instanceof TFolder) throw new TypeError(folderInTheWay(path));
         const kind = binaryKindByExtension(path);
         if (kind) throw binaryWriteError(path, kind);
-        if (entry instanceof TFile && looksBinary(await app.vault.cachedRead(entry))) throw binaryWriteError(path, null);
+        let snapshot: string | null = null;
+        if (entry instanceof TFile) {
+          snapshot = await app.vault.cachedRead(entry);
+          if (looksBinary(snapshot)) throw binaryWriteError(path, null);
+        }
         const blocked = parentFileInTheWay(app, path);
         if (blocked) throw new Error(blocked);
         if (!entry) await refuseUnindexedFile(app, path);
+        const content = (args as { content?: unknown } | null)?.content;
+        if (typeof content === "string") {
+          const key = previewKey(path, content);
+          const queue = previews.get(key) ?? [];
+          queue.push(snapshot);
+          previews.set(key, queue);
+        }
       }),
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
@@ -67,13 +93,21 @@ export function createWriteTool(
       }
       const kind = binaryKindByExtension(path);
       if (kind) throw binaryWriteError(path, kind);
+      const preview = typeof params.content === "string" ? takePreview(path, params.content) : { found: false as const };
+      const changedSincePreview = () => {
+        // The note is not what the card previewed: let the model read it again.
+        memo?.invalidate(path);
+        return new Error(writeChangedSincePreview(path));
+      };
       if (existing instanceof TFile) {
         await app.vault.process(existing, (content) => {
           if (looksBinary(content)) throw binaryWriteError(path, null);
+          if (preview.found && preview.snapshot !== content) throw changedSincePreview();
           return params.content;
         });
       } else {
         await refuseUnindexedFile(app, path);
+        if (preview.found && preview.snapshot !== null) throw changedSincePreview();
         await app.vault.create(path, params.content);
       }
       memo?.invalidate(existing instanceof TFile ? existing.path : path);
@@ -357,5 +391,10 @@ async function refuseUnindexedFile(app: App, path: string): Promise<void> {
 
 function folderInTheWay(path: string): string {
   return `Cannot write file because a folder exists at ${path}.`;
+}
+
+/** The one text for a write refused because the file changed after the preview. It names no file text. */
+function writeChangedSincePreview(path: string): string {
+  return `The file ${path} changed since the approval preview. Read the file again, then retry the write.`;
 }
 

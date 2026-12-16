@@ -1078,5 +1078,14 @@
     "old": "    if (next !== rules) {",
     "new": "    if (next === null) {",
     "fix": "G6 ignored paths (next PR)"
+  },
+  {
+    "id": "WRITE-intervening-edit-overwritten",
+    "claim": "NONE",
+    "bug": "A write overwrites edits that landed while its approval card waited (A02-M3, A04-M1, A08-M3).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "          if (preview.found && preview.snapshot !== content) throw changedSincePreview();\n",
+    "new": "",
+    "fix": "G6a write after an edit (A02-M3)"
   }
 ]

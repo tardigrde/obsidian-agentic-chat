@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import { FakeVault } from "../../helpers/fake-vault";
 import { createWriteTool } from "../../../src/tools/vault/write-tools";
+import { ReadMemo } from "../../../src/vault/read-memo";
 
 /**
  * M3: a `write` approval card previews against a snapshot. If the note changes
@@ -11,7 +12,7 @@ import { createWriteTool } from "../../../src/tools/vault/write-tools";
  * situation (write-tools.ts execute for edit); `write` must not lose the data.
  */
 describe("M3: write after an intervening edit", () => {
-  it.fails("A02-M3: does not overwrite edits that landed after the preview snapshot", async () => {
+  it("A02-M3: does not overwrite edits that landed after the preview snapshot", async () => {
     const vault = new FakeVault();
     await vault.createFolder("Notes");
     const file = await vault.create("Notes/Note.md", "v1 snapshot text");
@@ -24,6 +25,97 @@ describe("M3: write after an intervening edit", () => {
     await vault.modify(file, "user intervening edit");
 
     await expect(tool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow();
+    expect(vault.contentOf("Notes/Note.md")).toBe("user intervening edit");
+  });
+
+  it("A02-M3: the refusal tells the model to read again and invalidates the read memo", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/Note.md", "v1 snapshot text");
+    const app = { vault } as unknown as App;
+    const memo = new ReadMemo();
+    const invalidated = vi.spyOn(memo, "invalidate");
+    const tool = createWriteTool(app, () => false, memo);
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await vault.modify(file, "user intervening edit");
+
+    await expect(tool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
+      /changed since the approval preview\. Read the file again/,
+    );
+    expect(invalidated).toHaveBeenCalledWith("Notes/Note.md");
+  });
+
+  it("A02-M3: two calls on one file keep their own preview snapshots", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    await vault.create("Notes/Note.md", "v1 snapshot text");
+    const app = { vault } as unknown as App;
+    const tool = createWriteTool(app, () => false);
+    await tool.precheck?.({ path: "Notes/Note.md", content: "first write" });
+    await tool.precheck?.({ path: "Notes/Note.md", content: "second write" });
+
+    await tool.execute("call-1", { path: "Notes/Note.md", content: "first write" });
+    expect(vault.contentOf("Notes/Note.md")).toBe("first write");
+
+    // The second preview saw "v1 snapshot text"; the file now holds the first write.
+    await expect(tool.execute("call-2", { path: "Notes/Note.md", content: "second write" })).rejects.toThrow(
+      /changed since the approval preview/,
+    );
+    expect(vault.contentOf("Notes/Note.md")).toBe("first write");
+  });
+
+  it("A02-M3: a file created between preview and write is not overwritten", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    const app = { vault } as unknown as App;
+    const tool = createWriteTool(app, () => false);
+    await tool.precheck?.({ path: "Notes/New.md", content: "agent replacement" });
+    await vault.create("Notes/New.md", "user created it");
+
+    await expect(tool.execute("call-1", { path: "Notes/New.md", content: "agent replacement" })).rejects.toThrow(
+      /changed since the approval preview/,
+    );
+    expect(vault.contentOf("Notes/New.md")).toBe("user created it");
+  });
+
+  it("A02-M3: a file deleted between preview and write is not recreated silently", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/Note.md", "v1 snapshot text");
+    const app = { vault } as unknown as App;
+    const tool = createWriteTool(app, () => false);
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await vault.trash(file);
+
+    await expect(tool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
+      /changed since the approval preview/,
+    );
+    expect(vault.contentOf("Notes/Note.md")).toBeUndefined();
+  });
+
+  it("A02-M3: a call with no preview (auto-allow) still writes", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    await vault.create("Notes/Note.md", "v1 snapshot text");
+    const app = { vault } as unknown as App;
+    const tool = createWriteTool(app, () => false);
+
+    await tool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" });
+    expect(vault.contentOf("Notes/Note.md")).toBe("agent replacement");
+  });
+
+  it("A02-M3: a child tool instance refuses the same way", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/Note.md", "v1 snapshot text");
+    const app = { vault } as unknown as App;
+    const childTool = createWriteTool(app, () => false);
+    await childTool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await vault.modify(file, "user intervening edit");
+
+    await expect(childTool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
+      /changed since the approval preview/,
+    );
     expect(vault.contentOf("Notes/Note.md")).toBe("user intervening edit");
   });
 });
