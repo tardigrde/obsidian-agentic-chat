@@ -64,4 +64,10 @@ describe("hunt M10: index-empty folder with disk-only contents", () => {
     const reason = await precheckOf(makeApp({ folders: [], files: [] }))?.({ path: "Notes" });
     expect(reason).toBeNull();
   });
+
+  it("A05-M10: a plain delete refuses the same folder at execute time too", async () => {
+    const app = makeApp({ folders: [], files: ["Notes/.hidden"] });
+    const del = createVaultTools(app, () => false, new ReadMemo()).find((tool) => tool.name === "delete");
+    await expect(del!.execute("call-1", { path: "Notes" } as never)).rejects.toThrow(/Folder not empty/);
+  });
 });
