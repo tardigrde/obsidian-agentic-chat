@@ -48,20 +48,22 @@ describe("M3: write after an intervening edit", () => {
   it("A02-M3: two calls on one file keep their own preview snapshots", async () => {
     const vault = new FakeVault();
     await vault.createFolder("Notes");
-    await vault.create("Notes/Note.md", "v1 snapshot text");
+    const file = await vault.create("Notes/Note.md", "v1 snapshot text");
     const app = { vault } as unknown as App;
     const tool = createWriteTool(app, () => false);
-    await tool.precheck?.({ path: "Notes/Note.md", content: "first write" }, "call-1");
-    await tool.precheck?.({ path: "Notes/Note.md", content: "second write" }, "call-2");
+    // Same path and content for both calls: only the call id separates them.
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
+    await vault.modify(file, "user intervening edit");
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-2");
 
-    await tool.execute("call-1", { path: "Notes/Note.md", content: "first write" });
-    expect(vault.contentOf("Notes/Note.md")).toBe("first write");
+    // call-2 previewed the user's edit and runs first: it must use its own snapshot.
+    await tool.execute("call-2", { path: "Notes/Note.md", content: "agent replacement" });
+    expect(vault.contentOf("Notes/Note.md")).toBe("agent replacement");
 
-    // The second preview saw "v1 snapshot text"; the file now holds the first write.
-    await expect(tool.execute("call-2", { path: "Notes/Note.md", content: "second write" })).rejects.toThrow(
+    // call-1 previewed the old text: it must refuse, not consume call-2's snapshot.
+    await expect(tool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
       /changed since the approval preview/,
     );
-    expect(vault.contentOf("Notes/Note.md")).toBe("first write");
   });
 
   it("A02-M3: a file created between preview and write is not overwritten", async () => {

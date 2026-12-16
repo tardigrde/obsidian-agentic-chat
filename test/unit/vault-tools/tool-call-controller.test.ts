@@ -784,6 +784,25 @@ describe("AgentToolCallController", () => {
 });
 
 describe("write preview lifecycle (A02-M3)", () => {
+  it("hands the precheck the id execute will receive, even under a child namespace", async () => {
+    const seen: (string | undefined)[] = [];
+    const tool = {
+      name: "write",
+      label: "Write file",
+      precheck: (_args: unknown, callId?: string) => {
+        seen.push(callId);
+        return null;
+      },
+    } as unknown as AgentTool;
+    const { controller } = makeController({ tools: [tool] });
+    await controller.beforeToolCall({
+      toolCall: { id: "child-1:call-1", name: "write" },
+      args: { path: "A.md", content: "x" },
+      originToolCallId: "call-1",
+    });
+    expect(seen).toEqual(["call-1"]);
+  });
+
   it("a card denial discards the preview, so the approved retry of the same write runs", async () => {
     const { app, vault } = vaultBackedApp();
     await vault.create("A.md", "v1");
