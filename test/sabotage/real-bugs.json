@@ -942,7 +942,7 @@
     "path": "src/tools/vault/adapter-trash.ts",
     "old": "    stopIfAborted(signal, bypassed);\n    if (child instanceof TFolder)",
     "new": "    if (child instanceof TFolder)",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "STOP-rename-ignores-signal",
@@ -951,7 +951,7 @@
     "path": "src/tools/vault/write-tools.ts",
     "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = check(params);",
     "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = check(params);",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "STOP-import-writes-after-stop",
@@ -960,7 +960,7 @@
     "path": "src/tools/document-tools.ts",
     "old": "      throwIfAborted(signal);\n      // Bound explicitly",
     "new": "      // Bound explicitly",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "CHILD-no-loop-guard",
@@ -969,7 +969,7 @@
     "path": "src/agent/subagent-runtime.ts",
     "old": "      finishTurn: (turn) => guardForChild(child).finishTurn(turn),\n",
     "new": "",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "CHILD-cut-off-reports-done",
@@ -978,7 +978,7 @@
     "path": "src/tools/subagent-cut-off.ts",
     "old": "last?.stopReason === \"length\"",
     "new": "last?.stopReason === \"length-never\"",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "CHILD-guard-notice-ignored",
@@ -987,7 +987,7 @@
     "path": "src/tools/subagent-cut-off.ts",
     "old": "  if (notice) return notice;\n",
     "new": "",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "CHILD-guard-streak-kept",
@@ -996,7 +996,7 @@
     "path": "src/agent/loop-guard.ts",
     "old": "  guard?.reset();\n  return notice;",
     "new": "  return notice;",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "STOP-delete-gate-no-recheck",
@@ -1005,7 +1005,7 @@
     "path": "src/tools/vault/write-tools.ts",
     "old": "      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);\n      throwIfAborted(signal);\n",
     "new": "      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);\n",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "STOP-rename-no-recheck",
@@ -1014,7 +1014,7 @@
     "path": "src/tools/vault/write-tools.ts",
     "old": "      await ensureVaultParentFolder(app, newPath);\n      throwIfAborted(signal);\n",
     "new": "      await ensureVaultParentFolder(app, newPath);\n",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   },
   {
     "id": "STOP-delete-last-folder-step",
@@ -1023,6 +1023,6 @@
     "path": "src/tools/vault/adapter-trash.ts",
     "old": "  stopIfAborted(signal, bypassed);\n  await step(folder);",
     "new": "  await step(folder);",
-    "fix": "G6 stop fixes (#699)"
+    "fix": "G6 stop fixes (#700)"
   }
 ]
