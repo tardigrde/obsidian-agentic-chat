@@ -786,8 +786,9 @@ describe("AgentToolCallController", () => {
 describe("write preview lifecycle (A02-M3)", () => {
   it("a card denial discards the preview, so the approved retry of the same write runs", async () => {
     const { app, vault } = vaultBackedApp();
-    const file = await vault.create("A.md", "v1");
-    const tool = createWriteTool(app, () => false);
+    await vault.create("A.md", "v1");
+    const previews = new Map<string, string | null>();
+    const tool = createWriteTool(app, () => false, undefined, undefined, previews);
     const choices: UserApprovalChoice[] = [{ approved: false, remember: false }, { approved: true, remember: false }];
     const { controller } = makeController({
       app,
@@ -799,13 +800,12 @@ describe("write preview lifecycle (A02-M3)", () => {
 
     const denied = await controller.beforeToolCall({ toolCall: { id: "c1", name: "write" }, args });
     expect(denied).toMatchObject({ block: true });
+    // The denial discarded c1's recorded preview; nothing lingers in the store.
+    expect(previews.size).toBe(0);
 
-    await vault.modify(file, "user edit");
     const allowed = await controller.beforeToolCall({ toolCall: { id: "c2", name: "write" }, args });
     expect(allowed).toBeUndefined();
-
-    // Without the discard, execute would consume the denied call's stale
-    // "v1" snapshot and refuse a write the user just approved against "user edit".
+    expect(previews.size).toBe(1);
     await tool.execute("c2", args);
     expect(vault.contentOf("A.md")).toBe("agent text");
   });
