@@ -148,8 +148,8 @@
     "fix": "wt/hunt-fix-data",
     "bug": "write overwrites a known binary file (img.png) with text, corrupting it in place with no undo",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "      const kind = binaryKindByExtension(path);\n      if (kind) throw binaryWriteError(path, kind);\n      if (existing instanceof TFile) {",
-    "new": "      if (existing instanceof TFile) {"
+    "old": "      const kind = binaryKindByExtension(path);\n      if (kind) throw binaryWriteError(path, kind);\n",
+    "new": ""
   },
   {
     "id": "UNDO-rename-clobbers-new-file",

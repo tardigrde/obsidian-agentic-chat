@@ -40,6 +40,9 @@ fooled.
 
 - Read the approval card before you allow a change, above all after reading
   content from other people.
+- If you edit a note while its write approval card waits, the write is
+  refused when you allow it. Your edit stays. The agent reads the note
+  again and proposes a new change.
 - Calls that run without a question can send data out: with **Web access** on, a
   fooled model can put note text into a search query or URL. Turn web access and
   MCP off when unused, or set the web tools to **ask**.

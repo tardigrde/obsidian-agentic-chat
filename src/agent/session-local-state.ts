@@ -1,4 +1,5 @@
 import type { Usage } from "@earendil-works/pi-ai";
+import type { WritePreviewStore } from "../tools/vault/shared";
 import { ReadMemo } from "../vault/read-memo";
 import { addUsage, emptyUsage } from "./usage";
 import { errorMessage } from "../utils/errors";
@@ -6,6 +7,12 @@ import { errorMessage } from "../utils/errors";
 export class AgentSessionLocalState {
   /** De-dupes repeat `read` calls so re-reading can't double a file into the context window. */
   readonly readMemo = new ReadMemo();
+  /**
+   * `write` preview snapshots, shared by every tool instance of this service
+   * (parent and children): a child's precheck runs on the parent's tools
+   * while the child executes its own, so one store must serve both.
+   */
+  readonly writePreviews: WritePreviewStore = new Map();
 
   private errorMessage: string | undefined;
   /**
@@ -56,6 +63,7 @@ export class AgentSessionLocalState {
   reset(): void {
     this.childUsage.clear();
     this.readMemo.clear();
+    this.writePreviews.clear();
     this.errorMessage = undefined;
   }
 }

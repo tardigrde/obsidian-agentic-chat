@@ -26,6 +26,7 @@ import { type IgnoreMatcher } from "../vault/ignore";
 import { createPrivateMatcher, isUnindexablePath, noteMetadataFromCache, type PrivateMatcher } from "../vault/private-rules";
 import { findVaultFile } from "../vault/path-lookup";
 import type { ReadMemo } from "../vault/read-memo";
+import type { WritePreviewStore } from "../tools/vault/shared";
 import { formatInstructionsOverlay, loadVaultInstructions } from "./instructions";
 import {
   type Subagent,
@@ -233,6 +234,8 @@ export interface BuildAgentParentToolsOptions {
   mode: AgentMode;
   resources: AgentRuntimeResources;
   readMemo: ReadMemo;
+  /** Shared `write` preview snapshots for every tool instance of the service. */
+  writePreviews?: WritePreviewStore;
   webFetch: WebFetcher;
   /** Binary fetcher for `download_file`; production uses Obsidian's `requestUrl`. Tests inject one. */
   webDownload?: WebBinaryFetcher;
@@ -260,7 +263,7 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
   const loaded = options.loadedTools ?? new LoadedToolSet();
   const artifactTool = createArtifactTool(options.artifactStore);
   const built = [
-    ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo, options.settings.plugins.folder),
+    ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo, options.settings.plugins.folder, options.writePreviews),
     ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, {
       app: options.app,
       isIgnored: options.resources.ignoreMatcher,
