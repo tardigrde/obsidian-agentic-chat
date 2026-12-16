@@ -70,6 +70,7 @@ describe("opencode-pr-review workflow", () => {
     expect(job.environment).toBe("agent-review");
     expect(job.steps[2].with?.["opencode-api-key"]).toBe("${{ secrets.OPENCODE_API_KEY }}");
     expect(job.steps[2].with?.model).toBe("${{ vars.OPENCODE_REVIEW_MODEL }}");
+    expect(job.steps[2].with?.["proxy-upstream"]).toBe("${{ vars.OPENCODE_REVIEW_UPSTREAM }}");
   });
 
   it("gives the model job no status write, and only the verdict job can set the status", () => {
@@ -111,6 +112,7 @@ describe("opencode-pr-review workflow", () => {
           "pr-number": "${{ inputs.pr }}",
           "allowed-dispatchers": "${{ github.repository_owner_id }}",
           model: "${{ vars.OPENCODE_REVIEW_MODEL }}",
+          "proxy-upstream": "${{ vars.OPENCODE_REVIEW_UPSTREAM }}",
           "opencode-api-key": "${{ secrets.OPENCODE_API_KEY }}",
           "github-token": "${{ secrets.GITHUB_TOKEN }}",
           "reviewer-id": "${{ matrix.id }}",

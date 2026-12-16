@@ -11,6 +11,8 @@ name: OpenCode PR review
 # process cannot read, and the model runs as another unix user in its own copy of
 # the PR. A fork PR is never reviewed automatically. The model comes from the
 # Environment variable OPENCODE_REVIEW_MODEL, so a model switch needs no PR.
+# OPENCODE_REVIEW_UPSTREAM names the endpoint for a model outside OpenCode Go
+# (the free models: https://opencode.ai/inference/openai/v1). Empty means Go.
 #
 # It starts when CI has finished green: the action refuses other conclusions.
 
@@ -79,6 +81,7 @@ jobs:
           pr-number: ${{ inputs.pr }}
           allowed-dispatchers: ${{ github.repository_owner_id }}
           model: ${{ vars.OPENCODE_REVIEW_MODEL }}
+          proxy-upstream: ${{ vars.OPENCODE_REVIEW_UPSTREAM }}
           opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           reviewer-id: ${{ matrix.id }}
