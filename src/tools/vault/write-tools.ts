@@ -202,6 +202,7 @@ export function createRenameTool(
       throwIfAborted(signal);
       const { path, file, newPath } = check(params);
       await ensureVaultParentFolder(app, newPath);
+      throwIfAborted(signal);
       await renameVaultEntry(app, file, newPath);
       memo?.invalidate(path);
       memo?.invalidate(newPath);
@@ -248,6 +249,7 @@ export function createDeleteTool(
       const canonicalPath = entry?.path ?? path;
       // Also without `recursive`: a folder the index calls empty can hold dot-files.
       await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);
+      throwIfAborted(signal);
       const indexed = entry ? await deleteIndexedEntry(app, entry, canonicalPath, recursive, memo, signal) : null;
       return indexed ?? deleteStaleEntry(app, path, recursive, memo);
     },

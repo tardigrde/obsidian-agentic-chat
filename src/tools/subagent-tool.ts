@@ -1,5 +1,5 @@
 import { type Agent, type AgentEvent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { cutOffError } from "./subagent-cut-off";
+import { childEndedEarlyError } from "./subagent-cut-off";
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
@@ -627,7 +627,7 @@ async function runSingleChild(
     if (usage) status.usage = toChildUsage(usage);
   }
 
-  const error = child.state.errorMessage ?? cutOffError(child.state.messages.slice(firstMessage));
+  const error = child.state.errorMessage ?? childEndedEarlyError(child, child.state.messages.slice(firstMessage));
   // Settle precedence: an explicit stop beats a clean finish — a stopped child
   // must never settle as a green-check "done". It settles as "aborted" (a
   // normal result, no re-dispatch pressure) rather than "error" (which throws

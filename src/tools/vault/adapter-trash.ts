@@ -1,5 +1,4 @@
 import { TFolder, type App, type TAbstractFile } from "obsidian";
-import { throwIfAborted } from "../../utils/async";
 import { errorMessage } from "../../utils/errors";
 
 export async function adapterPathExists(adapter: App["vault"]["adapter"], path: string): Promise<boolean> {
@@ -118,6 +117,12 @@ export function recursiveDeletionMessage(path: string, bypassed: readonly string
   return `Deleted ${path}. These bypassed the trash and are gone for good: ${shown}${more}.`;
 }
 
+/** Stop between entries; the error names what already went without the trash, as a failure part way does. */
+function stopIfAborted(signal: AbortSignal | undefined, bypassed: readonly string[]): void {
+  if (!signal?.aborted) return;
+  throw new Error(bypassed.length > 0 ? `Aborted. Already deleted without trash: ${bypassed.join(", ")}.` : "Aborted.");
+}
+
 /**
  * Collects every path that bypassed the trash. A failure part way through
  * names them: a recursive delete has no per-file undo, so the user must know
@@ -134,11 +139,11 @@ async function trashTreeInto(app: App, folder: TFolder, bypassed: string[], sign
   };
   for (const child of [...folder.children]) {
     // Stop ends the run: do not start the next entry once the signal is aborted.
-    throwIfAborted(signal);
+    stopIfAborted(signal, bypassed);
     if (child instanceof TFolder) await trashTreeInto(app, child, bypassed, signal);
     else await step(child);
   }
-  throwIfAborted(signal);
+  stopIfAborted(signal, bypassed);
   await step(folder);
 }
 

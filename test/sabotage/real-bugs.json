@@ -979,5 +979,50 @@
     "old": "last?.stopReason === \"length\"",
     "new": "last?.stopReason === \"length-never\"",
     "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "CHILD-guard-notice-ignored",
+    "claim": "NONE",
+    "bug": "A child the loop guard ended settles as done with no output (A07-M9).",
+    "path": "src/tools/subagent-cut-off.ts",
+    "old": "  if (notice) return notice;\n",
+    "new": "",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "CHILD-guard-streak-kept",
+    "claim": "NONE",
+    "bug": "A continued child keeps the streak of its earlier run (A07-M9).",
+    "path": "src/agent/loop-guard.ts",
+    "old": "  guard?.reset();\n  return notice;",
+    "new": "  return notice;",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-delete-gate-no-recheck",
+    "claim": "NONE",
+    "bug": "A delete trashes after Stop landed during the tree check (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);\n      throwIfAborted(signal);\n",
+    "new": "      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);\n",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-rename-no-recheck",
+    "claim": "NONE",
+    "bug": "A rename moves the note after Stop landed while its folder was made (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      await ensureVaultParentFolder(app, newPath);\n      throwIfAborted(signal);\n",
+    "new": "      await ensureVaultParentFolder(app, newPath);\n",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-delete-last-folder-step",
+    "claim": "NONE",
+    "bug": "A recursive delete trashes the folder itself after Stop (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "  stopIfAborted(signal, bypassed);\n  await step(folder);",
+    "new": "  await step(folder);",
+    "fix": "G6 stop fixes (#699)"
   }
 ]
