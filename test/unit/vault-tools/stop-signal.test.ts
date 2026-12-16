@@ -145,4 +145,35 @@ describe("A08-M1 Stop reaches every delete and rename step", () => {
     await expect(tool.execute("r", { path: "Note.md", newPath: "Sub/Moved.md" }, controller.signal)).rejects.toThrow(/abort/i);
     expect(renamed).toEqual([]);
   });
+
+  it("a rename that is already aborted creates no folder", async () => {
+    const file = new TFile();
+    file.path = "Note.md";
+    file.name = "Note.md";
+    const created: string[] = [];
+    const controller = new AbortController();
+    controller.abort();
+    const app = {
+      vault: {
+        getAbstractFileByPath: (path: string) => (path === "Note.md" ? file : null),
+        getFileByPath: (path: string) => (path === "Note.md" ? file : null),
+        getFolderByPath: () => null,
+        getAllLoadedFiles: () => [file],
+        getFiles: () => [file],
+        getConfig: () => false,
+        setConfig: () => undefined,
+        createFolder: async (path: string) => void created.push(path),
+        adapter: {
+          exists: async () => false,
+          list: async () => {
+            throw new Error("no such folder");
+          },
+        },
+      },
+      fileManager: { renameFile: async () => undefined },
+    } as unknown as App;
+    const tool = createRenameTool(app, () => false);
+    await expect(tool.execute("r", { path: "Note.md", newPath: "Sub/Moved.md" }, controller.signal)).rejects.toThrow(/abort/i);
+    expect(created).toEqual([]);
+  });
 });
