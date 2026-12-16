@@ -1,5 +1,5 @@
 import { clearMcpPerToolApprovals, type ApprovalPolicy, type ApprovalSettings } from "../agent/approval";
-import { mcpCredentialResourceChanged } from "../settings-mcp-state";
+import { mcpCredentialResourceChanged } from "./url";
 import { mcpServerStateFromServer, type McpServerSettings, type McpServerState } from "./settings";
 
 /** Client-owned MCP state must not survive a server move: tokens, credentials, tools, OAuth. */

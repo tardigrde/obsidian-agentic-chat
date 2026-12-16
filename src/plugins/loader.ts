@@ -8,7 +8,7 @@ import {
   type McpServerState,
 } from "../mcp/settings";
 import { clearAuthForUrlChange } from "../mcp/server-state";
-import { mcpCredentialResourceChanged } from "../settings-mcp-state";
+import { mcpCredentialResourceChanged } from "../mcp/url";
 import { parseSkillMarkdown } from "../skills/skill-format";
 import { sha256Hex } from "../utils/sha256";
 import {
