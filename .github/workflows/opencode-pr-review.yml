@@ -73,7 +73,7 @@ jobs:
           node-version: "24"
 
       - id: review
-        uses: tardigrde/opencode-pr-review@f106e5fc88612679ddf8d94842da012901c50436 # v1.4.0
+        uses: tardigrde/opencode-pr-review@bfd47b1607d726de8a9c7f846af6db900c1259d7 # v1.5.0
         with:
           mode: protected
           pr-number: ${{ inputs.pr }}

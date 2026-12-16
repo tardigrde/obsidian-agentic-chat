@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- CLI prints the prompt. */
 /**
- * The verifier prompt, shared by the local reviewer (`scripts/delegate.sh review`)
- * and nothing else: CI uses `.github/review/`), so the two cannot
- * drift apart.
+ * The verifier prompt of the local reviewer (`scripts/delegate.sh review`).
+ * CI does not use it: its prompts are in `.github/review/`.
  *
  *   node scripts/review-prompt.mjs <pr> <work-dir> <head> <out-json> "<focus>" [--ci <pr-text-file>]
  *
