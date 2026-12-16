@@ -84,6 +84,96 @@ describe("A08-M1 Stop reaches every delete and rename step", () => {
     expect(trashed).toEqual(["Full/A.md"]);
   });
 
+  it("the abort error lists every file already gone, and no list when the trash was used", async () => {
+    const run = async (trashOption: string) => {
+      const { files, folders } = folderWithFiles();
+      const controller = new AbortController();
+      const app = deleteApp(files, folders, [], (entry) => {
+        if (entry.path === "Full/B.md") controller.abort();
+      }, {}, trashOption);
+      const tool = createDeleteTool(app, () => false);
+      return tool.execute("d", { path: "Full", recursive: true }, controller.signal).then(
+        () => "resolved",
+        (error: Error) => error.message,
+      );
+    };
+    expect(await run("none")).toBe("Aborted. Already deleted without trash: Full/A.md, Full/B.md.");
+    expect(await run("system")).toBe("Aborted.");
+  });
+
+  it("Stop while a stale folder is inspected trashes nothing", async () => {
+    const controller = new AbortController();
+    const removed: string[] = [];
+    let stats = 0;
+    const app = {
+      vault: {
+        getAbstractFileByPath: () => null,
+        getFileByPath: () => null,
+        getAllLoadedFiles: () => [],
+        getFiles: () => [],
+        getConfig: () => "system",
+        adapter: {
+          exists: async () => true,
+          // 1st stat: the tree check; 2nd: the stale delete's own inspection.
+          stat: async () => {
+            stats += 1;
+            if (stats === 2) controller.abort();
+            return { type: "file" };
+          },
+          list: async () => ({ files: [], folders: [] }),
+          trashSystem: async (path: string) => void removed.push(path),
+          trashLocal: async (path: string) => void removed.push(path),
+          remove: async (path: string) => void removed.push(path),
+        },
+      },
+    } as unknown as App;
+    const tool = createDeleteTool(app, () => false);
+    await expect(tool.execute("d", { path: ".stale/Old.md" }, controller.signal)).rejects.toThrow(/abort/i);
+    expect(removed).toEqual([]);
+  });
+
+  it("a rename that waits behind another rename does not run after Stop", async () => {
+    const make = (name: string) => {
+      const file = new TFile();
+      file.path = name;
+      file.name = name;
+      return file;
+    };
+    const first = make("First.md");
+    const second = make("Second.md");
+    const renamed: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const app = {
+      vault: {
+        getAbstractFileByPath: (path: string) => [first, second].find((f) => f.path === path) ?? null,
+        getFileByPath: (path: string) => [first, second].find((f) => f.path === path) ?? null,
+        getFolderByPath: () => null,
+        getAllLoadedFiles: () => [first, second],
+        getFiles: () => [first, second],
+        getConfig: () => true,
+        setConfig: () => undefined,
+        adapter: { exists: async () => true, list: async () => ({ files: [], folders: [] }) },
+      },
+      fileManager: {
+        renameFile: async (file: TFile, newPath: string) => {
+          if (file === first) await gate;
+          renamed.push(newPath);
+        },
+      },
+    } as unknown as App;
+    const tool = createRenameTool(app, () => false);
+    const controller = new AbortController();
+    const one = tool.execute("r1", { path: "First.md", newPath: "A.md" }, new AbortController().signal);
+    const two = tool.execute("r2", { path: "Second.md", newPath: "B.md" }, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort();
+    release();
+    await one;
+    await expect(two).rejects.toThrow(/abort/i);
+    expect(renamed).toEqual(["A.md"]);
+  });
+
   it("Stop while the last file is being trashed leaves the folder alone", async () => {
     const { files, folders } = folderWithFiles();
     const trashed: string[] = [];

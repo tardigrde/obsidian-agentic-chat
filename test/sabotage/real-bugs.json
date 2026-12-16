@@ -1051,5 +1051,32 @@
     "old": "  holder[CHILD_GUARD] ??= new AgentLoopGuard();\n  return holder[CHILD_GUARD];",
     "new": "  SHARED_GUARD[CHILD_GUARD] ??= new AgentLoopGuard();\n  return SHARED_GUARD[CHILD_GUARD];\n}\nconst SHARED_GUARD: GuardedChild = {};\nfunction unusedPerChild(holder: GuardedChild): AgentLoopGuard {\n  return holder[CHILD_GUARD] as AgentLoopGuard;",
     "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-queued-rename-runs",
+    "claim": "NONE",
+    "bug": "A rename that waited behind another one still runs after Stop (A08-M1).",
+    "path": "src/vault/rename.ts",
+    "old": "    // Stop may land while this rename waits behind another one.\n    throwIfAborted(signal);\n",
+    "new": "",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-stale-delete-after-inspect",
+    "claim": "NONE",
+    "bug": "A stale-folder delete trashes after Stop landed while it was inspected (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "  const target = await inspectAdapterTarget(adapter, path);\n  throwIfAborted(signal);\n",
+    "new": "  const target = await inspectAdapterTarget(adapter, path);\n",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-abort-names-one-file",
+    "claim": "NONE",
+    "bug": "A Stop part way through a permanent delete names only one of the files already gone (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "${bypassed.join(\", \")}",
+    "new": "${bypassed.slice(0, 1).join(\", \")}",
+    "fix": "G6 stop fixes (#699)"
   }
 ]

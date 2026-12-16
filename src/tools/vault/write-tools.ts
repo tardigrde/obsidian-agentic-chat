@@ -203,7 +203,7 @@ export function createRenameTool(
       const { path, file, newPath } = check(params);
       await ensureVaultParentFolder(app, newPath);
       throwIfAborted(signal);
-      await renameVaultEntry(app, file, newPath);
+      await renameVaultEntry(app, file, newPath, signal);
       memo?.invalidate(path);
       memo?.invalidate(newPath);
       return textResult(`Renamed ${path} to ${newPath}.`, { path, newPath });
@@ -251,7 +251,7 @@ export function createDeleteTool(
       await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);
       throwIfAborted(signal);
       const indexed = entry ? await deleteIndexedEntry(app, entry, canonicalPath, recursive, memo, signal) : null;
-      return indexed ?? deleteStaleEntry(app, path, recursive, memo);
+      return indexed ?? deleteStaleEntry(app, path, recursive, memo, signal);
     },
   };
 }
@@ -308,10 +308,12 @@ async function deleteStaleEntry(
   path: string,
   recursive: boolean,
   memo: ReadMemo | undefined,
+  signal?: AbortSignal,
 ): Promise<AgentToolResult<Record<string, unknown>>> {
   const adapter = app.vault.adapter;
   if (!(await adapterPathExists(adapter, path))) throw new Error(`File or folder not found: ${path}`);
   const target = await inspectAdapterTarget(adapter, path);
+  throwIfAborted(signal);
   if (target.isFolder) {
     if (target.childCount > 0 && !recursive) {
       throw new Error(folderNotEmpty(path, target.childCount));
