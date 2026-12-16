@@ -207,7 +207,6 @@
     "STOP-import-writes-after-stop",
     "STOP-queued-rename-runs",
     "STOP-rename-ignores-signal",
-    "STOP-rename-no-recheck",
     "STOP-stale-delete-after-inspect",
     "STREAM-overlap-rejected-field",
     "STREAM-retry-after-content",

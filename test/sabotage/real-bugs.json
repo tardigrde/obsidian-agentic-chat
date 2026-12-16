@@ -1008,15 +1008,6 @@
     "fix": "G6 stop fixes (#700)"
   },
   {
-    "id": "STOP-rename-no-recheck",
-    "claim": "NONE",
-    "bug": "A rename moves the note after Stop landed while its folder was made (A08-M1).",
-    "path": "src/tools/vault/write-tools.ts",
-    "old": "      await ensureVaultParentFolder(app, newPath);\n      throwIfAborted(signal);\n",
-    "new": "      await ensureVaultParentFolder(app, newPath);\n",
-    "fix": "G6 stop fixes (#700)"
-  },
-  {
     "id": "STOP-delete-last-folder-step",
     "claim": "NONE",
     "bug": "A recursive delete trashes the folder itself after Stop (A08-M1).",

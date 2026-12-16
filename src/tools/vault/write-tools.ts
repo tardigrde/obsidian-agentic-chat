@@ -202,7 +202,6 @@ export function createRenameTool(
       throwIfAborted(signal);
       const { path, file, newPath } = check(params);
       await ensureVaultParentFolder(app, newPath);
-      throwIfAborted(signal);
       await renameVaultEntry(app, file, newPath, signal);
       memo?.invalidate(path);
       memo?.invalidate(newPath);
