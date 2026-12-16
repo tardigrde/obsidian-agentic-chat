@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
+import { mcpCredentialResourceChanged, mcpCredentialResourceState } from "../../../src/mcp/url";
 import {
   formatMcpAuthType,
   formatMcpServerSummary,
   formatMcpToolApprovalDescription,
   formatMcpToolSample,
   isSoleServerPackage,
-  mcpCredentialResourceChanged,
-  mcpCredentialResourceState,
   mcpKnownToolLocalName,
   mcpSecretIds,
   mcpTestButtonState,
@@ -83,6 +82,9 @@ describe("MCP settings state helpers", () => {
     });
     expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp?tools=b")).toBe(false);
     expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp", "https://other.example.com/mcp")).toBe(true);
+    // Loopback http is a supported endpoint and a real resource: a port change is a move.
+    expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:4000/mcp")).toBe(true);
+    expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:3000/mcp/")).toBe(false);
     expect(mcpSecretIds(server)).toEqual([
       "agentic-chat-mcp-docs-auth-header-value",
       "agentic-chat-mcp-docs-oauth-client-secret",

@@ -103,5 +103,3 @@ export function mcpSecretIds(server: McpServerSettings): string[] {
 export function mcpKnownToolLocalName(server: McpServerSettings, tool: McpKnownToolSettings): string {
   return tool.localName || localMcpToolName(server.id, tool.name);
 }
-// The URL-identity rule lives in mcp/ (one owner); re-exported for existing importers.
-export { mcpCredentialResourceChanged, mcpCredentialResourceState } from "./mcp/url";

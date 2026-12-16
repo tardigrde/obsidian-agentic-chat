@@ -134,7 +134,12 @@ export async function loadAgentRuntimeResources(
   const pluginServers = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.mcpServers);
   // Persist what a moved endpoint loses before the first approval check: the gate
   // reads the saved state, so a stale Allow would outlive the move (A05-M4).
-  if (reconcileMovedMcpServers(settings, pluginServers)) await onSettingsChanged?.();
+  if (reconcileMovedMcpServers(settings, pluginServers)) {
+    // A failed save must not fail the load: the in-memory clear already protects this session.
+    await Promise.resolve(onSettingsChanged?.()).catch((error: unknown) => {
+      console.warn("Agentic chat: could not save the reconciled MCP server state", error);
+    });
+  }
   const mcpServers = resolveMcpServers(settings, pluginServers);
   // Plugin servers are runtime copies: their shape comes from mcp.json and their
   // auth state comes from settings.plugins.mcpState. A refresh or challenge

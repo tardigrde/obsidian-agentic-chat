@@ -28,9 +28,9 @@ import {
 import { endMcpOAuthProgress, handleMcpOAuthProgress } from "../../../src/settings-mcp-section";
 import {
   mcpAuthProblem,
-  mcpCredentialResourceChanged,
   mcpTestButtonState,
 } from "../../../src/settings-mcp-state";
+import { mcpCredentialResourceChanged } from "../../../src/mcp/url";
 import pastDefaultPrompts from "../../fixtures/past-default-prompts.json";
 
 describe("default OpenRouter model", () => {

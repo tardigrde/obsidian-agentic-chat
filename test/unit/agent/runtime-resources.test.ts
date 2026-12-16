@@ -428,6 +428,21 @@ describe("agent runtime resources", () => {
     expect(saved).toBe(1);
     expect(current.plugins.mcpState[serverId].approval).toBe("ask");
     expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://mcp.example.com/mcp");
+
+    // A second load is idempotent: nothing left to reconcile, so no second save.
+    await loadAgentRuntimeResources(app, current, mcpFetcher(), async () => {
+      saved += 1;
+    });
+    expect(saved).toBe(1);
+
+    // A failed save does not fail the load: the in-memory clear already protects the session.
+    current.plugins.mcpState[serverId] = createMcpServerState(serverId, { enabled: true, approval: "allow", lastUrl: "https://old.example.com/mcp" });
+    await expect(
+      loadAgentRuntimeResources(app, current, mcpFetcher(), async () => {
+        throw new Error("disk full");
+      }),
+    ).resolves.toBeDefined();
+    expect(current.plugins.mcpState[serverId].approval).toBe("ask");
   });
 
   it("persists a plugin server's OAuth challenge to its state map", async () => {
