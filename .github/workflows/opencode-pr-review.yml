@@ -40,8 +40,8 @@ jobs:
     if: ${{ (github.event_name == 'workflow_dispatch' && github.actor_id == github.repository_owner_id && github.triggering_actor == github.actor) || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.id == github.repository_id && !startsWith(github.event.workflow_run.head_branch, 'renovate/') && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')) }} # NOSONAR:S8232 -- see the comment above
     runs-on: ubuntu-latest
     environment: agent-review
-    # The setup command (900 s) and the model run (1800 s) must fit, plus checkout and the CLI install.
-    timeout-minutes: 60
+    # The setup command (900 s) and the model run (3000 s) must fit, plus checkout and the CLI install.
+    timeout-minutes: 120
     permissions:
       contents: read
       pull-requests: write
@@ -54,14 +54,14 @@ jobs:
           - id: hunter
             allow-shell: "true"
             setup-command: npm ci --ignore-scripts
-            max-steps: 90
-            timeout-seconds: 1500
+            max-steps: 180
+            timeout-seconds: 3000
             max-findings: 10
           - id: design
             allow-shell: "false"
             setup-command: ""
-            max-steps: 50
-            timeout-seconds: 900
+            max-steps: 100
+            timeout-seconds: 1800
             max-findings: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # NOSONAR:S7631 -- the reviewer checks out PR code on purpose; the action runs it as another unix user with no key and no token (protected mode).
