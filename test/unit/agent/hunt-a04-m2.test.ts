@@ -10,7 +10,7 @@ import { FakeApp } from "../../helpers/fake-vault";
 import { fakeAdapter } from "../../support/fake-adapter";
 
 describe("M2: ignored-paths change applies to the first prompt built after it", () => {
-  it.fails("A04-M2: does not send a newly ignored attachment in the prompt assembled before the turn reload", async () => {
+  it("A04-M2: does not send a newly ignored attachment in the prompt assembled before the turn reload", async () => {
     const fake = new FakeApp();
     await fake.vault.createFolder("Private");
     await fake.vault.create("Private/secret.md", "TOPSECRET-BODY");
