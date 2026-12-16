@@ -19,7 +19,7 @@ describe("M3: write after an intervening edit", () => {
     const app = { vault } as unknown as App;
     const tool = createWriteTool(app, () => false);
     // The approval card is built from the precheck, which is where the preview snapshot is taken.
-    await (tool as { precheck?: (args: unknown) => Promise<unknown> }).precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await (tool as { precheck?: (args: unknown, callId?: string) => Promise<unknown> }).precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
 
     // The user edits the same note while the approval card waits.
     await vault.modify(file, "user intervening edit");
@@ -36,7 +36,7 @@ describe("M3: write after an intervening edit", () => {
     const memo = new ReadMemo();
     const invalidated = vi.spyOn(memo, "invalidate");
     const tool = createWriteTool(app, () => false, memo);
-    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
     await vault.modify(file, "user intervening edit");
 
     await expect(tool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
@@ -51,8 +51,8 @@ describe("M3: write after an intervening edit", () => {
     await vault.create("Notes/Note.md", "v1 snapshot text");
     const app = { vault } as unknown as App;
     const tool = createWriteTool(app, () => false);
-    await tool.precheck?.({ path: "Notes/Note.md", content: "first write" });
-    await tool.precheck?.({ path: "Notes/Note.md", content: "second write" });
+    await tool.precheck?.({ path: "Notes/Note.md", content: "first write" }, "call-1");
+    await tool.precheck?.({ path: "Notes/Note.md", content: "second write" }, "call-2");
 
     await tool.execute("call-1", { path: "Notes/Note.md", content: "first write" });
     expect(vault.contentOf("Notes/Note.md")).toBe("first write");
@@ -69,7 +69,7 @@ describe("M3: write after an intervening edit", () => {
     await vault.createFolder("Notes");
     const app = { vault } as unknown as App;
     const tool = createWriteTool(app, () => false);
-    await tool.precheck?.({ path: "Notes/New.md", content: "agent replacement" });
+    await tool.precheck?.({ path: "Notes/New.md", content: "agent replacement" }, "call-1");
     await vault.create("Notes/New.md", "user created it");
 
     await expect(tool.execute("call-1", { path: "Notes/New.md", content: "agent replacement" })).rejects.toThrow(
@@ -84,7 +84,7 @@ describe("M3: write after an intervening edit", () => {
     const file = await vault.create("Notes/Note.md", "v1 snapshot text");
     const app = { vault } as unknown as App;
     const tool = createWriteTool(app, () => false);
-    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
     await vault.trash(file);
 
     await expect(tool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
@@ -112,10 +112,10 @@ describe("M3: write after an intervening edit", () => {
     await vault.createFolder("Notes");
     const file = await vault.create("Notes/Note.md", "v1 snapshot text");
     const app = { vault } as unknown as App;
-    const previews = new Map<string, (string | null)[]>();
+    const previews = new Map<string, string | null>();
     const parentTool = createWriteTool(app, () => false, undefined, undefined, previews);
     const childTool = createWriteTool(app, () => false, undefined, undefined, previews);
-    await parentTool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await parentTool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
     await vault.modify(file, "user intervening edit");
 
     await expect(childTool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
@@ -130,13 +130,13 @@ describe("M3: write after an intervening edit", () => {
     const file = await vault.create("Notes/Note.md", "v1 snapshot text");
     const app = { vault } as unknown as App;
     const tool = createWriteTool(app, () => false);
-    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
     // The gate blocks the call (deny or Stop): the controller discards the preview.
-    tool.discardPrecheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    tool.discardPrecheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
     await vault.modify(file, "user intervening edit");
 
     // The model retries the same write; its fresh preview sees the new text.
-    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-2");
     await tool.execute("call-2", { path: "Notes/Note.md", content: "agent replacement" });
     expect(vault.contentOf("Notes/Note.md")).toBe("agent replacement");
   });

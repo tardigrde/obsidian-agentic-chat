@@ -16,10 +16,10 @@ import { errorMessage } from "../utils/errors";
  * gate blocks the call. A precheck must stay idempotent for every other
  * tool; only `write` records, and only once per call position in the gate.
  */
-export type ToolPrecheck = (args: unknown) => Promise<string | null> | string | null;
+export type ToolPrecheck = (args: unknown, callId?: string) => Promise<string | null> | string | null;
 
 /** Drop the state a passing precheck recorded for a call that will not execute (the gate blocked it). */
-export type ToolPrecheckDiscard = (args: unknown) => void;
+export type ToolPrecheckDiscard = (args: unknown, callId?: string) => void;
 
 export type PrecheckableTool<P extends AgentTool["parameters"] = AgentTool["parameters"]> = AgentTool<P> & {
   precheck?: ToolPrecheck;
@@ -32,8 +32,8 @@ export function precheckFor(tools: readonly AgentTool[], name: string): ToolPrec
 }
 
 /** Drop the recorded preview of the tool named `name`, if it has one. Called when the gate blocks a call whose precheck passed. */
-export function discardPrecheckFor(tools: readonly AgentTool[], name: string, args: unknown): void {
-  (tools.find((tool) => tool.name === name) as PrecheckableTool | undefined)?.discardPrecheck?.(args);
+export function discardPrecheckFor(tools: readonly AgentTool[], name: string, args: unknown, callId?: string): void {
+  (tools.find((tool) => tool.name === name) as PrecheckableTool | undefined)?.discardPrecheck?.(args, callId);
 }
 
 /** A precheck from a throwing check (the one `execute` runs too): the message when it throws, else null. */

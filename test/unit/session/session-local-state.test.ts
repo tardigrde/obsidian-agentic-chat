@@ -57,7 +57,7 @@ describe("AgentSessionLocalState", () => {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     });
     state.readMemo.mark({ path: "Note.md" });
-    state.writePreviews.set("Note.md\u0000agent text", ["v1"]);
+    state.writePreviews.set("Note.md\u0000agent text", "v1");
 
     state.reset();
 

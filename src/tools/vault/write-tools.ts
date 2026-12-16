@@ -42,38 +42,28 @@ export function createWriteTool(
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
   pluginsFolder?: string,
-  previews: WritePreviewStore = new Map<string, (string | null)[]>(),
+  previews: WritePreviewStore = new Map<string, string | null>(),
 ): PrecheckableTool<typeof WriteParameters> {
   // The content seen at preview time, per write call. The approval card can
   // wait while the note changes; `execute` refuses a write whose preview
-  // snapshot no longer matches. Keyed by path + proposed content (the
-  // precheck gets no call id), queued so two calls on one file each keep
-  // their own snapshot. `null` means the file did not exist at preview. The
-  // store is shared across the service's tool instances (see
-  // WritePreviewStore), because a child's precheck and execute run on
-  // different instances.
-  const previewKey = (path: string, content: string) => `${path}\u0000${content}`;
-  const takePreview = (path: string, content: string): { found: true; snapshot: string | null } | { found: false } => {
-    const key = previewKey(path, content);
-    const queue = previews.get(key);
-    if (!queue || queue.length === 0) return { found: false };
-    const snapshot = queue.shift() ?? null;
-    if (queue.length === 0) previews.delete(key);
+  // snapshot no longer matches. One entry per call id (plus path and content,
+  // so an id reused across a child and its parent cannot collide), so parallel
+  // identical writes never swap snapshots. `null` means the file did not exist
+  // at preview. An entry whose call never executes is left behind; its key is
+  // never reused, and the session reset clears it. The store is shared across
+  // the service's tool instances (see WritePreviewStore), because a child's
+  // precheck and execute run on different instances.
+  const previewKey = (callId: string | undefined, path: string, content: string) => `${callId ?? ""}\u0000${path}\u0000${content}`;
+  const takePreview = (callId: string | undefined, path: string, content: string): { found: true; snapshot: string | null } | { found: false } => {
+    const key = previewKey(callId, path, content);
+    if (!previews.has(key)) return { found: false };
+    const snapshot = previews.get(key) ?? null;
+    previews.delete(key);
     return { found: true, snapshot };
-  };
-  const dropPreview = (path: string, content: string): void => {
-    const key = previewKey(path, content);
-    const queue = previews.get(key);
-    if (!queue || queue.length === 0) return;
-    // The blocked call's own snapshot is the newest: its precheck pushed it
-    // just before the gate blocked it. Removing the tail keeps an approved
-    // twin's snapshot queued for its execute.
-    queue.pop();
-    if (queue.length === 0) previews.delete(key);
   };
   return {
     ...vaultToolDefinition("write"),
-    precheck: (args) =>
+    precheck: (args, callId) =>
       refusal(async () => {
         const raw = (args as { path?: unknown } | null)?.path;
         if (typeof raw !== "string") return;
@@ -91,28 +81,22 @@ export function createWriteTool(
         if (blocked) throw new Error(blocked);
         if (!entry) await refuseUnindexedFile(app, path);
         const content = (args as { content?: unknown } | null)?.content;
-        if (typeof content === "string") {
-          const key = previewKey(path, content);
-          const queue = previews.get(key) ?? [];
-          queue.push(snapshot);
-          previews.set(key, queue);
-        }
+        if (typeof content === "string") previews.set(previewKey(callId, path, content), snapshot);
       }),
-    discardPrecheck: (args) => {
+    discardPrecheck: (args, callId) => {
       const raw = (args as { path?: unknown; content?: unknown } | null)?.path;
       const content = (args as { path?: unknown; content?: unknown } | null)?.content;
       if (typeof raw !== "string" || typeof content !== "string") return;
       try {
-        dropPreview(normalizeMutablePath(isIgnored, pluginsFolder, raw), content);
+        previews.delete(previewKey(callId, normalizeMutablePath(isIgnored, pluginsFolder, raw), content));
       } catch {
         return;
       }
     },
-    execute: async (_id, params) => {
+    execute: async (id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
-      // Consume the preview first, so a later throw cannot leave it queued
-      // to poison the next identical write.
-      const preview = typeof params.content === "string" ? takePreview(path, params.content) : { found: false as const };
+      // Consume the preview first, so a later throw cannot leave it behind.
+      const preview = typeof params.content === "string" ? takePreview(id, path, params.content) : { found: false as const };
       await ensureVaultParentFolder(app, path);
       const existing = findVaultEntry(app, path);
       if (existing instanceof TFolder) {

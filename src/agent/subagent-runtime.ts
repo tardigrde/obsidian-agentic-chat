@@ -215,7 +215,11 @@ export function filterChildTools(tools: AgentTool[], allowlist: string[]): Agent
 }
 
 function namespaceBeforeToolCall(context: BeforeToolCallContext, namespace: string): BeforeToolCallContext {
-  return { ...context, toolCall: { ...context.toolCall, id: namespacedToolCallId(namespace, context.toolCall.id) } };
+  return {
+    ...context,
+    originToolCallId: context.originToolCallId ?? context.toolCall.id,
+    toolCall: { ...context.toolCall, id: namespacedToolCallId(namespace, context.toolCall.id) },
+  };
 }
 
 function namespaceAfterToolCall(context: AfterToolCallContext, namespace: string): AfterToolCallContext {

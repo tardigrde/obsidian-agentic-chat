@@ -76,7 +76,7 @@ function makeState(
   store?: ToolArtifactStoreLike,
   now?: () => Date,
   getMode?: () => AgentMode,
-  writePreviews?: Map<string, (string | null)[]>,
+  writePreviews?: Map<string, string | null>,
 ): {
   state: AgentRuntimeResourceState;
 } {
@@ -97,18 +97,18 @@ describe("AgentRuntimeResourceState", () => {
   it("records write previews in the shared store from the state options (A02-M3)", async () => {
     const app = await seededApp();
     await app.vault.create("Notes/Note.md", "v1");
-    const writePreviews = new Map<string, (string | null)[]>();
+    const writePreviews = new Map<string, string | null>();
     const { state } = makeState(app, settings(), undefined, undefined, undefined, writePreviews);
 
     const write = state
       .prepareTurn(settings(), "test/model")
       .tools.find((tool) => tool.name === "write") as
-      | { precheck?: (args: unknown) => Promise<unknown> }
+      | { precheck?: (args: unknown, callId?: string) => Promise<unknown> }
       | undefined;
     expect(write).toBeDefined();
 
-    await write?.precheck?.({ path: "Notes/Note.md", content: "agent text" });
-    expect([...writePreviews.values()]).toEqual([["v1"]]);
+    await write?.precheck?.({ path: "Notes/Note.md", content: "agent text" }, "call-1");
+    expect([...writePreviews.values()]).toEqual(["v1"]);
   });
 
   it("starts with empty resources and a permissive ignore matcher", async () => {

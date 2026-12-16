@@ -20,7 +20,7 @@ export const TEXT_EXTENSIONS = new Set([
  * precheck runs on the parent controller's tools while the child executes its
  * own instance, so the snapshot must outlive both.
  */
-export type WritePreviewStore = Map<string, (string | null)[]>;
+export type WritePreviewStore = Map<string, string | null>;
 
 export interface VaultToolFactoryContext {
   app: App;

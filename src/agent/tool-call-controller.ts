@@ -86,7 +86,7 @@ export interface BeforeToolCallContext {
     id: string;
     name: string;
   };
-  args: unknown;
+  args: unknown; originToolCallId?: string; // the pre-namespace call id: what execute receives, for prechecks that record per-call state
 }
 
 export interface AfterToolCallContext {
@@ -246,13 +246,13 @@ export class AgentToolCallController {
     // No approval record: like a bad path, it is the model's mistake, so the row counts it as failed
     // and does not say "Blocked by your settings".
     if (!this.isDeniedByPolicy(context.toolCall.name, context.args)) {
-      const impossible = await precheckFor(this.getTools(), context.toolCall.name)?.(context.args);
+      const impossible = await precheckFor(this.getTools(), context.toolCall.name)?.(context.args, context.originToolCallId ?? context.toolCall.id);
       if (impossible) return { block: true, reason: impossible };
     }
     const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
     // Capture the inverse only for allowed mutating calls; a blocked call never
     // runs, so it has nothing to undo. A blocked call also drops its recorded preview.
-    if (decision?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args); else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
+    if (decision?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args, context.originToolCallId ?? context.toolCall.id); else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
       const entry = await captureUndo(this.app, context.toolCall.name, context.args);
       if (!entry) {
         // A recursive delete can fail halfway, with entries already gone.
