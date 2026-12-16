@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import * as config from "../../scripts/delegate-config.mjs";
-import { decide, delegatePermissions, protectedPaths, sandboxArgs, SANDBOX_CONTROLS, SANDBOX_PROBES, SANDBOX_SOCKET, wildcardMatch } from "../../scripts/delegate-config.mjs";
+import { agentEnv, decide, delegatePermissions, protectedPaths, sandboxArgs, SANDBOX_CONTROLS, SANDBOX_PROBES, SANDBOX_SOCKET, wildcardMatch } from "../../scripts/delegate-config.mjs";
 
 const main = "/home/u/repo";
 const review = delegatePermissions({ mode: "review", main, edit: "logs/delegate/verdict-7.md" });
@@ -241,5 +241,17 @@ describe("worker OS sandbox (bwrap)", () => {
     for (const check of SANDBOX_CONTROLS) expect(check.command.length, check.name).toBeGreaterThan(0);
     const names = SANDBOX_PROBES.map((probe: { name: string }) => probe.name);
     expect(names).toEqual(expect.arrayContaining(["read ssh keys", "read the main checkout .env", "write the main checkout", "write another worktree", "rewrite the worktree .git file", "read the host git config", "reach the internet", "see host sockets in /run (Docker, D-Bus, ssh agent)"]));
+  });
+});
+
+describe("sandboxed model run: what it can see", () => {
+  const env = agentEnv({ home: "/home/agentrun", pathEnv: "/usr/bin", port: 4321, token: "one-run", permissions: [{ action: "*", resource: "*", effect: "deny" }] });
+
+  it("holds the proxy URL and the one-run token, and no other secret", () => {
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
+    expect(config.provider["opencode-go"].options).toEqual({ baseURL: "http://127.0.0.1:4321/v1", apiKey: "one-run" });
+    expect(env.OPENCODE_API_KEY).toBe("one-run");
+    expect(Object.keys(env).filter((name) => /TOKEN|SECRET|PASSWORD|GH_|GITHUB/.test(name))).toEqual([]);
+    expect(env.GIT_CONFIG_KEY_0).toBe("core.fsmonitor");
   });
 });

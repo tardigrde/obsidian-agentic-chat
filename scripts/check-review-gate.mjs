@@ -85,7 +85,7 @@ export function parseVerdict(body) {
 }
 
 /**
- * The CI reviewer (`agent-review.yml`, run from `main` in a protected Environment)
+ * The CI reviewer (`scripts/post-verdict.mjs`, run from `main` by the `opencode-pr-review.yml` verdict job)
  * posts its verdict as `github-actions[bot]`. Only that bot, with a reviewer name
  * that starts with `agent-review`, counts as a bot author. A fork cannot post
  * here: its token is read-only.
