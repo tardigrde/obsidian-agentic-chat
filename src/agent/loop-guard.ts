@@ -178,3 +178,18 @@ export class AgentLoopGuard {
     }
   }
 }
+
+const CHILD_GUARD = Symbol("childLoopGuard");
+type GuardedChild = { [CHILD_GUARD]?: AgentLoopGuard };
+
+/** The loop guard of one subagent child: the parent's rule, one streak per child. */
+export function guardForChild(child: object): AgentLoopGuard {
+  const holder = child as GuardedChild;
+  holder[CHILD_GUARD] ??= new AgentLoopGuard();
+  return holder[CHILD_GUARD];
+}
+
+/** The notice of the guard that ended this child's last run, if any. The next run starts with a fresh streak (see createChildAgent). */
+export function childLoopNotice(child: object): string | null {
+  return (child as GuardedChild)[CHILD_GUARD]?.noticeText ?? null;
+}

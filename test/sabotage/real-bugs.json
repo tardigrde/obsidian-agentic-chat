@@ -934,5 +934,140 @@
     "path": "src/session/jsonl.ts",
     "old": "for (let hops = skipped.size; hops > 0 && entry.parentId && skipped.has(entry.parentId); hops--) entry.parentId",
     "new": "while (entry.parentId && skipped.has(entry.parentId)) entry.parentId"
+  },
+  {
+    "id": "STOP-delete-ignores-signal",
+    "claim": "NONE",
+    "bug": "A recursive delete keeps trashing entries after Stop (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "    stopIfAborted(signal, bypassed);\n    if (child instanceof TFolder)",
+    "new": "    if (child instanceof TFolder)",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "STOP-rename-ignores-signal",
+    "claim": "NONE",
+    "bug": "A rename starts after Stop (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = check(params);",
+    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = check(params);",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "STOP-import-writes-after-stop",
+    "claim": "NONE",
+    "bug": "A non-PDF import extracts and writes its artifact after Stop (A08-M9).",
+    "path": "src/tools/document-tools.ts",
+    "old": "      throwIfAborted(signal);\n      // Bound explicitly",
+    "new": "      // Bound explicitly",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "CHILD-no-loop-guard",
+    "claim": "NONE",
+    "bug": "A looping child is never stopped by the loop guard (A07-M9).",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "      finishTurn: (turn) => guardForChild(child).finishTurn(turn),\n",
+    "new": "",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "CHILD-cut-off-reports-done",
+    "claim": "NONE",
+    "bug": "A child cut off at the output limit settles as a finished report (A07-M21).",
+    "path": "src/tools/subagent-cut-off.ts",
+    "old": "last?.stopReason === \"length\"",
+    "new": "last?.stopReason === \"length-never\"",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "CHILD-guard-notice-ignored",
+    "claim": "NONE",
+    "bug": "A child the loop guard ended settles as done with no output (A07-M9).",
+    "path": "src/tools/subagent-cut-off.ts",
+    "old": "  if (notice) return notice;\n",
+    "new": "",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "CHILD-guard-streak-kept",
+    "claim": "NONE",
+    "bug": "A continued child keeps the streak of its earlier run (A07-M9).",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "      if (event.type === \"agent_start\") guardForChild(child).reset();",
+    "new": "      if (event.type === \"agent_start\") void 0;",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "STOP-delete-gate-no-recheck",
+    "claim": "NONE",
+    "bug": "A delete trashes after Stop landed during the tree check (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);\n      throwIfAborted(signal);\n",
+    "new": "      await assertDeletableTree(app, canonicalPath, isIgnored, pluginsFolder);\n",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "STOP-delete-last-folder-step",
+    "claim": "NONE",
+    "bug": "A recursive delete trashes the folder itself after Stop (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "  stopIfAborted(signal, bypassed);\n  await step(folder);",
+    "new": "  await step(folder);",
+    "fix": "G6 stop fixes (#700)"
+  },
+  {
+    "id": "STOP-delete-start-check-removed",
+    "claim": "NONE",
+    "bug": "A delete looks at the disk before it notices Stop (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const path = normalizeMutablePath(",
+    "new": "    execute: async (_id, params, signal) => {\n      const path = normalizeMutablePath(",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-abort-hides-bypassed",
+    "claim": "NONE",
+    "bug": "A Stop part way through a permanent delete does not name the files already gone (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "throw new Error(bypassed.length > 0 ? `Aborted. Already deleted without trash: ${bypassed.join(\", \")}.` : \"Aborted.\");",
+    "new": "throw new Error(\"Aborted.\");",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "CHILD-guard-shared",
+    "claim": "NONE",
+    "bug": "All children share one loop guard, so one child ends another (A07-M9).",
+    "path": "src/agent/loop-guard.ts",
+    "old": "  holder[CHILD_GUARD] ??= new AgentLoopGuard();\n  return holder[CHILD_GUARD];",
+    "new": "  SHARED_GUARD[CHILD_GUARD] ??= new AgentLoopGuard();\n  return SHARED_GUARD[CHILD_GUARD];\n}\nconst SHARED_GUARD: GuardedChild = {};\nfunction unusedPerChild(holder: GuardedChild): AgentLoopGuard {\n  return holder[CHILD_GUARD] as AgentLoopGuard;",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-queued-rename-runs",
+    "claim": "NONE",
+    "bug": "A rename that waited behind another one still runs after Stop (A08-M1).",
+    "path": "src/vault/rename.ts",
+    "old": "    // Stop may land while this rename waits behind another one.\n    throwIfAborted(signal);\n",
+    "new": "",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-stale-delete-after-inspect",
+    "claim": "NONE",
+    "bug": "A stale-folder delete trashes after Stop landed while it was inspected (A08-M1).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "  const target = await inspectAdapterTarget(adapter, path);\n  throwIfAborted(signal);\n",
+    "new": "  const target = await inspectAdapterTarget(adapter, path);\n",
+    "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "STOP-abort-names-one-file",
+    "claim": "NONE",
+    "bug": "A Stop part way through a permanent delete names only one of the files already gone (A08-M1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "Aborted. Already deleted without trash: ${bypassed.join(\", \")}.`",
+    "new": "Aborted. Already deleted without trash: ${bypassed.slice(0, 1).join(\", \")}.`",
+    "fix": "G6 stop fixes (#699)"
   }
 ]
