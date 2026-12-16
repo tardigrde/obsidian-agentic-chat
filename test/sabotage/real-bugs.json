@@ -1078,5 +1078,14 @@
     "old": "    if (next !== rules) {",
     "new": "    if (next === null) {",
     "fix": "G6 ignored paths (next PR)"
+  },
+  {
+    "id": "DELETE-index-empty-folder-bypasses-guard",
+    "claim": "NONE",
+    "bug": "a folder the index calls empty, but the disk does not, is deleted without recursive:true (A05-M10, A08-M10).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "          if (!(await adapterPathExists(app.vault.adapter, path))) return null;\n          const target = await inspectAdapterTarget(app.vault.adapter, path);\n          return target.isFolder && target.childCount > 0 ? folderNotEmpty(path, target.childCount) : null;\n",
+    "new": "          return null;\n",
+    "fix": "G6c folder delete guard (A05-M10)"
   }
 ]

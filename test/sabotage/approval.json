@@ -61,8 +61,8 @@
     "claim": "NONE",
     "bug": "The delete precheck inverts the recursive test, so a real recursive folder delete is refused before the card while a full folder is offered for approval.",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "          return indexed instanceof TFolder && indexed.children.length > 0 && recursive !== true",
-    "new": "          return indexed instanceof TFolder && indexed.children.length > 0 && recursive === true"
+    "old": "          if (!(indexed instanceof TFolder) || recursive === true) return null;\n",
+    "new": "          if (!(indexed instanceof TFolder) || recursive !== true) return null;\n"
   },
   {
     "id": "PATH-plugins-folder-children",

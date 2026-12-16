@@ -4,7 +4,7 @@ import { createVaultTools } from "../../../src/tools/vault-tools";
 import { ReadMemo } from "../../../src/vault/read-memo";
 
 describe("hunt M10: index-empty folder with disk-only contents", () => {
-  it.fails("A05-M10: delete precheck refuses a folder the index calls empty but disk shows non-empty", async () => {
+  it("A05-M10: delete precheck refuses a folder the index calls empty but disk shows non-empty", async () => {
     const folder = new TFolder();
     folder.path = "Notes";
     folder.name = "Notes";
@@ -28,5 +28,40 @@ describe("hunt M10: index-empty folder with disk-only contents", () => {
 
     const reason = await precheck?.({ path: "Notes" });
     expect(reason ?? "").toMatch(/Folder not empty.*recursive:true/);
+  });
+
+  function makeApp(listing: { folders: string[]; files: string[] }): App {
+    const folder = new TFolder();
+    folder.path = "Notes";
+    folder.name = "Notes";
+    folder.children = [];
+    return {
+      vault: {
+        getAbstractFileByPath: (path: string) => (path === "Notes" ? folder : null),
+        getFileByPath: () => null,
+        getFiles: () => [],
+        getAllLoadedFiles: () => [folder],
+        adapter: {
+          exists: async (path: string) => path === "Notes",
+          stat: async () => ({ type: "folder" }),
+          list: async () => listing,
+        },
+      },
+    } as unknown as App;
+  }
+
+  const precheckOf = (app: App) => {
+    const del = createVaultTools(app, () => false, new ReadMemo()).find((tool) => tool.name === "delete");
+    return (del as unknown as { precheck?: (args: unknown) => Promise<string | null> })?.precheck;
+  };
+
+  it("A05-M10: recursive:true is not refused for the same folder", async () => {
+    const reason = await precheckOf(makeApp({ folders: [], files: ["Notes/.hidden"] }))?.({ path: "Notes", recursive: true });
+    expect(reason).toBeNull();
+  });
+
+  it("A05-M10: an index-empty folder that is also empty on disk is not refused", async () => {
+    const reason = await precheckOf(makeApp({ folders: [], files: [] }))?.({ path: "Notes" });
+    expect(reason).toBeNull();
   });
 });

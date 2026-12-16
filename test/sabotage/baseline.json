@@ -27,6 +27,7 @@
     "CONTEXT-dedupe-later-section",
     "DELETE-default-recursive",
     "DELETE-guard-private",
+    "DELETE-index-empty-folder-bypasses-guard",
     "DOWNLOAD-import-timeout",
     "EDIT-batch-overlap-by-one",
     "EDIT-mixed-batch-execute-partial-write",

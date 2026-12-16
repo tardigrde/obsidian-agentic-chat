@@ -226,9 +226,12 @@ export function createDeleteTool(
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
         const indexed = findVaultEntry(app, path);
         if (indexed) {
-          return indexed instanceof TFolder && indexed.children.length > 0 && recursive !== true
-            ? folderNotEmpty(indexed.path, indexed.children.length)
-            : null;
+          if (!(indexed instanceof TFolder) || recursive === true) return null;
+          if (indexed.children.length > 0) return folderNotEmpty(indexed.path, indexed.children.length);
+          // The index can miss dot-files, so an "empty" folder is only empty if the disk agrees.
+          if (!(await adapterPathExists(app.vault.adapter, path))) return null;
+          const target = await inspectAdapterTarget(app.vault.adapter, path);
+          return target.isFolder && target.childCount > 0 ? folderNotEmpty(path, target.childCount) : null;
         }
         // A stale dot-folder is on disk but not in the index; the tool deletes it through the adapter.
         if (await adapterPathExists(app.vault.adapter, path)) {
