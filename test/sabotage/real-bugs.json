@@ -940,7 +940,7 @@
     "claim": "NONE",
     "bug": "A recursive delete keeps trashing entries after Stop (A08-M1).",
     "path": "src/tools/vault/adapter-trash.ts",
-    "old": "    throwIfAborted(signal);\n    if (child instanceof TFolder)",
+    "old": "    stopIfAborted(signal, bypassed);\n    if (child instanceof TFolder)",
     "new": "    if (child instanceof TFolder)",
     "fix": "G6 stop fixes (#699)"
   },
@@ -967,7 +967,7 @@
     "claim": "NONE",
     "bug": "A looping child is never stopped by the loop guard (A07-M9).",
     "path": "src/agent/subagent-runtime.ts",
-    "old": "      finishTurn: (turn) => loopGuard.finishTurn(turn),\n",
+    "old": "      finishTurn: (turn) => guardForChild(child).finishTurn(turn),\n",
     "new": "",
     "fix": "G6 stop fixes (#699)"
   },
