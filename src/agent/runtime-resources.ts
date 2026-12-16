@@ -23,7 +23,7 @@ import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/setting
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { type IgnoreMatcher } from "../vault/ignore";
-import { createPrivateMatcher, isUnindexablePath, noteMetadataFromCache } from "../vault/private-rules";
+import { createPrivateMatcher, isUnindexablePath, noteMetadataFromCache, type PrivateMatcher } from "../vault/private-rules";
 import { findVaultFile } from "../vault/path-lookup";
 import type { ReadMemo } from "../vault/read-memo";
 import { formatInstructionsOverlay, loadVaultInstructions } from "./instructions";
@@ -67,6 +67,21 @@ export const EMPTY_AGENT_RUNTIME_RESOURCES: AgentRuntimeResources = {
   mcpDiagnostics: [],
 };
 
+/** A matcher that is rebuilt only when the rule text changes. */
+function liveMatcher(read: () => string, build: (rules: string) => PrivateMatcher): PrivateMatcher {
+  let rules = read();
+  let matcher = build(rules);
+  const current = (): PrivateMatcher => {
+    const next = read();
+    if (next !== rules) {
+      rules = next;
+      matcher = build(next);
+    }
+    return matcher;
+  };
+  return Object.assign((path: string) => current()(path), { isProtected: (path: string) => current().isProtected?.(path) ?? false });
+}
+
 export async function loadAgentRuntimeResources(
   app: App,
   settings: AgenticChatSettings,
@@ -80,7 +95,9 @@ export async function loadAgentRuntimeResources(
   const vaultConfigDir = (app.vault as unknown as { configDir?: string }).configDir;
   // U4 #11: the same setting also takes #tag and property=value rules, read
   // live from the metadata cache so a newly tagged note is private at once.
-  const ignoreMatcher = createPrivateMatcher(settings.ignoredGlobs, vaultConfigDir, (path) => {
+  // The rules are read at each check, not once per turn: a rule saved in
+  // Settings hides the file from the prompt that is built next (A04-M2).
+  const ignoreMatcher = liveMatcher(() => settings.ignoredGlobs, (rules) => createPrivateMatcher(rules, vaultConfigDir, (path) => {
     // NFC-tolerant: a decomposed name on disk must not slip past a composed request.
     const file = findVaultFile(app, path);
     if (!file) return isUnindexablePath(path, settings.plugins.folder) ? "unknown" : null;
@@ -89,7 +106,7 @@ export async function loadAgentRuntimeResources(
     // tags are unknown, and the matcher is synchronous so it cannot read the
     // file text. Fail closed until the cache catches up (#493).
     return noteMetadataFromCache(cache as Parameters<typeof noteMetadataFromCache>[0]) ?? "unknown";
-  });
+  }));
   // One plugin catalog: the caller may pass the PluginService cache. Without
   // it, scan the folder here (the default for probes and minimal harnesses).
   const plugins =

@@ -6,7 +6,7 @@ import { ReadMemo } from "../../../src/vault/read-memo";
 import { fakeAdapter } from "../../support/fake-adapter";
 
 describe("M6 ignored paths after a settings save", () => {
-  it.fails("A08-M6: hides a newly ignored path without waiting for a turn-start reload", async () => {
+  it("A08-M6: hides a newly ignored path without waiting for a turn-start reload", async () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     settings.ignoredGlobs = "";
     const app = {

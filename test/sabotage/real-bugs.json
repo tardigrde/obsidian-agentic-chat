@@ -1069,5 +1069,14 @@
     "old": "Aborted. Already deleted without trash: ${bypassed.join(\", \")}.`",
     "new": "Aborted. Already deleted without trash: ${bypassed.slice(0, 1).join(\", \")}.`",
     "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "PRIV-ignore-rules-stale",
+    "claim": "NONE",
+    "bug": "A path added to Ignored paths stays visible until the next turn reload, so the prompt built before it sends the private note (A04-M2, A08-M6).",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "    if (next !== rules) {",
+    "new": "    if (next === null) {",
+    "fix": "G6 ignored paths (next PR)"
   }
 ]

@@ -116,6 +116,7 @@
     "PRECHECK-mutates-vault",
     "PRECHECK-set-properties-missing-card",
     "PRECHECK-write-under-file-card",
+    "PRIV-ignore-rules-stale",
     "PRIVACY-fetch-error-echoes-password",
     "PRIVACY-nfc-lookup",
     "PRIVACY-plugin-internals-case-variant",
