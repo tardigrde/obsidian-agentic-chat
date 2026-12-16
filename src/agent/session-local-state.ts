@@ -63,6 +63,7 @@ export class AgentSessionLocalState {
   reset(): void {
     this.childUsage.clear();
     this.readMemo.clear();
+    this.writePreviews.clear();
     this.errorMessage = undefined;
   }
 }

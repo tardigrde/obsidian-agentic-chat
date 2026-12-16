@@ -250,12 +250,9 @@ export class AgentToolCallController {
       if (impossible) return { block: true, reason: impossible };
     }
     const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
-    // A blocked call never executes: drop any preview its precheck recorded,
-    // so it cannot refuse a later identical write (write, A02-M3).
-    if (decision?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args);
     // Capture the inverse only for allowed mutating calls; a blocked call never
-    // runs, so it has nothing to undo.
-    if (!decision && UNDOABLE_TOOLS.has(context.toolCall.name)) {
+    // runs, so it has nothing to undo. A blocked call also drops its recorded preview.
+    if (decision?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args); else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
       const entry = await captureUndo(this.app, context.toolCall.name, context.args);
       if (!entry) {
         // A recursive delete can fail halfway, with entries already gone.
