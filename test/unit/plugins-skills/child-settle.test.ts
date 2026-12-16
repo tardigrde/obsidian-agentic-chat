@@ -27,7 +27,7 @@ function assistant(model: Model<"openai-completions">, content: unknown[], stopR
 }
 
 
-type Script = (n: number, model: Model<"openai-completions">) => ReturnType<typeof assistant>;
+type Script = (n: number, model: Model<"openai-completions">, who: string) => ReturnType<typeof assistant>;
 
 const toolTurn = (model: Model<"openai-completions">, id: string, stopReason = "toolUse") =>
   assistant(model, [{ type: "toolCall" as const, id, name: "read", arguments: { path: "Notes/Missing.md" } }], stopReason);
@@ -36,9 +36,12 @@ const textTurn = (model: Model<"openai-completions">, text: string, stopReason =
 
 function setup(script: Script) {
   let calls = 0;
-  const streamFn: StreamFn = ((model: Model<"openai-completions">) => {
+  const perChild = new Map<string, number>();
+  const streamFn: StreamFn = ((model: Model<"openai-completions">, context: { messages: unknown }) => {
     calls += 1;
-    const message = script(calls, model);
+    const who = JSON.stringify(context.messages).includes("TASK-B") ? "b" : "a";
+    perChild.set(who, (perChild.get(who) ?? 0) + 1);
+    const message = script(perChild.get(who) as number, model, who);
     const stream = createAssistantMessageEventStream();
     queueMicrotask(() => {
       stream.push({ type: "start", partial: { ...message, content: [] } } as never);
@@ -48,11 +51,12 @@ function setup(script: Script) {
     return stream;
   }) as unknown as StreamFn;
   const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-  const role: Subagent = { name: "editor", description: "Edit notes", systemPrompt: "child prompt", model: "child/model", toolAllowlist: ["read"] };
+  const role: Subagent = { name: "editor", description: "Edit notes", systemPrompt: "child prompt-a", model: "child/model", toolAllowlist: ["read"] };
+  const roleB: Subagent = { ...role, name: "writer", systemPrompt: "child prompt-b" };
   const resources: AgentRuntimeResources = {
     skills: [],
     plugins: [],
-    subagents: [role],
+    subagents: [role, roleB],
     instructionsOverlay: "",
     ignoreMatcher: () => false,
     mcpTools: [],
@@ -79,15 +83,25 @@ function setup(script: Script) {
     await vi.waitFor(() => expect(reports).toHaveLength(expected), { timeout: 5000 });
     return reports[expected - 1].details.children[0];
   };
-  return { run, calls: () => calls };
+  return { run, calls: () => calls, runtime, reports };
 }
 
 describe("a child that ends early does not settle as done", () => {
-  it("A07-M9: each child has its own guard, so one child cannot end another", () => {
-    const a = {};
-    const b = {};
-    expect(guardForChild(a)).toBe(guardForChild(a));
-    expect(guardForChild(a)).not.toBe(guardForChild(b));
+  it("A07-M9: two children running together keep separate streaks", async () => {
+    // Child a repeats a call 3 times (below the limit) and answers; child b repeats it 5 times. Only b may be stopped.
+    const { runtime, reports } = setup((n, model, who) =>
+      who === "a" ? (n <= 3 ? toolTurn(model, `a${n}`) : textTurn(model, "a report")) : n <= 5 ? toolTurn(model, `b${n}`) : textTurn(model, "b report"),
+    );
+    const tool = runtime.createTool();
+    await Promise.all([
+      tool.execute("c1", { agent: "editor", task: "read the missing note" } as never, undefined),
+      tool.execute("c2", { agent: "writer", task: "TASK-B read the missing note" } as never, undefined),
+    ]);
+    await vi.waitFor(() => expect(reports).toHaveLength(2), { timeout: 5000 });
+    const byAgent = Object.fromEntries(reports.map((r) => [r.details.children[0].agent, r.details.children[0]]));
+    expect(byAgent.editor.status).toBe("done");
+    expect(byAgent.writer.status).toBe("error");
+    expect(byAgent.writer.summary).toMatch(/loop guard/i);
   });
 
   it("A07-M9: a child the loop guard ended settles as an error that names the loop", async () => {

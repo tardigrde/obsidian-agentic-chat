@@ -1042,5 +1042,14 @@
     "old": "throw new Error(bypassed.length > 0 ? `Aborted. Already deleted without trash: ${bypassed.join(\", \")}.` : \"Aborted.\");",
     "new": "throw new Error(\"Aborted.\");",
     "fix": "G6 stop fixes (#699)"
+  },
+  {
+    "id": "CHILD-guard-shared",
+    "claim": "NONE",
+    "bug": "All children share one loop guard, so one child ends another (A07-M9).",
+    "path": "src/agent/loop-guard.ts",
+    "old": "  holder[CHILD_GUARD] ??= new AgentLoopGuard();\n  return holder[CHILD_GUARD];",
+    "new": "  SHARED_GUARD[CHILD_GUARD] ??= new AgentLoopGuard();\n  return SHARED_GUARD[CHILD_GUARD];\n}\nconst SHARED_GUARD: GuardedChild = {};\nfunction unusedPerChild(holder: GuardedChild): AgentLoopGuard {\n  return holder[CHILD_GUARD] as AgentLoopGuard;",
+    "fix": "G6 stop fixes (#699)"
   }
 ]
