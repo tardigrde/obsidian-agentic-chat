@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { TFile, TFolder } from "obsidian";
 import { applyUndo, captureUndo, summarizeFileBody } from "../../../src/agent/undo";
+import { sha256Hex } from "../../../src/utils/sha256";
 import { FakeApp } from "../../helpers/fake-vault";
 
 /** Tiny in-memory vault backing the undo capture/apply round-trips. */
@@ -70,7 +71,7 @@ describe("captureUndo + applyUndo", () => {
   it("reverts a write that created a new file by removing it", async () => {
     const { app, files } = makeApp();
     const entry = await captureUndo(app, "write", { path: "n.md", content: "hi" });
-    expect(entry).toEqual({ kind: "content", path: "n.md", before: null, afterSummary: summarizeFileBody("hi") });
+    expect(entry).toEqual({ kind: "content", path: "n.md", before: null, after: { kind: "body", sha256: sha256Hex("hi"), length: 2 } });
     files.set("n.md", "hi");
     await applyUndo(app, entry!);
     expect(files.has("n.md")).toBe(false);
@@ -177,7 +178,7 @@ describe("captureUndo + applyUndo", () => {
       edits: [{ oldText: "original", newText: "x" }],
     });
     // The after body is the applied edit ("x-body"), not the body before it.
-    expect(entry).toMatchObject({ kind: "content", before: "original-body", afterSummary: summarizeFileBody("x-body") });
+    expect(entry).toMatchObject({ kind: "content", before: "original-body", after: { kind: "body", sha256: sha256Hex("x-body"), length: 6 } });
   });
 
   it("never throws on capture failure", async () => {

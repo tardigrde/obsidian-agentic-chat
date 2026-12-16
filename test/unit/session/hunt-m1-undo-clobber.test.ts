@@ -67,7 +67,7 @@ describe("M1: undo must not discard later user edits", () => {
     const { app, files } = makeApp({ "n.md": "a" });
     // The batch does not apply at capture time, so the after body is unknown.
     const entry = await captureUndo(app, "edit", { path: "n.md", edits: [{ oldText: "zzz", newText: "x" }] });
-    expect(entry).toMatchObject({ kind: "content", afterUnknown: true });
+    expect(entry).toMatchObject({ kind: "content", after: { kind: "unknown" } });
     files.set("n.md", "x"); // the edit later succeeded on changed content
     await expect(applyUndo(app, entry!)).rejects.toThrow(/was not reverted/);
     expect(files.get("n.md")).toBe("x");

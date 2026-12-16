@@ -4,6 +4,7 @@ import { findVaultEntry } from "../vault/path-lookup";
 import { renameVaultEntry } from "../vault/rename";
 import { fnv1a32 } from "../utils/hash";
 import { applyExactEditsPartial } from "../vault/edit";
+import { sha256Hex } from "../utils/sha256";
 import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
@@ -16,12 +17,19 @@ export interface FileBodySummary {
   length: number;
 }
 
+/**
+ * What the agent left behind, for the undo's compare: a SHA-256 of the body,
+ * or `unknown` when it could not be predicted (never revert blind). Absent on
+ * an old-session entry, which keeps the legacy behavior.
+ */
+export type UndoAfter = { kind: "body"; sha256: string; length: number } | { kind: "unknown" };
+
 /** A reversible record of one mutating vault tool call. `beforeSummary` is
  * the slim shadow persisted to the session log; the in-memory `before` body
  * is always set (used by `/undo`). The session-manager drops `before` from
  * non-first checkpoints before writing to JSONL. */
 export type UndoEntry =
-  | { kind: "content"; path: string; before: string | null; beforeSummary?: FileBodySummary; afterSummary?: FileBodySummary; afterUnknown?: true }
+  | { kind: "content"; path: string; before: string | null; beforeSummary?: FileBodySummary; after?: UndoAfter }
   | { kind: "rename"; from: string; to: string }
   | { kind: "delete"; path: string; before: string; beforeSummary?: FileBodySummary }
   | { kind: "delete_folder"; path: string };
@@ -59,8 +67,7 @@ export async function captureUndo(app: App, toolName: string, args: unknown): Pr
     if (content !== null && (await isBinaryFile(app, path))) return null;
     if (toolName === "write") return contentEntry(path, content, writtenSummary((args as { content?: unknown })?.content));
     if (toolName === "edit") {
-      const after = editedAfter(content, (args as { edits?: unknown })?.edits);
-      return editableContentEntry(path, content, after.summary, after.unknown);
+      return editableContentEntry(path, content, editedAfter(content, (args as { edits?: unknown })?.edits));
     }
     if (toolName === "set_properties") return editableContentEntry(path, content);
     if (toolName === "delete") return deleteEntry(app, path, entry, content);
@@ -110,32 +117,30 @@ async function readExistingContent(app: App, path: string, entry: TAbstractFile 
   }
 }
 
-function contentEntry(path: string, content: string | null, after?: FileBodySummary): UndoEntry {
+function contentEntry(path: string, content: string | null, after?: UndoAfter): UndoEntry {
   return {
     kind: "content",
     path,
     before: content,
     beforeSummary: content === null ? undefined : summarizeFileBody(content),
-    afterSummary: after,
+    after,
   };
 }
 
-function editableContentEntry(path: string, content: string | null, after?: FileBodySummary, unknown?: true): UndoEntry | null {
+function editableContentEntry(path: string, content: string | null, after?: UndoAfter): UndoEntry | null {
   // edit/frontmatter need the file to have existed; nothing to restore otherwise.
   if (content === null) return null;
-  return {
-    kind: "content",
-    path,
-    before: content,
-    beforeSummary: summarizeFileBody(content),
-    afterSummary: after,
-    ...(unknown ? { afterUnknown: true as const } : {}),
-  };
+  return { kind: "content", path, before: content, beforeSummary: summarizeFileBody(content), after };
 }
 
 /** Fingerprint of the body the write will leave: the undo compares it before the revert. */
-function writtenSummary(value: unknown): FileBodySummary | undefined {
-  return typeof value === "string" ? summarizeFileBody(value) : undefined;
+function writtenSummary(value: unknown): UndoAfter | undefined {
+  return typeof value === "string" ? bodyAfter(value) : undefined;
+}
+
+/** A cryptographic digest, not the 32-bit log fingerprint: this decides whether to overwrite a user's note. */
+function bodyAfter(body: string): UndoAfter {
+  return { kind: "body", sha256: sha256Hex(body), length: body.length };
 }
 
 /**
@@ -144,13 +149,13 @@ function writtenSummary(value: unknown): FileBodySummary | undefined {
  * on live content, so the undo must refuse rather than fall back to a blind
  * revert (only an old-session entry, with no field at all, keeps that).
  */
-function editedAfter(content: string | null, edits: unknown): { summary?: FileBodySummary; unknown?: true } {
-  if (content === null || !Array.isArray(edits)) return {};
+function editedAfter(content: string | null, edits: unknown): UndoAfter | undefined {
+  if (content === null || !Array.isArray(edits)) return undefined;
   try {
     const result = applyExactEditsPartial(content, edits as Parameters<typeof applyExactEditsPartial>[1]);
-    return result.failed.length === 0 ? { summary: summarizeFileBody(result.content) } : { unknown: true };
+    return result.failed.length === 0 ? bodyAfter(result.content) : { kind: "unknown" };
   } catch {
-    return { unknown: true };
+    return { kind: "unknown" };
   }
 }
 
@@ -191,7 +196,12 @@ export async function applyUndo(app: App, entry: UndoEntry): Promise<string> {
 
 /** The one text for a refused undo: the file no longer holds what the agent left. */
 function changedSinceUndo(path: string): string {
-  return `${path} changed after the agent's change, so it was not reverted. Revert or re-save your edit and run /undo again, or start a new chat to clear the undo history.`;
+  return `${path} changed after the agent's change, so it was not reverted. Check the file; the change is still on the undo stack, or start a new chat to clear it.`;
+}
+
+/** The one text for an undo it can never apply safely, whatever the file holds now. */
+function unknownUndoMessage(path: string): string {
+  return `The agent's result for ${path} could not be checked, so it was not reverted: this change cannot be undone safely. Start a new chat to clear the undo history.`;
 }
 
 async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<string> {
@@ -221,14 +231,13 @@ async function applyDeleteFolderUndo(app: App, entry: Extract<UndoEntry, { kind:
 
 /**
  * Owner decision D3: never overwrite a later user edit. An entry saved by an
- * old session has no afterSummary and keeps the old behavior.
+ * old session has no after field and keeps the old behavior.
  */
 function assertUnchangedSinceAgent(entry: Extract<UndoEntry, { kind: "content" }>, body: string): void {
   // A new entry whose after body could not be predicted is never reverted blind.
-  if (entry.afterUnknown) throw new Error(changedSinceUndo(entry.path));
-  if (!entry.afterSummary) return;
-  const now = summarizeFileBody(body);
-  if (now.hash !== entry.afterSummary.hash || now.length !== entry.afterSummary.length) throw new Error(changedSinceUndo(entry.path));
+  if (!entry.after) return;
+  if (entry.after.kind === "unknown") throw new Error(unknownUndoMessage(entry.path));
+  if (sha256Hex(body) !== entry.after.sha256 || body.length !== entry.after.length) throw new Error(changedSinceUndo(entry.path));
 }
 
 async function applyContentUndo(app: App, entry: Extract<UndoEntry, { kind: "content" }>): Promise<string> {
