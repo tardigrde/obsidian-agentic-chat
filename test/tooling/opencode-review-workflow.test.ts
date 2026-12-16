@@ -77,7 +77,7 @@ describe("opencode-pr-review workflow", () => {
     expect(wf.permissions).toEqual({ contents: "read" });
     expect(job.permissions).toEqual({ contents: "read", "pull-requests": "write" });
     expect(job["runs-on"]).toBe("ubuntu-latest");
-    expect(job["timeout-minutes"]).toBe(60);
+    expect(job["timeout-minutes"]).toBe(120);
     expect(verdict.permissions).toEqual({ contents: "read", "pull-requests": "write", statuses: "write", checks: "read" });
     expect(verdict.environment).toBeUndefined();
   });
@@ -85,8 +85,8 @@ describe("opencode-pr-review workflow", () => {
   it("runs a proving hunter and a read-only design reviewer in parallel", () => {
     expect(job.strategy?.matrix).toEqual({
       include: [
-        { id: "hunter", "allow-shell": "true", "setup-command": "npm ci --ignore-scripts", "max-steps": 90, "timeout-seconds": 1500, "max-findings": 10 },
-        { id: "design", "allow-shell": "false", "setup-command": "", "max-steps": 50, "timeout-seconds": 900, "max-findings": 5 },
+        { id: "hunter", "allow-shell": "true", "setup-command": "npm ci --ignore-scripts", "max-steps": 180, "timeout-seconds": 3000, "max-findings": 10 },
+        { id: "design", "allow-shell": "false", "setup-command": "", "max-steps": 100, "timeout-seconds": 1800, "max-findings": 5 },
       ],
     });
     expect(job.strategy?.["fail-fast"]).toBe(false);
