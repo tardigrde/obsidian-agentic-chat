@@ -219,6 +219,7 @@ export class AgentService {
       app: this.app,
       getSettings: this.getSettings,
       readMemo: this.sessionState.readMemo,
+      writePreviews: this.sessionState.writePreviews,
       webFetch: this.webFetch,
       askUser:
         options.askUser ??
@@ -245,6 +246,7 @@ export class AgentService {
       }, PLUGIN_RELOAD_DEBOUNCE_MS);
     });
     this.subagents = new AgentSubagentRuntime({
+      writePreviews: this.sessionState.writePreviews,
       app: this.app,
       getSettings: this.getSettings,
       getMode: this.getMode,

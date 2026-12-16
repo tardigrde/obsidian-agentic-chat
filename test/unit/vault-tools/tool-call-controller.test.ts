@@ -10,6 +10,7 @@ import {
   type UserApprovalChoice,
 } from "../../../src/agent/tool-call-controller";
 import { createSubagentTool, SubagentRegistry } from "../../../src/tools/subagent-tool";
+import { createWriteTool } from "../../../src/tools/vault/write-tools";
 import type { Subagent } from "../../../src/agent/subagents";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { createMcpServerState } from "../../../src/mcp/settings";
@@ -779,5 +780,33 @@ describe("AgentToolCallController", () => {
     });
     expect(decision).toBeUndefined();
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe("write preview lifecycle (A02-M3)", () => {
+  it("a card denial discards the preview, so the approved retry of the same write runs", async () => {
+    const { app, vault } = vaultBackedApp();
+    const file = await vault.create("A.md", "v1");
+    const tool = createWriteTool(app, () => false);
+    const choices: UserApprovalChoice[] = [{ approved: false, remember: false }, { approved: true, remember: false }];
+    const { controller } = makeController({
+      app,
+      tools: [tool as AgentTool],
+      settings: { mode: "safe", approval: { perTool: {} } },
+      confirmToolCall: async () => choices.shift() ?? { approved: false, remember: false },
+    });
+    const args = { path: "A.md", content: "agent text" };
+
+    const denied = await controller.beforeToolCall({ toolCall: { id: "c1", name: "write" }, args });
+    expect(denied).toMatchObject({ block: true });
+
+    await vault.modify(file, "user edit");
+    const allowed = await controller.beforeToolCall({ toolCall: { id: "c2", name: "write" }, args });
+    expect(allowed).toBeUndefined();
+
+    // Without the discard, execute would consume the denied call's stale
+    // "v1" snapshot and refuse a write the user just approved against "user edit".
+    await tool.execute("c2", args);
+    expect(vault.contentOf("A.md")).toBe("agent text");
   });
 });

@@ -284,8 +284,8 @@
     "fix": "#577",
     "bug": "an approved write over a file that Obsidian has not indexed fails with the raw \"File already exists\" error, not a clear reason",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "        await refuseUnindexedFile(app, path);\n        await app.vault.create(path, params.content);",
-    "new": "        await app.vault.create(path, params.content);"
+    "old": "        await refuseUnindexedFile(app, path);\n        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n",
+    "new": "        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n"
   },
   {
     "id": "EDIT-mixed-batch-execute-partial-write",
@@ -743,7 +743,7 @@
     "fix": "1.3.0 hunt review",
     "bug": "write shows an approval card for a binary file it then refuses",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "        if (entry instanceof TFile && looksBinary(await app.vault.cachedRead(entry))) throw binaryWriteError(path, null);\n",
+    "old": "          if (looksBinary(snapshot)) throw binaryWriteError(path, null);\n",
     "new": ""
   },
   {
@@ -1084,7 +1084,7 @@
     "claim": "NONE",
     "bug": "A write overwrites edits that landed while its approval card waited (A02-M3, A04-M1, A08-M3).",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "          if (preview.found && preview.snapshot !== content) throw changedSincePreview();\n",
+    "old": "          if (preview.found && preview.snapshot !== content) throw changedSincePreview(existing.path);\n",
     "new": "",
     "fix": "G6a write after an edit (A02-M3)"
   }

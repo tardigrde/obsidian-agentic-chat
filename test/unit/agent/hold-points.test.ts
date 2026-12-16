@@ -337,7 +337,7 @@ describe("hold point: approval", () => {
   });
 
   // Owner decision D2 (2026-12-15): refuse the write; the model is told the file changed and reads it again.
-  it.fails("A08-M3: an outside edit while the write card waits is not overwritten", async () => {
+  it("A08-M3: an outside edit while the write card waits is not overwritten", async () => {
     const h = await makeTurnHarness({ turns: [write("note.md", "agent text"), text("done")] });
     await h.vault.create("note.md", "v1");
     h.writes.length = 0;

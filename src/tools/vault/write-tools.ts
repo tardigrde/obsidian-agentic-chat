@@ -34,6 +34,7 @@ import {
   normalizeMutablePath,
   textResult,
   untrustedTextResult,
+  type WritePreviewStore,
 } from "./shared";
 
 export function createWriteTool(
@@ -41,13 +42,16 @@ export function createWriteTool(
   isIgnored: IgnoreMatcher,
   memo?: ReadMemo,
   pluginsFolder?: string,
+  previews: WritePreviewStore = new Map<string, (string | null)[]>(),
 ): PrecheckableTool<typeof WriteParameters> {
   // The content seen at preview time, per write call. The approval card can
   // wait while the note changes; `execute` refuses a write whose preview
   // snapshot no longer matches. Keyed by path + proposed content (the
   // precheck gets no call id), queued so two calls on one file each keep
-  // their own snapshot. `null` means the file did not exist at preview.
-  const previews = new Map<string, (string | null)[]>();
+  // their own snapshot. `null` means the file did not exist at preview. The
+  // store is shared across the service's tool instances (see
+  // WritePreviewStore), because a child's precheck and execute run on
+  // different instances.
   const previewKey = (path: string, content: string) => `${path}\u0000${content}`;
   const takePreview = (path: string, content: string): { found: true; snapshot: string | null } | { found: false } => {
     const key = previewKey(path, content);
@@ -56,6 +60,13 @@ export function createWriteTool(
     const snapshot = queue.shift() ?? null;
     if (queue.length === 0) previews.delete(key);
     return { found: true, snapshot };
+  };
+  const dropPreview = (path: string, content: string): void => {
+    const key = previewKey(path, content);
+    const queue = previews.get(key);
+    if (!queue || queue.length === 0) return;
+    queue.shift();
+    if (queue.length === 0) previews.delete(key);
   };
   return {
     ...vaultToolDefinition("write"),
@@ -84,8 +95,21 @@ export function createWriteTool(
           previews.set(key, queue);
         }
       }),
+    discardPrecheck: (args) => {
+      const raw = (args as { path?: unknown; content?: unknown } | null)?.path;
+      const content = (args as { path?: unknown; content?: unknown } | null)?.content;
+      if (typeof raw !== "string" || typeof content !== "string") return;
+      try {
+        dropPreview(normalizeMutablePath(isIgnored, pluginsFolder, raw), content);
+      } catch {
+        return;
+      }
+    },
     execute: async (_id, params) => {
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
+      // Consume the preview first, so a later throw cannot leave it queued
+      // to poison the next identical write.
+      const preview = typeof params.content === "string" ? takePreview(path, params.content) : { found: false as const };
       await ensureVaultParentFolder(app, path);
       const existing = findVaultEntry(app, path);
       if (existing instanceof TFolder) {
@@ -93,21 +117,22 @@ export function createWriteTool(
       }
       const kind = binaryKindByExtension(path);
       if (kind) throw binaryWriteError(path, kind);
-      const preview = typeof params.content === "string" ? takePreview(path, params.content) : { found: false as const };
-      const changedSincePreview = () => {
+      const changedSincePreview = (memoPath: string) => {
         // The note is not what the card previewed: let the model read it again.
-        memo?.invalidate(path);
+        // The read memo keys by the indexed path, which can differ in
+        // normalization from the supplied path.
+        memo?.invalidate(memoPath);
         return new Error(writeChangedSincePreview(path));
       };
       if (existing instanceof TFile) {
         await app.vault.process(existing, (content) => {
           if (looksBinary(content)) throw binaryWriteError(path, null);
-          if (preview.found && preview.snapshot !== content) throw changedSincePreview();
+          if (preview.found && preview.snapshot !== content) throw changedSincePreview(existing.path);
           return params.content;
         });
       } else {
         await refuseUnindexedFile(app, path);
-        if (preview.found && preview.snapshot !== null) throw changedSincePreview();
+        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);
         await app.vault.create(path, params.content);
       }
       memo?.invalidate(existing instanceof TFile ? existing.path : path);

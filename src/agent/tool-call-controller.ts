@@ -22,7 +22,7 @@ import {
   type SubagentRegistry,
 } from "../tools/subagent-tool";
 import { UNDOABLE_TOOLS, captureUndo } from "./undo";
-import { precheckFor } from "../tools/precheck";
+import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { normalizedPathArgs } from "../vault/path";
 import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
 
@@ -250,6 +250,9 @@ export class AgentToolCallController {
       if (impossible) return { block: true, reason: impossible };
     }
     const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
+    // A blocked call never executes: drop any preview its precheck recorded,
+    // so it cannot refuse a later identical write (write, A02-M3).
+    if (decision?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args);
     // Capture the inverse only for allowed mutating calls; a blocked call never
     // runs, so it has nothing to undo.
     if (!decision && UNDOABLE_TOOLS.has(context.toolCall.name)) {

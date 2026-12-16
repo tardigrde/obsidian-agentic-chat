@@ -104,18 +104,40 @@ describe("M3: write after an intervening edit", () => {
     expect(vault.contentOf("Notes/Note.md")).toBe("agent replacement");
   });
 
-  it("A02-M3: a child tool instance refuses the same way", async () => {
+  it("A02-M3: a child write refuses when its precheck ran on the parent instance", async () => {
+    // Production shape: a child's calls go through the parent controller, so
+    // the precheck records on the parent write tool while the child executes
+    // its own instance. Both instances share one preview store.
     const vault = new FakeVault();
     await vault.createFolder("Notes");
     const file = await vault.create("Notes/Note.md", "v1 snapshot text");
     const app = { vault } as unknown as App;
-    const childTool = createWriteTool(app, () => false);
-    await childTool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    const previews = new Map<string, (string | null)[]>();
+    const parentTool = createWriteTool(app, () => false, undefined, undefined, previews);
+    const childTool = createWriteTool(app, () => false, undefined, undefined, previews);
+    await parentTool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
     await vault.modify(file, "user intervening edit");
 
     await expect(childTool.execute("call-1", { path: "Notes/Note.md", content: "agent replacement" })).rejects.toThrow(
       /changed since the approval preview/,
     );
     expect(vault.contentOf("Notes/Note.md")).toBe("user intervening edit");
+  });
+
+  it("A02-M3: a discarded preview (denied card) does not poison the next identical write", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/Note.md", "v1 snapshot text");
+    const app = { vault } as unknown as App;
+    const tool = createWriteTool(app, () => false);
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    // The gate blocks the call (deny or Stop): the controller discards the preview.
+    tool.discardPrecheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await vault.modify(file, "user intervening edit");
+
+    // The model retries the same write; its fresh preview sees the new text.
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" });
+    await tool.execute("call-2", { path: "Notes/Note.md", content: "agent replacement" });
+    expect(vault.contentOf("Notes/Note.md")).toBe("agent replacement");
   });
 });
