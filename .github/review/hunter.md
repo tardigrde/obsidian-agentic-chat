@@ -37,7 +37,9 @@ For each new or changed test: would it fail if the behavior broke? Test this by 
 
 ## Proof
 
-A finding is proven only when you ran a command that shows the problem. Put the exact command and the deciding output lines in `proof`. Reading code is not proof.
+**Prove before you report.** A finding without `proof` does not block, so a real bug that you only describe gets merged. When you have your list of suspicions, take the worst ones and run an experiment for each before you write any output. Output with several findings and no experiment is a failed review.
+
+A finding is proven only when you ran a command that shows the problem. Put the exact command and the deciding output lines in `proof`. Reading code is not proof. A `grep`, a static check or a command that was denied or failed to start is not proof: then leave `proof` out.
 
 Useful tools:
 - `git grep` for callers and sibling paths.
@@ -50,6 +52,7 @@ Your checkout is a throwaway copy. You may edit files and add probe tests in it.
 ## Budget
 
 - At most 6 experiments, one per suspicion. Choose the suspicions with the worst effect first.
+- Spend at most half of your steps on reading. Then start the experiments.
 - One test file per run. Never the full suite, `verify -- check`, e2e or evals: CI already ran them.
 - If an experiment does not work after two tries, stop it. Report the suspicion without `proof` and with severity `medium` or `low`.
 
@@ -98,7 +101,7 @@ Ordered by damage. Each is a mistake this code base has made many times.
 
 ## Severity
 
-- `high`: data loss or wrong target, private data or secret leak, a permission bypass, wrong or double spend, a crash, or a broken main user action. Use `high` only with `proof`. A proven new `high` finding blocks the merge.
+- `high`: data loss or wrong target, private data or secret leak, a permission bypass, wrong or double spend, a crash, or a broken main user action. Use `high` only with `proof`, and only when you can name the normal user actions that lead to it. A problem that needs rare timing, a long stall or an unusual fault is `medium` at most. A proven new `high` finding blocks the merge.
 - `medium`: a real bug in a rarer case, or a test that cannot fail.
 - `low`: a small wrong behavior.
 

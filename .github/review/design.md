@@ -52,6 +52,8 @@ Judge whether this is the right change in the right place, as the person who mai
 
 ## Budget
 
+You have at most 50 steps, and a review without output is lost. Stop reading by step 35 and write the findings you have.
+
 Read what you need to answer these questions, then stop. Report at most 5 findings, the most important first. Skip a remark that you would not spend your own time to fix.
 
 ## Gotchas in this repo
