@@ -58,8 +58,8 @@ describe("A11-M8 stop during OAuth refresh", () => {
       if (body.method === "tools/list") return jsonResponse(200, { jsonrpc: "2.0", id: body.id ?? 2, result: { tools: [{ name: "search" }] } });
       throw new Error(`unexpected ${request.method} ${request.url}`);
     };
-    let saved = 0;
-    const client = new McpHttpClient({ server, fetcher, onServerChanged: () => { saved += 1; } });
+    const savedTokens: string[] = [];
+    const client = new McpHttpClient({ server, fetcher, onServerChanged: () => { savedTokens.push(server.oauth.refreshToken); } });
     const controller = new AbortController();
     const pending = client.listTools(controller.signal);
     const rejection = expect(pending).rejects.toThrow(/Aborted/);
@@ -71,7 +71,9 @@ describe("A11-M8 stop during OAuth refresh", () => {
       await new Promise<void>((r) => setTimeout(r, 0));
     }
     expect(server.oauth.refreshToken).toBe("refresh-2");
-    expect(saved).toBe(1);
+    // The save must persist the rotated token, not just run once. A save
+    // before the refresh completes would put the old token on disk.
+    expect(savedTokens).toEqual(["refresh-2"]);
   });
 });
 
