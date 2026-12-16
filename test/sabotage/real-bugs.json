@@ -993,7 +993,7 @@
     "id": "CHILD-guard-streak-kept",
     "claim": "NONE",
     "bug": "A continued child keeps the streak of its earlier run (A07-M9).",
-    "path": "src/agent/loop-guard.ts",
+    "path": "src/agent/subagent-runtime.ts",
     "old": "      if (event.type === \"agent_start\") guardForChild(child).reset();",
     "new": "      if (event.type === \"agent_start\") void 0;",
     "fix": "G6 stop fixes (#700)"
