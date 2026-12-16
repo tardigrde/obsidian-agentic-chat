@@ -293,6 +293,7 @@
     "UI-turn-flush-while-streaming",
     "UI-turn-restore-inverted",
     "UI-user-counter-before-render",
+    "UNDO-content-clobbers-user-edit",
     "UNDO-create-slims-first-body",
     "UNDO-failed-call",
     "UNDO-rename-clobbers-new-file",

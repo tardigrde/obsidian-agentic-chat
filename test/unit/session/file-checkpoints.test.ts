@@ -51,6 +51,7 @@ function makeCheckpointApp(
     vault: {
       getAbstractFileByPath: (path: string) => fileFor(path) ?? folderFor(path),
       cachedRead: async (file: TFile) => files.get(file.path) ?? "",
+      read: async (file: TFile) => files.get(file.path) ?? "",
       process: async (file: TFile, fn: (content: string) => string) => {
         const next = fn(files.get(file.path) ?? "");
         files.set(file.path, next);

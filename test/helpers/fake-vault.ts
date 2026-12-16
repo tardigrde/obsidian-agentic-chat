@@ -128,6 +128,10 @@ export class FakeVault {
     return entry.content;
   }
 
+  async read(file: TFile): Promise<string> {
+    return this.cachedRead(file);
+  }
+
   async create(path: string, content: string): Promise<TFile> {
     if (this.files.has(path)) throw new Error(`File already exists: ${path}`);
     const file = new TFile();

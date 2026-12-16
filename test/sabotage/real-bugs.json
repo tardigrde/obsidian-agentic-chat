@@ -1084,7 +1084,7 @@
     "claim": "NONE",
     "bug": "undo overwrites edits the user made after the agent's change (A03-M1, A08-M5).",
     "path": "src/agent/undo.ts",
-    "old": "    if (summarizeFileBody(current).hash !== entry.afterSummary.hash) throw new Error(changedSinceUndo(entry.path));\n",
+    "old": "  if (now.hash !== entry.afterSummary.hash || now.length !== entry.afterSummary.length) throw new Error(changedSinceUndo(entry.path));\n",
     "new": "",
     "fix": "G6b undo after an edit (A03-M1)"
   }

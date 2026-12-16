@@ -204,16 +204,22 @@ async function applyDeleteFolderUndo(app: App, entry: Extract<UndoEntry, { kind:
   return `Restored folder ${entry.path}.`;
 }
 
+/**
+ * Owner decision D3: never overwrite a later user edit. An entry saved by an
+ * old session has no afterSummary and keeps the old behavior.
+ */
+function assertUnchangedSinceAgent(entry: Extract<UndoEntry, { kind: "content" }>, body: string): void {
+  if (!entry.afterSummary) return;
+  const now = summarizeFileBody(body);
+  if (now.hash !== entry.afterSummary.hash || now.length !== entry.afterSummary.length) throw new Error(changedSinceUndo(entry.path));
+}
+
 async function applyContentUndo(app: App, entry: Extract<UndoEntry, { kind: "content" }>): Promise<string> {
   const existing = findVaultEntry(app, entry.path);
-  // Owner decision D3: never overwrite a later user edit. An entry saved by an
-  // old session has no afterSummary and keeps the old behavior.
-  if (entry.afterSummary && existing instanceof TFile) {
-    const current = await app.vault.cachedRead(existing);
-    if (summarizeFileBody(current).hash !== entry.afterSummary.hash) throw new Error(changedSinceUndo(entry.path));
-  }
   if (entry.before === null) {
     if (existing instanceof TFile) {
+      // No compare-and-trash: check the freshest read right before it.
+      assertUnchangedSinceAgent(entry, await app.vault.read(existing));
       const disposition = await trashVaultEntry(app, existing);
       const how = disposition === "trash" ? "" : ", bypassed trash";
       return `Removed ${entry.path} (it didn't exist before${how}).`;
@@ -221,7 +227,12 @@ async function applyContentUndo(app: App, entry: Extract<UndoEntry, { kind: "con
     return `Nothing to undo for ${entry.path}.`;
   }
   if (existing instanceof TFile) {
-    await app.vault.process(existing, () => entry.before ?? "");
+    // The compare runs on the live content inside the atomic transform, so an
+    // edit between the check and the write cannot slip in (same as write).
+    await app.vault.process(existing, (content) => {
+      assertUnchangedSinceAgent(entry, content);
+      return entry.before ?? "";
+    });
   } else {
     await ensureVaultParentFolder(app, entry.path);
     await app.vault.create(entry.path, entry.before);
