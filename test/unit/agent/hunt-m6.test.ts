@@ -9,7 +9,9 @@ const ping: Context = { messages: [{ role: "user", content: "ping", timestamp: 1
 
 /** A10-M6: the gateway streams SSE although the request says stream:false, and sends no usage.
  * Owner decision: the cost must show as unknown, not as a known $0 (so a spend cap is not silently blind).
- * The row asserts only that the zero is not left as the one answer: tokens or cost are counted, or the usage is marked unknown. */
+ * How "unknown" is represented for a priced model is not decided yet (the price and cap layer decides "unknown" in
+ * isSessionPriceUnknown). Until the fix lands, the row asserts the one thing the decision forbids: a silent known zero.
+ * When the fix lands, point this row at the chosen representation. */
 describe("A10-M6 gateway streams SSE with no usage despite stream:false", () => {
   afterEach(() => clearPricingCacheForTests());
 
@@ -47,6 +49,6 @@ describe("A10-M6 gateway streams SSE with no usage despite stream:false", () => 
     expect(JSON.parse(bodies[0] ?? "{}")).toMatchObject({ stream: false });
     expect(result.content).toEqual([{ type: "text", text: "pong" }]);
     const usage = result.usage as typeof result.usage & { unknown?: boolean; cost: { unknown?: boolean } };
-    expect(usage.totalTokens > 0 || usage.cost.total > 0 || usage.unknown === true || usage.cost.unknown === true).toBe(true);
+    expect(usage.cost.total > 0 || usage.unknown === true || usage.cost.unknown === true).toBe(true);
   });
 });

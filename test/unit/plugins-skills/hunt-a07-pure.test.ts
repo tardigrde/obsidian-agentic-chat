@@ -113,5 +113,7 @@ describe("M36: empty /agent picker does not point at retired settings", () => {
     showAgentList(ctx);
     const text = rows.flat().join(" ");
     expect(text).not.toMatch(/subagents folder|Enable built-in subagents/i);
+    // The picker still says something (a fix that only deletes the guidance leaves the user without a way forward).
+    expect(text.trim().length).toBeGreaterThan(0);
   });
 });

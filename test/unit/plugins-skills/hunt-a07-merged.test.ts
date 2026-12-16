@@ -332,8 +332,10 @@ describe("M17: queued message bounces off a report-started turn", () => {
 describe("M35: installing a skill silently drops unknown frontmatter keys", () => {
   it.fails("A07-M35: warns about each dropped unsupported frontmatter key", () => {
     const warnings: string[] = [];
-    const out = sanitizeSkillDoc("---\nname: real-name\ndescription: A skill\nauthor: Ada\n---\nBody\n", "real-name", warnings);
+    const out = sanitizeSkillDoc("---\nname: real-name\ndescription: A skill\nauthor: Ada\nlicense: MIT\n---\nBody\n", "real-name", warnings);
     expect(out).not.toContain("author");
+    expect(out).not.toContain("license");
     expect(warnings.some((w) => w.includes("author"))).toBe(true);
+    expect(warnings.some((w) => w.includes("license"))).toBe(true);
   });
 });

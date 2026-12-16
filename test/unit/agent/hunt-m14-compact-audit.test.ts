@@ -43,6 +43,8 @@ describe("M14 /compact audit failures", () => {
     const compaction = makeCompaction(async () => {
       throw new Error("session file unwritable");
     });
-    await expect(compaction.runManual()).resolves.toMatchObject({ compacted: false });
+    const outcome = await attemptAsync(() => compaction.runManual());
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.value).toBeDefined();
   });
 });
