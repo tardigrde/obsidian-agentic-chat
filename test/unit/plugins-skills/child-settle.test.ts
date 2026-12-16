@@ -99,6 +99,22 @@ describe("a child that ends early does not settle as done", () => {
     expect(second.status).toBe("done");
   });
 
+  it("A07-M9: a child that ended on an error also starts its continue with a fresh streak", async () => {
+    // Three identical batches, then a provider error; the continue repeats the same call 3 times and then answers.
+    const { run, calls } = setup((n, model) =>
+      n <= 3 || (n >= 5 && n <= 7)
+        ? toolTurn(model, `c${n}`)
+        : n === 4
+          ? { ...textTurn(model, "", "error"), errorMessage: "provider failed" }
+          : textTurn(model, "complete report"),
+    );
+    const first = await run({ agent: "editor", task: "read the missing note" }, 1);
+    expect(first.status).toBe("error");
+    const second = await run({ action: "continue", id: first.childId, task: "try again" }, 2);
+    expect(calls()).toBe(8);
+    expect(second.status).toBe("done");
+  });
+
   it("A07-M21: a child cut off at the output limit settles as an error that names the limit", async () => {
     const { run } = setup((_n, model) => textTurn(model, "partial findings cut mid-sentence", "length"));
     const child = await run({ agent: "editor", task: "find X" }, 1);

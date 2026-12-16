@@ -189,10 +189,7 @@ export function guardForChild(child: object): AgentLoopGuard {
   return holder[CHILD_GUARD];
 }
 
-/** The notice of the guard that ended this child's run, if any. The streak is then forgotten: a continued child starts fresh. */
-export function takeChildLoopNotice(child: object): string | null {
-  const guard = (child as GuardedChild)[CHILD_GUARD];
-  const notice = guard?.noticeText ?? null;
-  guard?.reset();
-  return notice;
+/** The notice of the guard that ended this child's last run, if any. The next run starts with a fresh streak (see createChildAgent). */
+export function childLoopNotice(child: object): string | null {
+  return (child as GuardedChild)[CHILD_GUARD]?.noticeText ?? null;
 }

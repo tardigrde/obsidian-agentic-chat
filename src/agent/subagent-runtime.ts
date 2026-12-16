@@ -149,6 +149,10 @@ export class AgentSubagentRuntime {
       finishTurn: (turn) => guardForChild(child).finishTurn(turn),
       toolExecution: "sequential",
     });
+    // Every run of the child (first, or continued after any ending) starts with a fresh streak.
+    child.subscribe((event) => {
+      if (event.type === "agent_start") guardForChild(child).reset();
+    });
     return child;
   }
 
