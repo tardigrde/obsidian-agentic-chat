@@ -82,7 +82,7 @@ function binaryString(bytes: Uint8Array): string {
 }
 
 describe("M9 non-PDF import respects Stop", () => {
-  it.fails("A08-M9: aborts instead of extracting and writing after Stop during the read", async () => {
+  it("A08-M9: aborts instead of extracting and writing after Stop during the read", async () => {
     const zip = zipFixture({ "word/document.xml": "<root><w:t>Stopped import text.</w:t></root>" });
     let release!: () => void;
     let markRead!: () => void;

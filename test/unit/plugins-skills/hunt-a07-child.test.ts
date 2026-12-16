@@ -37,7 +37,7 @@ function assistant(model: Model<"openai-completions">, content: unknown[], stopR
 }
 
 describe("M21: an output-length cut is not a finished report", () => {
-  it.fails("A07-M21: settles as error or names the truncation", async () => {
+  it("A07-M21: settles as error or names the truncation", async () => {
     const streamFn: StreamFn = ((model: Model<"openai-completions">) => {
       const stream = createAssistantMessageEventStream();
       const message = assistant(model, [{ type: "text" as const, text: "partial findings cut mid-sentence" }], "length");
@@ -60,13 +60,13 @@ describe("M21: an output-length cut is not a finished report", () => {
     await tool.execute("call-1", { agent: "researcher", task: "find X" } as never, undefined);
     await vi.waitFor(() => expect(reports).toHaveLength(1));
     const child = reports[0].details.children[0];
-    const named = /truncat|cut off|length|max.*output|incomplete/i.test(`${reports[0].text} ${child.summary ?? ""}`);
-    expect(child.status !== "done" || named).toBe(true);
+    expect(child.status).toBe("error");
+    expect(child.summary ?? "").toMatch(/cut off|output length limit|incomplete/i);
   });
 });
 
 describe("M9: a looping child is stopped by the loop guard, not only by hand", () => {
-  it.fails("A07-M9: stops after 4 identical batches (ADR 0012 / agent-workflows)", async () => {
+  it("A07-M9: stops after 4 identical batches (ADR 0012 / agent-workflows)", async () => {
     let calls = 0;
     const streamFn: StreamFn = ((model: Model<"openai-completions">) => {
       calls += 1;

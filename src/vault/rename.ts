@@ -1,4 +1,5 @@
 import type { App, TFile } from "obsidian";
+import { throwIfAborted } from "../utils/async";
 
 /** Narrow view of the vault config store; `getConfig`/`setConfig` are not in the public typings. */
 interface VaultConfigStore {
@@ -25,12 +26,14 @@ let toggleQueue: Promise<unknown> = Promise.resolve();
  * update once), then restore the user's preference. The rename itself is the
  * only thing that runs while the flag is on.
  */
-export async function renameVaultEntry(app: App, file: TFile, newPath: string): Promise<void> {
+export async function renameVaultEntry(app: App, file: TFile, newPath: string, signal?: AbortSignal): Promise<void> {
   const config = app.vault as unknown as VaultConfigStore;
   // The config read must happen inside the queue. A second rename that starts
   // while the first one has the flag on would otherwise see `true`, skip the
   // queue, and race the first one's restore back to `false`.
   const run = toggleQueue.then(async () => {
+    // Stop may land while this rename waits behind another one.
+    throwIfAborted(signal);
     const previous = config.getConfig(ALWAYS_UPDATE_LINKS);
     if (previous === true) {
       await app.fileManager.renameFile(file, newPath);

@@ -56,7 +56,7 @@ describe("M2: continued child keeps web tools after Web is turned off", () => {
     const replay = createReplayStreamController([replayTextTurn("first"), replayTextTurn("second")], { missingTurn: "error" });
     const reports: SubagentReport[] = [];
     const waiters = new Map<string, (r: SubagentReport) => void>();
-    const runtime = new AgentSubagentRuntime({
+    const runtime: AgentSubagentRuntime = new AgentSubagentRuntime({
       app: { vault: {}, workspace: {} } as unknown as App,
       getSettings: () => current,
       getResources: () => resourcesWith([RESEARCHER]),
@@ -109,7 +109,7 @@ describe("M5: parent approval Stop ends a background child as done", () => {
     );
     const reports: SubagentReport[] = [];
     const waiters = new Map<string, (r: SubagentReport) => void>();
-    const runtime = new AgentSubagentRuntime({
+    const runtime: AgentSubagentRuntime = new AgentSubagentRuntime({
       app: fake as unknown as App,
       getSettings: () => current,
       getResources: () => resourcesWith([{ ...RESEARCHER, toolAllowlist: ["read"] }]),
@@ -127,7 +127,7 @@ describe("M5: parent approval Stop ends a background child as done", () => {
         },
       },
     });
-    const controller = new AgentToolCallController({
+    const controller: AgentToolCallController = new AgentToolCallController({
       app: fake as unknown as App,
       getSettings: () => current,
       confirmToolCall: async () => ({ approved: false, remember: false, stopped: true }),
