@@ -22,6 +22,7 @@ import {
   type ToolResultLite,
 } from "../agent/message-content";
 import { acHook } from "./test-hooks";
+import { PendingUserSlots } from "./pending-user-slots";
 import { renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
@@ -81,7 +82,7 @@ export class TranscriptView {
   // Settled approvals by tool call id, so a re-render (tab switch) keeps the record line.
   private approvalOutcomes = new Map<string, ApprovalRecord>();
   private turnError = false;
-  private locallyRenderedUserMessages = 0;
+  private readonly pendingUserSlots = new PendingUserSlots();
   // Usage of the current turn (every assistant message since the last user
   // message), shown as the per-answer meta. A live run also times itself.
   private turnUsage: Usage | null = null;
@@ -282,8 +283,7 @@ export class TranscriptView {
   endUserMessage(message: AgentMessage): void {
     if (this.renderSubagentReport(messageText(message), false)) return;
     const attached = this.collectAttached(message);
-    if (this.locallyRenderedUserMessages > 0) this.locallyRenderedUserMessages -= 1;
-    else
+    if (!this.pendingUserSlots.take())
       this.renderUserMessage(stripContextPreamble(messageText(message)), attached, undefined, {
         historyImages: messageImages(message),
       });
@@ -364,7 +364,7 @@ export class TranscriptView {
     // The DOM is rebuilt, so no earlier local render is pending its message_end.
     // Leaving the count here makes a later externally delivered user message
     // reuse the skipped-render slot and disappear from the transcript.
-    this.locallyRenderedUserMessages = 0;
+    this.pendingUserSlots.clear();
     this.segmentBubbles = [];
     this.turnBubbles = [];
     this.messagesEl.empty();
@@ -559,9 +559,9 @@ export class TranscriptView {
     attachments: ContextAttachment[],
     images?: ImageContent[],
     pendingMessageEnd = true,
-  ): void {
+  ): () => void {
     this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });
-    if (pendingMessageEnd) this.locallyRenderedUserMessages += 1;
+    return pendingMessageEnd ? this.pendingUserSlots.add() : () => {};
   }
 
   applyStreamDelta(event: { type: string; delta?: string }): void {

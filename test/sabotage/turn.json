@@ -166,5 +166,213 @@
     "path": "src/agent/agent-service.ts",
     "old": "    return this.promptTurns.blockReason();\n  }\n\n  /** `onAccepted` runs only when",
     "new": "    const reason = this.promptTurns.blockReason();\n    return reason?.includes(\"API key\") ? reason : undefined;\n  }\n\n  /** `onAccepted` runs only when"
+  },
+  {
+    "id": "TURN-folder-prefix-beats-file",
+    "claim": "NONE",
+    "bug": "A real file whose name starts with folder: is listed as a folder, so its text never reaches the model (A01-M15).",
+    "path": "src/ui/context-builder.ts",
+    "old": "entry.startsWith(FOLDER_PREFIX) && !findVaultFile(options.app, entry)",
+    "new": "entry.startsWith(FOLDER_PREFIX)"
+  },
+  {
+    "id": "TURN-hash-name-parsed-as-subref",
+    "claim": "NONE",
+    "bug": "A real file whose name contains # is parsed as a heading ref and attached as a missing note (A01-M30).",
+    "path": "src/ui/context-builder.ts",
+    "old": "named ? { path: named.path, fragment: null } : parseVaultAttachmentRef(entry)",
+    "new": "parseVaultAttachmentRef(entry)"
+  },
+  {
+    "id": "TURN-refresh-throw-rejects",
+    "claim": "NONE",
+    "bug": "A throwing settings refresh before a turn rejects the send silently instead of showing the error (A01-M14).",
+    "path": "src/agent/prompt-turn-runtime.ts",
+    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
+    "new": "        throw error;\n      }\n      const compactionError"
+  },
+  {
+    "id": "TURN-slot-never-released",
+    "claim": "NONE",
+    "bug": "The pending slot of a command that sends no prompt is never given back, so the next real user message is swallowed (A01-M13).",
+    "path": "src/ui/pending-user-slots.ts",
+    "old": "      this.slots = this.slots.filter((entry) => entry !== slot);",
+    "new": "      void slot;"
+  },
+  {
+    "id": "TURN-skill-keeps-slot",
+    "claim": "NONE",
+    "bug": "A failed /skill keeps its pending slot (A01-M13).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "    // An unknown skill sends no prompt (or the call throws), so no message_end claims the bubble's slot.\n    release?.();",
+    "new": "    // An unknown skill sends no prompt (or the call throws), so no message_end claims the bubble's slot."
+  },
+  {
+    "id": "TURN-picker-erases-draft",
+    "claim": "NONE",
+    "bug": "Picking a subagent row overwrites the unsent draft (A01-M2).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "`/agent ${subagent.name} ${ctx.inputEl.value.replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/i, \"\").trim()}`.trimEnd()",
+    "new": "`/agent ${subagent.name} `.trimEnd()"
+  },
+  {
+    "id": "TURN-edit-slash-reroutes",
+    "claim": "NONE",
+    "bug": "An edit-resend whose text starts with / runs as a command instead of rewinding and resending (A01-M21).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (editIndex !== null) {\n      await this.editAndResend(editIndex, text);\n      return;\n    }\n    if (text === \"#\") {",
+    "new": "    if (text === \"#\") {"
+  },
+  {
+    "id": "TURN-edit-takes-staged-chips",
+    "claim": "NONE",
+    "bug": "An edit-resend consumes the chips staged for the next message (A01-M11).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "await this.dispatchPrompt(text, \"send\", { withChips: false });",
+    "new": "await this.dispatchPrompt(text, \"send\");"
+  },
+  {
+    "id": "TURN-prep-error-rethrown",
+    "claim": "NONE",
+    "bug": "A preparation error is rethrown with no message shown to the user (A01-M14).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "      this.deps.renderErrorMessage(errorMessage(error));\n      return;\n    } finally {\n      if (owner",
+    "new": "      throw error;\n    } finally {\n      if (owner"
+  },
+  {
+    "id": "TURN-image-drop-silent",
+    "claim": "NONE",
+    "bug": "An image attachment is dropped without a word when the model cannot read images (A01-M12, A06-M24).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "if (prepared.unsent.length > 0 && this.deps.isLiveTab(tab)) {",
+    "new": "if (prepared.unsent.length < 0 && this.deps.isLiveTab(tab)) {"
+  },
+  {
+    "id": "TURN-agent-keeps-slot",
+    "claim": "NONE",
+    "bug": "A /agent that sends no prompt keeps its pending bubble slot (A01-M13).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "    await ctx.service.invokeAgent(name, task);\n  } finally {\n    release?.();",
+    "new": "    await ctx.service.invokeAgent(name, task);\n  } finally {"
+  },
+  {
+    "id": "TURN-init-keeps-slot",
+    "claim": "NONE",
+    "bug": "An /init that sends no prompt keeps its pending bubble slot (A01-M13).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "    await ctx.service.invokeInit(instructions);\n  } finally {\n    release?.();",
+    "new": "    await ctx.service.invokeInit(instructions);\n  } finally {"
+  },
+  {
+    "id": "TURN-refresh-throw-keeps-ui-stale",
+    "claim": "NONE",
+    "bug": "A failed refresh does not tell the host the state changed, so the error stays unseen (A01-M14).",
+    "path": "src/agent/prompt-turn-runtime.ts",
+    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
+    "new": "        this.options.errors.setError(error);\n        return;\n      }\n      const compactionError"
+  },
+  {
+    "id": "TURN-image-notice-on-folder-chip",
+    "claim": "NONE",
+    "bug": "A folder chip whose name ends like an image gets the not-sent image notice (A01-M12).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "(!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined)",
+    "new": "true"
+  },
+  {
+    "id": "TURN-slot-release-clears-all",
+    "claim": "NONE",
+    "bug": "Giving a slot back clears every slot, so a later message_end draws a second bubble (A01-M13).",
+    "path": "src/ui/pending-user-slots.ts",
+    "old": "      this.slots = this.slots.filter((entry) => entry !== slot);",
+    "new": "      this.slots = [];"
+  },
+  {
+    "id": "TURN-slots-newest-first",
+    "claim": "NONE",
+    "bug": "A message_end claims the newest slot instead of the oldest (A01-M13).",
+    "path": "src/ui/pending-user-slots.ts",
+    "old": "    return this.slots.shift() !== undefined;",
+    "new": "    return this.slots.pop() !== undefined;"
+  },
+  {
+    "id": "TURN-picker-repeats-command",
+    "claim": "NONE",
+    "bug": "A second picker click repeats the command word in front of the task (A01-M2).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "ctx.inputEl.value.replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/i, \"\").trim()",
+    "new": "ctx.inputEl.value.trim()"
+  },
+  {
+    "id": "TURN-view-drops-release",
+    "claim": "NONE",
+    "bug": "ChatView does not hand the slot release back to the slash commands, so a failed /skill swallows the next user message (A01-M13).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    return this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);",
+    "new": "    this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);\n    return () => {};"
+  },
+  {
+    "id": "TURN-image-notice-crashes-on-text-chip",
+    "claim": "NONE",
+    "bug": "The image notice reads the path of a text-selection chip and throws inside the send (A01-M12).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "(entry): entry is string => typeof entry === \"string\" && isImagePath(entry)",
+    "new": "(entry): entry is string => isImagePath(entry as string)"
+  },
+  {
+    "id": "TURN-prep-error-in-background-tab",
+    "claim": "NONE",
+    "bug": "A preparation error of a background tab is drawn into the live transcript (A01-M14).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    } catch (error) {\n      if (!this.deps.isLiveTab(tab)) return;\n      // A failure while preparing",
+    "new": "    } catch (error) {\n      // A failure while preparing"
+  },
+  {
+    "id": "TURN-refresh-notify-before-error",
+    "claim": "NONE",
+    "bug": "The change notice goes out before the refresh error is set, so the host draws the old state (A01-M14).",
+    "path": "src/agent/prompt-turn-runtime.ts",
+    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
+    "new": "        this.options.notifyChange();\n        this.options.errors.setError(error);\n        return;\n      }\n      const compactionError"
+  },
+  {
+    "id": "TURN-instruction-keeps-slot",
+    "claim": "NONE",
+    "bug": "A # instruction that sends no prompt keeps its pending bubble slot (A01-M13).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "      await this.deps.service().invokeInstruction(instruction);\n    } finally {\n      release?.();",
+    "new": "      await this.deps.service().invokeInstruction(instruction);\n    } finally {"
+  },
+  {
+    "id": "TURN-picker-case-sensitive",
+    "claim": "NONE",
+    "bug": "The picker repeats the command word when the draft starts with it in another case (A01-M2).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/i, \"\")",
+    "new": "replace(/^\\s*\\/agent(?=\\s|$)(\\s+\\S*)?\\s*/, \"\")"
+  },
+  {
+    "id": "TURN-notice-rereads-support",
+    "claim": "NONE",
+    "bug": "The notice asks the model's image support again at acceptance, so it can disagree with what was prepared (A01-M12).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "unsent: supportsImages ? [] : unsentImageChips(app, staged.attachments)",
+    "new": "unsent: service.supportsImages() ? [] : unsentImageChips(app, staged.attachments)"
+  },
+  {
+    "id": "TURN-notice-skips-real-folder-named-file",
+    "claim": "NONE",
+    "bug": "A real image file whose name starts with folder: gets no not-sent notice (A01-M12).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "(!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined)",
+    "new": "!entry.startsWith(FOLDER_PREFIX)"
+  },
+  {
+    "id": "TURN-view-turn-deps-drops-release",
+    "claim": "NONE",
+    "bug": "ChatView does not hand the slot release back to the # instruction, so a blocked # leaks its slot (A01-M13).",
+    "path": "src/ui/chat-view.ts",
+    "old": "renderOutgoingUserMessage: (text, attachments, images) => this.renderOutgoingUserMessage(text, attachments, images),",
+    "new": "renderOutgoingUserMessage: (text, attachments, images) => { this.renderOutgoingUserMessage(text, attachments, images); },"
   }
 ]

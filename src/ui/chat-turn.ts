@@ -9,6 +9,9 @@ import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, 
 import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
+import { FOLDER_PREFIX } from "./autocomplete";
+import { findVaultFile } from "../vault/path-lookup";
+import { isImagePath } from "./image-attachments";
 import { errorMessage } from "../utils/errors";
 import { failedLastTurnIndex, lastUserTurn, toolResultText } from "../agent/message-content";
 import { safeJson } from "./format";
@@ -46,7 +49,7 @@ export interface ChatTurnDeps {
   handleSlashCommand: (raw: string) => Promise<boolean>;
   sendPrompt: (text: string) => Promise<void>;
   renderErrorMessage: (message: string) => void;
-  renderOutgoingUserMessage: (text: string, attachments: ContextAttachment[], images?: ImageContent[]) => void;
+  renderOutgoingUserMessage: (text: string, attachments: ContextAttachment[], images?: ImageContent[]) => (() => void) | void;
   renderTranscript: (messages: AgentMessage[]) => void;
   showServiceError: () => void;
   scrollToBottom: (options?: { force?: boolean }) => void;
@@ -133,6 +136,11 @@ export class ChatTurn {
     const input = this.deps.inputEl();
     input.value = "";
     autoGrow(input);
+    // An edit rewrites a sent turn: its text is a prompt, even when it starts with "/" or "#".
+    if (editIndex !== null) {
+      await this.editAndResend(editIndex, text);
+      return;
+    }
     if (text === "#") {
       this.deps.renderErrorMessage("Add instruction text after #.");
       return;
@@ -143,10 +151,6 @@ export class ChatTurn {
       return;
     }
     if (text.startsWith("/") && (await this.deps.handleSlashCommand(text))) return;
-    if (editIndex !== null) {
-      await this.editAndResend(editIndex, text);
-      return;
-    }
     await this.deps.sendPrompt(text);
   }
 
@@ -218,7 +222,8 @@ export class ChatTurn {
         this.restoreUnsentText(this.deps.activeTab(), text);
         return;
       }
-      await this.deps.sendPrompt(text);
+      // Chips staged for the next message are not part of the rewritten turn: they stay staged.
+      await this.dispatchPrompt(text, "send", { withChips: false });
     } finally {
       if (prep.owner === hold) prep.owner = null;
     }
@@ -233,7 +238,7 @@ export class ChatTurn {
     tab: ChatTab,
     staged: StagedPromptContext,
     text: string,
-  ): Promise<{ prompt: string; images: ImageContent[]; sessionToken: number } | null> {
+  ): Promise<{ prompt: string; images: ImageContent[]; sessionToken: number; unsent: string[] } | null> {
     const service = tab.service;
     const app = this.deps.app;
     // A fresh tab has no session yet. Create/continue it before sampling the
@@ -264,13 +269,11 @@ export class ChatTurn {
     if (!stillBound()) return null;
     const prompt = assemblePrompt(context, text);
     // Image attachments ride as multimodal content parts, not text context.
-    const images = await loadContextImageAttachments({
-      app,
-      attachments: staged.attachments,
-      supportsImages: service.supportsImages(),
-    });
+    // One reading of the model's support decides both what is loaded and what the user is told.
+    const supportsImages = service.supportsImages();
+    const images = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
     if (!stillBound()) return null;
-    return { prompt, images, sessionToken };
+    return { prompt, images, sessionToken, unsent: supportsImages ? [] : unsentImageChips(app, staged.attachments) };
   }
 
   async sendPrompt(text: string): Promise<void> {
@@ -286,10 +289,11 @@ export class ChatTurn {
    * turn ("steer"): stage context from the active tab, build the prompt (the
    * dedupe reads the session's own messages), and hand it to the service.
    */
-  private async dispatchPrompt(text: string, kind: "send" | "steer"): Promise<void> {
+  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean } = {}): Promise<void> {
     const tab = this.deps.activeTab();
     const service = tab.service;
     const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
+    if (options.withChips === false) staged.attachments = [];
     this.deps.clearEmptyState();
     let accepted = false;
     const prep = this.prepOf(tab.state);
@@ -319,6 +323,10 @@ export class ChatTurn {
         if (kind === "steer" && staged.attachments.length > 0) tab.state.steeredAttachments.push({ prompt: prepared.prompt.trim(), attachments: staged.attachments });
         tab.state.attachments = tab.state.attachments.filter((entry) => !staged.attachments.includes(entry));
         if (this.deps.isLiveTab(tab)) this.deps.renderChips();
+        // The model cannot read images (switched after attaching): say so, the text still went.
+        if (prepared.unsent.length > 0 && this.deps.isLiveTab(tab)) {
+          this.deps.renderErrorMessage(`Image not sent: ${prepared.unsent.join(", ")}. The current model cannot read images, so only the text was sent.`);
+        }
       };
       if (kind === "send") {
         // A send attempt repins the transcript (#579): the scroll follows the intent, while the
@@ -332,7 +340,9 @@ export class ChatTurn {
       if (!this.deps.isLiveTab(tab)) return;
     } catch (error) {
       if (!this.deps.isLiveTab(tab)) return;
-      throw error;
+      // A failure while preparing (storage, vault read) is shown, not left as a silent rejection.
+      this.deps.renderErrorMessage(errorMessage(error));
+      return;
     } finally {
       if (owner && prep.owner === owner) prep.owner = null;
       if (!accepted) this.restoreUnsentText(tab, text);
@@ -421,8 +431,12 @@ export class ChatTurn {
 
   async captureInlineInstruction(instruction: string): Promise<void> {
     this.deps.clearEmptyState();
-    this.deps.renderOutgoingUserMessage(`# ${instruction}`, []);
-    await this.deps.service().invokeInstruction(instruction);
+    const release = this.deps.renderOutgoingUserMessage(`# ${instruction}`, []);
+    try {
+      await this.deps.service().invokeInstruction(instruction);
+    } finally {
+      release?.();
+    }
     this.deps.showServiceError();
   }
 
@@ -475,4 +489,11 @@ export class ChatTurn {
     }
     this.deps.scrollToBottom();
   }
+}
+
+/** The image chips the model will not get. A `folder:` chip is a folder, unless a real file has that name. */
+function unsentImageChips(app: App, attachments: ContextAttachment[]): string[] {
+  return attachments.filter(
+    (entry): entry is string => typeof entry === "string" && isImagePath(entry) && (!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined),
+  );
 }
