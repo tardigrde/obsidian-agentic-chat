@@ -1075,8 +1075,8 @@
     "claim": "NONE",
     "bug": "A Stop part way through a permanent delete names only one of the files already gone (A08-M1).",
     "path": "src/tools/vault/adapter-trash.ts",
-    "old": "${bypassed.join(\", \")}",
-    "new": "${bypassed.slice(0, 1).join(\", \")}",
+    "old": "Aborted. Already deleted without trash: ${bypassed.join(\", \")}.`",
+    "new": "Aborted. Already deleted without trash: ${bypassed.slice(0, 1).join(\", \")}.`",
     "fix": "G6 stop fixes (#699)"
   }
 ]
