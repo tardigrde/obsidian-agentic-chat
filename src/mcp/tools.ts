@@ -13,16 +13,18 @@ import { MCP_TOOL_PREFIX, mcpLocalToolNameRoot, mcpToolPrefix, sanitizeToolPart 
 
 export { MCP_TOOL_PREFIX, mcpToolPrefix };
 
+const mcpPolicyFactsKey = Symbol("mcpPolicyFacts");
+
 /** What the approval gate needs about one live MCP tool (from the current discovery). */
 export interface McpToolPolicyFacts {
   remoteToolName: string;
   localNameCollides: boolean;
 }
 
-const mcpPolicyFacts = new WeakMap<object, McpToolPolicyFacts>();
+type McpAgentTool = AgentTool<TSchema, McpToolDetails> & { [mcpPolicyFactsKey]?: McpToolPolicyFacts };
 
 export function mcpToolPolicyFacts(tool: AgentTool): McpToolPolicyFacts | undefined {
-  return mcpPolicyFacts.get(tool);
+  return (tool as McpAgentTool)[mcpPolicyFactsKey];
 }
 import { errorMessage } from "../utils/errors";
 
@@ -300,8 +302,9 @@ function createMcpTool(
 ): AgentTool<TSchema, McpToolDetails> {
   const parameters = mcpInputSchema(remoteTool.inputSchema);
   const toolDescription = remoteTool.description || `Call ${remoteTool.name} on the ${server.name} MCP server.`;
-  const tool: AgentTool<TSchema, McpToolDetails> = {
+  const tool: McpAgentTool = {
     name: localName,
+    [mcpPolicyFactsKey]: { remoteToolName: remoteTool.name, localNameCollides },
     label: `${server.name}: ${remoteTool.title || remoteTool.name}`,
     description:
       `${toolDescription}\n\n` +
@@ -338,7 +341,6 @@ function createMcpTool(
       };
     },
   };
-  mcpPolicyFacts.set(tool, { remoteToolName: remoteTool.name, localNameCollides });
   return tool;
 }
 
