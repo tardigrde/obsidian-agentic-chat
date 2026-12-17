@@ -16,31 +16,60 @@ import type { McpServerSettings } from "../mcp/settings";
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
 export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
   const aliveIds = new Set<string>();
-  const unknownOwners = new Set<string>();
+  const knownBrokenOwners = new Set<string>();
+  let brokenPresent = false;
+  let ownerUnknown = false;
+  let backfilled = false;
+  const markOwner = (id: string, owner: string): void => {
+    const state = settings.plugins.mcpState[id];
+    if (state && state.pluginName === undefined) {
+      state.pluginName = owner;
+      backfilled = true;
+    }
+  };
   for (const plugin of plugins) {
-    for (const server of plugin.mcpServers) aliveIds.add(server.id);
-    // A present package whose manifest or mcp.json cannot be read may own saved
-    // server ids. Keep its exact declared ids when mcp.json still lists them;
-    // otherwise keep only ids whose state names this plugin as owner, so a gone
-    // package with a similar slug still prunes.
-    if ((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false) {
-      const ownerName = plugin.manifestName ?? plugin.name;
+    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);
+    if (broken) {
+      brokenPresent = true;
+      // A fatal manifest with no valid name cannot prove which package owns a
+      // saved id; keep every state record while that package sits on disk.
+      const ownerName = plugin.manifestProblem && !plugin.manifestName ? undefined : plugin.manifestName ?? plugin.name;
+      if (ownerName === undefined) {
+        ownerUnknown = true;
+        continue;
+      }
+      // A present package whose mcp.json cannot be read may own saved server
+      // ids. Keep its exact declared ids when mcp.json still lists them;
+      // otherwise match the stored pluginName, leaving legacy unowned states
+      // alone only while a broken package could actually own them.
       if (plugin.ownedMcpIds) {
-        for (const id of plugin.ownedMcpIds) aliveIds.add(id);
+        for (const id of plugin.ownedMcpIds) {
+          aliveIds.add(id);
+          markOwner(id, ownerName);
+        }
       } else {
-        unknownOwners.add(ownerName);
+        knownBrokenOwners.add(ownerName);
       }
       continue;
     }
+    for (const server of plugin.mcpServers) {
+      aliveIds.add(server.id);
+      markOwner(server.id, plugin.name);
+    }
     // A declared entry that failed validation still belongs to this package.
     for (const entry of plugin.mcpValidation?.servers ?? []) {
-      aliveIds.add(pluginMcpServerId(plugin.name, entry.key));
+      const id = pluginMcpServerId(plugin.name, entry.key);
+      aliveIds.add(id);
+      markOwner(id, plugin.name);
     }
   }
   let mutated = pruneMcpState(settings, aliveIds, (id) => {
-    const owner = settings.plugins.mcpState[id]?.pluginName;
-    return owner !== undefined && unknownOwners.has(owner);
-  });
+    if (ownerUnknown) return true;
+    const state = settings.plugins.mcpState[id];
+    if (!state) return false;
+    if (state.pluginName === undefined) return brokenPresent;
+    return knownBrokenOwners.has(state.pluginName);
+  }) || backfilled;
   const aliveNames = new Set(plugins.map((p) => p.name));
   for (const name of Object.keys(settings.plugins.enabled)) {
     if (!aliveNames.has(name)) {

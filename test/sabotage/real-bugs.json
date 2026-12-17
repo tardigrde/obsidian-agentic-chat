@@ -1093,8 +1093,8 @@
     "claim": "NONE",
     "bug": "a present plugin package that failed to load loses its MCP state and per-tool approvals on reload (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if ((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false) {\n",
-    "new": "    if (false) {\n",
+    "old": "    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n",
+    "new": "    const broken = false;\n",
     "fix": "G8b broken plugin package (A05-M6)"
   },
   {
@@ -1165,8 +1165,8 @@
     "claim": "NONE",
     "bug": "A broken package keeps state of a gone package whose id shares its name prefix (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    return owner !== undefined && unknownOwners.has(owner);\n",
-    "new": "    return owner !== undefined;\n",
+    "old": "    return knownBrokenOwners.has(state.pluginName);\n",
+    "new": "    return true;\n",
     "fix": "G8b review (A05-M6)"
   },
   {
@@ -1204,5 +1204,23 @@
     "old": "  if (raw.trim()) store.setSecret(secretId, raw.trim());\n  else store.deleteSecret(secretId);\n",
     "new": "  store.setSecret(secretId, raw.trim());\n",
     "fix": "G8d OAuth and secrets (A09-M10)"
+  },
+  {
+    "id": "PLUGINS-legacy-state-pruned-while-broken",
+    "claim": "NONE",
+    "bug": "A broken package present on disk prunes legacy MCP state that has no pluginName yet (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (state.pluginName === undefined) return brokenPresent;\n",
+    "new": "    if (state.pluginName === undefined) return false;\n",
+    "fix": "G8b review (A05-M6)"
+  },
+  {
+    "id": "PLUGINS-unreadable-manifest-prunes-state",
+    "claim": "NONE",
+    "bug": "An unreadable manifest treats the folder name as owner and prunes state saved under the real manifest name (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (ownerUnknown) return true;\n",
+    "new": "    if (ownerUnknown) return false;\n",
+    "fix": "G8b review (A05-M6)"
   }
 ]

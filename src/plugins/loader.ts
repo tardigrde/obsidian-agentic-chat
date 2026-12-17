@@ -130,15 +130,18 @@ async function loadPluginDir(
   const reports: PluginReportItem[] = [];
   if (validation.fatal) {
     reports.push({ severity: "error", message: validation.fatal });
-    const ownerName = validation.nameHint ?? dirName;
-    const declaredKeys = validation.missing ? undefined : await declaredMcpServerKeys(app, rootPath);
+    // Without a readable manifest name the folder name is not proof of
+    // ownership; prune keeps state by stored pluginName until the name loads.
+    const ownerName = validation.nameHint;
+    const declaredKeys =
+      validation.missing || !ownerName ? undefined : await declaredMcpServerKeys(app, rootPath);
     return {
       rootPath,
       name: dirName,
       manifestProblem: validation.fatal,
       ...(validation.missing ? { manifestMissing: true } : {}),
       ...(validation.nameHint ? { manifestName: validation.nameHint } : {}),
-      ...(declaredKeys ? { ownedMcpIds: declaredKeys.map((key) => pluginMcpServerId(ownerName, key)) } : {}),
+      ...(declaredKeys && ownerName ? { ownedMcpIds: declaredKeys.map((key) => pluginMcpServerId(ownerName, key)) } : {}),
       enabled: enabledPlugins[dirName] === true,
       skills: [],
       skillReports: [],
