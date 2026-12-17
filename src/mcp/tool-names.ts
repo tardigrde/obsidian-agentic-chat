@@ -17,3 +17,4 @@ export function sanitizeToolPart(input: string): string {
 export function mcpToolPrefix(serverId: string): string {
   return `${MCP_TOOL_PREFIX}${sanitizeToolPart(serverId)}__`;
 }
+

@@ -1,5 +1,5 @@
 import type { App } from "obsidian";
-import { clearMcpPerToolApprovals, setPerToolApproval } from "./agent/approval";
+import { clearMcpPerToolApprovals, moveMcpPerToolApprovals, setPerToolApproval } from "./agent/approval";
 import {
   createMcpServerState,
   nextUniqueMcpServerId,
@@ -85,6 +85,8 @@ export function renameMcpServer(app: App | undefined, settings: AgenticChatSetti
   const previousId = server.id;
   if (previousId === nextId) return;
   const previousSecretIds = mcpSecretIds(server);
+  // Carry the new-map rows before clearing; rows under the free target id are orphans and go.
+  moveMcpPerToolApprovals(settings.approval, previousId, nextId);
   const previousApprovals = clearMcpPerToolApprovals(settings.approval, previousId);
   const previousLocalNames = server.knownTools.map((tool) => mcpKnownToolLocalName(server, tool));
   const previousState = settings.plugins.mcpState[previousId];

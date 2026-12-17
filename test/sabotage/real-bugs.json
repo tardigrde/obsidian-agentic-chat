@@ -1258,5 +1258,68 @@
     "old": "  if (raw.trim()) store.setSecret(secretId, raw.trim());\n  else store.deleteSecret(secretId);\n",
     "new": "  store.setSecret(secretId, raw.trim());\n",
     "fix": "G8d OAuth and secrets (A09-M10)"
+  },
+  {
+    "id": "MCP-per-tool-row-by-local-name",
+    "claim": "NONE",
+    "bug": "An MCP per-tool approval is read by local name only, so it follows the server's list order instead of the remote tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      ? getMcpPerToolApproval(query.approval, query.serverId, query.remoteToolName)\n",
+    "new": "      ? undefined\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
+  },
+  {
+    "id": "MCP-rename-drops-per-mcp-rows",
+    "claim": "NONE",
+    "bug": "Renaming an MCP server drops its per-remote-tool approval rows (A11-M5).",
+    "path": "src/settings-mcp-edits.ts",
+    "old": "  moveMcpPerToolApprovals(settings.approval, previousId, nextId);\n",
+    "new": "",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
+  },
+  {
+    "id": "MCP-per-tool-row-uses-stale-known-tools",
+    "claim": "NONE",
+    "bug": "The MCP approval gate maps a local tool name to its remote tool from the saved knownTools list, so after a server reorder a per-tool row can hit the wrong tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      remoteToolName: call.remoteToolName ?? known?.remoteToolName,\n",
+    "new": "      remoteToolName: known?.remoteToolName,\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5 review)"
+  },
+  {
+    "id": "MCP-default-keeps-legacy-row",
+    "claim": "NONE",
+    "bug": "Choosing Default on an MCP tool row leaves its legacy perTool row in force (A11-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
+    "new": "    if (false && legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
+    "fix": "G8c review (A11-M5)"
+  },
+  {
+    "id": "MCP-rename-keeps-target-orphans",
+    "claim": "NONE",
+    "bug": "Renaming an MCP server keeps orphan per-MCP rows stored under the target id (A11-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "  delete approval.perMcpTool[toServerId];\n",
+    "new": "  if (false) delete approval.perMcpTool[toServerId];\n",
+    "fix": "G8c review (A11-M5)"
+  },
+  {
+    "id": "MCP-collision-suffix-leak",
+    "claim": "NONE",
+    "bug": "A numeric _N suffix heuristic spreads a legacy row to an unrelated MCP tool named bar_2 (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "  const names = new Set([toolName, ...legacyLocalNames]);\n",
+    "new": "  const names = new Set([toolName, ...legacyLocalNames, ...Object.keys(approval.perTool).filter((key) => key.startsWith(`${toolName}_`))]);\n",
+    "fix": "G8c review (A11-M5)"
+  },
+  {
+    "id": "MCP-exact-ask-hides-deny",
+    "claim": "NONE",
+    "bug": "An exact legacy Ask hides a Deny at another name in the same collision group (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "    if (value === \"deny\") return \"deny\";\n    if (value && value !== \"allow\" && (!strictest || rank(value) > rank(strictest))) strictest = value;\n",
+    "new": "    if (value === \"ask\") return \"ask\";\n    if (value === \"deny\") return \"deny\";\n    if (value && value !== \"allow\" && (!strictest || rank(value) > rank(strictest))) strictest = value;\n",
+    "fix": "G8c review (A11-M5)"
   }
 ]
