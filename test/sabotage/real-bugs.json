@@ -1191,10 +1191,10 @@
     "id": "UNDO-large-body-hashes-anyway",
     "claim": "NONE",
     "bug": "A large note's undo is refused as uncheckable instead of comparing its body (A03-M1 follow-up).",
-    "path": "src/agent/undo.ts",
-    "old": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;\n",
-    "new": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS) return null;\n",
-    "fix": "G6b review fixes (A03-M1)"
+    "path": "src/utils/sha256.ts",
+    "old": "  const subtle = await sha256HexSubtle(input);\n  if (subtle !== null) return subtle;\n  if (input.length > maxSyncLength) return null;\n",
+    "new": "  const subtle = await sha256HexSubtle(input);\n  if (input.length > maxSyncLength) return null;\n  if (subtle !== null) return subtle;\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
   },
   {
     "id": "UNDO-created-trash-read-then-trash-race",
@@ -1335,8 +1335,8 @@
     "id": "UNDO-no-subtle-sync-unbounded",
     "claim": "NONE",
     "bug": "Without WebCrypto, large undo bodies are hashed synchronously without the old size bound (A03-M1).",
-    "path": "src/agent/undo.ts",
-    "old": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;\n",
+    "path": "src/utils/sha256.ts",
+    "old": "  if (input.length > maxSyncLength) return null;\n",
     "new": "  if (false) return null;\n",
     "fix": "G6b undo follow-up review (A03-M1)"
   },
@@ -1564,5 +1564,23 @@
     "old": "    if (state.pluginName === name || (manifestName && state.pluginName === manifestName)) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n    if (folder && state.pluginFolder === folder) idsToForget.add(id);\n",
     "new": "    if (false && state.pluginName === name) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n",
     "fix": "G8b follow-up review (A05-M6)"
+  },
+  {
+    "id": "UNDO-trash-race-after-hash",
+    "claim": "NONE",
+    "bug": "An edit landing during the async undo hash is trashed from the moved file instead of refused (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "    if ((await app.vault.read(moved)) !== snapshot) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "new": "    if (false) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "UNDO-restore-moves-onto-occupied",
+    "claim": "NONE",
+    "bug": "A failed move-back attempts to overwrite a file now occupying the original path (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "  if (findVaultEntry(app, originalPath)) {\n    return { tempPath: moved.path, originalPath, originalOccupied: true };\n  }\n",
+    "new": "  if (false && findVaultEntry(app, originalPath)) {\n    return { tempPath: moved.path, originalPath, originalOccupied: true };\n  }\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
   }
 ]

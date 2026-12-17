@@ -143,15 +143,7 @@ async function writtenSummary(value: unknown): Promise<UndoAfter | undefined> {
   return typeof value === "string" ? bodyAfter(value) : undefined;
 }
 
-/**
- * The old cap still protects the synchronous fallback when WebCrypto is
- * absent: hashing an arbitrarily large note on the main thread would freeze
- * the UI. With WebCrypto present there is no size limit.
- */
-const MAX_SYNC_UNDO_BODY_CHARS = 128 * 1024;
-
 async function undoDigest(body: string): Promise<string | null> {
-  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;
   return sha256HexAsync(body);
 }
 
@@ -325,7 +317,10 @@ async function removeCreatedFile(
   const moved = findVaultEntry(app, tempPath);
   if (!(moved instanceof TFile)) throw new Error(`Could not move ${entry.path} aside to remove it.`);
   try {
-    await assertUnchangedSinceAgent(entry, await app.vault.read(moved));
+    const snapshot = await app.vault.read(moved);
+    await assertUnchangedSinceAgent(entry, snapshot);
+    // The digest yielded above: require the same snapshot immediately before trashing.
+    if ((await app.vault.read(moved)) !== snapshot) throw new UndoRefusedError(changedSinceUndo(entry.path));
   } catch (error) {
     const stranded = await restoreMovedFile(app, tempPath, entry.path);
     throw stranded ? strandedUndoError(error, stranded) : error;
