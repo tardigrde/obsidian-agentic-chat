@@ -38,7 +38,10 @@ export function mcpCredentialResourceState(value: string): { kind: "placeholder"
     // The same host policy spelling as every other check: a trailing dot and an
     // IPv4-mapped IPv6 literal are the same host, so they cannot look like a move.
     const host = canonicalHost(parsed.hostname);
-    const authority = `${host.includes(":") ? `[${host}]` : host}${parsed.port ? `:${parsed.port}` : ""}`;
+    // Userinfo is a credential (the validator rejects it, legacy URLs may carry it):
+    // keep it in the identity so changing it is a move, as the old parsed string was.
+    const userinfo = parsed.username || parsed.password ? `${parsed.username}${parsed.password ? `:${parsed.password}` : ""}@` : "";
+    const authority = `${userinfo}${host.includes(":") ? `[${host}]` : host}${parsed.port ? `:${parsed.port}` : ""}`;
     return { kind: "resource", value: `${parsed.protocol}//${authority}${parsed.pathname}${parsed.search}` };
   } catch {
     return { kind: "invalid" };

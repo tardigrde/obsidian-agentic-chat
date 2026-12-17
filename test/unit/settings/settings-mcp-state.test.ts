@@ -91,6 +91,8 @@ describe("MCP settings state helpers", () => {
     // dot and an IPv4-mapped IPv6 literal name the same host.
     expect(mcpCredentialResourceChanged("https://mcp.example.com./mcp", "https://mcp.example.com/mcp")).toBe(false);
     expect(mcpCredentialResourceChanged("http://[::ffff:127.0.0.1]:3000/mcp", "http://127.0.0.1:3000/mcp")).toBe(false);
+    // A credential change in userinfo is a move: the old parsed-string identity cleared it.
+    expect(mcpCredentialResourceChanged("https://user:old@mcp.example.com/mcp", "https://user:new@mcp.example.com/mcp")).toBe(true);
     expect(mcpSecretIds(server)).toEqual([
       "agentic-chat-mcp-docs-auth-header-value",
       "agentic-chat-mcp-docs-oauth-client-secret",
