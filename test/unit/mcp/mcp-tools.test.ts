@@ -74,13 +74,14 @@ describe("MCP tools", () => {
     const fetcher: WebFetcher = async (request) => {
       const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string };
       const id = body.id ?? 0;
-      if (request.url.includes("slow.example.com")) await new Promise((resolve) => setTimeout(resolve, 15));
+      const host = new URL(request.url).hostname;
+      if (host === "slow.example.com") await new Promise((resolve) => setTimeout(resolve, 15));
       if (body.method === "initialize") {
         return { ...rpc(id, { protocolVersion: "2025-11-25" }), headers: { "mcp-session-id": "s" } };
       }
       if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
       if (body.method === "tools/list") {
-        return rpc(id, { tools: [{ name: request.url.includes("slow") ? "slow_tool" : "fast_tool" }] });
+        return rpc(id, { tools: [{ name: host === "slow.example.com" ? "slow_tool" : "fast_tool" }] });
       }
       throw new Error(`unexpected method ${body.method}`);
     };
