@@ -1,11 +1,10 @@
 import { fnv1a32 } from "../utils/hash";
-const encoder = new TextEncoder();
+import { sha256HexSubtle } from "../utils/sha256";
 
 export async function stableTextHash(input: string): Promise<string> {
-  const subtle = window.crypto?.subtle;
-  if (!subtle) throw new Error("SHA-256 hashing is unavailable on this platform.");
-  const digest = await subtle.digest("SHA-256", encoder.encode(input));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const hex = await sha256HexSubtle(input);
+  if (hex === null) throw new Error("SHA-256 hashing is unavailable on this platform.");
+  return hex;
 }
 
 export function legacyStableTextHash(input: string): string {

@@ -113,7 +113,7 @@ describe("file checkpoints", () => {
     const result = await restoreFileCheckpoint(app, checkpoint);
 
     expect(result.ok).toBe(true);
-    expect(result.summary).toBe("Removed Notes/New.md (it didn't exist before).");
+    expect(result.summary).toBe("Removed Notes/New.md (it didn't exist before, trashed as Notes/New.md.undo-0).");
     expect(files.has("Notes/New.md")).toBe(false);
   });
 
