@@ -352,7 +352,7 @@ describe("plugin MCP ids and resolution", () => {
     await addPlugin(app, "broken", { "plugin.json": manifest("broken") });
     failReadsOf(app, "plugin.json");
     const [plugin] = await loadPlugins(app);
-    expect(plugin?.manifestProblem).toMatch(/plugin.json is missing/);
+    expect(plugin?.manifestProblem).toMatch(/plugin.json exists but could not be read/);
     // Present on disk: the prune must keep its saved MCP state.
     expect(plugin?.manifestMissing).toBeUndefined();
   });

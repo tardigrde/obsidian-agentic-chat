@@ -130,6 +130,10 @@ async function loadPluginDir(
   const reports: PluginReportItem[] = [];
   if (validation.fatal) {
     reports.push({ severity: "error", message: validation.fatal });
+    // A manifest-less folder is not a package only when it has no package
+    // content; mcp.json or skills make it a half-written package whose state
+    // must stay until plugin.json returns.
+    const emptyManifestless = validation.missing && !(await hasPackageContent(app, rootPath));
     // Without a readable manifest name the folder name is not proof of
     // ownership; prune keeps state by stored pluginName until the name loads.
     const ownerName = validation.nameHint;
@@ -139,7 +143,7 @@ async function loadPluginDir(
       rootPath,
       name: dirName,
       manifestProblem: validation.fatal,
-      ...(validation.missing ? { manifestMissing: true } : {}),
+      ...(emptyManifestless ? { manifestMissing: true } : {}),
       ...(validation.nameHint ? { manifestName: validation.nameHint } : {}),
       ...(declaredKeys && ownerName ? { ownedMcpIds: declaredKeys.map((key) => pluginMcpServerId(ownerName, key)) } : {}),
       enabled: enabledPlugins[dirName] === true,
@@ -188,6 +192,18 @@ async function loadPluginDir(
   };
 }
 
+async function hasPackageContent(app: App, rootPath: string): Promise<boolean> {
+  for (const name of ["mcp.json", "skills"]) {
+    try {
+      if (await app.vault.adapter.exists(`${rootPath}/${name}`)) return true;
+    } catch {
+      // An unreadable probe is not absence: keep state until the next scan.
+      return true;
+    }
+  }
+  return false;
+}
+
 async function readPluginManifest(
   app: App,
   rootPath: string,
@@ -206,7 +222,9 @@ async function readPluginManifest(
     return {
       manifest: null,
       ...(present ? {} : { missing: true }),
-      fatal: "plugin.json is missing; the plugin root must contain a manifest.",
+      fatal: present
+        ? "plugin.json exists but could not be read; check the file permissions or encoding."
+        : "plugin.json is missing; the plugin root must contain a manifest.",
       reports: [],
     };
   }

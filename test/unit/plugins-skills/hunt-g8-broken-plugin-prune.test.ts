@@ -303,7 +303,7 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     expect(settings.approval.perTool[`mcp__${goneId}__write`]).toBeUndefined();
   });
 
-  it("A12-M2: keeps legacy state without pluginName while a broken package is present", () => {
+  it("A12-M2: keeps legacy state without pluginName while a nameless broken package is present", () => {
     const settings: AgenticChatSettings = {
       ...DEFAULT_SETTINGS,
       plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
@@ -312,6 +312,38 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     const id = pluginMcpServerId("broken-pkg", "files");
     settings.plugins.mcpState[id] = { id, enabled: true, approval: "deny" } as never;
     settings.approval.perTool[`mcp__${id}__write`] = "deny";
+    const broken: LoadedPlugin = {
+      rootPath: ".agentic-plugins/broken-pkg",
+      name: "broken-pkg",
+      manifestProblem: "plugin.json is invalid",
+      enabled: true,
+      skills: [],
+      skillReports: [],
+      mcpValidation: null,
+      mcpServers: [],
+      reports: [],
+      auditStatus: "failed",
+    };
+    pruneOrphanPluginSettings(settings, [broken]);
+    expect(settings.plugins.mcpState[id]).toBeDefined();
+    expect(settings.approval.perTool[`mcp__${id}__write`]).toBe("deny");
+  });
+
+  it("A12-M2: prunes legacy and known gone state while a known broken package is present", () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
+    };
+    const ownId = pluginMcpServerId("broken-pkg", "files");
+    const legacyGone = pluginMcpServerId("legacy-gone", "files");
+    const knownGone = pluginMcpServerId("gone-pkg", "files");
+    settings.plugins.mcpState[ownId] = { id: ownId, pluginName: "broken-pkg", enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[legacyGone] = { id: legacyGone, enabled: true, approval: "allow" } as never;
+    settings.plugins.mcpState[knownGone] = { id: knownGone, pluginName: "gone-pkg", enabled: true, approval: "allow" } as never;
+    settings.approval.perTool[`mcp__${ownId}__write`] = "deny";
+    settings.approval.perTool[`mcp__${legacyGone}__write`] = "allow";
+    settings.approval.perTool[`mcp__${knownGone}__write`] = "allow";
     const broken: LoadedPlugin = {
       rootPath: ".agentic-plugins/broken-pkg",
       name: "broken-pkg",
@@ -326,8 +358,31 @@ describe("M6: a present-but-broken plugin package on reload", () => {
       auditStatus: "failed",
     };
     pruneOrphanPluginSettings(settings, [broken]);
+    expect(settings.plugins.mcpState[ownId]).toBeDefined();
+    expect(settings.plugins.mcpState[legacyGone]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${legacyGone}__write`]).toBeUndefined();
+    expect(settings.plugins.mcpState[knownGone]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${knownGone}__write`]).toBeUndefined();
+  });
+
+  it("A12-M2: keeps enabled and sources keyed by manifest name while a package with a different folder name is broken", async () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: {
+        ...DEFAULT_SETTINGS.plugins,
+        enabled: { "real-name": true },
+        sources: { "real-name": "github:example/real" },
+        mcpState: {},
+      },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
+    };
+    const id = pluginMcpServerId("real-name", "files");
+    settings.plugins.mcpState[id] = { id, pluginName: "real-name", enabled: true, approval: "deny" } as never;
+    const plugins = await loadBrokenPackage("broken-folder", "real-name");
+    pruneOrphanPluginSettings(settings, plugins);
+    expect(settings.plugins.enabled["real-name"]).toBe(true);
+    expect(settings.plugins.sources["real-name"]).toBe("github:example/real");
     expect(settings.plugins.mcpState[id]).toBeDefined();
-    expect(settings.approval.perTool[`mcp__${id}__write`]).toBe("deny");
   });
 
   it("A12-M2: backfills pluginName on healthy load before a later failure", () => {
@@ -358,15 +413,18 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     expect(settings.plugins.mcpState[server.id]?.pluginName).toBe("pkg");
   });
 
-  it("A12-M2: unreadable manifest keeps state saved under the manifest name when folder differs", async () => {
+  it("A12-M2: unreadable manifest keeps its folder-owned state and prunes a gone package", async () => {
     const settings: AgenticChatSettings = {
       ...DEFAULT_SETTINGS,
       plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
       approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
     };
     const id = pluginMcpServerId("real-name", "files");
-    settings.plugins.mcpState[id] = { id, pluginName: "real-name", enabled: true, approval: "deny" } as never;
+    const goneId = pluginMcpServerId("gone", "files");
+    settings.plugins.mcpState[id] = { id, pluginName: "real-name", pluginFolder: "broken-folder", enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[goneId] = { id: goneId, pluginName: "gone", enabled: true, approval: "allow" } as never;
     settings.approval.perTool[`mcp__${id}__write`] = "deny";
+    settings.approval.perTool[`mcp__${goneId}__write`] = "allow";
     const app = new FakeApp();
     await app.vault.createFolder(".agentic-plugins");
     await app.vault.createFolder(".agentic-plugins/broken-folder");
@@ -384,27 +442,92 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     pruneOrphanPluginSettings(settings, plugins);
     expect(settings.plugins.mcpState[id]).toBeDefined();
     expect(settings.approval.perTool[`mcp__${id}__write`]).toBe("deny");
+    expect(settings.plugins.mcpState[goneId]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${goneId}__write`]).toBeUndefined();
   });
 
-  it("A12-M2: a package folder with no plugin.json is pruned through the real scan", async () => {
+  it("A12-M2: an empty manifest-less folder is pruned through the real scan", async () => {
     const settings: AgenticChatSettings = {
       ...DEFAULT_SETTINGS,
       plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
       approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
     };
     const id = pluginMcpServerId("empty", "files");
-    settings.plugins.mcpState[id] = { id, enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[id] = { id, pluginName: "empty", enabled: true, approval: "deny" } as never;
     const app = new FakeApp();
     await app.vault.createFolder(".agentic-plugins");
     await app.vault.createFolder(".agentic-plugins/empty");
-    // Even a stray mcp.json in a manifest-less folder does not make it a package.
-    await app.vault.create(
-      ".agentic-plugins/empty/mcp.json",
-      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { files: {} } }),
-    );
     const plugins = await loadPlugins(app as unknown as App);
     expect(plugins[0]?.manifestMissing).toBe(true);
     pruneOrphanPluginSettings(settings, plugins);
     expect(settings.plugins.mcpState[id]).toBeUndefined();
+  });
+
+  it("A12-M2: a manifest-less folder with mcp.json keeps its state until the manifest returns", async () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
+    };
+    const id = pluginMcpServerId("old-name", "files");
+    const goneId = pluginMcpServerId("gone", "files");
+    settings.plugins.mcpState[id] = { id, pluginName: "old-name", pluginFolder: "half-written", enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[goneId] = { id: goneId, pluginName: "gone", enabled: true, approval: "allow" } as never;
+    settings.approval.perTool[`mcp__${id}__write`] = "deny";
+    settings.approval.perTool[`mcp__${goneId}__write`] = "allow";
+    const app = new FakeApp();
+    await app.vault.createFolder(".agentic-plugins");
+    await app.vault.createFolder(".agentic-plugins/half-written");
+    await app.vault.create(
+      ".agentic-plugins/half-written/mcp.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { files: {} } }),
+    );
+    const plugins = await loadPlugins(app as unknown as App);
+    expect(plugins[0]?.manifestMissing).toBeUndefined();
+    pruneOrphanPluginSettings(settings, plugins);
+    expect(settings.plugins.mcpState[id]).toBeDefined();
+    expect(settings.approval.perTool[`mcp__${id}__write`]).toBe("deny");
+    expect(settings.plugins.mcpState[goneId]).toBeUndefined();
+  });
+
+  it("A12-M2: removing a broken package forgets state by manifest name and folder even with no declared ids", async () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: {
+        ...DEFAULT_SETTINGS.plugins,
+        enabled: { "real-name": true },
+        sources: { "real-name": "github:example/real" },
+        mcpState: {},
+      },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {}, perMcpTool: {} },
+    };
+    const app = new FakeApp();
+    await app.vault.createFolder(".agentic-plugins");
+    await app.vault.createFolder(".agentic-plugins/broken");
+    await app.vault.create(
+      ".agentic-plugins/broken/plugin.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "real-name", version: 42 }),
+    );
+    await app.vault.createFolder(".agentic-plugins/nameless");
+    await app.vault.create(".agentic-plugins/nameless/plugin.json", "{}");
+    const service = new PluginService(app as unknown as App, () => settings);
+    await service.reload();
+    const id = pluginMcpServerId("real-name", "files");
+    settings.plugins.mcpState[id] = {
+      id,
+      pluginName: "real-name",
+      pluginFolder: "broken",
+      enabled: true,
+      approval: "allow",
+      lastUrl: "https://mcp.example.com/mcp",
+    } as never;
+    settings.approval.perTool[`mcp__${id}__write`] = "allow";
+    settings.approval.perMcpTool = { [id]: { write: "allow" } };
+    await service.removePackage("broken", ".agentic-plugins/broken");
+    expect(settings.plugins.mcpState[id]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${id}__write`]).toBeUndefined();
+    expect(settings.approval.perMcpTool?.[id]).toBeUndefined();
+    expect(settings.plugins.enabled["real-name"]).toBeUndefined();
+    expect(settings.plugins.sources["real-name"]).toBeUndefined();
   });
 });
