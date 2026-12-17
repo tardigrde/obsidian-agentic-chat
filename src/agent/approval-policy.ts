@@ -2,7 +2,7 @@ import type { AgenticChatSettings } from "../settings-schema";
 import { isMcpToolName, localMcpToolName, localMcpToolNames, mcpServerIdFromToolName } from "../mcp/tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
-import { getMcpPerToolApproval, getPerToolApproval, rank, type ApprovalPolicy, type ApprovalSettings } from "./approval";
+import { getMcpLegacyApproval, getMcpPerToolApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
 import type { AgentMode } from "./modes";
 
 /**
@@ -153,35 +153,16 @@ function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
   // The new row (server + remote name) wins; the old local-name row is only a fallback.
   const policy =
     perMcp ??
-    legacyMcpRow(query.approval, query.toolName, query.legacyLocalNames ?? [query.toolName], query.localNameCollides === true) ??
+    getMcpLegacyApproval(
+      query.approval,
+      query.toolName,
+      query.legacyLocalNames ?? [query.toolName],
+      query.localNameCollides === true,
+    ) ??
     lift(query.serverApproval ?? "ask", query.mode);
   return { policy, reason: policy === "deny" ? MCP_DENIED_REASON(query.toolName) : undefined };
 }
 
-/**
- * The old local-name row, read so that it can only be stricter than before:
- * an Allow applies to its exact name only when no collision is known, while a
- * Deny or Ask at any name of one collision group applies to every tool that
- * can get one of those names.
- */
-function legacyMcpRow(
-  approval: ApprovalSettings,
-  toolName: string,
-  legacyLocalNames: readonly string[],
-  collides: boolean,
-): ApprovalPolicy | undefined {
-  const names = new Set([toolName, ...legacyLocalNames]);
-  if (names.size === 1 && !collides) return getPerToolApproval(approval, toolName);
-  // A collision family can only be as strict as its strictest Deny/Ask; an
-  // old Allow never applies across a collision or hides a family Deny.
-  let strictest: ApprovalPolicy | undefined;
-  for (const name of names) {
-    const value = getPerToolApproval(approval, name);
-    if (value === "deny") return "deny";
-    if (value && value !== "allow" && (!strictest || rank(value) > rank(strictest))) strictest = value;
-  }
-  return strictest;
-}
 
 function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecision {
   // Dispatch itself is delegation; the child's tool calls are gated where they

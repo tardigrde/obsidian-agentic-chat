@@ -5,7 +5,8 @@ import {
   type McpKnownToolSettings,
   type McpServerSettings,
 } from "./mcp/settings";
-import { localMcpToolName } from "./mcp/tools";
+import { localMcpToolName, localMcpToolNames } from "./mcp/tools";
+import { getMcpLegacyApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
 
 export interface McpTestButtonState {
   label: string;
@@ -102,6 +103,23 @@ export function mcpSecretIds(server: McpServerSettings): string[] {
 
 export function mcpKnownToolLocalName(server: McpServerSettings, tool: McpKnownToolSettings): string {
   return tool.localName || localMcpToolName(server.id, tool.name);
+}
+
+/** The effective legacy row the gate applies to one saved tool, for the settings display. */
+export function mcpLegacyApprovalForTool(
+  approval: ApprovalSettings,
+  server: McpServerSettings,
+  tool: McpKnownToolSettings,
+): ApprovalPolicy | undefined {
+  const localName = mcpKnownToolLocalName(server, tool);
+  const computed = localMcpToolNames(server.id, server.knownTools.map((entry) => entry.name));
+  const bases = server.knownTools.map((entry) => localMcpToolName(server.id, entry.name));
+  const names = server.knownTools.map((entry, index) => entry.localName ?? computed[index] ?? localMcpToolName(server.id, entry.name));
+  const ownIndex = names.indexOf(localName);
+  if (ownIndex < 0) return getMcpLegacyApproval(approval, localName, [localName], false);
+  const base = bases[ownIndex];
+  const group = names.filter((_, index) => bases[index] === base);
+  return getMcpLegacyApproval(approval, localName, group, group.length > 1);
 }
 
 export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: string): boolean {
