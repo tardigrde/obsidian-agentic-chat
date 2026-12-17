@@ -7,7 +7,7 @@ import {
   type LoadedPlugin,
 } from "../../../src/plugins/loader";
 import { AGENT_PLUGINS_MCP_SCHEMA_ID, AGENT_PLUGINS_SCHEMA_ID } from "../../../src/plugins/manifest";
-import { FakeApp } from "../../helpers/fake-vault";
+import { FakeApp, FakeVault } from "../../helpers/fake-vault";
 import { createMcpServerSettings, createMcpServerState } from "../../../src/mcp/settings";
 
 function manifest(name: string): string {
@@ -345,4 +345,36 @@ describe("plugin MCP ids and resolution", () => {
 
     expect(server).toBe(derived);
   });
+
+  it("A05-M6: a package whose manifest exists but cannot be read is not marked missing", async () => {
+    const app = await seed();
+    await addPlugin(app, "broken", { "plugin.json": manifest("broken") });
+    failReadsOf(app, "plugin.json");
+    const [plugin] = await loadPlugins(app);
+    expect(plugin?.manifestProblem).toMatch(/plugin.json is missing/);
+    // Present on disk: the prune must keep its saved MCP state.
+    expect(plugin?.manifestMissing).toBeUndefined();
+  });
+
+  it("A05-M6: a package whose mcp.json exists but cannot be read reports invalid MCP", async () => {
+    const app = await seed();
+    await addPlugin(app, "broken", { "plugin.json": manifest("broken"), "mcp.json": mcpDoc({ files: { url: "https://mcp.example.com/mcp" } }) });
+    failReadsOf(app, "mcp.json");
+    const [plugin] = await loadPlugins(app);
+    expect(plugin?.mcpValidation?.ok).toBe(false);
+    expect(plugin?.mcpValidation?.reason).toMatch(/could not be read/);
+  });
 });
+
+/** Make every read of `name` fail, as a permission error or a stale adapter would. */
+function failReadsOf(app: App, name: string): void {
+  const vault = app as unknown as { vault: FakeVault };
+  vault.vault.cachedRead = async () => {
+    throw new Error("EACCES: permission denied");
+  };
+  const read = vault.vault.adapter.read.bind(vault.vault.adapter);
+  vault.vault.adapter.read = async (path: string) => {
+    if (path.endsWith(name)) throw new Error("EACCES: permission denied");
+    return read(path);
+  };
+}

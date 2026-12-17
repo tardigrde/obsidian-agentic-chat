@@ -145,4 +145,62 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     expect(settings.plugins.mcpState[id]).toBeDefined();
     expect(settings.approval.perTool[`mcp__${id}__write`]).toBe("deny");
   });
+
+  it("A12-M2: a folder without plugin.json is not a package: its state is pruned", () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
+    };
+    const id = pluginMcpServerId("not-a-pkg", "files");
+    settings.plugins.mcpState[id] = { id, enabled: true, approval: "deny", lastUrl: "https://mcp.example.com/mcp" } as never;
+    settings.approval.perTool[`mcp__${id}__write`] = "deny";
+    const plugin = {
+      rootPath: ".agentic-plugins/not-a-pkg",
+      name: "not-a-pkg",
+      manifestProblem: "plugin.json is missing; the plugin root must contain a manifest.",
+      manifestMissing: true as const,
+      enabled: true,
+      skills: [],
+      skillReports: [],
+      mcpValidation: null,
+      mcpServers: [],
+      reports: [],
+      auditStatus: "failed" as const,
+    };
+    pruneOrphanPluginSettings(settings, [plugin]);
+    expect(settings.plugins.mcpState[id]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${id}__write`]).toBeUndefined();
+  });
+
+  it("A12-M2: a broken package keeps its ids while a package gone from disk is still pruned", () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
+    };
+    const brokenId = pluginMcpServerId("broken-pkg", "files");
+    const goneId = pluginMcpServerId("gone-pkg", "files");
+    settings.plugins.mcpState[brokenId] = { id: brokenId, enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[goneId] = { id: goneId, enabled: true, approval: "allow" } as never;
+    settings.approval.perTool[`mcp__${brokenId}__write`] = "deny";
+    settings.approval.perTool[`mcp__${goneId}__write`] = "allow";
+    const broken = {
+      rootPath: ".agentic-plugins/broken-pkg",
+      name: "broken-pkg",
+      manifestProblem: "plugin.json is invalid",
+      enabled: true,
+      skills: [],
+      skillReports: [],
+      mcpValidation: null,
+      mcpServers: [],
+      reports: [],
+      auditStatus: "failed" as const,
+    };
+    expect(pruneOrphanPluginSettings(settings, [broken])).toBe(true);
+    expect(settings.plugins.mcpState[brokenId]).toBeDefined();
+    expect(settings.approval.perTool[`mcp__${brokenId}__write`]).toBe("deny");
+    expect(settings.plugins.mcpState[goneId]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${goneId}__write`]).toBeUndefined();
+  });
 });

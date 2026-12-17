@@ -3,7 +3,7 @@ import type { AgenticChatSettings } from "../settings-schema";
 import { clearMcpPerToolApprovals } from "../agent/approval";
 import { createMcpServerState } from "../mcp/settings";
 import { pruneMcpState } from "../mcp/server-state";
-import { pluginMcpServerId, type LoadedPlugin } from "./loader";
+import { pluginMcpIdPrefix, pluginMcpServerId, type LoadedPlugin } from "./loader";
 import type { McpServerSettings } from "../mcp/settings";
 
 /**
@@ -16,13 +16,13 @@ import type { McpServerSettings } from "../mcp/settings";
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
 export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
   const aliveIds = new Set<string>();
-  let mcpOwnershipUnknown = false;
+  const unknownPrefixes: string[] = [];
   for (const plugin of plugins) {
     for (const server of plugin.mcpServers) aliveIds.add(server.id);
-    // A present package whose manifest or mcp.json cannot be read may own any
-    // saved server id. Keep the unknown ids until the package loads or is gone.
+    // A present package whose manifest or mcp.json cannot be read may own saved
+    // server ids. Keep only ids under its own id prefix; a gone package still prunes.
     if ((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false) {
-      mcpOwnershipUnknown = true;
+      unknownPrefixes.push(pluginMcpIdPrefix(plugin.name));
       continue;
     }
     // A declared entry that failed validation still belongs to this package.
@@ -30,7 +30,7 @@ export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins
       aliveIds.add(pluginMcpServerId(plugin.name, entry.key));
     }
   }
-  let mutated = mcpOwnershipUnknown ? false : pruneMcpState(settings, aliveIds);
+  let mutated = pruneMcpState(settings, aliveIds, (id) => unknownPrefixes.some((prefix) => id.startsWith(prefix)));
   const aliveNames = new Set(plugins.map((p) => p.name));
   for (const name of Object.keys(settings.plugins.enabled)) {
     if (!aliveNames.has(name)) {
