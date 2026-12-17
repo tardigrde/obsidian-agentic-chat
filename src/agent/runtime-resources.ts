@@ -133,6 +133,10 @@ export async function loadAgentRuntimeResources(
   // state (enabled/approval/auth/knownTools/oauth) lives in settings.plugins.mcpState
   // keyed by stable id. There is no second server list in settings.
   const pluginServers = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.mcpServers);
+  const pluginOwners = new Map<string, string>();
+  for (const plugin of plugins) {
+    for (const server of plugin.mcpServers) pluginOwners.set(server.id, plugin.name);
+  }
   // Persist what a moved endpoint loses before the first approval check: the gate
   // reads the saved state, so a stale Allow would outlive the move (A05-M4).
   if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {
@@ -150,7 +154,11 @@ export async function loadAgentRuntimeResources(
   // saving; otherwise a reload rebuilds the old tokens and loses the challenge.
   const persistMcpServerChange = async (server: McpServerSettings): Promise<void> => {
     if (server.source === "plugin") {
-      const next = mcpServerStateFromServer(server);
+      const owner = pluginOwners.get(server.id);
+      const next = {
+        ...mcpServerStateFromServer(server),
+        ...(owner ? { pluginName: owner } : {}),
+      };
       const current = settings.plugins.mcpState[server.id];
       if (current) Object.assign(current, next);
       else settings.plugins.mcpState[server.id] = next;

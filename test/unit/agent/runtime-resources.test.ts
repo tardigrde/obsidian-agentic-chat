@@ -551,6 +551,7 @@ describe("agent runtime resources", () => {
     });
 
     expect(loaded.plugins.mcpState[serverId]).toMatchObject({
+      pluginName: "mcp-server",
       pendingOAuthChallenge: expect.stringContaining("resource_metadata"),
       pendingOAuthResourceUrl: "https://mcp.example.com/.well-known/oauth-protected-resource",
     });

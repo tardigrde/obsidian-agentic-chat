@@ -263,7 +263,7 @@ export class PluginService {
       headers: {},
       problems: [],
     });
-    enableGeneratedMcpServer(this.getSettings(), derived);
+    enableGeneratedMcpServer(this.getSettings(), derived, written.pluginName);
     recordPluginEnabledByDefault(this.getSettings(), written.pluginName);
     await this.saveSettings?.();
     this.invalidate();

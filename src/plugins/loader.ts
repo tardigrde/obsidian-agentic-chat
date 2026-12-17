@@ -11,6 +11,7 @@ import { clearAuthForUrlChange } from "../mcp/server-state";
 import { mcpPersistedResourceChanged } from "../mcp/url";
 import { parseSkillMarkdown } from "../skills/skill-format";
 import { sha256Hex } from "../utils/sha256";
+import { isRecord } from "../utils/records";
 import {
   AGENT_PLUGINS_MCP_SCHEMA_ID,
   type PluginMcpServer,
@@ -19,6 +20,8 @@ import {
   type PluginReportItem,
   validateMcpConfig,
   validatePluginManifest,
+  parseJsonObject,
+  validatePluginName,
 } from "./manifest";
 
 /** Vault folder that holds Agent Plugins packages. */
@@ -40,6 +43,12 @@ export interface LoadedPlugin {
   builtin?: true;
   /** Fatal manifest violation; when set nothing from the plugin is usable. */
   manifestProblem: string | null;
+  /** True when plugin.json is absent: the folder is not a package yet, not an invalid one. */
+  manifestMissing?: true;
+  /** The manifest's valid `name`, recovered even when the manifest has a fatal violation. */
+  manifestName?: string;
+  /** Exact saved server ids this broken package declares (from mcp.json's mcpServers keys). */
+  ownedMcpIds?: string[];
   /** Skills discovered from `skills/<name>/SKILL.md`. */
   skills: Skill[];
   /** Reports for skipped/invalid skills. */
@@ -122,10 +131,18 @@ async function loadPluginDir(
   const reports: PluginReportItem[] = [];
   if (validation.fatal) {
     reports.push({ severity: "error", message: validation.fatal });
+    // Without a readable manifest name the folder name is not proof of
+    // ownership; prune keeps state by stored pluginName until the name loads.
+    const ownerName = validation.nameHint;
+    const declaredKeys =
+      validation.missing || !ownerName ? undefined : await declaredMcpServerKeys(app, rootPath);
     return {
       rootPath,
       name: dirName,
       manifestProblem: validation.fatal,
+      ...(validation.missing ? { manifestMissing: true } : {}),
+      ...(validation.nameHint ? { manifestName: validation.nameHint } : {}),
+      ...(declaredKeys && ownerName ? { ownedMcpIds: declaredKeys.map((key) => pluginMcpServerId(ownerName, key)) } : {}),
       enabled: enabledPlugins[dirName] === true,
       skills: [],
       skillReports: [],
@@ -154,6 +171,7 @@ async function loadPluginDir(
     skillReports.length > 0 || reports.some((report) => report.severity === "error") || skippedMcpEntry
       ? "partial"
       : "ok";
+  const brokenMcpKeys = mcpValidation?.ok === false ? await declaredMcpServerKeys(app, rootPath) : undefined;
   return {
     rootPath,
     name: parsed.name,
@@ -161,6 +179,7 @@ async function loadPluginDir(
     ...(parsed.description ? { description: parsed.description } : {}),
     enabled,
     manifestProblem: null,
+    ...(brokenMcpKeys ? { ownedMcpIds: brokenMcpKeys.map((key) => pluginMcpServerId(parsed.name, key)) } : {}),
     skills,
     skillReports,
     mcpValidation,
@@ -173,16 +192,31 @@ async function loadPluginDir(
 async function readPluginManifest(
   app: App,
   rootPath: string,
-): Promise<{ manifest: PluginManifest | null; fatal: string | null; reports: PluginReportItem[] }> {
+): Promise<{ manifest: PluginManifest | null; missing?: true; nameHint?: string; fatal: string | null; reports: PluginReportItem[] }> {
   const raw = await readVaultFile(app, `${rootPath}/plugin.json`);
   if (raw === null) {
+    // A failed read is not absence: a package present on disk keeps its saved MCP state.
+    let present: boolean;
+    try {
+      present = await app.vault.adapter.exists(`${rootPath}/plugin.json`);
+    } catch {
+      present = true;
+    }
     // Fatal only: loadPluginDir reports the message once (as both fatal and an
     // error report), so returning it here too would duplicate /doctor output.
-    return { manifest: null, fatal: "plugin.json is missing; the plugin root must contain a manifest.", reports: [] };
+    return {
+      manifest: null,
+      ...(present ? {} : { missing: true }),
+      fatal: "plugin.json is missing; the plugin root must contain a manifest.",
+      reports: [],
+    };
   }
   const validation = validatePluginManifest(raw);
+  const parsed = parseJsonObject(raw);
+  const rawName = parsed && typeof parsed.name === "string" && validatePluginName(parsed.name) ? parsed.name : undefined;
   return {
     manifest: validation.manifest,
+    ...(rawName ? { nameHint: rawName } : {}),
     fatal: validation.fatal,
     reports: validation.reports,
   };
@@ -252,11 +286,21 @@ async function loadPluginMcp(
   if (mcpEntry && !(mcpEntry instanceof TFile)) {
     const message = "mcp.json exists but is not a file; MCP is disabled for this plugin.";
     reports.push({ severity: "error", message });
-    return { mcpValidation: null, mcpServers: [] };
+    return { mcpValidation: { ok: false, reason: message, servers: [], reports: [] }, mcpServers: [] };
   }
   const raw = await readVaultFile(app, mcpPath);
   if (raw === null) {
-    return { mcpValidation: null, mcpServers: [] };
+    // Absent is valid absence; present but unreadable keeps the package's saved state.
+    let present: boolean;
+    try {
+      present = await app.vault.adapter.exists(mcpPath);
+    } catch {
+      present = true;
+    }
+    if (!present) return { mcpValidation: null, mcpServers: [] };
+    const reason = "mcp.json exists but could not be read; MCP is disabled for this plugin.";
+    reports.push({ severity: "error", message: reason });
+    return { mcpValidation: { ok: false, reason, servers: [], reports: [] }, mcpServers: [] };
   }
   const validation = validateMcpConfig(raw, AGENT_PLUGINS_MCP_SCHEMA_ID);
   for (const report of validation.reports) reports.push(report);
@@ -270,6 +314,15 @@ async function loadPluginMcp(
   return { mcpValidation: validation, mcpServers };
 }
 
+/** Declared mcpServers keys of a package whose manifest or mcp.json failed to load. */
+async function declaredMcpServerKeys(app: App, rootPath: string): Promise<string[] | undefined> {
+  const raw = await readVaultFile(app, `${rootPath}/mcp.json`);
+  if (raw === null) return undefined;
+  const parsed = parseJsonObject(raw);
+  const servers = parsed && isRecord(parsed.mcpServers) ? parsed.mcpServers : undefined;
+  return servers ? Object.keys(servers) : undefined;
+}
+
 /** A server entry becomes a derived server only when valid AND transport is supported. */
 function isDerivableServer(entry: PluginMcpServer): boolean {
   return entry.transport === "streamable-http" && entry.problems.length === 0 && Boolean(entry.url);
@@ -278,7 +331,15 @@ function isDerivableServer(entry: PluginMcpServer): boolean {
 /** Stable id: plugin name + entry key, namespaced so it cannot collide with user ids. */
 export function pluginMcpServerId(pluginName: string, entryKey: string): string {
   const raw = `plugin:${pluginName}:${entryKey}`;
-  const slug = trimEdges(
+  // Distinct (plugin, key) pairs can sanitize to the same slug (separators,
+  // casing, and the 32-char cap in normalizeMcpServerId all collapse), so the
+  // readable part is disambiguated with a truncated SHA-256 of the raw pair.
+  return `${pluginIdSlug(raw)}_${stableIdHash(raw)}`;
+}
+
+
+function pluginIdSlug(raw: string): string {
+  return trimEdges(
     raw
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
@@ -286,10 +347,6 @@ export function pluginMcpServerId(pluginName: string, entryKey: string): string 
       .slice(0, 19),
     (char) => char !== "_",
   );
-  // Distinct (plugin, key) pairs can sanitize to the same slug (separators,
-  // casing, and the 32-char cap in normalizeMcpServerId all collapse), so the
-  // readable part is disambiguated with a truncated SHA-256 of the raw pair.
-  return `${slug}_${stableIdHash(raw)}`;
 }
 
 /** Truncated SHA-256 hex; stable across reloads and machines. */
