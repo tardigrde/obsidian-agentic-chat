@@ -43,4 +43,17 @@ describe("a moved MCP endpoint", () => {
     expect(record.oauth.accessToken).toBe("tok");
     expect(settings.approval.perTool).toEqual({ mcp__docs__search: "allow" });
   });
+
+  it("treats a placeholder lastUrl as a move when the server gets a real URL", () => {
+    // "https://" is a half-typed URL. The settings editor keeps auth while it is
+    // there, but a persisted Allow must not move to the real endpoint.
+    const record = createMcpServerState("docs", { approval: "allow", lastUrl: "https://" });
+    const settings = {
+      plugins: { mcpState: { docs: record } },
+      approval: { perTool: { mcp__docs__search: "allow" as const } },
+    };
+    expect(reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://mcp.example.com/mcp" }])).toBe(true);
+    expect(record.approval).toBe("ask");
+    expect(settings.approval.perTool).toEqual({});
+  });
 });

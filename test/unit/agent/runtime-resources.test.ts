@@ -445,6 +445,37 @@ describe("agent runtime resources", () => {
     expect(current.plugins.mcpState[serverId].approval).toBe("ask");
   });
 
+  it("a synchronous save throw does not fail the load either", async () => {
+    const app = await seededApp();
+    await app.vault.createFolder(".agentic-plugins/mcp-server");
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/plugin.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "mcp-server" }),
+    );
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/mcp.json",
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        mcpServers: { docs: { type: "streamable-http", url: "https://mcp.example.com/mcp" } },
+      }),
+    );
+    const serverId = enabledPluginServer().id;
+    const current = settings({
+      mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
+      plugins: {
+        ...DEFAULT_SETTINGS.plugins,
+        mcpState: {
+          [serverId]: createMcpServerState(serverId, { enabled: true, approval: "allow", lastUrl: "https://old.example.com/mcp" }),
+        },
+      },
+    });
+    const throwingSave = () => {
+      throw new Error("synchronous disk error");
+    };
+    await expect(loadAgentRuntimeResources(app, current, mcpFetcher(), throwingSave)).resolves.toBeDefined();
+    expect(current.plugins.mcpState[serverId].approval).toBe("ask");
+  });
+
   it("persists a plugin server's OAuth challenge to its state map", async () => {
     const app = await seededApp();
     await app.vault.createFolder(".agentic-plugins/mcp-server");

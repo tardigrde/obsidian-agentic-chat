@@ -1,8 +1,11 @@
 /**
  * Compact synchronous SHA-256 (pure JS, mobile-safe — no node:crypto).
  * Used to disambiguate derived ids (plugin server ids, secret ids) so a
- * truncated cryptographic digest, not a weak hash, backs the suffix.
+ * truncated cryptographic digest, not a weak hash, backs the suffix, and to
+ * compare file bodies before an undo.
  * Implementation follows the standard FIPS 180-4 algorithm.
+ * The input is encoded once into a pre-sized Uint8Array (not a number[]):
+ * about 8x less memory and faster on multi-KB bodies.
  */
 
 const K: number[] = [
@@ -16,41 +19,23 @@ const K: number[] = [
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
+const encoder = new TextEncoder();
+
 function rotr(value: number, bits: number): number {
   return (value >>> bits) | (value << (32 - bits));
 }
 
 /** SHA-256 hex digest of a string (UTF-8 encoding, like standard hashers). */
 export function sha256Hex(input: string): string {
-  const bytes: number[] = [];
-  for (let index = 0; index < input.length; ) {
-    const code = input.codePointAt(index) ?? 0;
-    if (code >= 0x10000) {
-      bytes.push(
-        0xf0 | (code >> 18),
-        0x80 | ((code >> 12) & 0x3f),
-        0x80 | ((code >> 6) & 0x3f),
-        0x80 | (code & 0x3f),
-      );
-      index += 2;
-    } else if (code < 0x80) {
-      bytes.push(code);
-      index += 1;
-    } else if (code < 0x800) {
-      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-      index += 1;
-    } else {
-      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-      index += 1;
-    }
-  }
-
-  const bitLength = bytes.length * 8;
-  bytes.push(0x80);
-  while (bytes.length % 64 !== 56) bytes.push(0);
-  for (let shift = 7; shift >= 0; shift -= 1) {
-    bytes.push((bitLength / 2 ** (shift * 8)) & 0xff);
-  }
+  const data = encoder.encode(input);
+  const bitLength = data.length * 8;
+  const totalLength = Math.ceil((data.length + 9) / 64) * 64;
+  const buffer = new Uint8Array(totalLength);
+  buffer.set(data);
+  buffer[data.length] = 0x80;
+  const view = new DataView(buffer.buffer);
+  view.setUint32(totalLength - 8, Math.floor(bitLength / 0x100000000));
+  view.setUint32(totalLength - 4, bitLength >>> 0);
 
   let h0 = 0x6a09e667;
   let h1 = 0xbb67ae85;
@@ -61,16 +46,9 @@ export function sha256Hex(input: string): string {
   let h6 = 0x1f83d9ab;
   let h7 = 0x5be0cd19;
 
-  const w = new Array<number>(64);
-  for (let block = 0; block < bytes.length; block += 64) {
-    for (let index = 0; index < 16; index += 1) {
-      const offset = block + index * 4;
-      w[index] =
-        ((bytes[offset] ?? 0) << 24) |
-        ((bytes[offset + 1] ?? 0) << 16) |
-        ((bytes[offset + 2] ?? 0) << 8) |
-        (bytes[offset + 3] ?? 0);
-    }
+  const w = new Uint32Array(64);
+  for (let offset = 0; offset < totalLength; offset += 64) {
+    for (let index = 0; index < 16; index += 1) w[index] = view.getUint32(offset + index * 4);
     for (let index = 16; index < 64; index += 1) {
       const s0 = rotr(w[index - 15] ?? 0, 7) ^ rotr(w[index - 15] ?? 0, 18) ^ ((w[index - 15] ?? 0) >>> 3);
       const s1 = rotr(w[index - 2] ?? 0, 17) ^ rotr(w[index - 2] ?? 0, 19) ^ ((w[index - 2] ?? 0) >>> 10);

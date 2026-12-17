@@ -40,7 +40,7 @@ export function reconcileMovedMcpServers(
     if (!state) continue;
     // One rule for "the same server": the normalized resource, as the settings edit uses.
     // A formatting-only URL change is not a move, so it keeps auth, tools and approvals.
-    if (state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url)) {
+    if (state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url, { placeholderIsChange: true })) {
       clearAuthForUrlChange(state);
       // A move drops a per-tool row that is weaker than what the new server's own
       // policy enforces (an Allow under Ask, an Ask under Deny); a row at least as

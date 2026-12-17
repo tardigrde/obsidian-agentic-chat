@@ -1,10 +1,16 @@
 /** URL identity for MCP servers: one rule for "the same server", used by the settings edit, the reconcile, and the runtime resolve. */
 import { canonicalHost, isLoopbackHost } from "../utils/host-policy";
 
-export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: string): boolean {
+export function mcpCredentialResourceChanged(
+  previousUrl: string,
+  nextUrl: string,
+  options: { placeholderIsChange?: boolean } = {},
+): boolean {
   const previous = mcpCredentialResourceState(previousUrl);
   const next = mcpCredentialResourceState(nextUrl);
-  if (previous.kind === "placeholder" && next.kind === "resource") return false;
+  // The settings editor keeps auth while the user finishes typing ("https://");
+  // a persisted state must not adopt an old Allow onto a real endpoint.
+  if (previous.kind === "placeholder" && next.kind === "resource") return options.placeholderIsChange === true;
   if (previous.kind === "resource" && next.kind === "resource") return previous.value !== next.value;
   return previous.kind !== next.kind;
 }
