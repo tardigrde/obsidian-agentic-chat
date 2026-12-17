@@ -55,6 +55,7 @@
     "MCP-load-reconcile-ignores-import-backup",
     "MCP-loopback-prefix",
     "MCP-move-compares-raw-url",
+    "MCP-move-drops-per-mcp-rows",
     "MCP-move-ignores-query",
     "MCP-move-keeps-old-allow-rows",
     "MCP-move-keeps-weaker-row",

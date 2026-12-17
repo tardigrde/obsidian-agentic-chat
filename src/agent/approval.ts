@@ -132,7 +132,19 @@ export function clearMcpPerToolApprovals(
     if (value) removed[key] = value;
     clearPerToolApproval(approval, key);
   }
-  if (approval.perMcpTool) delete approval.perMcpTool[serverId];
+  if (approval.perMcpTool) {
+    if (!options.keepAtLeast) delete approval.perMcpTool[serverId];
+    else {
+      const rows = approval.perMcpTool[serverId];
+      if (rows) {
+        for (const [name, value] of Object.entries(rows)) {
+          if (isApprovalPolicy(value) && rank(value) >= rank(options.keepAtLeast)) continue;
+          delete rows[name];
+        }
+        if (Object.keys(rows).length === 0) delete approval.perMcpTool[serverId];
+      }
+    }
+  }
   return removed;
 }
 

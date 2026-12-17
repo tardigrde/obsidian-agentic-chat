@@ -29,6 +29,54 @@ describe("A05-M5 a moved MCP endpoint", () => {
     });
   });
 
+  it("A05-M5: keeps stricter perMcpTool rows after a moved endpoint", () => {
+    const settings = {
+      plugins: {
+        mcpState: {
+          docs: createMcpServerState("docs", { approval: "allow" as const, lastUrl: "https://a.example/mcp" }),
+        },
+      },
+      approval: {
+        perTool: {},
+        perMcpTool: {
+          docs: {
+            search: "deny" as const,
+            list: "ask" as const,
+            write: "allow" as const,
+          },
+        },
+      },
+    };
+    expect(reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://b.example/mcp" }])).toBe(true);
+    expect(settings.plugins.mcpState.docs.approval).toBe("ask");
+    expect(settings.approval.perMcpTool).toEqual({
+      docs: { search: "deny", list: "ask" },
+    });
+  });
+
+  it("A05-M5: drops perMcpTool rows weaker than a deny server policy", () => {
+    const settings = {
+      plugins: {
+        mcpState: {
+          docs: createMcpServerState("docs", { approval: "deny" as const, lastUrl: "https://a.example/mcp" }),
+        },
+      },
+      approval: {
+        perTool: {},
+        perMcpTool: {
+          docs: {
+            search: "ask" as const,
+            list: "deny" as const,
+            write: "allow" as const,
+          },
+        },
+      },
+    };
+    expect(reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://b.example/mcp" }])).toBe(true);
+    expect(settings.plugins.mcpState.docs.approval).toBe("deny");
+    expect(settings.approval.perMcpTool).toEqual({ docs: { list: "deny" } });
+  });
+
   it("A05-M5: keeps no per-tool row weaker than the new server policy", () => {
     // A per-tool row wins over the server row. After a move to a Deny server,
     // a kept per-tool Ask would turn a refusal into a prompt: it must go.

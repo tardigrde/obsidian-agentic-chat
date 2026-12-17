@@ -1429,5 +1429,14 @@
     "old": "        if (server.enabled) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
     "new": "        if (true) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
     "fix": "G8e connection (A11-M11)"
+  },
+  {
+    "id": "MCP-move-drops-per-mcp-rows",
+    "claim": "NONE",
+    "bug": "A moved MCP endpoint deletes every perMcpTool row, dropping a per-tool Deny or Ask instead of keeping stricter rows (A05-M4, A05-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (!options.keepAtLeast) delete approval.perMcpTool[serverId];\n",
+    "new": "    if (true || !options.keepAtLeast) delete approval.perMcpTool[serverId];\n",
+    "fix": "G8a follow-up review (A05-M4)"
   }
 ]
