@@ -296,19 +296,64 @@ describe("captureUndo + applyUndo", () => {
     const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
     files.set("n.md", "agent");
     const renameFile = app.fileManager.renameFile;
-    let moved = false;
+    let calls = 0;
     app.fileManager.renameFile = async (file: TFile, newPath: string) => {
-      if (!moved) {
+      calls += 1;
+      if (calls === 1) {
         await renameFile(file, newPath);
-        moved = true;
         files.set("n.md", "someone else");
         throw new Error("rename failed after moving");
       }
-      throw new Error("still locked");
+      throw new Error("must not try to overwrite the occupant");
     };
-    await expect(applyUndo(app, entry!)).rejects.toThrow(/n\.md is occupied/);
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/^rename failed after moving The file remains at n\.md\.undo-0; n\.md is occupied/);
+    expect(calls).toBe(1);
     expect(files.get("n.md")).toBe("someone else");
     expect(files.has("n.md.undo-0")).toBe(true);
+  });
+
+  it("keeps an edit made during the undo digest instead of trashing it", async () => {
+    const { app, files } = makeApp();
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "agent");
+    const originalCrypto = Object.getOwnPropertyDescriptor(window, "crypto");
+    const digest = Uint8Array.from((sha256Hex("agent").match(/../g) ?? []).map((hex) => Number.parseInt(hex, 16)));
+    Object.defineProperty(window, "crypto", {
+      configurable: true,
+      value: {
+        subtle: {
+          digest: async () => {
+            files.set("n.md.undo-0", "user edit during hash");
+            return digest.buffer;
+          },
+        },
+      },
+    });
+    try {
+      await expect(applyUndo(app, entry!)).rejects.toThrow(/changed after the agent's change/);
+      expect(files.get("n.md")).toBe("user edit during hash");
+      expect(files.has("n.md.undo-0")).toBe(false);
+    } finally {
+      if (originalCrypto) Object.defineProperty(window, "crypto", originalCrypto);
+    }
+  });
+
+  it("reports a move failure on the production vault.rename path", async () => {
+    const fake = new FakeApp();
+    const entry = await captureUndo(fake as unknown as App, "write", { path: "n.md", content: "agent" });
+    const file = await fake.vault.create("n.md", "agent");
+    const originalRename = fake.vault.rename.bind(fake.vault);
+    let calls = 0;
+    fake.vault.rename = async (target: TFile, newPath: string) => {
+      calls += 1;
+      await originalRename(target, newPath);
+      if (calls === 1) throw new Error("vault rename failed after moving");
+    };
+    await expect(applyUndo(fake as unknown as App, entry!)).rejects.toThrow(/^vault rename failed after moving$/);
+    expect(calls).toBe(2);
+    expect(fake.vault.getAbstractFileByPath("n.md")?.path).toBe("n.md");
+    expect(fake.vault.getAbstractFileByPath("n.md.undo-0")).toBeNull();
+    expect(file.path).toBe("n.md");
   });
 
   it("names the temporary path when the file cannot be moved back", async () => {

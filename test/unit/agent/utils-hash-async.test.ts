@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fnv1a32 } from "../../../src/utils/hash";
 import { withTimeout } from "../../../src/utils/async";
+import { DEFAULT_MAX_SYNC_HASH_CHARS, sha256Hex, sha256HexAsync } from "../../../src/utils/sha256";
 
 describe("fnv1a32", () => {
   it("matches the published FNV-1a 32-bit vectors", () => {
@@ -33,5 +34,25 @@ describe("withTimeout", () => {
     const assertion = expect(pending).rejects.toThrow("too slow");
     await vi.advanceTimersByTimeAsync(100);
     await assertion;
+  });
+});
+
+describe("sha256HexAsync", () => {
+  it("bounds the synchronous fallback in sha256.ts and returns null above the limit", async () => {
+    const original = Object.getOwnPropertyDescriptor(window, "crypto");
+    Object.defineProperty(window, "crypto", { configurable: true, value: {} });
+    try {
+      expect(await sha256HexAsync("ok")).toBe(sha256Hex("ok"));
+      const big = "x".repeat(DEFAULT_MAX_SYNC_HASH_CHARS + 1);
+      expect(await sha256HexAsync(big)).toBeNull();
+      expect(await sha256HexAsync("abc", 2)).toBeNull();
+    } finally {
+      if (original) Object.defineProperty(window, "crypto", original);
+    }
+  });
+
+  it("uses WebCrypto for large input instead of the sync cap", async () => {
+    const big = "x".repeat(DEFAULT_MAX_SYNC_HASH_CHARS + 10);
+    await expect(sha256HexAsync(big)).resolves.not.toBeNull();
   });
 });
