@@ -1510,5 +1510,14 @@
     "old": "  server.knownTools = result.tools;\n  deps.sync(server);\n",
     "new": "  server.knownTools = result.tools;\n  server.enabled = true;\n  deps.sync(server);\n",
     "fix": "G8e follow-up review (A11-M11)"
+  },
+  {
+    "id": "MCP-retry-uses-stale-session-snapshot",
+    "claim": "NONE",
+    "bug": "Retry after a session-terminated failure compares the pre-await session snapshot instead of the session actually sent, skipping the re-handshake (A11-M7).",
+    "path": "src/mcp/client.ts",
+    "old": "        const sentSessionId = headers[\"MCP-Session-Id\"];\n        sentSession = sentSessionId !== undefined;\n        onSentSession?.(sentSessionId);\n",
+    "new": "        sentSession = headers[\"MCP-Session-Id\"] !== undefined;\n",
+    "fix": "G8e follow-up review (A11-M7)"
   }
 ]
