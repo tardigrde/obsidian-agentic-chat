@@ -9,9 +9,21 @@ import { McpHttpClient, type McpCallToolResult, type McpToolDefinition } from ".
 import { McpError, type McpErrorCategory } from "./errors";
 import type { McpAuthType, McpKnownToolSettings, McpServerSettings, McpSettings } from "./settings";
 import { filterMcpToolsByGlobs } from "./tool-filter";
-import { MCP_TOOL_PREFIX, mcpToolPrefix, sanitizeToolPart } from "./tool-names";
+import { MCP_TOOL_PREFIX, mcpLocalToolNameRoot, mcpToolPrefix, sanitizeToolPart } from "./tool-names";
 
 export { MCP_TOOL_PREFIX, mcpToolPrefix };
+
+/** What the approval gate needs about one live MCP tool (from the current discovery). */
+export interface McpToolPolicyFacts {
+  remoteToolName: string;
+  localNameCollides: boolean;
+}
+
+const mcpPolicyFacts = new WeakMap<object, McpToolPolicyFacts>();
+
+export function mcpToolPolicyFacts(tool: AgentTool): McpToolPolicyFacts | undefined {
+  return mcpPolicyFacts.get(tool);
+}
 import { errorMessage } from "../utils/errors";
 
 export interface McpToolDetails {
@@ -180,10 +192,16 @@ async function discoverServerTools(
     const client = clients.get(server);
     const remoteTools = await client.listTools();
     const filtered = filterMcpToolsByGlobs(remoteTools, server.enabledTools ?? [], server.disabledTools ?? []);
-    const usedNames = new Set<string>();
-    const tools = filtered.map((tool) =>
-      createMcpTool(server, clients, options, tool, nextLocalToolName(server.id, tool.name, usedNames)),
-    );
+    const localNames = localMcpToolNames(server.id, filtered.map((tool) => tool.name));
+    const families = new Map<string, number>();
+    for (const name of localNames) {
+      const root = mcpLocalToolNameRoot(name);
+      families.set(root, (families.get(root) ?? 0) + 1);
+    }
+    const tools = filtered.map((tool, index) => {
+      const localName = localNames[index] ?? localMcpToolName(server.id, tool.name);
+      return createMcpTool(server, clients, options, tool, localName, (families.get(mcpLocalToolNameRoot(localName)) ?? 0) > 1);
+    });
     return {
       tools,
       diagnostic: {
@@ -278,10 +296,11 @@ function createMcpTool(
   options: McpToolCreationOptions,
   remoteTool: McpToolDefinition,
   localName: string,
+  localNameCollides: boolean,
 ): AgentTool<TSchema, McpToolDetails> {
   const parameters = mcpInputSchema(remoteTool.inputSchema);
   const toolDescription = remoteTool.description || `Call ${remoteTool.name} on the ${server.name} MCP server.`;
-  return {
+  const tool: AgentTool<TSchema, McpToolDetails> = {
     name: localName,
     label: `${server.name}: ${remoteTool.title || remoteTool.name}`,
     description:
@@ -319,6 +338,8 @@ function createMcpTool(
       };
     },
   };
+  mcpPolicyFacts.set(tool, { remoteToolName: remoteTool.name, localNameCollides });
+  return tool;
 }
 
 export function mcpKnownTools(tools: readonly McpToolDefinition[], serverId?: string): McpKnownToolSettings[] {

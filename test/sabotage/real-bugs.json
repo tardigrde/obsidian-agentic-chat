@@ -1105,5 +1105,14 @@
     "old": "  if (previousMcpApprovals) {\n",
     "new": "  if (false) {\n",
     "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
+  },
+  {
+    "id": "MCP-per-tool-row-uses-stale-known-tools",
+    "claim": "NONE",
+    "bug": "The MCP approval gate maps a local tool name to its remote tool from the saved knownTools list, so after a server reorder a per-tool row can hit the wrong tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      remoteToolName: call.remoteToolName ?? known?.remoteToolName,\n",
+    "new": "      remoteToolName: known?.remoteToolName,\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5 review)"
   }
 ]

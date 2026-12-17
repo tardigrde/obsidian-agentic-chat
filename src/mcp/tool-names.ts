@@ -17,3 +17,9 @@ export function sanitizeToolPart(input: string): string {
 export function mcpToolPrefix(serverId: string): string {
   return `${MCP_TOOL_PREFIX}${sanitizeToolPart(serverId)}__`;
 }
+
+/** The base name a collision suffix was added to: `mcp__srv__name_2` -> `mcp__srv__name`. */
+export function mcpLocalToolNameRoot(localName: string): string {
+  const match = /^(.*)_(\d+)$/.exec(localName);
+  return match && Number(match[2]) >= 2 ? match[1] : localName;
+}

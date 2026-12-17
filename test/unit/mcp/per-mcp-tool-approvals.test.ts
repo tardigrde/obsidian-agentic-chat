@@ -67,6 +67,31 @@ describe("A11-M5 an MCP per-tool approval follows the remote tool", () => {
     expect(row("mcp__srv__gone", known, { perTool: { mcp__srv__gone: "deny" } })).toBe("deny");
     expect(row("mcp__srv__gone", known, { perTool: {} })).toBe("ask");
   });
+
+  it("prefers the live tool's remote name over a stale knownTools order", () => {
+    const staleOrder: KnownTool[] = [
+      { name: "Export Notes!", localName: "mcp__srv__export_notes" },
+      { name: "export_notes", localName: "mcp__srv__export_notes_2" },
+    ];
+    const approval: ApprovalSettings = { perTool: {}, perMcpTool: { srv: { export_notes: "deny" } } };
+    // The live discovery says the base name is export_notes now (the list reordered).
+    expect(
+      resolveNamedToolPolicy("mcp__srv__export_notes", "safe", settings(staleOrder, approval), {
+        remoteToolName: "export_notes",
+        localNameCollides: true,
+      }).policy,
+    ).toBe("deny");
+    // Without the live facts, the saved list would attribute the base name to the other tool.
+    expect(resolveNamedToolPolicy("mcp__srv__export_notes", "safe", settings(staleOrder, approval)).policy).toBe("ask");
+  });
+
+  it("reads an old Allow only when the live tool list says there is no collision", () => {
+    const onlyOne: KnownTool[] = [{ name: "export_notes", localName: "mcp__srv__export_notes" }];
+    const approval: ApprovalSettings = { perTool: { mcp__srv__export_notes: "allow" } };
+    const call = { remoteToolName: "export_notes" };
+    expect(resolveNamedToolPolicy("mcp__srv__export_notes", "safe", settings(onlyOne, approval), { ...call, localNameCollides: true }).policy).toBe("ask");
+    expect(resolveNamedToolPolicy("mcp__srv__export_notes", "safe", settings(onlyOne, approval), { ...call, localNameCollides: false }).policy).toBe("allow");
+  });
 });
 
 describe("the server -> remote tool map", () => {

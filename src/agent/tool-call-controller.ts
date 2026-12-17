@@ -14,7 +14,7 @@ import {
   type FileCheckpoint,
 } from "./file-checkpoints";
 import { chatGrantCovers, resolveNamedToolPolicy } from "./approval-policy";
-import { isMcpToolName } from "../mcp/tools";
+import { isMcpToolName, mcpToolPolicyFacts } from "../mcp/tools";
 import {
   persistedSnapshot,
   SUBAGENT_TOOL_NAME,
@@ -363,7 +363,11 @@ export class AgentToolCallController {
     if (toolName === SUBAGENT_TOOL_NAME) return this.gateSubagentDispatch(settings, toolCallId, args, signal);
     // Vault and MCP tools: one ladder, the same one the tool list filters by.
     const mcp = isMcpToolName(toolName);
-    const decision = resolveNamedToolPolicy(toolName, this.getMode(), settings, { args });
+    const policyTool = this.getTools().find((tool) => tool.name === toolName);
+    const decision = resolveNamedToolPolicy(toolName, this.getMode(), settings, {
+      args,
+      ...(policyTool ? mcpToolPolicyFacts(policyTool) : undefined),
+    });
     const declined = mcp ? DECLINED_MCP_REASON : DECLINED_REASON;
     const label = this.labelForTool(toolName);
     if (decision.policy === "allow") {

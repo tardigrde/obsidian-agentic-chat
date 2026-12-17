@@ -1,5 +1,6 @@
 import type { AgenticChatSettings } from "../settings-schema";
-import { isMcpToolName, localMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
+import { isMcpToolName, localMcpToolName, localMcpToolNames, mcpServerIdFromToolName } from "../mcp/tools";
+import { mcpLocalToolNameRoot } from "../mcp/tool-names";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { getMcpPerToolApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
@@ -65,9 +66,11 @@ export function resolveToolPolicy(query: ApprovalPolicyQuery): ApprovalPolicyDec
 /** The settings a policy reads: the approval rows and the MCP server approvals. */
 export type PolicySettings = Pick<AgenticChatSettings, "approval" | "plugins">;
 
-/** What only a call knows: its arguments and, for a dispatch, an unknown agent. */
+/** What only a call knows: its arguments, and for an MCP tool the live discovery facts. */
 export interface ToolCallFacts {
   args?: unknown;
+  remoteToolName?: string;
+  localNameCollides?: boolean;
 }
 
 /**
@@ -87,40 +90,48 @@ export function resolveNamedToolPolicy(
   if (isMcpToolName(toolName)) {
     const serverId = mcpServerIdFromToolName(toolName);
     const server = serverId ? settings.plugins.mcpState[serverId] : undefined;
-    const knownLocalNames = (server?.knownTools ?? []).map(
-      (tool) => tool.localName ?? localMcpToolName(serverId ?? "", tool.name),
-    );
+    const known = serverId ? knownMcpToolFacts(serverId, toolName, server?.knownTools ?? []) : undefined;
     return resolveToolPolicy({
       ...base,
       family: "mcp",
       toolName,
       serverId,
-      remoteToolName: serverId ? knownRemoteToolName(serverId, toolName, server?.knownTools) : undefined,
-      localNameCollides: knownLocalNames.filter((name) => collisionRoot(name) === collisionRoot(toolName)).length > 1,
+      // The live tool list wins over the saved knownTools (which can be stale after a reorder).
+      remoteToolName: call.remoteToolName ?? known?.remoteToolName,
+      localNameCollides: call.localNameCollides ?? known?.collides ?? false,
       serverApproval: server?.approval,
     });
   }
   return resolveToolPolicy({ ...base, family: "vault", toolName, args: call.args });
 }
 
-/** The server's own name for a local tool, from the last discovered tool list. */
-function knownRemoteToolName(
+/** What the last saved tool list says about a local name; only a fallback when no live tool was passed. */
+function knownMcpToolFacts(
   serverId: string,
   localName: string,
-  knownTools: ReadonlyArray<{ name: string; localName?: string }> | undefined,
-): string | undefined {
-  for (const tool of knownTools ?? []) {
-    if ((tool.localName ?? localMcpToolName(serverId, tool.name)) === localName) return tool.name;
+  knownTools: ReadonlyArray<{ name: string; localName?: string }>,
+): { remoteToolName?: string; collides: boolean } {
+  const computed = localMcpToolNames(serverId, knownTools.map((tool) => tool.name));
+  const root = mcpLocalToolNameRoot(localName);
+  let remoteToolName: string | undefined;
+  let familySize = 0;
+  for (let index = 0; index < knownTools.length; index += 1) {
+    const tool = knownTools[index];
+    if (!tool) continue;
+    const name = tool.localName ?? computed[index] ?? localMcpToolName(serverId, tool.name);
+    if (mcpLocalToolNameRoot(name) !== root) continue;
+    familySize += 1;
+    if (name === localName) remoteToolName ??= tool.name;
   }
-  return undefined;
+  return { remoteToolName, collides: familySize > 1 };
 }
 
 /**
  * True when every call of the tool is denied, whatever its arguments. A denied
  * tool is not sent to the model (#541); the gate stays as the backstop.
  */
-export function isToolDenied(toolName: string, mode: AgentMode, settings: PolicySettings): boolean {
-  return resolveNamedToolPolicy(toolName, mode, settings).policy === "deny";
+export function isToolDenied(toolName: string, mode: AgentMode, settings: PolicySettings, call: ToolCallFacts = {}): boolean {
+  return resolveNamedToolPolicy(toolName, mode, settings, call).policy === "deny";
 }
 
 /** The mode's answer to an `ask` that no row set: YOLO allows it. */
@@ -157,9 +168,9 @@ function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
  */
 function legacyMcpRow(approval: ApprovalSettings, toolName: string, knownCollision: boolean): ApprovalPolicy | undefined {
   const exact = getPerToolApproval(approval, toolName);
-  const root = collisionRoot(toolName);
+  const root = mcpLocalToolNameRoot(toolName);
   const familyValues = Object.keys(approval.perTool)
-    .filter((key) => collisionRoot(key) === root)
+    .filter((key) => mcpLocalToolNameRoot(key) === root)
     .map((key) => getPerToolApproval(approval, key));
   const collides = knownCollision || root !== toolName || familyValues.length > 1;
   if (exact === "allow" && !collides) return exact;
@@ -167,12 +178,6 @@ function legacyMcpRow(approval: ApprovalSettings, toolName: string, knownCollisi
   if (familyValues.includes("deny")) return "deny";
   if (familyValues.includes("ask")) return "ask";
   return undefined;
-}
-
-/** `mcp__srv__name_2` -> `mcp__srv__name`: the name a collision suffix was added to. */
-function collisionRoot(localName: string): string {
-  const match = /^(.*)_(\d+)$/.exec(localName);
-  return match && Number(match[2]) >= 2 ? match[1] : localName;
 }
 
 function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecision {
