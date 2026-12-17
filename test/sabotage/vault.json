@@ -28,8 +28,8 @@
     "claim": "NONE",
     "bug": "A failed mutating call still pushes its undo entry, so /undo can revert a file to a stale pre-call image and discard a manual edit.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "      if (!context.isError) this.undoStack.push(entry);",
-    "new": "      this.undoStack.push(entry);"
+    "old": "      if (!context.isError) this.undoStack.push(await refreshFileCheckpoint(this.app, entry));\n",
+    "new": "      this.undoStack.push(await refreshFileCheckpoint(this.app, entry));\n"
   },
   {
     "id": "DELETE-default-recursive",

@@ -797,8 +797,8 @@
     "fix": "1.3.0 hunt review",
     "bug": "undo misses a new file the vault indexed under NFC",
     "path": "src/agent/undo.ts",
-    "old": "  const existing = findVaultEntry(app, entry.path);\n  if (entry.before === null) {",
-    "new": "  const existing = app.vault.getAbstractFileByPath(entry.path);\n  if (entry.before === null) {"
+    "old": "  const existing = findVaultEntry(app, entry.path);\n",
+    "new": "  const existing = app.vault.getAbstractFileByPath(entry.path);\n"
   },
   {
     "id": "SESSION-skipped-line-breaks-chain",
@@ -1114,5 +1114,68 @@
     "old": "      remoteToolName: call.remoteToolName ?? known?.remoteToolName,\n",
     "new": "      remoteToolName: known?.remoteToolName,\n",
     "fix": "G8c per-tool approvals follow the remote tool (A11-M5 review)"
+  },
+  {
+    "id": "DELETE-index-empty-folder-bypasses-guard",
+    "claim": "NONE",
+    "bug": "a folder the index calls empty, but the disk does not, is deleted without recursive:true (A05-M10, A08-M10).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "          return target.isFolder && target.childCount > 0 ? folderNotEmpty(indexed.path, target.childCount) : null;\n",
+    "new": "          return null;\n",
+    "fix": "G6c folder delete guard (A05-M10)"
+  },
+  {
+    "id": "DELETE-inspection-error-swallowed-by-path",
+    "claim": "NONE",
+    "bug": "A failed folder inspection is treated as a missing folder when the path contains \"not found\" (A05-M10).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        if (!missing) throw error;\n",
+    "new": "        if (!/not found/i.test(errorMessage(error))) throw error;\n",
+    "fix": "G6c folder delete guard (A05-M10)"
+  },
+  {
+    "id": "UNDO-content-clobbers-user-edit",
+    "claim": "NONE",
+    "bug": "undo overwrites edits the user made after the agent's change (A03-M1, A08-M5).",
+    "path": "src/agent/undo.ts",
+    "old": "  if (body.length !== entry.after.length || sha256Hex(body) !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "new": "",
+    "fix": "G6b undo after an edit (A03-M1)"
+  },
+  {
+    "id": "UNDO-refused-entry-blocks-earlier",
+    "claim": "NONE",
+    "bug": "a refused undo stays on top of the stack and blocks every earlier change (A03-M1).",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "    if (!result.refused) this.undoStack.push(checkpoint);\n",
+    "new": "    this.undoStack.push(checkpoint);\n",
+    "fix": "G6b review fixes (A03-M1)"
+  },
+  {
+    "id": "UNDO-after-uses-capture-prediction",
+    "claim": "NONE",
+    "bug": "the undo compare uses the body predicted at capture, not the body the tool actually wrote (A03-M1).",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "      // Only record successful mutations; a failed tool left nothing to undo.\n      if (!context.isError) this.undoStack.push(await refreshFileCheckpoint(this.app, entry));\n",
+    "new": "      // Only record successful mutations; a failed tool left nothing to undo.\n      if (!context.isError) this.undoStack.push(entry);\n",
+    "fix": "G6b review fixes (A03-M1)"
+  },
+  {
+    "id": "UNDO-large-body-hashes-anyway",
+    "claim": "NONE",
+    "bug": "a large note hashes its whole body synchronously instead of failing closed as unknown (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "  if (body.length > MAX_UNDO_DIGEST_CHARS) return { kind: \"unknown\" };\n",
+    "new": "",
+    "fix": "G6b review fixes (A03-M1)"
+  },
+  {
+    "id": "UNDO-created-trash-read-then-trash-race",
+    "claim": "NONE",
+    "bug": "undo of a created file reads and then trashes it in a separate step, so an edit between the two is discarded (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "    if (existing instanceof TFile) return removeCreatedFile(app, entry, existing);\n",
+    "new": "    if (existing instanceof TFile) {\n      assertUnchangedSinceAgent(entry, await app.vault.read(existing));\n      const disposition = await trashVaultEntry(app, existing);\n      const how = disposition === \"trash\" ? \"\" : \", bypassed trash\";\n      return `Removed ${entry.path} (it didn't exist before${how}).`;\n    }\n",
+    "fix": "G6b review fixes (A03-M1)"
   }
 ]

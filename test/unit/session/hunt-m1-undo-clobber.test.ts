@@ -51,7 +51,7 @@ function makeApp(initial: Record<string, string> = {}) {
 }
 
 describe("M1: undo must not discard later user edits", () => {
-  it.fails("A03-M1: refuses to overwrite a file the user edited after the agent change", async () => {
+  it("A03-M1: refuses to overwrite a file the user edited after the agent change", async () => {
     // The undo entry is captured the way the tool-call controller does, before the agent writes.
     const { app, files } = makeApp({ "n.md": "old" });
     const entry = await captureUndo(app, "write", { path: "n.md", content: "agent edit" });
@@ -63,7 +63,17 @@ describe("M1: undo must not discard later user edits", () => {
     expect(files.get("n.md")).toBe("agent edit\n\nmy later paragraph");
   });
 
-  it.fails("A03-M1: refuses to trash a created file the user rewrote afterwards", async () => {
+  it("A03-M1: refuses when the agent's result could not be predicted", async () => {
+    const { app, files } = makeApp({ "n.md": "a" });
+    // The batch does not apply at capture time, so the after body is unknown.
+    const entry = await captureUndo(app, "edit", { path: "n.md", edits: [{ oldText: "zzz", newText: "x" }] });
+    expect(entry).toMatchObject({ kind: "content", after: { kind: "unknown" } });
+    files.set("n.md", "x"); // the edit later succeeded on changed content
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/was not reverted/);
+    expect(files.get("n.md")).toBe("x");
+  });
+
+  it("A03-M1: refuses to trash a created file the user rewrote afterwards", async () => {
     const { app, files } = makeApp();
     const entry = await captureUndo(app, "write", { path: "n.md", content: "agent text" }); // the file did not exist
     files.set("n.md", "agent text"); // the agent creates it
