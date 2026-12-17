@@ -160,7 +160,9 @@ export function applyOAuthToken(
   if (!accessToken) throw new Error("MCP OAuth token response did not include an access_token.");
   const expiresIn = finitePositiveNumber(token.expires_in);
   const { clientSecretSecretId, accessTokenSecretId, refreshTokenSecretId } = server.oauth;
+  // Keep unknown oauth keys from a newer 1.x (A11-M20): only the known fields change.
   server.oauth = {
+    ...server.oauth,
     clientId: context.clientId,
     clientSecretSecretId,
     clientSecret: context.clientSecret,

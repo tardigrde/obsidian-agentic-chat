@@ -52,7 +52,10 @@ export async function authenticateAndProbe(
     openUrl: deps.openUrl,
     onProgress: deps.onProgress,
   });
+  // Persist the finished sign-in before the probe: a probe failure or a crash
+  // during it must not discard the tokens the exchange just obtained (A11-M12).
   deps.sync(server);
+  await deps.save();
   return probeAndPersist(server, deps, false);
 }
 

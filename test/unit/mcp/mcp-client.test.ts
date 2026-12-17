@@ -928,6 +928,90 @@ describe("McpHttpClient", () => {
     expect(requests[5].headers).toMatchObject({ "MCP-Session-Id": "s2" });
   });
 
+  it("keeps the session id across a proactive token refresh so a 404 still reopens the session", async () => {
+    const requests: WebHttpRequest[] = [];
+    const mcpServer = oauthServer();
+    mcpServer.oauth = {
+      ...mcpServer.oauth,
+      clientId: "client-1",
+      accessToken: "old-access",
+      refreshToken: "refresh-1",
+      tokenEndpoint: "https://auth.example.com/token",
+      expiresAt: Date.now() + 3_600_000,
+    };
+    const fetcher = queuedFetcher(
+      [
+        response({ protocolVersion: "2025-11-25" }, { "mcp-session-id": "s1" }),
+        { status: 202, text: "", headers: {} },
+        jsonRpc(2, { tools: [{ name: "search" }] }),
+        // Second listTools: the token is near expiry, so a proactive refresh runs
+        // before the request. The server rejects the old session (404): it belonged
+        // to the rotated token, and the client must reopen the session and retry.
+        {
+          status: 200,
+          text: JSON.stringify({ access_token: "new-access", refresh_token: "refresh-2", expires_in: 3600 }),
+          headers: {},
+        },
+        { status: 404, text: "session expired", headers: {} },
+        response({ protocolVersion: "2025-11-25" }, { "mcp-session-id": "s2" }),
+        { status: 202, text: "", headers: {} },
+        jsonRpc(3, { tools: [{ name: "search" }, { name: "write" }] }),
+      ],
+      (request) => requests.push(request),
+    );
+    const client = new McpHttpClient({ server: mcpServer, fetcher });
+    await expect(client.listTools()).resolves.toHaveLength(1);
+    mcpServer.oauth.expiresAt = Date.now() + 500;
+    await expect(client.listTools()).resolves.toHaveLength(2);
+    const mcpMethods = requests
+      .filter((request) => request.url === mcpServer.url)
+      .map((request) => (JSON.parse(request.body ?? "{}") as { method?: string }).method);
+    expect(mcpMethods).toEqual([
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/list",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+    ]);
+    expect(mcpServer.oauth.accessToken).toBe("new-access");
+  });
+
+  it("does not leave an unhandled rejection when a refresh fails after the caller aborted", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const mcpServer = oauthServer();
+      mcpServer.oauth = {
+        ...mcpServer.oauth,
+        clientId: "client-1",
+        accessToken: "old-access",
+        refreshToken: "refresh-1",
+        tokenEndpoint: "https://auth.example.com/token",
+        expiresAt: Date.now() + 3_600_000,
+      };
+      const controller = new AbortController();
+      controller.abort();
+      const fetcher: WebFetcher = async () => {
+        throw new Error("token endpoint down");
+      };
+      const client = new McpHttpClient({ server: mcpServer, fetcher });
+      // A 401 arrives after Stop: the refresh starts with an aborted signal.
+      const refresh = (client as unknown as {
+        refreshOAuthAfterUnauthorized: (signal?: AbortSignal) => Promise<boolean>;
+      }).refreshOAuthAfterUnauthorized(controller.signal);
+      await expect(refresh).rejects.toThrow(/Aborted/);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+    expect(unhandled).toEqual([]);
+  });
+
   it("times out MCP HTTP requests with an actionable error", async () => {
     const fetcher: WebFetcher = async () => new Promise<WebHttpResponse>(() => undefined);
     const client = new McpHttpClient({ server: server(), fetcher, requestTimeoutMs: 1 });

@@ -1168,5 +1168,41 @@
     "old": "      if (plugin.ownedMcpIds) {\n",
     "new": "      if (false) {\n",
     "fix": "G8b review (A05-M6)"
+  },
+  {
+    "id": "MCP-oauth-refresh-aborted-by-caller",
+    "claim": "NONE",
+    "bug": "Stop during a token refresh aborts the shared token request, so the rotated token is lost (A11-M8).",
+    "path": "src/mcp/client.ts",
+    "old": "    const refresh = refreshMcpOAuthToken(this.server, this.fetcher, undefined, Date.now, this.requestTimeoutMs, requestedScope);\n",
+    "new": "    const refresh = refreshMcpOAuthToken(this.server, this.fetcher, signal, Date.now, this.requestTimeoutMs, requestedScope);\n",
+    "fix": "G8d OAuth and secrets (A11-M8)"
+  },
+  {
+    "id": "MCP-signin-not-saved-before-probe",
+    "claim": "NONE",
+    "bug": "A finished OAuth sign-in is not saved before the probe, so a probe failure or crash discards it (A11-M12).",
+    "path": "src/mcp/server-admin.ts",
+    "old": "  deps.sync(server);\n  await deps.save();\n  return probeAndPersist(server, deps, false);\n",
+    "new": "  deps.sync(server);\n  return probeAndPersist(server, deps, false);\n",
+    "fix": "G8d OAuth and secrets (A11-M12)"
+  },
+  {
+    "id": "MCP-oauth-refresh-drops-unknown-keys",
+    "claim": "NONE",
+    "bug": "A token refresh rebuilds the oauth object and drops a newer 1.x field (A11-M20).",
+    "path": "src/mcp/oauth/token.ts",
+    "old": "    ...server.oauth,\n    clientId: context.clientId,\n",
+    "new": "    clientId: context.clientId,\n",
+    "fix": "G8d OAuth and secrets (A11-M20)"
+  },
+  {
+    "id": "MCP-forget-keeps-legacy-secret",
+    "claim": "NONE",
+    "bug": "Forget of a long secret id leaves the legacy copy, so a reload brings the secret back (A09-M10).",
+    "path": "src/secrets/secret-store.ts",
+    "old": "  if (raw.trim()) store.setSecret(secretId, raw.trim());\n  else store.deleteSecret(secretId);\n",
+    "new": "  store.setSecret(secretId, raw.trim());\n",
+    "fix": "G8d OAuth and secrets (A09-M10)"
   }
 ]
