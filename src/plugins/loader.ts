@@ -10,6 +10,7 @@ import {
 import { clearAuthForUrlChange } from "../mcp/server-state";
 import { parseSkillMarkdown } from "../skills/skill-format";
 import { sha256Hex } from "../utils/sha256";
+import { isRecord } from "../utils/records";
 import {
   AGENT_PLUGINS_MCP_SCHEMA_ID,
   type PluginMcpServer,
@@ -18,6 +19,8 @@ import {
   type PluginReportItem,
   validateMcpConfig,
   validatePluginManifest,
+  parseJsonObject,
+  validatePluginName,
 } from "./manifest";
 
 /** Vault folder that holds Agent Plugins packages. */
@@ -41,6 +44,10 @@ export interface LoadedPlugin {
   manifestProblem: string | null;
   /** True when plugin.json is absent: the folder is not a package yet, not an invalid one. */
   manifestMissing?: true;
+  /** The manifest's valid `name`, recovered even when the manifest has a fatal violation. */
+  manifestName?: string;
+  /** Exact saved server ids this broken package declares (from mcp.json's mcpServers keys). */
+  ownedMcpIds?: string[];
   /** Skills discovered from `skills/<name>/SKILL.md`. */
   skills: Skill[];
   /** Reports for skipped/invalid skills. */
@@ -123,11 +130,15 @@ async function loadPluginDir(
   const reports: PluginReportItem[] = [];
   if (validation.fatal) {
     reports.push({ severity: "error", message: validation.fatal });
+    const ownerName = validation.nameHint ?? dirName;
+    const declaredKeys = await declaredMcpServerKeys(app, rootPath);
     return {
       rootPath,
       name: dirName,
       manifestProblem: validation.fatal,
       ...(validation.missing ? { manifestMissing: true } : {}),
+      ...(validation.nameHint ? { manifestName: validation.nameHint } : {}),
+      ...(declaredKeys ? { ownedMcpIds: declaredKeys.map((key) => pluginMcpServerId(ownerName, key)) } : {}),
       enabled: enabledPlugins[dirName] === true,
       skills: [],
       skillReports: [],
@@ -156,6 +167,7 @@ async function loadPluginDir(
     skillReports.length > 0 || reports.some((report) => report.severity === "error") || skippedMcpEntry
       ? "partial"
       : "ok";
+  const brokenMcpKeys = mcpValidation?.ok === false ? await declaredMcpServerKeys(app, rootPath) : undefined;
   return {
     rootPath,
     name: parsed.name,
@@ -163,6 +175,7 @@ async function loadPluginDir(
     ...(parsed.description ? { description: parsed.description } : {}),
     enabled,
     manifestProblem: null,
+    ...(brokenMcpKeys ? { ownedMcpIds: brokenMcpKeys.map((key) => pluginMcpServerId(parsed.name, key)) } : {}),
     skills,
     skillReports,
     mcpValidation,
@@ -175,7 +188,7 @@ async function loadPluginDir(
 async function readPluginManifest(
   app: App,
   rootPath: string,
-): Promise<{ manifest: PluginManifest | null; missing?: true; fatal: string | null; reports: PluginReportItem[] }> {
+): Promise<{ manifest: PluginManifest | null; missing?: true; nameHint?: string; fatal: string | null; reports: PluginReportItem[] }> {
   const raw = await readVaultFile(app, `${rootPath}/plugin.json`);
   if (raw === null) {
     // A failed read is not absence: a package present on disk keeps its saved MCP state.
@@ -195,8 +208,11 @@ async function readPluginManifest(
     };
   }
   const validation = validatePluginManifest(raw);
+  const parsed = parseJsonObject(raw);
+  const rawName = parsed && typeof parsed.name === "string" && validatePluginName(parsed.name) ? parsed.name : undefined;
   return {
     manifest: validation.manifest,
+    ...(rawName ? { nameHint: rawName } : {}),
     fatal: validation.fatal,
     reports: validation.reports,
   };
@@ -292,6 +308,15 @@ async function loadPluginMcp(
     .filter((entry) => isDerivableServer(entry))
     .map((entry) => mcpServerFromPluginEntry(pluginName, rootPath, entry));
   return { mcpValidation: validation, mcpServers };
+}
+
+/** Declared mcpServers keys of a package whose manifest or mcp.json failed to load. */
+async function declaredMcpServerKeys(app: App, rootPath: string): Promise<string[] | undefined> {
+  const raw = await readVaultFile(app, `${rootPath}/mcp.json`);
+  if (raw === null) return undefined;
+  const parsed = parseJsonObject(raw);
+  const servers = parsed && isRecord(parsed.mcpServers) ? parsed.mcpServers : undefined;
+  return servers ? Object.keys(servers) : undefined;
 }
 
 /** A server entry becomes a derived server only when valid AND transport is supported. */

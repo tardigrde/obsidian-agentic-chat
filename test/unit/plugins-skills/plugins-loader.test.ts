@@ -58,6 +58,7 @@ describe("loadPlugins", () => {
     const plugins = await loadPlugins(app);
     expect(plugins[0]?.auditStatus).toBe("failed");
     expect(plugins[0]?.manifestProblem).toMatch(/plugin.json is missing/);
+    expect(plugins[0]?.manifestMissing).toBe(true);
     // The fatal message must surface exactly once in the reports.
     expect(plugins[0]?.reports.filter((report) => report.message.includes("plugin.json is missing"))).toHaveLength(1);
   });

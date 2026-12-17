@@ -20,9 +20,15 @@ export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins
   for (const plugin of plugins) {
     for (const server of plugin.mcpServers) aliveIds.add(server.id);
     // A present package whose manifest or mcp.json cannot be read may own saved
-    // server ids. Keep only ids under its own id prefix; a gone package still prunes.
+    // server ids. Keep its exact declared ids when mcp.json still lists them;
+    // otherwise keep only ids under its own prefix, so a gone package still prunes.
     if ((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false) {
-      unknownPrefixes.push(pluginMcpIdPrefix(plugin.name));
+      const ownerName = plugin.manifestName ?? plugin.name;
+      if (plugin.ownedMcpIds) {
+        for (const id of plugin.ownedMcpIds) aliveIds.add(id);
+      } else {
+        unknownPrefixes.push(pluginMcpIdPrefix(ownerName));
+      }
       continue;
     }
     // A declared entry that failed validation still belongs to this package.

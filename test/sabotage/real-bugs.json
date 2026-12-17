@@ -1159,5 +1159,14 @@
     "old": "    if (existing instanceof TFile) return removeCreatedFile(app, entry, existing);\n",
     "new": "    if (existing instanceof TFile) {\n      assertUnchangedSinceAgent(entry, await app.vault.read(existing));\n      const disposition = await trashVaultEntry(app, existing);\n      const how = disposition === \"trash\" ? \"\" : \", bypassed trash\";\n      return `Removed ${entry.path} (it didn't exist before${how}).`;\n    }\n",
     "fix": "G6b review fixes (A03-M1)"
+  },
+  {
+    "id": "PLUGINS-broken-package-overlapping-prefix",
+    "claim": "NONE",
+    "bug": "A broken package keeps state of a gone package whose id shares its name prefix (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "      if (plugin.ownedMcpIds) {\n",
+    "new": "      if (false) {\n",
+    "fix": "G8b review (A05-M6)"
   }
 ]
