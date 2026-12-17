@@ -10,11 +10,6 @@ import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
 
-/** Bodies above this many UTF-16 code units skip the full-body digest and are
- * never reverted blind (moving the digest off the main thread is not available
- * on all Obsidian platforms). About 12 ms of pure-JS SHA-256 for ASCII. */
-const MAX_UNDO_DIGEST_CHARS = 128 * 1024;
-
 /** A refusal to undo: the file changed since the agent, or its result cannot
  * be checked. `/undo` skips such an entry instead of blocking older changes. */
 export class UndoRefusedError extends Error {}
