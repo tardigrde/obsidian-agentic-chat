@@ -94,7 +94,9 @@ export function buildRuntimeDiagnostics(options: BuildRuntimeDiagnosticsOptions)
     thinkingLevel: options.thinkingLevel,
     mode: options.mode,
     approval: {
-      perToolOverrides: Object.keys(settings.approval.perTool).length,
+      perToolOverrides:
+        Object.keys(settings.approval.perTool).length +
+        Object.values(settings.approval.perMcpTool ?? {}).reduce((count, rows) => count + Object.keys(rows).length, 0),
     },
     tools: options.tools.map((tool) => tool.name),
     resources: {

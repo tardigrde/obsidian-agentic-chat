@@ -5,11 +5,10 @@
 // `satisfies SpecOf<AgenticChatSettings>` below keeps the two in step.
 
 import { DEFAULT_PLUGINS_FOLDER, THINKING_CHOICE_ORDER } from "./constants";
-import { healPerToolMap } from "./agent/approval";
+import { healPerMcpToolMap, healPerToolMap } from "./agent/approval";
 import { emptySpendLedger, healSpendLedger } from "./agent/spend-ledger";
 import { DEFAULT_OLLAMA_BASE_URL, DEFAULT_OPENAI_COMPATIBLE_BASE_URL, OPENAI_COMPATIBLE_API_FORMATS, PROVIDERS } from "./llm/models";
-import { healMcpServerStateMap } from "./mcp/settings";
-import {
+import { healMcpServerStateMap } from "./mcp/settings";import {
   DEFAULT_PROXY_SETTINGS,
   MCP_PROXY_CREDENTIALS_SECRET_ID,
   NETWORK_PROXY_CREDENTIALS_SECRET_ID,
@@ -227,6 +226,7 @@ export const SETTINGS_SPEC = {
   },
   approval: {
     perTool: { kind: "map", heal: healPerToolMap, default: () => ({}) },
+    perMcpTool: { kind: "map", heal: healPerMcpToolMap, default: () => ({}) },
   },
   plugins: {
     folder: { kind: "text", default: DEFAULT_PLUGINS_FOLDER, validate: validatePluginsFolder, onInvalid: "default", normalize: pluginsFolder, redraw: true },
