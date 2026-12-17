@@ -1219,8 +1219,8 @@
     "claim": "NONE",
     "bug": "Choosing Default on an MCP tool row leaves its legacy perTool row in force (A11-M5).",
     "path": "src/agent/approval.ts",
-    "old": "    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
-    "new": "    if (false && legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
+    "old": "    for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) {\n      clearPerToolApproval(approval, legacyLocalName);\n    }\n",
+    "new": "    if (false) for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) clearPerToolApproval(approval, legacyLocalName);\n",
     "fix": "G8c review (A11-M5)"
   },
   {

@@ -108,6 +108,13 @@ export function mcpKnownToolLocalName(server: McpServerSettings, tool: McpKnownT
   return tool.localName || localMcpToolName(server.id, tool.name);
 }
 
+/** Legacy per-tool local names in one saved tool's collision family. */
+export function mcpLegacyLocalNamesForTool(server: McpServerSettings, tool: McpKnownToolSettings): string[] {
+  const index = server.knownTools.indexOf(tool);
+  if (index < 0) return [mcpKnownToolLocalName(server, tool)];
+  return mcpKnownToolFacts(server.id, server.knownTools, index).legacyLocalNames;
+}
+
 /** The effective legacy row the gate applies to one saved tool, for the settings display. */
 export function mcpLegacyApprovalForTool(
   approval: ApprovalSettings,

@@ -131,6 +131,16 @@ describe("the server -> remote tool map", () => {
     expect(approval.perMcpTool).toEqual({});
   });
 
+  it("clearing to default removes every legacy local name in the shown family", () => {
+    const approval: ApprovalSettings = {
+      perTool: { mcp__srv__x: "allow", mcp__srv__x_2: "deny", mcp__other__x: "deny" },
+      perMcpTool: { srv: { x: "allow" } },
+    };
+    setMcpPerToolApproval(approval, "srv", "x", "default", ["mcp__srv__x", "mcp__srv__x_2"]);
+    expect(approval.perTool).toEqual({ mcp__other__x: "deny" });
+    expect(approval.perMcpTool).toEqual({});
+  });
+
   it("clearing to default also removes the exact legacy row", () => {
     const approval: ApprovalSettings = {
       perTool: { mcp__srv__search: "deny", mcp__other__x: "allow" },

@@ -49,7 +49,7 @@ import {
   mcpAuthProblem,
   mcpEndpointProblem,
   mcpKnownToolLocalName,
-  mcpLegacyApprovalForTool,
+  mcpLegacyApprovalForTool, mcpLegacyLocalNamesForTool,
   isSoleServerPackage,
   mcpTestButtonState,
 } from "./settings-mcp-state";
@@ -520,7 +520,7 @@ export class McpSettingsSection {
               .addOption("deny", "Deny")
               .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? mcpLegacyApprovalForTool(settings.approval, server, tool) ?? "default")
               .onChange(async (value) => {
-                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", localName);
+                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", mcpLegacyLocalNamesForTool(server, tool));
                 await this.host.save();
               }),
           );

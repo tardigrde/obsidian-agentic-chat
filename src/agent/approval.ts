@@ -98,7 +98,7 @@ export function setMcpPerToolApproval(
   serverId: string,
   remoteToolName: string,
   policy: ApprovalPolicy | "default" | null | undefined,
-  legacyLocalName?: string,
+  legacyLocalNames?: string | readonly string[],
 ): void {
   const rows = ownRecordValue(approval.perMcpTool, serverId);
   if (policy == null || policy === "default") {
@@ -106,7 +106,9 @@ export function setMcpPerToolApproval(
       delete rows[remoteToolName];
       if (Object.keys(rows).length === 0) delete approval.perMcpTool![serverId];
     }
-    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);
+    for (const legacyLocalName of typeof legacyLocalNames === "string" ? [legacyLocalNames] : legacyLocalNames ?? []) {
+      clearPerToolApproval(approval, legacyLocalName);
+    }
     return;
   }
   if (!isApprovalPolicy(policy)) return;
