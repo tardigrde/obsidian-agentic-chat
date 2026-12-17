@@ -25,7 +25,7 @@ See [Settings](../reference/settings.md#web) for the keys.
 
 MCP covers **tool calls only**; resources, prompts, roots, sampling, and rich binary rendering are not supported. Tool arguments go to your HTTPS servers, or to loopback HTTP servers on the same machine.
 
-Turn on **MCP tools**, click **Add MCP server**, and enter a name plus an HTTPS endpoint (or `http://localhost…`); this writes an [agent plugin](./agent-plugins.md) package (`plugin.json` + `mcp.json`). **Test connection** or **Authenticate & test**: OAuth is detected when the server asks, and the manual choice is under **Advanced**. Set the approval policy (default **ask**) and enable the server. New installs have no servers or presets; imported packages bring theirs in **disabled**, so check each endpoint first.
+Turn on **MCP tools**, click **Add MCP server**, and enter a name plus an HTTPS endpoint (or `http://localhost…`); this writes an [agent plugin](./agent-plugins.md) package (`plugin.json` + `mcp.json`). **Test connection** or **Authenticate & test**: OAuth is detected when the server asks, and the manual choice is under **Advanced**. Set the approval policy (default **ask**) and enable the server. A disabled server offers **Test connection** but not **Refresh tools**; enable it to refresh its tool list. New installs have no servers or presets; imported packages bring theirs in **disabled**, so check each endpoint first.
 
 - **Transport.** Streamable HTTP over HTTPS, or loopback HTTP only. No stdio or subprocess transport: no processes start, and mobile works.
 - **Auth.** None, bearer, static header, or MCP OAuth. Secrets and tokens live in Obsidian secret storage; `data.json` keeps only IDs.

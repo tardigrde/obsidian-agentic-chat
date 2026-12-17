@@ -329,4 +329,62 @@ describe("settings MCP dynamic rows", function () {
       await setServer(false);
     }
   });
+
+  it("offers Test connection but no Refresh tools on a disabled MCP server", async function () {
+    this.timeout(30_000);
+    await closeAgenticChatSettings();
+    const setServer = async (add: boolean): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, shouldAdd) => {
+        const plugin = (app as unknown as {
+          plugins: {
+            plugins: Record<
+              string,
+              {
+                settings: { mcp: { enabled: boolean }; plugins: { mcpState: Record<string, Record<string, unknown>> } };
+                pluginService?: { generateMcpServerPackage: (input: { serverName: string; url: string }) => Promise<{ rootPath: string }> };
+                saveSettings: () => Promise<void>;
+              }
+            >;
+          };
+        }).plugins.plugins["agentic-chat"];
+        const folder = ".agentic-plugins/e2e-disabled";
+        const existing = app.vault.getAbstractFileByPath(folder);
+        if (existing) await app.vault.delete(existing, true);
+        const stateId = Object.keys(plugin.settings.plugins.mcpState).find((id) => id.includes("e2e_disabled"));
+        if (stateId) delete plugin.settings.plugins.mcpState[stateId];
+        if (shouldAdd) {
+          plugin.settings.mcp.enabled = true;
+          if (!plugin.pluginService) throw new Error("pluginService is unavailable");
+          const before = new Set(Object.keys(plugin.settings.plugins.mcpState));
+          await plugin.pluginService.generateMcpServerPackage({
+            serverName: "e2e-disabled",
+            url: "https://mcp.example.com/mcp",
+          });
+          const id = Object.keys(plugin.settings.plugins.mcpState).find((candidate) => !before.has(candidate));
+          if (!id) throw new Error("generated MCP package did not create state");
+          plugin.settings.plugins.mcpState[id].enabled = false;
+        }
+        await plugin.saveSettings();
+      }, add);
+    };
+    const cardLabels = async (): Promise<string[] | null> =>
+      await browser.execute(() => {
+        const card = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-mcp-card")).find((candidate) =>
+          candidate.querySelector(".agentic-chat-mcp-server-header")?.textContent?.includes("e2e-disabled"),
+        );
+        return card ? Array.from(card.querySelectorAll("button")).map((b) => b.innerText.trim()) : null;
+      });
+    await setServer(true);
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      await browser.waitUntil(async () => (await cardLabels())?.includes("Test connection") ?? false, { timeout: 5_000, timeoutMsg: "no Test connection button on the e2e-disabled card" });
+      await openMcpAdvancedFolds();
+      await waitForSetting("Tool approvals");
+      expect(await cardLabels()).not.toContain("Refresh tools");
+    } finally {
+      await closeAgenticChatSettings();
+      await setServer(false);
+    }
+  });
 });
