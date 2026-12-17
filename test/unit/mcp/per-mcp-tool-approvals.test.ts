@@ -11,7 +11,7 @@ import {
 import { resolveNamedToolPolicy } from "../../../src/agent/approval-policy";
 import { AgentToolCallController } from "../../../src/agent/tool-call-controller";
 import { createMcpTools, mcpToolPolicyFacts } from "../../../src/mcp/tools";
-import { mcpKnownToolLocalName, mcpLegacyApprovalForTool } from "../../../src/settings-mcp-state";
+import { mcpKnownToolLocalName, mcpLegacyApprovalForTool, mcpToolApprovalDescription } from "../../../src/settings-mcp-state";
 import { createMcpServerSettings, createMcpServerState } from "../../../src/mcp/settings";
 import { SubagentRegistry } from "../../../src/tools/subagent-tool";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
@@ -131,14 +131,31 @@ describe("the server -> remote tool map", () => {
     expect(approval.perMcpTool).toEqual({});
   });
 
-  it("clearing to default removes every legacy local name in the shown family", () => {
+  it("clearing to default removes only the exact legacy row and keeps a sibling row", () => {
     const approval: ApprovalSettings = {
       perTool: { mcp__srv__x: "allow", mcp__srv__x_2: "deny", mcp__other__x: "deny" },
       perMcpTool: { srv: { x: "allow" } },
     };
-    setMcpPerToolApproval(approval, "srv", "x", "default", ["mcp__srv__x", "mcp__srv__x_2"]);
-    expect(approval.perTool).toEqual({ mcp__other__x: "deny" });
+    setMcpPerToolApproval(approval, "srv", "x", "default", "mcp__srv__x");
+    expect(approval.perTool).toEqual({ mcp__srv__x_2: "deny", mcp__other__x: "deny" });
     expect(approval.perMcpTool).toEqual({});
+  });
+
+  it("labels a sibling legacy row that applies to the shown tool family", () => {
+    const base = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
+    const server = {
+      ...base,
+      knownTools: [
+        { name: "X!", localName: "mcp__srv__x", title: "X!", readOnlyHint: false },
+        { name: "x", localName: "mcp__srv__x_2", title: "x", readOnlyHint: false },
+      ],
+    };
+    const approval: ApprovalSettings = { perTool: { mcp__srv__x_2: "deny" }, perMcpTool: {} };
+    expect(mcpLegacyApprovalForTool(approval, server, server.knownTools[0]!)).toBe("deny");
+    expect(mcpToolApprovalDescription(approval, server, server.knownTools[0]!)).toContain(
+      "legacy deny from mcp__srv__x_2 applies to this family",
+    );
+    expect(mcpToolApprovalDescription(approval, server, server.knownTools[1]!)).not.toContain("applies to this family");
   });
 
   it("clearing to default also removes the exact legacy row", () => {

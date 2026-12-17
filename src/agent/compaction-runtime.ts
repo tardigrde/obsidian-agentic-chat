@@ -59,6 +59,8 @@ export interface AgentCompactionRuntimeOptionsForRun {
   customInstructions?: string;
   /** Session captured with the messages; defaults to the session at run start. */
   binding?: SessionBinding;
+  /** Caller's Stop signal: aborts the in-flight summary request and prevents the commit. */
+  signal?: AbortSignal;
 }
 
 /** Where a compaction pass lands its result: the session queue in production. */
@@ -166,6 +168,9 @@ export class AgentCompactionRuntime {
     contextWindow: number,
     options: AgentCompactionRuntimeOptionsForRun,
   ): Promise<AgentCompactionRunResult> {
+    if (options.signal?.aborted) {
+      return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
+    }
     // Summarization can take seconds and the user can switch sessions meanwhile.
     // Callers that captured a session with their messages pass it in so a swap
     // during their own pre-work cannot retarget this rewrite.
@@ -194,7 +199,10 @@ export class AgentCompactionRuntime {
         message: "Nothing to compact. All older turns are already summarized; the latest turn stays verbatim.",
       };
     }
-    const summary = await this.summarizeForCompaction(plan.summarize, contextWindow, options.customInstructions);
+    const summary = await this.summarizeForCompaction(plan.summarize, contextWindow, options.customInstructions, options.signal);
+    if (options.signal?.aborted) {
+      return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
+    }
     if (!summary.ok) return { status: "skipped", reason: summary.reason, message: summary.message };
     if (!summary.summary.trim()) {
       return {
@@ -241,17 +249,21 @@ export class AgentCompactionRuntime {
     messages: AgentMessage[],
     contextWindow: number,
     customInstructions?: string,
+    signal?: AbortSignal,
   ): Promise<SummaryResult> {
     const chunks = chunkMessagesForSummary(messages, summaryInputBudget(contextWindow));
     let previousSummary: string | undefined;
     let usage: Usage | undefined;
 
     for (const chunk of chunks) {
+      if (signal?.aborted) {
+        return { ok: false, reason: "summary_failed", message: "Nothing compacted. Summarization aborted.", usage };
+      }
       const capReason = this.spendCapReason(usage?.cost.total ?? 0);
       if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}`, usage };
       const result = this.injectedSummarize
-        ? await this.summarizeInjectedChunk(chunk, customInstructions, previousSummary)
-        : await this.summarizeModelChunk(chunk, customInstructions, previousSummary);
+        ? await this.summarizeInjectedChunk(chunk, customInstructions, previousSummary, signal)
+        : await this.summarizeModelChunk(chunk, customInstructions, previousSummary, signal);
       if (result.usage) addUsage((usage ??= emptyUsage()), result.usage);
       if (!result.ok) return { ...result, usage };
       previousSummary = result.summary;
@@ -264,10 +276,11 @@ export class AgentCompactionRuntime {
     messages: AgentMessage[],
     customInstructions: string | undefined,
     previousSummary: string | undefined,
+    signal?: AbortSignal,
   ): Promise<SummaryResult> {
-    // Bound the summary call so a hung request can't stall the user's prompt.
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), compactionTimeoutMs());
+    // Bound the summary call so a hung request can't stall the user's prompt;
+    // a Stop aborts it too.
+    const { controller, dispose } = linkedAbortController(signal);
     try {
       return {
         ok: true,
@@ -280,7 +293,7 @@ export class AgentCompactionRuntime {
         message: `Nothing compacted. Summary request failed: ${errorMessage(error)}`,
       };
     } finally {
-      window.clearTimeout(timer);
+      dispose();
     }
   }
 
@@ -288,10 +301,10 @@ export class AgentCompactionRuntime {
     messages: AgentMessage[],
     customInstructions: string | undefined,
     previousSummary: string | undefined,
+    signal?: AbortSignal,
   ): Promise<SummaryResult> {
     const settings = this.getSettings();
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), compactionTimeoutMs());
+    const { controller, dispose } = linkedAbortController(signal);
     try {
       const apiKey = apiKeyForProvider(settings, settings.provider);
       if (!apiKey) {
@@ -323,9 +336,25 @@ export class AgentCompactionRuntime {
         message: `Nothing compacted. Summary request failed: ${errorMessage(error)}`,
       };
     } finally {
-      window.clearTimeout(timer);
+      dispose();
     }
   }
+}
+
+/** One abort controller linked to both the compaction timeout and the caller's Stop signal. */
+function linkedAbortController(signal?: AbortSignal): { controller: AbortController; dispose: () => void } {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), compactionTimeoutMs());
+  const onAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  return {
+    controller,
+    dispose: () => {
+      window.clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
 }
 
 function compactionNoPlanMessage(

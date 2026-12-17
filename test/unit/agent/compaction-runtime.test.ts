@@ -407,6 +407,47 @@ describe("AgentCompactionRuntime", () => {
     expect(adapter.files.get(path)).toBe(before);
   });
 
+  it("aborts an in-flight summary call when the caller stops and commits nothing", async () => {
+    let summarizeSignal: AbortSignal | undefined;
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const { adapter, runtime, path } = await setup({
+      summarize: async (_messages, signal) => {
+        summarizeSignal = signal;
+        started();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return "Late summary.";
+      },
+    });
+    const before = adapter.files.get(path);
+    const controller = new AbortController();
+
+    const pending = runtime.compactWithResult(largeTranscript(), 1_000, { signal: controller.signal });
+    await startedPromise;
+    controller.abort();
+    const result = await pending;
+
+    expect(summarizeSignal?.aborted).toBe(true);
+    expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    expect(adapter.files.get(path)).toBe(before);
+  });
+
+  it("makes no summary call when the caller already stopped", async () => {
+    let calls = 0;
+    const { runtime } = await setup({
+      summarize: async () => {
+        calls += 1;
+        return "Never used.";
+      },
+    });
+    const result = await runtime.compactWithResult(largeTranscript(), 1_000, { signal: AbortSignal.abort() });
+
+    expect(calls).toBe(0);
+    expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
+  });
+
   it("passes manual compaction instructions to the summarizer", async () => {
     let received: string | undefined;
     const { runtime } = await setup({

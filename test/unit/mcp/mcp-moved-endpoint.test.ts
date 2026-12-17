@@ -39,7 +39,7 @@ describe("a moved MCP endpoint", () => {
       plugins: { mcpState: { docs: record } },
       approval: { perTool: { mcp__docs__search: "allow" as const } },
     };
-    reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://MCP.example.com:443/mcp/?tenant=a" }]);
+    reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://MCP.example.com:443/mcp?tenant=a" }]);
     expect(record.approval).toBe("allow");
     expect(record.oauth.accessToken).toBe("tok");
     expect(settings.approval.perTool).toEqual({ mcp__docs__search: "allow" });

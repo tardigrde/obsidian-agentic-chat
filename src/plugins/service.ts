@@ -263,7 +263,7 @@ export class PluginService {
       headers: {},
       problems: [],
     });
-    enableGeneratedMcpServer(this.getSettings(), derived, written.pluginName);
+    enableGeneratedMcpServer(this.getSettings(), derived, written.pluginName, written.pluginName);
     recordPluginEnabledByDefault(this.getSettings(), written.pluginName);
     await this.saveSettings?.();
     this.invalidate();
@@ -323,7 +323,7 @@ export class PluginService {
     const settings = this.getSettings();
     recordPluginSource(settings, result.name, label);
     // The source label is always new, so the install always saves once.
-    recordImportedMcpState(settings, result.name, converted.mcpEntries);
+    recordImportedMcpState(settings, result.name, converted.mcpEntries, result.rootPath.split("/").filter(Boolean).pop());
     recordPluginEnabledByDefault(settings, result.name);
     await this.saveSettings?.();
     this.invalidate();
@@ -372,9 +372,11 @@ export class PluginService {
    */
   async removePackage(name: string, rootPath: string): Promise<boolean> {
     // Determine server ids to prune before the folder is gone (cache miss → read mcp.json).
+    const cached =
+      this.cache?.find((p) => p.rootPath === rootPath) ?? this.cache?.find((p) => p.name === name) ?? null;
     const serverIds = await this.serverIdsForPackage(name, rootPath);
     const existed = await this.vault.writer().removeFolder(rootPath);
-    forgetPluginPackage(this.getSettings(), name, rootPath, serverIds);
+    forgetPluginPackage(this.getSettings(), name, rootPath, serverIds, cached?.manifestName);
     await this.saveSettings?.();
     this.invalidate();
     return existed;
@@ -384,7 +386,9 @@ export class PluginService {
   private async serverIdsForPackage(name: string, rootPath: string): Promise<string[]> {
     const cached =
       this.cache?.find((p) => p.rootPath === rootPath) ?? this.cache?.find((p) => p.name === name) ?? null;
-    if (cached) return cached.mcpServers.map((server) => server.id);
+    if (cached) {
+      return [...new Set([...cached.mcpServers.map((server) => server.id), ...(cached.ownedMcpIds ?? [])])];
+    }
     return this.vault.readMcpServerIds(name, rootPath);
   }
 

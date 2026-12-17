@@ -135,12 +135,19 @@ export async function loadAgentRuntimeResources(
   // keyed by stable id. There is no second server list in settings.
   const pluginServers = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.mcpServers);
   const pluginOwners = new Map<string, string>();
+  const pluginFolders = new Map<string, string>();
   for (const plugin of plugins) {
-    for (const server of plugin.mcpServers) pluginOwners.set(server.id, plugin.name);
+    const folder = plugin.rootPath.split("/").filter(Boolean).pop();
+    for (const server of plugin.mcpServers) {
+      pluginOwners.set(server.id, plugin.name);
+      if (folder) pluginFolders.set(server.id, folder);
+    }
   }
-  // Persist what a moved endpoint loses before the first approval check: the gate
-  // reads the saved state, so a stale Allow would outlive the move (A05-M4).
-  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {
+  // Clear what a moved endpoint loses before the first approval check: the gate
+  // reads this in-memory state, so a stale Allow must not outlive the move (A05-M4).
+  // A retained import backup owns its ids' saved state, so skip only that save.
+  const reconciled = reconcileMovedMcpServers(settings, pluginServers);
+  if (reconciled && !retainedImportBackup) {
     // A failed save must not fail the load: the in-memory clear already protects this session.
     await Promise.resolve()
       .then(() => onSettingsChanged?.())
@@ -156,9 +163,11 @@ export async function loadAgentRuntimeResources(
   const persistMcpServerChange = async (server: McpServerSettings): Promise<void> => {
     if (server.source === "plugin") {
       const owner = pluginOwners.get(server.id);
+      const folder = pluginFolders.get(server.id);
       const next = {
         ...mcpServerStateFromServer(server),
         ...(owner ? { pluginName: owner } : {}),
+        ...(folder ? { pluginFolder: folder } : {}),
       };
       const current = settings.plugins.mcpState[server.id];
       if (current) Object.assign(current, next);

@@ -370,7 +370,7 @@ describe("AgentRuntimeResourceState", () => {
     });
     await state.reload();
     expect(saved).toBe(0);
-    expect(current.plugins.mcpState[serverId].approval).toBe("allow");
-    expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://old.example.com/mcp");
+    expect(current.plugins.mcpState[serverId].approval).toBe("ask");
+    expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://mcp.example.com/mcp");
   });
 });

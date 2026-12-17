@@ -147,13 +147,15 @@ export class AgentConversationCompaction {
    * lost. Resolves with a message only when the rewrite landed but the live
    * transcript could not follow it; the pending turn must not run then.
    */
-  async runAutomatic(): Promise<string | undefined> {
+  async runAutomatic(signal?: AbortSignal): Promise<string | undefined> {
     const agent = this.options.getAgent();
     if (!agent) return undefined;
+    if (signal?.aborted) return undefined;
     const messages: AgentMessage[] = conversationMessages(agent.state.messages);
     try {
       await this.options.runtime.compact(messages, agent.state.model?.contextWindow ?? 0, {
         overheadTokens: this.options.getOverheadTokens(),
+        signal,
       });
     } catch (error) {
       if (error instanceof CompactionNotLiveError) {

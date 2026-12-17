@@ -297,6 +297,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     const pluginServers = plugins.flatMap((plugin) => plugin.mcpServers);
     let mutated = false;
     for (const plugin of plugins) {
+      const folder = plugin.rootPath.split("/").filter(Boolean).pop();
       for (const server of plugin.mcpServers) {
         const existing = this.plugin.settings.plugins.mcpState[server.id];
         if (!existing) {
@@ -305,11 +306,18 @@ export class AgenticChatSettingTab extends PluginSettingTab {
             approval: server.approval,
             lastUrl: server.url,
             pluginName: plugin.name,
+            ...(folder ? { pluginFolder: folder } : {}),
           });
           mutated = true;
-        } else if (!existing.pluginName) {
-          existing.pluginName = plugin.name;
-          mutated = true;
+        } else {
+          if (!existing.pluginName) {
+            existing.pluginName = plugin.name;
+            mutated = true;
+          }
+          if (folder && !existing.pluginFolder) {
+            existing.pluginFolder = folder;
+            mutated = true;
+          }
         }
       }
     }

@@ -73,8 +73,7 @@ export interface McpServerSettings extends McpServerOwnedFields {
 export interface McpServerState extends McpServerOwnedFields {
   /** Last known URL for change detection — cleared auth if mcp.json moves host. */
   lastUrl?: string;
-  /** Full plugin name that owns this state, so a broken package keeps only its own ids. */
-  pluginName?: string;
+  pluginName?: string; pluginFolder?: string; // owner name and folder, kept through a broken load
 }
 
 export interface McpKnownToolSettings {
@@ -280,6 +279,7 @@ export function createMcpServerState(id: string, overrides: Partial<McpServerSta
     }),
     ...(typeof overrides.lastUrl === "string" && overrides.lastUrl.trim() ? { lastUrl: overrides.lastUrl.trim() } : {}),
     ...(typeof overrides.pluginName === "string" && overrides.pluginName.trim() ? { pluginName: overrides.pluginName } : {}),
+    ...(typeof overrides.pluginFolder === "string" && overrides.pluginFolder.trim() ? { pluginFolder: overrides.pluginFolder.trim() } : {}),
   };
 }
 

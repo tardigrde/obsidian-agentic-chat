@@ -27,8 +27,8 @@ export interface McpServerAdminDeps {
 }
 
 /**
- * Probe a server, cache its tools, enable it, and persist the result. Throws
- * before any request when the endpoint is unusable.
+ * Probe a server, cache its tools, and persist the result without changing its
+ * enabled flag. Throws before any request when the endpoint is unusable.
  */
 export async function probeAndCache(
   server: McpServerSettings,
@@ -36,7 +36,7 @@ export async function probeAndCache(
 ): Promise<McpServerProbeResult> {
   const endpointProblem = mcpServerEndpointProblem(server.url);
   if (endpointProblem) throw new Error(endpointProblem);
-  return probeAndPersist(server, deps, true);
+  return probeAndPersist(server, deps);
 }
 
 /**
@@ -56,13 +56,12 @@ export async function authenticateAndProbe(
   // during it must not discard the tokens the exchange just obtained (A11-M12).
   deps.sync(server);
   await deps.save();
-  return probeAndPersist(server, deps, false);
+  return probeAndPersist(server, deps);
 }
 
 async function probeAndPersist(
   server: McpServerSettings,
   deps: McpServerAdminDeps,
-  markEnabled: boolean,
 ): Promise<McpServerProbeResult> {
   const result = await probeMcpServer(server, deps.fetcher, {
     onServerChanged: async (changed) => {
@@ -71,7 +70,6 @@ async function probeAndPersist(
     },
   });
   server.knownTools = result.tools;
-  if (markEnabled) server.enabled = true;
   deps.sync(server);
   await deps.save();
   return result;

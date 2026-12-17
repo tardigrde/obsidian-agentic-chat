@@ -7,7 +7,7 @@ import {
 } from "./mcp/settings";
 import { mcpKnownToolFacts } from "./mcp/known-tool-facts";
 import { localMcpToolName } from "./mcp/tools";
-import { getMcpLegacyApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
+import { getMcpLegacyApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
 
 export interface McpTestButtonState {
   label: string;
@@ -108,11 +108,11 @@ export function mcpKnownToolLocalName(server: McpServerSettings, tool: McpKnownT
   return tool.localName || localMcpToolName(server.id, tool.name);
 }
 
-/** Legacy per-tool local names in one saved tool's collision family. */
-export function mcpLegacyLocalNamesForTool(server: McpServerSettings, tool: McpKnownToolSettings): string[] {
+function mcpLegacyFactsForTool(server: McpServerSettings, tool: McpKnownToolSettings) {
   const index = server.knownTools.indexOf(tool);
-  if (index < 0) return [mcpKnownToolLocalName(server, tool)];
-  return mcpKnownToolFacts(server.id, server.knownTools, index).legacyLocalNames;
+  if (index >= 0) return mcpKnownToolFacts(server.id, server.knownTools, index);
+  const localName = mcpKnownToolLocalName(server, tool);
+  return { localName, collides: false, legacyLocalNames: [localName] };
 }
 
 /** The effective legacy row the gate applies to one saved tool, for the settings display. */
@@ -121,11 +121,34 @@ export function mcpLegacyApprovalForTool(
   server: McpServerSettings,
   tool: McpKnownToolSettings,
 ): ApprovalPolicy | undefined {
-  const index = server.knownTools.indexOf(tool);
-  const facts =
-    index >= 0
-      ? mcpKnownToolFacts(server.id, server.knownTools, index)
-      : { localName: mcpKnownToolLocalName(server, tool), collides: false, legacyLocalNames: [] as string[] };
+  const facts = mcpLegacyFactsForTool(server, tool);
   const legacyLocalNames = facts.legacyLocalNames.length > 0 ? facts.legacyLocalNames : [facts.localName];
   return getMcpLegacyApproval(approval, facts.localName, legacyLocalNames, facts.collides);
+}
+
+/** The local name whose legacy row supplies the family policy the gate applies to this tool. */
+export function mcpLegacyApprovalOwnerForTool(
+  approval: ApprovalSettings,
+  server: McpServerSettings,
+  tool: McpKnownToolSettings,
+): string | undefined {
+  const facts = mcpLegacyFactsForTool(server, tool);
+  const policy = mcpLegacyApprovalForTool(approval, server, tool);
+  if (!policy) return undefined;
+  const names = [facts.localName, ...facts.legacyLocalNames.filter((name) => name !== facts.localName)];
+  return names.find((name) => getPerToolApproval(approval, name) === policy);
+}
+
+/** Row description: exact local name, read-only hint, and any sibling legacy row that applies. */
+export function mcpToolApprovalDescription(
+  approval: ApprovalSettings,
+  server: McpServerSettings,
+  tool: McpKnownToolSettings,
+): string {
+  const localName = mcpKnownToolLocalName(server, tool);
+  const base = formatMcpToolApprovalDescription(localName, tool);
+  const effective = mcpLegacyApprovalForTool(approval, server, tool);
+  if (!effective) return base;
+  const owner = mcpLegacyApprovalOwnerForTool(approval, server, tool);
+  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;
 }

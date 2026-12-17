@@ -34,8 +34,10 @@ export interface ChatLayoutCallbacks {
   addTab(): void;
   openHistory(): void;
   isEditing(): boolean;
-  /** Whether the active tab has a turn in flight. */
+  /** Whether the active tab is streaming a model response. */
   isStreaming(): boolean;
+  /** Whether the active tab is preparing or running a turn. */
+  isTurnInFlight(): boolean;
   reconcileQueuedInput(value: string, event: UIEvent): void;
 }
 
@@ -184,8 +186,8 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
       callbacks.cancelEditing();
       return;
     }
-    // Escape stops the turn in flight (U4 Stop/Queue).
-    if (event.key === "Escape" && !event.isComposing && callbacks.isStreaming()) {
+    // Escape stops the turn in flight, including a turn still preparing (U4 Stop/Queue).
+    if (event.key === "Escape" && !event.isComposing && callbacks.isTurnInFlight()) {
       event.preventDefault();
       callbacks.stopActiveTurn();
       return;

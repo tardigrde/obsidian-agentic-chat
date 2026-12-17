@@ -102,7 +102,13 @@ export async function sha256HexSubtle(input: string): Promise<string | null> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** SHA-256 hex digest computed asynchronously (WebCrypto when present; sync fallback otherwise). */
-export async function sha256HexAsync(input: string): Promise<string> {
-  return (await sha256HexSubtle(input)) ?? sha256Hex(input);
+/** Largest body the sync fallback may hash; keeps a platform without WebCrypto from freezing the UI. */
+export const DEFAULT_MAX_SYNC_HASH_CHARS = 128 * 1024;
+
+/** SHA-256 hex digest computed asynchronously (WebCrypto when present; bounded sync fallback otherwise). */
+export async function sha256HexAsync(input: string, maxSyncLength = DEFAULT_MAX_SYNC_HASH_CHARS): Promise<string | null> {
+  const subtle = await sha256HexSubtle(input);
+  if (subtle !== null) return subtle;
+  if (input.length > maxSyncLength) return null;
+  return sha256Hex(input);
 }

@@ -22,17 +22,25 @@ describe("A09-M11 hung MCP server", () => {
     expect(asked).toContain("other.example.com");
   });
 
-  it("A09-M11: Stop aborts a hung discovery instead of waiting for its timeout", async () => {
+  it("A09-M11: Stop aborts a hung discovery after the fetcher starts instead of waiting for its timeout", async () => {
     const controller = new AbortController();
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const servers = [
       createMcpServerSettings({ id: "s0", name: "hung.example.com", url: "https://hung.example.com/mcp", enabled: true }),
     ];
     const pending = createMcpToolsWithDiagnostics(
       { enabled: true, servers, proxyUrl: "", noProxy: "" },
-      () => new Promise(() => undefined),
+      () => {
+        started();
+        return new Promise(() => undefined);
+      },
       {},
       controller.signal,
     );
+    await startedPromise;
     controller.abort();
     await expect(pending).rejects.toThrow(/Aborted/);
   });

@@ -47,7 +47,7 @@ function deps(fetcher: WebFetcher): McpServerAdminDeps & { saved: number; synced
 }
 
 describe("MCP server admin", () => {
-  it("caches discovered tools, enables the server, and saves the synced state", async () => {
+  it("caches discovered tools without changing a disabled server, and saves the synced state", async () => {
     const server = createMcpServerSettings({
       id: "docs",
       name: "Docs MCP",
@@ -63,9 +63,20 @@ describe("MCP server admin", () => {
     expect(server.knownTools).toEqual([
       { name: "get_time", localName: "mcp__docs__get_time", title: "get_time", readOnlyHint: true },
     ]);
-    expect(server.enabled).toBe(true);
+    expect(server.enabled).toBe(false);
     expect(admin.synced).toContain(server);
     expect(admin.saved).toBe(1);
+  });
+
+  it("keeps an enabled server enabled after a probe", async () => {
+    const server = createMcpServerSettings({
+      id: "docs",
+      name: "Docs MCP",
+      url: "https://mcp.example.com/mcp",
+      enabled: true,
+    });
+    await probeAndCache(server, deps(queuedFetcher(probeResponses())));
+    expect(server.enabled).toBe(true);
   });
 
   it("throws on an endpoint problem before any fetch or save", async () => {

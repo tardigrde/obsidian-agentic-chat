@@ -734,6 +734,7 @@ export class ChatView extends ItemView {
         openHistory: () => void this.actions.createSessionWorkflow().run(""),
         isEditing: () => this.composer.isEditing,
         isStreaming: () => this.service.isStreaming(),
+        isTurnInFlight: () => this.service.isTurnInFlight(),
         reconcileQueuedInput: (value, event) => this.reconcileQueuedInput(value, event),
       },
     });
@@ -984,7 +985,6 @@ export class ChatView extends ItemView {
       showErrorNotice("Could not save effort level.");
     }
   }
-
 
   /** Render a collapsible info block in the transcript (not sent to the model). */
   private renderInfoMessage(title: string, entries: Array<[string, string]>): void {

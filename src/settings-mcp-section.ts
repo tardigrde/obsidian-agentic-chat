@@ -1,7 +1,7 @@
 import { slugifyPluginName } from "./plugins/manifest";
 import { type App, type ButtonComponent, Notice, Platform, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import type { AgenticChatHost } from "./plugin-host";
-import { type ApprovalPolicy, clearMcpPerToolApprovals, getMcpPerToolApproval, setMcpPerToolApproval } from "./agent/approval";
+import { type ApprovalPolicy, clearMcpPerToolApprovals, getMcpPerToolApproval, getPerToolApproval, setMcpPerToolApproval } from "./agent/approval";
 import { createMcpFetcher } from "./mcp/fetcher";
 import {
   DEFAULT_MCP_OAUTH_REDIRECT_URI,
@@ -44,12 +44,11 @@ import {
 } from "./settings-mcp-edits";
 import {
   formatMcpServerSummary,
-  formatMcpToolApprovalDescription,
   formatMcpToolSample,
   mcpAuthProblem,
   mcpEndpointProblem,
   mcpKnownToolLocalName,
-  mcpLegacyApprovalForTool, mcpLegacyLocalNamesForTool,
+  mcpToolApprovalDescription,
   isSoleServerPackage,
   mcpTestButtonState,
 } from "./settings-mcp-state";
@@ -259,6 +258,7 @@ export class McpSettingsSection {
             server.enabled = value;
             this.syncMcpServerToState(server);
             await this.host.save();
+            this.host.redraw();
           }),
         );
         setting.addButton((button) => {
@@ -487,9 +487,8 @@ export class McpSettingsSection {
           .setDesc(server.enabled ? "Per-tool overrides for the last discovered tools. Default follows this server's approval policy." : "Enable this server to refresh its discovered tools. Default follows this server's approval policy.")
           .setClass("agentic-chat-setting-heading-wrap")
           .setHeading();
-        // A disabled server has no Refresh tools: refreshing would enable the server.
         if (server.enabled) setting.addButton((button) => button.setButtonText("Refresh tools").onClick(async () => {
-          await this.refreshMcpKnownTools(server, button);
+          if (server.enabled) await this.refreshMcpKnownTools(server, button);
         }));
       }),
     ];
@@ -511,15 +510,15 @@ export class McpSettingsSection {
       const title = tool.title && tool.title !== tool.name ? `${tool.title} (${tool.name})` : tool.name;
       items.push(
         row(title, (setting) => {
-          setting.setDesc(formatMcpToolApprovalDescription(localName, tool)).addDropdown((dropdown) =>
+          setting.setDesc(mcpToolApprovalDescription(settings.approval, server, tool)).addDropdown((dropdown) =>
             dropdown
               .addOption("default", `Default (${server.approval})`)
               .addOption("allow", "Allow")
               .addOption("ask", "Ask")
               .addOption("deny", "Deny")
-              .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? mcpLegacyApprovalForTool(settings.approval, server, tool) ?? "default")
+              .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? getPerToolApproval(settings.approval, localName) ?? "default")
               .onChange(async (value) => {
-                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", mcpLegacyLocalNamesForTool(server, tool));
+                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", localName);
                 await this.host.save();
               }),
           );
