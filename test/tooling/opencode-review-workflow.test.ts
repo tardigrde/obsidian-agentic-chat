@@ -85,7 +85,7 @@ describe("opencode-pr-review workflow", () => {
   it("runs a proving hunter and a read-only design reviewer in parallel", () => {
     expect(job.strategy?.matrix).toEqual({
       include: [
-        { id: "hunter", "allow-shell": "true", "setup-command": "npm ci --ignore-scripts", "max-steps": 180, "timeout-seconds": 3000, "max-findings": 10 },
+        { id: "hunter", "allow-shell": "true", "setup-command": "npm ci --ignore-scripts --no-audit --no-fund --loglevel=error", "max-steps": 180, "timeout-seconds": 3000, "max-findings": 10 },
         { id: "design", "allow-shell": "false", "setup-command": "", "max-steps": 100, "timeout-seconds": 1800, "max-findings": 5 },
       ],
     });

@@ -53,7 +53,9 @@ jobs:
         include:
           - id: hunter
             allow-shell: "true"
-            setup-command: npm ci --ignore-scripts
+            # The reviewer only needs deps to run checks/proofs; audit/fund and the
+            # peer-override warn (eslint-plugin-obsidianmd's nested plugins) are noise.
+            setup-command: npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
             max-steps: 180
             timeout-seconds: 3000
             max-findings: 10

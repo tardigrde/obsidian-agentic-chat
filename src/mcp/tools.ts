@@ -125,34 +125,35 @@ export async function createMcpTools(
   settings: McpToolsSettings,
   fetcher: WebFetcher,
   options: McpToolCreationOptions = {},
+  signal?: AbortSignal,
 ): Promise<AgentTool[]> {
-  return (await createMcpToolsWithDiagnostics(settings, fetcher, options)).tools;
+  return (await createMcpToolsWithDiagnostics(settings, fetcher, options, signal)).tools;
 }
 
 export async function createMcpToolsWithDiagnostics(
   settings: McpToolsSettings,
   fetcher: WebFetcher,
   options: McpToolCreationOptions = {},
+  signal?: AbortSignal,
 ): Promise<McpToolCreationResult> {
   if (!settings.enabled) return { tools: [], diagnostics: [] };
-  const tools: AgentTool[] = [];
-  const diagnostics: McpServerDiagnostic[] = [];
   const clients = new McpClientCache(fetcher, options.onServerChanged);
-  for (const server of settings.servers) {
-    if (!server.enabled) {
-      diagnostics.push({
-        ...baseDiagnostic(server),
-        status: "disabled",
-        toolCount: 0,
-        toolNames: [],
-      });
-      continue;
-    }
-    const discovered = await discoverServerTools(server, clients, options);
-    diagnostics.push(discovered.diagnostic);
-    tools.push(...discovered.tools);
-  }
-  return { tools, diagnostics };
+  // Discover every server together; Promise.all keeps the settings order for tools and diagnostics.
+  const discovered = await Promise.all(
+    settings.servers.map(async (server): Promise<{ tools: AgentTool[]; diagnostic: McpServerDiagnostic }> => {
+      if (!server.enabled) {
+        return {
+          tools: [],
+          diagnostic: { ...baseDiagnostic(server), status: "disabled", toolCount: 0, toolNames: [] },
+        };
+      }
+      return discoverServerTools(server, clients, options, signal);
+    }),
+  );
+  return {
+    tools: discovered.flatMap((result) => result.tools),
+    diagnostics: discovered.map((result) => result.diagnostic),
+  };
 }
 
 export async function probeMcpServer(
@@ -191,10 +192,11 @@ async function discoverServerTools(
   server: McpServerSettings,
   clients: McpClientCache,
   options: McpToolCreationOptions,
+  signal?: AbortSignal,
 ): Promise<{ tools: AgentTool[]; diagnostic: McpServerDiagnostic }> {
   try {
     const client = clients.get(server);
-    const remoteTools = await client.listTools();
+    const remoteTools = await client.listTools(signal);
     const filtered = filterMcpToolsByGlobs(remoteTools, server.enabledTools ?? [], server.disabledTools ?? []);
     const localNames = localMcpToolNames(server.id, filtered.map((tool) => tool.name));
     const baseNames = filtered.map((tool) => localMcpToolName(server.id, tool.name));
@@ -223,6 +225,7 @@ async function discoverServerTools(
       },
     };
   } catch (error) {
+    if (signal?.aborted) throw error;
     const message = errorMessage(error);
     console.warn(
       `Agentic Chat: failed to discover MCP tools for ${server.name}: ${message}`,

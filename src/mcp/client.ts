@@ -4,8 +4,10 @@ import { parseWwwAuthenticate, refreshMcpOAuthToken, shouldRefreshMcpOAuthToken 
 import { DEFAULT_MCP_HTTP_TIMEOUT_MS, fetchWithMcpTimeout } from "./http";
 import { probeProtectedResourceMetadataUrl } from "./oauth/discovery";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
-import { isPrivateNetworkHost, mcpUrlProblem } from "../utils/host-policy";
+import { isPrivateNetworkHost } from "../utils/host-policy";
 import { withAbortSignal } from "../utils/async";
+import { bearerAuthorizationHeader, isProtocolVersionRejection, normalizeMcpUrl, oauthTokenStateKey, sanitizeMcpSessionId } from "./client-helpers";
+export { normalizeMcpUrl } from "./client-helpers";
 import {
   McpJsonRpcError,
   McpSseResponseIncompleteError,
@@ -31,7 +33,6 @@ const MCP_PROTOCOL_VERSION_FALLBACKS = ["2025-06-18", "2024-11-05"] as const;
 const MCP_MAX_SSE_RESUME_ATTEMPTS = 3;
 const JSON_RPC = "2.0";
 const ACCEPT = "application/json, text/event-stream";
-const MAX_SESSION_ID_LENGTH = 1024;
 
 /** Resource metadata a server names in its challenge must be https and not on a private network. */
 function isValidOAuthResourceUrl(url: string): boolean {
@@ -219,6 +220,8 @@ export class McpHttpClient {
   ): Promise<T> {
     const id = this.nextId;
     this.nextId += 1;
+    // The session this request used: a later failure must not reset a newer one.
+    const sentSession = this.sessionId;
     try {
       const response = await this.post({ jsonrpc: JSON_RPC, id, method, params }, signal);
       if (method === "tools/call") retryOnTerminatedSession = false; // accepted, maybe running: never sent again (a 401/404 on the POST is before this)
@@ -230,7 +233,7 @@ export class McpHttpClient {
       return parsed.result;
     } catch (error) {
       if (!retryOnTerminatedSession) throw error;
-      return this.retryAfterTransportFailure<T>(method, params, signal, error);
+      return this.retryAfterTransportFailure<T>(method, params, signal, error, sentSession);
     }
   }
 
@@ -239,6 +242,7 @@ export class McpHttpClient {
     params: Record<string, unknown> | undefined,
     signal: AbortSignal | undefined,
     error: unknown,
+    sentSession: string | undefined,
   ): Promise<T> {
     if (error instanceof McpOAuthUnauthorizedError) {
       const refreshed = await this.refreshOAuthAfterUnauthorized(signal);
@@ -251,11 +255,20 @@ export class McpHttpClient {
       return this.reinitializeAndRetry<T>(method, params, signal);
     }
     if (method !== "initialize" && error instanceof McpSessionTerminatedError) {
-      this.resetSession();
-      await this.initialize(signal);
+      await this.reinitialize(signal, sentSession);
       return this.requestOnce<T>(method, params, signal, false);
     }
     throw error;
+  }
+
+  /**
+   * Handshake again after a dead session, once for every parallel caller: the
+   * in-flight `initialize` is shared. Reset only when the failed request used
+   * the current session; another caller may already have replaced it.
+   */
+  private async reinitialize(signal?: AbortSignal, failedSessionId?: string): Promise<void> {
+    if (failedSessionId === undefined || failedSessionId === this.sessionId) this.resetSession();
+    await this.ensureInitialized(signal);
   }
 
   private async reinitializeAndRetry<T>(
@@ -263,7 +276,7 @@ export class McpHttpClient {
     params: Record<string, unknown> | undefined,
     signal: AbortSignal | undefined,
   ): Promise<T> {
-    if (method !== "initialize") await this.initialize(signal);
+    if (method !== "initialize") await this.reinitialize(signal);
     return this.requestOnce<T>(method, params, signal, false);
   }
 
@@ -308,15 +321,18 @@ export class McpHttpClient {
 
   private async post(body: JsonRpcRequest, signal?: AbortSignal): Promise<WebHttpResponse> {
     if (signal?.aborted) throw new Error("Aborted.");
+    let sentSession = false;
     return this.fetchWithRetry(
       async () => {
         const url = normalizeMcpUrl(this.server.url);
+        const headers = await this.headers(signal);
+        sentSession = headers["MCP-Session-Id"] !== undefined;
         return fetchWithMcpTimeout(
           this.fetcher,
           {
             url,
             method: "POST",
-            headers: await this.headers(signal),
+            headers,
             body: JSON.stringify(body),
           },
           `${this.server.name} ${body.method}`,
@@ -332,14 +348,17 @@ export class McpHttpClient {
         return `MCP ${this.server.name} request failed (HTTP ${response.status})${hint}.`;
       },
       body.method === "tools/call" ? 0 : 2, // Never auto-retry tools/call: it may already have run under this one approval.
+      () => sentSession,
     );
   }
 
   private async getSseAfter(lastEventId: string | undefined, signal?: AbortSignal): Promise<WebHttpResponse> {
     if (signal?.aborted) throw new Error("Aborted.");
+    let sentSession = false;
     return this.fetchWithRetry(
       async () => {
         const headers = await this.headers(signal);
+        sentSession = headers["MCP-Session-Id"] !== undefined;
         headers.Accept = "text/event-stream";
         if (lastEventId) headers["Last-Event-ID"] = lastEventId;
         return fetchWithMcpTimeout(
@@ -357,12 +376,15 @@ export class McpHttpClient {
       signal,
       (response) => `MCP ${this.server.name} SSE resume failed: ${response.text || "network error"}.`,
       (response) => `MCP ${this.server.name} SSE resume failed (HTTP ${response.status}).`,
+      undefined,
+      () => sentSession,
     );
   }
 
   private async fetchWithRetry(
     doFetch: () => Promise<WebHttpResponse>, signal: AbortSignal | undefined,
     statusZeroMessage: (response: WebHttpResponse) => string, httpErrorMessage: (response: WebHttpResponse) => string, maxRetries = 2,
+    sentSession: () => boolean = () => Boolean(this.sessionId),
   ): Promise<WebHttpResponse> {
     let attempt = 0;
     while (true) {
@@ -381,6 +403,7 @@ export class McpHttpClient {
         maxRetries,
         statusZeroMessage,
         httpErrorMessage,
+        sentSession,
       );
       if (!retried) return response;
       attempt += 1;
@@ -395,6 +418,7 @@ export class McpHttpClient {
     maxRetries: number,
     statusZeroMessage: (response: WebHttpResponse) => string,
     httpErrorMessage: (response: WebHttpResponse) => string,
+    sentSession: () => boolean,
   ): Promise<boolean> {
     if (response.status === 0) {
       await this.retryStatusZero(response, signal, attempt, maxRetries, statusZeroMessage);
@@ -404,7 +428,7 @@ export class McpHttpClient {
       this.rememberSessionId(response);
       return false;
     }
-    return this.handleHttpFailure(response, signal, attempt, maxRetries, httpErrorMessage);
+    return this.handleHttpFailure(response, signal, attempt, maxRetries, httpErrorMessage, sentSession);
   }
 
   private async retryFetchAfterError(
@@ -438,8 +462,9 @@ export class McpHttpClient {
     attempt: number,
     maxRetries: number,
     httpErrorMessage: (response: WebHttpResponse) => string,
+    sentSession: () => boolean = () => Boolean(this.sessionId),
   ): Promise<boolean> {
-    await this.throwForAuthChallenge(response, signal);
+    await this.throwForAuthChallenge(response, signal, sentSession());
     const classified = classifyHttpResponse(response.status, response.headers, response.text);
     if (!classified.retryable || attempt >= maxRetries) {
       // An HTTP-error JSON-RPC body is data for the caller, not a generic
@@ -452,9 +477,11 @@ export class McpHttpClient {
     return true;
   }
 
-  private async throwForAuthChallenge(response: WebHttpResponse, signal?: AbortSignal): Promise<void> {
+  private async throwForAuthChallenge(response: WebHttpResponse, signal?: AbortSignal, hadSession = Boolean(this.sessionId)): Promise<void> {
     const auth = response.headers["www-authenticate"];
-    if (response.status === 404 && this.sessionId) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);
+    // A 404 on a request that sent a session id means that session ended, even
+    // when a parallel caller already reset the client for the same expiry.
+    if (response.status === 404 && hadSession) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);
     if (response.status === 401 && this.server.authType === "oauth") throw new McpOAuthUnauthorizedError(auth ?? "");
     if (response.status === 403 && this.server.authType === "oauth") throw new McpOAuthForbiddenError(auth ?? "");
     // Auto-detect OAuth requirement when server advertises resource_metadata but authType is none/bearer/header.
@@ -600,48 +627,5 @@ export class McpHttpClient {
       " Re-authenticate the MCP server."
     );
   }
-}
-
-function bearerAuthorizationHeader(value: string): string {
-  const trimmed = value.trim();
-  return /^Bearer\s+/i.test(trimmed) ? trimmed : `Bearer ${trimmed}`;
-}
-
-/**
- * A server-controlled `mcp-session-id` is replayed verbatim into later
- * requests, so it must not carry line breaks/null bytes (header injection)
- * or unbounded length. Invalid values are ignored rather than replayed.
- */
-function sanitizeMcpSessionId(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  if (/[\r\n\0]/.test(value)) return undefined;
-  if (value.length > MAX_SESSION_ID_LENGTH) return undefined;
-  return value;
-}
-
-function oauthTokenStateKey(server: McpServerSettings): string {
-  const { accessToken, refreshToken, expiresAt, scope } = server.oauth;
-  return JSON.stringify({ accessToken, refreshToken, expiresAt, scope });
-}
-
-export function normalizeMcpUrl(input: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(input.trim());
-  } catch {
-    throw new Error(`Invalid MCP server URL: ${input}`);
-  }
-  // Shared MCP endpoint policy: https for routable hosts, http only for
-  // loopback, never non-routable (cloud-metadata/link-local) targets.
-  const problem = mcpUrlProblem(input.trim());
-  if (problem) throw new Error(`MCP server URL rejected: ${problem} (${input})`);
-  return parsed.toString();
-}
-
-function isProtocolVersionRejection(error: unknown): boolean {
-  if (!(error instanceof McpJsonRpcError) || error.method !== "initialize") return false;
-  const message = error.message.toLowerCase();
-  if (error.code === -32602 && /protocol|version/.test(message)) return true;
-  return /protocol\s*version|unsupported.*version|unsupported.*protocol/.test(message);
 }
 

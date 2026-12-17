@@ -92,6 +92,7 @@ export async function loadAgentRuntimeResources(
   artifactStore?: ToolArtifactStoreLike,
   loadedPlugins?: LoadedPlugin[],
   retainedImportBackup = false,
+  signal?: AbortSignal,
 ): Promise<AgentRuntimeResources> {
   // S5: FileSystemSandboxPolicy deny-globs — user ignoredGlobs + protected metadata globs
   // (`.obsidian/**`, `.git/**`, `.trash/**` plus the vault's actual configDir) merged via one engine (`glob-pattern.ts`).
@@ -173,6 +174,7 @@ export async function loadAgentRuntimeResources(
           onServerChanged: persistMcpServerChange,
           artifactStore,
         },
+        signal,
       )
     : { tools: [], diagnostics: [] };
   return {

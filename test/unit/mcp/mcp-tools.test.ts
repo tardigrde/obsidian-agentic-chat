@@ -3,6 +3,7 @@ import { rejectsWithFakeClock } from "../../support/fake-clock";
 import { validateToolArguments, type JsonObject, type ToolCall } from "@earendil-works/pi-ai";
 import {
   createMcpTools,
+  createMcpToolsWithDiagnostics,
   localMcpToolName,
   mcpServerIdFromToolName,
   probeMcpServer,
@@ -65,6 +66,30 @@ function memoryArtifactStore(): { store: ToolArtifactStoreLike; writes: ToolArti
 }
 
 describe("MCP tools", () => {
+  it("A09-M11: discovers servers in parallel and keeps tools and diagnostics in settings order", async () => {
+    const servers = [
+      createMcpServerSettings({ id: "slow", name: "Slow", url: "https://slow.example.com/mcp", enabled: true }),
+      createMcpServerSettings({ id: "fast", name: "Fast", url: "https://fast.example.com/mcp", enabled: true }),
+    ];
+    const fetcher: WebFetcher = async (request) => {
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string };
+      const id = body.id ?? 0;
+      const host = new URL(request.url).hostname;
+      if (host === "slow.example.com") await new Promise((resolve) => setTimeout(resolve, 15));
+      if (body.method === "initialize") {
+        return { ...rpc(id, { protocolVersion: "2025-11-25" }), headers: { "mcp-session-id": "s" } };
+      }
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/list") {
+        return rpc(id, { tools: [{ name: host === "slow.example.com" ? "slow_tool" : "fast_tool" }] });
+      }
+      throw new Error(`unexpected method ${body.method}`);
+    };
+    const result = await createMcpToolsWithDiagnostics({ ...mcpSettings(), servers }, fetcher);
+    expect(result.tools.map((tool) => tool.name)).toEqual(["mcp__slow__slow_tool", "mcp__fast__fast_tool"]);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.serverId)).toEqual(["slow", "fast"]);
+  });
+
   it("keeps one client and one session per server across tool calls", async () => {
     const requests: WebHttpRequest[] = [];
     const fetcher: WebFetcher = async (request) => {

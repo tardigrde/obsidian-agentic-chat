@@ -188,8 +188,8 @@
     "claim": "NONE",
     "bug": "A throwing settings refresh before a turn rejects the send silently instead of showing the error (A01-M14).",
     "path": "src/agent/prompt-turn-runtime.ts",
-    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
-    "new": "        throw error;\n      }\n      const compactionError"
+    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      if (preparation.signal.aborted) return;\n      const compactionError",
+    "new": "        throw error;\n      }\n      if (preparation.signal.aborted) return;\n      const compactionError"
   },
   {
     "id": "TURN-slot-never-released",
@@ -268,8 +268,8 @@
     "claim": "NONE",
     "bug": "A failed refresh does not tell the host the state changed, so the error stays unseen (A01-M14).",
     "path": "src/agent/prompt-turn-runtime.ts",
-    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
-    "new": "        this.options.errors.setError(error);\n        return;\n      }\n      const compactionError"
+    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      if (preparation.signal.aborted) return;\n      const compactionError",
+    "new": "        this.options.errors.setError(error);\n        return;\n      }\n      if (preparation.signal.aborted) return;\n      const compactionError"
   },
   {
     "id": "TURN-image-notice-on-folder-chip",
@@ -332,8 +332,8 @@
     "claim": "NONE",
     "bug": "The change notice goes out before the refresh error is set, so the host draws the old state (A01-M14).",
     "path": "src/agent/prompt-turn-runtime.ts",
-    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      const compactionError",
-    "new": "        this.options.notifyChange();\n        this.options.errors.setError(error);\n        return;\n      }\n      const compactionError"
+    "old": "        this.options.errors.setError(error);\n        this.options.notifyChange();\n        return;\n      }\n      if (preparation.signal.aborted) return;\n      const compactionError",
+    "new": "        this.options.notifyChange();\n        this.options.errors.setError(error);\n        return;\n      }\n      if (preparation.signal.aborted) return;\n      const compactionError"
   },
   {
     "id": "TURN-instruction-keeps-slot",
