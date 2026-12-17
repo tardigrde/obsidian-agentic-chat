@@ -374,6 +374,7 @@ describe("settings MCP dynamic rows", function () {
       await openAgenticChatSettings();
       await selectSettingsTab("Advanced");
       await browser.waitUntil(async () => (await labels()).includes("Test connection"), { timeout: 5_000, timeoutMsg: "no Test connection button" });
+      await openMcpAdvancedFolds();
       await waitForSetting("Tool approvals");
       expect(await labels()).not.toContain("Refresh tools");
     } finally {
