@@ -3,9 +3,20 @@ import { normalizeVaultPath } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
 import { renameVaultEntry } from "../vault/rename";
 import { fnv1a32 } from "../utils/hash";
+import { applyExactEditsPartial } from "../vault/edit";
+import { sha256Hex } from "../utils/sha256";
 import { ensureVaultFolder, ensureVaultParentFolder } from "../vault/storage";
 import { adapterPathExists, trashVaultEntry } from "../tools/vault/adapter-trash";
 export { UNDOABLE_TOOLS } from "../tools/tool-contracts";
+
+/** Bodies above this many UTF-16 code units skip the full-body digest and are
+ * never reverted blind (moving the digest off the main thread is not available
+ * on all Obsidian platforms). About 12 ms of pure-JS SHA-256 for ASCII. */
+const MAX_UNDO_DIGEST_CHARS = 128 * 1024;
+
+/** A refusal to undo: the file changed since the agent, or its result cannot
+ * be checked. `/undo` skips such an entry instead of blocking older changes. */
+export class UndoRefusedError extends Error {}
 
 /** Compact fingerprint of a file body for log slimming. The hash is FNV-1a —
  * not cryptographic, just stable + fast + sync — so it's safe to import in
@@ -15,12 +26,19 @@ export interface FileBodySummary {
   length: number;
 }
 
+/**
+ * What the agent left behind, for the undo's compare: a SHA-256 of the body,
+ * or `unknown` when it could not be predicted (never revert blind). Absent on
+ * an old-session entry, which keeps the legacy behavior.
+ */
+export type UndoAfter = { kind: "body"; sha256: string; length: number } | { kind: "unknown" };
+
 /** A reversible record of one mutating vault tool call. `beforeSummary` is
  * the slim shadow persisted to the session log; the in-memory `before` body
  * is always set (used by `/undo`). The session-manager drops `before` from
  * non-first checkpoints before writing to JSONL. */
 export type UndoEntry =
-  | { kind: "content"; path: string; before: string | null; beforeSummary?: FileBodySummary }
+  | { kind: "content"; path: string; before: string | null; beforeSummary?: FileBodySummary; after?: UndoAfter }
   | { kind: "rename"; from: string; to: string }
   | { kind: "delete"; path: string; before: string; beforeSummary?: FileBodySummary }
   | { kind: "delete_folder"; path: string };
@@ -56,8 +74,11 @@ export async function captureUndo(app: App, toolName: string, args: unknown): Pr
     const content = await readExistingContent(app, path, entry);
     // The inverse is text; restoring a binary file from it would corrupt it.
     if (content !== null && (await isBinaryFile(app, path))) return null;
-    if (toolName === "write") return contentEntry(path, content);
-    if (toolName === "edit" || toolName === "set_properties") return editableContentEntry(path, content);
+    if (toolName === "write") return contentEntry(path, content, writtenSummary((args as { content?: unknown })?.content));
+    if (toolName === "edit") {
+      return editableContentEntry(path, content, editedAfter(content, (args as { edits?: unknown })?.edits));
+    }
+    if (toolName === "set_properties") return editableContentEntry(path, content, { kind: "unknown" });
     if (toolName === "delete") return deleteEntry(app, path, entry, content);
     return null;
   } catch {
@@ -105,19 +126,66 @@ async function readExistingContent(app: App, path: string, entry: TAbstractFile 
   }
 }
 
-function contentEntry(path: string, content: string | null): UndoEntry {
+function contentEntry(path: string, content: string | null, after?: UndoAfter): UndoEntry {
   return {
     kind: "content",
     path,
     before: content,
     beforeSummary: content === null ? undefined : summarizeFileBody(content),
+    after,
   };
 }
 
-function editableContentEntry(path: string, content: string | null): UndoEntry | null {
+function editableContentEntry(path: string, content: string | null, after?: UndoAfter): UndoEntry | null {
   // edit/frontmatter need the file to have existed; nothing to restore otherwise.
   if (content === null) return null;
-  return { kind: "content", path, before: content, beforeSummary: summarizeFileBody(content) };
+  return { kind: "content", path, before: content, beforeSummary: summarizeFileBody(content), after };
+}
+
+/** Fingerprint of the body the write will leave: the undo compares it before the revert. */
+function writtenSummary(value: unknown): UndoAfter | undefined {
+  return typeof value === "string" ? bodyAfter(value) : undefined;
+}
+
+/** A cryptographic digest, not the 32-bit log fingerprint: this decides whether to overwrite a user's note. */
+function bodyAfter(body: string): UndoAfter {
+  if (body.length > MAX_UNDO_DIGEST_CHARS) return { kind: "unknown" };
+  return { kind: "body", sha256: sha256Hex(body), length: body.length };
+}
+
+/**
+ * Replace the capture-time prediction with what the tool actually left on
+ * disk. Runs after a successful tool call (before the undo entry is pushed);
+ * an unreadable result is `unknown`, never a blind revert.
+ */
+export async function refreshUndoAfter(app: App, entry: UndoEntry): Promise<void> {
+  if (entry.kind !== "content") return;
+  const file = findVaultEntry(app, entry.path);
+  if (!(file instanceof TFile)) {
+    entry.after = { kind: "unknown" };
+    return;
+  }
+  try {
+    entry.after = bodyAfter(await app.vault.read(file));
+  } catch {
+    entry.after = { kind: "unknown" };
+  }
+}
+
+/**
+ * Fingerprint of the body the edit will leave, from the same pure apply the
+ * tool runs. `unknown` means the apply failed here: the tool may still succeed
+ * on live content, so the undo must refuse rather than fall back to a blind
+ * revert (only an old-session entry, with no field at all, keeps that).
+ */
+function editedAfter(content: string | null, edits: unknown): UndoAfter | undefined {
+  if (content === null || !Array.isArray(edits)) return undefined;
+  try {
+    const result = applyExactEditsPartial(content, edits as Parameters<typeof applyExactEditsPartial>[1]);
+    return result.failed.length === 0 ? bodyAfter(result.content) : { kind: "unknown" };
+  } catch {
+    return { kind: "unknown" };
+  }
 }
 
 async function deleteEntry(
@@ -155,6 +223,16 @@ export async function applyUndo(app: App, entry: UndoEntry): Promise<string> {
   return applyContentUndo(app, entry);
 }
 
+/** The one text for a refused undo: the file no longer holds what the agent left. */
+function changedSinceUndo(path: string): string {
+  return `${path} changed after the agent's change, so it was not reverted. Check the file; this undo entry was skipped, so the next /undo can revert the change before it.`;
+}
+
+/** The one text for an undo it can never apply safely, whatever the file holds now. */
+function unknownUndoMessage(path: string): string {
+  return `The agent's result for ${path} could not be checked, so it was not reverted: this change cannot be undone safely and the undo entry was skipped.`;
+}
+
 async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<string> {
   const file = app.vault.getAbstractFileByPath(entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
@@ -180,21 +258,92 @@ async function applyDeleteFolderUndo(app: App, entry: Extract<UndoEntry, { kind:
   return `Restored folder ${entry.path}.`;
 }
 
+/**
+ * Owner decision D3: never overwrite a later user edit. An entry saved by an
+ * old session has no after field and keeps the old behavior.
+ */
+function assertUnchangedSinceAgent(entry: Extract<UndoEntry, { kind: "content" }>, body: string): void {
+  // A new entry whose after body could not be predicted is never reverted blind.
+  if (!entry.after) return;
+  if (entry.after.kind === "unknown") throw new UndoRefusedError(unknownUndoMessage(entry.path));
+  if (body.length !== entry.after.length || sha256Hex(body) !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));
+}
+
 async function applyContentUndo(app: App, entry: Extract<UndoEntry, { kind: "content" }>): Promise<string> {
   const existing = findVaultEntry(app, entry.path);
   if (entry.before === null) {
-    if (existing instanceof TFile) {
-      const disposition = await trashVaultEntry(app, existing);
-      const how = disposition === "trash" ? "" : ", bypassed trash";
-      return `Removed ${entry.path} (it didn't exist before${how}).`;
-    }
+    if (existing instanceof TFile) return removeCreatedFile(app, entry, existing);
     return `Nothing to undo for ${entry.path}.`;
   }
   if (existing instanceof TFile) {
-    await app.vault.process(existing, () => entry.before ?? "");
+    // The compare runs on the live content inside the atomic transform, so an
+    // edit between the check and the write cannot slip in (same as write).
+    await app.vault.process(existing, (content) => {
+      assertUnchangedSinceAgent(entry, content);
+      return entry.before ?? "";
+    });
   } else {
     await ensureVaultParentFolder(app, entry.path);
     await app.vault.create(entry.path, entry.before);
   }
   return `Reverted ${entry.path}.`;
+}
+
+/** Move a file aside before removing it, so the compare runs on the moved
+ * content and a later edit is either refused or left at the original path. */
+async function removeCreatedFile(
+  app: App,
+  entry: Extract<UndoEntry, { kind: "content" }>,
+  existing: TFile,
+): Promise<string> {
+  const tempPath = await scratchUndoPath(app, entry.path);
+  await moveUndoFile(app, existing, tempPath);
+  const moved = findVaultEntry(app, tempPath);
+  if (!(moved instanceof TFile)) throw new Error(`Could not move ${entry.path} aside to remove it.`);
+  try {
+    assertUnchangedSinceAgent(entry, await app.vault.read(moved));
+  } catch (error) {
+    await moveBackForUndo(app, moved, entry.path);
+    throw error;
+  }
+  let disposition: "trash" | "removed";
+  try {
+    disposition = await trashVaultEntry(app, moved);
+  } catch (error) {
+    await moveBackForUndo(app, moved, entry.path);
+    throw error;
+  }
+  const how = disposition === "trash" ? "" : ", bypassed trash";
+  return `Removed ${entry.path} (it didn't exist before${how}).`;
+}
+
+async function moveBackForUndo(app: App, moved: TFile, path: string): Promise<void> {
+  try {
+    const still = findVaultEntry(app, moved.path);
+    if (still instanceof TFile && !findVaultEntry(app, path)) await moveUndoFile(app, still, path);
+  } catch {
+    // Leave the temporary file in place; the original error reports the refusal/failure.
+  }
+}
+
+async function moveUndoFile(app: App, file: TFile, newPath: string): Promise<void> {
+  const vaultRename = (app.vault as unknown as {
+    rename?: (file: TFile, newPath: string) => Promise<void>;
+  }).rename;
+  if (typeof vaultRename === "function") {
+    await vaultRename.call(app.vault, file, newPath);
+    return;
+  }
+  await app.fileManager.renameFile(file, newPath);
+}
+
+async function scratchUndoPath(app: App, path: string): Promise<string> {
+  const slash = path.lastIndexOf("/");
+  const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
+  const name = path.slice(slash + 1);
+  for (let index = 0; index < 1000; index += 1) {
+    const candidate = `${dir}${name}.undo-${index}`;
+    if (!findVaultEntry(app, candidate) && !(await adapterPathExists(app.vault.adapter, candidate))) return candidate;
+  }
+  throw new Error(`Could not find a temporary name to undo ${path}.`);
 }
