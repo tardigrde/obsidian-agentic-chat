@@ -220,12 +220,9 @@ export class McpHttpClient {
   ): Promise<T> {
     const id = this.nextId;
     this.nextId += 1;
-    // The session the request actually sends: a later failure must not reset a newer one.
-    let sentSession: string | undefined = this.sessionId;
+    let sentSession: string | undefined = this.sessionId; // the session actually sent, recorded in post
     try {
-      const response = await this.post({ jsonrpc: JSON_RPC, id, method, params }, signal, (sessionId) => {
-        sentSession = sessionId;
-      });
+      const response = await this.post({ jsonrpc: JSON_RPC, id, method, params }, signal, (sessionId) => { sentSession = sessionId; });
       if (method === "tools/call") retryOnTerminatedSession = false; // accepted, maybe running: never sent again (a 401/404 on the POST is before this)
       const parsed = await this.parseOrResumeResponse<T>(response, id, signal);
       if ("error" in parsed) {
@@ -321,11 +318,7 @@ export class McpHttpClient {
     }
   }
 
-  private async post(
-    body: JsonRpcRequest,
-    signal?: AbortSignal,
-    onSentSession?: (sessionId: string | undefined) => void,
-  ): Promise<WebHttpResponse> {
+  private async post(body: JsonRpcRequest, signal?: AbortSignal, onSentSession?: (sessionId: string | undefined) => void): Promise<WebHttpResponse> {
     if (signal?.aborted) throw new Error("Aborted.");
     let sentSession = false;
     return this.fetchWithRetry(
@@ -333,8 +326,7 @@ export class McpHttpClient {
         const url = normalizeMcpUrl(this.server.url);
         const headers = await this.headers(signal);
         const sentSessionId = headers["MCP-Session-Id"];
-        sentSession = sentSessionId !== undefined;
-        onSentSession?.(sentSessionId);
+        sentSession = sentSessionId !== undefined; onSentSession?.(sentSessionId);
         return fetchWithMcpTimeout(
           this.fetcher,
           {
