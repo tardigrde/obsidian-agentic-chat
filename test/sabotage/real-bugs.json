@@ -1120,7 +1120,7 @@
     "claim": "NONE",
     "bug": "undo overwrites edits the user made after the agent's change (A03-M1, A08-M5).",
     "path": "src/agent/undo.ts",
-    "old": "  if (body.length !== entry.after.length || sha256Hex(body) !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "old": "  if (digest !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
     "new": "",
     "fix": "G6b undo after an edit (A03-M1)"
   },
@@ -1145,10 +1145,10 @@
   {
     "id": "UNDO-large-body-hashes-anyway",
     "claim": "NONE",
-    "bug": "a large note hashes its whole body synchronously instead of failing closed as unknown (A03-M1).",
+    "bug": "A large note's undo is refused as uncheckable instead of comparing its body (A03-M1 follow-up).",
     "path": "src/agent/undo.ts",
-    "old": "  if (body.length > MAX_UNDO_DIGEST_CHARS) return { kind: \"unknown\" };\n",
-    "new": "",
+    "old": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;\n",
+    "new": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS) return null;\n",
     "fix": "G6b review fixes (A03-M1)"
   },
   {
@@ -1330,5 +1330,50 @@
     "old": "    if (state.pluginName === name || (manifestName && state.pluginName === manifestName)) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n    if (folder && state.pluginFolder === folder) idsToForget.add(id);\n",
     "new": "    if (false && state.pluginName === name) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n",
     "fix": "G8b follow-up review (A05-M6)"
+  },
+  {
+    "id": "UNDO-move-failure-strands-file",
+    "claim": "NONE",
+    "bug": "A created-file undo whose rename fails after moving leaves the note at the temporary path (A03-M1 follow-up).",
+    "path": "src/agent/undo.ts",
+    "old": "    const stranded = await restoreMovedFile(app, tempPath, entry.path);\n    throw stranded ? strandedUndoError(error, stranded) : error;\n  }\n  const moved = findVaultEntry(app, tempPath);\n",
+    "new": "    throw error;\n  }\n  const moved = findVaultEntry(app, tempPath);\n",
+    "fix": "G6b undo follow-up (A03-M1)"
+  },
+  {
+    "id": "UNDO-no-subtle-sync-unbounded",
+    "claim": "NONE",
+    "bug": "Without WebCrypto, large undo bodies are hashed synchronously without the old size bound (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;\n",
+    "new": "  if (false) return null;\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "UNDO-restore-reports-back-as-stranded",
+    "claim": "NONE",
+    "bug": "A move that throws after landing reports the file as stranded at the temporary path though it is back at the original (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "    if (!(left instanceof TFile) && occupant) return undefined;\n",
+    "new": "    if (false) return undefined;\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "UNDO-process-race-overwrites",
+    "claim": "NONE",
+    "bug": "An edit that lands between the undo read and vault.process is overwritten by the captured before body (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "        if (content !== current) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "new": "",
+    "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "UNDO-unknown-created-moved-aside",
+    "claim": "NONE",
+    "bug": "A created file with an uncheckable result is moved aside before the undo refuses it (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "  if (entry.after?.kind === \"unknown\") throw new UndoRefusedError(unknownUndoMessage(entry.path));\n",
+    "new": "  if (false && entry.after?.kind === \"unknown\") throw new UndoRefusedError(unknownUndoMessage(entry.path));\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
   }
 ]
