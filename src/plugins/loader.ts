@@ -266,7 +266,7 @@ async function loadPluginMcp(
   if (mcpEntry && !(mcpEntry instanceof TFile)) {
     const message = "mcp.json exists but is not a file; MCP is disabled for this plugin.";
     reports.push({ severity: "error", message });
-    return { mcpValidation: null, mcpServers: [] };
+    return { mcpValidation: { ok: false, reason: message, servers: [], reports: [] }, mcpServers: [] };
   }
   const raw = await readVaultFile(app, mcpPath);
   if (raw === null) {

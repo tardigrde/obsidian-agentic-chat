@@ -364,6 +364,15 @@ describe("plugin MCP ids and resolution", () => {
     expect(plugin?.mcpValidation?.ok).toBe(false);
     expect(plugin?.mcpValidation?.reason).toMatch(/could not be read/);
   });
+
+  it("A05-M6: a package whose mcp.json is a folder reports invalid MCP", async () => {
+    const app = await seed();
+    await addPlugin(app, "broken", { "plugin.json": manifest("broken") });
+    await app.vault.createFolder(".agentic-plugins/broken/mcp.json");
+    const [plugin] = await loadPlugins(app);
+    expect(plugin?.mcpValidation?.ok).toBe(false);
+    expect(plugin?.mcpValidation?.reason).toMatch(/not a file/);
+  });
 });
 
 /** Make every read of `name` fail, as a permission error or a stale adapter would. */
