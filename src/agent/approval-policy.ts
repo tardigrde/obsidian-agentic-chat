@@ -1,5 +1,6 @@
 import type { AgenticChatSettings } from "../settings-schema";
-import { isMcpToolName, localMcpToolName, localMcpToolNames, mcpServerIdFromToolName } from "../mcp/tools";
+import { mcpKnownToolFactsForLocalName } from "../mcp/known-tool-facts";
+import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { getMcpLegacyApproval, getMcpPerToolApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
@@ -114,14 +115,8 @@ function knownMcpToolFacts(
   localName: string,
   knownTools: ReadonlyArray<{ name: string; localName?: string }>,
 ): { remoteToolName?: string; collides: boolean; legacyLocalNames: string[] } {
-  const computed = localMcpToolNames(serverId, knownTools.map((tool) => tool.name));
-  const bases = knownTools.map((tool) => localMcpToolName(serverId, tool.name));
-  const names = knownTools.map((tool, index) => tool.localName ?? computed[index] ?? localMcpToolName(serverId, tool.name));
-  const ownIndex = names.indexOf(localName);
-  if (ownIndex < 0) return { collides: false, legacyLocalNames: [localName] };
-  const base = bases[ownIndex];
-  const legacyLocalNames = names.filter((_, index) => bases[index] === base);
-  return { remoteToolName: knownTools[ownIndex]?.name, collides: legacyLocalNames.length > 1, legacyLocalNames };
+  const facts = mcpKnownToolFactsForLocalName(serverId, localName, knownTools);
+  return facts ?? { collides: false, legacyLocalNames: [localName] };
 }
 
 /**

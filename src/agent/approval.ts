@@ -1,4 +1,5 @@
 import { mcpToolPrefix } from "../mcp/tool-names";
+import { defineOwnValue } from "../utils/records";
 
 /** Per-tool gate: run freely, ask the user, or refuse outright. */
 export type ApprovalPolicy = "allow" | "ask" | "deny";
@@ -34,11 +35,6 @@ function isSafeKey(key: string): boolean {
 function ownRecordValue<T>(record: Record<string, T> | undefined, key: string): T | undefined {
   if (!record || !Object.prototype.hasOwnProperty.call(record, key)) return undefined;
   return record[key];
-}
-
-/** Define an own key (including __proto__) without changing the object's prototype. */
-function setOwnRecordValue<T>(record: Record<string, T>, key: string, value: T): void {
-  Object.defineProperty(record, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
 /**
@@ -89,9 +85,9 @@ export function healPerMcpToolMap(raw: unknown): Record<string, Record<string, A
     if (!rows || typeof rows !== "object" || Array.isArray(rows)) continue;
     const healed: Record<string, ApprovalPolicy> = {};
     for (const [toolName, value] of Object.entries(rows as Record<string, unknown>)) {
-      if (isApprovalPolicy(value)) setOwnRecordValue(healed, toolName, value);
+      if (isApprovalPolicy(value)) defineOwnValue(healed, toolName, value);
     }
-    if (Object.keys(healed).length > 0) setOwnRecordValue(out, serverId, healed);
+    if (Object.keys(healed).length > 0) defineOwnValue(out, serverId, healed);
   }
   return out;
 }
@@ -118,9 +114,9 @@ export function setMcpPerToolApproval(
   let target = rows;
   if (!target) {
     target = {};
-    setOwnRecordValue(approval.perMcpTool, serverId, target);
+    defineOwnValue(approval.perMcpTool, serverId, target);
   }
-  setOwnRecordValue(target, remoteToolName, policy);
+  defineOwnValue(target, remoteToolName, policy);
 }
 
 export function getMcpPerToolApproval(
@@ -154,7 +150,7 @@ export function moveMcpPerToolApprovals(approval: ApprovalSettings, fromServerId
   // The target id has no live server, so any rows already under it are orphans.
   delete approval.perMcpTool[toServerId];
   if (!rows) return;
-  if (Object.keys(rows).length > 0) setOwnRecordValue(approval.perMcpTool, toServerId, rows);
+  if (Object.keys(rows).length > 0) defineOwnValue(approval.perMcpTool, toServerId, rows);
   delete approval.perMcpTool[fromServerId];
 }
 

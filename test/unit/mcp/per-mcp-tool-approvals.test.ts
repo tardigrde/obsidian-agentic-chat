@@ -11,7 +11,7 @@ import {
 import { resolveNamedToolPolicy } from "../../../src/agent/approval-policy";
 import { AgentToolCallController } from "../../../src/agent/tool-call-controller";
 import { createMcpTools, mcpToolPolicyFacts } from "../../../src/mcp/tools";
-import { mcpLegacyApprovalForTool } from "../../../src/settings-mcp-state";
+import { mcpKnownToolLocalName, mcpLegacyApprovalForTool } from "../../../src/settings-mcp-state";
 import { createMcpServerSettings, createMcpServerState } from "../../../src/mcp/settings";
 import { SubagentRegistry } from "../../../src/tools/subagent-tool";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
@@ -190,6 +190,22 @@ describe("the server -> remote tool map", () => {
       new: { search: "deny" },
       other: { keep: "ask" },
     });
+  });
+
+  it("the row for an unsaved localName uses its own computed collision family", () => {
+    const base = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
+    const server = {
+      ...base,
+      knownTools: [
+        { name: "X!", title: "X!", readOnlyHint: false },
+        { name: "x", title: "x", readOnlyHint: false },
+        { name: "x_2", title: "x_2", readOnlyHint: false },
+      ],
+    };
+    const approval: ApprovalSettings = { perTool: { mcp__srv__x_2: "deny" }, perMcpTool: {} };
+    expect(mcpKnownToolLocalName(server, server.knownTools[2]!)).toBe("mcp__srv__x_2_2");
+    expect(mcpLegacyApprovalForTool(approval, server, server.knownTools[2]!)).toBeUndefined();
+    expect(mcpLegacyApprovalForTool(approval, server, server.knownTools[1]!)).toBe("deny");
   });
 
   it("the settings row reads the same effective legacy family policy as the gate", () => {

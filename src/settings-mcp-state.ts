@@ -5,7 +5,8 @@ import {
   type McpKnownToolSettings,
   type McpServerSettings,
 } from "./mcp/settings";
-import { localMcpToolName, localMcpToolNames } from "./mcp/tools";
+import { mcpKnownToolFacts } from "./mcp/known-tool-facts";
+import { localMcpToolName } from "./mcp/tools";
 import { getMcpLegacyApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
 
 export interface McpTestButtonState {
@@ -102,6 +103,8 @@ export function mcpSecretIds(server: McpServerSettings): string[] {
 }
 
 export function mcpKnownToolLocalName(server: McpServerSettings, tool: McpKnownToolSettings): string {
+  const index = server.knownTools.indexOf(tool);
+  if (index >= 0) return mcpKnownToolFacts(server.id, server.knownTools, index).localName;
   return tool.localName || localMcpToolName(server.id, tool.name);
 }
 
@@ -111,15 +114,13 @@ export function mcpLegacyApprovalForTool(
   server: McpServerSettings,
   tool: McpKnownToolSettings,
 ): ApprovalPolicy | undefined {
-  const localName = mcpKnownToolLocalName(server, tool);
-  const computed = localMcpToolNames(server.id, server.knownTools.map((entry) => entry.name));
-  const bases = server.knownTools.map((entry) => localMcpToolName(server.id, entry.name));
-  const names = server.knownTools.map((entry, index) => entry.localName ?? computed[index] ?? localMcpToolName(server.id, entry.name));
-  const ownIndex = names.indexOf(localName);
-  if (ownIndex < 0) return getMcpLegacyApproval(approval, localName, [localName], false);
-  const base = bases[ownIndex];
-  const group = names.filter((_, index) => bases[index] === base);
-  return getMcpLegacyApproval(approval, localName, group, group.length > 1);
+  const index = server.knownTools.indexOf(tool);
+  const facts =
+    index >= 0
+      ? mcpKnownToolFacts(server.id, server.knownTools, index)
+      : { localName: mcpKnownToolLocalName(server, tool), collides: false, legacyLocalNames: [] as string[] };
+  const legacyLocalNames = facts.legacyLocalNames.length > 0 ? facts.legacyLocalNames : [facts.localName];
+  return getMcpLegacyApproval(approval, facts.localName, legacyLocalNames, facts.collides);
 }
 
 export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: string): boolean {

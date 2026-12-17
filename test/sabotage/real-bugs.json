@@ -1255,8 +1255,8 @@
     "claim": "NONE",
     "bug": "The MCP tool row shows Default while a sibling's legacy Deny/Ask in the collision group is enforced (A11-M5).",
     "path": "src/settings-mcp-state.ts",
-    "old": "  return getMcpLegacyApproval(approval, localName, group, group.length > 1);\n",
-    "new": "  return getMcpLegacyApproval(approval, localName, [localName], false);\n",
+    "old": "  return getMcpLegacyApproval(approval, facts.localName, legacyLocalNames, facts.collides);\n",
+    "new": "  return getMcpLegacyApproval(approval, facts.localName, [facts.localName], false);\n",
     "fix": "G8c review (A11-M5)"
   },
   {
@@ -1264,8 +1264,8 @@
     "claim": "NONE",
     "bug": "Writing an MCP approval row for remote tool name __proto__ by assignment changes the map prototype instead of storing the row (A11-M5).",
     "path": "src/agent/approval.ts",
-    "old": "  Object.defineProperty(record, key, { value, enumerable: true, writable: true, configurable: true });\n",
-    "new": "  record[key] = value;\n",
+    "old": "      if (isApprovalPolicy(value)) defineOwnValue(healed, toolName, value);\n",
+    "new": "      if (isApprovalPolicy(value)) healed[toolName] = value;\n",
     "fix": "G8c follow-up review (A11-M5)"
   }
 ]
