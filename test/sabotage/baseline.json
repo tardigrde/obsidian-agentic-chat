@@ -74,11 +74,8 @@
     "MCP-rename-drops-per-mcp-rows",
     "MCP-rename-keeps-target-orphans",
     "MCP-repeated-cursor-junk-list",
-<<<<<<< HEAD
     "MCP-retained-backup-skips-in-memory-clear",
-=======
     "MCP-retry-uses-stale-session-snapshot",
->>>>>>> ac081dfe (fix(mcp): retry using the session actually sent (A11-M7 follow-up review))
     "MCP-signin-not-saved-before-probe",
     "MCP-sse-plain-text-line",
     "MCP-stop-after-refresh-ignored",
