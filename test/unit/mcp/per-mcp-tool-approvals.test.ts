@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { App } from "obsidian";
 import type { ApprovalPolicy, ApprovalSettings } from "../../../src/agent/approval";
 import {
   clearMcpPerToolApprovals,
@@ -7,7 +8,12 @@ import {
   setMcpPerToolApproval,
 } from "../../../src/agent/approval";
 import { resolveNamedToolPolicy } from "../../../src/agent/approval-policy";
+import { AgentToolCallController } from "../../../src/agent/tool-call-controller";
+import { createMcpTools, mcpToolPolicyFacts } from "../../../src/mcp/tools";
 import { createMcpServerSettings, createMcpServerState } from "../../../src/mcp/settings";
+import { SubagentRegistry } from "../../../src/tools/subagent-tool";
+import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
+import type { WebFetcher, WebHttpResponse } from "../../../src/tools/web-fetch";
 import { pruneMcpState } from "../../../src/mcp/server-state";
 import type { AgenticChatSettings } from "../../../src/settings-schema";
 import { renameMcpServer } from "../../../src/settings-mcp-edits";
@@ -92,6 +98,26 @@ describe("A11-M5 an MCP per-tool approval follows the remote tool", () => {
     expect(resolveNamedToolPolicy("mcp__srv__export_notes", "safe", settings(onlyOne, approval), { ...call, localNameCollides: true }).policy).toBe("ask");
     expect(resolveNamedToolPolicy("mcp__srv__export_notes", "safe", settings(onlyOne, approval), { ...call, localNameCollides: false }).policy).toBe("allow");
   });
+
+  it("keeps a real tool ending in _2 out of an unrelated legacy row", () => {
+    const tools: KnownTool[] = [
+      { name: "bar", localName: "mcp__srv__bar" },
+      { name: "bar_2", localName: "mcp__srv__bar_2" },
+    ];
+    expect(row("mcp__srv__bar", tools, { perTool: { mcp__srv__bar_2: "deny" } })).toBe("ask");
+    expect(row("mcp__srv__bar_2", tools, { perTool: { mcp__srv__bar_2: "deny" } })).toBe("deny");
+    expect(row("mcp__srv__bar_2", tools, { perTool: { mcp__srv__bar_2: "allow" } })).toBe("allow");
+  });
+
+  it("uses the strictest Deny/Ask in a collision group even when one exact row is Ask", () => {
+    const approval: ApprovalSettings = { perTool: { mcp__srv__x: "ask", mcp__srv__x_2: "deny" } };
+    const xTools: KnownTool[] = [
+      { name: "X!", localName: "mcp__srv__x" },
+      { name: "x", localName: "mcp__srv__x_2" },
+    ];
+    expect(row("mcp__srv__x", xTools, approval)).toBe("deny");
+    expect(row("mcp__srv__x_2", xTools, approval)).toBe("deny");
+  });
 });
 
 describe("the server -> remote tool map", () => {
@@ -100,6 +126,16 @@ describe("the server -> remote tool map", () => {
     setMcpPerToolApproval(approval, "srv", "search", "deny");
     expect(getMcpPerToolApproval(approval, "srv", "search")).toBe("deny");
     setMcpPerToolApproval(approval, "srv", "search", "default");
+    expect(approval.perMcpTool).toEqual({});
+  });
+
+  it("clearing to default also removes the exact legacy row", () => {
+    const approval: ApprovalSettings = {
+      perTool: { mcp__srv__search: "deny", mcp__other__x: "allow" },
+      perMcpTool: { srv: { search: "allow" } },
+    };
+    setMcpPerToolApproval(approval, "srv", "search", "default", "mcp__srv__search");
+    expect(approval.perTool).toEqual({ mcp__other__x: "allow" });
     expect(approval.perMcpTool).toEqual({});
   });
 
@@ -130,6 +166,91 @@ describe("the server -> remote tool map", () => {
     } as unknown as AgenticChatSettings;
     renameMcpServer(undefined, settings, createMcpServerSettings({ id: "old" }), "new");
     expect(settings.approval.perMcpTool).toEqual({ new: { search: "deny" } });
+  });
+
+  it("rename discards orphan rows already under the target id", () => {
+    const settings = {
+      plugins: { mcpState: { old: createMcpServerState("old"), old2: createMcpServerState("old2") } },
+      approval: {
+        perTool: {},
+        perMcpTool: {
+          old: { search: "deny" },
+          new: { orphan: "allow" },
+          old2: {},
+          new2: { orphan: "allow" },
+          other: { keep: "ask" },
+        },
+      },
+    } as unknown as AgenticChatSettings;
+    renameMcpServer(undefined, settings, createMcpServerSettings({ id: "old" }), "new");
+    renameMcpServer(undefined, settings, createMcpServerSettings({ id: "old2" }), "new2");
+    expect(settings.approval.perMcpTool).toEqual({
+      new: { search: "deny" },
+      other: { keep: "ask" },
+    });
+  });
+
+  it("live MCP tool discovery supplies the facts and the controller enforces the remote row", async () => {
+    const server = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
+    const fetcher: WebFetcher = async (request) => {
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string };
+      if (body.method === "initialize") {
+        return { status: 200, text: JSON.stringify({ jsonrpc: "2.0", id: body.id ?? 0, result: { protocolVersion: "2025-11-25" } }), headers: {} } satisfies WebHttpResponse;
+      }
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/list") {
+        return {
+          status: 200,
+          text: JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id ?? 1,
+            result: {
+              tools: [
+                { name: "export_notes", inputSchema: { type: "object" } },
+                { name: "Export Notes!", inputSchema: { type: "object" } },
+              ],
+            },
+          }),
+          headers: {},
+        } satisfies WebHttpResponse;
+      }
+      throw new Error(`unexpected ${body.method}`);
+    };
+    const tools = await createMcpTools(
+      { enabled: true, proxyUrl: "", noProxy: "", servers: [server] },
+      fetcher,
+    );
+    expect(tools).toHaveLength(2);
+    expect(mcpToolPolicyFacts(tools[0])).toEqual({
+      remoteToolName: "export_notes",
+      localNameCollides: true,
+      legacyLocalNames: ["mcp__srv__export_notes", "mcp__srv__export_notes_2"],
+    });
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      approval: { perTool: {}, perMcpTool: { srv: { export_notes: "deny" } } },
+      plugins: { ...DEFAULT_SETTINGS.plugins, mcpState: {} },
+    };
+    expect(resolveNamedToolPolicy(tools[0].name, "safe", settings, mcpToolPolicyFacts(tools[0])).policy).toBe("deny");
+    let confirmCalls = 0;
+    const controller = new AgentToolCallController({
+      app: {} as App,
+      getSettings: () => settings,
+      getMode: () => "safe",
+      confirmToolCall: async () => {
+        confirmCalls += 1;
+        return { approved: true, remember: false };
+      },
+      getTools: () => tools,
+      onUndoApplied: () => {},
+      subagentRegistry: new SubagentRegistry(),
+    });
+    const decision = await controller.beforeToolCall({
+      toolCall: { id: "call-1", name: tools[0].name },
+      args: {},
+    });
+    expect(decision).toMatchObject({ block: true });
+    expect(confirmCalls).toBe(0);
   });
 
   it("heals the shape: unknown ids and names stay, junk and prototype keys go", () => {

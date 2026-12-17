@@ -1,5 +1,5 @@
 import type { App } from "obsidian";
-import { clearMcpPerToolApprovals, setPerToolApproval } from "./agent/approval";
+import { clearMcpPerToolApprovals, moveMcpPerToolApprovals, setPerToolApproval } from "./agent/approval";
 import {
   createMcpServerState,
   nextUniqueMcpServerId,
@@ -84,7 +84,8 @@ export function renameMcpServer(app: App | undefined, settings: AgenticChatSetti
   const previousId = server.id;
   if (previousId === nextId) return;
   const previousSecretIds = mcpSecretIds(server);
-  const previousMcpApprovals = settings.approval.perMcpTool?.[previousId];
+  // Carry the new-map rows before clearing; rows under the free target id are orphans and go.
+  moveMcpPerToolApprovals(settings.approval, previousId, nextId);
   const previousApprovals = clearMcpPerToolApprovals(settings.approval, previousId);
   const previousLocalNames = server.knownTools.map((tool) => mcpKnownToolLocalName(server, tool));
   const previousState = settings.plugins.mcpState[previousId];
@@ -105,11 +106,6 @@ export function renameMcpServer(app: App | undefined, settings: AgenticChatSetti
     const policy = previousApprovals[previousLocalNames[index]];
     const nextLocalName = mcpKnownToolLocalName(server, server.knownTools[index]);
     if (policy) setPerToolApproval(settings.approval, nextLocalName, policy);
-  }
-  if (previousMcpApprovals) {
-    // The remote names do not change with the server id: carry the new rows over.
-    settings.approval.perMcpTool ??= {};
-    settings.approval.perMcpTool[nextId] = { ...settings.approval.perMcpTool[nextId], ...previousMcpApprovals };
   }
   syncMcpServerToState(settings, server);
 }

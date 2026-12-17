@@ -1,9 +1,8 @@
 import type { AgenticChatSettings } from "../settings-schema";
 import { isMcpToolName, localMcpToolName, localMcpToolNames, mcpServerIdFromToolName } from "../mcp/tools";
-import { mcpLocalToolNameRoot } from "../mcp/tool-names";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
-import { getMcpPerToolApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
+import { getMcpPerToolApproval, getPerToolApproval, rank, type ApprovalPolicy, type ApprovalSettings } from "./approval";
 import type { AgentMode } from "./modes";
 
 /**
@@ -32,6 +31,8 @@ export interface McpPolicyQuery extends BasePolicyQuery {
   remoteToolName?: string;
   /** True when another tool of the server can get the same local name family. */
   localNameCollides?: boolean;
+  /** Local names of tools in this tool's collision group (just the name when none). */
+  legacyLocalNames?: readonly string[];
   /** Approval configured on the MCP server, if any. */
   serverApproval?: ApprovalPolicy;
 }
@@ -71,6 +72,7 @@ export interface ToolCallFacts {
   args?: unknown;
   remoteToolName?: string;
   localNameCollides?: boolean;
+  legacyLocalNames?: readonly string[];
 }
 
 /**
@@ -99,6 +101,7 @@ export function resolveNamedToolPolicy(
       // The live tool list wins over the saved knownTools (which can be stale after a reorder).
       remoteToolName: call.remoteToolName ?? known?.remoteToolName,
       localNameCollides: call.localNameCollides ?? known?.collides ?? false,
+      legacyLocalNames: call.legacyLocalNames ?? known?.legacyLocalNames ?? [toolName],
       serverApproval: server?.approval,
     });
   }
@@ -110,20 +113,15 @@ function knownMcpToolFacts(
   serverId: string,
   localName: string,
   knownTools: ReadonlyArray<{ name: string; localName?: string }>,
-): { remoteToolName?: string; collides: boolean } {
+): { remoteToolName?: string; collides: boolean; legacyLocalNames: string[] } {
   const computed = localMcpToolNames(serverId, knownTools.map((tool) => tool.name));
-  const root = mcpLocalToolNameRoot(localName);
-  let remoteToolName: string | undefined;
-  let familySize = 0;
-  for (let index = 0; index < knownTools.length; index += 1) {
-    const tool = knownTools[index];
-    if (!tool) continue;
-    const name = tool.localName ?? computed[index] ?? localMcpToolName(serverId, tool.name);
-    if (mcpLocalToolNameRoot(name) !== root) continue;
-    familySize += 1;
-    if (name === localName) remoteToolName ??= tool.name;
-  }
-  return { remoteToolName, collides: familySize > 1 };
+  const bases = knownTools.map((tool) => localMcpToolName(serverId, tool.name));
+  const names = knownTools.map((tool, index) => tool.localName ?? computed[index] ?? localMcpToolName(serverId, tool.name));
+  const ownIndex = names.indexOf(localName);
+  if (ownIndex < 0) return { collides: false, legacyLocalNames: [localName] };
+  const base = bases[ownIndex];
+  const legacyLocalNames = names.filter((_, index) => bases[index] === base);
+  return { remoteToolName: knownTools[ownIndex]?.name, collides: legacyLocalNames.length > 1, legacyLocalNames };
 }
 
 /**
@@ -155,7 +153,7 @@ function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
   // The new row (server + remote name) wins; the old local-name row is only a fallback.
   const policy =
     perMcp ??
-    legacyMcpRow(query.approval, query.toolName, query.localNameCollides === true) ??
+    legacyMcpRow(query.approval, query.toolName, query.legacyLocalNames ?? [query.toolName], query.localNameCollides === true) ??
     lift(query.serverApproval ?? "ask", query.mode);
   return { policy, reason: policy === "deny" ? MCP_DENIED_REASON(query.toolName) : undefined };
 }
@@ -163,21 +161,26 @@ function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
 /**
  * The old local-name row, read so that it can only be stricter than before:
  * an Allow applies to its exact name only when no collision is known, while a
- * Deny or Ask at any name of one collision family (the base and its `_N`
- * forms) applies to every tool that can get one of those names.
+ * Deny or Ask at any name of one collision group applies to every tool that
+ * can get one of those names.
  */
-function legacyMcpRow(approval: ApprovalSettings, toolName: string, knownCollision: boolean): ApprovalPolicy | undefined {
-  const exact = getPerToolApproval(approval, toolName);
-  const root = mcpLocalToolNameRoot(toolName);
-  const familyValues = Object.keys(approval.perTool)
-    .filter((key) => mcpLocalToolNameRoot(key) === root)
-    .map((key) => getPerToolApproval(approval, key));
-  const collides = knownCollision || root !== toolName || familyValues.length > 1;
-  if (exact === "allow" && !collides) return exact;
-  if (exact === "deny" || exact === "ask") return exact;
-  if (familyValues.includes("deny")) return "deny";
-  if (familyValues.includes("ask")) return "ask";
-  return undefined;
+function legacyMcpRow(
+  approval: ApprovalSettings,
+  toolName: string,
+  legacyLocalNames: readonly string[],
+  collides: boolean,
+): ApprovalPolicy | undefined {
+  const names = new Set([toolName, ...legacyLocalNames]);
+  if (names.size === 1 && !collides) return getPerToolApproval(approval, toolName);
+  // A collision family can only be as strict as its strictest Deny/Ask; an
+  // old Allow never applies across a collision or hides a family Deny.
+  let strictest: ApprovalPolicy | undefined;
+  for (const name of names) {
+    const value = getPerToolApproval(approval, name);
+    if (value === "deny") return "deny";
+    if (value && value !== "allow" && (!strictest || rank(value) > rank(strictest))) strictest = value;
+  }
+  return strictest;
 }
 
 function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecision {

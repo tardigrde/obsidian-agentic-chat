@@ -9,7 +9,7 @@ import { McpHttpClient, type McpCallToolResult, type McpToolDefinition } from ".
 import { McpError, type McpErrorCategory } from "./errors";
 import type { McpAuthType, McpKnownToolSettings, McpServerSettings, McpSettings } from "./settings";
 import { filterMcpToolsByGlobs } from "./tool-filter";
-import { MCP_TOOL_PREFIX, mcpLocalToolNameRoot, mcpToolPrefix, sanitizeToolPart } from "./tool-names";
+import { MCP_TOOL_PREFIX, mcpToolPrefix, sanitizeToolPart } from "./tool-names";
 
 export { MCP_TOOL_PREFIX, mcpToolPrefix };
 
@@ -19,6 +19,8 @@ const mcpPolicyFactsKey = Symbol("mcpPolicyFacts");
 export interface McpToolPolicyFacts {
   remoteToolName: string;
   localNameCollides: boolean;
+  /** Local names of the tools whose base name collides (just this name when none). */
+  legacyLocalNames: string[];
 }
 
 type McpAgentTool = AgentTool<TSchema, McpToolDetails> & { [mcpPolicyFactsKey]?: McpToolPolicyFacts };
@@ -195,14 +197,21 @@ async function discoverServerTools(
     const remoteTools = await client.listTools();
     const filtered = filterMcpToolsByGlobs(remoteTools, server.enabledTools ?? [], server.disabledTools ?? []);
     const localNames = localMcpToolNames(server.id, filtered.map((tool) => tool.name));
-    const families = new Map<string, number>();
-    for (const name of localNames) {
-      const root = mcpLocalToolNameRoot(name);
-      families.set(root, (families.get(root) ?? 0) + 1);
+    const baseNames = filtered.map((tool) => localMcpToolName(server.id, tool.name));
+    const groups = new Map<string, number[]>();
+    for (let index = 0; index < baseNames.length; index += 1) {
+      const base = baseNames[index] ?? "";
+      groups.set(base, [...(groups.get(base) ?? []), index]);
     }
     const tools = filtered.map((tool, index) => {
-      const localName = localNames[index] ?? localMcpToolName(server.id, tool.name);
-      return createMcpTool(server, clients, options, tool, localName, (families.get(mcpLocalToolNameRoot(localName)) ?? 0) > 1);
+      const base = baseNames[index] ?? localMcpToolName(server.id, tool.name);
+      const localName = localNames[index] ?? base;
+      const group = groups.get(base) ?? [index];
+      const legacyLocalNames = group.map((member) => localNames[member] ?? baseNames[member] ?? base);
+      return createMcpTool(server, clients, options, tool, localName, {
+        localNameCollides: group.length > 1,
+        legacyLocalNames,
+      });
     });
     return {
       tools,
@@ -298,13 +307,13 @@ function createMcpTool(
   options: McpToolCreationOptions,
   remoteTool: McpToolDefinition,
   localName: string,
-  localNameCollides: boolean,
+  facts: Pick<McpToolPolicyFacts, "localNameCollides" | "legacyLocalNames">,
 ): AgentTool<TSchema, McpToolDetails> {
   const parameters = mcpInputSchema(remoteTool.inputSchema);
   const toolDescription = remoteTool.description || `Call ${remoteTool.name} on the ${server.name} MCP server.`;
   const tool: McpAgentTool = {
     name: localName,
-    [mcpPolicyFactsKey]: { remoteToolName: remoteTool.name, localNameCollides },
+    [mcpPolicyFactsKey]: { remoteToolName: remoteTool.name, ...facts },
     label: `${server.name}: ${remoteTool.title || remoteTool.name}`,
     description:
       `${toolDescription}\n\n` +

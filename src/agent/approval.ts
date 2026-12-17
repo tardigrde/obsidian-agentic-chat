@@ -88,13 +88,16 @@ export function setMcpPerToolApproval(
   serverId: string,
   remoteToolName: string,
   policy: ApprovalPolicy | "default" | null | undefined,
+  legacyLocalName?: string,
 ): void {
   if (!isSafeKey(serverId) || !isSafeKey(remoteToolName)) return;
   const rows = approval.perMcpTool?.[serverId];
   if (policy == null || policy === "default") {
-    if (!rows) return;
-    delete rows[remoteToolName];
-    if (Object.keys(rows).length === 0) delete approval.perMcpTool![serverId];
+    if (rows) {
+      delete rows[remoteToolName];
+      if (Object.keys(rows).length === 0) delete approval.perMcpTool![serverId];
+    }
+    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);
     return;
   }
   if (!isApprovalPolicy(policy)) return;
@@ -126,7 +129,19 @@ export function clearMcpPerToolApprovals(approval: ApprovalSettings, serverId: s
   return removed;
 }
 
-/** deny > ask > allow: the one order the approval ladder uses. */
+/** Move one server's new-map rows to its renamed id; an orphan target row is discarded. */
+export function moveMcpPerToolApprovals(approval: ApprovalSettings, fromServerId: string, toServerId: string): void {
+  if (fromServerId === toServerId || !isSafeKey(fromServerId) || !isSafeKey(toServerId)) return;
+  if (!approval.perMcpTool) return;
+  // The target id has no live server, so any rows already under it are orphans.
+  delete approval.perMcpTool[toServerId];
+  const rows = approval.perMcpTool[fromServerId];
+  if (!rows) return;
+  if (Object.keys(rows).length > 0) approval.perMcpTool[toServerId] = rows;
+  delete approval.perMcpTool[fromServerId];
+}
+
+/** deny > ask > allow: the order APPROVAL_POLICIES declares. */
 export function rank(policy: ApprovalPolicy): number {
-  return policy === "deny" ? 2 : policy === "ask" ? 1 : 0;
+  return APPROVAL_POLICIES.indexOf(policy);
 }

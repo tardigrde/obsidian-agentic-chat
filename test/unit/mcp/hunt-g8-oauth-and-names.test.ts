@@ -18,7 +18,17 @@ describe("A11-M5 per-tool Deny follows the remote tool, not list order", () => {
     expect(deniedLocal).toBe("mcp__srv__export_notes_2");
     const settings = {
       approval: { perTool: { [deniedLocal]: "deny" } },
-      plugins: { mcpState: { srv: { approval: "allow" } } },
+      plugins: {
+        mcpState: {
+          srv: {
+            approval: "allow",
+            knownTools: [
+              { name: "export_notes", localName: "mcp__srv__export_notes" },
+              { name: "Export Notes!", localName: "mcp__srv__export_notes_2" },
+            ],
+          },
+        },
+      },
     } as never;
     const after = localMcpToolNames("srv", ["export_notes", "Export Notes!"]);
     const exportNotesLocalAfter = after[0];

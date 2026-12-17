@@ -520,7 +520,7 @@ export class McpSettingsSection {
               .addOption("deny", "Deny")
               .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? settings.approval.perTool[localName] ?? "default")
               .onChange(async (value) => {
-                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default");
+                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", localName);
                 await this.host.save();
               }),
           );
