@@ -40,7 +40,7 @@ function oauthServer(id: string): McpServerSettings {
 }
 
 describe("A11-M8 stop during OAuth refresh", () => {
-  it.fails("A11-M8: persists the rotated token even when the sole caller aborts", async () => {
+  it("A11-M8: persists the rotated token even when the sole caller aborts", async () => {
     const server = oauthServer("oauth_mcp_hunt8");
     let release!: () => void;
     let markStarted!: () => void;
@@ -78,7 +78,7 @@ describe("A11-M8 stop during OAuth refresh", () => {
 });
 
 describe("A11-M20 OAuth refresh keeps unknown oauth keys", () => {
-  it.fails("A11-M20: preserves a newer 1.x oauth field across a refresh", async () => {
+  it("A11-M20: preserves a newer 1.x oauth field across a refresh", async () => {
     const server = oauthServer("oauth_mcp_hunt20");
     Object.assign(server.oauth, { futureRefreshField: "keep-me" });
     const fetcher: WebFetcher = async () => jsonResponse(200, { access_token: "new-access", refresh_token: "refresh-2", expires_in: 3600 });
