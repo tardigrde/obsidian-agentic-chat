@@ -14,12 +14,22 @@ export const TEXT_EXTENSIONS = new Set([
   "css", "js", "ts", "tsx", "jsx", "html", "xml",
 ]);
 
+/**
+ * Preview snapshots for `write`, keyed by path + proposed content. One store
+ * per agent service, shared by the parent and child tool instances: a child's
+ * precheck runs on the parent controller's tools while the child executes its
+ * own instance, so the snapshot must outlive both.
+ */
+export type WritePreviewStore = Map<string, string | null>;
+
 export interface VaultToolFactoryContext {
   app: App;
   isIgnored: IgnoreMatcher;
   memo?: ReadMemo;
   /** The configured plugins folder; the default one is protected either way. */
   pluginsFolder?: string;
+  /** Shared `write` preview snapshots; a fresh map per tool instance when omitted. */
+  previews?: WritePreviewStore;
 }
 
 export function normalizeVisibleVaultPath(isIgnored: IgnoreMatcher, path: string): string {

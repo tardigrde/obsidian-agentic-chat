@@ -13,6 +13,7 @@ import { createWebTools } from "../tools/web-tools";
 import type { WebFetcher } from "../tools/web-fetch";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import { ReadMemo } from "../vault/read-memo";
+import type { WritePreviewStore } from "../tools/vault/shared";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import { isToolDenied } from "./approval-policy";
 import { guardForChild } from "./loop-guard";
@@ -41,6 +42,8 @@ export interface SubagentRuntimeOptions {
   toolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
   /** Live row updates and report delivery for background children (U5 #1). */
   background?: SubagentBackgroundHooks;
+  /** Shared `write` preview snapshots (the parent's store; children precheck through the parent controller). */
+  writePreviews?: WritePreviewStore;
 }
 
 /**
@@ -63,6 +66,7 @@ export class AgentSubagentRuntime {
   private readonly artifactStore: ToolArtifactStoreLike | undefined;
   private readonly toolCalls: Pick<AgentToolCallController, "beforeToolCall" | "afterToolCall">;
   private readonly background: SubagentBackgroundHooks | undefined;
+  private readonly writePreviews: WritePreviewStore | undefined;
   private childNamespaceCounter = 0;
   /** Per-runtime stop/error state, shared with this runtime's tool-call controller. */
   readonly registry = new SubagentRegistry();
@@ -82,6 +86,7 @@ export class AgentSubagentRuntime {
     this.artifactStore = options.artifactStore;
     this.toolCalls = options.toolCalls;
     this.background = options.background;
+    this.writePreviews = options.writePreviews;
   }
 
   createTool(): AgentTool {
@@ -118,7 +123,7 @@ export class AgentSubagentRuntime {
     const artifactTool = createArtifactTool(this.artifactStore);
     const candidates = filterChildTools(
       [
-        ...createVaultTools(this.app, isPrivate, new ReadMemo(), settings.plugins.folder),
+        ...createVaultTools(this.app, isPrivate, new ReadMemo(), settings.plugins.folder, this.writePreviews),
         ...createWebTools(settings.web, this.webFetch, this.artifactStore),
         ...(artifactTool ? [artifactTool] : []),
       ],
@@ -210,7 +215,11 @@ export function filterChildTools(tools: AgentTool[], allowlist: string[]): Agent
 }
 
 function namespaceBeforeToolCall(context: BeforeToolCallContext, namespace: string): BeforeToolCallContext {
-  return { ...context, toolCall: { ...context.toolCall, id: namespacedToolCallId(namespace, context.toolCall.id) } };
+  return {
+    ...context,
+    originToolCallId: context.originToolCallId ?? context.toolCall.id,
+    toolCall: { ...context.toolCall, id: namespacedToolCallId(namespace, context.toolCall.id) },
+  };
 }
 
 function namespaceAfterToolCall(context: AfterToolCallContext, namespace: string): AfterToolCallContext {

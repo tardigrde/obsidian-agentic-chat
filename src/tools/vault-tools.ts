@@ -6,7 +6,7 @@ import { BUILTIN_TOOL_NAMES, type BuiltinToolName } from "./tool-contracts";
 import { createReadTool, createVaultInspectTool } from "./vault/read-tools";
 import { createDeleteTool, createEditTool, createRenameTool, createWriteTool } from "./vault/write-tools";
 import { createSetPropertiesTool } from "./vault/graph-tools";
-import type { VaultToolFactoryContext } from "./vault/shared";
+import type { VaultToolFactoryContext, WritePreviewStore } from "./vault/shared";
 
 export { MUTATING_TOOLS } from "./tool-contracts";
 export { TEXT_EXTENSIONS } from "./vault/shared";
@@ -23,15 +23,16 @@ export function createVaultTools(
   isIgnored: IgnoreMatcher = () => false,
   memo?: ReadMemo,
   pluginsFolder?: string,
+  previews?: WritePreviewStore,
 ): AgentTool[] {
-  const context: VaultToolFactoryContext = { app, isIgnored, memo, pluginsFolder };
+  const context: VaultToolFactoryContext = { app, isIgnored, memo, pluginsFolder, previews };
   return BUILTIN_TOOL_NAMES.map((name) => VAULT_TOOL_FACTORIES[name](context));
 }
 
 const VAULT_TOOL_FACTORIES: Record<BuiltinToolName, (context: VaultToolFactoryContext) => AgentTool> = {
   read: ({ app, isIgnored, memo }) => createReadTool(app, isIgnored, memo),
   vault_inspect: ({ app, isIgnored }) => createVaultInspectTool(app, isIgnored),
-  write: ({ app, isIgnored, memo, pluginsFolder }) => createWriteTool(app, isIgnored, memo, pluginsFolder),
+  write: ({ app, isIgnored, memo, pluginsFolder, previews }) => createWriteTool(app, isIgnored, memo, pluginsFolder, previews),
   edit: ({ app, isIgnored, memo, pluginsFolder }) => createEditTool(app, isIgnored, memo, pluginsFolder),
   rename: ({ app, isIgnored, memo, pluginsFolder }) => createRenameTool(app, isIgnored, memo, pluginsFolder),
   delete: ({ app, isIgnored, memo, pluginsFolder }) => createDeleteTool(app, isIgnored, memo, pluginsFolder),

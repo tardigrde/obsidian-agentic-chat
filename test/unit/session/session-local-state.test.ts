@@ -57,12 +57,14 @@ describe("AgentSessionLocalState", () => {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     });
     state.readMemo.mark({ path: "Note.md" });
+    state.writePreviews.set("Note.md\u0000agent text", "v1");
 
     state.reset();
 
     expect(state.error).toBeUndefined();
     expect(state.subagentUsage.totalTokens).toBe(0);
     expect(state.readMemo.has({ path: "Note.md" })).toBe(false);
+    expect(state.writePreviews.size).toBe(0);
   });
 
   it("invalidates memoized reads for externally modified paths", () => {

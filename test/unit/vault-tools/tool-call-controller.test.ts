@@ -10,6 +10,7 @@ import {
   type UserApprovalChoice,
 } from "../../../src/agent/tool-call-controller";
 import { createSubagentTool, SubagentRegistry } from "../../../src/tools/subagent-tool";
+import { createWriteTool } from "../../../src/tools/vault/write-tools";
 import type { Subagent } from "../../../src/agent/subagents";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { createMcpServerState } from "../../../src/mcp/settings";
@@ -779,5 +780,52 @@ describe("AgentToolCallController", () => {
     });
     expect(decision).toBeUndefined();
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe("write preview lifecycle (A02-M3)", () => {
+  it("hands the precheck the id execute will receive, even under a child namespace", async () => {
+    const seen: (string | undefined)[] = [];
+    const tool = {
+      name: "write",
+      label: "Write file",
+      precheck: (_args: unknown, callId?: string) => {
+        seen.push(callId);
+        return null;
+      },
+    } as unknown as AgentTool;
+    const { controller } = makeController({ tools: [tool] });
+    await controller.beforeToolCall({
+      toolCall: { id: "child-1:call-1", name: "write" },
+      args: { path: "A.md", content: "x" },
+      originToolCallId: "call-1",
+    });
+    expect(seen).toEqual(["call-1"]);
+  });
+
+  it("a card denial discards the preview, so the approved retry of the same write runs", async () => {
+    const { app, vault } = vaultBackedApp();
+    await vault.create("A.md", "v1");
+    const previews = new Map<string, string | null>();
+    const tool = createWriteTool(app, () => false, undefined, undefined, previews);
+    const choices: UserApprovalChoice[] = [{ approved: false, remember: false }, { approved: true, remember: false }];
+    const { controller } = makeController({
+      app,
+      tools: [tool as AgentTool],
+      settings: { mode: "safe", approval: { perTool: {} } },
+      confirmToolCall: async () => choices.shift() ?? { approved: false, remember: false },
+    });
+    const args = { path: "A.md", content: "agent text" };
+
+    const denied = await controller.beforeToolCall({ toolCall: { id: "c1", name: "write" }, args });
+    expect(denied).toMatchObject({ block: true });
+    // The denial discarded c1's recorded preview; nothing lingers in the store.
+    expect(previews.size).toBe(0);
+
+    const allowed = await controller.beforeToolCall({ toolCall: { id: "c2", name: "write" }, args });
+    expect(allowed).toBeUndefined();
+    expect(previews.size).toBe(1);
+    await tool.execute("c2", args);
+    expect(vault.contentOf("A.md")).toBe("agent text");
   });
 });

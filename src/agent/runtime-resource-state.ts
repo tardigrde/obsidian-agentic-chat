@@ -7,6 +7,7 @@ import type { AgenticChatSettings } from "../settings-schema";
 import type { WebFetcher } from "../tools/web-fetch";
 import type { AskUserHandler } from "../tools/ask-user-tool";
 import type { ReadMemo } from "../vault/read-memo";
+import type { WritePreviewStore } from "../tools/vault/shared";
 import type { PrivateMatcher } from "../vault/private-rules";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import type { Subagent } from "./subagents";
@@ -26,6 +27,8 @@ export interface AgentRuntimeResourceStateOptions {
   app: App;
   getSettings: () => AgenticChatSettings;
   readMemo: ReadMemo;
+  /** Shared `write` preview snapshots for every tool instance of the service. */
+  writePreviews?: WritePreviewStore;
   webFetch: WebFetcher;
   askUser?: AskUserHandler;
   saveSettings?: () => void | Promise<void>;
@@ -176,6 +179,7 @@ export class AgentRuntimeResourceState {
       mode: this.options.getMode?.() ?? DEFAULT_MODE,
       resources: this.resources,
       readMemo: this.options.readMemo,
+      writePreviews: this.options.writePreviews,
       webFetch: this.options.webFetch,
       artifactStore: this.options.artifactStore,
       askUser: this.options.askUser,
