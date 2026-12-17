@@ -20,7 +20,7 @@ import type { WebFetcher } from "../../../src/tools/web-fetch";
 // M12: a completed OAuth sign-in must persist at once, like a token refresh
 // does. A probe failure after the token exchange must not discard it.
 describe("authenticateAndProbe persistence (M12)", () => {
-  it.fails("A11-M12: saves the finished sign-in before the probe, so a failed probe keeps it", async () => {
+  it("A11-M12: saves the finished sign-in before the probe, so a failed probe keeps it", async () => {
     const server = createMcpServerSettings({
       id: "docs",
       name: "Docs MCP",

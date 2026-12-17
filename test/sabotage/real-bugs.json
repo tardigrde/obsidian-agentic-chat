@@ -1089,6 +1089,24 @@
     "fix": "G6a write after an edit (A02-M3)"
   },
   {
+    "id": "DELETE-index-empty-folder-bypasses-guard",
+    "claim": "NONE",
+    "bug": "a folder the index calls empty, but the disk does not, is deleted without recursive:true (A05-M10, A08-M10).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "          return target.isFolder && target.childCount > 0 ? folderNotEmpty(indexed.path, target.childCount) : null;\n",
+    "new": "          return null;\n",
+    "fix": "G6c folder delete guard (A05-M10)"
+  },
+  {
+    "id": "DELETE-inspection-error-swallowed-by-path",
+    "claim": "NONE",
+    "bug": "A failed folder inspection is treated as a missing folder when the path contains \"not found\" (A05-M10).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        if (!missing) throw error;\n",
+    "new": "        if (!/not found/i.test(errorMessage(error))) throw error;\n",
+    "fix": "G6c folder delete guard (A05-M10)"
+  },
+  {
     "id": "UNDO-content-clobbers-user-edit",
     "claim": "NONE",
     "bug": "undo overwrites edits the user made after the agent's change (A03-M1, A08-M5).",
@@ -1159,5 +1177,41 @@
     "old": "        if (server.enabled) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
     "new": "        if (true) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
     "fix": "G8e connection (A11-M11)"
+  },
+  {
+    "id": "MCP-oauth-refresh-aborted-by-caller",
+    "claim": "NONE",
+    "bug": "Stop during a token refresh aborts the shared token request, so the rotated token is lost (A11-M8).",
+    "path": "src/mcp/client.ts",
+    "old": "    const refresh = refreshMcpOAuthToken(this.server, this.fetcher, undefined, Date.now, this.requestTimeoutMs, requestedScope);\n",
+    "new": "    const refresh = refreshMcpOAuthToken(this.server, this.fetcher, signal, Date.now, this.requestTimeoutMs, requestedScope);\n",
+    "fix": "G8d OAuth and secrets (A11-M8)"
+  },
+  {
+    "id": "MCP-signin-not-saved-before-probe",
+    "claim": "NONE",
+    "bug": "A finished OAuth sign-in is not saved before the probe, so a probe failure or crash discards it (A11-M12).",
+    "path": "src/mcp/server-admin.ts",
+    "old": "  deps.sync(server);\n  await deps.save();\n  return probeAndPersist(server, deps, false);\n",
+    "new": "  deps.sync(server);\n  return probeAndPersist(server, deps, false);\n",
+    "fix": "G8d OAuth and secrets (A11-M12)"
+  },
+  {
+    "id": "MCP-oauth-refresh-drops-unknown-keys",
+    "claim": "NONE",
+    "bug": "A token refresh rebuilds the oauth object and drops a newer 1.x field (A11-M20).",
+    "path": "src/mcp/oauth/token.ts",
+    "old": "    ...server.oauth,\n    clientId: context.clientId,\n",
+    "new": "    clientId: context.clientId,\n",
+    "fix": "G8d OAuth and secrets (A11-M20)"
+  },
+  {
+    "id": "MCP-forget-keeps-legacy-secret",
+    "claim": "NONE",
+    "bug": "Forget of a long secret id leaves the legacy copy, so a reload brings the secret back (A09-M10).",
+    "path": "src/secrets/secret-store.ts",
+    "old": "  if (raw.trim()) store.setSecret(secretId, raw.trim());\n  else store.deleteSecret(secretId);\n",
+    "new": "  store.setSecret(secretId, raw.trim());\n",
+    "fix": "G8d OAuth and secrets (A09-M10)"
   }
 ]
