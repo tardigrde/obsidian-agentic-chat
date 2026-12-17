@@ -11,7 +11,8 @@ import {
 } from "./mcp/settings";
 import { syncMcpServerState } from "./mcp/server-state";
 import { localMcpToolNames } from "./mcp/tools";
-import { mcpCredentialResourceChanged, mcpEndpointProblem, mcpKnownToolLocalName, mcpSecretIds } from "./settings-mcp-state";
+import { mcpEndpointProblem, mcpKnownToolLocalName, mcpSecretIds } from "./settings-mcp-state";
+import { mcpCredentialResourceChanged } from "./mcp/url";
 import type { AgenticChatSettings } from "./settings-schema";
 import { ObsidianSecretStore } from "./secrets/secret-store";
 import { errorMessage } from "./utils/errors";

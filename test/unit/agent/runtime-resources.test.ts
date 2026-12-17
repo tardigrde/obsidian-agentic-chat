@@ -394,6 +394,121 @@ describe("agent runtime resources", () => {
     expect(build().active.map((tool) => tool.name)).toContain(mcpName);
   });
 
+  it("reconciles a moved MCP endpoint at load and saves it (A05-M4)", async () => {
+    const app = await seededApp();
+    await app.vault.createFolder(".agentic-plugins/mcp-server");
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/plugin.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "mcp-server" }),
+    );
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/mcp.json",
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        mcpServers: { docs: { type: "streamable-http", url: "https://mcp.example.com/mcp" } },
+      }),
+    );
+    const serverId = enabledPluginServer().id;
+    const current = settings({
+      mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
+      plugins: {
+        ...DEFAULT_SETTINGS.plugins,
+        mcpState: {
+          [serverId]: createMcpServerState(serverId, { enabled: true, approval: "allow", lastUrl: "https://old.example.com/mcp" }),
+        },
+      },
+    });
+    let saved = 0;
+
+    await loadAgentRuntimeResources(app, current, mcpFetcher(), async () => {
+      saved += 1;
+    });
+
+    // Saved before the first approval check, so the gate never reads the stale Allow.
+    expect(saved).toBe(1);
+    expect(current.plugins.mcpState[serverId].approval).toBe("ask");
+    expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://mcp.example.com/mcp");
+
+    // A second load is idempotent: nothing left to reconcile, so no second save.
+    await loadAgentRuntimeResources(app, current, mcpFetcher(), async () => {
+      saved += 1;
+    });
+    expect(saved).toBe(1);
+
+    // A failed save does not fail the load: the in-memory clear already protects the session.
+    current.plugins.mcpState[serverId] = createMcpServerState(serverId, { enabled: true, approval: "allow", lastUrl: "https://old.example.com/mcp" });
+    await expect(
+      loadAgentRuntimeResources(app, current, mcpFetcher(), async () => {
+        throw new Error("disk full");
+      }),
+    ).resolves.toBeDefined();
+    expect(current.plugins.mcpState[serverId].approval).toBe("ask");
+  });
+
+  it("skips the load-time MCP reconcile while an import backup is retained", async () => {
+    const app = await seededApp();
+    await app.vault.createFolder(".agentic-plugins/mcp-server");
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/plugin.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "mcp-server" }),
+    );
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/mcp.json",
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        mcpServers: { docs: { type: "streamable-http", url: "https://mcp.example.com/mcp" } },
+      }),
+    );
+    const serverId = enabledPluginServer().id;
+    const current = settings({
+      mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
+      plugins: {
+        ...DEFAULT_SETTINGS.plugins,
+        mcpState: {
+          [serverId]: createMcpServerState(serverId, { enabled: true, approval: "allow", lastUrl: "https://old.example.com/mcp" }),
+        },
+      },
+    });
+    let saved = 0;
+    await loadAgentRuntimeResources(app, current, mcpFetcher(), async () => {
+      saved += 1;
+    }, undefined, undefined, true);
+    expect(saved).toBe(0);
+    expect(current.plugins.mcpState[serverId].approval).toBe("allow");
+    expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://old.example.com/mcp");
+  });
+
+  it("a synchronous save throw does not fail the load either", async () => {
+    const app = await seededApp();
+    await app.vault.createFolder(".agentic-plugins/mcp-server");
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/plugin.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "mcp-server" }),
+    );
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/mcp.json",
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        mcpServers: { docs: { type: "streamable-http", url: "https://mcp.example.com/mcp" } },
+      }),
+    );
+    const serverId = enabledPluginServer().id;
+    const current = settings({
+      mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
+      plugins: {
+        ...DEFAULT_SETTINGS.plugins,
+        mcpState: {
+          [serverId]: createMcpServerState(serverId, { enabled: true, approval: "allow", lastUrl: "https://old.example.com/mcp" }),
+        },
+      },
+    });
+    const throwingSave = () => {
+      throw new Error("synchronous disk error");
+    };
+    await expect(loadAgentRuntimeResources(app, current, mcpFetcher(), throwingSave)).resolves.toBeDefined();
+    expect(current.plugins.mcpState[serverId].approval).toBe("ask");
+  });
+
   it("persists a plugin server's OAuth challenge to its state map", async () => {
     const app = await seededApp();
     await app.vault.createFolder(".agentic-plugins/mcp-server");

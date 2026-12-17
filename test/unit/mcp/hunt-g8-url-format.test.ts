@@ -26,7 +26,7 @@ describe("formatting-only MCP URL change (M18)", () => {
     } as unknown as McpServerState;
   }
 
-  it.fails("A11-M18: keeps auth, tools, and approvals when only the URL formatting changed", () => {
+  it("A11-M18: keeps auth, tools, and approvals when only the URL formatting changed", () => {
     const settings = structuredClone(DEFAULT_SETTINGS);
     const record = state();
     settings.plugins.mcpState = { srv1: record };
@@ -40,7 +40,7 @@ describe("formatting-only MCP URL change (M18)", () => {
     expect(record.approval).toBe("allow");
   });
 
-  it.fails("A11-M18: does not clear auth at runtime resolve for the same resource", () => {
+  it("A11-M18: does not clear auth at runtime resolve for the same resource", () => {
     const record = state();
     const server = createMcpServerSettings({
       id: "srv1",

@@ -28,9 +28,9 @@ import {
 import { endMcpOAuthProgress, handleMcpOAuthProgress } from "../../../src/settings-mcp-section";
 import {
   mcpAuthProblem,
-  mcpCredentialResourceChanged,
   mcpTestButtonState,
 } from "../../../src/settings-mcp-state";
+import { mcpCredentialResourceChanged } from "../../../src/mcp/url";
 import pastDefaultPrompts from "../../fixtures/past-default-prompts.json";
 
 describe("default OpenRouter model", () => {
@@ -617,7 +617,7 @@ describe("mergeSettings — MCP", () => {
 
     expect(server.knownTools).toEqual([]);
     expect(settings.approval.perTool).toEqual({ write: "ask" });
-    expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp?tools=b")).toBe(false);
+    expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp?tools=b")).toBe(true);
     expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp", "https://other.example.com/mcp")).toBe(true);
   });
 

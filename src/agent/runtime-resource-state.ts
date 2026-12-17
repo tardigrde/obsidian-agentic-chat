@@ -108,6 +108,7 @@ export class AgentRuntimeResourceState {
       this.options.saveSettings,
       this.options.artifactStore,
       plugins,
+      this.options.plugins?.hasRetainedImportBackup?.() === true,
       signal,
     );
     this.reloadedAt = new Date().toISOString();
