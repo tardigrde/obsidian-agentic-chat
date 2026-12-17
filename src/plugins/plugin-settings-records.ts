@@ -15,8 +15,61 @@ import type { McpServerSettings } from "../mcp/settings";
 
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
 export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
-  const aliveIds = new Set(plugins.flatMap((p) => p.mcpServers.map((s) => s.id)));
-  let mutated = pruneMcpState(settings, aliveIds);
+  const aliveIds = new Set<string>();
+  const knownBrokenOwners = new Set<string>();
+  let brokenPresent = false;
+  let ownerUnknown = false;
+  let backfilled = false;
+  const markOwner = (id: string, owner: string): void => {
+    const state = settings.plugins.mcpState[id];
+    if (state && state.pluginName === undefined) {
+      state.pluginName = owner;
+      backfilled = true;
+    }
+  };
+  for (const plugin of plugins) {
+    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);
+    if (broken) {
+      brokenPresent = true;
+      // A fatal manifest with no valid name cannot prove which package owns a
+      // saved id; keep every state record while that package sits on disk.
+      const ownerName = plugin.manifestProblem && !plugin.manifestName ? undefined : plugin.manifestName ?? plugin.name;
+      if (ownerName === undefined) {
+        ownerUnknown = true;
+        continue;
+      }
+      // A present package whose mcp.json cannot be read may own saved server
+      // ids. Keep its exact declared ids when mcp.json still lists them;
+      // otherwise match the stored pluginName, leaving legacy unowned states
+      // alone only while a broken package could actually own them.
+      if (plugin.ownedMcpIds) {
+        for (const id of plugin.ownedMcpIds) {
+          aliveIds.add(id);
+          markOwner(id, ownerName);
+        }
+      } else {
+        knownBrokenOwners.add(ownerName);
+      }
+      continue;
+    }
+    for (const server of plugin.mcpServers) {
+      aliveIds.add(server.id);
+      markOwner(server.id, plugin.name);
+    }
+    // A declared entry that failed validation still belongs to this package.
+    for (const entry of plugin.mcpValidation?.servers ?? []) {
+      const id = pluginMcpServerId(plugin.name, entry.key);
+      aliveIds.add(id);
+      markOwner(id, plugin.name);
+    }
+  }
+  let mutated = pruneMcpState(settings, aliveIds, (id) => {
+    if (ownerUnknown) return true;
+    const state = settings.plugins.mcpState[id];
+    if (!state) return false;
+    if (state.pluginName === undefined) return brokenPresent;
+    return knownBrokenOwners.has(state.pluginName);
+  }) || backfilled;
   const aliveNames = new Set(plugins.map((p) => p.name));
   for (const name of Object.keys(settings.plugins.enabled)) {
     if (!aliveNames.has(name)) {
@@ -60,7 +113,10 @@ export function recordImportedMcpState(
     const id = pluginMcpServerId(pluginName, entry.key);
     if (!settings.plugins.mcpState[id]) {
       const authType = isComposioServer(pluginName, entry.url) ? "oauth" : "none";
-      settings.plugins.mcpState[id] = createMcpServerState(id, { enabled: false, authType, lastUrl: entry.url });
+      settings.plugins.mcpState[id] = createMcpServerState(id, { enabled: false, authType, lastUrl: entry.url, pluginName });
+      mutated = true;
+    } else if (!settings.plugins.mcpState[id].pluginName) {
+      settings.plugins.mcpState[id].pluginName = pluginName;
       mutated = true;
     }
   }
@@ -72,19 +128,25 @@ export function recordImportedMcpState(
  * generator is an explicit opt-in, unlike imported servers, which start
  * disabled.
  */
-export function enableGeneratedMcpServer(settings: AgenticChatSettings, server: McpServerSettings): void {
+export function enableGeneratedMcpServer(
+  settings: AgenticChatSettings,
+  server: McpServerSettings,
+  pluginName?: string,
+): void {
   // A new endpoint under a known id loses the old one's auth and allows first.
   reconcileMovedMcpServers(settings, [server]);
   const existingState = settings.plugins.mcpState[server.id];
   if (existingState) {
     existingState.enabled = true;
     existingState.lastUrl = server.url;
+    if (pluginName && !existingState.pluginName) existingState.pluginName = pluginName;
     return;
   }
   settings.plugins.mcpState[server.id] = createMcpServerState(server.id, {
     enabled: true,
     approval: server.approval,
     lastUrl: server.url,
+    ...(pluginName ? { pluginName } : {}),
   });
 }
 

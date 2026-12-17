@@ -721,7 +721,7 @@ describe("AgentToolCallController", () => {
     expect(vault.contentOf("Notes/new.md")).toBe("created");
 
     fileManager.trashFile = originalTrashFile;
-    expect(await controller.undoLastChange()).toBe("Removed Notes/new.md (it didn't exist before).");
+    expect(await controller.undoLastChange()).toBe("Removed Notes/new.md (it didn't exist before, trashed as Notes/new.md.undo-0).");
     expect(controller.canUndo()).toBe(false);
     expect(vault.getAbstractFileByPath("Notes/new.md")).toBeNull();
   });

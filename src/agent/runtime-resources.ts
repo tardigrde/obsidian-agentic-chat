@@ -132,6 +132,10 @@ export async function loadAgentRuntimeResources(
   // state (enabled/approval/auth/knownTools/oauth) lives in settings.plugins.mcpState
   // keyed by stable id. There is no second server list in settings.
   const pluginServers = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.mcpServers);
+  const pluginOwners = new Map<string, string>();
+  for (const plugin of plugins) {
+    for (const server of plugin.mcpServers) pluginOwners.set(server.id, plugin.name);
+  }
   const mcpServers = resolveMcpServers(settings, pluginServers);
   // Plugin servers are runtime copies: their shape comes from mcp.json and their
   // auth state comes from settings.plugins.mcpState. A refresh or challenge
@@ -139,7 +143,11 @@ export async function loadAgentRuntimeResources(
   // saving; otherwise a reload rebuilds the old tokens and loses the challenge.
   const persistMcpServerChange = async (server: McpServerSettings): Promise<void> => {
     if (server.source === "plugin") {
-      const next = mcpServerStateFromServer(server);
+      const owner = pluginOwners.get(server.id);
+      const next = {
+        ...mcpServerStateFromServer(server),
+        ...(owner ? { pluginName: owner } : {}),
+      };
       const current = settings.plugins.mcpState[server.id];
       if (current) Object.assign(current, next);
       else settings.plugins.mcpState[server.id] = next;
