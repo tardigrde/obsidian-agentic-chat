@@ -1089,31 +1089,13 @@
     "fix": "G6a write after an edit (A02-M3)"
   },
   {
-    "id": "MCP-per-tool-row-by-local-name",
+    "id": "PLUGINS-broken-package-pruned",
     "claim": "NONE",
-    "bug": "An MCP per-tool approval is read by local name only, so it follows the server's list order instead of the remote tool (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
-    "old": "      ? getMcpPerToolApproval(query.approval, query.serverId, query.remoteToolName)\n",
-    "new": "      ? undefined\n",
-    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
-  },
-  {
-    "id": "MCP-rename-drops-per-mcp-rows",
-    "claim": "NONE",
-    "bug": "Renaming an MCP server drops its per-remote-tool approval rows (A11-M5).",
-    "path": "src/settings-mcp-edits.ts",
-    "old": "  moveMcpPerToolApprovals(settings.approval, previousId, nextId);\n",
-    "new": "",
-    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
-  },
-  {
-    "id": "MCP-per-tool-row-uses-stale-known-tools",
-    "claim": "NONE",
-    "bug": "The MCP approval gate maps a local tool name to its remote tool from the saved knownTools list, so after a server reorder a per-tool row can hit the wrong tool (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
-    "old": "      remoteToolName: call.remoteToolName ?? known?.remoteToolName,\n",
-    "new": "      remoteToolName: known?.remoteToolName,\n",
-    "fix": "G8c per-tool approvals follow the remote tool (A11-M5 review)"
+    "bug": "a present plugin package that failed to load loses its MCP state and per-tool approvals on reload (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n",
+    "new": "    const broken = false;\n",
+    "fix": "G8b broken plugin package (A05-M6)"
   },
   {
     "id": "DELETE-index-empty-folder-bypasses-guard",
@@ -1179,6 +1161,15 @@
     "fix": "G6b review fixes (A03-M1)"
   },
   {
+    "id": "PLUGINS-broken-package-overlapping-prefix",
+    "claim": "NONE",
+    "bug": "A broken package keeps state of a gone package whose id shares its name prefix (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    return knownBrokenOwners.has(state.pluginName);\n",
+    "new": "    return true;\n",
+    "fix": "G8b review (A05-M6)"
+  },
+  {
     "id": "MCP-oauth-refresh-aborted-by-caller",
     "claim": "NONE",
     "bug": "Stop during a token refresh aborts the shared token request, so the rotated token is lost (A11-M8).",
@@ -1213,6 +1204,51 @@
     "old": "  if (raw.trim()) store.setSecret(secretId, raw.trim());\n  else store.deleteSecret(secretId);\n",
     "new": "  store.setSecret(secretId, raw.trim());\n",
     "fix": "G8d OAuth and secrets (A09-M10)"
+  },
+  {
+    "id": "PLUGINS-legacy-state-pruned-while-broken",
+    "claim": "NONE",
+    "bug": "A broken package present on disk prunes legacy MCP state that has no pluginName yet (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (state.pluginName === undefined) return brokenPresent;\n",
+    "new": "    if (state.pluginName === undefined) return false;\n",
+    "fix": "G8b review (A05-M6)"
+  },
+  {
+    "id": "PLUGINS-unreadable-manifest-prunes-state",
+    "claim": "NONE",
+    "bug": "An unreadable manifest treats the folder name as owner and prunes state saved under the real manifest name (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (ownerUnknown) return true;\n",
+    "new": "    if (ownerUnknown) return false;\n",
+    "fix": "G8b review (A05-M6)"
+  },
+  {
+    "id": "MCP-per-tool-row-by-local-name",
+    "claim": "NONE",
+    "bug": "An MCP per-tool approval is read by local name only, so it follows the server's list order instead of the remote tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      ? getMcpPerToolApproval(query.approval, query.serverId, query.remoteToolName)\n",
+    "new": "      ? undefined\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
+  },
+  {
+    "id": "MCP-rename-drops-per-mcp-rows",
+    "claim": "NONE",
+    "bug": "Renaming an MCP server drops its per-remote-tool approval rows (A11-M5).",
+    "path": "src/settings-mcp-edits.ts",
+    "old": "  moveMcpPerToolApprovals(settings.approval, previousId, nextId);\n",
+    "new": "",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
+  },
+  {
+    "id": "MCP-per-tool-row-uses-stale-known-tools",
+    "claim": "NONE",
+    "bug": "The MCP approval gate maps a local tool name to its remote tool from the saved knownTools list, so after a server reorder a per-tool row can hit the wrong tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      remoteToolName: call.remoteToolName ?? known?.remoteToolName,\n",
+    "new": "      remoteToolName: known?.remoteToolName,\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5 review)"
   },
   {
     "id": "MCP-default-keeps-legacy-row",
