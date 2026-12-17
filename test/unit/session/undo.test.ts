@@ -186,4 +186,32 @@ describe("captureUndo + applyUndo", () => {
     expect(await captureUndo(broken, "write", { path: "n.md", content: "x" })).toBeNull();
   });
 
+  it("refuses a created file edited while it is moved aside for removal", async () => {
+    const { app, files } = makeApp();
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "agent");
+    const fileManager = app.fileManager as unknown as {
+      renameFile: (file: TFile, newPath: string) => Promise<void>;
+    };
+    const original = fileManager.renameFile;
+    fileManager.renameFile = async (file, newPath) => {
+      await original(file, newPath);
+      if (newPath !== "n.md") files.set(newPath, "user edit races the move");
+    };
+
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/changed after the agent's change/);
+    expect(files.get("n.md")).toBe("user edit races the move");
+    expect([...files.keys()]).toEqual(["n.md"]);
+  });
+
+  it("refuses to undo a large body whose digest is skipped (fail closed)", async () => {
+    const { app, files } = makeApp();
+    const big = "x".repeat(600_000);
+    const entry = await captureUndo(app, "write", { path: "big.md", content: big });
+    expect(entry).toMatchObject({ kind: "content", after: { kind: "unknown" } });
+    files.set("big.md", big);
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/could not be checked/);
+    expect(files.get("big.md")).toBe(big);
+  });
+
 });

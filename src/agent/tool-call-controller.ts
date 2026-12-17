@@ -8,11 +8,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import type { ApprovalAuditInput, CheckpointAuditInput } from "./action-audit-log";
-import {
-  createFileCheckpointFromUndo,
-  restoreFileCheckpoint,
-  type FileCheckpoint,
-} from "./file-checkpoints";
+import { createFileCheckpointFromUndo, refreshFileCheckpoint, restoreFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
 import { chatGrantCovers, resolveNamedToolPolicy } from "./approval-policy";
 import { isMcpToolName } from "../mcp/tools";
 import {
@@ -198,8 +194,8 @@ export class AgentToolCallController {
       this.onUndoApplied();
       return result.summary;
     }
-    // Restore the checkpoint so the user can retry or inspect; report the failure.
-    this.undoStack.push(checkpoint);
+    // A refusal is skipped; a retryable apply failure stays so the user can retry it.
+    if (!result.refused) this.undoStack.push(checkpoint);
     return result.summary;
   }
 
@@ -284,7 +280,7 @@ export class AgentToolCallController {
     if (entry) {
       this.pendingUndo.delete(context.toolCall.id);
       // Only record successful mutations; a failed tool left nothing to undo.
-      if (!context.isError) this.undoStack.push(entry);
+      if (!context.isError) this.undoStack.push(await refreshFileCheckpoint(this.app, entry));
     }
     const barrier = this.pendingBarriers.get(context.toolCall.id);
     if (barrier) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TFile, TFolder, type App } from "obsidian";
-import { captureUndo, summarizeFileBody } from "../../../src/agent/undo";
+import { captureUndo, refreshUndoAfter, summarizeFileBody } from "../../../src/agent/undo";
 import {
   createFileCheckpoint,
   createFileCheckpointFromUndo,
@@ -171,6 +171,7 @@ describe("file checkpoints", () => {
     const undo = await captureUndo(app, "set_properties", { path: "Note.md", properties: { status: "done" } });
     if (!undo) throw new Error("expected set_properties to capture undo");
     files.set("Note.md", after);
+    await refreshUndoAfter(app, undo); // what the controller does after a successful tool call
 
     const result = await restoreFileCheckpoint(
       app,
