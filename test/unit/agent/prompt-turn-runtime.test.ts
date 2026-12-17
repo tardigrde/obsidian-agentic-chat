@@ -14,7 +14,7 @@ function harness(overrides: {
   hasApiKey?: boolean;
   isStreaming?: boolean;
   sessionCostUsd?: number;
-  refreshConfiguration?: () => Promise<void>;
+  refreshConfiguration?: (signal?: AbortSignal) => Promise<void>;
   onTurnStart?: () => void;
 } = {}): Harness {
   const settings: AgenticChatSettings = {
@@ -30,9 +30,9 @@ function harness(overrides: {
   const runtime = new AgentPromptTurnRuntime({
     conversation: {
       requireAgent: () => agent,
-      refreshConfiguration: async () => {
+      refreshConfiguration: async (signal?: AbortSignal) => {
         if (overrides.refreshConfiguration) {
-          await overrides.refreshConfiguration();
+          await overrides.refreshConfiguration(signal);
           return;
         }
         events.push("refresh");
@@ -152,5 +152,30 @@ describe("AgentPromptTurnRuntime", () => {
     expect(runs).toBe(1);
     expect(starts).toBe(1);
     expect(events.some((event) => event.startsWith("set-error-message:A turn is already starting."))).toBe(true);
+  });
+
+  it("A09-M11: Stop during preparation aborts discovery and skips compaction and the run", async () => {
+    let seenSignal: AbortSignal | undefined;
+    const { runtime, events } = harness({
+      refreshConfiguration: (signal) =>
+        new Promise<void>((_resolve, reject) => {
+          seenSignal = signal;
+          signal?.addEventListener("abort", () => reject(new Error("Aborted.")), { once: true });
+        }),
+    });
+
+    const pending = runtime.run(async () => {
+      events.push("run");
+    });
+    await Promise.resolve();
+    expect(seenSignal).toBeDefined();
+    runtime.cancelPreparation();
+    await pending;
+
+    expect(seenSignal?.aborted).toBe(true);
+    expect(events).not.toContain("compact");
+    expect(events).not.toContain("run");
+    expect(events.some((event) => event.startsWith("set-error"))).toBe(false);
+    expect(runtime.isInFlight()).toBe(false);
   });
 });

@@ -825,8 +825,8 @@ export class AgentService {
   }
 
   abort(): void {
-    const agent = this.agent;
-    if (!agent) return;
+    this.promptTurns.cancelPreparation();
+    const agent = this.agent; if (!agent) return;
     this.reports.pauseAfterStop();
     this.steering.stop(agent);
     this.reports.keepDrained(this.steering.takeDrainedReports(), { startsTurn: true });

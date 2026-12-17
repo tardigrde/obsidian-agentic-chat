@@ -6,7 +6,7 @@ import type { WebFetcher } from "../../../src/tools/web-fetch";
 /** A09-M11: discovery runs one server after the other, so one hung server holds up all of them. */
 
 describe("A09-M11 hung MCP server", () => {
-  it.fails("A09-M11: does not delay discovery of the next server", async () => {
+  it("A09-M11: does not delay discovery of the next server", async () => {
     const asked: string[] = [];
     const fetcher: WebFetcher = (request) => {
       asked.push(new URL(request.url).host);
@@ -20,5 +20,20 @@ describe("A09-M11 hung MCP server", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(asked).toContain("other.example.com");
+  });
+
+  it("A09-M11: Stop aborts a hung discovery instead of waiting for its timeout", async () => {
+    const controller = new AbortController();
+    const servers = [
+      createMcpServerSettings({ id: "s0", name: "hung.example.com", url: "https://hung.example.com/mcp", enabled: true }),
+    ];
+    const pending = createMcpToolsWithDiagnostics(
+      { enabled: true, servers, proxyUrl: "", noProxy: "" },
+      () => new Promise(() => undefined),
+      {},
+      controller.signal,
+    );
+    controller.abort();
+    await expect(pending).rejects.toThrow(/Aborted/);
   });
 });
