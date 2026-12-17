@@ -4,8 +4,8 @@
     "claim": "NONE",
     "bug": "When a plugin package moves its MCP endpoint, the old OAuth access and refresh tokens and cached tools are reused for the new host, sending a private token to a different server.",
     "path": "src/plugins/loader.ts",
-    "old": "    const urlChanged = Boolean(state.lastUrl && state.lastUrl !== server.url);",
-    "new": "    const urlChanged = Boolean(state.lastUrl && state.lastUrl === server.url);"
+    "old": "    const urlChanged = Boolean(state.lastUrl && mcpPersistedResourceChanged(state.lastUrl, server.url));",
+    "new": "    const urlChanged = Boolean(state.lastUrl && !mcpPersistedResourceChanged(state.lastUrl, server.url));"
   },
   {
     "id": "PLUGINS-legacy-skills-prefix-match",

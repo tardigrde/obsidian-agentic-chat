@@ -9,6 +9,8 @@ import { ReadMemo } from "../../../src/vault/read-memo";
 import type { WebFetcher } from "../../../src/tools/web-fetch";
 import type { ToolArtifactStoreLike } from "../../../src/artifacts/tool-artifact-store";
 import { FakeApp } from "../../helpers/fake-vault";
+import { loadPlugins, pluginMcpServerId } from "../../../src/plugins/loader";
+import { createMcpServerState } from "../../../src/mcp/settings";
 import { fakeAdapter } from "../../support/fake-adapter";
 
 type SettingsOverrides = Omit<Partial<AgenticChatSettings>, "web"> & {
@@ -319,5 +321,56 @@ describe("AgentRuntimeResourceState", () => {
     ] as never);
 
     expect(state.prepareTurn(currentSettings, "test/model").tools.map((tool) => tool.name)).toContain("import_document");
+  });
+
+  it("skips the load-time MCP reconcile when the plugin catalog retains an import backup", async () => {
+    const app = new FakeApp();
+    await app.vault.createFolder(".agentic-plugins");
+    await app.vault.createFolder(".agentic-plugins/mcp-server");
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/plugin.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "mcp-server" }),
+    );
+    await app.vault.create(
+      ".agentic-plugins/mcp-server/mcp.json",
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        mcpServers: { docs: { type: "streamable-http", url: "https://mcp.example.com/mcp" } },
+      }),
+    );
+    const serverId = pluginMcpServerId("mcp-server", "docs");
+    const current = settings({
+      mcp: { enabled: true, proxyUrl: "", noProxy: "localhost,127.0.0.1,::1" },
+      plugins: {
+        ...DEFAULT_SETTINGS.plugins,
+        enabled: { tools: true, "mcp-server": true },
+        mcpState: {
+          [serverId]: createMcpServerState(serverId, { enabled: true, approval: "allow", lastUrl: "https://old.example.com/mcp" }),
+        },
+      },
+    });
+    const loaded = await loadPlugins(app as unknown as App, {
+      folder: current.plugins.folder,
+      enabledPlugins: current.plugins.enabled,
+    });
+    let saved = 0;
+    const state = new AgentRuntimeResourceState({
+      app: app as unknown as App,
+      getSettings: () => current,
+      readMemo: new ReadMemo(),
+      webFetch: noopFetcher,
+      saveSettings: async () => {
+        saved += 1;
+      },
+      plugins: {
+        peekLoaded: () => loaded,
+        hasRetainedImportBackup: () => true,
+        onInvalidated: () => () => {},
+      },
+    });
+    await state.reload();
+    expect(saved).toBe(0);
+    expect(current.plugins.mcpState[serverId].approval).toBe("allow");
+    expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://old.example.com/mcp");
   });
 });

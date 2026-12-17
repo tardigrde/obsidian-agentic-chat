@@ -131,12 +131,19 @@ export function getMcpPerToolApproval(
   return isApprovalPolicy(value) ? value : undefined;
 }
 
-export function clearMcpPerToolApprovals(approval: ApprovalSettings, serverId: string): Record<string, ApprovalPolicy> {
+export function clearMcpPerToolApprovals(
+  approval: ApprovalSettings,
+  serverId: string,
+  options: { keepAtLeast?: ApprovalPolicy } = {},
+): Record<string, ApprovalPolicy> {
   const prefix = mcpToolPrefix(serverId);
   const removed: Record<string, ApprovalPolicy> = {};
   for (const key of Object.keys(approval.perTool)) {
     if (!key.startsWith(prefix)) continue;
     const value = getPerToolApproval(approval, key);
+    // A moved server loses its Allows, but a row can only be kept when it is at
+    // least as strict as what the new server's own policy already enforces.
+    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;
     if (value) removed[key] = value;
     clearPerToolApproval(approval, key);
   }

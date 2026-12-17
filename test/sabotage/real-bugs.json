@@ -1375,5 +1375,77 @@
     "old": "    if (ownerUnknown) return true;\n",
     "new": "    if (ownerUnknown) return false;\n",
     "fix": "G8b review (A05-M6)"
+  },
+  {
+    "id": "MCP-move-keeps-old-allow-rows",
+    "claim": "NONE",
+    "bug": "A moved MCP endpoint keeps the old server's per-tool Allow rows (A05-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
+    "new": "",
+    "fix": "G8a moved endpoint (A05-M5)"
+  },
+  {
+    "id": "MCP-move-compares-raw-url",
+    "claim": "NONE",
+    "bug": "A formatting-only MCP URL edit clears sign-in and approvals (A11-M18).",
+    "path": "src/mcp/server-state.ts",
+    "old": "    if (state.lastUrl && mcpPersistedResourceChanged(state.lastUrl, server.url)) {\n",
+    "new": "    if (state.lastUrl && state.lastUrl !== server.url) {\n",
+    "fix": "G8a moved endpoint (A11-M18)"
+  },
+  {
+    "id": "MCP-move-not-reconciled-at-load",
+    "claim": "NONE",
+    "bug": "The approval gate reads a stale Allow after a restart because the moved endpoint is not reconciled at load (A05-M4).",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {\n    // A failed save must not fail the load: the in-memory clear already protects this session.\n    await Promise.resolve()\n      .then(() => onSettingsChanged?.())\n      .catch((error: unknown) => {\n        console.warn(\"Agentic chat: could not save the reconciled MCP server state\", error);\n      });\n  }\n",
+    "new": "",
+    "fix": "G8a moved endpoint (A05-M4)"
+  },
+  {
+    "id": "MCP-move-ignores-query",
+    "claim": "NONE",
+    "bug": "A query-only change to an MCP endpoint URL is not treated as a move and keeps the old credentials and Allow rows (A05-M4, A08-M4).",
+    "path": "src/mcp/url.ts",
+    "old": "    parsed.hash = \"\";\n",
+    "new": "    parsed.hash = \"\";\n    parsed.search = \"\";\n",
+    "fix": "G8a moved endpoint (query identity)"
+  },
+  {
+    "id": "MCP-move-keeps-weaker-row",
+    "claim": "NONE",
+    "bug": "After an MCP endpoint move, a kept per-tool Ask overrides a new server Deny and turns a refusal into an approval prompt (A05-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
+    "new": "    if (value && options.keepAtLeast) continue;\n",
+    "fix": "G8a moved endpoint (A05-M5 review fix)"
+  },
+  {
+    "id": "MCP-identity-raw-host",
+    "claim": "NONE",
+    "bug": "MCP URL identity uses the raw host, so a trailing dot or an IPv4-mapped IPv6 spelling looks like a moved server and clears sign-in (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "    const host = canonicalHost(parsed.hostname);\n",
+    "new": "    const host = parsed.hostname;\n",
+    "fix": "G8a moved endpoint (A11-M18 review fix)"
+  },
+  {
+    "id": "MCP-load-reconcile-ignores-import-backup",
+    "claim": "NONE",
+    "bug": "Runtime load reconciles and saves moved MCP state even while an import backup is retained (A05-M4).",
+    "path": "src/agent/runtime-resource-state.ts",
+    "old": "      this.options.plugins?.hasRetainedImportBackup?.() === true,\n",
+    "new": "      false,\n",
+    "fix": "G8a review (A05-M4)"
+  },
+  {
+    "id": "MCP-url-identity-skips-host-policy",
+    "claim": "NONE",
+    "bug": "MCP URL identity accepts link-local metadata hosts the endpoint policy rejects, re-deriving its own scheme rule (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "    if (mcpUrlTransportProblem(parsed) !== null) return { kind: \"invalid\" };\n",
+    "new": "    if (parsed.protocol !== \"https:\" && parsed.protocol !== \"http:\") return { kind: \"invalid\" };\n",
+    "fix": "G8a review (A11-M18)"
   }
 ]

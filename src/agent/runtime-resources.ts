@@ -20,6 +20,7 @@ import { createMcpFetcher } from "../mcp/fetcher";
 import { effectiveProxy } from "../network/proxy";
 import { createMcpToolsWithDiagnostics, mcpToolPolicyFacts, type McpServerDiagnostic } from "../mcp/tools";
 import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/settings";
+import { reconcileMovedMcpServers } from "../mcp/server-state";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { type IgnoreMatcher } from "../vault/ignore";
@@ -90,6 +91,7 @@ export async function loadAgentRuntimeResources(
   onSettingsChanged?: () => void | Promise<void>,
   artifactStore?: ToolArtifactStoreLike,
   loadedPlugins?: LoadedPlugin[],
+  retainedImportBackup = false,
   signal?: AbortSignal,
 ): Promise<AgentRuntimeResources> {
   // S5: FileSystemSandboxPolicy deny-globs — user ignoredGlobs + protected metadata globs
@@ -135,6 +137,16 @@ export async function loadAgentRuntimeResources(
   const pluginOwners = new Map<string, string>();
   for (const plugin of plugins) {
     for (const server of plugin.mcpServers) pluginOwners.set(server.id, plugin.name);
+  }
+  // Persist what a moved endpoint loses before the first approval check: the gate
+  // reads the saved state, so a stale Allow would outlive the move (A05-M4).
+  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {
+    // A failed save must not fail the load: the in-memory clear already protects this session.
+    await Promise.resolve()
+      .then(() => onSettingsChanged?.())
+      .catch((error: unknown) => {
+        console.warn("Agentic chat: could not save the reconciled MCP server state", error);
+      });
   }
   const mcpServers = resolveMcpServers(settings, pluginServers);
   // Plugin servers are runtime copies: their shape comes from mcp.json and their
