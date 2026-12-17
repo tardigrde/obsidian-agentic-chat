@@ -29,8 +29,8 @@
     "claim": "NONE",
     "bug": "Per-tool Allow/Ask/Deny overrides on MCP tools are ignored, so a server-level Ask or a per-tool Deny no longer blocks the call.",
     "path": "src/agent/approval-policy.ts",
-    "old": "  const policy = getPerToolApproval(query.approval, query.toolName) ?? lift(query.serverApproval ?? \"ask\", query.mode);",
-    "new": "  const policy = lift(query.serverApproval ?? \"ask\", query.mode);"
+    "old": "    perMcp ??\n    legacyMcpRow(query.approval, query.toolName, query.legacyLocalNames ?? [query.toolName], query.localNameCollides === true) ??\n",
+    "new": ""
   },
   {
     "id": "APPR-subagent-ask",
@@ -85,8 +85,8 @@
     "claim": "NONE",
     "bug": "A stored per-tool map that is an array is healed into index keys ('0', '1'), so junk settings survive a load.",
     "path": "src/agent/approval.ts",
-    "old": "if (!raw || typeof raw !== \"object\" || Array.isArray(raw)) return {};",
-    "new": "if (!raw || typeof raw !== \"object\") return {};"
+    "old": "export function healPerToolMap(raw: unknown): Record<string, ApprovalPolicy> {\n  if (!raw || typeof raw !== \"object\" || Array.isArray(raw)) return {};",
+    "new": "export function healPerToolMap(raw: unknown): Record<string, ApprovalPolicy> {\n  if (!raw || typeof raw !== \"object\") return {};"
   },
   {
     "id": "APPR-deny-plugins-folder-reason",

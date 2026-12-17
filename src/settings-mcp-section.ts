@@ -1,7 +1,7 @@
 import { slugifyPluginName } from "./plugins/manifest";
 import { type App, type ButtonComponent, Notice, Platform, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import type { AgenticChatHost } from "./plugin-host";
-import { type ApprovalPolicy, clearMcpPerToolApprovals, setPerToolApproval } from "./agent/approval";
+import { type ApprovalPolicy, clearMcpPerToolApprovals, getMcpPerToolApproval, setMcpPerToolApproval } from "./agent/approval";
 import { createMcpFetcher } from "./mcp/fetcher";
 import {
   DEFAULT_MCP_OAUTH_REDIRECT_URI,
@@ -517,9 +517,9 @@ export class McpSettingsSection {
               .addOption("allow", "Allow")
               .addOption("ask", "Ask")
               .addOption("deny", "Deny")
-              .setValue(settings.approval.perTool[localName] ?? "default")
+              .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? settings.approval.perTool[localName] ?? "default")
               .onChange(async (value) => {
-                setPerToolApproval(settings.approval, localName, value as ApprovalPolicy | "default");
+                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", localName);
                 await this.host.save();
               }),
           );
