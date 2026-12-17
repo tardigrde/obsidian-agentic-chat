@@ -3,7 +3,7 @@ import type { AgenticChatSettings } from "../settings-schema";
 import { clearMcpPerToolApprovals } from "../agent/approval";
 import { createMcpServerState } from "../mcp/settings";
 import { pruneMcpState } from "../mcp/server-state";
-import { pluginMcpIdPrefix, pluginMcpServerId, type LoadedPlugin } from "./loader";
+import { pluginMcpServerId, type LoadedPlugin } from "./loader";
 import type { McpServerSettings } from "../mcp/settings";
 
 /**
@@ -16,18 +16,19 @@ import type { McpServerSettings } from "../mcp/settings";
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
 export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
   const aliveIds = new Set<string>();
-  const unknownPrefixes: string[] = [];
+  const unknownOwners = new Set<string>();
   for (const plugin of plugins) {
     for (const server of plugin.mcpServers) aliveIds.add(server.id);
     // A present package whose manifest or mcp.json cannot be read may own saved
     // server ids. Keep its exact declared ids when mcp.json still lists them;
-    // otherwise keep only ids under its own prefix, so a gone package still prunes.
+    // otherwise keep only ids whose state names this plugin as owner, so a gone
+    // package with a similar slug still prunes.
     if ((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false) {
       const ownerName = plugin.manifestName ?? plugin.name;
       if (plugin.ownedMcpIds) {
         for (const id of plugin.ownedMcpIds) aliveIds.add(id);
       } else {
-        unknownPrefixes.push(pluginMcpIdPrefix(ownerName));
+        unknownOwners.add(ownerName);
       }
       continue;
     }
@@ -36,7 +37,10 @@ export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins
       aliveIds.add(pluginMcpServerId(plugin.name, entry.key));
     }
   }
-  let mutated = pruneMcpState(settings, aliveIds, (id) => unknownPrefixes.some((prefix) => id.startsWith(prefix)));
+  let mutated = pruneMcpState(settings, aliveIds, (id) => {
+    const owner = settings.plugins.mcpState[id]?.pluginName;
+    return owner !== undefined && unknownOwners.has(owner);
+  });
   const aliveNames = new Set(plugins.map((p) => p.name));
   for (const name of Object.keys(settings.plugins.enabled)) {
     if (!aliveNames.has(name)) {
@@ -80,7 +84,10 @@ export function recordImportedMcpState(
     const id = pluginMcpServerId(pluginName, entry.key);
     if (!settings.plugins.mcpState[id]) {
       const authType = isComposioServer(pluginName, entry.url) ? "oauth" : "none";
-      settings.plugins.mcpState[id] = createMcpServerState(id, { enabled: false, authType, lastUrl: entry.url });
+      settings.plugins.mcpState[id] = createMcpServerState(id, { enabled: false, authType, lastUrl: entry.url, pluginName });
+      mutated = true;
+    } else if (!settings.plugins.mcpState[id].pluginName) {
+      settings.plugins.mcpState[id].pluginName = pluginName;
       mutated = true;
     }
   }
@@ -92,19 +99,25 @@ export function recordImportedMcpState(
  * generator is an explicit opt-in, unlike imported servers, which start
  * disabled.
  */
-export function enableGeneratedMcpServer(settings: AgenticChatSettings, server: McpServerSettings): void {
+export function enableGeneratedMcpServer(
+  settings: AgenticChatSettings,
+  server: McpServerSettings,
+  pluginName?: string,
+): void {
   // A new endpoint under a known id loses the old one's auth and allows first.
   reconcileMovedMcpServers(settings, [server]);
   const existingState = settings.plugins.mcpState[server.id];
   if (existingState) {
     existingState.enabled = true;
     existingState.lastUrl = server.url;
+    if (pluginName && !existingState.pluginName) existingState.pluginName = pluginName;
     return;
   }
   settings.plugins.mcpState[server.id] = createMcpServerState(server.id, {
     enabled: true,
     approval: server.approval,
     lastUrl: server.url,
+    ...(pluginName ? { pluginName } : {}),
   });
 }
 

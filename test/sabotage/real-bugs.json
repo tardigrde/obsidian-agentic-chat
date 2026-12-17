@@ -1165,8 +1165,8 @@
     "claim": "NONE",
     "bug": "A broken package keeps state of a gone package whose id shares its name prefix (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "      if (plugin.ownedMcpIds) {\n",
-    "new": "      if (false) {\n",
+    "old": "    return owner !== undefined && unknownOwners.has(owner);\n",
+    "new": "    return owner !== undefined;\n",
     "fix": "G8b review (A05-M6)"
   },
   {

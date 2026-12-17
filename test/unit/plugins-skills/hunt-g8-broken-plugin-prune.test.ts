@@ -22,6 +22,7 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     const id = pluginMcpServerId("broken-pkg", "files");
     settings.plugins.mcpState[id] = {
       id,
+      pluginName: "broken-pkg",
       enabled: true,
       approval: "deny",
       authType: "none",
@@ -53,6 +54,7 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     const id = pluginMcpServerId("broken-pkg", "files");
     settings.plugins.mcpState[id] = {
       id,
+      pluginName: "broken-pkg",
       enabled: true,
       approval: "deny",
       lastUrl: "https://mcp.example.com/mcp",
@@ -88,6 +90,7 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     const id = pluginMcpServerId("pkg", "files");
     settings.plugins.mcpState[id] = {
       id,
+      pluginName: "pkg",
       enabled: true,
       approval: "deny",
       lastUrl: "https://mcp.example.com/mcp",
@@ -119,6 +122,7 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     const id = pluginMcpServerId("pkg", "files");
     settings.plugins.mcpState[id] = {
       id,
+      pluginName: "pkg",
       enabled: true,
       approval: "deny",
       lastUrl: "https://mcp.example.com/mcp",
@@ -181,8 +185,8 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     };
     const brokenId = pluginMcpServerId("broken-pkg", "files");
     const goneId = pluginMcpServerId("gone-pkg", "files");
-    settings.plugins.mcpState[brokenId] = { id: brokenId, enabled: true, approval: "deny" } as never;
-    settings.plugins.mcpState[goneId] = { id: goneId, enabled: true, approval: "allow" } as never;
+    settings.plugins.mcpState[brokenId] = { id: brokenId, pluginName: "broken-pkg", enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[goneId] = { id: goneId, pluginName: "gone-pkg", enabled: true, approval: "allow" } as never;
     settings.approval.perTool[`mcp__${brokenId}__write`] = "deny";
     settings.approval.perTool[`mcp__${goneId}__write`] = "allow";
     const broken = {
@@ -251,11 +255,44 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     const ownId = pluginMcpServerId("a", "files");
     const goneId = pluginMcpServerId("a_b", "files");
     expect(goneId.startsWith("plugin_a_")).toBe(true);
-    settings.plugins.mcpState[ownId] = { id: ownId, enabled: true, approval: "deny" } as never;
-    settings.plugins.mcpState[goneId] = { id: goneId, enabled: true, approval: "allow" } as never;
+    settings.plugins.mcpState[ownId] = { id: ownId, pluginName: "a", enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[goneId] = { id: goneId, pluginName: "a_b", enabled: true, approval: "allow" } as never;
     settings.approval.perTool[`mcp__${ownId}__write`] = "deny";
     settings.approval.perTool[`mcp__${goneId}__write`] = "allow";
     const plugins = await loadBrokenPackage("a", "a");
+    pruneOrphanPluginSettings(settings, plugins);
+    expect(settings.plugins.mcpState[ownId]).toBeDefined();
+    expect(settings.approval.perTool[`mcp__${ownId}__write`]).toBe("deny");
+    expect(settings.plugins.mcpState[goneId]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${goneId}__write`]).toBeUndefined();
+  });
+
+  it("A12-M2: an unreadable mcp.json keeps only ids whose state names the broken package as owner", async () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
+    };
+    const ownId = pluginMcpServerId("a", "files");
+    const goneId = pluginMcpServerId("a_b", "files");
+    expect(goneId.startsWith("plugin_a_")).toBe(true);
+    settings.plugins.mcpState[ownId] = { id: ownId, pluginName: "a", enabled: true, approval: "deny" } as never;
+    settings.plugins.mcpState[goneId] = { id: goneId, pluginName: "a_b", enabled: true, approval: "allow" } as never;
+    settings.approval.perTool[`mcp__${ownId}__write`] = "deny";
+    settings.approval.perTool[`mcp__${goneId}__write`] = "allow";
+    const app = new FakeApp();
+    await app.vault.createFolder(".agentic-plugins");
+    await app.vault.createFolder(".agentic-plugins/a");
+    await app.vault.create(
+      ".agentic-plugins/a/plugin.json",
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        name: "a",
+        version: "1.0.0",
+      }),
+    );
+    await app.vault.create(".agentic-plugins/a/mcp.json", "{ not json");
+    const plugins = await loadPlugins(app as unknown as App);
     pruneOrphanPluginSettings(settings, plugins);
     expect(settings.plugins.mcpState[ownId]).toBeDefined();
     expect(settings.approval.perTool[`mcp__${ownId}__write`]).toBe("deny");

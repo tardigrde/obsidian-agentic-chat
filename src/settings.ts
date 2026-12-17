@@ -296,15 +296,21 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     // Server shape lives in plugin packages; only client state is settings-owned.
     const pluginServers = plugins.flatMap((plugin) => plugin.mcpServers);
     let mutated = false;
-    for (const server of pluginServers) {
-      const existing = this.plugin.settings.plugins.mcpState[server.id];
-      if (!existing) {
-        this.plugin.settings.plugins.mcpState[server.id] = createMcpServerState(server.id, {
-          enabled: server.enabled,
-          approval: server.approval,
-          lastUrl: server.url,
-        });
-        mutated = true;
+    for (const plugin of plugins) {
+      for (const server of plugin.mcpServers) {
+        const existing = this.plugin.settings.plugins.mcpState[server.id];
+        if (!existing) {
+          this.plugin.settings.plugins.mcpState[server.id] = createMcpServerState(server.id, {
+            enabled: server.enabled,
+            approval: server.approval,
+            lastUrl: server.url,
+            pluginName: plugin.name,
+          });
+          mutated = true;
+        } else if (!existing.pluginName) {
+          existing.pluginName = plugin.name;
+          mutated = true;
+        }
       }
     }
     mutated = reconcileMovedMcpServers(this.plugin.settings, pluginServers) || mutated;

@@ -333,10 +333,6 @@ export function pluginMcpServerId(pluginName: string, entryKey: string): string 
   return `${pluginIdSlug(raw)}_${stableIdHash(raw)}`;
 }
 
-/** The readable start of every server id of one package, hash suffix excluded. */
-export function pluginMcpIdPrefix(pluginName: string): string {
-  return `${pluginIdSlug(`plugin:${pluginName}:`)}_`;
-}
 
 function pluginIdSlug(raw: string): string {
   return trimEdges(

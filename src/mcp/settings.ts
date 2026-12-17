@@ -73,6 +73,8 @@ export interface McpServerSettings extends McpServerOwnedFields {
 export interface McpServerState extends McpServerOwnedFields {
   /** Last known URL for change detection — cleared auth if mcp.json moves host. */
   lastUrl?: string;
+  /** Full plugin name that owns this state, so a broken package keeps only its own ids. */
+  pluginName?: string;
 }
 
 export interface McpKnownToolSettings {
@@ -251,6 +253,7 @@ export function healMcpServerState(
       pending: "trim",
     }),
     ...(typeof record?.lastUrl === "string" && record.lastUrl.trim() ? { lastUrl: record.lastUrl.trim() } : {}),
+    ...(typeof record?.pluginName === "string" && record.pluginName.trim() ? { pluginName: record.pluginName } : {}),
   };
   // Keys a newer 1.x wrote are kept, so a downgrade and a save lose nothing.
   // Known keys (healed above, even when absent) and legacy spellings are not.
@@ -262,6 +265,7 @@ export function healMcpServerState(
 const MCP_STATE_KEYS: ReadonlySet<string> = new Set([
   "enabled", "approval", "authType", "authHeaderName", "authHeaderValueSecretId", "authHeaderValue", "oauth", "knownTools",
   "enabledTools", "disabledTools", "enabled_tools", "disabled_tools", "pendingOAuthChallenge", "pendingOAuthResourceUrl", "lastUrl",
+  "pluginName",
 ]);
 
 export function createMcpServerState(id: string, overrides: Partial<McpServerState> = {}): McpServerState {
@@ -275,6 +279,7 @@ export function createMcpServerState(id: string, overrides: Partial<McpServerSta
       pending: "trim",
     }),
     ...(typeof overrides.lastUrl === "string" && overrides.lastUrl.trim() ? { lastUrl: overrides.lastUrl.trim() } : {}),
+    ...(typeof overrides.pluginName === "string" && overrides.pluginName.trim() ? { pluginName: overrides.pluginName } : {}),
   };
 }
 
