@@ -1168,6 +1168,19 @@ describe("canonical NFC paths", () => {
     expect(again.text).toContain("gamma");
   });
 
+  it("edit via the NFD spelling invalidates the memo entry under the canonical key", async () => {
+    const fake = new FakeApp();
+    await fake.vault.create(nfc, "alpha\nbeta\n");
+    const memo = new ReadMemo();
+    const tools = fakeVaultTools(fake, memo);
+    await run(tools.read!, { path: nfc });
+    const mtime = (fake.vault.getAbstractFileByPath(nfc) as TFile).stat?.mtime ?? 0;
+    expect(memo.has({ path: nfc }, mtime)).toBe(true);
+    await run(tools.edit!, { path: nfd, edits: [{ oldText: "alpha", newText: "gamma" }] });
+    // The invalidated key is the one the read memo stored: the file's own path.
+    expect(memo.has({ path: nfc }, mtime)).toBe(false);
+  });
+
   it("read of the old path after a rename via the NFD spelling is not found, not a ghost pointer", async () => {
     const fake = new FakeApp();
     await fake.vault.create(nfc, "alpha\nbeta\n");
