@@ -128,6 +128,10 @@ export class FakeVault {
     return entry.content;
   }
 
+  async read(file: TFile): Promise<string> {
+    return this.cachedRead(file);
+  }
+
   async create(path: string, content: string): Promise<TFile> {
     if (this.files.has(path)) throw new Error(`File already exists: ${path}`);
     const file = new TFile();
@@ -142,6 +146,16 @@ export class FakeVault {
     parent.children.push(file);
     this.files.set(path, { file, content });
     return file;
+  }
+
+  /** Obsidian `Vault.rename`: moves the file without link prompts/updates. */
+  async rename(file: TFile, newPath: string): Promise<void> {
+    const entry = this.files.get(file.path);
+    if (!entry) throw new Error(`File not found: ${file.path}`);
+    if (this.files.has(newPath) || this.folders.has(newPath)) {
+      throw new Error(`Destination already exists: ${newPath}`);
+    }
+    this.renameFileEntries(file.path, newPath);
   }
 
   async modify(file: TFile, content: string): Promise<void> {

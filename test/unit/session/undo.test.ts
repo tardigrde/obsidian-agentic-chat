@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
 import { TFile, TFolder } from "obsidian";
 import { applyUndo, captureUndo } from "../../../src/agent/undo";
+import { sha256Hex } from "../../../src/utils/sha256";
 import { FakeApp } from "../../helpers/fake-vault";
 
 /** Tiny in-memory vault backing the undo capture/apply round-trips. */
@@ -70,7 +71,7 @@ describe("captureUndo + applyUndo", () => {
   it("reverts a write that created a new file by removing it", async () => {
     const { app, files } = makeApp();
     const entry = await captureUndo(app, "write", { path: "n.md", content: "hi" });
-    expect(entry).toEqual({ kind: "content", path: "n.md", before: null });
+    expect(entry).toEqual({ kind: "content", path: "n.md", before: null, after: { kind: "body", sha256: sha256Hex("hi"), length: 2 } });
     files.set("n.md", "hi");
     await applyUndo(app, entry!);
     expect(files.has("n.md")).toBe(false);
@@ -176,12 +177,41 @@ describe("captureUndo + applyUndo", () => {
       path: nfc.normalize("NFD"),
       edits: [{ oldText: "original", newText: "x" }],
     });
-    expect(entry).toMatchObject({ kind: "content", before: "original-body" });
+    // The after body is the applied edit ("x-body"), not the body before it.
+    expect(entry).toMatchObject({ kind: "content", before: "original-body", after: { kind: "body", sha256: sha256Hex("x-body"), length: 6 } });
   });
 
   it("never throws on capture failure", async () => {
     const broken = { vault: {} } as unknown as App;
     expect(await captureUndo(broken, "write", { path: "n.md", content: "x" })).toBeNull();
+  });
+
+  it("refuses a created file edited while it is moved aside for removal", async () => {
+    const { app, files } = makeApp();
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "agent");
+    const fileManager = app.fileManager as unknown as {
+      renameFile: (file: TFile, newPath: string) => Promise<void>;
+    };
+    const original = fileManager.renameFile;
+    fileManager.renameFile = async (file, newPath) => {
+      await original(file, newPath);
+      if (newPath !== "n.md") files.set(newPath, "user edit races the move");
+    };
+
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/changed after the agent's change/);
+    expect(files.get("n.md")).toBe("user edit races the move");
+    expect([...files.keys()]).toEqual(["n.md"]);
+  });
+
+  it("refuses to undo a large body whose digest is skipped (fail closed)", async () => {
+    const { app, files } = makeApp();
+    const big = "x".repeat(600_000);
+    const entry = await captureUndo(app, "write", { path: "big.md", content: big });
+    expect(entry).toMatchObject({ kind: "content", after: { kind: "unknown" } });
+    files.set("big.md", big);
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/could not be checked/);
+    expect(files.get("big.md")).toBe(big);
   });
 
 });
