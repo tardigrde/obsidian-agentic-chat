@@ -28,6 +28,7 @@
     "DELETE-default-recursive",
     "DELETE-guard-private",
     "DELETE-index-empty-folder-bypasses-guard",
+    "DELETE-inspection-error-swallowed-by-path",
     "DOWNLOAD-import-timeout",
     "EDIT-batch-overlap-by-one",
     "EDIT-mixed-batch-execute-partial-write",

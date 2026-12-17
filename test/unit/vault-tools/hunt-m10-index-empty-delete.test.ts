@@ -106,4 +106,40 @@ describe("hunt M10: index-empty folder with disk-only contents", () => {
     release();
     await expect(pending).rejects.toThrow(/abort/i);
   });
+
+  it("A05-M10: an inspection error is not swallowed just because the path contains 'not found'", async () => {
+    const folder = new TFolder();
+    folder.path = "Not Found";
+    folder.name = "Not Found";
+    folder.children = [];
+    const trashed: string[] = [];
+    let listCalls = 0;
+    const app = {
+      vault: {
+        getAbstractFileByPath: (path: string) => (path === "Not Found" ? folder : null),
+        getFileByPath: () => null,
+        getFiles: () => [],
+        getAllLoadedFiles: () => [folder],
+        adapter: {
+          exists: async () => true,
+          stat: async () => ({ type: "folder" }),
+          list: async () => {
+            listCalls += 1;
+            // The tree guard lists once cleanly; the delete-time inspection fails.
+            if (listCalls === 1) return { folders: [], files: [] };
+            throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+          },
+        },
+      },
+      fileManager: {
+        trashFile: async (entry: { path: string }) => {
+          trashed.push(entry.path);
+          throw new Error("must not delete");
+        },
+      },
+    } as unknown as App;
+    const del = createVaultTools(app, () => false, new ReadMemo()).find((tool) => tool.name === "delete");
+    await expect(del!.execute("call-1", { path: "Not Found" } as never)).rejects.toThrow(/unable to inspect/i);
+    expect(trashed).toEqual([]);
+  });
 });

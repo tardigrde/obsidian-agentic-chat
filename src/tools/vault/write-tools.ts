@@ -338,7 +338,14 @@ async function deleteIndexedEntry(
         onDisk = await inspectAdapterTarget(app.vault.adapter, entry.path);
       } catch (error) {
         // A folder the disk no longer has is still deletable through the vault index.
-        if (!/not found/i.test(errorMessage(error))) throw error;
+        // Confirm the absence: an inspection error can itself mention "not found" via the path.
+        let missing: boolean;
+        try {
+          missing = !(await app.vault.adapter.exists(entry.path));
+        } catch {
+          missing = false;
+        }
+        if (!missing) throw error;
       }
     }
     throwIfAborted(signal); // Stop during the inspection wins over the refusal below

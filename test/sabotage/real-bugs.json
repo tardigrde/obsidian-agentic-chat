@@ -1096,5 +1096,14 @@
     "old": "          return target.isFolder && target.childCount > 0 ? folderNotEmpty(indexed.path, target.childCount) : null;\n",
     "new": "          return null;\n",
     "fix": "G6c folder delete guard (A05-M10)"
+  },
+  {
+    "id": "DELETE-inspection-error-swallowed-by-path",
+    "claim": "NONE",
+    "bug": "A failed folder inspection is treated as a missing folder when the path contains \"not found\" (A05-M10).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "        if (!missing) throw error;\n",
+    "new": "        if (!/not found/i.test(errorMessage(error))) throw error;\n",
+    "fix": "G6c folder delete guard (A05-M10)"
   }
 ]
