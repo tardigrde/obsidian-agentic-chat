@@ -5,6 +5,7 @@ import { DEFAULT_MCP_HTTP_TIMEOUT_MS, fetchWithMcpTimeout } from "./http";
 import { probeProtectedResourceMetadataUrl } from "./oauth/discovery";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
 import { isPrivateNetworkHost, mcpUrlProblem } from "../utils/host-policy";
+import { withAbortSignal } from "../utils/async";
 import {
   McpJsonRpcError,
   McpSseResponseIncompleteError,
@@ -538,36 +539,36 @@ export class McpHttpClient {
       headers.Authorization = assertValidHttpHeaderValue(bearerAuthorizationHeader(this.server.authHeaderValue));
     }
     if (this.server.authType === "oauth") {
-      if (shouldRefreshMcpOAuthToken(this.server)) {
-        const before = oauthTokenStateKey(this.server);
-        const refreshed = await refreshMcpOAuthToken(
-          this.server,
-          this.fetcher,
-          signal,
-          Date.now,
-          this.requestTimeoutMs,
-        );
-        if (refreshed || before !== oauthTokenStateKey(this.server)) await this.onServerChanged?.(this.server);
-      }
+      if (shouldRefreshMcpOAuthToken(this.server)) await this.runOAuthRefresh("proactive", signal);
       if (this.server.oauth.accessToken) {
         headers.Authorization = assertValidHttpHeaderValue(`Bearer ${this.server.oauth.accessToken}`);
       }
     }
   }
 
+  /** One shared refresh saved even when the caller stops (A11-M8): never pass
+   * the caller's signal into the token request. A proactive refresh keeps the
+   * session id; only a rejected request resets it. */
+  private async runOAuthRefresh(kind: "proactive" | "unauthorized" | "scope", signal: AbortSignal | undefined, requestedScope?: string): Promise<boolean> {
+    const before = oauthTokenStateKey(this.server);
+    const refresh = refreshMcpOAuthToken(this.server, this.fetcher, undefined, Date.now, this.requestTimeoutMs, requestedScope);
+    const shared = refresh.then(async (refreshed) => {
+      if (kind === "proactive") {
+        if (refreshed || before !== oauthTokenStateKey(this.server)) await this.onServerChanged?.(this.server);
+        return refreshed;
+      }
+      if (!refreshed) return false;
+      this.resetSession();
+      await this.onServerChanged?.(this.server);
+      return true;
+    });
+    void shared.catch(() => undefined); // an aborted caller still leaves the chain running
+    return withAbortSignal(shared, signal);
+  }
+
   private async refreshOAuthAfterUnauthorized(signal?: AbortSignal): Promise<boolean> {
     if (this.server.authType !== "oauth") return false;
-    const refreshed = await refreshMcpOAuthToken(
-      this.server,
-      this.fetcher,
-      signal,
-      Date.now,
-      this.requestTimeoutMs,
-    );
-    if (!refreshed) return false;
-    this.resetSession();
-    await this.onServerChanged?.(this.server);
-    return true;
+    return this.runOAuthRefresh("unauthorized", signal);
   }
 
   private async refreshOAuthForRequiredScope(challenge: string, signal?: AbortSignal): Promise<boolean> {
@@ -575,18 +576,7 @@ export class McpHttpClient {
     const params = challenge ? parseWwwAuthenticate(challenge) : {};
     const requiredScope = params.scope?.trim();
     if (!requiredScope || !/insufficient_scope/i.test(params.error ?? "")) return false;
-    const refreshed = await refreshMcpOAuthToken(
-      this.server,
-      this.fetcher,
-      signal,
-      Date.now,
-      this.requestTimeoutMs,
-      requiredScope,
-    );
-    if (!refreshed) return false;
-    this.resetSession();
-    await this.onServerChanged?.(this.server);
-    return true;
+    return this.runOAuthRefresh("scope", signal, requiredScope);
   }
 
   private oauthAuthenticationMessage(challenge: string): string {
@@ -654,3 +644,4 @@ function isProtocolVersionRejection(error: unknown): boolean {
   if (error.code === -32602 && /protocol|version/.test(message)) return true;
   return /protocol\s*version|unsupported.*version|unsupported.*protocol/.test(message);
 }
+
