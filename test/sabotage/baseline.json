@@ -45,6 +45,7 @@
     "MCP-http400-protocol-fallback",
     "MCP-loopback-prefix",
     "MCP-move-compares-raw-url",
+    "MCP-move-ignores-query",
     "MCP-move-keeps-old-allow-rows",
     "MCP-move-not-reconciled-at-load",
     "MCP-oauth-callback-path",

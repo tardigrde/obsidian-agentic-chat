@@ -19,9 +19,10 @@ export function mcpCredentialResourceState(value: string): { kind: "placeholder"
     const loopbackHttp = parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
     if (parsed.protocol !== "https:" && !loopbackHttp) return { kind: "invalid" };
     parsed.hash = "";
-    parsed.search = "";
+    // A trailing slash on the path is formatting; the query is part of the identity.
     if (parsed.pathname === "/") parsed.pathname = "";
-    return { kind: "resource", value: parsed.toString().replace(/\/$/, "") };
+    else if (parsed.pathname.endsWith("/")) parsed.pathname = parsed.pathname.slice(0, -1);
+    return { kind: "resource", value: `${parsed.protocol}//${parsed.host}${parsed.pathname}${parsed.search}` };
   } catch {
     return { kind: "invalid" };
   }

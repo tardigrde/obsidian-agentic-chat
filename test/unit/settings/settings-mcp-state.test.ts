@@ -78,9 +78,11 @@ describe("MCP settings state helpers", () => {
     const server = createMcpServerSettings({ id: "docs" });
     expect(mcpCredentialResourceState("https://mcp.example.com/mcp?tools=a")).toEqual({
       kind: "resource",
-      value: "https://mcp.example.com/mcp",
+      value: "https://mcp.example.com/mcp?tools=a",
     });
-    expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp?tools=b")).toBe(false);
+    // The query is part of the server identity: a tenant change is a move.
+    expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp?tools=b")).toBe(true);
+    expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp")).toBe(true);
     expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp", "https://other.example.com/mcp")).toBe(true);
     // Loopback http is a supported endpoint and a real resource: a port change is a move.
     expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:4000/mcp")).toBe(true);

@@ -617,7 +617,7 @@ describe("mergeSettings — MCP", () => {
 
     expect(server.knownTools).toEqual([]);
     expect(settings.approval.perTool).toEqual({ write: "ask" });
-    expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp?tools=b")).toBe(false);
+    expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp?tools=a", "https://mcp.example.com/mcp?tools=b")).toBe(true);
     expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp", "https://other.example.com/mcp")).toBe(true);
   });
 

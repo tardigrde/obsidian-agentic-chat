@@ -12,4 +12,35 @@ describe("a moved MCP endpoint", () => {
     expect(settings.plugins.mcpState.docs.approval).toBe("ask");
     expect(settings.approval.perTool).toEqual({});
   });
+
+  it("treats a query-only change as a move and clears auth, tools, and allows", () => {
+    const record = createMcpServerState("docs", { approval: "allow", lastUrl: "https://mcp.example.com/mcp?tenant=a" });
+    record.oauth = { ...record.oauth, accessToken: "tok", refreshToken: "ref", expiresAt: Date.now() + 3_600_000 };
+    record.authHeaderValue = "secret";
+    record.knownTools = [{ name: "search", localName: "mcp__docs__search", title: "Search", readOnlyHint: false }];
+    const settings = {
+      plugins: { mcpState: { docs: record } },
+      approval: { perTool: { mcp__docs__search: "allow" as const } },
+    };
+    expect(reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://mcp.example.com/mcp?tenant=b" }])).toBe(true);
+    expect(record.approval).toBe("ask");
+    expect(record.oauth.accessToken).toBe("");
+    expect(record.oauth.refreshToken).toBe("");
+    expect(record.authHeaderValue).toBe("");
+    expect(record.knownTools).toEqual([]);
+    expect(settings.approval.perTool).toEqual({});
+  });
+
+  it("keeps auth and allows when the query is unchanged", () => {
+    const record = createMcpServerState("docs", { approval: "allow", lastUrl: "https://mcp.example.com/mcp?tenant=a" });
+    record.oauth = { ...record.oauth, accessToken: "tok", refreshToken: "ref", expiresAt: Date.now() + 3_600_000 };
+    const settings = {
+      plugins: { mcpState: { docs: record } },
+      approval: { perTool: { mcp__docs__search: "allow" as const } },
+    };
+    reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://MCP.example.com:443/mcp/?tenant=a" }]);
+    expect(record.approval).toBe("allow");
+    expect(record.oauth.accessToken).toBe("tok");
+    expect(settings.approval.perTool).toEqual({ mcp__docs__search: "allow" });
+  });
 });
