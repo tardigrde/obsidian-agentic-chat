@@ -24,7 +24,7 @@ export interface AgentPromptTurnRuntimeOptions {
    * saved transcript was compacted but the live one could not follow, so the
    * turn must not run on it.
    */
-  maybeCompact: () => Promise<string | undefined | void>;
+  maybeCompact: (signal?: AbortSignal) => Promise<string | undefined | void>;
   /** The conversation token, sampled before turn preparation. */
   sessionToken?: () => number;
   /** Called once an accepted turn starts, after the synchronous in-flight guard. */
@@ -101,7 +101,7 @@ export class AgentPromptTurnRuntime {
         return;
       }
       if (preparation.signal.aborted) return;
-      const compactionError = await this.options.maybeCompact();
+      const compactionError = await this.options.maybeCompact(preparation.signal);
       if (preparation.signal.aborted) return;
       if (sessionToken !== undefined && this.options.sessionToken?.() !== sessionToken) {
         this.sessionChanged();
@@ -126,6 +126,8 @@ export class AgentPromptTurnRuntime {
     } finally {
       if (this.preparation === preparation) this.preparation = null;
       this.inFlight = false;
+      // Repaint after the in-flight flag clears (aborted preparation or turn end).
+      this.options.notifyChange();
       for (const resolve of this.idleWaiters.splice(0)) resolve();
     }
   }

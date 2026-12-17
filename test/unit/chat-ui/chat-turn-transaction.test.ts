@@ -20,6 +20,7 @@ interface Opts {
   blockReason?: () => string | undefined;
   armed?: boolean;
   streaming?: boolean;
+  inFlight?: boolean;
   live?: boolean;
   /** The active note the context preamble names, so the sent prompt differs from the typed text. */
   activeNote?: string | null;
@@ -38,7 +39,7 @@ function harness(opts: Opts = {}) {
   let live = opts.live ?? true;
   const service = {
     isStreaming: () => streaming,
-    isTurnInFlight: () => false,
+    isTurnInFlight: () => opts.inFlight ?? false,
     initialize: opts.initialize ?? (async () => {}),
     getSessionToken: () => 1,
     getSessionSwapState: () => "idle",
@@ -442,5 +443,12 @@ describe("ChatTurn: a Stop during preparation", () => {
     h.turn.stopActiveTurn();
     await h.turn.submit("enter");
     expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("queues the toolbar button while a turn is still preparing", async () => {
+    const h = harness({ inputValue: "queued text", inFlight: true });
+    await h.turn.submit("button");
+    expect(h.composer.queueComposerPrompt).toHaveBeenCalledTimes(1);
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
   });
 });

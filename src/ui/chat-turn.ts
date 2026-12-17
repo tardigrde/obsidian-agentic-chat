@@ -90,7 +90,8 @@ export class ChatTurn {
     if (!text) return;
 
     // One decision for Enter, the toolbar button, the queue action, and steering.
-    switch (resolveComposerAction(source, service.isStreaming())) {
+    // The toolbar button queues while a turn is still preparing, matching its chrome state.
+    switch (resolveComposerAction(source, service.isStreaming() || (source === "button" && service.isTurnInFlight()))) {
       case "queue":
         composer.queueComposerPrompt();
         return;

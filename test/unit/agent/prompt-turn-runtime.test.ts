@@ -15,6 +15,7 @@ function harness(overrides: {
   isStreaming?: boolean;
   sessionCostUsd?: number;
   refreshConfiguration?: (signal?: AbortSignal) => Promise<void>;
+  maybeCompact?: (signal?: AbortSignal) => Promise<string | undefined | void>;
   onTurnStart?: () => void;
 } = {}): Harness {
   const settings: AgenticChatSettings = {
@@ -52,9 +53,9 @@ function harness(overrides: {
     getSettings: () => settings,
     hasApiKey: () => overrides.hasApiKey ?? true,
     getSessionCostUsd: () => overrides.sessionCostUsd ?? 0,
-    maybeCompact: async () => {
+    maybeCompact: overrides.maybeCompact ?? (async () => {
       events.push("compact");
-    },
+    }),
     onTurnStart: overrides.onTurnStart,
     consumeOverrides: () => {
       events.push("consume-overrides");
@@ -82,6 +83,7 @@ describe("AgentPromptTurnRuntime", () => {
       "notify",
       "run",
       "consume-overrides",
+      "notify",
       "notify",
     ]);
   });
@@ -114,6 +116,7 @@ describe("AgentPromptTurnRuntime", () => {
       "run",
       "set-error:boom",
       "consume-overrides",
+      "notify",
       "notify",
     ]);
   });
@@ -152,6 +155,67 @@ describe("AgentPromptTurnRuntime", () => {
     expect(runs).toBe(1);
     expect(starts).toBe(1);
     expect(events.some((event) => event.startsWith("set-error-message:A turn is already starting."))).toBe(true);
+  });
+
+  it("A09-M11: Stop after refresh resolves skips compaction and the run", async () => {
+    let release!: () => void;
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const refresh = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { runtime, events } = harness({
+      refreshConfiguration: async () => {
+        started();
+        await refresh;
+      },
+    });
+
+    const pending = runtime.run(async () => {
+      events.push("run");
+    });
+    await startedPromise;
+    runtime.cancelPreparation();
+    release();
+    await pending;
+
+    expect(events).not.toContain("compact");
+    expect(events).not.toContain("run");
+    expect(events.some((event) => event.startsWith("set-error"))).toBe(false);
+    expect(runtime.isInFlight()).toBe(false);
+  });
+
+  it("A09-M11: Stop during compaction aborts its signal and skips the run", async () => {
+    let seenSignal: AbortSignal | undefined;
+    let started!: () => void;
+    let release!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { runtime, events } = harness({
+      maybeCompact: async (signal) => {
+        seenSignal = signal;
+        started();
+        await gate;
+      },
+    });
+
+    const pending = runtime.run(async () => {
+      events.push("run");
+    });
+    await startedPromise;
+    runtime.cancelPreparation();
+    expect(seenSignal?.aborted).toBe(true);
+    release();
+    await pending;
+
+    expect(events).not.toContain("run");
+    expect(runtime.isInFlight()).toBe(false);
   });
 
   it("A09-M11: Stop during preparation aborts discovery and skips compaction and the run", async () => {

@@ -48,8 +48,8 @@ The importer converts Claude (`.claude-plugin/`), Codex (`.codex-plugin/`), and
 Copilot or VS Code (`.plugin/`) packages to Agent Plugins 1.0. It drops unsupported fields (stdio transports,
 `headersHelper`, `displayName`) with warnings in the install summary. Imported
 MCP servers are **disabled by default**; check the endpoints, then enable them
-under MCP tools. A disabled server has **Test connection** but no **Refresh
-tools**; enable it to refresh its tool list.
+under MCP tools. A disabled server has **Test connection** (it does not enable the
+server) but no **Refresh tools**; enable it to refresh its tool list.
 
 Re-installing a package with the same name replaces its files, so `mcp.json`
 edits are lost; per-server settings (enabled, sign-in, approval) are kept by

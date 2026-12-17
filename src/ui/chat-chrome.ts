@@ -139,8 +139,9 @@ export class ChatChrome {
   private renderRunning(): void {
     const service = this.deps.service();
     const error = service.getError();
-    this.setRunning(service.isStreaming());
-    if (error && !service.isStreaming()) this.deps.elements.statusEl().setText("");
+    // Preparation is in flight before streaming starts: Stop/Escape must work there too.
+    this.setRunning(service.isTurnInFlight());
+    if (error && !service.isTurnInFlight()) this.deps.elements.statusEl().setText("");
   }
 
   /** The session total in the composer bar, subagents included (U4 #8). An unknown price shows `$?`, never `$0.00`. */

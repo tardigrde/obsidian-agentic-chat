@@ -259,6 +259,7 @@ export class McpSettingsSection {
             server.enabled = value;
             this.syncMcpServerToState(server);
             await this.host.save();
+            this.host.redraw();
           }),
         );
         setting.addButton((button) => {
@@ -487,9 +488,8 @@ export class McpSettingsSection {
           .setDesc(server.enabled ? "Per-tool overrides for the last discovered tools. Default follows this server's approval policy." : "Enable this server to refresh its discovered tools. Default follows this server's approval policy.")
           .setClass("agentic-chat-setting-heading-wrap")
           .setHeading();
-        // A disabled server has no Refresh tools: refreshing would enable the server.
         if (server.enabled) setting.addButton((button) => button.setButtonText("Refresh tools").onClick(async () => {
-          await this.refreshMcpKnownTools(server, button);
+          if (server.enabled) await this.refreshMcpKnownTools(server, button);
         }));
       }),
     ];

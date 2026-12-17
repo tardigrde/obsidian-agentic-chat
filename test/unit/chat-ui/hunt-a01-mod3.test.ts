@@ -423,8 +423,9 @@ describe("G3 more: refresh failure", () => {
     });
     await runtime.run(async () => {});
     expect(changed).toBeGreaterThan(0);
-    // The error is set first, so the change notice renders it.
-    expect(order).toEqual(["setError", "notifyChange"]);
+    // The error is set first, so the change notice renders it; the run's
+    // final notice repaints after the in-flight flag clears.
+    expect(order).toEqual(["setError", "notifyChange", "notifyChange"]);
     // The guard is released: the same runtime starts the next turn once the refresh works again.
     failRefresh = false;
     let ran = false;

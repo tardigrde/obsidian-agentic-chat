@@ -378,9 +378,9 @@ export class AgentService {
       getSettings: this.getSettings,
       hasApiKey: () => this.hasApiKey(),
       getSessionCostUsd: () => this.getSessionUsage().cost?.total ?? 0,
-      maybeCompact: () => this.conversationCompaction.runAutomatic(),
+      maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
       sessionToken: () => this.sessionActions.getSessionToken(),
-      onTurnStart: () => this.toolCalls.beginTurn(),
+      onTurnStart: () => { this.toolCalls.beginTurn(); this.notifyChange(); },
       consumeOverrides: () => this.turns.consumeOverrides(),
       notifyChange: () => this.notifyChange(),
     });
