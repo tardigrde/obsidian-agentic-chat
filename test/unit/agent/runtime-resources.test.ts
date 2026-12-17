@@ -17,6 +17,8 @@ import {
 import type { WebFetcher } from "../../../src/tools/web-fetch";
 import { createMcpServerSettings, createMcpServerState } from "../../../src/mcp/settings";
 import { pluginMcpServerId } from "../../../src/plugins/loader";
+import { resolveNamedToolPolicy } from "../../../src/agent/approval-policy";
+import { localMcpToolName } from "../../../src/mcp/tools";
 import { FakeApp } from "../../helpers/fake-vault";
 import { fakeAdapter, noopArtifactStore } from "../../support/fake-adapter";
 
@@ -445,7 +447,7 @@ describe("agent runtime resources", () => {
     expect(current.plugins.mcpState[serverId].approval).toBe("ask");
   });
 
-  it("skips the load-time MCP reconcile while an import backup is retained", async () => {
+  it("clears moved MCP state in memory at load but skips the save while an import backup is retained", async () => {
     const app = await seededApp();
     await app.vault.createFolder(".agentic-plugins/mcp-server");
     await app.vault.create(
@@ -474,8 +476,9 @@ describe("agent runtime resources", () => {
       saved += 1;
     }, undefined, undefined, true);
     expect(saved).toBe(0);
-    expect(current.plugins.mcpState[serverId].approval).toBe("allow");
-    expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://old.example.com/mcp");
+    expect(current.plugins.mcpState[serverId].approval).toBe("ask");
+    expect(current.plugins.mcpState[serverId].lastUrl).toBe("https://mcp.example.com/mcp");
+    expect(resolveNamedToolPolicy(localMcpToolName(serverId, "write"), "safe", current).policy).toBe("ask");
   });
 
   it("a synchronous save throw does not fail the load either", async () => {

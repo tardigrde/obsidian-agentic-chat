@@ -138,9 +138,11 @@ export async function loadAgentRuntimeResources(
   for (const plugin of plugins) {
     for (const server of plugin.mcpServers) pluginOwners.set(server.id, plugin.name);
   }
-  // Persist what a moved endpoint loses before the first approval check: the gate
-  // reads the saved state, so a stale Allow would outlive the move (A05-M4).
-  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {
+  // Clear what a moved endpoint loses before the first approval check: the gate
+  // reads this in-memory state, so a stale Allow must not outlive the move (A05-M4).
+  // A retained import backup owns its ids' saved state, so skip only that save.
+  const reconciled = reconcileMovedMcpServers(settings, pluginServers);
+  if (reconciled && !retainedImportBackup) {
     // A failed save must not fail the load: the in-memory clear already protects this session.
     await Promise.resolve()
       .then(() => onSettingsChanged?.())

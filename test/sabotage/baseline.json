@@ -70,6 +70,7 @@
     "MCP-rename-drops-per-mcp-rows",
     "MCP-rename-keeps-target-orphans",
     "MCP-repeated-cursor-junk-list",
+    "MCP-retained-backup-skips-in-memory-clear",
     "MCP-signin-not-saved-before-probe",
     "MCP-sse-plain-text-line",
     "MCP-timeout-does-not-abort",
