@@ -367,16 +367,21 @@ describe("settings MCP dynamic rows", function () {
         await plugin.saveSettings();
       }, add);
     };
-    const labels = async (): Promise<string[]> =>
-      await browser.execute(() => Array.from(document.querySelectorAll("button")).map((b) => b.innerText.trim()));
+    const cardLabels = async (): Promise<string[] | null> =>
+      await browser.execute(() => {
+        const card = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-mcp-card")).find((candidate) =>
+          candidate.querySelector(".agentic-chat-mcp-server-header")?.textContent?.includes("e2e-disabled"),
+        );
+        return card ? Array.from(card.querySelectorAll("button")).map((b) => b.innerText.trim()) : null;
+      });
     await setServer(true);
     try {
       await openAgenticChatSettings();
       await selectSettingsTab("Advanced");
-      await browser.waitUntil(async () => (await labels()).includes("Test connection"), { timeout: 5_000, timeoutMsg: "no Test connection button" });
+      await browser.waitUntil(async () => (await cardLabels())?.includes("Test connection") ?? false, { timeout: 5_000, timeoutMsg: "no Test connection button on the e2e-disabled card" });
       await openMcpAdvancedFolds();
       await waitForSetting("Tool approvals");
-      expect(await labels()).not.toContain("Refresh tools");
+      expect(await cardLabels()).not.toContain("Refresh tools");
     } finally {
       await closeAgenticChatSettings();
       await setServer(false);
