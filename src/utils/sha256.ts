@@ -96,7 +96,7 @@ export function sha256Hex(input: string): string {
 
 /** SHA-256 hex digest computed asynchronously (WebCrypto when present; no main-thread hashing). */
 export async function sha256HexAsync(input: string): Promise<string> {
-  const subtle = (globalThis as { crypto?: Crypto }).crypto?.subtle;
+  const subtle = window.crypto?.subtle;
   if (!subtle) return sha256Hex(input);
   const digest = await subtle.digest("SHA-256", encoder.encode(input));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
