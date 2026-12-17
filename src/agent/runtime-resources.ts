@@ -18,7 +18,7 @@ import { createSkillTool } from "../tools/skill-tool";
 import { createCurrentTimeTool } from "../tools/current-time-tool";
 import { createMcpFetcher } from "../mcp/fetcher";
 import { effectiveProxy } from "../network/proxy";
-import { createMcpToolsWithDiagnostics, type McpServerDiagnostic } from "../mcp/tools";
+import { createMcpToolsWithDiagnostics, mcpToolPolicyFacts, type McpServerDiagnostic } from "../mcp/tools";
 import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/settings";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -283,10 +283,9 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
   // step (#541). The gate uses the same rule; it still catches a call made
   // with a tool list from before a settings change. A call to a hidden name
   // (for example from old history) fails as "not found" before the gate.
-  const isDenied = (name: string) => isToolDenied(name, options.mode, options.settings);
-  const denied = built.filter((tool) => isDenied(tool.name)).map((tool) => tool.name);
+  const denied = built.filter((tool) => isToolDenied(tool.name, options.mode, options.settings, mcpToolPolicyFacts(tool))).map((tool) => tool.name);
   const allowed = denied.length === 0 ? built : built.filter((tool) => !denied.includes(tool.name));
-  if (isDenied(SEARCH_TOOLS_TOOL_NAME)) {
+  if (isToolDenied(SEARCH_TOOLS_TOOL_NAME, options.mode, options.settings)) {
     // No loader: a deferred tool that is not loaded yet cannot be reached, so
     // it is neither listed in the prompt catalog nor sent.
     const { active } = partitionTools(allowed, loaded);
