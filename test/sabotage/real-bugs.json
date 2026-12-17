@@ -1291,8 +1291,8 @@
     "claim": "NONE",
     "bug": "Choosing Default on an MCP tool row leaves its legacy perTool row in force (A11-M5).",
     "path": "src/agent/approval.ts",
-    "old": "    for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) {\n      clearPerToolApproval(approval, legacyLocalName);\n    }\n",
-    "new": "    if (false) for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) clearPerToolApproval(approval, legacyLocalName);\n",
+    "old": "    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
+    "new": "    if (false && legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
     "fix": "G8c review (A11-M5)"
   },
   {
@@ -1599,6 +1599,15 @@
     "path": "src/agent/approval.ts",
     "old": "      if (isApprovalPolicy(value)) defineOwnValue(healed, toolName, value);\n",
     "new": "      if (isApprovalPolicy(value)) healed[toolName] = value;\n",
+    "fix": "G8c follow-up review (A11-M5)"
+  },
+  {
+    "id": "MCP-row-hides-sibling-hint",
+    "claim": "NONE",
+    "bug": "The MCP tool row does not say when a sibling's legacy Deny/Ask applies to the family (A11-M5).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;\n",
+    "new": "  return base;\n",
     "fix": "G8c follow-up review (A11-M5)"
   }
 ]

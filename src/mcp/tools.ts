@@ -9,9 +9,12 @@ import { McpHttpClient, type McpCallToolResult, type McpToolDefinition } from ".
 import { McpError, type McpErrorCategory } from "./errors";
 import type { McpAuthType, McpKnownToolSettings, McpServerSettings, McpSettings } from "./settings";
 import { filterMcpToolsByGlobs } from "./tool-filter";
-import { MCP_TOOL_PREFIX, mcpToolPrefix, sanitizeToolPart } from "./tool-names";
+import { MCP_TOOL_PREFIX, mcpToolPrefix } from "./tool-names";
+import { localMcpToolName, localMcpToolNames, mcpKnownToolFacts } from "./known-tool-facts";
 
 export { MCP_TOOL_PREFIX, mcpToolPrefix };
+export { localMcpToolName, localMcpToolNames, mcpKnownToolFacts };
+export { mcpKnownToolFactsForLocalName, type McpKnownToolFacts } from "./known-tool-facts";
 
 const mcpPolicyFactsKey = Symbol("mcpPolicyFacts");
 
@@ -179,15 +182,6 @@ export function mcpServerIdFromToolName(toolName: string): string | undefined {
   return rest.slice(0, index);
 }
 
-export function localMcpToolName(serverId: string, remoteToolName: string): string {
-  return `${mcpToolPrefix(serverId)}${sanitizeToolPart(remoteToolName)}`;
-}
-
-export function localMcpToolNames(serverId: string, remoteToolNames: readonly string[]): string[] {
-  const usedNames = new Set<string>();
-  return remoteToolNames.map((name) => nextLocalToolName(serverId, name, usedNames));
-}
-
 async function discoverServerTools(
   server: McpServerSettings,
   clients: McpClientCache,
@@ -198,21 +192,12 @@ async function discoverServerTools(
     const client = clients.get(server);
     const remoteTools = await client.listTools(signal);
     const filtered = filterMcpToolsByGlobs(remoteTools, server.enabledTools ?? [], server.disabledTools ?? []);
-    const localNames = localMcpToolNames(server.id, filtered.map((tool) => tool.name));
-    const baseNames = filtered.map((tool) => localMcpToolName(server.id, tool.name));
-    const groups = new Map<string, number[]>();
-    for (let index = 0; index < baseNames.length; index += 1) {
-      const base = baseNames[index] ?? "";
-      groups.set(base, [...(groups.get(base) ?? []), index]);
-    }
+    const facts = filtered.map((_, index) => mcpKnownToolFacts(server.id, filtered, index));
     const tools = filtered.map((tool, index) => {
-      const base = baseNames[index] ?? localMcpToolName(server.id, tool.name);
-      const localName = localNames[index] ?? base;
-      const group = groups.get(base) ?? [index];
-      const legacyLocalNames = group.map((member) => localNames[member] ?? baseNames[member] ?? base);
-      return createMcpTool(server, clients, options, tool, localName, {
-        localNameCollides: group.length > 1,
-        legacyLocalNames,
+      const fact = facts[index];
+      return createMcpTool(server, clients, options, tool, fact.localName, {
+        localNameCollides: fact.collides,
+        legacyLocalNames: fact.legacyLocalNames,
       });
     });
     return {
@@ -465,20 +450,3 @@ function safeStringify(value: unknown): string {
 }
 
 
-function nextLocalToolName(serverId: string, remoteToolName: string, usedNames: Set<string>): string {
-  const base = localMcpToolName(serverId, remoteToolName);
-  if (!usedNames.has(base)) {
-    usedNames.add(base);
-    return base;
-  }
-  for (let index = 2; index < 100; index += 1) {
-    const candidate = `${base}_${index}`;
-    if (!usedNames.has(candidate)) {
-      usedNames.add(candidate);
-      return candidate;
-    }
-  }
-  const fallback = `${base}_${usedNames.size + 1}`;
-  usedNames.add(fallback);
-  return fallback;
-}

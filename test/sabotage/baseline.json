@@ -78,6 +78,7 @@
     "MCP-retained-backup-skips-in-memory-clear",
     "MCP-retry-uses-stale-session-snapshot",
     "MCP-row-hides-legacy-family-policy",
+    "MCP-row-hides-sibling-hint",
     "MCP-signin-not-saved-before-probe",
     "MCP-sse-plain-text-line",
     "MCP-stop-after-refresh-ignored",
