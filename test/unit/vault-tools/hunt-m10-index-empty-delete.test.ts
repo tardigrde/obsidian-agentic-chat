@@ -142,4 +142,34 @@ describe("hunt M10: index-empty folder with disk-only contents", () => {
     await expect(del!.execute("call-1", { path: "Not Found" } as never)).rejects.toThrow(/unable to inspect/i);
     expect(trashed).toEqual([]);
   });
+
+  it("A05-M10: the disk guard checks the indexed spelling, not the model's NFD spelling", async () => {
+    // The index (and the disk) hold the NFC spelling; the model supplies NFD.
+    // The guard must ask the disk under the indexed spelling — under the model's
+    // spelling the folder "does not exist" and the precheck would allow the delete.
+    const indexed = "Notes/Caf\u00e9";
+    const model = indexed.normalize("NFD");
+    expect(model).not.toBe(indexed);
+    const folder = new TFolder();
+    folder.path = indexed;
+    folder.name = indexed.split("/").pop() ?? "";
+    folder.children = [];
+    const app = {
+      vault: {
+        getAbstractFileByPath: (path: string) => (path === indexed ? folder : null),
+        getFileByPath: () => null,
+        getFiles: () => [],
+        getAllLoadedFiles: () => [folder],
+        adapter: {
+          exists: async (path: string) => path === indexed || path === `${indexed}/.hidden`,
+          stat: async () => ({ type: "folder" }),
+          list: async () => ({ folders: [], files: [`${indexed}/.hidden`] }),
+        },
+      },
+    } as unknown as App;
+    const del = createVaultTools(app, () => false, new ReadMemo()).find((tool) => tool.name === "delete");
+    const precheck = (del as unknown as { precheck?: (args: unknown) => Promise<string | null> })?.precheck;
+    const reason = await precheck?.({ path: model });
+    expect(reason ?? "").toMatch(/Folder not empty.*recursive:true/);
+  });
 });
