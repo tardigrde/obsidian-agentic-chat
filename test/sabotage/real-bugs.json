@@ -1213,5 +1213,23 @@
     "old": "    if (!(left instanceof TFile) && occupant) return undefined;\n",
     "new": "    if (false) return undefined;\n",
     "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "UNDO-process-race-overwrites",
+    "claim": "NONE",
+    "bug": "An edit that lands between the undo read and vault.process is overwritten by the captured before body (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "        if (content !== current) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "new": "",
+    "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "UNDO-unknown-created-moved-aside",
+    "claim": "NONE",
+    "bug": "A created file with an uncheckable result is moved aside before the undo refuses it (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "  if (entry.after?.kind === \"unknown\") throw new UndoRefusedError(unknownUndoMessage(entry.path));\n",
+    "new": "  if (false && entry.after?.kind === \"unknown\") throw new UndoRefusedError(unknownUndoMessage(entry.path));\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
   }
 ]

@@ -229,10 +229,35 @@ describe("captureUndo + applyUndo", () => {
 
   it("refuses an uncheckable created file before moving it aside", async () => {
     const { app, files } = makeApp({ "n.md": "mine" });
+    const moves: string[] = [];
+    const fm = app.fileManager as unknown as { renameFile: (f: TFile, p: string) => Promise<void> };
+    const original = fm.renameFile;
+    fm.renameFile = async (f, p) => {
+      moves.push(p);
+      return original(f, p);
+    };
     const entry = { kind: "content" as const, path: "n.md", before: null, after: { kind: "unknown" as const } };
     await expect(applyUndo(app, entry)).rejects.toThrow(/could not be checked/);
+    expect(moves).toEqual([]);
+    expect(files.has("n.md.undo-0")).toBe(false);
     expect([...files.keys()]).toEqual(["n.md"]);
     expect(files.get("n.md")).toBe("mine");
+  });
+
+  it("refuses an edit that lands between the undo read and the atomic process", async () => {
+    const { app, files } = makeApp({ "n.md": "old" });
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "agent");
+    const vault = app.vault as unknown as {
+      process: (file: TFile, fn: (content: string) => string) => Promise<string>;
+    };
+    const originalProcess = vault.process;
+    vault.process = async (file, fn) => {
+      files.set(file.path, "raced edit");
+      return originalProcess(file, fn);
+    };
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/changed after the agent's change/);
+    expect(files.get("n.md")).toBe("raced edit");
   });
 
   it("moves a created file back when the move call fails after renaming", async () => {
