@@ -1111,7 +1111,7 @@
     "claim": "NONE",
     "bug": "undo overwrites edits the user made after the agent's change (A03-M1, A08-M5).",
     "path": "src/agent/undo.ts",
-    "old": "  if (body.length !== entry.after.length || sha256Hex(body) !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "old": "  if (body.length !== entry.after.length || (await sha256HexAsync(body)) !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
     "new": "",
     "fix": "G6b undo after an edit (A03-M1)"
   },
@@ -1136,10 +1136,10 @@
   {
     "id": "UNDO-large-body-hashes-anyway",
     "claim": "NONE",
-    "bug": "a large note hashes its whole body synchronously instead of failing closed as unknown (A03-M1).",
+    "bug": "A large note's undo is refused as uncheckable instead of comparing its body (A03-M1 follow-up).",
     "path": "src/agent/undo.ts",
-    "old": "  if (body.length > MAX_UNDO_DIGEST_CHARS) return { kind: \"unknown\" };\n",
-    "new": "",
+    "old": "  return { kind: \"body\", sha256: await sha256HexAsync(body), length: body.length };\n",
+    "new": "  if (body.length > 128 * 1024) return { kind: \"unknown\" };\n  return { kind: \"body\", sha256: await sha256HexAsync(body), length: body.length };\n",
     "fix": "G6b review fixes (A03-M1)"
   },
   {
@@ -1186,5 +1186,14 @@
     "old": "  if (raw.trim()) store.setSecret(secretId, raw.trim());\n  else store.deleteSecret(secretId);\n",
     "new": "  store.setSecret(secretId, raw.trim());\n",
     "fix": "G8d OAuth and secrets (A09-M10)"
+  },
+  {
+    "id": "UNDO-move-failure-strands-file",
+    "claim": "NONE",
+    "bug": "A created-file undo whose rename fails after moving leaves the note at the temporary path (A03-M1 follow-up).",
+    "path": "src/agent/undo.ts",
+    "old": "    const left = await restoreMovedFile(app, tempPath, entry.path);\n    throw left ? strandedUndoError(error, entry.path, left) : error;\n  }\n  const moved = findVaultEntry(app, tempPath);\n",
+    "new": "    throw error;\n  }\n  const moved = findVaultEntry(app, tempPath);\n",
+    "fix": "G6b undo follow-up (A03-M1)"
   }
 ]

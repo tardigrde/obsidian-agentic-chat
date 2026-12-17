@@ -305,6 +305,7 @@
     "UNDO-created-trash-read-then-trash-race",
     "UNDO-failed-call",
     "UNDO-large-body-hashes-anyway",
+    "UNDO-move-failure-strands-file",
     "UNDO-refused-entry-blocks-earlier",
     "UNDO-rename-clobbers-new-file",
     "VAULT-577-unindexed-write-no-precheck",

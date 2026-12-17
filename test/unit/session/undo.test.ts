@@ -204,14 +204,60 @@ describe("captureUndo + applyUndo", () => {
     expect([...files.keys()]).toEqual(["n.md"]);
   });
 
-  it("refuses to undo a large body whose digest is skipped (fail closed)", async () => {
+  it("undoes a large body unchanged and refuses when it changed after the agent", async () => {
     const { app, files } = makeApp();
     const big = "x".repeat(600_000);
     const entry = await captureUndo(app, "write", { path: "big.md", content: big });
-    expect(entry).toMatchObject({ kind: "content", after: { kind: "unknown" } });
+    expect(entry).toMatchObject({ kind: "content", after: { kind: "body", length: big.length } });
     files.set("big.md", big);
-    await expect(applyUndo(app, entry!)).rejects.toThrow(/could not be checked/);
-    expect(files.get("big.md")).toBe(big);
+    expect(await applyUndo(app, entry!)).toContain("Removed big.md");
+    expect(files.has("big.md")).toBe(false);
+
+    const second = await captureUndo(app, "write", { path: "big.md", content: big });
+    files.set("big.md", `${big}!`);
+    await expect(applyUndo(app, second!)).rejects.toThrow(/changed after the agent's change/);
+    expect(files.get("big.md")).toBe(`${big}!`);
+  });
+
+  it("refuses an uncheckable created file before moving it aside", async () => {
+    const { app, files } = makeApp({ "n.md": "mine" });
+    const entry = { kind: "content" as const, path: "n.md", before: null, after: { kind: "unknown" as const } };
+    await expect(applyUndo(app, entry)).rejects.toThrow(/could not be checked/);
+    expect([...files.keys()]).toEqual(["n.md"]);
+    expect(files.get("n.md")).toBe("mine");
+  });
+
+  it("moves a created file back when the move call fails after renaming", async () => {
+    const { app, files } = makeApp();
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "agent");
+    const renameFile = app.fileManager.renameFile;
+    app.fileManager.renameFile = async (file: TFile, newPath: string) => {
+      await renameFile(file, newPath);
+      throw new Error("rename failed after moving");
+    };
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/rename failed after moving/);
+    expect(files.get("n.md")).toBe("agent");
+    expect([...files.keys()]).toEqual(["n.md"]);
+  });
+
+  it("names the temporary path when the file cannot be moved back", async () => {
+    const { app, files } = makeApp();
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "agent");
+    const renameFile = app.fileManager.renameFile;
+    let calls = 0;
+    app.fileManager.renameFile = async (file: TFile, newPath: string) => {
+      calls += 1;
+      if (calls === 1) {
+        await renameFile(file, newPath);
+        throw new Error("rename failed after moving");
+      }
+      throw new Error("still locked");
+    };
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/remains at n\.md\.undo-0; move it back to n\.md/);
+    expect(files.has("n.md")).toBe(false);
+    expect(files.has("n.md.undo-0")).toBe(true);
   });
 
 });
