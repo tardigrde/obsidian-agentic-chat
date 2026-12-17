@@ -46,7 +46,7 @@ describe("A11-M11 Refresh tools", () => {
     expect(buttonLabels(server(true))).toContain("Refresh tools");
   });
 
-  it.fails("A11-M11: is not offered for a disabled server", () => {
+  it("A11-M11: is not offered for a disabled server", () => {
     expect(buttonLabels(server(false))).not.toContain("Refresh tools");
   });
 });

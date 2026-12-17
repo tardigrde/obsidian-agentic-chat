@@ -40,8 +40,14 @@ export interface AgentPromptTurnRuntimeOptions {
 export class AgentPromptTurnRuntime {
   private inFlight = false;
   private readonly idleWaiters: Array<() => void> = [];
+  private preparation: AbortController | null = null;
 
   constructor(private readonly options: AgentPromptTurnRuntimeOptions) {}
+
+  /** Stop pressed before the model run: end discovery and skip the turn. */
+  cancelPreparation(): void {
+    this.preparation?.abort();
+  }
 
   /** True from the moment a turn is accepted until its run settles. */
   isInFlight(): boolean {
@@ -72,6 +78,8 @@ export class AgentPromptTurnRuntime {
     }
     this.inFlight = true;
     this.options.onTurnStart?.();
+    const preparation = new AbortController();
+    this.preparation = preparation;
     const sessionToken = expectedSessionToken ?? this.options.sessionToken?.();
     try {
       if (
@@ -83,14 +91,18 @@ export class AgentPromptTurnRuntime {
         return;
       }
       try {
-        await this.options.conversation.refreshConfiguration();
+        await this.options.conversation.refreshConfiguration(preparation.signal);
       } catch (error) {
+        // Stop during discovery ends the turn quietly; any other failure is the turn's error.
+        if (preparation.signal.aborted) return;
         // A failed settings/skills refresh is the turn's error, not an unhandled rejection.
         this.options.errors.setError(error);
         this.options.notifyChange();
         return;
       }
+      if (preparation.signal.aborted) return;
       const compactionError = await this.options.maybeCompact();
+      if (preparation.signal.aborted) return;
       if (sessionToken !== undefined && this.options.sessionToken?.() !== sessionToken) {
         this.sessionChanged();
         return;
@@ -112,6 +124,7 @@ export class AgentPromptTurnRuntime {
         this.options.notifyChange();
       }
     } finally {
+      if (this.preparation === preparation) this.preparation = null;
       this.inFlight = false;
       for (const resolve of this.idleWaiters.splice(0)) resolve();
     }

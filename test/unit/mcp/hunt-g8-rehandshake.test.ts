@@ -20,7 +20,7 @@ function rpc(id: number, result: unknown, headers: Record<string, string> = {}):
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("M7: parallel retry after session expiry shares one handshake", () => {
-  it.fails("A11-M7: re-initializes once for two parallel calls on an expired session", async () => {
+  it("A11-M7: re-initializes once for two parallel calls on an expired session", async () => {
     let sessionCounter = 0;
     let currentSession = "";
     let initializeCount = 0;

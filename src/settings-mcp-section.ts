@@ -484,14 +484,13 @@ export class McpSettingsSection {
     const items: SettingDefinitionItem[] = [
       row("Tool approvals", (setting) => {
         setting
-          .setDesc("Per-tool overrides for the last discovered tools. Default follows this server's approval policy.")
+          .setDesc(server.enabled ? "Per-tool overrides for the last discovered tools. Default follows this server's approval policy." : "Enable this server to refresh its discovered tools. Default follows this server's approval policy.")
           .setClass("agentic-chat-setting-heading-wrap")
-          .setHeading()
-          .addButton((button) =>
-            button.setButtonText("Refresh tools").onClick(async () => {
-              await this.refreshMcpKnownTools(server, button);
-            }),
-          );
+          .setHeading();
+        // A disabled server has no Refresh tools: refreshing would enable the server.
+        if (server.enabled) setting.addButton((button) => button.setButtonText("Refresh tools").onClick(async () => {
+          await this.refreshMcpKnownTools(server, button);
+        }));
       }),
     ];
 
@@ -500,7 +499,7 @@ export class McpSettingsSection {
         block((setting) => {
           setting.settingEl.createDiv({
             cls: "setting-item-description",
-            text: "No discovered tools cached yet. Use Refresh tools, Test connection, or Authenticate & test.",
+            text: server.enabled ? "No discovered tools cached yet. Use Refresh tools, Test connection, or Authenticate & test." : "No discovered tools cached yet. Enable the server, then use Refresh tools, Test connection, or Authenticate & test.",
           });
         }),
       );

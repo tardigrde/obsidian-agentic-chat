@@ -1179,6 +1179,33 @@
     "fix": "G6b review fixes (A03-M1)"
   },
   {
+    "id": "MCP-parallel-rehandshake-loses-session",
+    "claim": "NONE",
+    "bug": "Parallel calls on an expired session: one caller resets the session first, so the second 404 is not classified as session-ended and the call fails (A11-M7).",
+    "path": "src/mcp/client.ts",
+    "old": "    if (response.status === 404 && hadSession) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);\n",
+    "new": "    if (response.status === 404 && this.sessionId) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);\n",
+    "fix": "G8e connection (A11-M7)"
+  },
+  {
+    "id": "MCP-discovery-swallows-stop",
+    "claim": "NONE",
+    "bug": "Stop during MCP discovery is swallowed as a per-server error diagnostic instead of ending preparation (A09-M11).",
+    "path": "src/mcp/tools.ts",
+    "old": "    if (signal?.aborted) throw error;\n",
+    "new": "",
+    "fix": "G8e connection (A09-M11)"
+  },
+  {
+    "id": "MCP-disabled-server-refresh-tools",
+    "claim": "NONE",
+    "bug": "A disabled MCP server still offers Refresh tools, which silently re-enables it (A11-M11).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "        if (server.enabled) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
+    "new": "        if (true) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
+    "fix": "G8e connection (A11-M11)"
+  },
+  {
     "id": "MCP-oauth-refresh-aborted-by-caller",
     "claim": "NONE",
     "bug": "Stop during a token refresh aborts the shared token request, so the rotated token is lost (A11-M8).",

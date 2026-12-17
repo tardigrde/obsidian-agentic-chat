@@ -96,7 +96,7 @@ export class AgentRuntimeResourceState {
     this.loadedTools.restoreFromMessages(messages);
   }
 
-  async reload(): Promise<AgentRuntimeResources> {
+  async reload(signal?: AbortSignal): Promise<AgentRuntimeResources> {
     // One catalog: take the PluginService cache when it holds a scan. Never call
     // its load(): that reload prunes plugin settings and saves, and the runtime
     // reloads at startup and after every invalidation.
@@ -108,6 +108,7 @@ export class AgentRuntimeResourceState {
       this.options.saveSettings,
       this.options.artifactStore,
       plugins,
+      signal,
     );
     this.reloadedAt = new Date().toISOString();
     return this.resources;

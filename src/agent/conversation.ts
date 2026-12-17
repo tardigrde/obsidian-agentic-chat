@@ -30,7 +30,7 @@ export interface ConversationSessionState {
   sessionEvents: { markPersistedMessages(messages: AgentMessage[]): void };
   sessionState: { reset(): void };
   toolCalls: { clearSessionState(): void };
-  runtimeResources: { clearSessionState(messages?: readonly AgentMessage[]): void; reload(): Promise<unknown> };
+  runtimeResources: { clearSessionState(messages?: readonly AgentMessage[]): void; reload(signal?: AbortSignal): Promise<unknown> };
 }
 
 export interface AgentConversationOptions extends ConversationSessionState {
@@ -129,9 +129,9 @@ export class AgentConversation {
    * Reload vault-backed resources, then push the current configuration onto
    * the live agent and record it in the session file.
    */
-  async refreshConfiguration(): Promise<void> {
+  async refreshConfiguration(signal?: AbortSignal): Promise<void> {
     this.requireAgent();
-    await this.options.runtimeResources.reload();
+    await this.options.runtimeResources.reload(signal);
     this.applyConfiguration();
     await this.ensureConfiguration();
   }
