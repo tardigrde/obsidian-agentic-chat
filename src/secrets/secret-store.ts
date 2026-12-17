@@ -263,7 +263,10 @@ function storeSecretSlot<TRuntime, K extends Extract<keyof TRuntime, string>>(
     delete stored[key];
     return;
   }
-  store.setSecret(secretId, raw.trim());
+  // An explicit "" is Forget: delete both the current and the legacy id, or a
+  // reload reads the legacy copy back (A09-M10).
+  if (raw.trim()) store.setSecret(secretId, raw.trim());
+  else store.deleteSecret(secretId);
   delete stored[key];
 }
 
@@ -285,7 +288,9 @@ function storeSettingsSecretSlot(
     deletePath(stored, slot.valuePath);
     return;
   }
-  store.setSecret(stringAt(runtime, slot.secretIdPath), raw.trim());
+  // Same Forget rule as the MCP slots: "" clears the legacy id too (A09-M10).
+  if (raw.trim()) store.setSecret(stringAt(runtime, slot.secretIdPath), raw.trim());
+  else store.deleteSecret(stringAt(runtime, slot.secretIdPath));
   deletePath(stored, slot.valuePath);
 }
 

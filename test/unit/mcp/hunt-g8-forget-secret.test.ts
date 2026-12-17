@@ -9,7 +9,7 @@ import {
 } from "../../../src/secrets/secret-store";
 
 describe("M10 Forget secret with a long MCP id", () => {
-  it.fails("A09-M10: stays forgotten after a reload when only the legacy long id held the value", () => {
+  it("A09-M10: stays forgotten after a reload when only the legacy long id held the value", () => {
     const serverId = "plugin_xxxxxxxxxxxx_context7_1"; // secret id passes 64 chars
     const longSecretId = `agentic-chat-mcp-${serverId}-oauth-client-secret`;
     expect(longSecretId.length).toBeGreaterThan(64);
