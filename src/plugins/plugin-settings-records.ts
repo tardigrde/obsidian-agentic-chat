@@ -15,8 +15,22 @@ import type { McpServerSettings } from "../mcp/settings";
 
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
 export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
-  const aliveIds = new Set(plugins.flatMap((p) => p.mcpServers.map((s) => s.id)));
-  let mutated = pruneMcpState(settings, aliveIds);
+  const aliveIds = new Set<string>();
+  let mcpOwnershipUnknown = false;
+  for (const plugin of plugins) {
+    for (const server of plugin.mcpServers) aliveIds.add(server.id);
+    // A present package whose manifest or mcp.json cannot be read may own any
+    // saved server id. Keep the unknown ids until the package loads or is gone.
+    if ((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false) {
+      mcpOwnershipUnknown = true;
+      continue;
+    }
+    // A declared entry that failed validation still belongs to this package.
+    for (const entry of plugin.mcpValidation?.servers ?? []) {
+      aliveIds.add(pluginMcpServerId(plugin.name, entry.key));
+    }
+  }
+  let mutated = mcpOwnershipUnknown ? false : pruneMcpState(settings, aliveIds);
   const aliveNames = new Set(plugins.map((p) => p.name));
   for (const name of Object.keys(settings.plugins.enabled)) {
     if (!aliveNames.has(name)) {

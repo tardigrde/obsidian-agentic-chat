@@ -39,6 +39,8 @@ export interface LoadedPlugin {
   builtin?: true;
   /** Fatal manifest violation; when set nothing from the plugin is usable. */
   manifestProblem: string | null;
+  /** True when plugin.json is absent: the folder is not a package yet, not an invalid one. */
+  manifestMissing?: true;
   /** Skills discovered from `skills/<name>/SKILL.md`. */
   skills: Skill[];
   /** Reports for skipped/invalid skills. */
@@ -125,6 +127,7 @@ async function loadPluginDir(
       rootPath,
       name: dirName,
       manifestProblem: validation.fatal,
+      ...(validation.missing ? { manifestMissing: true } : {}),
       enabled: enabledPlugins[dirName] === true,
       skills: [],
       skillReports: [],
@@ -172,12 +175,12 @@ async function loadPluginDir(
 async function readPluginManifest(
   app: App,
   rootPath: string,
-): Promise<{ manifest: PluginManifest | null; fatal: string | null; reports: PluginReportItem[] }> {
+): Promise<{ manifest: PluginManifest | null; missing?: true; fatal: string | null; reports: PluginReportItem[] }> {
   const raw = await readVaultFile(app, `${rootPath}/plugin.json`);
   if (raw === null) {
     // Fatal only: loadPluginDir reports the message once (as both fatal and an
     // error report), so returning it here too would duplicate /doctor output.
-    return { manifest: null, fatal: "plugin.json is missing; the plugin root must contain a manifest.", reports: [] };
+    return { manifest: null, missing: true, fatal: "plugin.json is missing; the plugin root must contain a manifest.", reports: [] };
   }
   const validation = validatePluginManifest(raw);
   return {

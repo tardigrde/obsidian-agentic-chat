@@ -1087,5 +1087,14 @@
     "old": "          if (preview.found && preview.snapshot !== content) throw changedSincePreview(existing.path);\n",
     "new": "",
     "fix": "G6a write after an edit (A02-M3)"
+  },
+  {
+    "id": "PLUGINS-broken-package-pruned",
+    "claim": "NONE",
+    "bug": "a present plugin package that failed to load loses its MCP state and per-tool approvals on reload (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if ((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false) {\n",
+    "new": "    if (false) {\n",
+    "fix": "G8b broken plugin package (A05-M6)"
   }
 ]
