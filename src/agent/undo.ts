@@ -143,9 +143,22 @@ async function writtenSummary(value: unknown): Promise<UndoAfter | undefined> {
   return typeof value === "string" ? bodyAfter(value) : undefined;
 }
 
+/**
+ * The old cap still protects the synchronous fallback when WebCrypto is
+ * absent: hashing an arbitrarily large note on the main thread would freeze
+ * the UI. With WebCrypto present there is no size limit.
+ */
+const MAX_SYNC_UNDO_BODY_CHARS = 128 * 1024;
+
+async function undoDigest(body: string): Promise<string | null> {
+  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;
+  return sha256HexAsync(body);
+}
+
 /** A cryptographic digest, not the 32-bit log fingerprint: this decides whether to overwrite a user's note. */
 async function bodyAfter(body: string): Promise<UndoAfter> {
-  return { kind: "body", sha256: await sha256HexAsync(body), length: body.length };
+  const sha256 = await undoDigest(body);
+  return sha256 === null ? { kind: "unknown" } : { kind: "body", sha256, length: body.length };
 }
 
 /**
@@ -261,7 +274,10 @@ async function assertUnchangedSinceAgent(entry: Extract<UndoEntry, { kind: "cont
   // A new entry whose after body could not be determined is never reverted blind.
   if (!entry.after) return;
   if (entry.after.kind === "unknown") throw new UndoRefusedError(unknownUndoMessage(entry.path));
-  if (body.length !== entry.after.length || (await sha256HexAsync(body)) !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));
+  if (body.length !== entry.after.length) throw new UndoRefusedError(changedSinceUndo(entry.path));
+  const digest = await undoDigest(body);
+  if (digest === null) throw new UndoRefusedError(unknownUndoMessage(entry.path));
+  if (digest !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));
 }
 
 async function applyContentUndo(app: App, entry: Extract<UndoEntry, { kind: "content" }>): Promise<string> {
@@ -303,43 +319,60 @@ async function removeCreatedFile(
   try {
     await moveUndoFile(app, existing, tempPath);
   } catch (error) {
-    const left = await restoreMovedFile(app, tempPath, entry.path);
-    throw left ? strandedUndoError(error, entry.path, left) : error;
+    const stranded = await restoreMovedFile(app, tempPath, entry.path);
+    throw stranded ? strandedUndoError(error, stranded) : error;
   }
   const moved = findVaultEntry(app, tempPath);
   if (!(moved instanceof TFile)) throw new Error(`Could not move ${entry.path} aside to remove it.`);
   try {
     await assertUnchangedSinceAgent(entry, await app.vault.read(moved));
   } catch (error) {
-    const left = await restoreMovedFile(app, tempPath, entry.path);
-    throw left ? strandedUndoError(error, entry.path, left) : error;
+    const stranded = await restoreMovedFile(app, tempPath, entry.path);
+    throw stranded ? strandedUndoError(error, stranded) : error;
   }
   let disposition: "trash" | "removed";
   try {
     disposition = await trashVaultEntry(app, moved);
   } catch (error) {
-    const left = await restoreMovedFile(app, tempPath, entry.path);
-    throw left ? strandedUndoError(error, entry.path, left) : error;
+    const stranded = await restoreMovedFile(app, tempPath, entry.path);
+    throw stranded ? strandedUndoError(error, stranded) : error;
   }
   const how = disposition === "trash" ? `, trashed as ${moved.path}` : ", bypassed trash";
   return `Removed ${entry.path} (it didn't exist before${how}).`;
 }
 
-/** Put a moved file back; returns its temporary path when it could not be restored. */
-async function restoreMovedFile(app: App, movedPath: string, originalPath: string): Promise<string | undefined> {
+interface StrandedMove {
+  tempPath: string;
+  originalPath: string;
+  originalOccupied: boolean;
+}
+
+/** Put a moved file back; returns the state to report when it is not back at the original. */
+async function restoreMovedFile(app: App, movedPath: string, originalPath: string): Promise<StrandedMove | undefined> {
+  const moved = findVaultEntry(app, movedPath);
+  if (!(moved instanceof TFile)) return undefined;
+  if (findVaultEntry(app, originalPath)) {
+    return { tempPath: moved.path, originalPath, originalOccupied: true };
+  }
   try {
-    const moved = findVaultEntry(app, movedPath);
-    if (!(moved instanceof TFile)) return undefined;
-    if (findVaultEntry(app, originalPath)) return moved.path;
     await moveUndoFile(app, moved, originalPath);
     return undefined;
   } catch {
-    return movedPath;
+    // A move can throw after it already landed; report what the vault now holds.
+    const left = findVaultEntry(app, movedPath);
+    const occupant = findVaultEntry(app, originalPath);
+    if (!(left instanceof TFile) && occupant) return undefined;
+    const tempPath = left instanceof TFile ? left.path : moved.path;
+    if (occupant) return { tempPath, originalPath, originalOccupied: true };
+    return left instanceof TFile ? { tempPath, originalPath, originalOccupied: false } : undefined;
   }
 }
 
-function strandedUndoError(error: unknown, originalPath: string, tempPath: string): Error {
-  const message = `${errorMessage(error)} The file remains at ${tempPath}; move it back to ${originalPath}.`;
+function strandedUndoError(error: unknown, stranded: StrandedMove): Error {
+  const where = stranded.originalOccupied
+    ? `The file remains at ${stranded.tempPath}; ${stranded.originalPath} is occupied, so move it there after freeing that path.`
+    : `The file remains at ${stranded.tempPath}; move it back to ${stranded.originalPath}.`;
+  const message = `${errorMessage(error)} ${where}`;
   return error instanceof UndoRefusedError ? new UndoRefusedError(message) : new Error(message, { cause: error });
 }
 

@@ -1111,7 +1111,7 @@
     "claim": "NONE",
     "bug": "undo overwrites edits the user made after the agent's change (A03-M1, A08-M5).",
     "path": "src/agent/undo.ts",
-    "old": "  if (body.length !== entry.after.length || (await sha256HexAsync(body)) !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
+    "old": "  if (digest !== entry.after.sha256) throw new UndoRefusedError(changedSinceUndo(entry.path));\n",
     "new": "",
     "fix": "G6b undo after an edit (A03-M1)"
   },
@@ -1138,8 +1138,8 @@
     "claim": "NONE",
     "bug": "A large note's undo is refused as uncheckable instead of comparing its body (A03-M1 follow-up).",
     "path": "src/agent/undo.ts",
-    "old": "  return { kind: \"body\", sha256: await sha256HexAsync(body), length: body.length };\n",
-    "new": "  if (body.length > 128 * 1024) return { kind: \"unknown\" };\n  return { kind: \"body\", sha256: await sha256HexAsync(body), length: body.length };\n",
+    "old": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;\n",
+    "new": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS) return null;\n",
     "fix": "G6b review fixes (A03-M1)"
   },
   {
@@ -1192,8 +1192,26 @@
     "claim": "NONE",
     "bug": "A created-file undo whose rename fails after moving leaves the note at the temporary path (A03-M1 follow-up).",
     "path": "src/agent/undo.ts",
-    "old": "    const left = await restoreMovedFile(app, tempPath, entry.path);\n    throw left ? strandedUndoError(error, entry.path, left) : error;\n  }\n  const moved = findVaultEntry(app, tempPath);\n",
+    "old": "    const stranded = await restoreMovedFile(app, tempPath, entry.path);\n    throw stranded ? strandedUndoError(error, stranded) : error;\n  }\n  const moved = findVaultEntry(app, tempPath);\n",
     "new": "    throw error;\n  }\n  const moved = findVaultEntry(app, tempPath);\n",
     "fix": "G6b undo follow-up (A03-M1)"
+  },
+  {
+    "id": "UNDO-no-subtle-sync-unbounded",
+    "claim": "NONE",
+    "bug": "Without WebCrypto, large undo bodies are hashed synchronously without the old size bound (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "  if (body.length > MAX_SYNC_UNDO_BODY_CHARS && !window.crypto?.subtle) return null;\n",
+    "new": "  if (false) return null;\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "UNDO-restore-reports-back-as-stranded",
+    "claim": "NONE",
+    "bug": "A move that throws after landing reports the file as stranded at the temporary path though it is back at the original (A03-M1).",
+    "path": "src/agent/undo.ts",
+    "old": "    if (!(left instanceof TFile) && occupant) return undefined;\n",
+    "new": "    if (false) return undefined;\n",
+    "fix": "G6b undo follow-up review (A03-M1)"
   }
 ]

@@ -219,6 +219,14 @@ describe("captureUndo + applyUndo", () => {
     expect(files.get("big.md")).toBe(`${big}!`);
   });
 
+  it("refuses a same-length user edit after the agent", async () => {
+    const { app, files } = makeApp();
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "other");
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/changed after the agent's change/);
+    expect(files.get("n.md")).toBe("other");
+  });
+
   it("refuses an uncheckable created file before moving it aside", async () => {
     const { app, files } = makeApp({ "n.md": "mine" });
     const entry = { kind: "content" as const, path: "n.md", before: null, after: { kind: "unknown" as const } };
@@ -236,9 +244,46 @@ describe("captureUndo + applyUndo", () => {
       await renameFile(file, newPath);
       throw new Error("rename failed after moving");
     };
-    await expect(applyUndo(app, entry!)).rejects.toThrow(/rename failed after moving/);
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/^rename failed after moving$/);
     expect(files.get("n.md")).toBe("agent");
     expect([...files.keys()]).toEqual(["n.md"]);
+  });
+
+  it("keeps the sync-size cap when WebCrypto is unavailable", async () => {
+    const { app } = makeApp();
+    const original = Object.getOwnPropertyDescriptor(window, "crypto");
+    Object.defineProperty(window, "crypto", { configurable: true, value: {} });
+    try {
+      const big = "x".repeat(600_000);
+      const entry = await captureUndo(app, "write", { path: "big.md", content: big });
+      expect(entry).toMatchObject({ kind: "content", after: { kind: "unknown" } });
+      expect(await captureUndo(app, "write", { path: "small.md", content: "ok" })).toMatchObject({
+        kind: "content",
+        after: { kind: "body", length: 2 },
+      });
+    } finally {
+      if (original) Object.defineProperty(window, "crypto", original);
+    }
+  });
+
+  it("reports an occupied original path instead of an impossible move back", async () => {
+    const { app, files } = makeApp();
+    const entry = await captureUndo(app, "write", { path: "n.md", content: "agent" });
+    files.set("n.md", "agent");
+    const renameFile = app.fileManager.renameFile;
+    let moved = false;
+    app.fileManager.renameFile = async (file: TFile, newPath: string) => {
+      if (!moved) {
+        await renameFile(file, newPath);
+        moved = true;
+        files.set("n.md", "someone else");
+        throw new Error("rename failed after moving");
+      }
+      throw new Error("still locked");
+    };
+    await expect(applyUndo(app, entry!)).rejects.toThrow(/n\.md is occupied/);
+    expect(files.get("n.md")).toBe("someone else");
+    expect(files.has("n.md.undo-0")).toBe(true);
   });
 
   it("names the temporary path when the file cannot be moved back", async () => {
