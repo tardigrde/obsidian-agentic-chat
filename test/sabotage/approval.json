@@ -29,8 +29,8 @@
     "claim": "NONE",
     "bug": "Per-tool Allow/Ask/Deny overrides on MCP tools are ignored, so a server-level Ask or a per-tool Deny no longer blocks the call.",
     "path": "src/agent/approval-policy.ts",
-    "old": "    perMcp ??\n    legacyMcpRow(query.approval, query.toolName, query.legacyLocalNames ?? [query.toolName], query.localNameCollides === true) ??\n",
-    "new": ""
+    "old": "    perMcp ??\n",
+    "new": "    undefined ??"
   },
   {
     "id": "APPR-subagent-ask",

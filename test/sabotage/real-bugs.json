@@ -1089,58 +1089,31 @@
     "fix": "G6a write after an edit (A02-M3)"
   },
   {
-    "id": "MCP-move-keeps-old-allow-rows",
+    "id": "MCP-per-tool-row-by-local-name",
     "claim": "NONE",
-    "bug": "A moved MCP endpoint keeps the old server's per-tool Allow rows (A05-M5).",
-    "path": "src/agent/approval.ts",
-    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
+    "bug": "An MCP per-tool approval is read by local name only, so it follows the server's list order instead of the remote tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      ? getMcpPerToolApproval(query.approval, query.serverId, query.remoteToolName)\n",
+    "new": "      ? undefined\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
+  },
+  {
+    "id": "MCP-rename-drops-per-mcp-rows",
+    "claim": "NONE",
+    "bug": "Renaming an MCP server drops its per-remote-tool approval rows (A11-M5).",
+    "path": "src/settings-mcp-edits.ts",
+    "old": "  moveMcpPerToolApprovals(settings.approval, previousId, nextId);\n",
     "new": "",
-    "fix": "G8a moved endpoint (A05-M5)"
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
   },
   {
-    "id": "MCP-move-compares-raw-url",
+    "id": "MCP-per-tool-row-uses-stale-known-tools",
     "claim": "NONE",
-    "bug": "A formatting-only MCP URL edit clears sign-in and approvals (A11-M18).",
-    "path": "src/mcp/server-state.ts",
-    "old": "    if (state.lastUrl && mcpPersistedResourceChanged(state.lastUrl, server.url)) {\n",
-    "new": "    if (state.lastUrl && state.lastUrl !== server.url) {\n",
-    "fix": "G8a moved endpoint (A11-M18)"
-  },
-  {
-    "id": "MCP-move-not-reconciled-at-load",
-    "claim": "NONE",
-    "bug": "The approval gate reads a stale Allow after a restart because the moved endpoint is not reconciled at load (A05-M4).",
-    "path": "src/agent/runtime-resources.ts",
-    "old": "  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {\n    // A failed save must not fail the load: the in-memory clear already protects this session.\n    await Promise.resolve()\n      .then(() => onSettingsChanged?.())\n      .catch((error: unknown) => {\n        console.warn(\"Agentic chat: could not save the reconciled MCP server state\", error);\n      });\n  }\n",
-    "new": "",
-    "fix": "G8a moved endpoint (A05-M4)"
-  },
-  {
-    "id": "MCP-move-ignores-query",
-    "claim": "NONE",
-    "bug": "A query-only change to an MCP endpoint URL is not treated as a move and keeps the old credentials and Allow rows (A05-M4, A08-M4).",
-    "path": "src/mcp/url.ts",
-    "old": "    parsed.hash = \"\";\n",
-    "new": "    parsed.hash = \"\";\n    parsed.search = \"\";\n",
-    "fix": "G8a moved endpoint (query identity)"
-  },
-  {
-    "id": "MCP-move-keeps-weaker-row",
-    "claim": "NONE",
-    "bug": "After an MCP endpoint move, a kept per-tool Ask overrides a new server Deny and turns a refusal into an approval prompt (A05-M5).",
-    "path": "src/agent/approval.ts",
-    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
-    "new": "    if (value && options.keepAtLeast) continue;\n",
-    "fix": "G8a moved endpoint (A05-M5 review fix)"
-  },
-  {
-    "id": "MCP-identity-raw-host",
-    "claim": "NONE",
-    "bug": "MCP URL identity uses the raw host, so a trailing dot or an IPv4-mapped IPv6 spelling looks like a moved server and clears sign-in (A11-M18).",
-    "path": "src/mcp/url.ts",
-    "old": "    const host = canonicalHost(parsed.hostname);\n",
-    "new": "    const host = parsed.hostname;\n",
-    "fix": "G8a moved endpoint (A11-M18 review fix)"
+    "bug": "The MCP approval gate maps a local tool name to its remote tool from the saved knownTools list, so after a server reorder a per-tool row can hit the wrong tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      remoteToolName: call.remoteToolName ?? known?.remoteToolName,\n",
+    "new": "      remoteToolName: known?.remoteToolName,\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5 review)"
   },
   {
     "id": "DELETE-index-empty-folder-bypasses-guard",
@@ -1206,22 +1179,31 @@
     "fix": "G6b review fixes (A03-M1)"
   },
   {
-    "id": "MCP-load-reconcile-ignores-import-backup",
+    "id": "MCP-parallel-rehandshake-loses-session",
     "claim": "NONE",
-    "bug": "Runtime load reconciles and saves moved MCP state even while an import backup is retained (A05-M4).",
-    "path": "src/agent/runtime-resource-state.ts",
-    "old": "      this.options.plugins?.hasRetainedImportBackup?.() === true,\n",
-    "new": "      false,\n",
-    "fix": "G8a review (A05-M4)"
+    "bug": "Parallel calls on an expired session: one caller resets the session first, so the second 404 is not classified as session-ended and the call fails (A11-M7).",
+    "path": "src/mcp/client.ts",
+    "old": "    if (response.status === 404 && hadSession) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);\n",
+    "new": "    if (response.status === 404 && this.sessionId) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);\n",
+    "fix": "G8e connection (A11-M7)"
   },
   {
-    "id": "MCP-url-identity-skips-host-policy",
+    "id": "MCP-discovery-swallows-stop",
     "claim": "NONE",
-    "bug": "MCP URL identity accepts link-local metadata hosts the endpoint policy rejects, re-deriving its own scheme rule (A11-M18).",
-    "path": "src/mcp/url.ts",
-    "old": "    if (mcpUrlTransportProblem(parsed) !== null) return { kind: \"invalid\" };\n",
-    "new": "    if (parsed.protocol !== \"https:\" && parsed.protocol !== \"http:\") return { kind: \"invalid\" };\n",
-    "fix": "G8a review (A11-M18)"
+    "bug": "Stop during MCP discovery is swallowed as a per-server error diagnostic instead of ending preparation (A09-M11).",
+    "path": "src/mcp/tools.ts",
+    "old": "    if (signal?.aborted) throw error;\n",
+    "new": "",
+    "fix": "G8e connection (A09-M11)"
+  },
+  {
+    "id": "MCP-disabled-server-refresh-tools",
+    "claim": "NONE",
+    "bug": "A disabled MCP server still offers Refresh tools, which silently re-enables it (A11-M11).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "        if (server.enabled) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
+    "new": "        if (true) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
+    "fix": "G8e connection (A11-M11)"
   },
   {
     "id": "MCP-oauth-refresh-aborted-by-caller",
@@ -1260,39 +1242,12 @@
     "fix": "G8d OAuth and secrets (A09-M10)"
   },
   {
-    "id": "MCP-per-tool-row-by-local-name",
-    "claim": "NONE",
-    "bug": "An MCP per-tool approval is read by local name only, so it follows the server's list order instead of the remote tool (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
-    "old": "      ? getMcpPerToolApproval(query.approval, query.serverId, query.remoteToolName)\n",
-    "new": "      ? undefined\n",
-    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
-  },
-  {
-    "id": "MCP-rename-drops-per-mcp-rows",
-    "claim": "NONE",
-    "bug": "Renaming an MCP server drops its per-remote-tool approval rows (A11-M5).",
-    "path": "src/settings-mcp-edits.ts",
-    "old": "  moveMcpPerToolApprovals(settings.approval, previousId, nextId);\n",
-    "new": "",
-    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
-  },
-  {
-    "id": "MCP-per-tool-row-uses-stale-known-tools",
-    "claim": "NONE",
-    "bug": "The MCP approval gate maps a local tool name to its remote tool from the saved knownTools list, so after a server reorder a per-tool row can hit the wrong tool (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
-    "old": "      remoteToolName: call.remoteToolName ?? known?.remoteToolName,\n",
-    "new": "      remoteToolName: known?.remoteToolName,\n",
-    "fix": "G8c per-tool approvals follow the remote tool (A11-M5 review)"
-  },
-  {
     "id": "MCP-default-keeps-legacy-row",
     "claim": "NONE",
     "bug": "Choosing Default on an MCP tool row leaves its legacy perTool row in force (A11-M5).",
     "path": "src/agent/approval.ts",
-    "old": "    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
-    "new": "    if (false && legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
+    "old": "    for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) {\n      clearPerToolApproval(approval, legacyLocalName);\n    }\n",
+    "new": "    if (false) for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) clearPerToolApproval(approval, legacyLocalName);\n",
     "fix": "G8c review (A11-M5)"
   },
   {
@@ -1308,7 +1263,7 @@
     "id": "MCP-collision-suffix-leak",
     "claim": "NONE",
     "bug": "A numeric _N suffix heuristic spreads a legacy row to an unrelated MCP tool named bar_2 (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
+    "path": "src/agent/approval.ts",
     "old": "  const names = new Set([toolName, ...legacyLocalNames]);\n",
     "new": "  const names = new Set([toolName, ...legacyLocalNames, ...Object.keys(approval.perTool).filter((key) => key.startsWith(`${toolName}_`))]);\n",
     "fix": "G8c review (A11-M5)"
@@ -1317,10 +1272,28 @@
     "id": "MCP-exact-ask-hides-deny",
     "claim": "NONE",
     "bug": "An exact legacy Ask hides a Deny at another name in the same collision group (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
+    "path": "src/agent/approval.ts",
     "old": "    if (value === \"deny\") return \"deny\";\n    if (value && value !== \"allow\" && (!strictest || rank(value) > rank(strictest))) strictest = value;\n",
     "new": "    if (value === \"ask\") return \"ask\";\n    if (value === \"deny\") return \"deny\";\n    if (value && value !== \"allow\" && (!strictest || rank(value) > rank(strictest))) strictest = value;\n",
     "fix": "G8c review (A11-M5)"
+  },
+  {
+    "id": "MCP-row-hides-legacy-family-policy",
+    "claim": "NONE",
+    "bug": "The MCP tool row shows Default while a sibling's legacy Deny/Ask in the collision group is enforced (A11-M5).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  return getMcpLegacyApproval(approval, facts.localName, legacyLocalNames, facts.collides);\n",
+    "new": "  return getMcpLegacyApproval(approval, facts.localName, [facts.localName], false);\n",
+    "fix": "G8c review (A11-M5)"
+  },
+  {
+    "id": "MCP-prototype-assignment-drops-row",
+    "claim": "NONE",
+    "bug": "Writing an MCP approval row for remote tool name __proto__ by assignment changes the map prototype instead of storing the row (A11-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "      if (isApprovalPolicy(value)) defineOwnValue(healed, toolName, value);\n",
+    "new": "      if (isApprovalPolicy(value)) healed[toolName] = value;\n",
+    "fix": "G8c follow-up review (A11-M5)"
   },
   {
     "id": "UNDO-move-failure-strands-file",
@@ -1404,30 +1377,75 @@
     "fix": "G8b review (A05-M6)"
   },
   {
-    "id": "MCP-parallel-rehandshake-loses-session",
+    "id": "MCP-move-keeps-old-allow-rows",
     "claim": "NONE",
-    "bug": "Parallel calls on an expired session: one caller resets the session first, so the second 404 is not classified as session-ended and the call fails (A11-M7).",
-    "path": "src/mcp/client.ts",
-    "old": "    if (response.status === 404 && hadSession) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);\n",
-    "new": "    if (response.status === 404 && this.sessionId) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);\n",
-    "fix": "G8e connection (A11-M7)"
-  },
-  {
-    "id": "MCP-discovery-swallows-stop",
-    "claim": "NONE",
-    "bug": "Stop during MCP discovery is swallowed as a per-server error diagnostic instead of ending preparation (A09-M11).",
-    "path": "src/mcp/tools.ts",
-    "old": "    if (signal?.aborted) throw error;\n",
+    "bug": "A moved MCP endpoint keeps the old server's per-tool Allow rows (A05-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
     "new": "",
-    "fix": "G8e connection (A09-M11)"
+    "fix": "G8a moved endpoint (A05-M5)"
   },
   {
-    "id": "MCP-disabled-server-refresh-tools",
+    "id": "MCP-move-compares-raw-url",
     "claim": "NONE",
-    "bug": "A disabled MCP server still offers Refresh tools, which silently re-enables it (A11-M11).",
-    "path": "src/settings-mcp-section.ts",
-    "old": "        if (server.enabled) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
-    "new": "        if (true) setting.addButton((button) => button.setButtonText(\"Refresh tools\").onClick(async () => {\n",
-    "fix": "G8e connection (A11-M11)"
+    "bug": "A formatting-only MCP URL edit clears sign-in and approvals (A11-M18).",
+    "path": "src/mcp/server-state.ts",
+    "old": "    if (state.lastUrl && mcpPersistedResourceChanged(state.lastUrl, server.url)) {\n",
+    "new": "    if (state.lastUrl && state.lastUrl !== server.url) {\n",
+    "fix": "G8a moved endpoint (A11-M18)"
+  },
+  {
+    "id": "MCP-move-not-reconciled-at-load",
+    "claim": "NONE",
+    "bug": "The approval gate reads a stale Allow after a restart because the moved endpoint is not reconciled at load (A05-M4).",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {\n    // A failed save must not fail the load: the in-memory clear already protects this session.\n    await Promise.resolve()\n      .then(() => onSettingsChanged?.())\n      .catch((error: unknown) => {\n        console.warn(\"Agentic chat: could not save the reconciled MCP server state\", error);\n      });\n  }\n",
+    "new": "",
+    "fix": "G8a moved endpoint (A05-M4)"
+  },
+  {
+    "id": "MCP-move-ignores-query",
+    "claim": "NONE",
+    "bug": "A query-only change to an MCP endpoint URL is not treated as a move and keeps the old credentials and Allow rows (A05-M4, A08-M4).",
+    "path": "src/mcp/url.ts",
+    "old": "    parsed.hash = \"\";\n",
+    "new": "    parsed.hash = \"\";\n    parsed.search = \"\";\n",
+    "fix": "G8a moved endpoint (query identity)"
+  },
+  {
+    "id": "MCP-move-keeps-weaker-row",
+    "claim": "NONE",
+    "bug": "After an MCP endpoint move, a kept per-tool Ask overrides a new server Deny and turns a refusal into an approval prompt (A05-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
+    "new": "    if (value && options.keepAtLeast) continue;\n",
+    "fix": "G8a moved endpoint (A05-M5 review fix)"
+  },
+  {
+    "id": "MCP-identity-raw-host",
+    "claim": "NONE",
+    "bug": "MCP URL identity uses the raw host, so a trailing dot or an IPv4-mapped IPv6 spelling looks like a moved server and clears sign-in (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "    const host = canonicalHost(parsed.hostname);\n",
+    "new": "    const host = parsed.hostname;\n",
+    "fix": "G8a moved endpoint (A11-M18 review fix)"
+  },
+  {
+    "id": "MCP-load-reconcile-ignores-import-backup",
+    "claim": "NONE",
+    "bug": "Runtime load reconciles and saves moved MCP state even while an import backup is retained (A05-M4).",
+    "path": "src/agent/runtime-resource-state.ts",
+    "old": "      this.options.plugins?.hasRetainedImportBackup?.() === true,\n",
+    "new": "      false,\n",
+    "fix": "G8a review (A05-M4)"
+  },
+  {
+    "id": "MCP-url-identity-skips-host-policy",
+    "claim": "NONE",
+    "bug": "MCP URL identity accepts link-local metadata hosts the endpoint policy rejects, re-deriving its own scheme rule (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "    if (mcpUrlTransportProblem(parsed) !== null) return { kind: \"invalid\" };\n",
+    "new": "    if (parsed.protocol !== \"https:\" && parsed.protocol !== \"http:\") return { kind: \"invalid\" };\n",
+    "fix": "G8a review (A11-M18)"
   }
 ]

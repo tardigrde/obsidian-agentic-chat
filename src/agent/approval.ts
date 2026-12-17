@@ -1,4 +1,5 @@
 import { mcpToolPrefix } from "../mcp/tool-names";
+import { defineOwnValue } from "../utils/records";
 
 /** Per-tool gate: run freely, ask the user, or refuse outright. */
 export type ApprovalPolicy = "allow" | "ask" | "deny";
@@ -28,6 +29,12 @@ function isApprovalPolicy(value: unknown): value is ApprovalPolicy {
 
 function isSafeKey(key: string): boolean {
   return key !== "__proto__" && key !== "constructor" && key !== "prototype";
+}
+
+/** Read only own keys, so server ids and remote names like constructor are rows, not prototype members. */
+function ownRecordValue<T>(record: Record<string, T> | undefined, key: string): T | undefined {
+  if (!record || !Object.prototype.hasOwnProperty.call(record, key)) return undefined;
+  return record[key];
 }
 
 /**
@@ -70,14 +77,17 @@ export function healPerToolMap(raw: unknown): Record<string, ApprovalPolicy> {
   return out;
 }
 
-/** Heal the server -> remote tool -> policy map; unknown ids and names stay, junk goes. */
+/** Heal the server -> remote tool -> policy map; all ids and names stay, junk goes. */
 export function healPerMcpToolMap(raw: unknown): Record<string, Record<string, ApprovalPolicy>> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: Record<string, Record<string, ApprovalPolicy>> = {};
   for (const [serverId, rows] of Object.entries(raw as Record<string, unknown>)) {
-    if (!isSafeKey(serverId)) continue;
-    const healed = healPerToolMap(rows);
-    if (Object.keys(healed).length > 0) out[serverId] = healed;
+    if (!rows || typeof rows !== "object" || Array.isArray(rows)) continue;
+    const healed: Record<string, ApprovalPolicy> = {};
+    for (const [toolName, value] of Object.entries(rows as Record<string, unknown>)) {
+      if (isApprovalPolicy(value)) defineOwnValue(healed, toolName, value);
+    }
+    if (Object.keys(healed).length > 0) defineOwnValue(out, serverId, healed);
   }
   return out;
 }
@@ -88,22 +98,27 @@ export function setMcpPerToolApproval(
   serverId: string,
   remoteToolName: string,
   policy: ApprovalPolicy | "default" | null | undefined,
-  legacyLocalName?: string,
+  legacyLocalNames?: string | readonly string[],
 ): void {
-  if (!isSafeKey(serverId) || !isSafeKey(remoteToolName)) return;
-  const rows = approval.perMcpTool?.[serverId];
+  const rows = ownRecordValue(approval.perMcpTool, serverId);
   if (policy == null || policy === "default") {
     if (rows) {
       delete rows[remoteToolName];
       if (Object.keys(rows).length === 0) delete approval.perMcpTool![serverId];
     }
-    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);
+    for (const legacyLocalName of typeof legacyLocalNames === "string" ? [legacyLocalNames] : legacyLocalNames ?? []) {
+      clearPerToolApproval(approval, legacyLocalName);
+    }
     return;
   }
   if (!isApprovalPolicy(policy)) return;
   approval.perMcpTool ??= {};
-  approval.perMcpTool[serverId] ??= {};
-  approval.perMcpTool[serverId][remoteToolName] = policy;
+  let target = rows;
+  if (!target) {
+    target = {};
+    defineOwnValue(approval.perMcpTool, serverId, target);
+  }
+  defineOwnValue(target, remoteToolName, policy);
 }
 
 export function getMcpPerToolApproval(
@@ -111,8 +126,8 @@ export function getMcpPerToolApproval(
   serverId: string,
   remoteToolName: string,
 ): ApprovalPolicy | undefined {
-  if (!isSafeKey(serverId) || !isSafeKey(remoteToolName)) return undefined;
-  const value = approval.perMcpTool?.[serverId]?.[remoteToolName];
+  const rows = ownRecordValue(approval.perMcpTool, serverId);
+  const value = ownRecordValue(rows, remoteToolName);
   return isApprovalPolicy(value) ? value : undefined;
 }
 
@@ -138,14 +153,37 @@ export function clearMcpPerToolApprovals(
 
 /** Move one server's new-map rows to its renamed id; an orphan target row is discarded. */
 export function moveMcpPerToolApprovals(approval: ApprovalSettings, fromServerId: string, toServerId: string): void {
-  if (fromServerId === toServerId || !isSafeKey(fromServerId) || !isSafeKey(toServerId)) return;
+  if (fromServerId === toServerId) return;
   if (!approval.perMcpTool) return;
+  const rows = ownRecordValue(approval.perMcpTool, fromServerId);
   // The target id has no live server, so any rows already under it are orphans.
   delete approval.perMcpTool[toServerId];
-  const rows = approval.perMcpTool[fromServerId];
   if (!rows) return;
-  if (Object.keys(rows).length > 0) approval.perMcpTool[toServerId] = rows;
+  if (Object.keys(rows).length > 0) defineOwnValue(approval.perMcpTool, toServerId, rows);
   delete approval.perMcpTool[fromServerId];
+}
+
+/**
+ * The old per-tool row for an MCP tool, read so that it can only be stricter
+ * than before: an Allow applies to its exact name only when no collision is
+ * known, while a Deny or Ask at any name of one collision group applies to
+ * every tool that can get one of those names.
+ */
+export function getMcpLegacyApproval(
+  approval: ApprovalSettings,
+  toolName: string,
+  legacyLocalNames: readonly string[],
+  collides: boolean,
+): ApprovalPolicy | undefined {
+  const names = new Set([toolName, ...legacyLocalNames]);
+  if (names.size === 1 && !collides) return getPerToolApproval(approval, toolName);
+  let strictest: ApprovalPolicy | undefined;
+  for (const name of names) {
+    const value = getPerToolApproval(approval, name);
+    if (value === "deny") return "deny";
+    if (value && value !== "allow" && (!strictest || rank(value) > rank(strictest))) strictest = value;
+  }
+  return strictest;
 }
 
 /** deny > ask > allow: the order APPROVAL_POLICIES declares. */

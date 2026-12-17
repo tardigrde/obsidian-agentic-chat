@@ -5,7 +5,9 @@ import {
   type McpKnownToolSettings,
   type McpServerSettings,
 } from "./mcp/settings";
+import { mcpKnownToolFacts } from "./mcp/known-tool-facts";
 import { localMcpToolName } from "./mcp/tools";
+import { getMcpLegacyApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
 
 export interface McpTestButtonState {
   label: string;
@@ -101,5 +103,29 @@ export function mcpSecretIds(server: McpServerSettings): string[] {
 }
 
 export function mcpKnownToolLocalName(server: McpServerSettings, tool: McpKnownToolSettings): string {
+  const index = server.knownTools.indexOf(tool);
+  if (index >= 0) return mcpKnownToolFacts(server.id, server.knownTools, index).localName;
   return tool.localName || localMcpToolName(server.id, tool.name);
+}
+
+/** Legacy per-tool local names in one saved tool's collision family. */
+export function mcpLegacyLocalNamesForTool(server: McpServerSettings, tool: McpKnownToolSettings): string[] {
+  const index = server.knownTools.indexOf(tool);
+  if (index < 0) return [mcpKnownToolLocalName(server, tool)];
+  return mcpKnownToolFacts(server.id, server.knownTools, index).legacyLocalNames;
+}
+
+/** The effective legacy row the gate applies to one saved tool, for the settings display. */
+export function mcpLegacyApprovalForTool(
+  approval: ApprovalSettings,
+  server: McpServerSettings,
+  tool: McpKnownToolSettings,
+): ApprovalPolicy | undefined {
+  const index = server.knownTools.indexOf(tool);
+  const facts =
+    index >= 0
+      ? mcpKnownToolFacts(server.id, server.knownTools, index)
+      : { localName: mcpKnownToolLocalName(server, tool), collides: false, legacyLocalNames: [] as string[] };
+  const legacyLocalNames = facts.legacyLocalNames.length > 0 ? facts.legacyLocalNames : [facts.localName];
+  return getMcpLegacyApproval(approval, facts.localName, legacyLocalNames, facts.collides);
 }
