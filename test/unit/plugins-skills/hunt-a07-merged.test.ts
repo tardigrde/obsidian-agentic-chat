@@ -277,7 +277,7 @@ describe("M32: empty /skill picker points at a settings control that does not ex
 });
 
 describe("M17: queued message bounces off a report-started turn", () => {
-  it.fails("A07-M17: flush waits while a turn is starting (in flight but not yet streaming)", async () => {
+  it("A07-M17: flush waits while a turn is starting (in flight but not yet streaming)", async () => {
     // A report-started turn is in flight (pre-stream setup) but not streaming:
     // submit() already guards this window with isTurnInFlight (chat-turn.ts:99-103).
     const fakeService = {

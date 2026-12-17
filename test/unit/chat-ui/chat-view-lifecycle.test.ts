@@ -8,7 +8,7 @@ describe("ChatView async lifecycle", () => {
     const view = chatViewHarness({
       state: { queuedPromptArmed: true },
       inputEl: { value: "stale queued draft" },
-      service: { isStreaming: () => false, getSessionSwapState: () => "live", sendPrompt },
+      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live", sendPrompt },
       activeTabIndex: 0,
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
@@ -78,7 +78,7 @@ describe("ChatView async lifecycle", () => {
       state: { queuedPromptArmed: true },
       inputEl: { value: "stale queued draft" },
       service: {
-        isStreaming: () => false,
+        isStreaming: () => false, isTurnInFlight: () => false,
         getSessionSwapState: () => "activating",
       },
       activeTabIndex: 0,
@@ -102,7 +102,7 @@ describe("ChatView async lifecycle", () => {
       state: { queuedPromptArmed: true },
       inputEl: { value: "queued draft" },
       service: {
-        isStreaming: () => false,
+        isStreaming: () => false, isTurnInFlight: () => false,
         getSessionSwapState: () => "live",
       },
       activeTabIndex: 0,
@@ -132,7 +132,7 @@ describe("ChatView async lifecycle", () => {
     const view = chatViewHarness({
       state: { queuedPromptArmed: true },
       inputEl: { value: draft },
-      service: { isStreaming: () => false, getSessionSwapState: () => "live" },
+      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live" },
       activeTabIndex: 0,
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
@@ -154,7 +154,7 @@ describe("ChatView async lifecycle", () => {
     const view = chatViewHarness({
       state: { queuedPromptArmed: true },
       inputEl: { value: "#" },
-      service: { isStreaming: () => false, getSessionSwapState: () => "live" },
+      service: { isStreaming: () => false, isTurnInFlight: () => false, getSessionSwapState: () => "live" },
       statusEl: { setText: vi.fn() },
       renderChips: vi.fn(),
       syncChrome: vi.fn(),

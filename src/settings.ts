@@ -10,7 +10,7 @@ import type { AgenticChatHost } from "./plugin-host";
 import { createMcpServerState } from "./mcp/settings";
 import { reconcileMovedMcpServers } from "./mcp/server-state";
 import { apiFormatFromBaseUrl } from "./llm/models";
-import type { LoadedPlugin } from "./plugins/loader";
+import { packageFolder, type LoadedPlugin } from "./plugins/loader";
 import { normalizeWrite } from "./settings-engine";
 import { secretInputDef } from "./settings-definition-kit";
 import { McpSettingsSection } from "./settings-mcp-section";
@@ -297,7 +297,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     const pluginServers = plugins.flatMap((plugin) => plugin.mcpServers);
     let mutated = false;
     for (const plugin of plugins) {
-      const folder = plugin.rootPath.split("/").filter(Boolean).pop();
+      const folder = packageFolder(plugin.rootPath);
       for (const server of plugin.mcpServers) {
         const existing = this.plugin.settings.plugins.mcpState[server.id];
         if (!existing) {

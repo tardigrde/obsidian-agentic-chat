@@ -32,6 +32,7 @@ function harness(opts: Opts = {}) {
   const input = { value: opts.inputValue ?? "" } as unknown as HTMLTextAreaElement & { value: string };
   let accept = opts.accept ?? true;
   let streaming = opts.streaming ?? false;
+  let inFlight = opts.inFlight ?? false;
   const renderOutgoingUserMessage = vi.fn();
   const renderErrorMessage = vi.fn();
   const renderTranscript = vi.fn();
@@ -39,7 +40,7 @@ function harness(opts: Opts = {}) {
   let live = opts.live ?? true;
   const service = {
     isStreaming: () => streaming,
-    isTurnInFlight: () => opts.inFlight ?? false,
+    isTurnInFlight: () => inFlight,
     initialize: opts.initialize ?? (async () => {}),
     getSessionToken: () => 1,
     getSessionSwapState: () => "idle",
@@ -90,7 +91,7 @@ function harness(opts: Opts = {}) {
   } as unknown as ChatTurnDeps;
   const turn = new ChatTurn(deps);
   holder.turn = turn;
-  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderTranscript, renderOutgoingUserMessage, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; } };
+  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderTranscript, renderOutgoingUserMessage, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; }, setInFlight: (v: boolean) => { inFlight = v; } };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -442,6 +443,16 @@ describe("ChatTurn: a Stop during preparation", () => {
     const h = harness({ inputValue: "later" });
     h.turn.stopActiveTurn();
     await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not flush a queued prompt while a turn is still preparing", async () => {
+    const h = harness({ inputValue: "queued text", armed: true, inFlight: true });
+    await h.turn.flushQueuedPromptIfReady();
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(h.state.queuedPromptArmed).toBe(true);
+    h.setInFlight(false);
+    await h.turn.flushQueuedPromptIfReady();
     expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
   });
 

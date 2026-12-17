@@ -7,7 +7,7 @@ import {
 } from "./mcp/settings";
 import { mcpKnownToolFacts } from "./mcp/known-tool-facts";
 import { localMcpToolName } from "./mcp/tools";
-import { getMcpLegacyApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
+import { getMcpLegacyApproval, getMcpPerToolApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
 
 export interface McpTestButtonState {
   label: string;
@@ -147,6 +147,7 @@ export function mcpToolApprovalDescription(
 ): string {
   const localName = mcpKnownToolLocalName(server, tool);
   const base = formatMcpToolApprovalDescription(localName, tool);
+  if (getMcpPerToolApproval(approval, server.id, tool.name)) return base;
   const effective = mcpLegacyApprovalForTool(approval, server, tool);
   if (!effective) return base;
   const owner = mcpLegacyApprovalOwnerForTool(approval, server, tool);

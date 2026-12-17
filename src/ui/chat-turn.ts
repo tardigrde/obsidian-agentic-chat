@@ -174,7 +174,7 @@ export class ChatTurn {
     // Disarming before the first await is the re-entrancy guard. A second flag
     // held for the whole turn left a message queued during that turn stuck.
     // A send that is still preparing keeps the queue armed: its turn end flushes it.
-    if (!state.queuedPromptArmed || service.isStreaming() || this.prepOf(state).owner !== null) return;
+    if (!state.queuedPromptArmed || service.isTurnInFlight() || this.prepOf(state).owner !== null) return;
     const input = this.deps.inputEl();
     const text = input.value.trim();
     state.queuedPromptArmed = false;
