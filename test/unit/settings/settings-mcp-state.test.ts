@@ -87,6 +87,10 @@ describe("MCP settings state helpers", () => {
     // Loopback http is a supported endpoint and a real resource: a port change is a move.
     expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:4000/mcp")).toBe(true);
     expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:3000/mcp/")).toBe(false);
+    // Every host spelling the URL validator accepts is one identity: a trailing
+    // dot and an IPv4-mapped IPv6 literal name the same host.
+    expect(mcpCredentialResourceChanged("https://mcp.example.com./mcp", "https://mcp.example.com/mcp")).toBe(false);
+    expect(mcpCredentialResourceChanged("http://[::ffff:127.0.0.1]:3000/mcp", "http://127.0.0.1:3000/mcp")).toBe(false);
     expect(mcpSecretIds(server)).toEqual([
       "agentic-chat-mcp-docs-auth-header-value",
       "agentic-chat-mcp-docs-oauth-client-secret",

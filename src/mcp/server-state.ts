@@ -42,8 +42,10 @@ export function reconcileMovedMcpServers(
     // A formatting-only URL change is not a move, so it keeps auth, tools and approvals.
     if (state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url)) {
       clearAuthForUrlChange(state);
-      // A move drops the old Allow (the user allowed the old server), never a Deny or Ask.
-      clearMcpPerToolApprovals(target.approval, server.id, { keepStricter: true });
+      // A move drops a per-tool row that is weaker than what the new server's own
+      // policy enforces (an Allow under Ask, an Ask under Deny); a row at least as
+      // strict stays, because a per-tool row wins over the server row.
+      clearMcpPerToolApprovals(target.approval, server.id, { keepAtLeast: state.approval });
     }
     if (state.lastUrl !== server.url) {
       state.lastUrl = server.url;

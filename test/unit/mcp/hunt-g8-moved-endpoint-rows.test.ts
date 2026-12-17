@@ -28,4 +28,26 @@ describe("A05-M5 a moved MCP endpoint", () => {
       mcp__docs__list: "ask",
     });
   });
+
+  it("A05-M5: keeps no per-tool row weaker than the new server policy", () => {
+    // A per-tool row wins over the server row. After a move to a Deny server,
+    // a kept per-tool Ask would turn a refusal into a prompt: it must go.
+    const settings = {
+      plugins: {
+        mcpState: {
+          docs: createMcpServerState("docs", { approval: "deny" as const, lastUrl: "https://a.example/mcp" }),
+        },
+      },
+      approval: {
+        perTool: {
+          mcp__docs__search: "ask" as const,
+          mcp__docs__list: "deny" as const,
+          mcp__docs__write: "allow" as const,
+        },
+      },
+    };
+    expect(reconcileMovedMcpServers(settings, [{ id: "docs", url: "https://b.example/mcp" }])).toBe(true);
+    expect(settings.plugins.mcpState.docs.approval).toBe("deny");
+    expect(settings.approval.perTool).toEqual({ mcp__docs__list: "deny" });
+  });
 });

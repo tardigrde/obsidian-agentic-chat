@@ -67,17 +67,23 @@ export function healPerToolMap(raw: unknown): Record<string, ApprovalPolicy> {
 export function clearMcpPerToolApprovals(
   approval: ApprovalSettings,
   serverId: string,
-  options: { keepStricter?: boolean } = {},
+  options: { keepAtLeast?: ApprovalPolicy } = {},
 ): Record<string, ApprovalPolicy> {
   const prefix = mcpToolPrefix(serverId);
   const removed: Record<string, ApprovalPolicy> = {};
   for (const key of Object.keys(approval.perTool)) {
     if (!key.startsWith(prefix)) continue;
     const value = getPerToolApproval(approval, key);
-    // A moved server loses its Allows, but a Deny or Ask can only be stricter on the new one.
-    if (options.keepStricter && (value === "deny" || value === "ask")) continue;
+    // A moved server loses its Allows, but a row can only be kept when it is at
+    // least as strict as what the new server's own policy already enforces.
+    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;
     if (value) removed[key] = value;
     clearPerToolApproval(approval, key);
   }
   return removed;
+}
+
+/** deny > ask > allow: the one order the approval ladder uses. */
+export function rank(policy: ApprovalPolicy): number {
+  return policy === "deny" ? 2 : policy === "ask" ? 1 : 0;
 }

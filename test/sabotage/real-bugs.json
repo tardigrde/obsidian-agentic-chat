@@ -1093,7 +1093,7 @@
     "claim": "NONE",
     "bug": "A moved MCP endpoint keeps the old server's per-tool Allow rows (A05-M5).",
     "path": "src/agent/approval.ts",
-    "old": "    if (options.keepStricter && (value === \"deny\" || value === \"ask\")) continue;\n",
+    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
     "new": "",
     "fix": "G8a moved endpoint (A05-M5)"
   },
@@ -1123,5 +1123,23 @@
     "old": "    parsed.hash = \"\";\n",
     "new": "    parsed.hash = \"\";\n    parsed.search = \"\";\n",
     "fix": "G8a moved endpoint (query identity)"
+  },
+  {
+    "id": "MCP-move-keeps-weaker-row",
+    "claim": "NONE",
+    "bug": "After an MCP endpoint move, a kept per-tool Ask overrides a new server Deny and turns a refusal into an approval prompt (A05-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "    if (value && options.keepAtLeast && rank(value) >= rank(options.keepAtLeast)) continue;\n",
+    "new": "    if (value && options.keepAtLeast) continue;\n",
+    "fix": "G8a moved endpoint (A05-M5 review fix)"
+  },
+  {
+    "id": "MCP-identity-raw-host",
+    "claim": "NONE",
+    "bug": "MCP URL identity uses the raw host, so a trailing dot or an IPv4-mapped IPv6 spelling looks like a moved server and clears sign-in (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "    const host = canonicalHost(parsed.hostname);\n",
+    "new": "    const host = parsed.hostname;\n",
+    "fix": "G8a moved endpoint (A11-M18 review fix)"
   }
 ]

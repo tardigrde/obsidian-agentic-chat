@@ -1,5 +1,5 @@
 /** URL identity for MCP servers: one rule for "the same server", used by the settings edit, the reconcile, and the runtime resolve. */
-import { isLoopbackHost } from "../utils/host-policy";
+import { canonicalHost, isLoopbackHost } from "../utils/host-policy";
 
 export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: string): boolean {
   const previous = mcpCredentialResourceState(previousUrl);
@@ -22,7 +22,11 @@ export function mcpCredentialResourceState(value: string): { kind: "placeholder"
     // A trailing slash on the path is formatting; the query is part of the identity.
     if (parsed.pathname === "/") parsed.pathname = "";
     else if (parsed.pathname.endsWith("/")) parsed.pathname = parsed.pathname.slice(0, -1);
-    return { kind: "resource", value: `${parsed.protocol}//${parsed.host}${parsed.pathname}${parsed.search}` };
+    // The same host policy spelling as every other check: a trailing dot and an
+    // IPv4-mapped IPv6 literal are the same host, so they cannot look like a move.
+    const host = canonicalHost(parsed.hostname);
+    const authority = `${host.includes(":") ? `[${host}]` : host}${parsed.port ? `:${parsed.port}` : ""}`;
+    return { kind: "resource", value: `${parsed.protocol}//${authority}${parsed.pathname}${parsed.search}` };
   } catch {
     return { kind: "invalid" };
   }
