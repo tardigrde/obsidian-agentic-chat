@@ -131,7 +131,7 @@ async function loadPluginDir(
   if (validation.fatal) {
     reports.push({ severity: "error", message: validation.fatal });
     const ownerName = validation.nameHint ?? dirName;
-    const declaredKeys = await declaredMcpServerKeys(app, rootPath);
+    const declaredKeys = validation.missing ? undefined : await declaredMcpServerKeys(app, rootPath);
     return {
       rootPath,
       name: dirName,

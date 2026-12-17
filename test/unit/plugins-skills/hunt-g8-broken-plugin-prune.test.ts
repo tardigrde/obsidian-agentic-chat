@@ -274,6 +274,11 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     const app = new FakeApp();
     await app.vault.createFolder(".agentic-plugins");
     await app.vault.createFolder(".agentic-plugins/empty");
+    // Even a stray mcp.json in a manifest-less folder does not make it a package.
+    await app.vault.create(
+      ".agentic-plugins/empty/mcp.json",
+      JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { files: {} } }),
+    );
     const plugins = await loadPlugins(app as unknown as App);
     expect(plugins[0]?.manifestMissing).toBe(true);
     pruneOrphanPluginSettings(settings, plugins);
