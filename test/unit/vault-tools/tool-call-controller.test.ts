@@ -726,6 +726,100 @@ describe("AgentToolCallController", () => {
     expect(vault.getAbstractFileByPath("Notes/new.md")).toBeNull();
   });
 
+  it("records what the edit tool actually wrote, not the capture-time prediction", async () => {
+    const { app, vault } = vaultBackedApp();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/a.md", "before");
+    const { controller } = makeController({
+      app,
+      settings: { mode: "yolo", approval: { perTool: {} } },
+    });
+
+    await controller.beforeToolCall({
+      toolCall: { id: "call-1", name: "edit" },
+      args: { path: "Notes/a.md", edits: [{ oldText: "before", newText: "predicted" }] },
+    });
+    // The edit ran against changed content and wrote something else than predicted.
+    await vault.modify(file, "actual result");
+    await controller.afterToolCall({ toolCall: { id: "call-1" }, isError: false });
+
+    expect(await controller.undoLastChange()).toBe("Reverted Notes/a.md.");
+    expect(vault.contentOf("Notes/a.md")).toBe("before");
+  });
+
+  it("records the post-write body for set_properties undo and refuses later user edits", async () => {
+    const { app, vault } = vaultBackedApp();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/a.md", "---\nstatus: draft\n---\nBody");
+    const { controller } = makeController({
+      app,
+      settings: { mode: "yolo", approval: { perTool: {} } },
+    });
+
+    await controller.beforeToolCall({
+      toolCall: { id: "call-1", name: "set_properties" },
+      args: { path: "Notes/a.md", properties: { status: "done" } },
+    });
+    await vault.modify(file, "---\nstatus: done\n---\nBody");
+    await controller.afterToolCall({ toolCall: { id: "call-1" }, isError: false });
+    await vault.modify(file, "---\nstatus: done\n---\nBody\n\nmy later paragraph");
+
+    expect(await controller.undoLastChange()).toMatch(/changed after the agent's change/);
+    expect(vault.contentOf("Notes/a.md")).toBe("---\nstatus: done\n---\nBody\n\nmy later paragraph");
+  });
+
+  it("reverts a successful set_properties call with the recorded post-write body", async () => {
+    const { app, vault } = vaultBackedApp();
+    await vault.createFolder("Notes");
+    const file = await vault.create("Notes/a.md", "---\nstatus: draft\n---\nBody");
+    const { controller } = makeController({
+      app,
+      settings: { mode: "yolo", approval: { perTool: {} } },
+    });
+
+    await controller.beforeToolCall({
+      toolCall: { id: "call-1", name: "set_properties" },
+      args: { path: "Notes/a.md", properties: { status: "done" } },
+    });
+    await vault.modify(file, "---\nstatus: done\n---\nBody");
+    await controller.afterToolCall({ toolCall: { id: "call-1" }, isError: false });
+
+    expect(await controller.undoLastChange()).toBe("Reverted Notes/a.md.");
+    expect(vault.contentOf("Notes/a.md")).toBe("---\nstatus: draft\n---\nBody");
+  });
+
+  it("lets /undo skip a refused change and reach the earlier one", async () => {
+    const { app, vault } = vaultBackedApp();
+    await vault.createFolder("Notes");
+    const fileA = await vault.create("Notes/a.md", "before a");
+    const fileB = await vault.create("Notes/b.md", "before b");
+    const { controller } = makeController({
+      app,
+      settings: { mode: "yolo", approval: { perTool: {} } },
+    });
+
+    await controller.beforeToolCall({
+      toolCall: { id: "call-a", name: "write" },
+      args: { path: "Notes/a.md", content: "after a" },
+    });
+    await vault.modify(fileA, "after a");
+    await controller.afterToolCall({ toolCall: { id: "call-a" }, isError: false });
+    await controller.beforeToolCall({
+      toolCall: { id: "call-b", name: "write" },
+      args: { path: "Notes/b.md", content: "after b" },
+    });
+    await vault.modify(fileB, "after b");
+    await controller.afterToolCall({ toolCall: { id: "call-b" }, isError: false });
+    await vault.modify(fileB, "after b\n\nmy later paragraph");
+
+    expect(await controller.undoLastChange()).toMatch(/changed after the agent's change/);
+    expect(controller.canUndo()).toBe(true);
+    expect(await controller.undoLastChange()).toBe("Reverted Notes/a.md.");
+    expect(vault.contentOf("Notes/a.md")).toBe("before a");
+    expect(vault.contentOf("Notes/b.md")).toBe("after b\n\nmy later paragraph");
+    expect(controller.canUndo()).toBe(false);
+  });
+
   it("drops captured undo when the tool call fails", async () => {
     const { app, vault } = vaultBackedApp();
     await vault.createFolder("Notes");

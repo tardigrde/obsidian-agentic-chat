@@ -1,6 +1,6 @@
 import type { App } from "obsidian";
 import type { ObsidianSessionManager } from "../session/session-manager";
-import { applyUndo, type UndoEntry } from "./undo";
+import { applyUndo, refreshUndoAfter, UndoRefusedError, type UndoEntry } from "./undo";
 import type { FileCheckpoint } from "./checkpoint-types";
 import { errorMessage } from "../utils/errors";
 
@@ -16,12 +16,15 @@ export interface FileCheckpointCreateInput {
 export interface FileCheckpointRestoreFailure {
   entry: UndoEntry;
   error: string;
+  refused: boolean;
 }
 
 export interface FileCheckpointRestoreResult {
   ok: boolean;
   restored: readonly string[];
   failed: readonly FileCheckpointRestoreFailure[];
+  /** At least one failure is a refusal (changed/unknown), not a retryable apply error. */
+  refused: boolean;
   summary: string;
 }
 
@@ -56,6 +59,11 @@ export function createFileCheckpointFromUndo(
   return createFileCheckpoint({ ...input, entries: [input.undo] });
 }
 
+export async function refreshFileCheckpoint(app: App, checkpoint: FileCheckpoint): Promise<FileCheckpoint> {
+  for (const entry of checkpoint.entries) await refreshUndoAfter(app, entry);
+  return checkpoint;
+}
+
 export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint): Promise<FileCheckpointRestoreResult> {
   const restored: string[] = [];
   const failed: FileCheckpointRestoreFailure[] = [];
@@ -64,7 +72,7 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
     try {
       restored.push(await applyUndo(app, entry));
     } catch (error) {
-      failed.push({ entry, error: errorMessage(error) });
+      failed.push({ entry, error: errorMessage(error), refused: error instanceof UndoRefusedError });
     }
   }
 
@@ -73,6 +81,7 @@ export async function restoreFileCheckpoint(app: App, checkpoint: FileCheckpoint
     ok,
     restored,
     failed,
+    refused: failed.some((failure) => failure.refused),
     summary: restoreSummary(restored, failed),
   };
 }
