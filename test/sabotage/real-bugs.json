@@ -1291,8 +1291,8 @@
     "claim": "NONE",
     "bug": "Choosing Default on an MCP tool row leaves its legacy perTool row in force (A11-M5).",
     "path": "src/agent/approval.ts",
-    "old": "    if (legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
-    "new": "    if (false && legacyLocalName) clearPerToolApproval(approval, legacyLocalName);\n",
+    "old": "    for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) {\n      clearPerToolApproval(approval, legacyLocalName);\n    }\n",
+    "new": "    if (false) for (const legacyLocalName of typeof legacyLocalNames === \"string\" ? [legacyLocalNames] : legacyLocalNames ?? []) clearPerToolApproval(approval, legacyLocalName);\n",
     "fix": "G8c review (A11-M5)"
   },
   {
@@ -1308,7 +1308,7 @@
     "id": "MCP-collision-suffix-leak",
     "claim": "NONE",
     "bug": "A numeric _N suffix heuristic spreads a legacy row to an unrelated MCP tool named bar_2 (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
+    "path": "src/agent/approval.ts",
     "old": "  const names = new Set([toolName, ...legacyLocalNames]);\n",
     "new": "  const names = new Set([toolName, ...legacyLocalNames, ...Object.keys(approval.perTool).filter((key) => key.startsWith(`${toolName}_`))]);\n",
     "fix": "G8c review (A11-M5)"
@@ -1317,7 +1317,7 @@
     "id": "MCP-exact-ask-hides-deny",
     "claim": "NONE",
     "bug": "An exact legacy Ask hides a Deny at another name in the same collision group (A11-M5).",
-    "path": "src/agent/approval-policy.ts",
+    "path": "src/agent/approval.ts",
     "old": "    if (value === \"deny\") return \"deny\";\n    if (value && value !== \"allow\" && (!strictest || rank(value) > rank(strictest))) strictest = value;\n",
     "new": "    if (value === \"ask\") return \"ask\";\n    if (value === \"deny\") return \"deny\";\n    if (value && value !== \"allow\" && (!strictest || rank(value) > rank(strictest))) strictest = value;\n",
     "fix": "G8c review (A11-M5)"
@@ -1582,5 +1582,23 @@
     "old": "  if (findVaultEntry(app, originalPath)) {\n    return { tempPath: moved.path, originalPath, originalOccupied: true };\n  }\n",
     "new": "  if (false && findVaultEntry(app, originalPath)) {\n    return { tempPath: moved.path, originalPath, originalOccupied: true };\n  }\n",
     "fix": "G6b undo follow-up review (A03-M1)"
+  },
+  {
+    "id": "MCP-row-hides-legacy-family-policy",
+    "claim": "NONE",
+    "bug": "The MCP tool row shows Default while a sibling's legacy Deny/Ask in the collision group is enforced (A11-M5).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  return getMcpLegacyApproval(approval, facts.localName, legacyLocalNames, facts.collides);\n",
+    "new": "  return getMcpLegacyApproval(approval, facts.localName, [facts.localName], false);\n",
+    "fix": "G8c review (A11-M5)"
+  },
+  {
+    "id": "MCP-prototype-assignment-drops-row",
+    "claim": "NONE",
+    "bug": "Writing an MCP approval row for remote tool name __proto__ by assignment changes the map prototype instead of storing the row (A11-M5).",
+    "path": "src/agent/approval.ts",
+    "old": "      if (isApprovalPolicy(value)) defineOwnValue(healed, toolName, value);\n",
+    "new": "      if (isApprovalPolicy(value)) healed[toolName] = value;\n",
+    "fix": "G8c follow-up review (A11-M5)"
   }
 ]

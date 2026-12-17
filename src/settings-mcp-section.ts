@@ -49,6 +49,7 @@ import {
   mcpAuthProblem,
   mcpEndpointProblem,
   mcpKnownToolLocalName,
+  mcpLegacyApprovalForTool, mcpLegacyLocalNamesForTool,
   isSoleServerPackage,
   mcpTestButtonState,
 } from "./settings-mcp-state";
@@ -56,7 +57,6 @@ import type { AgenticChatSettings, NetworkSettings } from "./settings-schema";
 import { confirmWithModal } from "./ui/confirm-modal";
 import { errorMessage } from "./utils/errors";
 import { showErrorNotice, showNotice } from "./ui/notifications";
-
 /** What the MCP section needs from the settings tab that hosts it. */
 export interface McpSettingsHost {
   readonly app: App;
@@ -517,9 +517,9 @@ export class McpSettingsSection {
               .addOption("allow", "Allow")
               .addOption("ask", "Ask")
               .addOption("deny", "Deny")
-              .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? settings.approval.perTool[localName] ?? "default")
+              .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? mcpLegacyApprovalForTool(settings.approval, server, tool) ?? "default")
               .onChange(async (value) => {
-                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", localName);
+                setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", mcpLegacyLocalNamesForTool(server, tool));
                 await this.host.save();
               }),
           );

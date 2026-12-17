@@ -5,11 +5,13 @@ import {
   clearMcpPerToolApprovals,
   getMcpPerToolApproval,
   healPerMcpToolMap,
+  moveMcpPerToolApprovals,
   setMcpPerToolApproval,
 } from "../../../src/agent/approval";
 import { resolveNamedToolPolicy } from "../../../src/agent/approval-policy";
 import { AgentToolCallController } from "../../../src/agent/tool-call-controller";
 import { createMcpTools, mcpToolPolicyFacts } from "../../../src/mcp/tools";
+import { mcpKnownToolLocalName, mcpLegacyApprovalForTool } from "../../../src/settings-mcp-state";
 import { createMcpServerSettings, createMcpServerState } from "../../../src/mcp/settings";
 import { SubagentRegistry } from "../../../src/tools/subagent-tool";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
@@ -129,6 +131,16 @@ describe("the server -> remote tool map", () => {
     expect(approval.perMcpTool).toEqual({});
   });
 
+  it("clearing to default removes every legacy local name in the shown family", () => {
+    const approval: ApprovalSettings = {
+      perTool: { mcp__srv__x: "allow", mcp__srv__x_2: "deny", mcp__other__x: "deny" },
+      perMcpTool: { srv: { x: "allow" } },
+    };
+    setMcpPerToolApproval(approval, "srv", "x", "default", ["mcp__srv__x", "mcp__srv__x_2"]);
+    expect(approval.perTool).toEqual({ mcp__other__x: "deny" });
+    expect(approval.perMcpTool).toEqual({});
+  });
+
   it("clearing to default also removes the exact legacy row", () => {
     const approval: ApprovalSettings = {
       perTool: { mcp__srv__search: "deny", mcp__other__x: "allow" },
@@ -188,6 +200,38 @@ describe("the server -> remote tool map", () => {
       new: { search: "deny" },
       other: { keep: "ask" },
     });
+  });
+
+  it("the row for an unsaved localName uses its own computed collision family", () => {
+    const base = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
+    const server = {
+      ...base,
+      knownTools: [
+        { name: "X!", title: "X!", readOnlyHint: false },
+        { name: "x", title: "x", readOnlyHint: false },
+        { name: "x_2", title: "x_2", readOnlyHint: false },
+      ],
+    };
+    const approval: ApprovalSettings = { perTool: { mcp__srv__x_2: "deny" }, perMcpTool: {} };
+    expect(mcpKnownToolLocalName(server, server.knownTools[2]!)).toBe("mcp__srv__x_2_2");
+    expect(mcpLegacyApprovalForTool(approval, server, server.knownTools[2]!)).toBeUndefined();
+    expect(mcpLegacyApprovalForTool(approval, server, server.knownTools[1]!)).toBe("deny");
+  });
+
+  it("the settings row reads the same effective legacy family policy as the gate", () => {
+    const base = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
+    const server = {
+      ...base,
+      knownTools: [
+        { name: "X!", localName: "mcp__srv__x", title: "X!", readOnlyHint: false },
+        { name: "x", localName: "mcp__srv__x_2", title: "x", readOnlyHint: false },
+      ],
+    };
+    const siblingDeny: ApprovalSettings = { perTool: { mcp__srv__x_2: "deny" }, perMcpTool: {} };
+    expect(mcpLegacyApprovalForTool(siblingDeny, server, server.knownTools[0]!)).toBe("deny");
+    expect(mcpLegacyApprovalForTool(siblingDeny, server, server.knownTools[1]!)).toBe("deny");
+    const collisionAllow: ApprovalSettings = { perTool: { mcp__srv__x: "allow" }, perMcpTool: {} };
+    expect(mcpLegacyApprovalForTool(collisionAllow, server, server.knownTools[0]!)).toBeUndefined();
   });
 
   it("live MCP tool discovery supplies the facts and the controller enforces the remote row", async () => {
@@ -253,8 +297,34 @@ describe("the server -> remote tool map", () => {
     expect(confirmCalls).toBe(0);
   });
 
-  it("heals the shape: unknown ids and names stay, junk and prototype keys go", () => {
+  it("stores constructor and prototype names as ordinary rows without touching prototypes", () => {
+    const approval: ApprovalSettings = { perTool: {} };
+    for (const serverId of ["constructor", "prototype", "__proto__"]) {
+      for (const toolName of ["constructor", "prototype", "__proto__"]) {
+        setMcpPerToolApproval(approval, serverId, toolName, "deny");
+        expect(getMcpPerToolApproval(approval, serverId, toolName)).toBe("deny");
+      }
+    }
+    expect(Object.getPrototypeOf(approval.perMcpTool)).toBe(Object.prototype);
+    expect(Object.keys(approval.perMcpTool!)).toEqual(["constructor", "prototype", "__proto__"]);
+    const healed = healPerMcpToolMap(JSON.parse(JSON.stringify(approval.perMcpTool)));
+    expect(getMcpPerToolApproval({ perTool: {}, perMcpTool: healed }, "constructor", "constructor")).toBe("deny");
+    expect(getMcpPerToolApproval({ perTool: {}, perMcpTool: healed }, "__proto__", "__proto__")).toBe("deny");
+    setMcpPerToolApproval(approval, "__proto__", "__proto__", "default");
+    expect(getMcpPerToolApproval(approval, "__proto__", "__proto__")).toBeUndefined();
+    expect(getMcpPerToolApproval(approval, "__proto__", "prototype")).toBe("deny");
+  });
+
+  it("moves rows for a constructor server id on rename", () => {
+    const approval: ApprovalSettings = { perTool: {} };
+    setMcpPerToolApproval(approval, "constructor", "__proto__", "deny");
+    moveMcpPerToolApprovals(approval, "constructor", "prototype");
+    expect(getMcpPerToolApproval(approval, "constructor", "__proto__")).toBeUndefined();
+    expect(getMcpPerToolApproval(approval, "prototype", "__proto__")).toBe("deny");
+  });
+
+  it("heals the shape: all ids and names stay, junk and non-policy values go", () => {
     const raw = JSON.parse('{"__proto__":{"x":"allow"},"srv":{"search":"deny","junk":"maybe"},"other":"nope"}');
-    expect(healPerMcpToolMap(raw)).toEqual({ srv: { search: "deny" } });
+    expect(healPerMcpToolMap(raw)).toEqual(JSON.parse('{"__proto__":{"x":"allow"},"srv":{"search":"deny"}}'));
   });
 });
