@@ -1138,8 +1138,8 @@
     "claim": "NONE",
     "bug": "Stop during a token refresh aborts the shared token request, so the rotated token is lost (A11-M8).",
     "path": "src/mcp/client.ts",
-    "old": "      undefined,\n      Date.now,\n      this.requestTimeoutMs,\n      requestedScope,\n",
-    "new": "      signal,\n      Date.now,\n      this.requestTimeoutMs,\n      requestedScope,\n",
+    "old": "    const refresh = refreshMcpOAuthToken(this.server, this.fetcher, undefined, Date.now, this.requestTimeoutMs, requestedScope);\n",
+    "new": "    const refresh = refreshMcpOAuthToken(this.server, this.fetcher, signal, Date.now, this.requestTimeoutMs, requestedScope);\n",
     "fix": "G8d OAuth and secrets (A11-M8)"
   },
   {
