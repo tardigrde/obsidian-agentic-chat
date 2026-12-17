@@ -86,9 +86,10 @@ and the spend cap. The conversation text does not change.
 
 `/undo` reverts the last vault change the agent made **in this chat**. It does
 not reach another chat or tab, and a reload or session switch clears the history.
-If you edited the file after the agent's write or edit, `/undo` refuses and
-says so: your edit stays, and that change is skipped so the next `/undo` reaches
-the change before it.
+If you edited the file after the agent's content change (a write, an edit, or a
+property change), `/undo` refuses and says so: your edit stays, and that change
+is skipped so the next `/undo` reaches the change before it. A change whose
+result could not be checked is refused the same way.
 
 Every answer has copy and retry actions. Click a sent message to rewind to that
 prompt, edit it, and regenerate.
