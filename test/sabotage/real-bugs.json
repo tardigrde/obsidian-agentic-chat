@@ -1381,8 +1381,8 @@
     "claim": "NONE",
     "bug": "A broken package keeps state of a gone package whose id shares its name prefix (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    return knownBrokenOwners.has(state.pluginName);\n",
-    "new": "    return true;\n",
+    "old": "    if (presentOwners.has(state.pluginName)) return true;\n",
+    "new": "    if (state.pluginName) return true;\n",
     "fix": "G8b review (A05-M6)"
   },
   {
@@ -1390,7 +1390,7 @@
     "claim": "NONE",
     "bug": "A broken package present on disk prunes legacy MCP state that has no pluginName yet (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (state.pluginName === undefined) return brokenPresent;\n",
+    "old": "    if (state.pluginName === undefined) return unknownOwnerPresent;\n",
     "new": "    if (state.pluginName === undefined) return false;\n",
     "fix": "G8b review (A05-M6)"
   },
@@ -1399,8 +1399,8 @@
     "claim": "NONE",
     "bug": "An unreadable manifest treats the folder name as owner and prunes state saved under the real manifest name (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (ownerUnknown) return true;\n",
-    "new": "    if (ownerUnknown) return false;\n",
+    "old": "    return Boolean(state.pluginFolder && presentFolders.has(state.pluginFolder));\n",
+    "new": "    return false;\n",
     "fix": "G8b review (A05-M6)"
   },
   {
@@ -1519,5 +1519,50 @@
     "old": "        const sentSessionId = headers[\"MCP-Session-Id\"];\n        sentSession = sentSessionId !== undefined; onSentSession?.(sentSessionId);\n",
     "new": "        sentSession = headers[\"MCP-Session-Id\"] !== undefined;\n",
     "fix": "G8e follow-up review (A11-M7)"
+  },
+  {
+    "id": "PLUGINS-manifestless-content-pruned",
+    "claim": "NONE",
+    "bug": "A manifest-less folder with mcp.json or skills has its MCP state pruned as an empty leftover (A05-M6).",
+    "path": "src/plugins/loader.ts",
+    "old": "    const emptyManifestless = validation.missing && !(await hasPackageContent(app, rootPath));\n",
+    "new": "    const emptyManifestless = validation.missing;\n",
+    "fix": "G8b follow-up review (A05-M6)"
+  },
+  {
+    "id": "PLUGINS-unreadable-manifest-called-missing",
+    "claim": "NONE",
+    "bug": "A present but unreadable plugin.json is reported as missing, misleading /doctor and settings (A05-M6).",
+    "path": "src/plugins/loader.ts",
+    "old": "      fatal: present\n        ? \"plugin.json exists but could not be read; check the file permissions or encoding.\"\n        : \"plugin.json is missing; the plugin root must contain a manifest.\",\n",
+    "new": "      fatal: \"plugin.json is missing; the plugin root must contain a manifest.\",\n",
+    "fix": "G8b follow-up review (A05-M6)"
+  },
+  {
+    "id": "PLUGINS-broken-manifest-name-dropped",
+    "claim": "NONE",
+    "bug": "A broken package whose folder differs from its manifest name loses enabled and sources keyed by the manifest name (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (plugin.manifestName) aliveNames.add(plugin.manifestName);\n",
+    "new": "    if (false && plugin.manifestName) aliveNames.add(plugin.manifestName);\n",
+    "fix": "G8b follow-up review (A05-M6)"
+  },
+  {
+    "id": "PLUGINS-legacy-kept-next-to-known-broken",
+    "claim": "NONE",
+    "bug": "Legacy owner-less MCP state of a gone package is kept next to a known broken package (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (state.pluginName === undefined) return unknownOwnerPresent;\n",
+    "new": "    if (state.pluginName === undefined) return true;\n",
+    "fix": "G8b follow-up review (A05-M6)"
+  },
+  {
+    "id": "PLUGINS-remove-forgets-by-id-only",
+    "claim": "NONE",
+    "bug": "Removing a broken package forgets only supplied server ids, leaving its pluginName/folder state and approvals (A05-M6).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (state.pluginName === name || (manifestName && state.pluginName === manifestName)) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n    if (folder && state.pluginFolder === folder) idsToForget.add(id);\n",
+    "new": "    if (false && state.pluginName === name) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n",
+    "fix": "G8b follow-up review (A05-M6)"
   }
 ]
