@@ -94,7 +94,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tardigrde/ci-image:24.24.0@sha256:151a17e27f3888fb58fa0b121341db7fead2c02ea84ab1cf091304ed0d3d7c1a
+      image: ghcr.io/tardigrde/ci-image:24.24.0@sha256:5b5c27f9ce7294593746570965427e2593bdfc8d40e6301315c66f4ee6b51f24
     permissions:
       contents: read
     timeout-minutes: 30
@@ -229,7 +229,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tardigrde/ci-image:24.24.0@sha256:151a17e27f3888fb58fa0b121341db7fead2c02ea84ab1cf091304ed0d3d7c1a
+      image: ghcr.io/tardigrde/ci-image:24.24.0@sha256:5b5c27f9ce7294593746570965427e2593bdfc8d40e6301315c66f4ee6b51f24
     permissions:
       contents: read
     timeout-minutes: 30
