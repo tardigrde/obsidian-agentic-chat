@@ -1111,7 +1111,7 @@
     "claim": "NONE",
     "bug": "The approval gate reads a stale Allow after a restart because the moved endpoint is not reconciled at load (A05-M4).",
     "path": "src/agent/runtime-resources.ts",
-    "old": "  if (reconcileMovedMcpServers(settings, pluginServers)) {\n    // A failed save must not fail the load: the in-memory clear already protects this session.\n    await Promise.resolve()\n      .then(() => onSettingsChanged?.())\n      .catch((error: unknown) => {\n        console.warn(\"Agentic chat: could not save the reconciled MCP server state\", error);\n      });\n  }\n",
+    "old": "  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {\n    // A failed save must not fail the load: the in-memory clear already protects this session.\n    await Promise.resolve()\n      .then(() => onSettingsChanged?.())\n      .catch((error: unknown) => {\n        console.warn(\"Agentic chat: could not save the reconciled MCP server state\", error);\n      });\n  }\n",
     "new": "",
     "fix": "G8a moved endpoint (A05-M4)"
   },
@@ -1204,5 +1204,23 @@
     "old": "    if (existing instanceof TFile) return removeCreatedFile(app, entry, existing);\n",
     "new": "    if (existing instanceof TFile) {\n      assertUnchangedSinceAgent(entry, await app.vault.read(existing));\n      const disposition = await trashVaultEntry(app, existing);\n      const how = disposition === \"trash\" ? \"\" : \", bypassed trash\";\n      return `Removed ${entry.path} (it didn't exist before${how}).`;\n    }\n",
     "fix": "G6b review fixes (A03-M1)"
+  },
+  {
+    "id": "MCP-load-reconcile-ignores-import-backup",
+    "claim": "NONE",
+    "bug": "Runtime load reconciles and saves moved MCP state even while an import backup is retained (A05-M4).",
+    "path": "src/agent/runtime-resource-state.ts",
+    "old": "      this.options.plugins?.hasRetainedImportBackup?.() === true,\n",
+    "new": "      false,\n",
+    "fix": "G8a review (A05-M4)"
+  },
+  {
+    "id": "MCP-url-identity-skips-host-policy",
+    "claim": "NONE",
+    "bug": "MCP URL identity accepts link-local metadata hosts the endpoint policy rejects, re-deriving its own scheme rule (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "    if (mcpUrlTransportProblem(parsed) !== null) return { kind: \"invalid\" };\n",
+    "new": "    if (parsed.protocol !== \"https:\" && parsed.protocol !== \"http:\") return { kind: \"invalid\" };\n",
+    "fix": "G8a review (A11-M18)"
   }
 ]

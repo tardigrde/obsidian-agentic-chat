@@ -91,6 +91,7 @@ export async function loadAgentRuntimeResources(
   onSettingsChanged?: () => void | Promise<void>,
   artifactStore?: ToolArtifactStoreLike,
   loadedPlugins?: LoadedPlugin[],
+  retainedImportBackup = false,
 ): Promise<AgentRuntimeResources> {
   // S5: FileSystemSandboxPolicy deny-globs — user ignoredGlobs + protected metadata globs
   // (`.obsidian/**`, `.git/**`, `.trash/**` plus the vault's actual configDir) merged via one engine (`glob-pattern.ts`).
@@ -134,7 +135,7 @@ export async function loadAgentRuntimeResources(
   const pluginServers = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.mcpServers);
   // Persist what a moved endpoint loses before the first approval check: the gate
   // reads the saved state, so a stale Allow would outlive the move (A05-M4).
-  if (reconcileMovedMcpServers(settings, pluginServers)) {
+  if (!retainedImportBackup && reconcileMovedMcpServers(settings, pluginServers)) {
     // A failed save must not fail the load: the in-memory clear already protects this session.
     await Promise.resolve()
       .then(() => onSettingsChanged?.())

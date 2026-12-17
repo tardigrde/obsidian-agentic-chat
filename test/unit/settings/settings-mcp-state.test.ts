@@ -93,6 +93,10 @@ describe("MCP settings state helpers", () => {
     expect(mcpCredentialResourceChanged("http://[::ffff:127.0.0.1]:3000/mcp", "http://127.0.0.1:3000/mcp")).toBe(false);
     // A credential change in userinfo is a move: the old parsed-string identity cleared it.
     expect(mcpCredentialResourceChanged("https://user:old@mcp.example.com/mcp", "https://user:new@mcp.example.com/mcp")).toBe(true);
+    // The identity shares the endpoint transport policy: unsupported endpoints are invalid, not resources.
+    expect(mcpCredentialResourceState("https://169.254.169.254/latest/meta-data")).toEqual({ kind: "invalid" });
+    expect(mcpCredentialResourceState("http://mcp.example.com/mcp")).toEqual({ kind: "invalid" });
+    expect(mcpCredentialResourceState("ftp://mcp.example.com/mcp")).toEqual({ kind: "invalid" });
     expect(mcpSecretIds(server)).toEqual([
       "agentic-chat-mcp-docs-auth-header-value",
       "agentic-chat-mcp-docs-oauth-client-secret",

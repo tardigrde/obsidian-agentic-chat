@@ -66,6 +66,8 @@ export interface PluginCatalog {
    * folder itself when this is null.
    */
   peekLoaded(): LoadedPlugin[] | null;
+  /** True when a retained import backup owns plugin state; runtime must not persist MCP moves. */
+  hasRetainedImportBackup?(): boolean;
   /** Returns an unsubscribe function. */
   onInvalidated(listener: () => void): () => void;
 }

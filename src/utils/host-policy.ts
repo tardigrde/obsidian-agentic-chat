@@ -64,18 +64,11 @@ export function isPrivateNetworkHost(hostname: string): boolean {
  * allowed only for loopback hosts; https must not target non-routable
  * (cloud-metadata / link-local / unspecified) hosts.
  */
-export function mcpUrlProblem(url: string): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return '"url" must be a valid absolute URL.';
-  }
+/** Transport scheme and host safety shared by endpoint validation and URL identity. */
+export function mcpUrlTransportProblem(parsed: URL): string | null {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return '"url" must use http:// or https://.';
   }
-  if (parsed.username || parsed.password) return '"url" must not contain user information.';
-  if (parsed.hash) return '"url" must not contain a fragment.';
   if (parsed.protocol === "http:" && !isLoopbackHost(parsed.hostname)) {
     return 'non-loopback "url" values must use https://.';
   }
@@ -83,6 +76,18 @@ export function mcpUrlProblem(url: string): string | null {
     return '"url" must not point at a link-local, cloud-metadata, or non-routable host.';
   }
   return null;
+}
+
+export function mcpUrlProblem(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return '"url" must be a valid absolute URL.';
+  }
+  if (parsed.username || parsed.password) return '"url" must not contain user information.';
+  if (parsed.hash) return '"url" must not contain a fragment.';
+  return mcpUrlTransportProblem(parsed);
 }
 
 type Ipv4Octets = [number, number, number, number];

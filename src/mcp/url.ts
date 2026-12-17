@@ -1,5 +1,5 @@
 /** URL identity for MCP servers: one rule for "the same server", used by the settings edit, the reconcile, and the runtime resolve. */
-import { canonicalHost, isLoopbackHost } from "../utils/host-policy";
+import { canonicalHost, mcpUrlTransportProblem } from "../utils/host-policy";
 
 /** The settings editor keeps auth while the user finishes typing ("https://"). */
 export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: string): boolean {
@@ -27,10 +27,9 @@ export function mcpCredentialResourceState(value: string): { kind: "placeholder"
   if (!trimmed || trimmed === "https://") return { kind: "placeholder" };
   try {
     const parsed = new URL(trimmed);
-    // Plain http is a supported endpoint on loopback only (mcpUrlProblem enforces it);
-    // it is a real resource, so a move between loopback servers clears the old state.
-    const loopbackHttp = parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
-    if (parsed.protocol !== "https:" && !loopbackHttp) return { kind: "invalid" };
+    // Share the endpoint scheme/host rule; userinfo and fragments stay tolerated
+    // here because legacy URLs may carry them (and changing userinfo is a move).
+    if (mcpUrlTransportProblem(parsed) !== null) return { kind: "invalid" };
     parsed.hash = "";
     // A trailing slash on the path is formatting; the query is part of the identity.
     if (parsed.pathname === "/") parsed.pathname = "";
