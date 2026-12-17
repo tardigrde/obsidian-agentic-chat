@@ -114,6 +114,7 @@
     "PATH-trailing-dot-space",
     "PATH-validator-backslash",
     "PLUGINS-b1-builtins-no-deprecation",
+    "PLUGINS-broken-package-overlapping-prefix",
     "PLUGINS-broken-package-pruned",
     "PLUGINS-builtins-count-all-skills",
     "PLUGINS-legacy-skills-prefix-match",
