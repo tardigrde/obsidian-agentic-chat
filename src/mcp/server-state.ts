@@ -1,5 +1,5 @@
 import { clearMcpPerToolApprovals, type ApprovalPolicy, type ApprovalSettings } from "../agent/approval";
-import { mcpCredentialResourceChanged } from "./url";
+import { mcpPersistedResourceChanged } from "./url";
 import { mcpServerStateFromServer, type McpServerSettings, type McpServerState } from "./settings";
 
 /** Client-owned MCP state must not survive a server move: tokens, credentials, tools, OAuth. */
@@ -40,7 +40,7 @@ export function reconcileMovedMcpServers(
     if (!state) continue;
     // One rule for "the same server": the normalized resource, as the settings edit uses.
     // A formatting-only URL change is not a move, so it keeps auth, tools and approvals.
-    if (state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url, { placeholderIsChange: true })) {
+    if (state.lastUrl && mcpPersistedResourceChanged(state.lastUrl, server.url)) {
       clearAuthForUrlChange(state);
       // A move drops a per-tool row that is weaker than what the new server's own
       // policy enforces (an Allow under Ask, an Ask under Deny); a row at least as

@@ -1,16 +1,23 @@
 /** URL identity for MCP servers: one rule for "the same server", used by the settings edit, the reconcile, and the runtime resolve. */
 import { canonicalHost, isLoopbackHost } from "../utils/host-policy";
 
-export function mcpCredentialResourceChanged(
-  previousUrl: string,
-  nextUrl: string,
-  options: { placeholderIsChange?: boolean } = {},
-): boolean {
+/** The settings editor keeps auth while the user finishes typing ("https://"). */
+export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: string): boolean {
   const previous = mcpCredentialResourceState(previousUrl);
   const next = mcpCredentialResourceState(nextUrl);
-  // The settings editor keeps auth while the user finishes typing ("https://");
-  // a persisted state must not adopt an old Allow onto a real endpoint.
-  if (previous.kind === "placeholder" && next.kind === "resource") return options.placeholderIsChange === true;
+  if (previous.kind === "placeholder" && next.kind === "resource") return false;
+  return resourceStatesChanged(previous, next);
+}
+
+/** For a persisted lastUrl: a half-typed placeholder is another endpoint, so it is a move. */
+export function mcpPersistedResourceChanged(previousUrl: string, nextUrl: string): boolean {
+  return resourceStatesChanged(mcpCredentialResourceState(previousUrl), mcpCredentialResourceState(nextUrl));
+}
+
+function resourceStatesChanged(
+  previous: ReturnType<typeof mcpCredentialResourceState>,
+  next: ReturnType<typeof mcpCredentialResourceState>,
+): boolean {
   if (previous.kind === "resource" && next.kind === "resource") return previous.value !== next.value;
   return previous.kind !== next.kind;
 }

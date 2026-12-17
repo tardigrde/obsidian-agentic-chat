@@ -83,7 +83,7 @@ export function clearMcpPerToolApprovals(
   return removed;
 }
 
-/** deny > ask > allow: the one order the approval ladder uses. */
-export function rank(policy: ApprovalPolicy): number {
-  return policy === "deny" ? 2 : policy === "ask" ? 1 : 0;
+/** deny > ask > allow: the order APPROVAL_POLICIES declares. */
+function rank(policy: ApprovalPolicy): number {
+  return APPROVAL_POLICIES.indexOf(policy);
 }

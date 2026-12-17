@@ -1102,7 +1102,7 @@
     "claim": "NONE",
     "bug": "A formatting-only MCP URL edit clears sign-in and approvals (A11-M18).",
     "path": "src/mcp/server-state.ts",
-    "old": "    if (state.lastUrl && mcpCredentialResourceChanged(state.lastUrl, server.url, { placeholderIsChange: true })) {\n",
+    "old": "    if (state.lastUrl && mcpPersistedResourceChanged(state.lastUrl, server.url)) {\n",
     "new": "    if (state.lastUrl && state.lastUrl !== server.url) {\n",
     "fix": "G8a moved endpoint (A11-M18)"
   },
