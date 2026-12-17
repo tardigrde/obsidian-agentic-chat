@@ -22,6 +22,7 @@ import {
   adapterDeletionMessage,
   adapterPathExists,
   inspectAdapterTarget,
+  type AdapterDeletionTarget,
   trashAdapterFile,
   trashAdapterFolder,
   recursiveDeletionMessage,
@@ -272,9 +273,20 @@ export function createDeleteTool(
         const path = normalizeMutablePath(isIgnored, pluginsFolder, raw);
         const indexed = findVaultEntry(app, path);
         if (indexed) {
-          return indexed instanceof TFolder && indexed.children.length > 0 && recursive !== true
-            ? folderNotEmpty(indexed.path, indexed.children.length)
-            : null;
+          if (!(indexed instanceof TFolder) || recursive === true) return null;
+          if (indexed.children.length > 0) return folderNotEmpty(indexed.path, indexed.children.length);
+          // The index can miss dot-files, so an "empty" folder is only empty if the disk agrees.
+          // Ask under the indexed spelling (the model's can differ in normalization),
+          // and fail closed when the disk cannot be checked.
+          let onDisk: boolean;
+          try {
+            onDisk = await app.vault.adapter.exists(indexed.path);
+          } catch (error) {
+            return `Cannot delete ${indexed.path}: unable to check the disk (${errorMessage(error)}).`;
+          }
+          if (!onDisk) return null;
+          const target = await inspectAdapterTarget(app.vault.adapter, indexed.path);
+          return target.isFolder && target.childCount > 0 ? folderNotEmpty(indexed.path, target.childCount) : null;
         }
         // A stale dot-folder is on disk but not in the index; the tool deletes it through the adapter.
         if (await adapterPathExists(app.vault.adapter, path)) {
@@ -319,6 +331,25 @@ async function deleteIndexedEntry(
     throw new Error(folderNotEmpty(path, entry.children.length));
   }
   if (entry.children.length === 0) {
+    // The index can miss dot-files: a plain delete must not take them (the precheck says so too).
+    let onDisk: AdapterDeletionTarget | undefined;
+    if (!recursive && app.vault.adapter) {
+      try {
+        onDisk = await inspectAdapterTarget(app.vault.adapter, entry.path);
+      } catch (error) {
+        // A folder the disk no longer has is still deletable through the vault index.
+        // Confirm the absence: an inspection error can itself mention "not found" via the path.
+        let missing: boolean;
+        try {
+          missing = !(await app.vault.adapter.exists(entry.path));
+        } catch {
+          missing = false;
+        }
+        if (!missing) throw error;
+      }
+    }
+    throwIfAborted(signal); // Stop during the inspection wins over the refusal below
+    if (onDisk?.isFolder && onDisk.childCount > 0) throw new Error(folderNotEmpty(entry.path, onDisk.childCount));
     const disposition = await trashVaultEntry(app, entry);
     memo?.invalidate(path);
     return textResult(adapterDeletionMessage(path, disposition), { path, kind: "folder", ...bypassed(disposition) });
