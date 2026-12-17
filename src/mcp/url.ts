@@ -6,19 +6,23 @@ export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: strin
   const previous = mcpCredentialResourceState(previousUrl);
   const next = mcpCredentialResourceState(nextUrl);
   if (previous.kind === "placeholder" && next.kind === "resource") return false;
-  return resourceStatesChanged(previous, next);
+  return resourceStatesChanged(previousUrl, nextUrl, previous, next);
 }
 
 /** For a persisted lastUrl: a half-typed placeholder is another endpoint, so it is a move. */
 export function mcpPersistedResourceChanged(previousUrl: string, nextUrl: string): boolean {
-  return resourceStatesChanged(mcpCredentialResourceState(previousUrl), mcpCredentialResourceState(nextUrl));
+  return resourceStatesChanged(previousUrl, nextUrl);
 }
 
 function resourceStatesChanged(
-  previous: ReturnType<typeof mcpCredentialResourceState>,
-  next: ReturnType<typeof mcpCredentialResourceState>,
+  previousRaw: string,
+  nextRaw: string,
+  previous = mcpCredentialResourceState(previousRaw),
+  next = mcpCredentialResourceState(nextRaw),
 ): boolean {
   if (previous.kind === "resource" && next.kind === "resource") return previous.value !== next.value;
+  if (previous.kind === "placeholder" && next.kind === "placeholder") return false;
+  if (previous.kind === "invalid" || next.kind === "invalid") return previousRaw.trim() !== nextRaw.trim();
   return previous.kind !== next.kind;
 }
 
@@ -31,9 +35,8 @@ export function mcpCredentialResourceState(value: string): { kind: "placeholder"
     // here because legacy URLs may carry them (and changing userinfo is a move).
     if (mcpUrlTransportProblem(parsed) !== null) return { kind: "invalid" };
     parsed.hash = "";
-    // A trailing slash on the path is formatting; the query is part of the identity.
+    // Only the root slash is the same path; a non-root trailing slash can route elsewhere.
     if (parsed.pathname === "/") parsed.pathname = "";
-    else if (parsed.pathname.endsWith("/")) parsed.pathname = parsed.pathname.slice(0, -1);
     // The same host policy spelling as every other check: a trailing dot and an
     // IPv4-mapped IPv6 literal are the same host, so they cannot look like a move.
     const host = canonicalHost(parsed.hostname);

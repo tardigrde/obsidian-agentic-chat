@@ -1447,5 +1447,23 @@
     "old": "  const reconciled = reconcileMovedMcpServers(settings, pluginServers);\n  if (reconciled && !retainedImportBackup) {\n",
     "new": "  const reconciled = retainedImportBackup ? false : reconcileMovedMcpServers(settings, pluginServers);\n  if (reconciled) {\n",
     "fix": "G8a follow-up review (A05-M4)"
+  },
+  {
+    "id": "MCP-trailing-slash-same-endpoint",
+    "claim": "NONE",
+    "bug": "A non-root trailing slash is normalized away, so /mcp and /mcp/ keep auth and Allow across different endpoints (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "    // Only the root slash is the same path; a non-root trailing slash can route elsewhere.\n    if (parsed.pathname === \"/\") parsed.pathname = \"\";\n",
+    "new": "    if (parsed.pathname === \"/\") parsed.pathname = \"\";\n    else if (parsed.pathname.endsWith(\"/\")) parsed.pathname = parsed.pathname.slice(0, -1);\n",
+    "fix": "G8a follow-up review (A11-M18)"
+  },
+  {
+    "id": "MCP-invalid-url-same-endpoint",
+    "claim": "NONE",
+    "bug": "Two different invalid MCP URLs compare as the same endpoint and keep credentials and Allow (A11-M18).",
+    "path": "src/mcp/url.ts",
+    "old": "  if (previous.kind === \"invalid\" || next.kind === \"invalid\") return previousRaw.trim() !== nextRaw.trim();\n",
+    "new": "  if (false && (previous.kind === \"invalid\" || next.kind === \"invalid\")) return previousRaw.trim() !== nextRaw.trim();\n",
+    "fix": "G8a follow-up review (A11-M18)"
   }
 ]

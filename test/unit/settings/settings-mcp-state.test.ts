@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
-import { mcpCredentialResourceChanged, mcpCredentialResourceState } from "../../../src/mcp/url";
+import { mcpCredentialResourceChanged, mcpCredentialResourceState, mcpPersistedResourceChanged } from "../../../src/mcp/url";
 import {
   formatMcpAuthType,
   formatMcpServerSummary,
@@ -86,7 +86,7 @@ describe("MCP settings state helpers", () => {
     expect(mcpCredentialResourceChanged("https://mcp.example.com/mcp", "https://other.example.com/mcp")).toBe(true);
     // Loopback http is a supported endpoint and a real resource: a port change is a move.
     expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:4000/mcp")).toBe(true);
-    expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:3000/mcp/")).toBe(false);
+    expect(mcpCredentialResourceChanged("http://127.0.0.1:3000/mcp", "http://127.0.0.1:3000/mcp/")).toBe(true);
     // Every host spelling the URL validator accepts is one identity: a trailing
     // dot and an IPv4-mapped IPv6 literal name the same host.
     expect(mcpCredentialResourceChanged("https://mcp.example.com./mcp", "https://mcp.example.com/mcp")).toBe(false);
@@ -97,6 +97,11 @@ describe("MCP settings state helpers", () => {
     expect(mcpCredentialResourceState("https://169.254.169.254/latest/meta-data")).toEqual({ kind: "invalid" });
     expect(mcpCredentialResourceState("http://mcp.example.com/mcp")).toEqual({ kind: "invalid" });
     expect(mcpCredentialResourceState("ftp://mcp.example.com/mcp")).toEqual({ kind: "invalid" });
+    // Two different invalid URLs are different endpoints; placeholder to placeholder stays equal.
+    expect(mcpCredentialResourceChanged("http://mcp.example.com/mcp", "ftp://mcp.example.com/mcp")).toBe(true);
+    expect(mcpCredentialResourceChanged("http://mcp.example.com/mcp", "http://mcp.example.com/mcp")).toBe(false);
+    expect(mcpPersistedResourceChanged("https://", "https://")).toBe(false);
+    expect(mcpPersistedResourceChanged("https://", "https://mcp.example.com/mcp")).toBe(true);
     expect(mcpSecretIds(server)).toEqual([
       "agentic-chat-mcp-docs-auth-header-value",
       "agentic-chat-mcp-docs-oauth-client-secret",
