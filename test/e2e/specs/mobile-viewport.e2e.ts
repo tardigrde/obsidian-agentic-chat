@@ -289,7 +289,7 @@ async function measureHeadingRow(name: string): Promise<HeadingRowMetrics> {
 }
 
 /** Assert a heading row keeps its text readable and its controls aligned and contained. */
-function assertHeadingRowReadable(metrics: HeadingRowMetrics, label: string): void {
+function assertHeadingRowReadable(metrics: HeadingRowMetrics, label: string, expectButtons = true): void {
   if (metrics.missing) throw new Error(`${label} did not render`);
   expect(metrics.isPhone).toBe(true);
   expect(metrics.hasClass).toBe(true);
@@ -303,7 +303,8 @@ function assertHeadingRowReadable(metrics: HeadingRowMetrics, label: string): vo
   expect(metrics.bodyOverflow).toBe(false);
   // The phone override must keep buttons at their natural width instead of
   // stretching each one to the full control width.
-  expect(metrics.buttonWidths.length).toBeGreaterThanOrEqual(1);
+  if (expectButtons) expect(metrics.buttonWidths.length).toBeGreaterThanOrEqual(1);
+  else expect(metrics.buttonWidths).toEqual([]);
   for (const width of metrics.buttonWidths) {
     expect(width).toBeLessThanOrEqual(Math.round(metrics.headerWidth * 0.6));
   }
@@ -444,7 +445,8 @@ describe("agentic-chat mobile viewport", function () {
     expect(card.right).toBeLessThanOrEqual(card.bodyRight + 1);
     await openMcpAdvancedFolds();
     await waitForSetting("Tool approvals");
-    assertHeadingRowReadable(await measureHeadingRow("Tool approvals"), "Tool approvals heading");
+    // The seeded server is disabled, so it offers no Refresh tools (A11-M11).
+    assertHeadingRowReadable(await measureHeadingRow("Tool approvals"), "Tool approvals heading", false);
     await assertFits(".agentic-chat-settings-tabbody", "MCP settings body");
     await selectSettingsTab("Agent");
     await waitForSetting("Per-tool overrides");
