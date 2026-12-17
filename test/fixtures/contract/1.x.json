@@ -46,6 +46,7 @@
   ],
   "settingKeys": [
     "approval.mutating",
+    "approval.perMcpTool",
     "approval.perTool",
     "compaction.enabled",
     "ignoredGlobs",

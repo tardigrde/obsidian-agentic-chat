@@ -12,7 +12,7 @@ function jsonResponse(status: number, value: unknown, headers: Record<string, st
 }
 
 describe("A11-M5 per-tool Deny follows the remote tool, not list order", () => {
-  it.fails("A11-M5: still denies export_notes after the server reorders colliding tools", () => {
+  it("A11-M5: still denies export_notes after the server reorders colliding tools", () => {
     const before = localMcpToolNames("srv", ["Export Notes!", "export_notes"]);
     const deniedLocal = before[1]; // export_notes, the second colliding tool
     expect(deniedLocal).toBe("mcp__srv__export_notes_2");

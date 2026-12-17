@@ -1087,5 +1087,23 @@
     "old": "          if (preview.found && preview.snapshot !== content) throw changedSincePreview(existing.path);\n",
     "new": "",
     "fix": "G6a write after an edit (A02-M3)"
+  },
+  {
+    "id": "MCP-per-tool-row-by-local-name",
+    "claim": "NONE",
+    "bug": "An MCP per-tool approval is read by local name only, so it follows the server's list order instead of the remote tool (A11-M5).",
+    "path": "src/agent/approval-policy.ts",
+    "old": "      ? getMcpPerToolApproval(query.approval, query.serverId, query.remoteToolName)\n",
+    "new": "      ? undefined\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
+  },
+  {
+    "id": "MCP-rename-drops-per-mcp-rows",
+    "claim": "NONE",
+    "bug": "Renaming an MCP server drops its per-remote-tool approval rows (A11-M5).",
+    "path": "src/settings-mcp-edits.ts",
+    "old": "  if (previousMcpApprovals) {\n",
+    "new": "  if (false) {\n",
+    "fix": "G8c per-tool approvals follow the remote tool (A11-M5)"
   }
 ]

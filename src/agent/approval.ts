@@ -9,6 +9,12 @@ export type ApprovalPolicy = "allow" | "ask" | "deny";
  */
 export interface ApprovalSettings {
   perTool: Record<string, ApprovalPolicy>;
+  /**
+   * MCP approvals by server id and the server's own (remote) tool name, so a
+   * row follows the tool when the server reorders its list (#A11-M5). Absent
+   * in older stored settings; `perTool` stays readable (no migration).
+   */
+  perMcpTool?: Record<string, Record<string, ApprovalPolicy>>;
 }
 
 /** Every approval policy, in the order the settings show them. */
@@ -64,6 +70,49 @@ export function healPerToolMap(raw: unknown): Record<string, ApprovalPolicy> {
   return out;
 }
 
+/** Heal the server -> remote tool -> policy map; unknown ids and names stay, junk goes. */
+export function healPerMcpToolMap(raw: unknown): Record<string, Record<string, ApprovalPolicy>> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, Record<string, ApprovalPolicy>> = {};
+  for (const [serverId, rows] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isSafeKey(serverId)) continue;
+    const healed = healPerToolMap(rows);
+    if (Object.keys(healed).length > 0) out[serverId] = healed;
+  }
+  return out;
+}
+
+/** One MCP tool's row in the server + remote name map. */
+export function setMcpPerToolApproval(
+  approval: ApprovalSettings,
+  serverId: string,
+  remoteToolName: string,
+  policy: ApprovalPolicy | "default" | null | undefined,
+): void {
+  if (!isSafeKey(serverId) || !isSafeKey(remoteToolName)) return;
+  const rows = approval.perMcpTool?.[serverId];
+  if (policy == null || policy === "default") {
+    if (!rows) return;
+    delete rows[remoteToolName];
+    if (Object.keys(rows).length === 0) delete approval.perMcpTool![serverId];
+    return;
+  }
+  if (!isApprovalPolicy(policy)) return;
+  approval.perMcpTool ??= {};
+  approval.perMcpTool[serverId] ??= {};
+  approval.perMcpTool[serverId][remoteToolName] = policy;
+}
+
+export function getMcpPerToolApproval(
+  approval: ApprovalSettings,
+  serverId: string,
+  remoteToolName: string,
+): ApprovalPolicy | undefined {
+  if (!isSafeKey(serverId) || !isSafeKey(remoteToolName)) return undefined;
+  const value = approval.perMcpTool?.[serverId]?.[remoteToolName];
+  return isApprovalPolicy(value) ? value : undefined;
+}
+
 export function clearMcpPerToolApprovals(approval: ApprovalSettings, serverId: string): Record<string, ApprovalPolicy> {
   const prefix = mcpToolPrefix(serverId);
   const removed: Record<string, ApprovalPolicy> = {};
@@ -73,5 +122,11 @@ export function clearMcpPerToolApprovals(approval: ApprovalSettings, serverId: s
     if (value) removed[key] = value;
     clearPerToolApproval(approval, key);
   }
+  if (approval.perMcpTool) delete approval.perMcpTool[serverId];
   return removed;
+}
+
+/** deny > ask > allow: the one order the approval ladder uses. */
+export function rank(policy: ApprovalPolicy): number {
+  return policy === "deny" ? 2 : policy === "ask" ? 1 : 0;
 }

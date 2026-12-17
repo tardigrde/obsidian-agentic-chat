@@ -1,8 +1,8 @@
 import type { AgenticChatSettings } from "../settings-schema";
-import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
+import { isMcpToolName, localMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
-import { getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
+import { getMcpPerToolApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./approval";
 import type { AgentMode } from "./modes";
 
 /**
@@ -25,6 +25,12 @@ export interface VaultPolicyQuery extends BasePolicyQuery {
 export interface McpPolicyQuery extends BasePolicyQuery {
   family: "mcp";
   toolName: string;
+  /** The MCP server that owns the tool, when known. */
+  serverId?: string;
+  /** The server's own name for the tool, when the tool list knows it. */
+  remoteToolName?: string;
+  /** True when another tool of the server can get the same local name family. */
+  localNameCollides?: boolean;
   /** Approval configured on the MCP server, if any. */
   serverApproval?: ApprovalPolicy;
 }
@@ -80,10 +86,33 @@ export function resolveNamedToolPolicy(
   }
   if (isMcpToolName(toolName)) {
     const serverId = mcpServerIdFromToolName(toolName);
-    const serverApproval = serverId ? settings.plugins.mcpState[serverId]?.approval : undefined;
-    return resolveToolPolicy({ ...base, family: "mcp", toolName, serverApproval });
+    const server = serverId ? settings.plugins.mcpState[serverId] : undefined;
+    const knownLocalNames = (server?.knownTools ?? []).map(
+      (tool) => tool.localName ?? localMcpToolName(serverId ?? "", tool.name),
+    );
+    return resolveToolPolicy({
+      ...base,
+      family: "mcp",
+      toolName,
+      serverId,
+      remoteToolName: serverId ? knownRemoteToolName(serverId, toolName, server?.knownTools) : undefined,
+      localNameCollides: knownLocalNames.filter((name) => collisionRoot(name) === collisionRoot(toolName)).length > 1,
+      serverApproval: server?.approval,
+    });
   }
   return resolveToolPolicy({ ...base, family: "vault", toolName, args: call.args });
+}
+
+/** The server's own name for a local tool, from the last discovered tool list. */
+function knownRemoteToolName(
+  serverId: string,
+  localName: string,
+  knownTools: ReadonlyArray<{ name: string; localName?: string }> | undefined,
+): string | undefined {
+  for (const tool of knownTools ?? []) {
+    if ((tool.localName ?? localMcpToolName(serverId, tool.name)) === localName) return tool.name;
+  }
+  return undefined;
 }
 
 /**
@@ -108,8 +137,42 @@ function resolveVaultPolicy(query: VaultPolicyQuery): ApprovalPolicyDecision {
 }
 
 function resolveMcpPolicy(query: McpPolicyQuery): ApprovalPolicyDecision {
-  const policy = getPerToolApproval(query.approval, query.toolName) ?? lift(query.serverApproval ?? "ask", query.mode);
+  const perMcp =
+    query.serverId && query.remoteToolName
+      ? getMcpPerToolApproval(query.approval, query.serverId, query.remoteToolName)
+      : undefined;
+  // The new row (server + remote name) wins; the old local-name row is only a fallback.
+  const policy =
+    perMcp ??
+    legacyMcpRow(query.approval, query.toolName, query.localNameCollides === true) ??
+    lift(query.serverApproval ?? "ask", query.mode);
   return { policy, reason: policy === "deny" ? MCP_DENIED_REASON(query.toolName) : undefined };
+}
+
+/**
+ * The old local-name row, read so that it can only be stricter than before:
+ * an Allow applies to its exact name only when no collision is known, while a
+ * Deny or Ask at any name of one collision family (the base and its `_N`
+ * forms) applies to every tool that can get one of those names.
+ */
+function legacyMcpRow(approval: ApprovalSettings, toolName: string, knownCollision: boolean): ApprovalPolicy | undefined {
+  const exact = getPerToolApproval(approval, toolName);
+  const root = collisionRoot(toolName);
+  const familyValues = Object.keys(approval.perTool)
+    .filter((key) => collisionRoot(key) === root)
+    .map((key) => getPerToolApproval(approval, key));
+  const collides = knownCollision || root !== toolName || familyValues.length > 1;
+  if (exact === "allow" && !collides) return exact;
+  if (exact === "deny" || exact === "ask") return exact;
+  if (familyValues.includes("deny")) return "deny";
+  if (familyValues.includes("ask")) return "ask";
+  return undefined;
+}
+
+/** `mcp__srv__name_2` -> `mcp__srv__name`: the name a collision suffix was added to. */
+function collisionRoot(localName: string): string {
+  const match = /^(.*)_(\d+)$/.exec(localName);
+  return match && Number(match[2]) >= 2 ? match[1] : localName;
 }
 
 function resolveSubagentPolicy(query: SubagentPolicyQuery): ApprovalPolicyDecision {
