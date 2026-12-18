@@ -1744,5 +1744,14 @@
     "old": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch {\n      // Retry once: a missing marker is what lets a folded report bill twice.\n      try {\n        await this.options.markDelivered?.(message, sessionPath);\n        this.reportSessions.delete(key);\n      } catch (error) {\n        console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n      }\n    }\n",
     "new": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch (error) {\n      console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n    }\n",
     "fix": "G7 review (A02-M5)"
+  },
+  {
+    "id": "SUBAGENT-continue-web-tools",
+    "claim": "NONE",
+    "bug": "A continued child keeps the tools it was created with, so it still sends web_search/fetch_url after Web access is turned off (A07-M2).",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
+    "new": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
+    "fix": "68c7a422 (A07-M2)"
   }
 ]

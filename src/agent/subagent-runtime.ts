@@ -1,7 +1,7 @@
 import type { PrivateMatcher } from "../vault/private-rules";
 import type { App } from "obsidian";
 import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
-import type { Usage } from "@earendil-works/pi-ai";
+import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { activeModelConfig, apiKeyForProvider, DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
@@ -110,9 +110,7 @@ export class AgentSubagentRuntime {
     this.registry.abort(id);
   }
 
-  createChildAgent(subagent: Subagent): Agent {
-    const settings = this.getSettings();
-    const childNamespace = this.nextChildNamespace();
+  private buildChildTools(subagent: Subagent, settings: AgenticChatSettings): { tools: AgentTool[]; denied: string[] } {
     // Strip tools the user explicitly denied before the child is created.
     // Allowed child calls still flow through the parent tool-call controller.
     // Read the private rules when each check runs, not when the child is built: a
@@ -130,7 +128,13 @@ export class AgentSubagentRuntime {
       subagent.toolAllowlist ?? [],
     );
     const denied = candidates.filter((tool) => isToolDenied(tool.name, this.getMode(), settings)).map((tool) => tool.name);
-    const tools = candidates.filter((tool) => !denied.includes(tool.name));
+    return { tools: candidates.filter((tool) => !denied.includes(tool.name)), denied };
+  }
+
+  createChildAgent(subagent: Subagent): Agent {
+    const settings = this.getSettings();
+    const childNamespace = this.nextChildNamespace();
+    const { tools, denied } = this.buildChildTools(subagent, settings);
     const turn = resolveTurnModel(childModelConfig(settings, subagent.model), settings.thinkingLevel);
     const child: Agent = new Agent({
       streamFn: this.buildStreamFn(),
@@ -158,6 +162,13 @@ export class AgentSubagentRuntime {
     child.subscribe((event) => {
       if (event.type === "agent_start") guardForChild(child).reset();
     });
+    // Settings can change while a finished child waits to continue: rebuild its
+    // tools from the current settings before each run, as the parent does.
+    const prompt = child.prompt.bind(child);
+    child.prompt = (async (input: string, images?: ImageContent[]) => {
+      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
+      await prompt(input, images);
+    }) as Agent["prompt"];
     return child;
   }
 

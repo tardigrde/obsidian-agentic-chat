@@ -51,7 +51,7 @@ const RESEARCHER: Subagent = {
 };
 
 describe("M2: continued child keeps web tools after Web is turned off", () => {
-  it.fails("A07-M2: a continue after web.enabled=false sends no web tools", async () => {
+  it("A07-M2: a continue after web.enabled=false sends no web tools", async () => {
     const current = baseSettings({ web: { ...DEFAULT_SETTINGS.web, enabled: true } });
     const replay = createReplayStreamController([replayTextTurn("first"), replayTextTurn("second")], { missingTurn: "error" });
     const reports: SubagentReport[] = [];
