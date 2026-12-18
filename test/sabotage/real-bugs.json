@@ -1942,5 +1942,14 @@
     "old": "    if (startAuditError !== undefined) {\n      return {\n        compacted: false,\n        message: `Nothing compacted. The compaction audit could not be saved: ${startAuditError}`,\n      };\n    }\n",
     "new": "",
     "fix": "b29d88c9 (review notes)"
+  },
+  {
+    "id": "REWIND-live-report-dropped-after-compaction",
+    "claim": "NONE",
+    "bug": "After a compaction, a rewind drops the live waiting report whose dispatch survives in the preserved prefix, so the report is lost until reload (A04-M4 follow-up).",
+    "path": "src/agent/conversation.ts",
+    "old": "    this.options.toolCalls.clearSessionState({ rewind, messages: options.retainedMessages ?? messages });\n",
+    "new": "    this.options.toolCalls.clearSessionState({ rewind, messages });\n",
+    "fix": "f9d9bf70 (review notes)"
   }
 ]

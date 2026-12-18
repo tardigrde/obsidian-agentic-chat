@@ -220,6 +220,7 @@
     "RETRY-statuscode",
     "RETRY-zero-wait-ignores-abort",
     "REWIND-clears-running-child",
+    "REWIND-live-report-dropped-after-compaction",
     "SEARCH-caps-unclamped",
     "SEARCH-content-private",
     "SEARCH-exact-cap-truncated",
