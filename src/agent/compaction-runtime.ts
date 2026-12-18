@@ -116,6 +116,10 @@ export class AgentCompactionRuntime {
   private readonly spendCapReason: (inFlightCostUsd?: number) => string | undefined;
   /** Single-flight: equivalent callers share one run; forced/manual callers never do. */
   private inFlight: Promise<AgentCompactionRunResult> | null = null;
+  /** Controller for the in-flight pass; dispose aborts it so a closed tab cannot commit late. */
+  private abortController: AbortController | null = null;
+  /** Set once: a closed tab must not start a pass that began after dispose's first await. */
+  private aborted = false;
 
   constructor(options: AgentCompactionRuntimeOptions) {
     this.getSettings = options.getSettings;
@@ -140,6 +144,9 @@ export class AgentCompactionRuntime {
     contextWindow: number,
     options: AgentCompactionRuntimeOptionsForRun = {},
   ): Promise<AgentCompactionRunResult> {
+    if (this.aborted) {
+      return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
+    }
     // An automatic caller joins the running pass: both want the same automatic
     // summary. A manual `/compact` must not join: its instructions and force
     // flag belong to a different request, and the joined pass would silently
@@ -154,13 +161,31 @@ export class AgentCompactionRuntime {
       }
       return this.inFlight;
     }
-    const run = this.performCompaction(messages, contextWindow, options);
+    const controller = new AbortController();
+    const forwardAbort = (): void => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    else options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    this.abortController = controller;
+    const run = this.performCompaction(messages, contextWindow, { ...options, signal: controller.signal });
     this.inFlight = run;
     try {
       return await run;
     } finally {
+      options.signal?.removeEventListener("abort", forwardAbort);
+      if (this.abortController === controller) this.abortController = null;
       if (this.inFlight === run) this.inFlight = null;
     }
+  }
+
+  /** Abort the active pass and keep this runtime closed: later starts and commits are skipped. */
+  abort(): void {
+    this.aborted = true;
+    this.abortController?.abort();
+  }
+
+  /** True once dispose closed the owning service; no pass may start or write an audit. */
+  isAborted(): boolean {
+    return this.aborted;
   }
 
   private async performCompaction(

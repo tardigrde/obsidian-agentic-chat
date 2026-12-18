@@ -448,6 +448,59 @@ describe("AgentCompactionRuntime", () => {
     expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
   });
 
+  it("abort() cancels an in-flight pass and keeps the runtime closed for later starts", async () => {
+    let started!: () => void;
+    let release!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let summarizeSignal: AbortSignal | undefined;
+    let summarizeCalls = 0;
+    const { adapter, runtime, path } = await setup({
+      summarize: async (_messages, signal) => {
+        summarizeCalls += 1;
+        summarizeSignal = signal;
+        started();
+        await gate;
+        return "Late summary.";
+      },
+    });
+    const before = adapter.files.get(path);
+    const inFlight = runtime.compactWithResult(largeTranscript(), 1_000, { force: true });
+    await startedPromise;
+    runtime.abort();
+    release();
+    const first = await inFlight;
+
+    expect(summarizeSignal?.aborted).toBe(true);
+    expect(first).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    const later = await runtime.compactWithResult(largeTranscript(), 1_000, { force: true });
+    expect(later).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    expect(summarizeCalls).toBe(1);
+    expect(adapter.files.get(path)).toBe(before);
+  });
+
+  it("abort() before any pass prevents a later pass from starting or committing", async () => {
+    let summarizeCalls = 0;
+    const { adapter, runtime, path } = await setup({
+      summarize: async () => {
+        summarizeCalls += 1;
+        return "Late summary.";
+      },
+    });
+    const before = adapter.files.get(path);
+    runtime.abort();
+
+    const result = await runtime.compactWithResult(largeTranscript(), 1_000, { force: true });
+
+    expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    expect(summarizeCalls).toBe(0);
+    expect(adapter.files.get(path)).toBe(before);
+  });
+
   it("passes manual compaction instructions to the summarizer", async () => {
     let received: string | undefined;
     const { runtime } = await setup({

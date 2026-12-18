@@ -886,9 +886,9 @@ export class AgentService {
     this.disposal ??= this.disposeAfterStop();
     return this.disposal;
   }
-
   private async disposeAfterStop(): Promise<void> {
     if (this.conversation.isDisposed) return;
+    this.compaction.abort();
     // A child belongs to its tab's agent: closing the tab stops it (its row says why after a reload).
     this.subagents.registry.abortAll("Stopped: the chat was closed or reloaded before it finished.");
     try {

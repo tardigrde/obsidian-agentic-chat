@@ -15,6 +15,7 @@ import {
 import { compactionCount } from "../../../src/agent/readouts";
 import { sentUserText } from "../../../src/agent/prompt-context";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
+import { parseSessionEntries } from "../../../src/session/jsonl";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { managerCompactionTarget } from "../../helpers/compaction-target";
@@ -186,7 +187,7 @@ describe("hunt A06 probes", () => {
     expect(models[2]).toBe("test/override-model");
   });
 
-  it.fails("A06-M1: a compaction started before dispose cannot strand a turn sent after reopen", async () => {
+  it("A06-M1: a compaction started before dispose cannot strand a turn sent after reopen", async () => {
     let release!: () => void;
     let started!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -232,5 +233,78 @@ describe("hunt A06 probes", () => {
     });
     await reloaded.service.loadSession(path);
     expect(JSON.stringify(reloaded.service.getMessages())).toContain("new turn after reopen");
+  });
+
+  it("A06-M1: a /compact start audit that lands after dispose begins skips the pass and its end audit", async () => {
+    let summarizeCalls = 0;
+    let auditStarted!: () => void;
+    let releaseAudit!: () => void;
+    let flushEntered!: () => void;
+    let releaseFlush!: () => void;
+    const auditStartedPromise = new Promise<void>((resolve) => {
+      auditStarted = resolve;
+    });
+    const auditGate = new Promise<void>((resolve) => {
+      releaseAudit = resolve;
+    });
+    const flushEnteredPromise = new Promise<void>((resolve) => {
+      flushEntered = resolve;
+    });
+    const flushGate = new Promise<void>((resolve) => {
+      releaseFlush = resolve;
+    });
+    const first = await makeGatewayService({
+      provider: "openrouter",
+      turns: replies(),
+      settings: { openrouterModel: "test/compaction-model" },
+      summarize: async () => {
+        summarizeCalls += 1;
+        return "Late summary.";
+      },
+    });
+    await first.service.sendPrompt("first request ".repeat(100));
+    await first.service.sendPrompt("second request ".repeat(100));
+    const path = first.service.getSessionInfo()?.path as string;
+    // Hold the start audit write and dispose's flush. dispose begins while the
+    // audit is pending, then the pass resumes before getAgent() turns null.
+    const originalAudit = first.sessionManager.appendActionAuditEvent.bind(first.sessionManager);
+    let gatedAudit = false;
+    first.sessionManager.appendActionAuditEvent = async (event) => {
+      if (!gatedAudit && event.category === "compaction" && event.action === "start") {
+        gatedAudit = true;
+        auditStarted();
+        await auditGate;
+      }
+      return originalAudit(event);
+    };
+    const originalFlush = first.sessionManager.flushWrites.bind(first.sessionManager);
+    first.sessionManager.flushWrites = async () => {
+      flushEntered();
+      await flushGate;
+      return originalFlush();
+    };
+
+    const compaction = first.service.compactNow();
+    await auditStartedPromise;
+    const disposing = first.service.dispose();
+    await flushEnteredPromise;
+    releaseAudit();
+    const result = await compaction;
+    releaseFlush();
+    await disposing;
+
+    expect(result).toEqual({
+      compacted: false,
+      message: "Nothing compacted. The conversation was closed before compaction started.",
+    });
+    expect(summarizeCalls).toBe(0);
+    const entries = parseSessionEntries(first.adapter.files.get(path) ?? "");
+    expect(entries.some((entry) => entry.type === "compaction")).toBe(false);
+    expect(
+      entries.filter(
+        (entry) =>
+          entry.type === "action_audit" && entry.event.category === "compaction" && entry.event.action === "end",
+      ),
+    ).toHaveLength(0);
   });
 });

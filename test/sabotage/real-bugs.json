@@ -1861,5 +1861,23 @@
     "old": "        // A failed fresh-tab creation must retry a fresh session on recovery,\n        // never continue the most recent one (that can be open in another tab).\n        this.freshOnRecovery = true;\n",
     "new": "        // A failed fresh-tab creation must retry a fresh session on recovery,\n        // never continue the most recent one (that can be open in another tab).\n        this.freshOnRecovery = false;\n",
     "fix": "2aab401d (A03-M3)"
+  },
+  {
+    "id": "COMPACT-dispose-stale-commit",
+    "claim": "NONE",
+    "bug": "A compaction in flight when the tab closes commits after a reopened tab sent a new turn, stranding that turn on a sibling branch lost on reload (A06-M1).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    this.compaction.abort();\n",
+    "new": "",
+    "fix": "6853a8fd (A06-M1)"
+  },
+  {
+    "id": "COMPACT-audit-failure-hides-result",
+    "claim": "NONE",
+    "bug": "A failed /compact audit write rejects the command or drops its result, so the user sees no result although compaction ran or failed clearly (A06-M14).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "  private async recordAudit(event: Parameters<AgentActionAuditRecorder[\"record\"]>[0]): Promise<void> {\n    try {\n      await this.options.audit.record(event);\n    } catch {\n      // The conversation outcome is already decided by the compaction runtime.\n    }\n  }\n",
+    "new": "  private async recordAudit(event: Parameters<AgentActionAuditRecorder[\"record\"]>[0]): Promise<void> {\n    await this.options.audit.record(event);\n  }\n",
+    "fix": "6853a8fd (A06-M14)"
   }
 ]

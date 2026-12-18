@@ -27,7 +27,7 @@ function makeCompaction(record: (event: { action: string }) => Promise<void>) {
 }
 
 describe("M14 /compact audit failures", () => {
-  it.fails("A06-M14: still returns the compacted result when the end audit write fails", async () => {
+  it("A06-M14: still returns the compacted result when the end audit write fails", async () => {
     let calls = 0;
     const compaction = makeCompaction(async (event) => {
       calls += 1;
@@ -39,7 +39,7 @@ describe("M14 /compact audit failures", () => {
     expect(outcome.value?.compacted).toBe(true);
   });
 
-  it.fails("A06-M14: returns a result instead of rejecting when the start audit write fails", async () => {
+  it("A06-M14: returns a result instead of rejecting when the start audit write fails", async () => {
     const compaction = makeCompaction(async () => {
       throw new Error("session file unwritable");
     });
