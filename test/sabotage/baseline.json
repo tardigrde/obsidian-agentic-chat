@@ -280,6 +280,7 @@
     "SUBAGENT-cap-drops-final-answer",
     "SUBAGENT-cleared-session-bills",
     "SUBAGENT-continue-over-limit",
+    "SUBAGENT-continue-web-tools",
     "SUBAGENT-full-history-report",
     "SUBAGENT-limit-off-by-one",
     "SUBAGENT-mcp-ask-shows-card",
