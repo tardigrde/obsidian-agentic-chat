@@ -12,6 +12,10 @@ function harness(mode: "safe" | "yolo", options: { tabInFlight?: boolean } = {})
     },
     isAnyTabStreaming: () => false,
     isAnyTabInFlight: () => options.tabInFlight ?? false,
+    chatTabsOwner: {
+      isAnyTabStreaming: () => false,
+      isAnyTabInFlight: () => options.tabInFlight ?? false,
+    },
   }) as unknown as { syncControls: () => void };
   return { view, modeToggleEl };
 }

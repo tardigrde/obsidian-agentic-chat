@@ -239,7 +239,7 @@ export class ChatView extends ItemView {
         stopButton: () => this.stopButton,
         statusEl: () => this.statusEl,
       },
-      isAnyTabStreaming: () => this.isAnyTabStreaming(),
+      isAnyTabStreaming: () => this.chatTabs.isAnyTabStreaming(),
       isViewFocused: () => this.app.workspace.getActiveViewOfType(ChatView) === this,
       syncControls: () => this.syncControls(),
     }, new Notifier(() => this.plugin.settings.notifications.enabled)));
@@ -805,7 +805,7 @@ export class ChatView extends ItemView {
 
   private async setMode(mode: AgentMode): Promise<boolean> {
     const current = this.plugin.mode;
-    const blocked = validateModeTransition(this.plugin.isAnyViewInFlight() || this.isAnyTabInFlight());
+    const blocked = validateModeTransition(this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight());
     if (blocked) {
       // A notice, not a chat entry: it is no longer true when the turn ends.
       if (current !== mode) showNotice(blocked);
@@ -822,21 +822,11 @@ export class ChatView extends ItemView {
   }
 
   isStreaming(): boolean {
-    return this.isAnyTabStreaming();
+    return this.chatTabs.isAnyTabStreaming();
   }
 
   /** Whether the active tab has a turn preparing or running. */
   isTurnInFlight(): boolean {
-    return this.isAnyTabInFlight();
-  }
-
-  /** Whether any tab in this leaf is streaming — covers background tabs for display state. */
-  private isAnyTabStreaming(): boolean {
-    return this.chatTabs.isAnyTabStreaming();
-  }
-
-  /** Whether any tab in this leaf has a turn preparing or running — covers background tabs for the mode gate. */
-  private isAnyTabInFlight(): boolean {
     return this.chatTabs.isAnyTabInFlight();
   }
 
@@ -855,7 +845,7 @@ export class ChatView extends ItemView {
   private syncControls(): void {
     if (!this.modeToggleEl) return;
     const mode = this.plugin.mode;
-    const busy = this.plugin.isAnyViewInFlight() || this.isAnyTabInFlight();
+    const busy = this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight();
     this.modeToggleEl.toggleClass("is-active", mode === "yolo");
     this.modeToggleEl.toggleClass("is-disabled", busy);
     this.modeToggleEl.setAttr("aria-checked", String(mode === "yolo"));
