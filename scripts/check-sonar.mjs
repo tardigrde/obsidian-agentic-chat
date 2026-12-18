@@ -6,6 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { scanRawComments } from "./lib/comments.mjs";
+import { compareStrings } from "./lib/glob.mjs";
 
 /**
  * Local Sonar gate: eslint-plugin-sonarjs over only the lines changed against
@@ -22,41 +23,39 @@ import { scanRawComments } from "./lib/comments.mjs";
 const SOURCE_SCOPE = /^src\/.*\.ts$/;
 const CHECKED_COMMENT_FILES = /\.(?:[cm]?[jt]sx?)$/;
 
+const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+function fileHeader(raw, changed) {
+  if (raw.startsWith("diff --git ") || raw.startsWith("+++ /dev/null")) return null;
+  if (!raw.startsWith("+++ ")) return undefined;
+  const name = raw.slice(4).replace(/^b\//, "");
+  if (!changed.has(name)) changed.set(name, new Set());
+  return name;
+}
+
+function trackLine(raw, file, changed, nextLine) {
+  if (raw.startsWith("+++") || raw.startsWith("---")) return nextLine;
+  if (raw.startsWith("+")) {
+    changed.get(file).add(nextLine);
+    return nextLine + 1;
+  }
+  return raw.startsWith(" ") ? nextLine + 1 : nextLine;
+}
+
 /** Added line numbers per file from `git diff --unified=0` output. */
 export function parseAddedLines(diff) {
   const changed = new Map();
   let file = null;
   let nextLine = 0;
   for (const raw of String(diff).split("\n")) {
-    if (raw.startsWith("diff --git ")) {
-      file = null;
+    const header = fileHeader(raw, changed);
+    if (header !== undefined) {
+      file = header;
       continue;
     }
-    if (raw.startsWith("+++ ")) {
-      if (raw.startsWith("+++ /dev/null")) {
-        file = null;
-        continue;
-      }
-      const name = raw.slice(4).replace(/^b\//, "");
-      file = name;
-      if (!changed.has(file)) changed.set(file, new Set());
-      continue;
-    }
-    if (raw.startsWith("--- ")) continue;
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      nextLine = Number(hunk[1]);
-      continue;
-    }
-    if (!file) continue;
-    if (raw.startsWith("+") && !raw.startsWith("+++")) {
-      changed.get(file).add(nextLine);
-      nextLine += 1;
-    } else if (raw.startsWith("-") && !raw.startsWith("---")) {
-      // Deleted lines have no line number on the new side.
-    } else if (raw.startsWith(" ")) {
-      nextLine += 1;
-    }
+    const hunk = HUNK.exec(raw);
+    if (hunk) nextLine = Number(hunk[1]);
+    else if (file) nextLine = trackLine(raw, file, changed, nextLine);
   }
   return changed;
 }
@@ -151,6 +150,49 @@ export function changedLines(cwd, base) {
   return map;
 }
 
+function eslintChangedSource(cwd, changed) {
+  const lintFiles = [...changed.keys()]
+    .filter((file) => SOURCE_SCOPE.test(file) && existsSync(path.join(cwd, file)))
+    .sort(compareStrings);
+  if (lintFiles.length === 0) return { results: [] };
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const eslint = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "eslint.cmd" : "eslint");
+  const config = path.join(root, "config", "eslint.sonar.mjs");
+  const child = spawnSync(eslint, ["-c", config, "--format", "json", ...lintFiles], {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 120_000,
+  });
+  if (child.error) return { error: `sonar: cannot run eslint: ${child.error.message}` };
+  try {
+    return { results: JSON.parse(child.stdout || "[]") };
+  } catch {
+    return { error: `sonar: eslint wrote no JSON (exit ${child.status})\n${String(child.stderr || child.stdout).slice(0, 2000)}` };
+  }
+}
+
+function bareDisablesInFiles(cwd, changed) {
+  const bare = [];
+  for (const [file, lines] of changed) {
+    if (!CHECKED_COMMENT_FILES.test(file) || !existsSync(path.join(cwd, file))) continue;
+    bare.push(...bareDisables(readFileSync(path.join(cwd, file), "utf8"), file, lines));
+  }
+  return bare;
+}
+
+function report(changed, findings, bare) {
+  const totalLines = [...changed.values()].reduce((sum, lines) => sum + lines.size, 0);
+  if (findings.length === 0 && bare.length === 0) {
+    console.log(`sonar: PASS (${changed.size} changed file(s), ${totalLines} changed line(s))`);
+    return 0;
+  }
+  console.error(`sonar: FAIL (${findings.length} finding(s), ${bare.length} bare disable(s) on changed lines)`);
+  for (const finding of findings) console.error(`  ${finding.file}:${finding.line} ${finding.ruleId} ${finding.message}`);
+  for (const item of bare) console.error(`  ${item.file}:${item.line} ${item.directive} needs a reason after --: ${item.raw.trim()}`);
+  return 1;
+}
+
 function run() {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) {
@@ -165,44 +207,13 @@ function run() {
     return 0;
   }
   const changed = changedLines(cwd, base);
-  const lintFiles = [...changed.keys()].filter((file) => SOURCE_SCOPE.test(file) && existsSync(path.join(cwd, file))).sort();
-  let results = [];
-  if (lintFiles.length > 0) {
-    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-    const eslint = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "eslint.cmd" : "eslint");
-    const config = path.join(root, "config", "eslint.sonar.mjs");
-    const child = spawnSync(eslint, ["-c", config, "--format", "json", ...lintFiles], {
-      cwd,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: 120_000,
-    });
-    if (child.error) {
-      console.error(`sonar: cannot run eslint: ${child.error.message}`);
-      return 1;
-    }
-    try {
-      results = JSON.parse(child.stdout || "[]");
-    } catch {
-      console.error(`sonar: eslint wrote no JSON (exit ${child.status})\n${String(child.stderr || child.stdout).slice(0, 2000)}`);
-      return 1;
-    }
+  const linted = eslintChangedSource(cwd, changed);
+  if (linted.error) {
+    console.error(linted.error);
+    return 1;
   }
-  const findings = findingsOnChangedLines(results, changed, cwd);
-  const bare = [];
-  for (const [file, lines] of changed) {
-    if (!CHECKED_COMMENT_FILES.test(file) || !existsSync(path.join(cwd, file))) continue;
-    bare.push(...bareDisables(readFileSync(path.join(cwd, file), "utf8"), file, lines));
-  }
-  const totalLines = [...changed.values()].reduce((sum, lines) => sum + lines.size, 0);
-  if (findings.length === 0 && bare.length === 0) {
-    console.log(`sonar: PASS (${changed.size} changed file(s), ${totalLines} changed line(s))`);
-    return 0;
-  }
-  console.error(`sonar: FAIL (${findings.length} finding(s), ${bare.length} bare disable(s) on changed lines)`);
-  for (const finding of findings) console.error(`  ${finding.file}:${finding.line} ${finding.ruleId} ${finding.message}`);
-  for (const item of bare) console.error(`  ${item.file}:${item.line} ${item.directive} needs a reason after --: ${item.raw.trim()}`);
-  return 1;
+  const findings = findingsOnChangedLines(linted.results, changed, cwd);
+  return report(changed, findings, bareDisablesInFiles(cwd, changed));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = run();

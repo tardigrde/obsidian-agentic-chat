@@ -30,17 +30,38 @@ export function failureComment(kind) {
   return `Agent review did not finish: ${FAILURES[kind] ?? "an error"}. See the job log of the OpenCode PR review run; run it again after a fix.\n`;
 }
 
-const PERMISSIVE_ACCESS =
-  /\b(?:approv(?:al|e|es|ed|ing)|permission\w*|allow(?:s|ed|ing)?|deny|denied|denies|bypass\w*|consent|unapproved|ignored?[- ]paths?|web access|yolo|auto-?(?:approve|allow)|policy)\b/i;
-const PERMISSIVE_SECRET =
-  /\b(?:secret\w*|credential\w*|password\w*|api[- ]?keys?|oauth|bearer|sign-?in|(?:auth|access|refresh|session|api)\s+tokens?)\b/i;
-const PERMISSIVE_WRITE =
-  /\b(?:vault (?:write|edit|delete|create|rename|move|trash|modify)|(?:write|edit|delete|rename|trash|overwrite|modify)(?:s|ed|es|ing)? (?:a |the |to |into |outside |over )?(?:vault|note|file|folder|existing)|overwrit(?:e|es|ing|ten)|unapproved (?:write|edit|delete|tool)|wrong target)\b/i;
+const PERMISSIVE_PATTERNS = [
+  /\bapprov\w*/i,
+  /\bpermission\w*/i,
+  /\ballow(?:s|ed|ing)?\b/i,
+  /\b(?:deny|denied|denies)\b/i,
+  /\bbypass\w*/i,
+  /\bconsent\b/i,
+  /\bunapproved\b/i,
+  /\bignored?[- ]paths?\b/i,
+  /\bweb access\b/i,
+  /\byolo\b/i,
+  /\bauto-?(?:approve|allow)\b/i,
+  /\bpolicy\b/i,
+  /\bsecret\w*/i,
+  /\bcredential\w*/i,
+  /\bpassword\w*/i,
+  /\bapi[- ]?keys?\b/i,
+  /\boauth\b/i,
+  /\bbearer\b/i,
+  /\bsign-?in\b/i,
+  /\b(?:auth|access|refresh|session|api)\s+tokens?\b/i,
+  /\bvault (?:write|edit|delete|create|rename|move|trash|modify)\b/i,
+  /\boverwrit(?:e|es|ing|ten)\b/i,
+  /\bunapproved (?:write|edit|delete|tool)\b/i,
+  /\bwrong target\b/i,
+  /\b(?:writ|edit|delet|renam|trash|modifi)\w* (?:a |the |to |into |outside )?(?:vault|note|file|folder)\b/i,
+];
 
 /** True for a finding about an approval, token, secret or vault write that becomes more permissive; it never defers. */
 export function makesAccessMorePermissive(finding) {
   const text = `${finding?.title ?? ""} ${finding?.problem ?? ""}`;
-  return PERMISSIVE_ACCESS.test(text) || PERMISSIVE_SECRET.test(text) || PERMISSIVE_WRITE.test(text);
+  return PERMISSIVE_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 /**
