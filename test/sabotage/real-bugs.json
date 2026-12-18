@@ -1609,5 +1609,41 @@
     "old": "  if (getMcpPerToolApproval(approval, server.id, tool.name)) return base;\n",
     "new": "  if (false && getMcpPerToolApproval(approval, server.id, tool.name)) return base;\n",
     "fix": "G8 follow-up review (A11-M5)"
+  },
+  {
+    "id": "SKILL-builtin-prefix-not-exact",
+    "claim": "NONE",
+    "bug": "A vault folder starting with ( is treated as a built-in skill, so its resources cannot be read and its copy hint loses the source file (A07-M12).",
+    "path": "src/skills/skill-prompt.ts",
+    "old": "  return filePath === BUILTIN_SKILL_LOCATION;\n",
+    "new": "  return filePath === BUILTIN_SKILL_LOCATION || filePath.startsWith(\"(\");\n",
+    "fix": "G12 skills catalog (A07-M12)"
+  },
+  {
+    "id": "SKILL-scaffold-ignores-description-limit",
+    "claim": "NONE",
+    "bug": "The New skill wizard scaffolds a skill whose description over 1024 code points the loader then skips (A07-M13).",
+    "path": "src/plugins/materialize.ts",
+    "old": "  if (skillDescriptionTooLong(description.trim())) {\n",
+    "new": "  if (false && skillDescriptionTooLong(description.trim())) {\n",
+    "fix": "G12 skills catalog (A07-M13)"
+  },
+  {
+    "id": "PLUGIN-install-unsafe-skill-name",
+    "claim": "NONE",
+    "bug": "A foreign package skill name such as ../../../evil is written outside the import stage (A11-M2).",
+    "path": "src/plugins/import/install.ts",
+    "old": "    if (nameProblem) {\n",
+    "new": "    if (false && nameProblem) {\n",
+    "fix": "G12 skills catalog (A11-M2)"
+  },
+  {
+    "id": "INSTALL-folder-picker-keeps-top-folder",
+    "claim": "NONE",
+    "bug": "The vault-folder picker keeps the picked top folder so a Claude plugin installs with zero skills (A11-M22).",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "      await this.installTree(stripSingleTopLevelDir(picked), \"Local folder\");\n",
+    "new": "      await this.installTree(picked, \"Local folder\");\n",
+    "fix": "G12 skills catalog (A11-M22)"
   }
 ]

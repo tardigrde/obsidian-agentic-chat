@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { formatSkillInvocation, type Skill } from "../skills/skill-prompt";
+import { formatSkillInvocation, isBuiltinSkillLocation, type Skill } from "../skills/skill-prompt";
 import { TFolder, type App } from "obsidian";
 import { Type } from "typebox";
 import { resolveSkillResourcePath } from "../skills/skills";
@@ -99,7 +99,7 @@ function readSkillBody(skill: Skill) {
   const body = formatSkillInvocation(skill);
   const frontmatter = `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.description)}\n---`;
   const copyHint =
-    skill.filePath && !skill.filePath.startsWith("(")
+    skill.filePath && !isBuiltinSkillLocation(skill.filePath)
       ? `\n\nFrontmatter for exact copy:\n${frontmatter}\nSource file: ${skill.filePath} — use read for a byte-exact copy (frontmatter included).`
       : `\n\nFrontmatter for exact copy:\n${frontmatter}`;
   return toolResult(`${body}${copyHint}`, { action: "read", name: skill.name, filePath: skill.filePath });

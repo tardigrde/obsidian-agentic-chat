@@ -3,7 +3,7 @@ import { scaffoldSkillPackage } from "../../../src/plugins/materialize";
 import { parseSkillMarkdown } from "../../../src/skills/skill-format";
 
 describe("M13: the New skill wizard must not create a skill that never loads", () => {
-  it.fails("A07-M13: refuses a description over the loader's 1024-character limit", () => {
+  it("A07-M13: refuses a description over the loader's 1024-character limit", () => {
     expect(() =>
       scaffoldSkillPackage({ name: "my-skill", description: "x".repeat(1025), body: "Body" }),
     ).toThrow(/description/i);

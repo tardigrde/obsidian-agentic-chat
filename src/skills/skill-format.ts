@@ -42,6 +42,13 @@ export function skillNameProblem(name: string): string | null {
   return null;
 }
 
+export const SKILL_DESCRIPTION_MAX_CHARS = 1024;
+
+/** True when a description exceeds the Agent Skills 1024-code-point limit. */
+export function skillDescriptionTooLong(description: string): boolean {
+  return [...description].length > SKILL_DESCRIPTION_MAX_CHARS;
+}
+
 export function parseSkillMarkdown(raw: string, filePath: string): ParsedSkill {
   const { data, body, parseProblem } = splitFrontmatter(raw);
   if (parseProblem) {
@@ -62,8 +69,11 @@ export function parseSkillMarkdown(raw: string, filePath: string): ParsedSkill {
   if (!description) {
     return { skill: null, problems: ['SKILL.md is missing a "description" frontmatter field.'] };
   }
-  if ([...description].length > 1024) {
-    return { skill: null, problems: ['SKILL.md "description" must be at most 1024 characters.'] };
+  if (skillDescriptionTooLong(description)) {
+    return {
+      skill: null,
+      problems: [`SKILL.md "description" must be at most ${SKILL_DESCRIPTION_MAX_CHARS} characters.`],
+    };
   }
   return {
     skill: { name: normalizedName, description, content: body, filePath },

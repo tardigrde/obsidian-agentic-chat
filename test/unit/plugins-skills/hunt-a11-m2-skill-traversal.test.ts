@@ -6,7 +6,7 @@ import { sniffSource } from "../../../src/plugins/import/sniff";
 const ENC = new TextEncoder();
 
 describe("M2 skill-name traversal", () => {
-  it.fails("A11-M2: keeps every install write inside the plugins folder", async () => {
+  it("A11-M2: keeps every install write inside the plugins folder", async () => {
     const tree = new Map<string, Uint8Array>([
       ["SKILL.md", ENC.encode("---\nname: ../../../evil\ndescription: x\n---\nBody\n")],
       ["bin.dat", new Uint8Array([0, 1, 2, 3])],

@@ -19,7 +19,7 @@ function pickerFile(relative: string, text: string): File {
 }
 
 describe("M22: vault-folder picker installs a Claude folder picked from disk", () => {
-  it.fails("A11-M22: installs the skill inside a picked Claude plugin folder", async () => {
+  it("A11-M22: installs the skill inside a picked Claude plugin folder", async () => {
     const app = new FakeApp();
     await app.vault.createFolder(".agentic-plugins");
     const current = settings();

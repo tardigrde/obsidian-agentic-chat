@@ -94,4 +94,53 @@ describe("skill overwrite confirm", function () {
     );
     await closeAgenticChatSettings();
   });
+
+  it("refuses a description over the 1024-character limit and keeps the modal open", async function () {
+    await openAgenticChatSettings();
+    await selectSettingsTab("Advanced");
+    await waitForSetting("Import", "plugins");
+
+    await browser.execute(() => {
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".setting-item button"));
+      buttons.find((button) => button.textContent?.trim() === "New skill…")?.click();
+    });
+
+    const nameInput = await $('input[placeholder="e.g. release-notes"]');
+    await nameInput.waitForExist();
+    await nameInput.setValue("too-long");
+
+    await browser.execute(() => {
+      const modal = document.querySelector<HTMLElement>('input[placeholder="e.g. release-notes"]')?.closest<HTMLElement>(".modal");
+      const input = Array.from(modal?.querySelectorAll<HTMLInputElement>("input") ?? []).find(
+        (candidate) => candidate.placeholder !== "e.g. release-notes",
+      );
+      if (!input) throw new Error("Description input not found");
+      input.value = "x".repeat(1025);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    await browser.execute(() => {
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".modal button"));
+      buttons.find((button) => button.textContent?.trim() === "Create skill")?.click();
+    });
+
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() =>
+          Array.from(document.querySelectorAll<HTMLElement>(".notice")).some((notice) =>
+            /description is too long/i.test(notice.textContent ?? ""),
+          ),
+        ),
+      { timeout: 10_000, timeoutMsg: "no notice says the description is too long" },
+    );
+    const stillOpen = await browser.execute(
+      () => document.querySelector('input[placeholder="e.g. release-notes"]') !== null,
+    );
+    expect(stillOpen).toBe(true);
+    await browser.execute(() => {
+      const modal = document.querySelector<HTMLElement>('input[placeholder="e.g. release-notes"]')?.closest<HTMLElement>(".modal");
+      modal?.querySelector<HTMLElement>(".modal-close-button")?.click();
+    });
+    await closeAgenticChatSettings();
+  });
 });
