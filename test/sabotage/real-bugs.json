@@ -1761,7 +1761,7 @@
     "path": "src/ui/approval-card.ts",
     "old": "      if (folder) {\n",
     "new": "      if (folder && false) {\n",
-    "fix": "d97a0764 (A02-M2)"
+    "fix": "b3e59b52 (A02-M2)"
   },
   {
     "id": "APPROVAL-args-truncated",
@@ -1770,7 +1770,7 @@
     "path": "src/ui/approval-card.ts",
     "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
     "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
-    "fix": "d97a0764 (A02-M8)"
+    "fix": "b3e59b52 (A02-M8)"
   },
   {
     "id": "APPROVAL-repeat-enter-allows",
@@ -1779,7 +1779,7 @@
     "path": "src/ui/approval-card.ts",
     "old": "    if (this.settled || event.isComposing || event.repeat) return;\n",
     "new": "    if (this.settled || event.isComposing) return;\n",
-    "fix": "d97a0764 (A05-M7)"
+    "fix": "b3e59b52 (A05-M7)"
   },
   {
     "id": "PLUGIN-remove-no-confirm",
@@ -1788,6 +1788,6 @@
     "path": "src/settings-tab-plugins.ts",
     "old": "        if (!confirmed) return;\n        const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);\n",
     "new": "        const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);\n",
-    "fix": "d97a0764 (A11-M3)"
+    "fix": "b3e59b52 (A11-M3)"
   }
 ]
