@@ -332,10 +332,10 @@ export class ChatTabs {
     return false;
   }
 
-  /** Whether any tab in this leaf has a turn preparing or running — covers background tabs for the settings mode gate. */
+  /** Whether any tab in this leaf has a turn preparing or running, or a background subagent still runs — covers background tabs for the settings mode gate. */
   isAnyTabInFlight(): boolean {
     for (const tab of this.tabs) {
-      if (tab.service.isTurnInFlight()) return true;
+      if (tab.service.isTurnInFlight() || tab.service.hasRunningSubagents()) return true;
     }
     return false;
   }

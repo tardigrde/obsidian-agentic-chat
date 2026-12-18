@@ -87,10 +87,10 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Per-tool deny flips to allow | `src/settings-tab-agent.ts#approvalDefinitions` | `test/unit/agent/approval.test.ts#honors explicit per-tool overrides for either direction` (policy only; the recorded probe was deleted in #393 T23) | `partial` |
 | Working directories and `/add-dir` are gone | `src/ui/commands.ts#SLASH_COMMANDS` | `test/unit/agent/commands.test.ts` (unit) plus `/help` absence in `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
 | Safe asks before mutating tools | `src/agent/tool-call-controller.ts#beforeToolCall` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted write and undo removes the created note` | `covered` |
-| Safe/YOLO toggle | `src/ui/chat-view.ts#syncControls`; `src/ui/chat-layout.ts#buildLayout` | `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the mode readable when the label is hidden: the icon changes` | `covered` |
+| Safe/YOLO toggle | `src/ui/chat-view.ts#syncControls`; `src/ui/chat-layout.ts#buildLayout` | `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming`; `test/unit/chat-ui/chat-view-mode-toggle.test.ts#disables the toggle while a tab has a turn in flight before streaming (A05-M1)`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the mode readable when the label is hidden: the icon changes` | `covered` |
 | An approval does not open the activity block | `src/ui/activity-line.ts#setNeedsYou` | `test/e2e/specs/activity-line.e2e.ts#renders an approval as an inline card below the activity line, never a modal`; `test/ui/chat-view-states.test.ts#streaming -> approval pending -> Allow -> idle: the inline card blocks the tool until allowed` | `covered` |
 | `/plan` and the Plan badge are gone | `src/ui/chat-view.ts#buildLayout` | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn` | `covered` |
-| Invalid mode transition is blocked | `src/ui/chat-view.ts#setMode` | `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming` (happy-dom) | `partial` |
+| Invalid mode transition is blocked | `src/ui/chat-view.ts#setMode` | `test/unit/agent/hunt-a05-m1-turn-start.test.ts#refuses a Safe -> YOLO flip while a turn is in flight but not yet streaming`; `test/unit/plugins-skills/plugin-mode-broadcast.test.ts#refuses a mode change while any view has a turn preparing before streaming (A05-M1)`; `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming` (happy-dom) | `covered` |
 | Background-tab approval waits in its tab (orange dot) | `src/ui/chat-view.ts#confirmToolCallForTab` | `test/e2e/specs/multi-tab-approval.e2e.ts#keeps a background tab's approval in that tab with an orange dot (no auto-switch)` | `covered` |
 | Closing a tab settles its pending approval | `src/ui/chat-tabs.ts#closeTab` | `test/e2e/specs/multi-tab-approval.e2e.ts#settles the pending card and drops the dot when the background tab is closed` | `covered` |
 | Tall approval card keeps Allow and Deny on screen (U7 #3) | `src/ui/approval-card.ts#ApprovalCard` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps Allow and Deny on screen for a tall approval card (U7 #3)` (tall write card in a browser) | `partial` |
@@ -108,7 +108,7 @@ await allowApproval(); // test/e2e/support/chat.ts
 - "Allow in this chat" is offered for every tool that has a per-tool row,
   including `download_file`. It lasts for the chat; a switch to Safe clears it.
   A remembered deny is not offered from the card; set it in settings.
-- The plugin refuses mode changes while any tab streams.
+- The plugin refuses mode changes while any tab has a turn preparing or running, or a background subagent still runs.
 - A background approval does not take focus or switch tabs. The card waits in
   its tab and shows when the user switches there.
 - A card that settles after the user clicked into another pane does not pull

@@ -1804,7 +1804,7 @@
     "claim": "NONE",
     "bug": "The Safe/YOLO switch allows a flip while a turn is preparing (in flight, not streaming), so that accepted turn's writes run under the new mode without cards (A05-M1).",
     "path": "src/ui/chat-tabs.ts",
-    "old": "      if (tab.service.isTurnInFlight()) return true;\n",
+    "old": "      if (tab.service.isTurnInFlight() || tab.service.hasRunningSubagents()) return true;\n",
     "new": "      if (tab.service.isStreaming()) return true;\n",
     "fix": "b09a0248 (A05-M1)"
   },

@@ -825,7 +825,7 @@ export class ChatView extends ItemView {
     return this.chatTabs.isAnyTabStreaming();
   }
 
-  /** Whether the active tab has a turn preparing or running. */
+  /** Whether any tab in this leaf has a turn preparing or running, or a background subagent still runs. */
   isTurnInFlight(): boolean {
     return this.chatTabs.isAnyTabInFlight();
   }
@@ -968,7 +968,7 @@ export class ChatView extends ItemView {
 
   /** Composer effort knob: cycle to the next supported reasoning level. */
   private async cycleEffort(): Promise<void> {
-    if (this.service.isStreaming()) return;
+    if (this.service.isTurnInFlight()) return;
     const levels = this.service.getActiveThinkingLevels();
     if (levels.length <= 1) {
       this.syncEffortKnob();
