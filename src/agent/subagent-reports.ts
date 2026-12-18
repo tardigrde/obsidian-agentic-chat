@@ -412,7 +412,7 @@ function persistWithRetry(
     try {
       return Promise.resolve(persist(message, sessionPath));
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
   };
   return attempt().catch(attempt);

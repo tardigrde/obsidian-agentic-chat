@@ -111,12 +111,14 @@ export async function inspectDeleteScope(app: App, path: string): Promise<Delete
     if (!listing || !Array.isArray(listing.files) || !Array.isArray(listing.folders)) {
       return { kind: "error", message: `The folder ${folder} could not be listed.` };
     }
-    for (const child of [...listing.files, ...listing.folders]) {
+    const files = listing.files as unknown[];
+    const folders = listing.folders as unknown[];
+    for (const child of [...files, ...folders]) {
       if (typeof child !== "string") continue;
       const clean = trim(child);
       if (clean) items.add(clean);
     }
-    for (const child of listing.folders) {
+    for (const child of folders) {
       if (typeof child !== "string") continue;
       const clean = trim(child);
       if (clean && !visited.has(clean)) {
