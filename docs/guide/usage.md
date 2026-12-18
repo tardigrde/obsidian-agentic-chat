@@ -59,7 +59,9 @@ its number until you name it: double-click it (long-press on a phone), or use
 **Rename current tab**. `/new` starts a conversation in the current tab;
 `/sessions` browses, searches, reopens, renames, deletes (with confirmation), and
 clears sessions. A session you reopen gets its own tab; if a tab already has it, the view switches there, and an empty tab is
-reused. With five tabs open, it replaces the current tab.
+reused. With five tabs open, it replaces the current tab. Deleting a session that
+is open in another tab resets that tab to a fresh conversation, and a failed
+new-tab creation starts fresh rather than reopening another tab's session.
 
 Known limit: rename a session in its own tab. If two tabs have the same session
 open and you rename it in the other tab while the open tab is sending, the newest

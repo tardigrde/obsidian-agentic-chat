@@ -133,7 +133,7 @@
     "claim": "NONE",
     "bug": "an append queued for a deleted session recreates its file without a header, so an unreadable session reappears in history",
     "path": "src/session/session-manager.ts",
-    "old": "    writes.deleted = true;\n    try {",
+    "old": "    this.deletedPaths.add(sessionPath);\n    try {",
     "new": "    try {"
   },
   {
@@ -197,8 +197,8 @@
     "claim": "NONE",
     "bug": "a delete that fails after the file reached the trash lets the next append recreate it without a header",
     "path": "src/session/session-manager.ts",
-    "old": "      writes.deleted = !(await this.adapter.exists(sessionPath).catch(() => true));",
-    "new": "      writes.deleted = false;"
+    "old": "      if (await this.adapter.exists(sessionPath).catch(() => true)) this.deletedPaths.delete(sessionPath);",
+    "new": "      this.deletedPaths.delete(sessionPath);"
   },
   {
     "id": "SESSION-append-after-torn-tail",

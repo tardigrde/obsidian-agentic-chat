@@ -158,6 +158,9 @@ export class AgentSessionActions {
         if (await this.restorePreviousSession(previousPath, setPhase)) {
           throw new Error("Could not create a new session; the previous session is still open.", { cause: error });
         }
+        // A failed fresh-tab creation must retry a fresh session on recovery,
+        // never continue the most recent one (that can be open in another tab).
+        this.freshOnRecovery = true;
         throw error;
       }
       setPhase("activating");

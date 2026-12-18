@@ -60,6 +60,7 @@ import {
 export interface SessionWriteOwnership {
   temps: Set<string>;
   backups: Set<string>;
+  deleted: Set<string>; // Session files deleted by any manager over this adapter.
 }
 
 /**
@@ -82,7 +83,6 @@ interface FileWrites {
   leaf: string | null;
   /** Paths whose first full-body checkpoint this file already has. */
   checkpointPaths: Set<string>;
-  deleted: boolean;
   /** Whether the file's last byte is a newline, or null when that is unknown. */
   tailEndsWithNewline: boolean | null;
 }
@@ -93,7 +93,7 @@ export class SessionWriteRegistry {
   ownershipFor(adapter: DataAdapter): SessionWriteOwnership {
     let ownership = this.ownershipByAdapter.get(adapter);
     if (!ownership) {
-      ownership = { temps: new Set(), backups: new Set() };
+      ownership = { temps: new Set(), backups: new Set(), deleted: new Set() };
       this.ownershipByAdapter.set(adapter, ownership);
     }
     return ownership;
@@ -149,12 +149,12 @@ export class ObsidianSessionManager {
    * does not, so a send prepared before a compaction is still deliverable.
    */
   private conversationGeneration = 0;
-  /** Temp files owned by an in-flight rewrite in any manager on this adapter;
-   * stale cleanup must skip them. */
+  /** Temp files owned by an in-flight rewrite in any manager on this adapter; stale cleanup must skip them. */
   private readonly pendingSessionTemps: Set<string>;
   /** Backups owned by an in-flight replace in any manager on this adapter;
    * reads must not restore them. */
   private readonly pendingSessionBackups: Set<string>;
+  private readonly deletedPaths: Set<string>; // Deleted by any manager on this adapter; appends after a delete are refused.
   private readonly entryLog: SessionEntryLog;
 
   constructor(
@@ -171,6 +171,7 @@ export class ObsidianSessionManager {
     const ownership = registry.ownershipFor(adapter);
     this.pendingSessionTemps = ownership.temps;
     this.pendingSessionBackups = ownership.backups;
+    this.deletedPaths = ownership.deleted;
     this.entryLog = new SessionEntryLog({
       activeFile: () => this.sessionFile,
       activeEntries: () => this.entries,
@@ -181,7 +182,7 @@ export class ObsidianSessionManager {
       appendActive: (path, build) => this.appendTo(path, build),
       appendDetached: async (path, entry) => {
         const writes = this.writesFor(path);
-        if (writes.deleted) return false;
+        if (this.deletedPaths.has(path)) return false;
         await this.appendEntryLine(path, entry);
         writes.leaf = entry.id;
         return true;
@@ -269,7 +270,7 @@ export class ObsidianSessionManager {
     writes.tailEndsWithNewline = content === "" || content.endsWith("\n");
     writes.checkpointPaths = new Set();
     // A file that is there again (restored from trash, or a delete that failed) can be written.
-    writes.deleted = false;
+    this.deletedPaths.delete(sessionPath);
     this.dropIdleWrites();
     return this.getActiveSessionInfo();
   }
@@ -292,13 +293,12 @@ export class ObsidianSessionManager {
 
   private async deleteSessionNow(sessionPath: string): Promise<void> {
     // Appends queued after the delete are refused: a deleted file is never recreated without a header.
-    const writes = this.writesFor(sessionPath);
-    writes.deleted = true;
+    this.deletedPaths.add(sessionPath);
     try {
       if (await this.adapter.exists(sessionPath)) await this.trashSessionFile(sessionPath);
     } catch (error) {
       // It can fail after the file reached the trash: then it stays refused.
-      writes.deleted = !(await this.adapter.exists(sessionPath).catch(() => true));
+      if (await this.adapter.exists(sessionPath).catch(() => true)) this.deletedPaths.delete(sessionPath);
       throw error;
     }
     await removeIfExists(this.adapter, `${sessionPath}${SESSION_BACKUP_SUFFIX}`);
@@ -405,7 +405,7 @@ export class ObsidianSessionManager {
   private writesFor(file: string): FileWrites {
     let writes = this.fileWrites.get(file);
     if (!writes) {
-      writes = { tail: Promise.resolve(), pending: 0, leaf: null, checkpointPaths: new Set(), deleted: false, tailEndsWithNewline: null };
+      writes = { tail: Promise.resolve(), pending: 0, leaf: null, checkpointPaths: new Set(), tailEndsWithNewline: null };
       this.fileWrites.set(file, writes);
     }
     return writes;
@@ -460,7 +460,7 @@ export class ObsidianSessionManager {
         return;
       }
       const writes = this.writesFor(sessionPath);
-      if (writes.deleted) throw new Error("Session changed before the entry could be saved.");
+      if (this.deletedPaths.has(sessionPath)) throw new Error("Session changed before the entry could be saved.");
       const entries = parseSessionEntries(await this.adapter.read(sessionPath));
       if (entries[0]?.type !== "session") throw new Error("Session file is missing a session header.");
       assertSessionVersion(entries[0]);
@@ -901,7 +901,7 @@ export class ObsidianSessionManager {
 
   private async appendTo(file: string, build: (base: EntryBase, checkpointPaths: Set<string>) => Exclude<SessionEntry, { type: "session" }>, timestamp = new Date().toISOString()): Promise<string> {
     const writes = this.writesFor(file);
-    if (writes.deleted) throw new Error("Session changed before the entry could be saved.");
+    if (this.deletedPaths.has(file)) throw new Error("Session changed before the entry could be saved.");
     const live = file === this.sessionFile;
     // A copy: a failed write must not mark a path as already checkpointed in full.
     const checkpointPaths = new Set(writes.checkpointPaths);
