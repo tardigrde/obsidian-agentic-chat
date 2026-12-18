@@ -11,13 +11,14 @@ describe("local sonar gate", () => {
       "@@ -9,0 +10,2 @@",
       "+const a = 1;",
       "+const b = 2;",
-      "@@ -12 +15 @@",
+      "@@ -12 +15,2 @@",
       "-const old = 1;",
+      "+++ added content starting with two pluses",
       "+const next = 2;",
     ].join("\n");
     const changed = parseAddedLines(diff);
     expect([...changed.keys()]).toEqual(["src/a.ts"]);
-    expect([...changed.get("src/a.ts") ?? []].sort((left, right) => left - right)).toEqual([10, 11, 15]);
+    expect([...changed.get("src/a.ts") ?? []].sort((left, right) => left - right)).toEqual([10, 11, 15, 16]);
   });
 
   it("fails on a finding on a changed line and passes the same finding on an unchanged line", () => {

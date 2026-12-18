@@ -28,10 +28,15 @@ describe("post verdict: the hunter's findings file", () => {
     expect(verdictOf([proven({ problem: "[old] already on main" })])).toBe("Verdict: PASS+NOTES");
     expect(verdictOf([proven({ proof: undefined })])).toBe("Verdict: PASS");
     expect(verdictOf([])).toBe("Verdict: PASS");
-    // A medium or low finding that makes an approval, token, secret or vault write more permissive always blocks.
+    // A new finding that makes an approval, token, secret or vault write more permissive always blocks.
     expect(makesAccessMorePermissive({ title: "the write runs without approval", problem: "[new] bypassed card" })).toBe(true);
     expect(makesAccessMorePermissive({ title: "token is saved in data.json", problem: "[new] oauth token leaked" })).toBe(true);
     expect(makesAccessMorePermissive({ title: "disk-only hidden files uncounted", problem: "[new] count is low" })).toBe(false);
+    // Ordinary findings that merely mention policy, deny, allow or a file write do not block.
+    expect(makesAccessMorePermissive({ title: "policy error message is wrong", problem: "[new] read-only user cannot allow" })).toBe(false);
+    expect(makesAccessMorePermissive({ title: "the deny rule hides the real error", problem: "[new] read-only user cannot allow; existing policy rejects" })).toBe(false);
+    // Old findings never block, even when they mention a permissive path.
+    expect(makesAccessMorePermissive({ title: "write bypasses approval", problem: "[old] already on main" })).toBe(false);
     expect(verdictOf([proven({ severity: "low", title: "approval is skipped", problem: "[new] the write runs without approval" })])).toBe("Verdict: FAIL");
     expect(verdictOf([proven({ severity: "medium", title: "secret is logged", problem: "[new] password reaches the UI" })])).toBe("Verdict: FAIL");
   });

@@ -8,7 +8,6 @@ import {
   NUMBERS_MARKER,
   buildNumbersComment,
   countsLine,
-  hasNumbersForHead,
   isHeadCurrent,
   isNumbersComment,
   publish,
@@ -179,22 +178,26 @@ describe("numbers comment", () => {
     }
   });
 
-  it("writes once per head: a head that already has its numbers skips the write", () => {
+  it("skips the write when the rendered numbers are unchanged and updates when they change", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "numbers-"));
     try {
       const bot = { type: "Bot" };
-      const current = { id: 5, user: bot, body: `${NUMBERS_MARKER}\n### CI numbers for \`1234567\`\n` };
-      expect(hasNumbersForHead([current], "1234567890abcdef")).toBe(true);
-      expect(hasNumbersForHead([current], "abcdef1234567890")).toBe(false);
-      expect(hasNumbersForHead([{ ...current, user: { type: "User" } }], "1234567890abcdef")).toBe(false);
+      const env = { GITHUB_REPOSITORY: "o/r", PR_NUMBER: "4", HEAD_SHA: "1234567890abcdef" };
+      const body = renderFromDir(dir, env);
+      const current = { id: 5, user: bot, body };
       const calls: string[][] = [];
-      const run = (args: string[]) => {
+      const runWith = (comment: unknown) => (args: string[], input?: string) => {
         calls.push(args);
         if (args.includes("--jq")) return "1234567890abcdef\n";
-        return JSON.stringify([[current]]);
+        if (args.includes("--paginate")) return JSON.stringify([[comment]]);
+        void input;
+        return "";
       };
-      expect(publish({ dir, env: { GITHUB_REPOSITORY: "o/r", PR_NUMBER: "4", HEAD_SHA: "1234567890abcdef" }, run })).toEqual({ action: "unchanged" });
+      expect(publish({ dir, env, run: runWith(current) })).toEqual({ action: "unchanged" });
       expect(calls.some((args) => args.includes("POST") || args.includes("PATCH"))).toBe(false);
+      // A partial comment (for example before a late Witness/Sabotage artifact) is updated, not skipped.
+      const partial = { ...current, body: `${NUMBERS_MARKER}\n### CI numbers for \`1234567\`\n\nNot finished at this head yet.\n` };
+      expect(publish({ dir, env, run: runWith(partial) })).toEqual({ action: "updated", id: 5 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -271,8 +274,8 @@ describe("numbers workflow contract", () => {
     expect(numbers).not.toMatch(/^\s+pull_request(_target)?:/m);
     expect(numbers).toContain("ref: ${{ github.event.repository.default_branch }}");
     expect(numbers).toContain("persist-credentials: false");
-    // Trigger only on CI, the later workflow; a head edit or label does not re-run it.
-    expect(numbers).toContain("workflows: [CI]");
+    // Later Witness/Sabotage artifacts and CI reruns update the same comment; unchanged numbers skip the write.
+    expect(numbers).toContain("workflows: [CI, Witness, Sabotage]");
   });
 
   it("runs the script this repo has, on the artifacts the other workflows upload", () => {
@@ -304,9 +307,9 @@ describe("numbers workflow structure", () => {
   const step = (id: string) => steps.find((s) => s.id === id) as Step;
   const pinned = /@[0-9a-f]{40}\b/;
 
-  it("runs when CI completes", () => {
+  it("runs when CI, Witness or Sabotage completes", () => {
     const raw = loadYaml(readFileSync(".github/workflows/numbers.yml", "utf8")) as { on: { workflow_run: { workflows: string[]; types: string[] } } };
-    expect(raw.on.workflow_run).toEqual({ workflows: ["CI"], types: ["completed"] });
+    expect(raw.on.workflow_run).toEqual({ workflows: ["CI", "Witness", "Sabotage"], types: ["completed"] });
     const order = steps.map((s) => s.id ?? s.name ?? s.uses);
     expect(order.indexOf("collect")).toBeLessThan(order.indexOf("pr"));
     expect(order.indexOf("pr")).toBeLessThan(steps.findIndex((s) => s.run?.includes("numbers-comment.mjs")));

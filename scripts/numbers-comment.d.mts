@@ -17,7 +17,6 @@ export function publish(input: {
 }): { action: string; id?: number };
 export function isNumbersComment(comment: unknown): boolean;
 export function isHeadCurrent(input: { repo: string; pr: string | number; sha: string; run?: (args: string[]) => string }): boolean;
-export function hasNumbersForHead(comments: unknown[], sha: string): boolean;
 export function upsertComment(input: {
   repo: string;
   pr: string | number;

@@ -34,7 +34,6 @@ function fileHeader(raw, changed) {
 }
 
 function trackLine(raw, file, changed, nextLine) {
-  if (raw.startsWith("+++") || raw.startsWith("---")) return nextLine;
   if (raw.startsWith("+")) {
     changed.get(file).add(nextLine);
     return nextLine + 1;
@@ -47,15 +46,27 @@ export function parseAddedLines(diff) {
   const changed = new Map();
   let file = null;
   let nextLine = 0;
+  let inHunk = false;
   for (const raw of String(diff).split("\n")) {
-    const header = fileHeader(raw, changed);
-    if (header !== undefined) {
-      file = header;
+    if (raw.startsWith("diff --git ")) {
+      file = null;
+      inHunk = false;
       continue;
     }
+    if (!inHunk) {
+      const header = fileHeader(raw, changed);
+      if (header !== undefined) {
+        file = header;
+        continue;
+      }
+    }
     const hunk = HUNK.exec(raw);
-    if (hunk) nextLine = Number(hunk[1]);
-    else if (file) nextLine = trackLine(raw, file, changed, nextLine);
+    if (hunk) {
+      nextLine = Number(hunk[1]);
+      inHunk = true;
+    } else if (file && inHunk) {
+      nextLine = trackLine(raw, file, changed, nextLine);
+    }
   }
   return changed;
 }

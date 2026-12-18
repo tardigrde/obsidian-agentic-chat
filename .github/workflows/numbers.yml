@@ -9,9 +9,10 @@ name: Numbers
 # parsed as JSON, never run. That also covers fork PRs.
 on:
   workflow_run:
-    # CI is the later workflow (median 2.7 min; Witness 0.6 min). One trigger per
-    # head keeps the write count at one; a head edit or label no longer re-runs it.
-    workflows: [CI]
+    # Witness and Sabotage can finish before or after CI; a later artifact or a
+    # corrected CI rerun must reach the comment. The script skips the write when
+    # the rendered numbers are unchanged.
+    workflows: [CI, Witness, Sabotage]
     types: [completed]
 
 permissions:

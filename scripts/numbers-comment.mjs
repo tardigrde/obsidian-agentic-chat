@@ -183,12 +183,6 @@ function readComments(run, repo, pr) {
   return JSON.parse(run(["api", "--paginate", "--slurp", `repos/${repo}/issues/${pr}/comments`]) || "[]").flat();
 }
 
-/** True when the sticky comment already carries the numbers for this head (write once per head). */
-export function hasNumbersForHead(comments, sha) {
-  const heading = `### CI numbers for \`${String(sha).slice(0, SHORT_SHA)}\``;
-  return comments.some((comment) => isNumbersComment(comment) && String(comment.body ?? "").includes(heading));
-}
-
 /** Update the sticky comment, or create it. */
 export function upsertComment({ repo, pr, body, run = gh, comments }) {
   const list = comments ?? readComments(run, repo, pr);
@@ -227,13 +221,14 @@ export function renderFromDir(dir, env = process.env) {
   });
 }
 
-/** Write the comment unless the PR head moved on, or this head already has its numbers. */
+/** Write the comment unless the PR head moved on, or the rendered numbers did not change. */
 export function publish({ dir, env = process.env, run = gh }) {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: pr, HEAD_SHA: sha } = env;
   if (!isHeadCurrent({ repo, pr, sha, run })) return { action: "skipped" };
   const comments = readComments(run, repo, pr);
-  if (hasNumbersForHead(comments, sha)) return { action: "unchanged" };
-  return upsertComment({ repo, pr, body: renderFromDir(dir, env), run, comments });
+  const body = renderFromDir(dir, env);
+  if (comments.find(isNumbersComment)?.body === body) return { action: "unchanged" };
+  return upsertComment({ repo, pr, body, run, comments });
 }
 
 function main() {
@@ -244,7 +239,7 @@ function main() {
   }
   const outcome = publish({ dir });
   if (outcome.action === "skipped") console.log("numbers: skipped, the PR head moved on; a newer run writes the numbers");
-  else if (outcome.action === "unchanged") console.log("numbers: skipped, this head already has its numbers");
+  else if (outcome.action === "unchanged") console.log("numbers: skipped, the rendered numbers did not change");
   else console.log(`numbers: comment ${outcome.action}`);
 }
 

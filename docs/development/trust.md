@@ -54,12 +54,13 @@ changes only tests, docs, or tooling skips the witness run.
 ## The sticky numbers comment
 
 CI writes the test counts of every job and the witness result into one PR
-comment marked `<!-- agentic-chat:numbers -->` once per head: a second run for
-a head that already has its numbers skips the write (`.github/workflows/numbers.yml`,
+comment marked `<!-- agentic-chat:numbers -->`; a run whose rendered numbers
+are unchanged skips the write, so a late Witness/Sabotage artifact or a CI
+rerun still updates the comment (`.github/workflows/numbers.yml`,
 `scripts/numbers-comment.mjs`). Nobody types those numbers in the PR body. The
-workflow runs from the default branch on the completed CI run, so fork PRs get
-the comment too and PR code never holds the write token; it reads the uploaded
-artifacts as JSON only.
+workflow runs from the default branch on a completed CI, Witness or Sabotage
+run, so fork PRs get the comment too and PR code never holds the write token;
+it reads the uploaded artifacts as JSON only.
 
 ## Agent review
 
