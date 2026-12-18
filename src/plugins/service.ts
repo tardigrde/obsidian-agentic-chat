@@ -11,7 +11,7 @@ import {
   resolveImportSource,
   type ImportBytesFetcher,
 } from "./import/url-source";
-import { loadPlugins, mcpServerFromPluginEntry, type LoadedPlugin } from "./loader";
+import { loadPlugins, mcpServerFromPluginEntry, packageFolder, type LoadedPlugin } from "./loader";
 import { withBuiltinPackage } from "./builtin-package";
 import { USER_SKILLS_PACKAGE, validatePluginManifest } from "./manifest";
 import { sweepImportStages } from "./import-sweep";
@@ -263,7 +263,7 @@ export class PluginService {
       headers: {},
       problems: [],
     });
-    enableGeneratedMcpServer(this.getSettings(), derived, written.pluginName, written.pluginName);
+    enableGeneratedMcpServer(this.getSettings(), derived, written.pluginName, packageFolder(written.rootPath));
     recordPluginEnabledByDefault(this.getSettings(), written.pluginName);
     await this.saveSettings?.();
     this.invalidate();
@@ -323,7 +323,7 @@ export class PluginService {
     const settings = this.getSettings();
     recordPluginSource(settings, result.name, label);
     // The source label is always new, so the install always saves once.
-    recordImportedMcpState(settings, result.name, converted.mcpEntries, result.rootPath.split("/").filter(Boolean).pop());
+    recordImportedMcpState(settings, result.name, converted.mcpEntries, packageFolder(result.rootPath));
     recordPluginEnabledByDefault(settings, result.name);
     await this.saveSettings?.();
     this.invalidate();

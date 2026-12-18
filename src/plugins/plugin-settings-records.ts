@@ -3,7 +3,7 @@ import type { AgenticChatSettings } from "../settings-schema";
 import { clearMcpPerToolApprovals } from "../agent/approval";
 import { createMcpServerState } from "../mcp/settings";
 import { pruneMcpState } from "../mcp/server-state";
-import { pluginMcpServerId, type LoadedPlugin } from "./loader";
+import { packageFolder, pluginMcpServerId, type LoadedPlugin } from "./loader";
 import type { McpServerSettings } from "../mcp/settings";
 
 /**
@@ -13,17 +13,12 @@ import type { McpServerSettings } from "../mcp/settings";
  * save.
  */
 
-/** Folder basename of a package root path. */
-function packageFolder(rootPath: string): string {
-  return rootPath.split("/").filter(Boolean).pop() ?? "";
-}
-
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
 export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
   const aliveIds = new Set<string>();
   const presentOwners = new Set<string>();
   const presentFolders = new Set<string>();
-  let unknownOwnerPresent = false;
+  let brokenPresent = false;
   let backfilled = false;
   const markOwner = (id: string, owner: string, folder: string): void => {
     const state = settings.plugins.mcpState[id];
@@ -46,11 +41,11 @@ export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins
     if (folder) presentFolders.add(folder);
     const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);
     if (broken) {
-      // A fatal manifest with no valid name cannot prove which saved ids it
-      // owns; its folder still identifies its own states, and only legacy
-      // (owner-less) states stay while one such nameless package is present.
+      // A broken package cannot prove which saved ids it owns; its listed ids
+      // and folder/family ownership are kept below, and legacy owner-less state
+      // stays while any broken package is present.
+      brokenPresent = true;
       const ownerName = plugin.manifestProblem && !plugin.manifestName ? undefined : plugin.manifestName ?? plugin.name;
-      if (ownerName === undefined) unknownOwnerPresent = true;
       if (plugin.ownedMcpIds) {
         for (const id of plugin.ownedMcpIds) {
           aliveIds.add(id);
@@ -74,7 +69,7 @@ export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins
     if (aliveIds.has(id)) return true;
     const state = settings.plugins.mcpState[id];
     if (!state) return false;
-    if (state.pluginName === undefined) return unknownOwnerPresent;
+    if (state.pluginName === undefined) return brokenPresent;
     if (presentOwners.has(state.pluginName)) return true;
     return Boolean(state.pluginFolder && presentFolders.has(state.pluginFolder));
   }) || backfilled;
@@ -191,10 +186,11 @@ export function forgetPluginPackage(
   const idsToForget = new Set<string>(serverIds);
   for (const [id, state] of Object.entries(settings.plugins.mcpState)) {
     if (state.pluginName === name || (manifestName && state.pluginName === manifestName)) idsToForget.add(id);
-    if (state.pluginName) owners.add(state.pluginName);
     if (folder && state.pluginFolder === folder) idsToForget.add(id);
   }
   for (const id of idsToForget) {
+    const owner = settings.plugins.mcpState[id]?.pluginName;
+    if (owner) owners.add(owner);
     delete settings.plugins.mcpState[id];
     clearMcpPerToolApprovals(settings.approval, id);
   }

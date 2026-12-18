@@ -7,6 +7,7 @@ import { withBuiltinPackage } from "../plugins/builtin-package";
 import {
   loadPlugins,
   resolveMcpServers,
+  packageFolder,
   type LoadedPlugin,
 } from "../plugins/loader";
 import { createVaultTools } from "../tools/vault-tools";
@@ -137,7 +138,7 @@ export async function loadAgentRuntimeResources(
   const pluginOwners = new Map<string, string>();
   const pluginFolders = new Map<string, string>();
   for (const plugin of plugins) {
-    const folder = plugin.rootPath.split("/").filter(Boolean).pop();
+    const folder = packageFolder(plugin.rootPath);
     for (const server of plugin.mcpServers) {
       pluginOwners.set(server.id, plugin.name);
       if (folder) pluginFolders.set(server.id, folder);

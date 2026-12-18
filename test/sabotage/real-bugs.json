@@ -1390,7 +1390,7 @@
     "claim": "NONE",
     "bug": "A broken package present on disk prunes legacy MCP state that has no pluginName yet (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (state.pluginName === undefined) return unknownOwnerPresent;\n",
+    "old": "    if (state.pluginName === undefined) return brokenPresent;\n",
     "new": "    if (state.pluginName === undefined) return false;\n",
     "fix": "G8b review (A05-M6)"
   },
@@ -1548,21 +1548,12 @@
     "fix": "G8b follow-up review (A05-M6)"
   },
   {
-    "id": "PLUGINS-legacy-kept-next-to-known-broken",
-    "claim": "NONE",
-    "bug": "Legacy owner-less MCP state of a gone package is kept next to a known broken package (A05-M6).",
-    "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (state.pluginName === undefined) return unknownOwnerPresent;\n",
-    "new": "    if (state.pluginName === undefined) return true;\n",
-    "fix": "G8b follow-up review (A05-M6)"
-  },
-  {
     "id": "PLUGINS-remove-forgets-by-id-only",
     "claim": "NONE",
     "bug": "Removing a broken package forgets only supplied server ids, leaving its pluginName/folder state and approvals (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (state.pluginName === name || (manifestName && state.pluginName === manifestName)) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n    if (folder && state.pluginFolder === folder) idsToForget.add(id);\n",
-    "new": "    if (false && state.pluginName === name) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n",
+    "old": "  for (const [id, state] of Object.entries(settings.plugins.mcpState)) {\n    if (state.pluginName === name || (manifestName && state.pluginName === manifestName)) idsToForget.add(id);\n    if (folder && state.pluginFolder === folder) idsToForget.add(id);\n  }\n",
+    "new": "  for (const [id, state] of Object.entries(settings.plugins.mcpState)) {\n    if (state.pluginName === name || (manifestName && state.pluginName === manifestName)) idsToForget.add(id);\n    if (state.pluginName) owners.add(state.pluginName);\n    if (folder && state.pluginFolder === folder) idsToForget.add(id);\n  }\n",
     "fix": "G8b follow-up review (A05-M6)"
   },
   {
@@ -1609,5 +1600,14 @@
     "old": "  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;\n",
     "new": "  return base;\n",
     "fix": "G8c follow-up review (A11-M5)"
+  },
+  {
+    "id": "MCP-row-hint-despite-per-mcp",
+    "claim": "NONE",
+    "bug": "The MCP row claims a sibling legacy Deny applies even when a per-MCP row overrides it (A11-M5).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  if (getMcpPerToolApproval(approval, server.id, tool.name)) return base;\n",
+    "new": "  if (false && getMcpPerToolApproval(approval, server.id, tool.name)) return base;\n",
+    "fix": "G8 follow-up review (A11-M5)"
   }
 ]

@@ -346,6 +346,9 @@ function isDerivableServer(entry: PluginMcpServer): boolean {
   return entry.transport === "streamable-http" && entry.problems.length === 0 && Boolean(entry.url);
 }
 
+/** Folder basename of a package root path under the plugins folder. */
+export function packageFolder(rootPath: string): string { return rootPath.split("/").filter(Boolean).pop() ?? ""; }
+
 /** Stable id: plugin name + entry key, namespaced so it cannot collide with user ids. */
 export function pluginMcpServerId(pluginName: string, entryKey: string): string {
   const raw = `plugin:${pluginName}:${entryKey}`;

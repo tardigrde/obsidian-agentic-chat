@@ -329,7 +329,7 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     expect(settings.approval.perTool[`mcp__${id}__write`]).toBe("deny");
   });
 
-  it("A12-M2: prunes legacy and known gone state while a known broken package is present", () => {
+  it("A12-M2: keeps legacy state and prunes known gone state while a known broken package is present", () => {
     const settings: AgenticChatSettings = {
       ...DEFAULT_SETTINGS,
       plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
@@ -359,8 +359,8 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     };
     pruneOrphanPluginSettings(settings, [broken]);
     expect(settings.plugins.mcpState[ownId]).toBeDefined();
-    expect(settings.plugins.mcpState[legacyGone]).toBeUndefined();
-    expect(settings.approval.perTool[`mcp__${legacyGone}__write`]).toBeUndefined();
+    expect(settings.plugins.mcpState[legacyGone]).toBeDefined();
+    expect(settings.approval.perTool[`mcp__${legacyGone}__write`]).toBe("allow");
     expect(settings.plugins.mcpState[knownGone]).toBeUndefined();
     expect(settings.approval.perTool[`mcp__${knownGone}__write`]).toBeUndefined();
   });
@@ -523,11 +523,18 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     } as never;
     settings.approval.perTool[`mcp__${id}__write`] = "allow";
     settings.approval.perMcpTool = { [id]: { write: "allow" } };
+    const otherId = pluginMcpServerId("other", "files");
+    settings.plugins.mcpState[otherId] = { id: otherId, pluginName: "other", enabled: true, approval: "allow" } as never;
+    settings.plugins.enabled["other"] = true;
+    settings.plugins.sources["other"] = "github:example/other";
     await service.removePackage("broken", ".agentic-plugins/broken");
     expect(settings.plugins.mcpState[id]).toBeUndefined();
     expect(settings.approval.perTool[`mcp__${id}__write`]).toBeUndefined();
     expect(settings.approval.perMcpTool?.[id]).toBeUndefined();
     expect(settings.plugins.enabled["real-name"]).toBeUndefined();
     expect(settings.plugins.sources["real-name"]).toBeUndefined();
+    expect(settings.plugins.mcpState[otherId]).toBeDefined();
+    expect(settings.plugins.enabled["other"]).toBe(true);
+    expect(settings.plugins.sources["other"]).toBe("github:example/other");
   });
 });

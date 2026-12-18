@@ -158,6 +158,22 @@ describe("the server -> remote tool map", () => {
     expect(mcpToolApprovalDescription(approval, server, server.knownTools[1]!)).not.toContain("applies to this family");
   });
 
+  it("does not claim a sibling legacy deny applies when a per-MCP allow overrides it", () => {
+    const base = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
+    const server = {
+      ...base,
+      knownTools: [
+        { name: "X!", localName: "mcp__srv__x", title: "X!", readOnlyHint: false },
+        { name: "x", localName: "mcp__srv__x_2", title: "x", readOnlyHint: false },
+      ],
+    };
+    const approval: ApprovalSettings = {
+      perTool: { mcp__srv__x_2: "deny" },
+      perMcpTool: { srv: { "X!": "allow" } },
+    };
+    expect(mcpToolApprovalDescription(approval, server, server.knownTools[0]!)).not.toContain("legacy deny");
+  });
+
   it("clearing to default also removes the exact legacy row", () => {
     const approval: ApprovalSettings = {
       perTool: { mcp__srv__search: "deny", mcp__other__x: "allow" },
