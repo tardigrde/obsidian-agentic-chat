@@ -94,6 +94,7 @@
     "MCP-url-identity-skips-host-policy",
     "MCP-www-authenticate-key-case",
     "MEMO-reread-after-external-edit-stale",
+    "MODE-flip-during-turn-start",
     "MODEL-capability-cache-v3-kept",
     "MODEL-catalog-default-effort-dropped",
     "MODEL-catalog-negative-price",
