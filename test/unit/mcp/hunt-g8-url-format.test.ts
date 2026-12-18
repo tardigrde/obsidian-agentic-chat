@@ -7,7 +7,8 @@ import { createMcpServerSettings, type McpServerState } from "../../../src/mcp/s
 // M18: a formatting-only mcp.json URL edit (host case, default port) is not a
 // move to another server. The settings edit path compares normalized URLs
 // (mcpCredentialResourceChanged); reconcile and runtime resolve must not clear
-// sign-in for the same resource. A non-root trailing slash is a different path.
+// sign-in for the same resource. A non-root trailing slash (/mcp -> /mcp/) is
+// an endpoint move (owner O2, 2026-12-18; claim MCP-10).
 describe("formatting-only MCP URL change (M18)", () => {
   function state(): McpServerState {
     return {

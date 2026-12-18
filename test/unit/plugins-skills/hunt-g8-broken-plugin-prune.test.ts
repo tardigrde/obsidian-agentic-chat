@@ -152,6 +152,63 @@ describe("M6: a present-but-broken plugin package on reload", () => {
     expect(settings.approval.perTool[`mcp__${id}__write`]).toBe("deny");
   });
 
+  it("drops a server removed from a healthy package's mcp.json while a broken package keeps its state", () => {
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      plugins: { ...DEFAULT_SETTINGS.plugins, enabled: {}, sources: {}, mcpState: {} },
+      approval: { ...DEFAULT_SETTINGS.approval, perTool: {} },
+    };
+    const keptId = pluginMcpServerId("healthy", "keep");
+    const removedId = pluginMcpServerId("healthy", "removed");
+    const brokenId = pluginMcpServerId("broken", "files");
+    for (const [id, pluginName, pluginFolder] of [
+      [keptId, "healthy", "healthy"],
+      [removedId, "healthy", "healthy"],
+      [brokenId, "broken", "broken"],
+    ] as const) {
+      settings.plugins.mcpState[id] = {
+        id,
+        pluginName,
+        pluginFolder,
+        enabled: true,
+        approval: "allow",
+        lastUrl: "https://mcp.example.com/mcp",
+      } as never;
+      settings.approval.perTool[`mcp__${id}__write`] = "allow";
+    }
+    const healthy: LoadedPlugin = {
+      rootPath: ".agentic-plugins/healthy",
+      name: "healthy",
+      manifestName: "healthy",
+      manifestProblem: null,
+      enabled: true,
+      skills: [],
+      skillReports: [],
+      mcpValidation: { ok: true, reason: null, servers: [], reports: [] },
+      mcpServers: [createMcpServerSettings({ id: keptId, name: "healthy: keep", url: "https://mcp.example.com/mcp" })],
+      reports: [],
+      auditStatus: "ok",
+    };
+    const broken: LoadedPlugin = {
+      rootPath: ".agentic-plugins/broken",
+      name: "broken",
+      manifestName: "broken",
+      manifestProblem: "plugin.json is invalid",
+      enabled: true,
+      skills: [],
+      skillReports: [],
+      mcpValidation: null,
+      mcpServers: [],
+      reports: [],
+      auditStatus: "failed",
+    };
+    expect(pruneOrphanPluginSettings(settings, [healthy, broken])).toBe(true);
+    expect(settings.plugins.mcpState[keptId]).toBeDefined();
+    expect(settings.plugins.mcpState[removedId]).toBeUndefined();
+    expect(settings.approval.perTool[`mcp__${removedId}__write`]).toBeUndefined();
+    expect(settings.plugins.mcpState[brokenId]).toBeDefined();
+  });
+
   it("A12-M2: a folder without plugin.json is not a package: its state is pruned", () => {
     const settings: AgenticChatSettings = {
       ...DEFAULT_SETTINGS,
