@@ -13,7 +13,6 @@ import {
 } from "./import/url-source";
 import { loadPlugins, mcpServerFromPluginEntry, packageFolder, type LoadedPlugin } from "./loader";
 import { withBuiltinPackage } from "./builtin-package";
-import { skillNameProblem } from "../skills/skill-format";
 import { USER_SKILLS_PACKAGE, validatePluginManifest } from "./manifest";
 import { sweepImportStages } from "./import-sweep";
 import {
@@ -303,14 +302,6 @@ export class PluginService {
     const converted = convertToAgentPlugin(tree, candidate);
     if (!converted.name || !converted.name.trim()) {
       throw new Error("Could not determine a package name from this source.");
-    }
-    const skillProblems = converted.skills.map((skill) => ({
-      skill,
-      problem: skillNameProblem(skill.name.normalize("NFKC")),
-    }));
-    if (skillProblems.length > 0 && skillProblems.every(({ problem }) => problem !== null)) {
-      const first = skillProblems[0];
-      throw new Error(`No installable skills in this package: skills/${first.skill.name}/SKILL.md: ${first.problem}`);
     }
     if (sniffed.candidates.length > 1) {
       converted.warnings.push(

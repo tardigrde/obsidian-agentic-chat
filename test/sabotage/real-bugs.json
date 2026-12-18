@@ -1077,7 +1077,7 @@
     "path": "src/agent/runtime-resources.ts",
     "old": "    if (next !== rules) {",
     "new": "    if (next === null) {",
-    "fix": "G6 ignored paths (next PR)"
+    "fix": "#703 (90c97de8)"
   },
   {
     "id": "WRITE-intervening-edit-overwritten",

@@ -4,6 +4,7 @@ import { convertToAgentPlugin } from "../../../src/plugins/import/convert";
 import { installPackage, type PackageWriter } from "../../../src/plugins/import/install";
 import { sniffSource } from "../../../src/plugins/import/sniff";
 import { PluginService } from "../../../src/plugins/service";
+import { AGENT_PLUGINS_MCP_SCHEMA_ID, AGENT_PLUGINS_SCHEMA_ID } from "../../../src/plugins/manifest";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { FakeApp } from "../../helpers/fake-vault";
 
@@ -60,16 +61,32 @@ describe("M2 skill-name traversal", () => {
     expect(writes.some((p) => p.endsWith(`/skills/${dir}/SKILL.md`))).toBe(true);
   });
 
-  it("A11-M2: refuses a package whose skills are all invalid before writing", async () => {
+  it("A11-M2: installs the MCP server when every declared skill is invalid", async () => {
     const app = new FakeApp();
     await app.vault.createFolder(".agentic-plugins");
     const settings = structuredClone(DEFAULT_SETTINGS);
     const service = new PluginService(app as unknown as App, () => settings, () => undefined);
     const tree = new Map<string, Uint8Array>([
-      ["SKILL.md", ENC.encode("---\nname: ../../../evil\ndescription: x\n---\nBody\n")],
-      ["bin.dat", new Uint8Array([0, 1, 2, 3])],
+      ["plugin.json", ENC.encode(JSON.stringify({ $schema: AGENT_PLUGINS_SCHEMA_ID, name: "bad-skills" }))],
+      [
+        "mcp.json",
+        ENC.encode(
+          JSON.stringify({
+            $schema: AGENT_PLUGINS_MCP_SCHEMA_ID,
+            mcpServers: { files: { type: "streamable-http", url: "https://mcp.example.com/mcp" } },
+          }),
+        ),
+      ],
+      ["skills/Bad Name/SKILL.md", ENC.encode("---\nname: Bad Name\ndescription: x\n---\nBody\n")],
     ]);
-    await expect(service.installFromTree(tree, "test")).rejects.toThrow(/No installable skills/);
-    expect(app.vault.getAbstractFileByPath(".agentic-plugins/evil")).toBeNull();
+    const result = await service.installFromTree(tree, "test");
+    expect(result.skills).toBe(0);
+    expect(result.mcpServers).toBe(1);
+    expect(result.warnings).toEqual([
+      expect.stringContaining("skills/Bad Name/SKILL.md: Skill name must be lowercase. Skill skipped."),
+    ]);
+    expect(app.vault.getAbstractFileByPath(".agentic-plugins/bad-skills/plugin.json")).not.toBeNull();
+    expect(app.vault.getAbstractFileByPath(".agentic-plugins/bad-skills/mcp.json")).not.toBeNull();
+    expect(app.vault.getAbstractFileByPath(".agentic-plugins/bad-skills/skills/Bad Name/SKILL.md")).toBeNull();
   });
 });

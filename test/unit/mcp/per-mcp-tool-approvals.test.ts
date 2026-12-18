@@ -267,6 +267,53 @@ describe("the server -> remote tool map", () => {
     expect(mcpLegacyApprovalForTool(collisionAllow, server, server.knownTools[0]!)).toBeUndefined();
   });
 
+  it("settings row and gate agree when tool globs filter one of two colliding tools", async () => {
+    const base = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
+    const server = {
+      ...base,
+      enabledTools: ["x"],
+      knownTools: [
+        { name: "X!", localName: "mcp__srv__x", title: "X!", readOnlyHint: false },
+        { name: "x", localName: "mcp__srv__x_2", title: "x", readOnlyHint: false },
+      ],
+    };
+    const fetcher: WebFetcher = async (request) => {
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string };
+      if (body.method === "initialize") {
+        return { status: 200, text: JSON.stringify({ jsonrpc: "2.0", id: body.id ?? 0, result: { protocolVersion: "2025-11-25" } }), headers: {} } satisfies WebHttpResponse;
+      }
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/list") {
+        return {
+          status: 200,
+          text: JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id ?? 1,
+            result: {
+              tools: [
+                { name: "X!", inputSchema: { type: "object" } },
+                { name: "x", inputSchema: { type: "object" } },
+              ],
+            },
+          }),
+          headers: {},
+        } satisfies WebHttpResponse;
+      }
+      throw new Error(`unexpected ${body.method}`);
+    };
+    const tools = await createMcpTools({ enabled: true, proxyUrl: "", noProxy: "", servers: [server] }, fetcher);
+    expect(tools.map((tool) => tool.name)).toEqual(["mcp__srv__x"]);
+    const approval: ApprovalSettings = { perTool: { mcp__srv__x: "allow" }, perMcpTool: {} };
+    const settings: AgenticChatSettings = {
+      ...DEFAULT_SETTINGS,
+      approval,
+      plugins: { ...DEFAULT_SETTINGS.plugins, mcpState: { srv: { ...createMcpServerState("srv", { approval: "ask" }), ...server } } },
+    };
+    expect(resolveNamedToolPolicy(tools[0]!.name, "safe", settings, mcpToolPolicyFacts(tools[0]!)).policy).toBe("allow");
+    expect(resolveNamedToolPolicy(tools[0]!.name, "safe", settings).policy).toBe("allow");
+    expect(mcpLegacyApprovalForTool(approval, server, server.knownTools[1]!)).toBe("allow");
+  });
+
   it("live MCP tool discovery supplies the facts and the controller enforces the remote row", async () => {
     const server = createMcpServerSettings({ id: "srv", name: "Srv", url: "https://mcp.example.com/mcp" });
     const fetcher: WebFetcher = async (request) => {

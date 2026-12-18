@@ -1,5 +1,5 @@
 import type { AgenticChatSettings } from "../settings-schema";
-import { mcpKnownToolFactsForLocalName } from "../mcp/known-tool-facts";
+import { mcpKnownToolFactsForLocalName, visibleMcpKnownTools } from "../mcp/known-tool-facts";
 import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
@@ -93,7 +93,15 @@ export function resolveNamedToolPolicy(
   if (isMcpToolName(toolName)) {
     const serverId = mcpServerIdFromToolName(toolName);
     const server = serverId ? settings.plugins.mcpState[serverId] : undefined;
-    const known = serverId ? knownMcpToolFacts(serverId, toolName, server?.knownTools ?? []) : undefined;
+    const known = serverId
+      ? knownMcpToolFacts(
+          serverId,
+          toolName,
+          server
+            ? visibleMcpKnownTools(server.knownTools, server.enabledTools, server.disabledTools).map(({ name }) => ({ name }))
+            : [],
+        )
+      : undefined;
     return resolveToolPolicy({
       ...base,
       family: "mcp",
