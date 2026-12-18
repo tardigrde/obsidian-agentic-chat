@@ -777,7 +777,7 @@ export class ChatView extends ItemView {
     }
   }
 
-  /** The one gate for the Safe <-> YOLO toggle; `setMode` refuses while streaming. */
+  /** The one gate for the Safe <-> YOLO toggle; `setMode` refuses while a turn is starting or running. */
   private toggleMode(): void {
     const target = this.plugin.mode === "yolo" ? "safe" : "yolo";
     void this.setMode(target);
@@ -805,7 +805,7 @@ export class ChatView extends ItemView {
 
   private async setMode(mode: AgentMode): Promise<boolean> {
     const current = this.plugin.mode;
-    const blocked = validateModeTransition(this.plugin.isAnyViewStreaming() || this.isAnyTabStreaming());
+    const blocked = validateModeTransition(this.plugin.isAnyViewInFlight() || this.isAnyTabInFlight());
     if (blocked) {
       // A notice, not a chat entry: it is no longer true when the turn ends.
       if (current !== mode) showNotice(blocked);
@@ -825,9 +825,19 @@ export class ChatView extends ItemView {
     return this.isAnyTabStreaming();
   }
 
-  /** Whether any tab in this leaf is streaming — covers background tabs for the settings gate. */
+  /** Whether the active tab has a turn preparing or running. */
+  isTurnInFlight(): boolean {
+    return this.isAnyTabInFlight();
+  }
+
+  /** Whether any tab in this leaf is streaming — covers background tabs for display state. */
   private isAnyTabStreaming(): boolean {
     return this.chatTabs.isAnyTabStreaming();
+  }
+
+  /** Whether any tab in this leaf has a turn preparing or running — covers background tabs for the mode gate. */
+  private isAnyTabInFlight(): boolean {
+    return this.chatTabs.isAnyTabInFlight();
   }
 
   /** S4: called by the plugin after any persisted mode change (e.g. settings tab) so every leaf reflects the single source atomically. */
@@ -839,15 +849,15 @@ export class ChatView extends ItemView {
 
   /**
    * Reflect settings (e.g. changed via the settings tab) back into the composer
-   * toggle, and disable it while the agent is streaming so the posture can't
-   * drift from the prompt/policy the in-flight turn started under.
+   * toggle, and disable it while a turn is starting or running so the posture
+   * can't drift from the prompt/policy the in-flight turn started under.
    */
   private syncControls(): void {
     if (!this.modeToggleEl) return;
     const mode = this.plugin.mode;
-    const streaming = this.plugin.isAnyViewStreaming() || this.isAnyTabStreaming();
+    const busy = this.plugin.isAnyViewInFlight() || this.isAnyTabInFlight();
     this.modeToggleEl.toggleClass("is-active", mode === "yolo");
-    this.modeToggleEl.toggleClass("is-disabled", streaming);
+    this.modeToggleEl.toggleClass("is-disabled", busy);
     this.modeToggleEl.setAttr("aria-checked", String(mode === "yolo"));
     const modeName = mode === "yolo" ? "YOLO" : "Safe";
     this.modeToggleEl.setAttr("aria-label", `Permission mode: ${modeName}`);
@@ -855,7 +865,7 @@ export class ChatView extends ItemView {
     if (this.modeIconEl) setIcon(this.modeIconEl, MODES[mode].icon);
     this.modeLabelEl?.setText(modeName);
     // Effort can't change mid-turn (it would disagree with the in-flight request).
-    this.effortKnobEl?.toggleClass("is-disabled", streaming);
+    this.effortKnobEl?.toggleClass("is-disabled", busy);
   }
 
   private syncChrome(): void {

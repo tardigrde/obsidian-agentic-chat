@@ -324,10 +324,18 @@ export class ChatTabs {
     return !this.deps.isViewClosed() && this.tabs[this.activeIndex] === tab;
   }
 
-  /** Whether any tab in this leaf is streaming — covers background tabs for the settings gate. */
+  /** Whether any tab in this leaf is streaming — covers background tabs for display state. */
   isAnyTabStreaming(): boolean {
     for (const tab of this.tabs) {
       if (tab.service.isStreaming()) return true;
+    }
+    return false;
+  }
+
+  /** Whether any tab in this leaf has a turn preparing or running — covers background tabs for the settings mode gate. */
+  isAnyTabInFlight(): boolean {
+    for (const tab of this.tabs) {
+      if (tab.service.isTurnInFlight()) return true;
     }
     return false;
   }

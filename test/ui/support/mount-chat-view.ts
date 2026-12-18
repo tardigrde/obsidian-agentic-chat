@@ -163,6 +163,7 @@ export async function mountChatView(options: MountOptions = {}): Promise<Mounted
     // The vault has no agent plugins in these tests (`/doctor` reloads them).
     pluginService: { reload: async () => [] },
     isAnyViewStreaming: () => views.some((view) => view.isStreaming()),
+    isAnyViewInFlight: () => views.some((view) => view.isTurnInFlight()),
     createAgentService: (handlers: {
       askUser?: AskUserHandler;
       confirmToolCall?: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;

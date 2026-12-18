@@ -221,7 +221,8 @@ throw.
 Change listeners: `settingsStore.onChange` runs only after a successful save.
 Mode is runtime-only: `main.ts` holds `runtimeMode` and never persists it, so
 every start is Safe. `mode` is a retired settings key. `setMode` checks that no
-view streams, calls `syncModeToViews`, then runs the `onModeChange` listeners.
+view has a turn preparing or running, calls `syncModeToViews`, then runs the
+`onModeChange` listeners.
 
 Secret slots: `SETTINGS_SECRET_SLOTS` names every top-level slot, and
 `MCP_SECRET_SLOTS` names the four MCP slots once, for both user servers and
