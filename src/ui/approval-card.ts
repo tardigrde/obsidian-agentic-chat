@@ -265,9 +265,10 @@ export class ApprovalCard {
   private async renderPreview(container: HTMLElement): Promise<void> {
     const rawPath = (this.request.args as { path?: unknown })?.path;
     const path = typeof rawPath === "string" ? rawPath : "";
-    const target = path ? findVaultEntry(this.app, normalizeVaultPath(path)) : null;
+    const needsContent = approvalPreviewNeedsContent(this.request.toolName);
+    const target = path && needsContent ? findVaultEntry(this.app, normalizeVaultPath(path)) : null;
     let current: string | null = null;
-    if (target instanceof TFile && approvalPreviewNeedsContent(this.request.toolName)) {
+    if (target instanceof TFile && needsContent) {
       try {
         current = await this.app.vault.cachedRead(target);
       } catch {

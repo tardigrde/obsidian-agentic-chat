@@ -28,8 +28,8 @@
     "claim": "APPR-2",
     "bug": "The approval card looks up the exact spelling, so a write to an NFD path over an NFC note previews as Create and a delete previews +0 -0 (A02-M6).",
     "path": "src/ui/approval-card.ts",
-    "old": "    const target = path ? findVaultEntry(this.app, normalizeVaultPath(path)) : null;",
-    "new": "    const target = path ? this.app.vault.getAbstractFileByPath(normalizeVaultPath(path)) : null;"
+    "old": "    const target = path && needsContent ? findVaultEntry(this.app, normalizeVaultPath(path)) : null;",
+    "new": "    const target = path && needsContent ? this.app.vault.getAbstractFileByPath(normalizeVaultPath(path)) : null;"
   },
   {
     "id": "PATH-link-exact-lookup",
