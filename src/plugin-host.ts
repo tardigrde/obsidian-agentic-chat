@@ -24,7 +24,8 @@ export interface AgenticChatHost extends Plugin {
     confirmToolCall?: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
   }): AgentService;
   createMcpOAuthCallbackReceiver(): McpOAuthCallbackReceiver;
-  isAnyViewStreaming(): boolean;
+  /** Whether any chat view has a turn preparing or running. */
+  isAnyViewInFlight(): boolean;
   /** The shared runtime mode. Safe at every start; never persisted. */
   readonly mode: AgentMode;
   /** Apply a validated Safe ↔ YOLO change; returns false when it did not change. */

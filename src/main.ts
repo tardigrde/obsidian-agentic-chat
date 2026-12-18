@@ -388,7 +388,7 @@ export default class AgenticChatPlugin extends Plugin {
    * before asking; the returned false means no change landed.
    */
   setMode(target: AgentMode): boolean {
-    const blocked = validateModeTransition(this.isAnyViewStreaming());
+    const blocked = validateModeTransition(this.isAnyViewInFlight());
     if (blocked || this.runtimeMode === target) return false;
     const transition = resolveModeTransition(this.runtimeMode, target);
     if (!transition) return false;
@@ -419,10 +419,10 @@ export default class AgenticChatPlugin extends Plugin {
     }
   }
 
-  /** Whether any chat view is currently streaming — the mode transition gate. */
-  isAnyViewStreaming(): boolean {
+  /** Whether any chat view has a turn preparing or running — the mode transition gate. */
+  isAnyViewInFlight(): boolean {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_AGENT_CHAT)) {
-      if (leaf.view instanceof ChatView && leaf.view.isStreaming()) return true;
+      if (leaf.view instanceof ChatView && leaf.view.isTurnInFlight()) return true;
     }
     return false;
   }

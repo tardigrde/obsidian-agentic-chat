@@ -101,7 +101,7 @@ export function showEffortList(ctx: SlashContext): void {
 
 /** Apply an effort level and remember it (persisted). */
 export async function chooseEffort(ctx: SlashContext, level: ThinkingChoice): Promise<void> {
-  if (ctx.service.isStreaming()) {
+  if (ctx.service.isTurnInFlight()) {
     ctx.renderErrorMessage("Can't change effort while the agent is responding.");
     return;
   }

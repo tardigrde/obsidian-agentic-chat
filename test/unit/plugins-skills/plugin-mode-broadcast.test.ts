@@ -17,13 +17,16 @@ async function loadedPlugin(
   refresh: ReturnType<typeof vi.fn>;
   saved: Record<string, unknown>[];
   streaming: { value: boolean };
+  preparing: { value: boolean };
 }> {
   const app = new FakeApp();
   const refresh = vi.fn();
   const streaming = { value: false };
+  const preparing = { value: false };
   const view = Object.assign(Object.create(ChatView.prototype), {
     refreshModeFromSettings: refresh,
     isStreaming: () => streaming.value,
+    isTurnInFlight: () => streaming.value || preparing.value,
   });
   const workspace = app.workspace as unknown as Record<string, unknown>;
   workspace.on = () => undefined;
@@ -51,7 +54,7 @@ async function loadedPlugin(
   target.pluginService = service;
   await plugin.onload();
   refresh.mockClear();
-  return { plugin, refresh, saved, streaming };
+  return { plugin, refresh, saved, streaming, preparing };
 }
 
 describe("newer settings format", () => {
@@ -116,6 +119,16 @@ describe("runtime mode", () => {
   it("refuses a mode change while any view is streaming", async () => {
     const { plugin, refresh, streaming } = await loadedPlugin();
     streaming.value = true;
+
+    expect(plugin.setMode("yolo")).toBe(false);
+
+    expect(plugin.mode).toBe("safe");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("refuses a mode change while any view has a turn preparing before streaming (A05-M1)", async () => {
+    const { plugin, refresh, preparing } = await loadedPlugin();
+    preparing.value = true;
 
     expect(plugin.setMode("yolo")).toBe(false);
 
