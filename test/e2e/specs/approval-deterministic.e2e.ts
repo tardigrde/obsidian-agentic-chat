@@ -23,7 +23,7 @@ const REMEMBER_DENY_PATH = "E2E-Remember-Deny.md";
 const REMEMBER_DENY_SECOND_PATH = "E2E-Remember-Deny-Second.md";
 const EMPTY_FOLDER_PATH = "E2E-Empty-Folder";
 const FULL_FOLDER_PATH = "E2E-Full-Folder";
-const LONG_ARGS_PATH = "E2E-Long-Args.pdf";
+const LONG_ARGS_PATH = "E2E-Long-Args.md";
 const REPEAT_APPROVAL_PATH = "E2E-Repeat-Approval.md";
 const STOP_APPROVAL_NOTE_PATH = "E2E-Stop-Approval.md";
 
@@ -393,6 +393,9 @@ describe("agentic-chat deterministic approvals", function () {
       text("This turn stops before the property update."),
     ]);
     await askForEveryChange();
+    await browser.executeObsidian(async ({ app }, path) => {
+      if (!app.vault.getAbstractFileByPath(path)) await app.vault.create(path, "---\ntitle: E2E\n---\n");
+    }, LONG_ARGS_PATH);
     await sendPrompt("scripted set properties with long arguments");
     await waitForApproval();
     await expectUserSees('[data-ac="approval"] .agentic-chat-approval-args');
@@ -404,7 +407,7 @@ describe("agentic-chat deterministic approvals", function () {
     await $('[data-ac="stop"]').click();
     await $(PENDING_APPROVAL).waitForExist({ reverse: true, timeout: 5_000 });
     await waitForIdle();
-    expect(await noteExists(LONG_ARGS_PATH)).toBe(false);
+    expect(await readNote(LONG_ARGS_PATH)).not.toContain("LATER_ARGUMENT_VISIBLE");
   });
 
   it("ignores a repeated or composing Enter on an approval card", async function () {
