@@ -93,6 +93,7 @@ export class AgentSubagentRuntime {
     return createSubagentTool({
       getSubagents: () => this.getResources().subagents,
       createChildAgent: (subagent) => this.createChildAgent(subagent),
+      refreshChildAgent: (child, subagent) => this.refreshChildAgent(child, subagent),
       recordUsage: this.recordUsage,
       getSessionPath: this.getSessionPath,
       recordLateUsage: this.recordLateUsage,
@@ -110,9 +111,12 @@ export class AgentSubagentRuntime {
     this.registry.abort(id);
   }
 
-  createChildAgent(subagent: Subagent): Agent {
-    const settings = this.getSettings();
-    const childNamespace = this.nextChildNamespace();
+  /** Rebuild a retained child's tools from current settings before a continue run. */
+  refreshChildAgent(child: Agent, subagent: Subagent): void {
+    child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
+  }
+
+  private buildChildTools(subagent: Subagent, settings: AgenticChatSettings): { tools: AgentTool[]; denied: string[] } {
     // Strip tools the user explicitly denied before the child is created.
     // Allowed child calls still flow through the parent tool-call controller.
     // Read the private rules when each check runs, not when the child is built: a
@@ -130,7 +134,13 @@ export class AgentSubagentRuntime {
       subagent.toolAllowlist ?? [],
     );
     const denied = candidates.filter((tool) => isToolDenied(tool.name, this.getMode(), settings)).map((tool) => tool.name);
-    const tools = candidates.filter((tool) => !denied.includes(tool.name));
+    return { tools: candidates.filter((tool) => !denied.includes(tool.name)), denied };
+  }
+
+  createChildAgent(subagent: Subagent): Agent {
+    const settings = this.getSettings();
+    const childNamespace = this.nextChildNamespace();
+    const { tools, denied } = this.buildChildTools(subagent, settings);
     const turn = resolveTurnModel(childModelConfig(settings, subagent.model), settings.thinkingLevel);
     const child: Agent = new Agent({
       streamFn: this.buildStreamFn(),
