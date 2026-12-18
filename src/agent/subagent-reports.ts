@@ -153,12 +153,29 @@ export interface SubagentReportDeliveryOptions {
    * already starting) takes nothing, so no report is lost (review of #431).
    */
   startTurn: () => Promise<void>;
+  /** The session file new waiting reports belong to; absent in unit tests. */
+  activeSessionPath?: () => string | null;
+  /** Save a waiting report in its session file (D6); absent in unit tests. */
+  persistPending?: (message: AgentMessage, sessionPath: string) => Promise<void>;
+  /** A report entered the waiting queue: settle its live spend so it counts once. */
+  onPending?: (message: AgentMessage) => void;
+  /** Close the waiting entry of a report that reached the transcript (bound to its session file). */
+  markDelivered?: (message: AgentMessage, sessionPath: string | null | undefined) => Promise<void>;
 }
 
 interface PendingReport {
   message: AgentMessage;
   /** False for a stop report: the user stopped that work, so it never starts a turn by itself. */
   startsTurn: boolean;
+  /** The session file the report belongs to, captured when it starts waiting. */
+  sessionPath: string | null;
+  /** True when its session file already holds the pending_report entry. */
+  persisted: boolean;
+}
+
+function pendingReportKey(message: AgentMessage): string | undefined {
+  const report = parseSubagentReport(messageText(message));
+  return report ? subagentRunKey(report.toolCallId, report.childId) : undefined;
 }
 
 /**
@@ -172,33 +189,73 @@ interface PendingReport {
  * that started its child.
  */
 export class SubagentReportDelivery {
-  private readonly pending: PendingReport[] = [];
+  private pending: PendingReport[] = [];
+  /** The session file each report run belongs to, captured before any swap. */
+  private readonly reportSessions = new Map<string, string | null>();
   /** Set by a user Stop until the user sends again. */
   private paused = false;
 
   constructor(private readonly options: SubagentReportDeliveryOptions) {}
 
+  private activePath(): string | null {
+    return this.options.activeSessionPath?.() ?? null;
+  }
+
+  private bindReportSession(message: AgentMessage, sessionPath: string | null): void {
+    const key = pendingReportKey(message);
+    if (key) this.reportSessions.set(key, sessionPath);
+  }
+
   deliver(report: SubagentReport): void {
     if (this.options.isDisposed()) return;
     const message = subagentReportMessage(report);
     const agent = this.options.getAgent();
+    const sessionPath = this.activePath();
+    this.bindReportSession(message, sessionPath);
     // After a Stop the aborted turn can still read as streaming: keep the report for the next user message.
     if (agent?.state.isStreaming && !this.paused) {
       agent.steer(message);
       return;
     }
     const startsTurn = report.details.children[0]?.status !== "aborted";
-    this.pending.push({ message, startsTurn });
+    this.enqueue(message, startsTurn, sessionPath);
     if (startsTurn) this.maybeStartTurn();
   }
 
   /** Reports drained from the steering queue (a Stop, or a steer after the last poll). */
-  keepDrained(messages: AgentMessage[], options: { startsTurn: boolean }): void {
+  keepDrained(messages: AgentMessage[], options: { startsTurn: boolean; sessionPath?: string | null }): void {
+    const sessionPath = options.sessionPath !== undefined ? options.sessionPath : this.activePath();
     for (const message of messages) {
       // A stopped child's report never starts a turn, even when it was drained from a turn that ended (review of #431).
       const stopped = parseSubagentReport(messageText(message))?.status === "aborted";
-      this.pending.push({ message, startsTurn: options.startsTurn && !stopped });
+      this.enqueue(message, options.startsTurn && !stopped, sessionPath);
     }
+  }
+
+  /**
+   * Reports already saved in a loaded session's file wait for that session's
+   * next prompt: they never start a turn by themselves on load (D6).
+   */
+  restore(messages: readonly AgentMessage[]): void {
+    const sessionPath = this.activePath();
+    for (const message of messages) {
+      const key = pendingReportKey(message);
+      if (
+        key &&
+        this.pending.some(
+          (entry) => entry.sessionPath === sessionPath && pendingReportKey(entry.message) === key,
+        )
+      ) {
+        continue;
+      }
+      this.bindReportSession(message, sessionPath);
+      this.pending.push({ message, startsTurn: false, sessionPath, persisted: true });
+    }
+  }
+
+  /** Keep only waiting reports whose message still belongs to the transcript (same-session rewind). */
+  retain(keep: (message: AgentMessage) => boolean): void {
+    this.pending = this.pending.filter((entry) => keep(entry.message));
   }
 
   /** The user pressed Stop: no report starts a turn by itself until the user sends again. */
@@ -211,9 +268,27 @@ export class SubagentReportDelivery {
     this.paused = false;
   }
 
-  /** The reports waiting for a turn, taken by the turn that sends them (user's or automatic). */
+  /** The reports waiting for the active session, taken by the turn that sends them. */
   takePending(): AgentMessage[] {
-    return this.pending.splice(0).map((entry) => entry.message);
+    if (!this.options.activeSessionPath) {
+      const taken = this.pending;
+      this.pending = [];
+      return taken.map((entry) => entry.message);
+    }
+    const active = this.activePath();
+    const taken: AgentMessage[] = [];
+    const keep: PendingReport[] = [];
+    for (const entry of this.pending) {
+      if (entry.sessionPath === active) taken.push(entry.message);
+      else keep.push(entry);
+    }
+    this.pending = keep;
+    return taken;
+  }
+
+  /** The waiting reports (for session usage while a report waits to be delivered). */
+  pendingMessages(): AgentMessage[] {
+    return this.pending.map((entry) => entry.message);
   }
 
   get pendingCount(): number {
@@ -224,20 +299,93 @@ export class SubagentReportDelivery {
     return this.paused;
   }
 
-  /** The session was cleared or replaced: its waiting reports go with it. */
+  /** The session was cleared or replaced: its waiting reports go with it (their files keep them). */
   reset(): void {
-    this.pending.length = 0;
+    this.pending = [];
     this.paused = false;
   }
 
-  /** A turn ended. Only a turn that ran may start the next one (no retry loop on a blocked start). */
-  afterTurn(ran: boolean): void {
-    if (ran) this.maybeStartTurn();
+  /** A turn ended. Only a turn that ran, in its own session, may start the next one (no retry loop on a blocked start). */
+  afterTurn(ran: boolean, sessionPath?: string | null): void {
+    if (ran) this.maybeStartTurn(sessionPath === undefined ? this.activePath() : sessionPath);
   }
 
-  private maybeStartTurn(): void {
+  private enqueue(message: AgentMessage, startsTurn: boolean, sessionPath: string | null): void {
+    this.bindReportSession(message, sessionPath);
+    if (this.options.activeSessionPath && sessionPath !== this.activePath()) {
+      // A report drained after a session swap belongs to the old session's
+      // file, never to the active session's queue (A04-M4).
+      this.persist(message, sessionPath);
+      return;
+    }
+    const key = pendingReportKey(message);
+    if (
+      key &&
+      this.pending.some(
+        (entry) => entry.sessionPath === sessionPath && pendingReportKey(entry.message) === key,
+      )
+    ) {
+      return;
+    }
+    const entry: PendingReport = {
+      message,
+      startsTurn,
+      sessionPath,
+      persisted: !this.options.persistPending || sessionPath === null,
+    };
+    this.pending.push(entry);
+    this.options.onPending?.(message);
+    if (!entry.persisted) this.persistEntry(entry);
+  }
+
+  /**
+   * The report reached the transcript: close its waiting entry in the session
+   * file it belongs to, even when a swap changed the active file in between.
+   */
+  async markDelivered(message: AgentMessage): Promise<void> {
+    const key = pendingReportKey(message);
+    if (!key) return;
+    const sessionPath = this.reportSessions.get(key);
+    try {
+      await this.options.markDelivered?.(message, sessionPath);
+      this.reportSessions.delete(key);
+    } catch {
+      // Retry once: a missing marker is what lets a folded report bill twice.
+      try {
+        await this.options.markDelivered?.(message, sessionPath);
+        this.reportSessions.delete(key);
+      } catch (error) {
+        console.warn("Agentic Chat: could not mark a subagent report delivered.", error);
+      }
+    }
+  }
+
+  private persist(message: AgentMessage, sessionPath: string | null): void {
+    if (!this.options.persistPending || sessionPath === null) return;
+    void Promise.resolve(this.options.persistPending(message, sessionPath)).catch((error: unknown) => {
+      console.warn("Agentic Chat: could not save a waiting subagent report.", error);
+    });
+  }
+
+  private persistEntry(entry: PendingReport): void {
+    if (!this.options.persistPending || entry.sessionPath === null) return;
+    const sessionPath = entry.sessionPath;
+    void Promise.resolve(this.options.persistPending(entry.message, sessionPath)).then(
+      () => {
+        entry.persisted = true;
+      },
+      (error: unknown) => {
+        console.warn("Agentic Chat: could not save a waiting subagent report.", error);
+      },
+    );
+  }
+
+  private maybeStartTurn(sessionPath: string | null = this.activePath()): void {
     if (this.paused || this.options.isDisposed() || this.options.isTurnStarting()) return;
-    if (!this.pending.some((entry) => entry.startsTurn)) return;
+    const candidates = this.options.activeSessionPath
+      ? this.pending.filter((entry) => entry.sessionPath === sessionPath)
+      : this.pending;
+    if (!candidates.some((entry) => entry.startsTurn)) return;
     void this.options.startTurn().catch((error: unknown) => {
       // The reports stay in `pending` unless the turn took them: the next user message sends them.
       console.warn("Agentic Chat: could not start a turn for a subagent report.", error);

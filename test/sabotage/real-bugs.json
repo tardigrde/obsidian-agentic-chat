@@ -815,8 +815,8 @@
     "fix": "1.3.0 round-2 review",
     "bug": "a stopped child recorded after a torn line is lost",
     "path": "src/session/session-manager.ts",
-    "old": "      await this.appendEntryLine(sessionPath, entry);\n      writes.leaf = entry.id;\n      return entry.id;\n",
-    "new": "      await this.adapter.append(sessionPath, `${JSON.stringify(entry)}\\n`);\n      writes.leaf = entry.id;\n      return entry.id;\n"
+    "old": "      appendDetached: async (path, entry) => {\n        const writes = this.writesFor(path);\n        if (writes.deleted) return false;\n        await this.appendEntryLine(path, entry);\n        writes.leaf = entry.id;\n        return true;\n      },",
+    "new": "      appendDetached: async (path, entry) => {\n        const writes = this.writesFor(path);\n        if (writes.deleted) return false;\n        await this.adapter.append(path, `${JSON.stringify(entry)}\\n`);\n        writes.leaf = entry.id;\n        return true;\n      },"
   },
   {
     "id": "MONEY-recompute-drops-service-tier",
@@ -1645,5 +1645,104 @@
     "old": "      await this.installTree(stripSingleTopLevelDir(picked), \"Local folder\");\n",
     "new": "      await this.installTree(picked, \"Local folder\");\n",
     "fix": "G12 skills catalog (A11-M22)"
+  },
+  {
+    "id": "PENDING-report-not-saved",
+    "claim": "NONE",
+    "bug": "A finished subagent report that waits for the next prompt is not saved in the session file, so a reload loses the findings and the child's spend (A02-M5, A07-M3).",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "    if (!entry.persisted) this.persistEntry(entry);\n",
+    "new": "    if (false && !entry.persisted) this.persistEntry(entry);\n",
+    "fix": "G7 pending reports (A02-M5)"
+  },
+  {
+    "id": "REWIND-clears-running-child",
+    "claim": "NONE",
+    "bug": "Ask again's same-session rewind clears the subagent registry and kills a child that is still running, so its report never arrives (A07-M1).",
+    "path": "src/agent/conversation.ts",
+    "old": "    const rewind = options.mode === \"rewind\";\n",
+    "new": "    const rewind = false;\n",
+    "fix": "G7 pending reports (A07-M1)"
+  },
+  {
+    "id": "SLASH-skips-waiting-report",
+    "claim": "NONE",
+    "bug": "A slash command or # instruction runs without taking a report waiting after Stop (A07-M6).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    await this.runPrompt((agent, waiting) =>\n      waiting.length > 0\n        ? agent.prompt([...waiting, createUserMessage(plan.prompt)])\n        : agent.prompt(plan.prompt),\n    );\n",
+    "new": "    await this.runPrompt((agent) => agent.prompt(plan.prompt));\n",
+    "fix": "G7 pending reports (A07-M6)"
+  },
+  {
+    "id": "REPORT-sends-report-as-prompt",
+    "claim": "NONE",
+    "bug": "Ask again treats a subagent report as the last user prompt and sends its XML as a new user message (A01-M20, A02-M14).",
+    "path": "src/agent/message-content.ts",
+    "old": "    if (!text.trim() || parseSubagentReport(text)) continue;\n",
+    "new": "    if (!text.trim()) continue;\n",
+    "fix": "G7 pending reports (A01-M20)"
+  },
+  {
+    "id": "REPORT-sends-summary-as-prompt",
+    "claim": "NONE",
+    "bug": "Ask again treats a compaction summary as the last user prompt and re-sends the summary instead of the task (A01-M20, A04-M13).",
+    "path": "src/agent/message-content.ts",
+    "old": "    if (isSummaryMessage(message)) continue;\n",
+    "new": "    if (false && isSummaryMessage(message)) continue;\n",
+    "fix": "G7 pending reports (A01-M20)"
+  },
+  {
+    "id": "CONTINUE-skips-resume-after-stop",
+    "claim": "NONE",
+    "bug": "Ask again after a Stop starts a continued turn while reports stay paused, so a child report arriving during the retry waits until the next user message (A07-M1).",
+    "path": "src/agent/agent-service.ts",
+    "old": "        // The user asked again after a Stop: a report arriving during the retry must steer into it.\n        this.reports.resume();\n        return waiting.length > 0 ? agent.prompt(waiting) : agent.continue();\n",
+    "new": "        // The user asked again after a Stop: a report arriving during the retry must steer into it.\n        return waiting.length > 0 ? agent.prompt(waiting) : agent.continue();\n",
+    "fix": "G7 review (A07-M1)"
+  },
+  {
+    "id": "CONTINUE-resumes-before-token-check",
+    "claim": "NONE",
+    "bug": "A rejected Ask again after Stop lifts the post-Stop pause before the stale-token guard, so a later child report starts a turn by itself (A07-M1).",
+    "path": "src/agent/agent-service.ts",
+    "old": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    await this.runPrompt(\n",
+    "new": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    this.reports.resume();\n    await this.runPrompt(\n",
+    "fix": "G7 review (A07-M1)"
+  },
+  {
+    "id": "PENDING-done-marker-wrong-session",
+    "claim": "NONE",
+    "bug": "A report delivered across a session swap closes its waiting entry in the new active session instead of the file it belonged to, so the old file delivers it and counts its spend twice after compaction (A04-M4).",
+    "path": "src/session/session-entry-log.ts",
+    "old": "    const file =\n      sessionPath === undefined\n        ? this.host.activeFile()\n        : sessionPath === null\n          ? null\n          : normalizeFolderPath(sessionPath, { allowPluginInternals: true });\n",
+    "new": "    const file = this.host.activeFile();\n",
+    "fix": "G7 review (A04-M4)"
+  },
+  {
+    "id": "PENDING-rewind-prefix-relink",
+    "claim": "NONE",
+    "bug": "A rewind after compaction skips a waiting-report queue entry without re-linking its descendants, so earlier history is no longer reachable from the leaf (A04-M4).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "    kept.push({ ...entry, parentId: relinkParent(entry.parentId) });\n",
+    "new": "    kept.push(entry);\n",
+    "fix": "G7 review (A04-M4)"
+  },
+  {
+    "id": "PENDING-compaction-restores-delivered-report",
+    "claim": "NONE",
+    "bug": "A delivered report whose done marker was lost is restored after compaction folds its message out of the context and is billed twice on reload.",
+    "path": "src/session/session-entry-log.ts",
+    "old": "    const reported = reportedRunKeysOnBranch(entries, leaf);\n    return pendingReportsOnBranch(entries, leaf, header.id)\n",
+    "new": "    const reported = new Set<string>();\n    return pendingReportsOnBranch(entries, leaf, header.id)\n",
+    "fix": "G7 review (A02-M5)"
+  },
+  {
+    "id": "PENDING-done-marker-not-retried",
+    "claim": "NONE",
+    "bug": "A failed done-marker write is swallowed without retry, so a delivered report can be restored and billed again after reload.",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch {\n      // Retry once: a missing marker is what lets a folded report bill twice.\n      try {\n        await this.options.markDelivered?.(message, sessionPath);\n        this.reportSessions.delete(key);\n      } catch (error) {\n        console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n      }\n    }\n",
+    "new": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch (error) {\n      console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n    }\n",
+    "fix": "G7 review (A02-M5)"
   }
 ]

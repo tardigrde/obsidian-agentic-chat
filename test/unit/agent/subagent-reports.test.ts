@@ -25,7 +25,15 @@ function report(status: "done" | "aborted", id = "sa-1"): SubagentReport {
   };
 }
 
-function harness(options: { streaming?: boolean; starting?: boolean; takes?: boolean } = {}) {
+function harness(options: {
+  streaming?: boolean;
+  starting?: boolean;
+  takes?: boolean;
+  activeSessionPath?: () => string | null;
+  persistPending?: (message: AgentMessage, sessionPath: string) => Promise<void>;
+  onPending?: (message: AgentMessage) => void;
+  markDelivered?: (message: AgentMessage, sessionPath: string | null | undefined) => Promise<void>;
+} = {}) {
   const steered: AgentMessage[] = [];
   const sent: AgentMessage[][] = [];
   let starts = 0;
@@ -40,6 +48,10 @@ function harness(options: { streaming?: boolean; starting?: boolean; takes?: boo
       // A turn that runs takes the reports; a blocked one (takes: false) does not.
       if (options.takes ?? true) sent.push(delivery.takePending());
     },
+    activeSessionPath: options.activeSessionPath,
+    persistPending: options.persistPending,
+    onPending: options.onPending,
+    markDelivered: options.markDelivered,
   });
   return { delivery, steered, sent, state, starts: () => starts };
 }
@@ -150,6 +162,123 @@ describe("SubagentReportDelivery", () => {
     h.delivery.reset();
     expect(h.delivery.pendingCount).toBe(0);
     expect(h.delivery.isPaused).toBe(false);
+  });
+});
+
+describe("session-bound waiting queue (G7)", () => {
+  it("saves a waiting report in its session file and settles its live spend once", () => {
+    const persisted: Array<{ message: AgentMessage; sessionPath: string }> = [];
+    const settled: AgentMessage[] = [];
+    const h = harness({
+      activeSessionPath: () => "sessions/a.jsonl",
+      persistPending: async (message, sessionPath) => {
+        persisted.push({ message, sessionPath });
+      },
+      onPending: (message) => settled.push(message),
+    });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done"));
+    expect(h.starts()).toBe(0);
+    expect(h.delivery.pendingCount).toBe(1);
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]?.sessionPath).toBe("sessions/a.jsonl");
+    expect(h.delivery.pendingMessages()).toHaveLength(1);
+    expect(settled).toHaveLength(1);
+  });
+
+  it("drains only the active session's reports and ignores a duplicate run key", () => {
+    let active = "sessions/a.jsonl";
+    const persisted: string[] = [];
+    const h = harness({ activeSessionPath: () => active, persistPending: async (_m, p) => { persisted.push(p); } });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done", "sa-1"));
+    h.delivery.deliver(report("done", "sa-1"));
+    h.delivery.deliver(report("done", "sa-2"));
+    expect(h.delivery.pendingCount).toBe(2);
+    expect(persisted).toEqual(["sessions/a.jsonl", "sessions/a.jsonl"]);
+    active = "sessions/b.jsonl";
+    expect(h.delivery.takePending()).toEqual([]);
+    expect(h.delivery.pendingCount).toBe(2);
+    active = "sessions/a.jsonl";
+    expect(h.delivery.takePending()).toHaveLength(2);
+    expect(h.delivery.pendingCount).toBe(0);
+  });
+
+  it("restores loaded reports for the next prompt without starting a turn", () => {
+    const persisted: string[] = [];
+    const h = harness({ activeSessionPath: () => "sessions/a.jsonl", persistPending: async (_m, p) => { persisted.push(p); } });
+    h.delivery.restore([subagentReportMessage(report("done", "sa-1")), subagentReportMessage(report("done", "sa-2"))]);
+    expect(h.delivery.pendingCount).toBe(2);
+    expect(h.starts()).toBe(0);
+    expect(persisted).toEqual([]);
+    h.delivery.afterTurn(true);
+    expect(h.starts()).toBe(0);
+    expect(h.delivery.takePending()).toHaveLength(2);
+  });
+
+  it("a report drained after a session swap goes to the old file, not the new session's queue (A04-M4)", async () => {
+    let active = "sessions/b.jsonl";
+    const persisted: Array<{ id: string; sessionPath: string }> = [];
+    const h = harness({
+      activeSessionPath: () => active,
+      persistPending: async (message, sessionPath) => {
+        persisted.push({ id: JSON.stringify(message).includes("sa-old") ? "sa-old" : "other", sessionPath });
+      },
+    });
+    const old = subagentReportMessage(report("done", "sa-old"));
+    h.delivery.keepDrained([old], { startsTurn: true, sessionPath: "sessions/a.jsonl" });
+    expect(h.delivery.pendingCount).toBe(0);
+    expect(h.delivery.takePending()).toEqual([]);
+    expect(persisted).toEqual([{ id: "sa-old", sessionPath: "sessions/a.jsonl" }]);
+    h.delivery.afterTurn(true, "sessions/a.jsonl");
+    expect(h.starts()).toBe(0);
+    active = "sessions/a.jsonl";
+  });
+
+  it("keeps only waiting reports whose dispatch survives a same-session rewind", () => {
+    const h = harness({ activeSessionPath: () => "sessions/a.jsonl" });
+    h.delivery.restore([subagentReportMessage(report("done", "sa-1")), subagentReportMessage(report("done", "sa-2"))]);
+    h.delivery.retain((message) => JSON.stringify(message).includes("sa-1"));
+    expect(h.delivery.pendingMessages().map((m) => JSON.stringify(m))).toEqual([expect.stringContaining("sa-1")]);
+  });
+
+  it("marks a delivered report in the session file it was waiting for, even after a swap", async () => {
+    let active = "sessions/a.jsonl";
+    const marked: Array<{ message: AgentMessage; sessionPath: string | null | undefined }> = [];
+    const h = harness({
+      activeSessionPath: () => active,
+      markDelivered: async (message, sessionPath) => {
+        marked.push({ message, sessionPath });
+      },
+    });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done", "sa-1"));
+    const waiting = h.delivery.takePending()[0] as AgentMessage;
+    active = "sessions/b.jsonl";
+    await h.delivery.markDelivered(waiting);
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.sessionPath).toBe("sessions/a.jsonl");
+  });
+
+  it("retries a failed done marker and resolves the binding by run key, not message identity", async () => {
+    let active = "sessions/a.jsonl";
+    let attempts = 0;
+    const paths: Array<string | null | undefined> = [];
+    const h = harness({
+      activeSessionPath: () => active,
+      markDelivered: async (_message, sessionPath) => {
+        attempts += 1;
+        paths.push(sessionPath);
+        if (attempts === 1) throw new Error("disk busy");
+      },
+    });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done", "sa-1"));
+    const waiting = h.delivery.takePending()[0] as AgentMessage;
+    active = "sessions/b.jsonl";
+    await h.delivery.markDelivered({ ...waiting } as AgentMessage);
+    expect(attempts).toBe(2);
+    expect(paths).toEqual(["sessions/a.jsonl", "sessions/a.jsonl"]);
   });
 });
 

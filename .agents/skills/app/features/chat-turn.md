@@ -109,6 +109,7 @@ await browser.waitUntil(async () =>
 | Ctrl/Cmd+Enter sends an ask-user answer | `src/ui/chat-view.ts#renderAskUserPrompt` | `test/ui/chat-ask-user.test.ts#Ctrl+Enter sends a typed answer; an empty answer is not sent` | `covered` |
 | Copy response | `src/ui/assistant-bubble.ts#actionButton` | no committed check | `NONE` |
 | Ask again | `src/ui/assistant-bubble.ts#actionButton` | `test/unit/chat-ui/chat-view-retry.test.ts#ChatView retry` (unit only) | `partial` |
+| Ask again skips subagent reports and compaction summaries | `src/agent/message-content.ts#lastUserTurn` | `test/unit/chat-ui/hunt-a01-mod3.test.ts#A01-M20: skips a subagent report when picking the last user turn`; `test/unit/chat-ui/hunt-a01-mod3.test.ts#A01-M20: skips a compaction summary when picking the last user turn` (unit only) | `partial` |
 | Retry keeps image attachments | `src/ui/chat-view.ts#retryLast` | `test/unit/chat-ui/chat-view-retry.test.ts#ChatView retry` (unit only) | `partial` |
 | Vault images render inline in replies | `src/ui/assistant-bubble.ts#finalizeText` | `test/ui/chat-render.test.ts#renders vault image embeds in assistant markdown and leaves code untouched` | `covered` |
 | User bubble image thumbnails; click opens the vault image | `src/ui/transcript-view.ts#renderUserMessage` | `test/ui/chat-render.test.ts#shows one openable thumbnail per attached image and does not echo the sent user turn`, `test/ui/chat-render.test.ts#renders a replayed vision block as a data-URL thumbnail` | `covered` |

@@ -47,10 +47,10 @@ export class AgentSteeringQueue {
    * the UI sees the undelivered text on the run's settle notification.
    */
   settling(run: PromptTurnRun): PromptTurnRun {
-    return async (agent) => {
+    return async (agent, waiting) => {
       this.drain(agent);
       try {
-        await run(agent);
+        await run(agent, waiting);
       } finally {
         if (!agent.state.isStreaming) this.drain(agent);
       }

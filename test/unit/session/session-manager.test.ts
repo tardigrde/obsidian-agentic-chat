@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { deriveAutoName } from "../../../src/session/session-title";
-import { parseSessionEntries } from "../../../src/session/jsonl";
+import { parseSessionEntries, getSessionPath } from "../../../src/session/jsonl";
 import { stoppedChildrenUsage } from "../../../src/agent/agent-problems";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { assemblePrompt } from "../../../src/agent/prompt-context";
@@ -17,6 +17,10 @@ function manager(): { sm: ObsidianSessionManager; adapter: MemoryAdapter } {
   const adapter = new MemoryAdapter();
   const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
   return { sm, adapter };
+}
+
+function reopen(adapter: MemoryAdapter): ObsidianSessionManager {
+  return new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
 }
 
 describe("ObsidianSessionManager.renameSession", () => {
@@ -174,7 +178,132 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     expect(texts).toEqual(["fresh"]);
   });
 
+  it("saves, dedupes, delivers, and reloads a waiting subagent report", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const report = subagentReport("sa-1", "call-1", "child findings");
+    await expect(sm.appendPendingReportTo(info.path, report)).resolves.not.toBe("");
+    // Same run key: no second entry.
+    expect(await sm.appendPendingReportTo(info.path, report)).toBe("");
+    expect(sm.pendingReports()).toEqual([report]);
+
+    const reloaded = reopen(adapter);
+    await reloaded.loadSession(info.path);
+    expect(reloaded.pendingReports()).toEqual([report]);
+    expect(JSON.stringify(reloaded.buildSessionContext().messages)).not.toContain("child findings");
+
+    await sm.markPendingReportDelivered(report);
+    expect(sm.pendingReports()).toEqual([]);
+    expect(parseSessionEntries(adapter.files.get(info.path) ?? "").some((entry) => entry.type === "pending_report_done")).toBe(true);
+    const after = reopen(adapter);
+    await after.loadSession(info.path);
+    expect(after.pendingReports()).toEqual([]);
+  });
+
+  it("ignores a waiting report bound to a different session id", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const report = subagentReport("sa-1", "call-1", "findings");
+    await sm.appendPendingReportTo(info.path, report);
+    const content = (adapter.files.get(info.path) ?? "").replace(/"sessionId":"[^"]+"/, '"sessionId":"other-session"');
+    adapter.files.set(info.path, content);
+    const other = reopen(adapter);
+    await other.loadSession(info.path);
+    expect(other.pendingReports()).toEqual([]);
+  });
+
+  it("closes a waiting report in its own file after the session swap", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    const report = subagentReport("sa-1", "call-1", "waits");
+    await sm.appendPendingReportTo(first.path, report);
+    const second = await sm.createSession(DEFAULTS);
+    await sm.markPendingReportDelivered(report, first.path);
+    expect(parseSessionEntries(adapter.files.get(first.path) ?? "").some((entry) => entry.type === "pending_report_done")).toBe(true);
+    expect(parseSessionEntries(adapter.files.get(second.path) ?? "").some((entry) => entry.type === "pending_report_done")).toBe(false);
+    const reloaded = reopen(adapter);
+    await reloaded.loadSession(first.path);
+    expect(reloaded.pendingReports()).toEqual([]);
+  });
+
+  it("does not restore a delivered report after compaction folds it without a done marker", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("dispatch"));
+    const report = subagentReport("sa-1", "call-1", "findings");
+    await sm.appendPendingReportTo(info.path, report);
+    await sm.appendMessage(report);
+    await sm.appendMessage(userMessage("later"));
+    await sm.appendCompaction(userMessage("<conversation-summary>folded</conversation-summary>"), 2);
+    expect(sm.pendingReports()).toEqual([]);
+    const reloaded = reopen(adapter);
+    await reloaded.loadSession(info.path);
+    expect(reloaded.pendingReports()).toEqual([]);
+  });
+
+  it("a rewind after compaction keeps old history reachable across a skipped waiting report", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("before report"));
+    const report = subagentReport("sa-1", "call-1", "findings");
+    await sm.appendPendingReportTo(info.path, report);
+    await sm.appendMessage(report);
+    await sm.markPendingReportDelivered(report);
+    const summary = userMessage("<conversation-summary>short</conversation-summary>");
+    await sm.appendCompaction(summary, 1);
+    await sm.rewriteMessages([summary, report]);
+    const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
+    const leaf = entries.at(-1)?.id ?? null;
+    expect(
+      getSessionPath(entries, leaf).some(
+        (entry) => entry.type === "message" && JSON.stringify(entry.message).includes("before report"),
+      ),
+    ).toBe(true);
+    for (const entry of entries) {
+      if (entry.type === "session" || entry.parentId === null) continue;
+      expect(entries.some((other) => other.type !== "session" && other.id === entry.parentId)).toBe(true);
+    }
+  });
+
+  it("a rewind keeps a waiting report whose dispatch stays and drops one whose dispatch goes", async () => {
+    const { sm } = manager();
+    await sm.createSession(DEFAULTS);
+    const dispatch: AgentMessage[] = [
+      userMessage("map the vault"),
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "map" } }],
+        stopReason: "toolUse",
+      } as unknown as AgentMessage,
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "subagent",
+        content: [{ type: "text", text: "Started subagent sa-1" }],
+        isError: false,
+      } as unknown as AgentMessage,
+    ];
+    for (const message of dispatch) await sm.appendMessage(message);
+    const kept = subagentReport("sa-1", "call-1", "kept findings");
+    const dropped = subagentReport("sa-2", "call-2", "dropped findings");
+    await sm.appendPendingReportTo(sm.getActiveSessionInfo().path, kept);
+    await sm.appendPendingReportTo(sm.getActiveSessionInfo().path, dropped);
+
+    // Keep the dispatch: the sa-1 report stays; sa-2 had no dispatch in the transcript and stays logically pending? It still belongs to the old branch.
+    await sm.rewriteMessages(dispatch);
+    expect(sm.pendingReports().map((message) => JSON.stringify(message))).toEqual([expect.stringContaining("kept findings")]);
+
+    // Drop the dispatch: the waiting report goes with the turn it belonged to.
+    await sm.rewriteMessages([dispatch[0]]);
+    expect(sm.pendingReports()).toEqual([]);
+  });
 });
+
+function subagentReport(childId: string, toolCallId: string, text: string): AgentMessage {
+  return userMessage(
+    `<subagent_report id="${childId}" agent="explorer" status="done" call="${toolCallId}">\n${text}\n</subagent_report>`,
+  );
+}
 
 describe("session format version", () => {
   it("lists a newer session but refuses to load it, leaving the file untouched", async () => {
