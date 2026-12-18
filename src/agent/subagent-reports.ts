@@ -159,6 +159,8 @@ export interface SubagentReportDeliveryOptions {
   persistPending?: (message: AgentMessage, sessionPath: string) => Promise<void>;
   /** A report entered the waiting queue: settle its live spend so it counts once. */
   onPending?: (message: AgentMessage) => void;
+  /** Close the waiting entry of a report that reached the transcript (bound to its session file). */
+  markDelivered?: (message: AgentMessage, sessionPath: string | null | undefined) => Promise<void>;
 }
 
 interface PendingReport {
@@ -188,6 +190,8 @@ function pendingReportKey(message: AgentMessage): string | undefined {
  */
 export class SubagentReportDelivery {
   private pending: PendingReport[] = [];
+  /** The session file each delivered report belongs to, captured before any swap. */
+  private readonly sessionPaths = new WeakMap<AgentMessage, string | null>();
   /** Set by a user Stop until the user sends again. */
   private paused = false;
 
@@ -201,13 +205,15 @@ export class SubagentReportDelivery {
     if (this.options.isDisposed()) return;
     const message = subagentReportMessage(report);
     const agent = this.options.getAgent();
+    const sessionPath = this.activePath();
+    this.sessionPaths.set(message, sessionPath);
     // After a Stop the aborted turn can still read as streaming: keep the report for the next user message.
     if (agent?.state.isStreaming && !this.paused) {
       agent.steer(message);
       return;
     }
     const startsTurn = report.details.children[0]?.status !== "aborted";
-    this.enqueue(message, startsTurn, this.activePath());
+    this.enqueue(message, startsTurn, sessionPath);
     if (startsTurn) this.maybeStartTurn();
   }
 
@@ -237,6 +243,7 @@ export class SubagentReportDelivery {
       ) {
         continue;
       }
+      this.sessionPaths.set(message, sessionPath);
       this.pending.push({ message, startsTurn: false, sessionPath, persisted: true });
     }
   }
@@ -299,6 +306,7 @@ export class SubagentReportDelivery {
   }
 
   private enqueue(message: AgentMessage, startsTurn: boolean, sessionPath: string | null): void {
+    this.sessionPaths.set(message, sessionPath);
     if (this.options.activeSessionPath && sessionPath !== this.activePath()) {
       // A report drained after a session swap belongs to the old session's
       // file, never to the active session's queue (A04-M4).
@@ -323,6 +331,19 @@ export class SubagentReportDelivery {
     this.pending.push(entry);
     this.options.onPending?.(message);
     if (!entry.persisted) this.persistEntry(entry);
+  }
+
+  /**
+   * The report reached the transcript: close its waiting entry in the session
+   * file it belongs to, even when a swap changed the active file in between.
+   */
+  async markDelivered(message: AgentMessage): Promise<void> {
+    if (!parseSubagentReport(messageText(message))) return;
+    try {
+      await this.options.markDelivered?.(message, this.sessionPaths.get(message));
+    } catch (error) {
+      console.warn("Agentic Chat: could not mark a subagent report delivered.", error);
+    }
   }
 
   private persist(message: AgentMessage, sessionPath: string | null): void {

@@ -209,6 +209,53 @@ describe("G7: Ask again keeps a running child (A07-M1)", () => {
     }
   });
 
+  it("an Ask again after Stop still receives a child's report during the retry", async () => {
+    const REPORT = "child findings after retry";
+    const tab = await makeGatewayService({
+      turns: [
+        onlyWhen(
+          (body) => has(body, PROMPT) && !has(body, "Started subagent"),
+          tool("subagent", { agent: "explorer", task: "map the vault" }, { id: "call-1" }),
+        ),
+        onlyWhen(
+          (body) => !has(body, PROMPT) && !has(body, "child-c1"),
+          tool("current_time", {}, { id: "child-c1" }),
+        ),
+        onlyWhen(
+          (body) => !has(body, PROMPT) && has(body, "child-c1"),
+          held(text(REPORT, { usage: CHILD_2 })),
+        ),
+        onlyWhen(
+          (body) => has(body, PROMPT) && has(body, "Started subagent"),
+          fail(401, JSON.stringify({ error: { message: "Invalid API key" } })),
+        ),
+        onlyWhen(
+          (body) => has(body, PROMPT) && has(body, "Started subagent"),
+          text("Continued after retry.", { usage: ANSWER }),
+        ),
+        onlyWhen((body) => has(body, REPORT), text("Saw the report.", { usage: ANSWER })),
+      ],
+    });
+    try {
+      await tab.service.sendPrompt(PROMPT);
+      await vi.waitFor(() => expect(tab.service.hasRunningSubagents()).toBe(true));
+      await vi.waitFor(() => expect(tab.service.isStreaming()).toBe(false));
+      const failedIndex = failedLastTurnIndex(tab.service.getMessages());
+      expect(failedIndex).toBe(3);
+      // User Stop, then Ask again: the kept child's report arrives during the retry.
+      tab.service.abort();
+      await tab.service.truncateMessages(failedIndex as number);
+      expect(tab.service.isSubagentRunning("sa-1")).toBe(true);
+      await tab.service.continueTurn();
+      tab.gateway.release();
+      await vi.waitFor(() => expect(JSON.stringify(tab.service.getMessages())).toContain(REPORT));
+      await vi.waitFor(() => expect(tab.service.isStreaming()).toBe(false));
+      expect(tab.service.hasRunningSubagents()).toBe(false);
+    } finally {
+      await tab.service.dispose();
+    }
+  });
+
   it("a real session swap still stops the running child", async () => {
     const tab = await makeGatewayService({
       turns: [

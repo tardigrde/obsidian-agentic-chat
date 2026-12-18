@@ -1690,5 +1690,32 @@
     "old": "    if (isSummaryMessage(message)) continue;\n",
     "new": "    if (false && isSummaryMessage(message)) continue;\n",
     "fix": "G7 pending reports (A01-M20)"
+  },
+  {
+    "id": "CONTINUE-skips-resume-after-stop",
+    "claim": "NONE",
+    "bug": "Ask again after a Stop starts a continued turn while reports stay paused, so a child report arriving during the retry waits until the next user message (A07-M1).",
+    "path": "src/agent/agent-service.ts",
+    "old": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    // The user asked again after a Stop: a report arriving during the retry must steer into it.\n    this.reports.resume();\n",
+    "new": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    // The user asked again after a Stop: a report arriving during the retry must steer into it.\n",
+    "fix": "G7 review (A07-M1)"
+  },
+  {
+    "id": "PENDING-done-marker-wrong-session",
+    "claim": "NONE",
+    "bug": "A report delivered across a session swap closes its waiting entry in the new active session instead of the file it belonged to, so the old file delivers it and counts its spend twice after compaction (A04-M4).",
+    "path": "src/session/session-entry-log.ts",
+    "old": "    const file =\n      sessionPath === undefined\n        ? this.host.activeFile()\n        : sessionPath === null\n          ? null\n          : normalizeFolderPath(sessionPath, { allowPluginInternals: true });\n",
+    "new": "    const file = this.host.activeFile();\n",
+    "fix": "G7 review (A04-M4)"
+  },
+  {
+    "id": "PENDING-rewind-prefix-relink",
+    "claim": "NONE",
+    "bug": "A rewind after compaction skips a waiting-report queue entry without re-linking its descendants, so earlier history is no longer reachable from the leaf (A04-M4).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "    kept.push({ ...entry, parentId: relinkParent(entry.parentId) });\n",
+    "new": "    kept.push(entry);\n",
+    "fix": "G7 review (A04-M4)"
   }
 ]

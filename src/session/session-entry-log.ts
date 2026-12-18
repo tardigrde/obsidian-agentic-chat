@@ -11,12 +11,14 @@ import {
   reportedRunKeysInMessages,
   type PendingReportRecord,
 } from "./pending-reports";
+import { normalizeFolderPath } from "../vault/path";
 import {
   assertSessionVersion,
   buildSessionContext,
   createEntryId,
   getLastLeafId,
   type AgentProblemSessionEntry,
+  type PendingReportDoneSessionEntry,
   type PendingReportSessionEntry,
   type SessionEntry,
   type SessionHeaderEntry,
@@ -118,26 +120,51 @@ export class SessionEntryLog {
     });
   }
 
-  /** Close the waiting entry once the report is in the transcript, so a reload never delivers it twice. */
-  markDelivered(message: AgentMessage): Promise<void> {
-    const file = this.host.activeFile();
+  /**
+   * Close the waiting entry once the report is in the transcript, so a reload
+   * never delivers it twice. A path closes the entry in that file even when it
+   * is no longer active (a swap landed during the turn).
+   */
+  markDelivered(message: AgentMessage, sessionPath?: string | null): Promise<void> {
     const identity = pendingReportFromMessage(message);
-    if (file === null || !identity) return Promise.resolve();
+    if (!identity) return Promise.resolve();
+    const file =
+      sessionPath === undefined
+        ? this.host.activeFile()
+        : sessionPath === null
+          ? null
+          : normalizeFolderPath(sessionPath, { allowPluginInternals: true });
+    if (file === null) return Promise.resolve();
     return this.host.serialize(file, async () => {
-      if (this.host.activeFile() !== file) return;
-      const entries = this.host.activeEntries();
+      const active = this.host.activeFile() === file;
+      if (!active && !(await this.host.exists(file))) return;
+      const entries = active ? this.host.activeEntries() : await this.host.readEntries(file);
       const header = entries[0];
       if (header?.type !== "session") return;
-      if (!pendingReportsOnBranch(entries, this.host.activeLeaf(), header.id).some((record) => record.key === identity.key)) {
+      const leaf = active ? this.host.activeLeaf() : getLastLeafId(entries);
+      if (!pendingReportsOnBranch(entries, leaf, header.id).some((record) => record.key === identity.key)) {
         return;
       }
-      await this.host.appendActive(file, (base) => ({
+      if (active) {
+        await this.host.appendActive(file, (base) => ({
+          type: "pending_report_done",
+          ...base,
+          sessionId: header.id,
+          toolCallId: identity.toolCallId,
+          childId: identity.childId,
+        }));
+        return;
+      }
+      const entry: PendingReportDoneSessionEntry = {
         type: "pending_report_done",
-        ...base,
+        id: createEntryId(entries),
+        parentId: getLastLeafId(entries),
+        timestamp: new Date().toISOString(),
         sessionId: header.id,
         toolCallId: identity.toolCallId,
         childId: identity.childId,
-      }));
+      };
+      await this.host.appendDetached(file, entry);
     });
   }
 

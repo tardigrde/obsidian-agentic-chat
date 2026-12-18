@@ -11,7 +11,7 @@ import {
 
 export interface ReportDeliveryRuntimeOptions {
   getAgent: () => Agent | undefined;
-  sessionManager: Pick<ObsidianSessionManager, "getActiveSessionPath" | "appendPendingReportTo">;
+  sessionManager: Pick<ObsidianSessionManager, "getActiveSessionPath" | "appendPendingReportTo" | "markPendingReportDelivered">;
   settleSubagentUsage: (childId: string) => void;
   isDisposed: () => boolean;
   isTurnStarting: () => boolean;
@@ -38,7 +38,16 @@ export function createReportDelivery(options: ReportDeliveryRuntimeOptions): Sub
       const report = parseSubagentReport(messageText(message));
       if (report) options.settleSubagentUsage(report.childId);
     },
+    markDelivered: (message, sessionPath) =>
+      options.sessionManager.markPendingReportDelivered(message, sessionPath),
   });
+}
+
+/** Drop a report's live spend count once the report message carries its usage in the transcript. */
+export function settleReportUsage(message: AgentMessage, settle: (childId: string) => void): void {
+  if (message.role !== "user") return;
+  const report = parseSubagentReport(messageText(message));
+  if (report) settle(report.childId);
 }
 
 /** Keep only waiting reports whose dispatch the rewound transcript still carries (A07-M1). */
@@ -52,17 +61,4 @@ export function retainReportsForRewind(reports: SubagentReportDelivery, messages
       runs,
     );
   });
-}
-
-/** Close a delivered report's waiting entry after its message reaches the transcript. */
-export async function markSubagentReportDelivered(
-  sessionManager: Pick<ObsidianSessionManager, "markPendingReportDelivered">,
-  message: AgentMessage,
-): Promise<void> {
-  if (message.role !== "user" || !parseSubagentReport(messageText(message))) return;
-  try {
-    await sessionManager.markPendingReportDelivered(message);
-  } catch (error) {
-    console.warn("Agentic Chat: could not mark a subagent report delivered.", error);
-  }
 }

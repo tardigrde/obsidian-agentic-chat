@@ -22,6 +22,7 @@ import {
   SESSION_TEMP_MARKER,
 } from "./session-paths";
 import { SessionEntryLog } from "./session-entry-log";
+import { preservedPrefix } from "./session-rewrite";
 import { referencedArtifactIdsInSessions } from "./session-references";
 import { REBUILT_ENTRY_TYPES } from "./session-entry-kinds";
 import {
@@ -40,7 +41,6 @@ import {
   getContextMessageEntryIds,
   getLastCompactionEntry,
   getLastLeafId,
-  getSessionPath,
   hasSessionHeader,
   isCompactionSummary,
   migrateSessionEntries,
@@ -398,8 +398,8 @@ export class ObsidianSessionManager {
    * The report reached the transcript: append its done marker when it was a
    * waiting report, so a later load never delivers it a second time.
    */
-  markPendingReportDelivered(message: AgentMessage): Promise<void> {
-    return this.entryLog.markDelivered(message);
+  markPendingReportDelivered(message: AgentMessage, sessionPath?: string | null): Promise<void> {
+    return this.entryLog.markDelivered(message, sessionPath);
   }
 
   private writesFor(file: string): FileWrites {
@@ -518,11 +518,7 @@ export class ObsidianSessionManager {
       // Keep every byte before the last compaction, including the messages it
       // already summarized. The new compaction record overrides it for the
       // model, so a rewind cannot delete the user's history from disk.
-      for (const entry of getSessionPath(this.entries, this.leafId)) {
-        if (entry.type === "pending_report" || entry.type === "pending_report_done") continue;
-        push(entry);
-        if (entry.id === lastCompaction.id) break;
-      }
+      for (const entry of preservedPrefix(this.entries, this.leafId, lastCompaction)) push(entry);
       const summary = isCompactionSummary(messages[0]) ? messages[0] : lastCompaction.summary;
       const kept = isCompactionSummary(messages[0]) ? messages.slice(1) : messages;
       const nextCompaction: CompactionSessionEntry = {

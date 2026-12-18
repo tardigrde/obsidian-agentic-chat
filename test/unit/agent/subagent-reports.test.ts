@@ -32,6 +32,7 @@ function harness(options: {
   activeSessionPath?: () => string | null;
   persistPending?: (message: AgentMessage, sessionPath: string) => Promise<void>;
   onPending?: (message: AgentMessage) => void;
+  markDelivered?: (message: AgentMessage, sessionPath: string | null | undefined) => Promise<void>;
 } = {}) {
   const steered: AgentMessage[] = [];
   const sent: AgentMessage[][] = [];
@@ -50,6 +51,7 @@ function harness(options: {
     activeSessionPath: options.activeSessionPath,
     persistPending: options.persistPending,
     onPending: options.onPending,
+    markDelivered: options.markDelivered,
   });
   return { delivery, steered, sent, state, starts: () => starts };
 }
@@ -238,6 +240,24 @@ describe("session-bound waiting queue (G7)", () => {
     h.delivery.restore([subagentReportMessage(report("done", "sa-1")), subagentReportMessage(report("done", "sa-2"))]);
     h.delivery.retain((message) => JSON.stringify(message).includes("sa-1"));
     expect(h.delivery.pendingMessages().map((m) => JSON.stringify(m))).toEqual([expect.stringContaining("sa-1")]);
+  });
+
+  it("marks a delivered report in the session file it was waiting for, even after a swap", async () => {
+    let active = "sessions/a.jsonl";
+    const marked: Array<{ message: AgentMessage; sessionPath: string | null | undefined }> = [];
+    const h = harness({
+      activeSessionPath: () => active,
+      markDelivered: async (message, sessionPath) => {
+        marked.push({ message, sessionPath });
+      },
+    });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done", "sa-1"));
+    const waiting = h.delivery.takePending()[0] as AgentMessage;
+    active = "sessions/b.jsonl";
+    await h.delivery.markDelivered(waiting);
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.sessionPath).toBe("sessions/a.jsonl");
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { deriveAutoName } from "../../../src/session/session-title";
-import { parseSessionEntries } from "../../../src/session/jsonl";
+import { parseSessionEntries, getSessionPath } from "../../../src/session/jsonl";
 import { stoppedChildrenUsage } from "../../../src/agent/agent-problems";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { assemblePrompt } from "../../../src/agent/prompt-context";
@@ -210,6 +210,44 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     const other = reopen(adapter);
     await other.loadSession(info.path);
     expect(other.pendingReports()).toEqual([]);
+  });
+
+  it("closes a waiting report in its own file after the session swap", async () => {
+    const { sm, adapter } = manager();
+    const first = await sm.createSession(DEFAULTS);
+    const report = subagentReport("sa-1", "call-1", "waits");
+    await sm.appendPendingReportTo(first.path, report);
+    const second = await sm.createSession(DEFAULTS);
+    await sm.markPendingReportDelivered(report, first.path);
+    expect(parseSessionEntries(adapter.files.get(first.path) ?? "").some((entry) => entry.type === "pending_report_done")).toBe(true);
+    expect(parseSessionEntries(adapter.files.get(second.path) ?? "").some((entry) => entry.type === "pending_report_done")).toBe(false);
+    const reloaded = reopen(adapter);
+    await reloaded.loadSession(first.path);
+    expect(reloaded.pendingReports()).toEqual([]);
+  });
+
+  it("a rewind after compaction keeps old history reachable across a skipped waiting report", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("before report"));
+    const report = subagentReport("sa-1", "call-1", "findings");
+    await sm.appendPendingReportTo(info.path, report);
+    await sm.appendMessage(report);
+    await sm.markPendingReportDelivered(report);
+    const summary = userMessage("<conversation-summary>short</conversation-summary>");
+    await sm.appendCompaction(summary, 1);
+    await sm.rewriteMessages([summary, report]);
+    const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
+    const leaf = entries.at(-1)?.id ?? null;
+    expect(
+      getSessionPath(entries, leaf).some(
+        (entry) => entry.type === "message" && JSON.stringify(entry.message).includes("before report"),
+      ),
+    ).toBe(true);
+    for (const entry of entries) {
+      if (entry.type === "session" || entry.parentId === null) continue;
+      expect(entries.some((other) => other.type !== "session" && other.id === entry.parentId)).toBe(true);
+    }
   });
 
   it("a rewind keeps a waiting report whose dispatch stays and drops one whose dispatch goes", async () => {

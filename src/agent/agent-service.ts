@@ -48,8 +48,8 @@ import { AgentCompactionRuntime } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
 import { AgentSteeringQueue } from "./steering-queue";
 import { recordStoppedChild, type AgentProblem } from "./agent-problems";
-import { createReportDelivery, markSubagentReportDelivered, retainReportsForRewind } from "./report-delivery-runtime";
-import { messageText, parseSubagentReport, type SubagentReportDelivery } from "./subagent-reports";
+import { createReportDelivery, retainReportsForRewind, settleReportUsage } from "./report-delivery-runtime";
+import type { SubagentReportDelivery } from "./subagent-reports";
 import type { AgentServiceOptions } from "./agent-service-options";
 import { conversationMessages, createUserMessage } from "./conversation-messages";
 import {
@@ -667,6 +667,8 @@ export class AgentService {
    * reply, so a retry re-runs the turn instead of sending the prompt twice.
    */
   async continueTurn(expectedSessionToken?: number): Promise<void> {
+    // The user asked again after a Stop: a report arriving during the retry must steer into it.
+    this.reports.resume();
     await this.runPrompt(
       (agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : agent.continue()),
       expectedSessionToken,
@@ -954,10 +956,7 @@ export class AgentService {
       this.sessionState.settleSubagentUsage((event.message as { toolCallId: string }).toolCallId);
     }
     // A background child's report carries its usage now: drop the live count (keyed by child id).
-    if (event.type === "message_end" && event.message.role === "user") {
-      const report = parseSubagentReport(messageText(event.message));
-      if (report) this.sessionState.settleSubagentUsage(report.childId);
-    }
+    if (event.type === "message_end") settleReportUsage(event.message, (id) => this.sessionState.settleSubagentUsage(id));
     // Every assistant message counts once in the all-conversations ledger, as it ends.
     if (event.type === "message_end" && event.message.role === "assistant") {
       this.recordSpend((event.message as { usage?: Usage }).usage?.cost?.total ?? 0);
@@ -985,7 +984,8 @@ export class AgentService {
     });
     // The report is in the transcript now: close its waiting entry so a later
     // load (even after compaction folds the report) never delivers it twice.
-    if (event.type === "message_end") await markSubagentReportDelivered(this.sessionManager, event.message);
+    // The delivery runtime binds the done marker to the report's session file.
+    if (event.type === "message_end") await this.reports.markDelivered(event.message);
   }
 
   /** Add one model call's cost to the plugin-wide ledger (all tabs share it) and save it. */
