@@ -1,7 +1,7 @@
 import type { PrivateMatcher } from "../vault/private-rules";
 import type { App } from "obsidian";
 import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
-import type { Usage } from "@earendil-works/pi-ai";
+import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { activeModelConfig, apiKeyForProvider, DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
@@ -93,7 +93,6 @@ export class AgentSubagentRuntime {
     return createSubagentTool({
       getSubagents: () => this.getResources().subagents,
       createChildAgent: (subagent) => this.createChildAgent(subagent),
-      refreshChildAgent: (child, subagent) => this.refreshChildAgent(child, subagent),
       recordUsage: this.recordUsage,
       getSessionPath: this.getSessionPath,
       recordLateUsage: this.recordLateUsage,
@@ -109,11 +108,6 @@ export class AgentSubagentRuntime {
   /** Stop one child dispatched by this runtime; other runtimes are untouched. */
   abortChild(id: string): void {
     this.registry.abort(id);
-  }
-
-  /** Rebuild a retained child's tools from current settings before a continue run. */
-  refreshChildAgent(child: Agent, subagent: Subagent): void {
-    child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
   }
 
   private buildChildTools(subagent: Subagent, settings: AgenticChatSettings): { tools: AgentTool[]; denied: string[] } {
@@ -168,6 +162,13 @@ export class AgentSubagentRuntime {
     child.subscribe((event) => {
       if (event.type === "agent_start") guardForChild(child).reset();
     });
+    // Settings can change while a finished child waits to continue: rebuild its
+    // tools from the current settings before each run, as the parent does.
+    const prompt = child.prompt.bind(child);
+    child.prompt = (async (input: string, images?: ImageContent[]) => {
+      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
+      await prompt(input, images);
+    }) as Agent["prompt"];
     return child;
   }
 

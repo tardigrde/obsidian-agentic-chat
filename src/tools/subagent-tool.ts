@@ -255,8 +255,6 @@ export interface SubagentToolDeps {
   getSubagents: () => Subagent[];
   /** Build a ready-to-run child Agent for a role (tools/model/stream wired by the caller). */
   createChildAgent: (subagent: Subagent) => Agent;
-  /** Rebuild a retained child's tools from current settings before a continue run. */
-  refreshChildAgent?: (child: Agent, subagent: Subagent) => void;
   /**
    * Report a child's token usage for session cost accounting, once per child
    * model call, so the spend cap sees a running fan-out (U4 #9).
@@ -354,7 +352,6 @@ export function createSubagentTool(
         );
       }
       agent = retained.agent;
-      subagent = findSubagent(deps.getSubagents(), agent);
       if (!task) throw new Error('subagent: continue needs a follow-up task: {action: "continue", id, task}.');
     } else {
       if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
@@ -399,7 +396,6 @@ export function createSubagentTool(
 
       const childId = retained?.id ?? registry.nextChildId(deps.history?.());
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);
-      if (retained && subagent) deps.refreshChildAgent?.(retained.child, subagent);
       const status: SubagentChildStatus = { agent, task, status: "running", childId, stopId: childId };
       registry.markRunning(childId, status);
       const running = runInBackground(deps, registry, {
