@@ -151,6 +151,29 @@ describe("ApprovalCard rendering", () => {
     expect($(".agentic-chat-approval-args")?.textContent).toContain('"oldText": "gone"');
     expect($(".agentic-chat-diff-window")).toBeNull();
   });
+
+  it("previews a recursive folder delete with the item count and recursive flag", async () => {
+    const app = fakeApp();
+    await seedFile(app, "Notes/Full/one.md", "one");
+    await seedFile(app, "Notes/Full/Deep/two.md", "two");
+    ask(app, { toolName: "delete", args: { path: "Notes/Full", recursive: true } });
+    await settle();
+    expect($(".agentic-chat-approval-title")?.textContent).toBe("Move Notes/Full to trash");
+    const summary = $(".agentic-chat-approval-summary")?.textContent ?? "";
+    expect(summary).toContain("3 items");
+    expect(summary).toContain("recursive");
+    expect(summary).not.toContain("+0");
+  });
+
+  it("shows every argument when a non-preview tool has a long first argument", () => {
+    ask(fakeApp(), {
+      toolName: "mcp__srv__send",
+      args: { first: "x".repeat(2_500), last: "LATER_ARGUMENT_VISIBLE" },
+    });
+    const text = $(".agentic-chat-approval-args")?.textContent ?? "";
+    expect(text).toContain("LATER_ARGUMENT_VISIBLE");
+    expect(text.length).toBeGreaterThan(2_500);
+  });
 });
 
 describe("ApprovalCard decisions", () => {
@@ -218,5 +241,27 @@ describe("ApprovalCard decisions", () => {
     closing.stop();
     closing.stop();
     await expect(closing.choice).resolves.toMatchObject({ approved: false, stopped: true });
+  });
+
+  it("ignores held-key repeats and IME composing in the card and deny-reason handlers", async () => {
+    const c = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
+    const dispatch = (target: Element, init: KeyboardEventInit) =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    dispatch(c.el, { key: "Enter", repeat: true });
+    dispatch(c.el, { key: "Enter", isComposing: true });
+    expect(c.settled).toBe(false);
+    key(c.el, "Enter");
+    await expect(c.choice).resolves.toEqual({ approved: true, remember: false });
+
+    const denied = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
+    button("Deny")?.click();
+    const reason = $<HTMLTextAreaElement>(".agentic-chat-deny-reason-input")!;
+    reason.value = "why";
+    dispatch(reason, { key: "Enter", repeat: true });
+    dispatch(reason, { key: "Enter", isComposing: true });
+    dispatch(reason, { key: "Escape", repeat: true });
+    expect(denied.phase).toBe("deny-armed");
+    dispatch(reason, { key: "Enter" });
+    await expect(denied.choice).resolves.toEqual({ approved: false, remember: false, reason: "why" });
   });
 });

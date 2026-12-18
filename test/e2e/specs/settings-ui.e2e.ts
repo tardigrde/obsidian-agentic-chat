@@ -4,6 +4,7 @@ import { waitForComposerReady } from "../support/layout";
 import { createServer } from "node:http";
 import { zipSync } from "../../../src/vendor/fflate";
 import {
+  clickConfirmModalButton,
   clickMcpAddButton,
   clickSettingButton,
   closeAgenticChatSettings,
@@ -27,6 +28,7 @@ import {
   setPluginToggle,
   waitForMcpAddRow,
   waitForAgenticChatSetting,
+  waitForPluginRow,
   waitForSetting,
 } from "../support/settings-ui";
 import { TOOL_CATALOG } from "../../../src/tools/tool-catalog";
@@ -693,6 +695,86 @@ describe("agentic-chat settings UI", function () {
       );
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("asks before removing an agent plugin, and Cancel keeps it", async function () {
+    this.timeout(30_000);
+    const folder = ".agentic-plugins/e2e-remove";
+    await closeAgenticChatSettings();
+    await browser.executeObsidian(async ({ app }, target) => {
+      const plugin = (app as unknown as {
+        plugins: {
+          plugins: Record<
+            string,
+            {
+              pluginService: {
+                scaffoldSkill: (input: { name: string; description: string; body: string }) => Promise<unknown>;
+              };
+              saveSettings?: () => Promise<void>;
+            }
+          >;
+        };
+      }).plugins.plugins["agentic-chat"];
+      const existing = app.vault.getAbstractFileByPath(target);
+      if (existing) await app.vault.delete(existing, true);
+      await plugin.pluginService.scaffoldSkill({ name: "e2e-remove", description: "E2E remove", body: "# E2E" });
+      await plugin.saveSettings?.();
+    }, folder);
+    const modalHas = async (text: string): Promise<boolean> => {
+      for (const handle of await browser.getWindowHandles()) {
+        await browser.switchToWindow(handle);
+        const found = await browser.execute(
+          (needle) => (document.querySelector(".modal-container .modal")?.textContent ?? "").includes(needle),
+          text,
+        );
+        if (found) return true;
+      }
+      return false;
+    };
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      await waitForPluginRow("e2e-remove");
+      await expectUserSees('[data-ac-plugin="e2e-remove"]');
+      const clickRowRemove = async (): Promise<void> => {
+        await browser.execute(() => {
+          const row = document.querySelector('[data-ac-plugin="e2e-remove"]');
+          Array.from(row?.querySelectorAll("button") ?? [])
+            .find((button) => button.innerText.trim() === "Remove")
+            ?.click();
+        });
+        await browser.waitUntil(async () => await modalHas("Remove e2e-remove?"), {
+          timeout: 5_000,
+          timeoutMsg: "the plugin Remove confirmation did not open",
+        });
+        expect(await modalHas("This deletes its folder from the vault.")).toBe(true);
+      };
+      await clickRowRemove();
+      await clickConfirmModalButton("Cancel");
+      await waitForPluginRow("e2e-remove");
+      await clickRowRemove();
+      await clickConfirmModalButton("Remove");
+      await browser.waitUntil(
+        async () => {
+          const settings = await readAgenticChatSettings<{
+            plugins?: { enabled?: Record<string, boolean> };
+          }>();
+          return !settings.plugins?.enabled?.["e2e-remove"];
+        },
+        { timeout: 5_000, timeoutMsg: "confirmed plugin Remove did not delete the plugin" },
+      );
+      await browser.waitUntil(
+        async () => !(await $('[data-ac-plugin="e2e-remove"]').isExisting()),
+        { timeout: 5_000, timeoutMsg: "the removed plugin row did not leave the settings page" },
+      );
+    } finally {
+      await closeAgenticChatSettings();
+      await browser.executeObsidian(async ({ app }, target) => {
+        const existing = app.vault.getAbstractFileByPath(target);
+        if (existing) await app.vault.delete(existing, true);
+      }, folder);
+      await openAgenticChatSettings();
     }
   });
 

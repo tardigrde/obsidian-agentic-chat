@@ -1798,5 +1798,41 @@
     "old": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
     "new": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
     "fix": "68c7a422 (A07-M2)"
+  },
+  {
+    "id": "APPROVAL-folder-delete-count",
+    "claim": "NONE",
+    "bug": "A folder delete approval card shows +0 −0 with no item count or recursive flag (A02-M2).",
+    "path": "src/ui/approval-card.ts",
+    "old": "      if (folder) {\n",
+    "new": "      if (folder && false) {\n",
+    "fix": "b3e59b52 (A02-M2)"
+  },
+  {
+    "id": "APPROVAL-args-truncated",
+    "claim": "NONE",
+    "bug": "A non-preview approval card cuts its JSON arguments at 2,000 characters, hiding later arguments (A02-M8).",
+    "path": "src/ui/approval-card.ts",
+    "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
+    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
+    "fix": "b3e59b52 (A02-M8)"
+  },
+  {
+    "id": "APPROVAL-repeat-enter-allows",
+    "claim": "NONE",
+    "bug": "A held Enter key repeat settles an approval card, allowing the next parallel card or denying through the reason box (A05-M7).",
+    "path": "src/ui/approval-card.ts",
+    "old": "    if (this.settled || event.isComposing || event.repeat) return;\n",
+    "new": "    if (this.settled || event.isComposing) return;\n",
+    "fix": "b3e59b52 (A05-M7)"
+  },
+  {
+    "id": "PLUGIN-remove-no-confirm",
+    "claim": "NONE",
+    "bug": "The plugin row Remove button deletes the package folder without asking, and Cancel cannot keep it (A11-M3).",
+    "path": "src/settings-tab-plugins.ts",
+    "old": "        if (!confirmed) return;\n        const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);\n",
+    "new": "        const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);\n",
+    "fix": "b3e59b52 (A11-M3)"
   }
 ]

@@ -53,6 +53,6 @@ server) but no **Refresh tools**; enable it to refresh its tool list.
 
 Re-installing a package with the same name replaces its files, so `mcp.json`
 edits are lost; per-server settings (enabled, sign-in, approval) are kept by
-server id. **New skill…** makes a single-skill package; **Remove** deletes a
-package and its MCP servers. Built-in skills stay inside the plugin. To author a
-package, run `/skill install-plugin` (or `/install-plugin`).
+server id. **New skill…** makes a single-skill package; **Remove** asks first,
+then deletes a package and its MCP servers. Built-in skills stay inside the
+plugin. To author a package, run `/skill install-plugin` (or `/install-plugin`).
