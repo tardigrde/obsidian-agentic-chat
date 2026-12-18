@@ -60,8 +60,7 @@ import {
 export interface SessionWriteOwnership {
   temps: Set<string>;
   backups: Set<string>;
-  /** Session files deleted by any manager over this adapter; a deleted file is never recreated. */
-  deleted: Set<string>;
+  deleted: Set<string>; // Session files deleted by any manager over this adapter.
 }
 
 /**
@@ -150,14 +149,12 @@ export class ObsidianSessionManager {
    * does not, so a send prepared before a compaction is still deliverable.
    */
   private conversationGeneration = 0;
-  /** Temp files owned by an in-flight rewrite in any manager on this adapter;
-   * stale cleanup must skip them. */
+  /** Temp files owned by an in-flight rewrite in any manager on this adapter; stale cleanup must skip them. */
   private readonly pendingSessionTemps: Set<string>;
   /** Backups owned by an in-flight replace in any manager on this adapter;
    * reads must not restore them. */
   private readonly pendingSessionBackups: Set<string>;
-  /** Files deleted in any manager on this adapter: appends after a delete are refused. */
-  private readonly deletedPaths: Set<string>;
+  private readonly deletedPaths: Set<string>; // Deleted by any manager on this adapter; appends after a delete are refused.
   private readonly entryLog: SessionEntryLog;
 
   constructor(
