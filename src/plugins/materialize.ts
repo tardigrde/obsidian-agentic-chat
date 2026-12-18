@@ -1,4 +1,5 @@
 import { ensureVaultFolder } from "../vault/storage";
+import { SKILL_DESCRIPTION_MAX_CHARS, skillDescriptionTooLong, skillNameProblem } from "../skills/skill-format";
 import type { ConvertedPackage } from "./import/convert";
 import { scaffoldManifest } from "./import/install";
 import { collectLegacyVaultSkills } from "./import/migrate-legacy-skills";
@@ -142,6 +143,8 @@ export function scaffoldSkillPackage(input: { name: string; description: string;
   }
   const name = slugifyPluginName(input.name);
   if (!name || !validatePluginName(name)) throw new Error("Skill name must contain at least one letter or digit.");
+  const nameProblem = skillNameProblem(name.normalize("NFKC"));
+  if (nameProblem) throw new Error(`${nameProblem} Pick another skill name.`);
   const body = input.body.trim();
   if (body.length > MAX_SKILL_BODY_CHARS) {
     throw new Error(
@@ -149,6 +152,12 @@ export function scaffoldSkillPackage(input: { name: string; description: string;
     );
   }
   const description = input.description || `${name} skill.`;
+  if (skillDescriptionTooLong(description.trim())) {
+    const length = [...description.trim()].length;
+    throw new Error(
+      `Skill description is too long (${length} characters, max ${SKILL_DESCRIPTION_MAX_CHARS}). Shorten it.`,
+    );
+  }
   return {
     name,
     description,

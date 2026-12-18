@@ -12,7 +12,7 @@ import type { SlashContext } from "../../../src/ui/slash/context";
 import type { Skill } from "../../../src/skills/skill-prompt";
 
 describe("M12: a vault folder starting with ( is not built-in", () => {
-  it.fails("A07-M12: resolves resources for a skill under a ( folder", () => {
+  it("A07-M12: resolves resources for a skill under a ( folder", () => {
     const skill: Skill = {
       name: "foo",
       description: "d",
@@ -24,7 +24,7 @@ describe("M12: a vault folder starting with ( is not built-in", () => {
     expect(resolved.value).toBe("(Agent Plugins)/my-skills/foo/references/api.md");
   });
 
-  it.fails("A07-M12: keeps the source file hint for a skill under a ( folder", async () => {
+  it("A07-M12: keeps the source file hint for a skill under a ( folder", async () => {
     const skill: Skill = {
       name: "foo",
       description: "d",

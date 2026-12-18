@@ -10,6 +10,14 @@
  * Node-only variant that is not usable in this bundle.)
  */
 
+/** Marker `filePath` for skills that ship with the plugin (no vault file backs them). */
+export const BUILTIN_SKILL_LOCATION = "(built-in)";
+
+/** True only for the exact built-in marker, not every vault path starting with `(`. */
+export function isBuiltinSkillLocation(filePath: string): boolean {
+  return filePath === BUILTIN_SKILL_LOCATION;
+}
+
 /**
  * A skill the plugin can invoke: a named instruction document loaded from a
  * vault `SKILL.md` or bundled as a built-in. Defined here because pi 1.0.0

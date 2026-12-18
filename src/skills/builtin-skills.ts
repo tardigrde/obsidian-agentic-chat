@@ -1,8 +1,7 @@
-import type { Skill } from "./skill-prompt";
+import { BUILTIN_SKILL_LOCATION, type Skill } from "./skill-prompt";
 import { parseSkillMarkdown } from "./skill-format";
 
-/** Marker `filePath` for skills that ship with the plugin (no vault file backs them). */
-export const BUILTIN_SKILL_LOCATION = "(built-in)";
+export { BUILTIN_SKILL_LOCATION };
 
 /**
  * Built-ins are full Agent Skills documents (frontmatter + body) parsed through

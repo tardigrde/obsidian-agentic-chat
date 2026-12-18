@@ -1,6 +1,6 @@
 import { normalizeVaultPath } from "../vault/path";
 import { splitFrontmatter as splitSharedFrontmatter, type SplitFrontmatterResult } from "../vault/frontmatter";
-import { formatSkillInvocation, type Skill } from "./skill-prompt";
+import { formatSkillInvocation, isBuiltinSkillLocation, type Skill } from "./skill-prompt";
 import { parseCommandArgs, substituteArgs } from "./command-args";
 import { errorMessage } from "../utils/errors";
 
@@ -48,13 +48,10 @@ export function stringField(data: Record<string, unknown>, key: string): string 
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-/** Vault path of the skill's SKILL.md file; "(built-in)" for bundled skills. */
-const BUILTIN_MARKER = "(built-in)";
-
 /** Directory that contains the skill's SKILL.md, or null for built-ins. */
 export function getSkillDir(skill: Skill): string | null {
   const filePath = skill.filePath;
-  if (!filePath || filePath === BUILTIN_MARKER || filePath.startsWith("(")) return null;
+  if (!filePath || isBuiltinSkillLocation(filePath)) return null;
   const slash = filePath.lastIndexOf("/");
   if (slash === -1) return null;
   return filePath.slice(0, slash);

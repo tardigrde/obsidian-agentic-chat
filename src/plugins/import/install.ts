@@ -1,4 +1,5 @@
 import { AGENT_PLUGINS_MCP_SCHEMA_ID, AGENT_PLUGINS_SCHEMA_ID, FIRST_PARTY_PACKAGE_NAMES, slugifyPluginName } from "../manifest";
+import { skillNameProblem } from "../../skills/skill-format";
 import type { ConvertedPackage } from "./convert";
 
 /** Minimal vault write surface so installs run against the real vault or a test double. */
@@ -63,7 +64,15 @@ export async function installPackage(writer: PackageWriter, options: InstallPack
   await writer.ensureFolder(stage);
 
   let files = 0;
+  let installedSkills = 0;
+  const warnings = [...converted.warnings];
   for (const skill of converted.skills) {
+    const nameProblem = skillNameProblem(skill.name.normalize("NFKC"));
+    if (nameProblem) {
+      warnings.push(`skills/${skill.name}/SKILL.md: ${nameProblem} Skill skipped.`);
+      continue;
+    }
+    installedSkills += 1;
     for (const [rel, bytes] of skill.files) {
       const path = `${stage}/skills/${skill.name}/${rel}`;
       await writer.writeFile(path, bytes);
@@ -109,10 +118,10 @@ export async function installPackage(writer: PackageWriter, options: InstallPack
     rootPath: target,
     name,
     updated,
-    skills: converted.skills.length,
+    skills: installedSkills,
     mcpServers: converted.mcpEntries.length,
     files,
-    warnings: converted.warnings,
+    warnings,
   };
 }
 

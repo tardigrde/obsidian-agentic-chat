@@ -6,7 +6,7 @@ import { reRootTree } from "../plugins/import/shared";
 import { stripSingleTopLevelDir } from "../plugins/import/url-source";
 import { sniffSource, type MarketplaceSourceEntry } from "../plugins/import/sniff";
 import { errorMessage } from "../utils/errors";
-import { showNotice } from "./notifications";
+import { showErrorNotice, showNotice } from "./notifications";
 
 /**
  * The Install plugin modal: install from a GitHub/archive URL, a vault folder
@@ -112,16 +112,18 @@ export class InstallPluginModal extends Modal {
       const entries = input.files ? Array.from(input.files) : [];
       if (entries.length === 0) return;
       this.setStatus(`Reading ${entries.length} files…`, "working");
-      const tree: FileTree = new Map();
+      const picked: FileTree = new Map();
       for (const file of entries) {
         const relative = file.webkitRelativePath ?? file.name;
         // Normalize through the same guard used for archive paths so the
         // install pipeline never sees `.`/`..`/reserved segments.
         const safe = safeArchivePath(relative);
         if (!safe) continue;
-        tree.set(safe, new Uint8Array(await file.arrayBuffer()));
+        picked.set(safe, new Uint8Array(await file.arrayBuffer()));
       }
-      await this.installTree(tree, "Local folder");
+      // The directory picker includes the picked top folder, like a GitHub
+      // archive; strip it so sniffing sees the package root.
+      await this.installTree(stripSingleTopLevelDir(picked), "Local folder");
     };
     input.click();
   }
@@ -217,5 +219,10 @@ export function noticeInstallResult(result: InstallResult): void {
     `${result.mcpServers} MCP server${result.mcpServers === 1 ? "" : "s"}`,
     `${result.files} files`,
   ];
-  showNotice(`${parts.join(" · ")}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
+  const summary = parts.join(" · ");
+  if (result.warnings.length > 0) {
+    showErrorNotice(`${summary}\n\n${result.warnings.join("\n")}`);
+    return;
+  }
+  showNotice(summary, 6000);
 }
