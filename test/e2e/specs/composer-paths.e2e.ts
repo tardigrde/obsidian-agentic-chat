@@ -1,6 +1,6 @@
 import { browser, expect, $ } from "@wdio/globals";
 import { after, before, beforeEach, describe, it } from "mocha";
-import { configureScriptedPlugin, openChat } from "../support/chat";
+import { configureScriptedPlugin, openChat, waitForIdle } from "../support/chat";
 import { expectUserSees } from "../support/visible";
 import {
   installScriptedTurns,
@@ -276,6 +276,77 @@ describe("agentic-chat composer paths", function () {
     });
     expect(bubble.bannerText.length).toBeGreaterThan(0);
     expect(bubble.emptyPills).toBe(0);
+  });
+
+  it("cancels a preparing turn with Stop and with Escape, restoring the draft", async function () {
+    const viewType = "agentic-chat-chat-view";
+    const patch = async (): Promise<void> => {
+      const patched = await browser.executeObsidian(async ({ app }, type) => {
+        const view = app.workspace.getLeavesOfType(type)[0]?.view as unknown as {
+          service?: { conversation?: { refreshConfiguration: (signal?: AbortSignal) => Promise<void> } };
+        };
+        const conversation = view?.service?.conversation;
+        if (!conversation) return false;
+        const holder = globalThis as unknown as {
+          __e2ePrepareHold?: { original: (signal?: AbortSignal) => Promise<void> };
+        };
+        holder.__e2ePrepareHold ??= { original: conversation.refreshConfiguration };
+        conversation.refreshConfiguration = (signal?: AbortSignal) =>
+          new Promise<void>((resolve) => {
+            if (signal?.aborted) {
+              resolve();
+              return;
+            }
+            signal?.addEventListener("abort", () => resolve(), { once: true });
+          });
+        return true;
+      }, viewType);
+      expect(patched).toBe(true);
+    };
+    const restore = async (): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, type) => {
+        const view = app.workspace.getLeavesOfType(type)[0]?.view as unknown as {
+          service?: { conversation?: { refreshConfiguration: (signal?: AbortSignal) => Promise<void> } };
+        };
+        const holder = globalThis as unknown as {
+          __e2ePrepareHold?: { original: (signal?: AbortSignal) => Promise<void> };
+        };
+        if (view?.service?.conversation && holder.__e2ePrepareHold) {
+          view.service.conversation.refreshConfiguration = holder.__e2ePrepareHold.original;
+        }
+        delete holder.__e2ePrepareHold;
+      }, viewType);
+    };
+
+    const input = await $('[data-ac="composer-input"]');
+    const callsBefore = (await scriptedCallLabels()).length;
+    await patch();
+    try {
+      for (const action of ["Stop button", "Escape key"] as const) {
+        const draft = `held while preparing (${action})`;
+        await input.click();
+        await input.setValue(draft);
+        await $('[data-ac="send"]').click();
+        await expectUserSees('[data-ac="stop"]');
+        // Not accepted yet: no outgoing bubble while preparation holds.
+        expect(await transcriptText()).not.toContain(draft);
+        if (action === "Stop button") {
+          await $('[data-ac="stop"]').click();
+        } else {
+          await input.click();
+          await browser.keys(["Escape"]);
+        }
+        await waitForIdle();
+        await browser.waitUntil(async () => (await input.getValue()) === draft, {
+          timeout: 5_000,
+          timeoutMsg: `the draft was not restored after ${action}`,
+        });
+        expect(await transcriptText()).not.toContain(draft);
+        expect((await scriptedCallLabels()).length).toBe(callsBefore);
+      }
+    } finally {
+      await restore();
+    }
   });
 });
 

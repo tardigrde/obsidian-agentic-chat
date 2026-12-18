@@ -22,7 +22,7 @@ import {
   SESSION_TEMP_MARKER,
 } from "./session-paths";
 import { SessionEntryLog } from "./session-entry-log";
-import { preservedPrefix } from "./session-rewrite";
+import { isCurrentPendingEntry, preservedPrefix } from "./session-rewrite";
 import { referencedArtifactIdsInSessions } from "./session-references";
 import { REBUILT_ENTRY_TYPES } from "./session-entry-kinds";
 import {
@@ -564,9 +564,9 @@ export class ObsidianSessionManager {
     const preservedIds = new Set(rebuilt.map((entry) => entry.id));
     for (const entry of this.entries) {
       if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
-      // Pending reports are re-emitted once at the end of the rewrite for the
-      // runs the kept transcript still carries (queue collapse).
-      if (entry.type === "pending_report" || entry.type === "pending_report_done") continue;
+      // Current-shape pending reports are re-emitted at the end for the kept
+      // runs; unknown or future-shape ones stay verbatim like other unknown data.
+      if ((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)) continue;
       if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, transcriptChildRuns(messages))) continue;
       push({ ...(entry as Exclude<SessionEntry, SessionHeaderEntry>), id: createEntryId(rebuilt), parentId });
     }

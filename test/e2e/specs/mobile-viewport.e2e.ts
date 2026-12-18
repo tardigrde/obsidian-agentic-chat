@@ -4,7 +4,7 @@ import { after, before, describe, it } from "mocha";
 import { expectWithinWindow, waitForStableBox } from "../support/layout";
 import { text, tool } from "../../support/fake-gateway";
 import { closeGateway, useGateway } from "../support/wire";
-import { openAgenticChatSettings, openMcpAdvancedFolds, closeAgenticChatSettings, selectSettingsTab, waitForSetting } from "../support/settings-ui";
+import { openAgenticChatSettings, openMcpAdvancedFolds, closeAgenticChatSettings, selectSettingsTab, waitForSetting, waitForSettingButton } from "../support/settings-ui";
 import { openChat, sendPrompt, noteExists } from "../support/chat";
 
 const VIEW_TYPE_AGENT_CHAT = "agentic-chat-chat-view";
@@ -447,6 +447,26 @@ describe("agentic-chat mobile viewport", function () {
     await waitForSetting("Tool approvals");
     // The seeded server is disabled, so it offers no Refresh tools (A11-M11).
     assertHeadingRowReadable(await measureHeadingRow("Tool approvals"), "Tool approvals heading", false);
+    // Enable the card again and measure the Refresh tools button at phone width.
+    await browser.execute(() => {
+      document.querySelector<HTMLElement>(".agentic-chat-mcp-server-header .checkbox-container")?.click();
+    });
+    await waitForSettingButton("Tool approvals", "Refresh tools");
+    await openMcpAdvancedFolds();
+    assertHeadingRowReadable(await measureHeadingRow("Tool approvals"), "Tool approvals heading (enabled)", true);
+    await browser.execute(() => {
+      document.querySelector<HTMLElement>(".agentic-chat-mcp-server-header .checkbox-container")?.click();
+    });
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() => {
+          const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find(
+            (item) => item.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === "Tool approvals",
+          );
+          return row ? !Array.from(row.querySelectorAll("button")).some((button) => button.innerText.trim() === "Refresh tools") : false;
+        }),
+      { timeout: 5_000, timeoutMsg: "disabling the MCP server did not remove Refresh tools" },
+    );
     await assertFits(".agentic-chat-settings-tabbody", "MCP settings body");
     await selectSettingsTab("Agent");
     await waitForSetting("Per-tool overrides");

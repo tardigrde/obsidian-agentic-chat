@@ -18,4 +18,20 @@ describe("plugin install notice", () => {
     expect(shownNotices[0]).toContain("skills/my.skill/SKILL.md");
     expect(shownNotices[0]).toContain("Skill skipped");
   });
+
+  it("shows benign warnings on the success notice and points to the plugin reports", () => {
+    noticeInstallResult({
+      rootPath: ".agentic-plugins/two",
+      name: "two",
+      updated: false,
+      skills: 1,
+      mcpServers: 1,
+      files: 4,
+      warnings: ["Found 2 packages in this source; installed two."],
+    });
+    expect(shownNotices).toHaveLength(1);
+    expect(shownNotices[0]).toContain('Installed plugin "two"');
+    expect(shownNotices[0]).toContain("see Settings > Advanced > Agent plugins for reports");
+    expect(shownNotices[0]).not.toContain("Found 2 packages");
+  });
 });

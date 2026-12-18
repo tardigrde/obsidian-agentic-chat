@@ -592,7 +592,7 @@ describe("a transcript rewrite keeps every entry that is not transcript", () => 
     expect(sm.buildSessionContext().messages).toHaveLength(1);
   });
 
-  it("a compaction keeps them too", async () => {
+  it("keeps a compaction keeps them too", async () => {
     const { sm, adapter, path } = await sessionWithSideEntries();
     const before = sideEntries(adapter, path);
     const summary = userMessage("<conversation-summary>first and second</conversation-summary>");
@@ -601,6 +601,48 @@ describe("a transcript rewrite keeps every entry that is not transcript", () => 
 
     expect(sideEntries(adapter, path)).toEqual(before);
     expect(sm.buildSessionContext().messages).toHaveLength(2);
+  });
+
+  it("keeps a pending report entry it cannot parse or with unknown fields verbatim", async () => {
+    const { sm, adapter, path } = await sessionWithSideEntries();
+    const entries = parseSessionEntries(adapter.files.get(path) ?? "");
+    const sessionId = entries[0]?.id ?? "";
+    const message = subagentReport("sa-1", "call-1", "future findings");
+    const lines = (adapter.files.get(path) ?? "").trimEnd().split("\n");
+    const leaf = (JSON.parse(lines.at(-1) ?? "{}") as { id: string }).id;
+    const futurePending = {
+      type: "pending_report",
+      id: "pr-future",
+      parentId: leaf,
+      timestamp: "2026-12-07T10:03:00.000Z",
+      sessionId,
+      message,
+      futureField: { keep: "me" },
+    };
+    const malformedDone = {
+      type: "pending_report_done",
+      id: "prd-malformed",
+      parentId: "pr-future",
+      timestamp: "2026-12-07T10:04:00.000Z",
+      sessionId,
+      futureFlag: true,
+    };
+    lines.push(JSON.stringify(futurePending), JSON.stringify(malformedDone));
+    adapter.files.set(path, `${lines.join("\n")}\n`);
+    await sm.loadSession(path);
+    await sm.rewriteMessages([userMessage("rewound")]);
+    const kept = parseSessionEntries(adapter.files.get(path) ?? "")
+      .filter((entry) => entry.type === "pending_report" || entry.type === "pending_report_done")
+      .map((entry) => {
+        const { id: _id, parentId: _parentId, ...rest } = entry as unknown as Record<string, unknown>;
+        return rest;
+      });
+    const strip = (entry: Record<string, unknown>) => {
+      const { id: _id, parentId: _parentId, ...rest } = entry;
+      return rest;
+    };
+    expect(kept).toEqual([strip(futurePending), strip(malformedDone)]);
+    expect(sm.pendingReports()).toEqual([]);
   });
 });
 

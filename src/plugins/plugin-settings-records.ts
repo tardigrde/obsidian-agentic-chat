@@ -36,14 +36,14 @@ export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins
     const folder = packageFolder(plugin.rootPath);
     const emptyManifestless = Boolean(plugin.manifestMissing && !plugin.manifestName);
     if (emptyManifestless) continue;
-    if (plugin.name) presentOwners.add(plugin.name);
-    if (plugin.manifestName) presentOwners.add(plugin.manifestName);
-    if (folder) presentFolders.add(folder);
     const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);
     if (broken) {
-      // A broken package cannot prove which saved ids it owns; its listed ids
-      // and folder/family ownership are kept below, and legacy owner-less state
+      // A broken package cannot prove which saved ids it owns; its name,
+      // folder, and listed ids are kept below, and legacy owner-less state
       // stays while any broken package is present.
+      if (plugin.name) presentOwners.add(plugin.name);
+      if (plugin.manifestName) presentOwners.add(plugin.manifestName);
+      if (folder) presentFolders.add(folder);
       brokenPresent = true;
       const ownerName = plugin.manifestProblem && !plugin.manifestName ? undefined : plugin.manifestName ?? plugin.name;
       if (plugin.ownedMcpIds) {
