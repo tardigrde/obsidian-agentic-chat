@@ -1744,5 +1744,14 @@
     "old": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch {\n      // Retry once: a missing marker is what lets a folded report bill twice.\n      try {\n        await this.options.markDelivered?.(message, sessionPath);\n        this.reportSessions.delete(key);\n      } catch (error) {\n        console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n      }\n    }\n",
     "new": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch (error) {\n      console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n    }\n",
     "fix": "G7 review (A02-M5)"
+  },
+  {
+    "id": "SUBAGENT-continue-web-tools",
+    "claim": "NONE",
+    "bug": "A continued child keeps the tools it was created with, so it still sends web_search/fetch_url after Web access is turned off (A07-M2).",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "      const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);\n      if (retained && subagent) deps.refreshChildAgent?.(retained.child, subagent);\n      const status: SubagentChildStatus = { agent, task, status: \"running\", childId, stopId: childId };\n",
+    "new": "      const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);\n      const status: SubagentChildStatus = { agent, task, status: \"running\", childId, stopId: childId };\n",
+    "fix": "a7399593 (A07-M2)"
   }
 ]
