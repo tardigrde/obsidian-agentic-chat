@@ -179,12 +179,20 @@ export function isHeadCurrent({ repo, pr, sha, run = gh }) {
   return head === sha;
 }
 
+function readComments(run, repo, pr) {
+  return JSON.parse(run(["api", "--paginate", "--slurp", `repos/${repo}/issues/${pr}/comments`]) || "[]").flat();
+}
+
+/** True when the sticky comment already carries the numbers for this head (write once per head). */
+export function hasNumbersForHead(comments, sha) {
+  const heading = `### CI numbers for \`${String(sha).slice(0, SHORT_SHA)}\``;
+  return comments.some((comment) => isNumbersComment(comment) && String(comment.body ?? "").includes(heading));
+}
+
 /** Update the sticky comment, or create it. */
-export function upsertComment({ repo, pr, body, run = gh }) {
-  const comments = JSON.parse(
-    run(["api", "--paginate", "--slurp", `repos/${repo}/issues/${pr}/comments`]) || "[]",
-  ).flat();
-  const existing = comments.find(isNumbersComment);
+export function upsertComment({ repo, pr, body, run = gh, comments }) {
+  const list = comments ?? readComments(run, repo, pr);
+  const existing = list.find(isNumbersComment);
   const payload = JSON.stringify({ body });
   if (existing) {
     run(["api", "--method", "PATCH", `repos/${repo}/issues/comments/${existing.id}`, "--input", "-"], payload);
@@ -219,11 +227,13 @@ export function renderFromDir(dir, env = process.env) {
   });
 }
 
-/** Write the comment unless the PR head moved on since this run started. */
+/** Write the comment unless the PR head moved on, or this head already has its numbers. */
 export function publish({ dir, env = process.env, run = gh }) {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: pr, HEAD_SHA: sha } = env;
   if (!isHeadCurrent({ repo, pr, sha, run })) return { action: "skipped" };
-  return upsertComment({ repo, pr, body: renderFromDir(dir, env), run });
+  const comments = readComments(run, repo, pr);
+  if (hasNumbersForHead(comments, sha)) return { action: "unchanged" };
+  return upsertComment({ repo, pr, body: renderFromDir(dir, env), run, comments });
 }
 
 function main() {
@@ -233,11 +243,9 @@ function main() {
     return;
   }
   const outcome = publish({ dir });
-  console.log(
-    outcome.action === "skipped"
-      ? "numbers: skipped, the PR head moved on; a newer run writes the numbers"
-      : `numbers: comment ${outcome.action}`,
-  );
+  if (outcome.action === "skipped") console.log("numbers: skipped, the PR head moved on; a newer run writes the numbers");
+  else if (outcome.action === "unchanged") console.log("numbers: skipped, this head already has its numbers");
+  else console.log(`numbers: comment ${outcome.action}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

@@ -54,11 +54,12 @@ changes only tests, docs, or tooling skips the witness run.
 ## The sticky numbers comment
 
 CI writes the test counts of every job and the witness result into one PR
-comment marked `<!-- agentic-chat:numbers -->`, and rewrites it on each push
-(`.github/workflows/numbers.yml`, `scripts/numbers-comment.mjs`). Nobody types
-those numbers in the PR body. The workflow runs from the default branch on
-`workflow_run`, so fork PRs get the comment too and PR code never holds the
-write token; it reads the uploaded artifacts as JSON only.
+comment marked `<!-- agentic-chat:numbers -->` once per head: a second run for
+a head that already has its numbers skips the write (`.github/workflows/numbers.yml`,
+`scripts/numbers-comment.mjs`). Nobody types those numbers in the PR body. The
+workflow runs from the default branch on the completed CI run, so fork PRs get
+the comment too and PR code never holds the write token; it reads the uploaded
+artifacts as JSON only.
 
 ## Agent review
 
@@ -81,8 +82,11 @@ The `verdict` job turns the hunter's findings file into one verdict per diff
 
 1. Only a finding with a proof (a command and its output) counts.
 2. `scripts/post-verdict.mjs` computes `FAIL` for a proven, new, `high`
-   finding, `PASS+NOTES` for any other proven finding, otherwise `PASS`. The
-   model never types the verdict.
+   finding, or any proven finding that makes an approval, token, secret or vault
+   write more permissive; `PASS+NOTES` for any other proven finding, otherwise
+   `PASS`. Each listed finding is labelled `BLOCKS: fix in this PR` or
+   `NOTE: do not fix here; add to Collected notes`. The model never types the
+   verdict.
 3. It posts the comment (`Reviewer: agent-review ...`, with `Patch:`) and the
    `review/verdict` status. The required `review` check fails until the first
    verdict at the head is `PASS` or `PASS+NOTES`. The first verdict at a head

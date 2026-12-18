@@ -17,9 +17,11 @@ export function publish(input: {
 }): { action: string; id?: number };
 export function isNumbersComment(comment: unknown): boolean;
 export function isHeadCurrent(input: { repo: string; pr: string | number; sha: string; run?: (args: string[]) => string }): boolean;
+export function hasNumbersForHead(comments: unknown[], sha: string): boolean;
 export function upsertComment(input: {
   repo: string;
   pr: string | number;
   body: string;
   run?: (args: string[], input?: string) => string;
+  comments?: unknown[];
 }): { action: string; id?: number };
