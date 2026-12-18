@@ -1752,7 +1752,7 @@
     "path": "src/plugins/service.ts",
     "old": "    if (!converted.name || !converted.name.trim()) {\n      throw new Error(\"Could not determine a package name from this source.\");\n    }\n    if (sniffed.candidates.length > 1) {\n",
     "new": "    if (!converted.name || !converted.name.trim()) {\n      throw new Error(\"Could not determine a package name from this source.\");\n    }\n    if (converted.skills.length > 0 && converted.skills.every((skill) => !/^[a-z0-9-]+$/.test(skill.name))) {\n      throw new Error(`No installable skills in this package: skills/${converted.skills[0].name}/SKILL.md`);\n    }\n    if (sniffed.candidates.length > 1) {\n",
-    "fix": "PR F audit fixes (A11-M2)"
+    "fix": "148c0553 (F1, A11-M2)"
   },
   {
     "id": "NOTICE-benign-warning-error-toast",
@@ -1761,7 +1761,7 @@
     "path": "src/ui/install-plugin-modal.ts",
     "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
-    "fix": "PR F audit fixes (#724)"
+    "fix": "148c0553 (F1, #724)"
   },
   {
     "id": "PRUNE-healthy-owner-state-kept",
@@ -1770,7 +1770,7 @@
     "path": "src/plugins/plugin-settings-records.ts",
     "old": "    if (emptyManifestless) continue;\n    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n    if (broken) {\n",
     "new": "    if (emptyManifestless) continue;\n    if (plugin.name) presentOwners.add(plugin.name);\n    if (plugin.manifestName) presentOwners.add(plugin.manifestName);\n    if (folder) presentFolders.add(folder);\n    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n    if (broken) {\n",
-    "fix": "PR F audit fixes (A05-M6)"
+    "fix": "148c0553 (F3, A05-M6)"
   },
   {
     "id": "PENDING-unknown-entry-dropped-on-rewrite",
@@ -1779,15 +1779,15 @@
     "path": "src/session/session-manager.ts",
     "old": "      if ((entry.type === \"pending_report\" || entry.type === \"pending_report_done\") && isCurrentPendingEntry(entry)) continue;\n",
     "new": "      if (entry.type === \"pending_report\" || entry.type === \"pending_report_done\") continue;\n",
-    "fix": "PR F audit fixes (F4)"
+    "fix": "148c0553 (F4)"
   },
   {
-    "id": "MCP-URL-row-unfiltered-known-tools",
+    "id": "MCP-row-unfiltered-known-tools",
     "claim": "NONE",
     "bug": "The MCP approval row computes legacy family facts from unfiltered knownTools, so it disagrees with the gate when tool globs filter a collision sibling (A11-M5 follow-up).",
     "path": "src/settings-mcp-state.ts",
     "old": "function visibleKnownTools(server: McpServerSettings): McpKnownToolSettings[] {\n  return visibleMcpKnownTools(server.knownTools, server.enabledTools, server.disabledTools);\n}\n",
     "new": "function visibleKnownTools(server: McpServerSettings): McpKnownToolSettings[] {\n  return [...server.knownTools];\n}\n",
-    "fix": "PR F audit fixes (A11-M5)"
+    "fix": "148c0553 (F5, A11-M5)"
   }
 ]
