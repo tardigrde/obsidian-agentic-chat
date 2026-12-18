@@ -5,14 +5,26 @@ import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approv
 import { agentProblemsFromEntries, keepsStoppedChildProblem, transcriptChildRuns, type AgentProblem } from "../agent/agent-problems";
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { collectArtifactIdsFromMessages } from "../artifacts/artifact-references";
 import type { ActionAuditEvent } from "../agent/action-audit-types";
 import type { FileCheckpoint } from "../agent/checkpoint-types";
 import { normalizeFolderPath } from "../vault/path";
-import { getSessionModifiedTime, getSessionName, getTabLabel, normalizeTabLabel, summarizeSession, type SessionInfo } from "./session-summary";
+import { getSessionModifiedTime, getSessionName, getTabLabel, normalizeTabLabel, summarizeSession, type SessionFileInfo, type SessionInfo } from "./session-summary";
 export { MAX_TAB_LABEL_LENGTH, normalizeTabLabel, type SessionInfo } from "./session-summary";
 import { slimCheckpoint } from "./checkpoint-slim";
 import { ensureAdapterFolder, removeIfExists, renameOver } from "../vault/storage";
+import {
+  getPluginSessionDir,
+  isSessionBackupPath,
+  isSessionFilePath,
+  isSessionTempPath,
+  sessionFileName,
+  SESSION_BACKUP_SUFFIX,
+  SESSION_TEMP_MARKER,
+} from "./session-paths";
+import { SessionEntryLog } from "./session-entry-log";
+import { preservedPrefix } from "./session-rewrite";
+import { referencedArtifactIdsInSessions } from "./session-references";
+import { REBUILT_ENTRY_TYPES } from "./session-entry-kinds";
 import {
   type ActionAuditSessionEntry,
   type AgentProblemSessionEntry,
@@ -29,7 +41,6 @@ import {
   getContextMessageEntryIds,
   getLastCompactionEntry,
   getLastLeafId,
-  getSessionPath,
   hasSessionHeader,
   isCompactionSummary,
   migrateSessionEntries,
@@ -46,10 +57,6 @@ import {
   type ThinkingLevelChangeSessionEntry,
 } from "./jsonl";
 
-const SESSION_TEMP_MARKER = ".tmp.";
-const SESSION_BACKUP_SUFFIX = ".bak";
-
-/** Temp and backup paths owned by an in-flight rewrite. */
 export interface SessionWriteOwnership {
   temps: Set<string>;
   backups: Set<string>;
@@ -97,10 +104,6 @@ export interface SessionDefaults {
   provider: string;
   modelId: string;
   thinkingLevel: ThinkingChoice;
-}
-
-interface SessionFileInfo extends SessionInfo {
-  modifiedTime: number;
 }
 
 export interface RewriteMessagesOptions {
@@ -152,6 +155,7 @@ export class ObsidianSessionManager {
   /** Backups owned by an in-flight replace in any manager on this adapter;
    * reads must not restore them. */
   private readonly pendingSessionBackups: Set<string>;
+  private readonly entryLog: SessionEntryLog;
 
   constructor(
     adapter: DataAdapter,
@@ -167,6 +171,22 @@ export class ObsidianSessionManager {
     const ownership = registry.ownershipFor(adapter);
     this.pendingSessionTemps = ownership.temps;
     this.pendingSessionBackups = ownership.backups;
+    this.entryLog = new SessionEntryLog({
+      activeFile: () => this.sessionFile,
+      activeEntries: () => this.entries,
+      activeLeaf: () => this.leafId,
+      exists: (path) => this.adapter.exists(path),
+      readEntries: async (path) => parseSessionEntries(await this.readSessionContent(path)),
+      serialize: (path, write) => this.serializedFor(path, write),
+      appendActive: (path, build) => this.appendTo(path, build),
+      appendDetached: async (path, entry) => {
+        const writes = this.writesFor(path);
+        if (writes.deleted) return false;
+        await this.appendEntryLine(path, entry);
+        writes.leaf = entry.id;
+        return true;
+      },
+    });
   }
 
   static forPlugin(
@@ -306,22 +326,12 @@ export class ObsidianSessionManager {
 
   async listReferencedArtifactIds(): Promise<Set<string>> {
     await this.ensureSessionDirectory();
-    const listing = await this.adapter.list(this.sessionDir);
-    const ids = new Set<string>();
-    for (const path of this.listSessionPaths(listing.files)) {
-      try {
-        const entries = parseSessionEntries(await this.readSessionContent(path));
-        const header = entries[0];
-        if (header?.type !== "session" || sessionHeaderVersion(header) > CURRENT_SESSION_VERSION) continue;
-        const messages = entries
-          .filter((entry): entry is MessageSessionEntry => entry.type === "message")
-          .map((entry) => entry.message);
-        for (const id of collectArtifactIdsFromMessages(messages)) ids.add(id);
-      } catch {
-        // A broken session file should not block artifact cleanup for the rest.
-      }
-    }
-    return ids;
+    return referencedArtifactIdsInSessions(
+      this.adapter,
+      this.sessionDir,
+      (files) => this.listSessionPaths(files),
+      (path) => this.readSessionContent(path),
+    );
   }
 
   async appendMessage(message: AgentMessage): Promise<string> {
@@ -358,28 +368,38 @@ export class ObsidianSessionManager {
     return this.appendEntry<AgentProblemSessionEntry>((base) => ({ type: "agent_problem", ...base, problem }));
   }
 
-  /** Record a stopped child's problem in a file a switch left behind: only while that file's context still has the run; else "". */
-  async appendAgentProblemTo(path: string, problem: Record<string, unknown>): Promise<string> {
-    const sessionPath = normalizeFolderPath(path, { allowPluginInternals: true });
-    return this.serializedFor(sessionPath, async () => {
-      if (!(await this.adapter.exists(sessionPath))) return "";
-      const entries = parseSessionEntries(await this.readSessionContent(sessionPath));
-      if (entries[0]?.type !== "session") return "";
-      assertSessionVersion(entries[0]);
-      if (!keepsStoppedChildProblem(problem as AgentProblem, transcriptChildRuns(entries.flatMap((e) => (e.type === "message" ? [e.message] : []))))) return ""; // the file, not the context: compaction folds dispatches out of the context
-      // A load queued ahead of this write made the file active: memory must get the entry too.
-      if (this.sessionFile === sessionPath) return this.appendTo(sessionPath, (base) => ({ type: "agent_problem", ...base, problem }));
-      const writes = this.writesFor(sessionPath);
-      if (writes.deleted) return "";
-      const entry: AgentProblemSessionEntry = { type: "agent_problem", id: createEntryId(entries), parentId: getLastLeafId(entries), timestamp: new Date().toISOString(), problem };
-      await this.appendEntryLine(sessionPath, entry);
-      writes.leaf = entry.id;
-      return entry.id;
-    });
+  /** Record a stopped child's problem in a file a switch left behind: only while that file still has the run; else "". */
+  appendAgentProblemTo(path: string, problem: Record<string, unknown>): Promise<string> {
+    return this.entryLog.appendAgentProblemTo(normalizeFolderPath(path, { allowPluginInternals: true }), problem);
   }
 
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
     return this.appendEntry<FileCheckpointSessionEntry>((base, paths) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, paths) }), checkpoint.createdAt);
+  }
+
+  /**
+   * Record a waiting subagent report in its session file (D6). Dedupe by run
+   * key: a report already in the transcript or already waiting is not added
+   * again. Returns the new entry id, or "" when nothing was written.
+   */
+  appendPendingReportTo(path: string, message: AgentMessage): Promise<string> {
+    return this.entryLog.appendPendingReportTo(
+      normalizeFolderPath(path, { allowPluginInternals: true }),
+      message,
+    );
+  }
+
+  /** The waiting reports bound to the active session, in settle order. */
+  pendingReports(): AgentMessage[] {
+    return this.entryLog.pendingReports();
+  }
+
+  /**
+   * The report reached the transcript: append its done marker when it was a
+   * waiting report, so a later load never delivers it a second time.
+   */
+  markPendingReportDelivered(message: AgentMessage, sessionPath?: string | null): Promise<void> {
+    return this.entryLog.markDelivered(message, sessionPath);
   }
 
   private writesFor(file: string): FileWrites {
@@ -486,6 +506,7 @@ export class ObsidianSessionManager {
     const tabLabel = getTabLabel(this.entries);
     const context = this.buildSessionContext();
     const lastCompaction = getLastCompactionEntry(this.entries, this.leafId);
+    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, messages);
     const rebuilt: SessionEntry[] = [header];
     let parentId: string | null = null;
     const push = (entry: Exclude<SessionEntry, SessionHeaderEntry>): void => {
@@ -497,10 +518,7 @@ export class ObsidianSessionManager {
       // Keep every byte before the last compaction, including the messages it
       // already summarized. The new compaction record overrides it for the
       // model, so a rewind cannot delete the user's history from disk.
-      for (const entry of getSessionPath(this.entries, this.leafId)) {
-        push(entry);
-        if (entry.id === lastCompaction.id) break;
-      }
+      for (const entry of preservedPrefix(this.entries, this.leafId, lastCompaction)) push(entry);
       const summary = isCompactionSummary(messages[0]) ? messages[0] : lastCompaction.summary;
       const kept = isCompactionSummary(messages[0]) ? messages.slice(1) : messages;
       const nextCompaction: CompactionSessionEntry = {
@@ -544,10 +562,12 @@ export class ObsidianSessionManager {
     // their content and timestamps and land after the rewritten messages.
     // Entries inside the preserved prefix are already present.
     const preservedIds = new Set(rebuilt.map((entry) => entry.id));
-    const liveRuns = transcriptChildRuns(messages);
     for (const entry of this.entries) {
       if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
-      if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, liveRuns)) continue;
+      // Pending reports are re-emitted once at the end of the rewrite for the
+      // runs the kept transcript still carries (queue collapse).
+      if (entry.type === "pending_report" || entry.type === "pending_report_done") continue;
+      if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, transcriptChildRuns(messages))) continue;
       push({ ...(entry as Exclude<SessionEntry, SessionHeaderEntry>), id: createEntryId(rebuilt), parentId });
     }
     // Re-append session metadata after the rewritten transcript. Assistant
@@ -588,6 +608,16 @@ export class ObsidianSessionManager {
         parentId,
         timestamp: new Date().toISOString(),
         label: tabLabel,
+      });
+    }
+    for (const record of pendingToKeep) {
+      push({
+        type: "pending_report",
+        id: createEntryId(rebuilt),
+        parentId,
+        timestamp: new Date().toISOString(),
+        sessionId: header.id,
+        message: record.message,
       });
     }
     await this.writeSessionFile(sessionFile, serializeSessionEntries(rebuilt));
@@ -934,39 +964,5 @@ export class ObsidianSessionManager {
   }
 }
 
-export function getPluginSessionDir(app: App, plugin: Plugin): string {
-  const pluginDir = plugin.manifest.dir ?? `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
-  return `${pluginDir}/sessions`;
-}
-
-function sessionFileName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1);
-}
-
-function isSessionTempPath(path: string): boolean {
-  return sessionFileName(path).includes(`.jsonl${SESSION_TEMP_MARKER}`);
-}
-
-function isSessionBackupPath(path: string): boolean {
-  return sessionFileName(path).endsWith(`.jsonl${SESSION_BACKUP_SUFFIX}`);
-}
-
-function isSessionFilePath(path: string): boolean {
-  return sessionFileName(path).endsWith(".jsonl") && !isSessionTempPath(path);
-}
-
-/**
- * The entry types a transcript rewrite builds again: the header, the messages,
- * the compaction record, and the session metadata it re-appends. Every other
- * entry is carried over as it is.
- */
-const REBUILT_ENTRY_TYPES: ReadonlySet<string> = new Set([
-  "session",
-  "message",
-  "compaction",
-  "model_change",
-  "thinking_level_change",
-  "session_info",
-  "tab_label",
-]);
+export { getPluginSessionDir } from "./session-paths";
 

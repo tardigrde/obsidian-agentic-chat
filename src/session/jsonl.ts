@@ -168,6 +168,37 @@ export interface AgentProblemSessionEntry {
 }
 
 /**
+ * A settled child report waiting for the session's next prompt (D6, G7).
+ * It is an entry of its own, not a transcript message, so a pending report
+ * does not shift transcript indices or look like a delivered turn. Loading
+ * restores it to the session's pending queue; the next prompt delivers it.
+ */
+export interface PendingReportSessionEntry {
+  type: "pending_report";
+  id: string;
+  parentId: string | null;
+  timestamp: string;
+  /** The session id this report belongs to (the file header id). */
+  sessionId: string;
+  message: AgentMessage;
+}
+
+/**
+ * The pending report reached the transcript or was otherwise delivered: a
+ * later load must not enqueue it again (also after compaction folded the
+ * report message out of the visible transcript).
+ */
+export interface PendingReportDoneSessionEntry {
+  type: "pending_report_done";
+  id: string;
+  parentId: string | null;
+  timestamp: string;
+  sessionId: string;
+  toolCallId: string;
+  childId: string;
+}
+
+/**
  * Legacy entry written by the removed plan tracker. Kept in the union so old
  * session files still parse and typecheck; the state is ignored on load.
  */
@@ -191,6 +222,8 @@ export type SessionEntry =
   | CompactionSessionEntry
   | DiagnosticsSessionEntry
   | AgentProblemSessionEntry
+  | PendingReportSessionEntry
+  | PendingReportDoneSessionEntry
   | LegacyPlanTrackerSessionEntry;
 
 export interface SessionContext {

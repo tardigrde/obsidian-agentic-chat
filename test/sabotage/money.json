@@ -85,7 +85,7 @@
     "fix": "fix-group-C",
     "bug": "a rewind past a stopped child's dispatch keeps its agent_problem entry, so its spend still counts in the rewound conversation total and spend cap",
     "path": "src/session/session-manager.ts",
-    "old": "      if (entry.type === \"agent_problem\" && !keepsStoppedChildProblem(entry.problem as AgentProblem, liveRuns)) continue;\n",
+    "old": "      if (entry.type === \"agent_problem\" && !keepsStoppedChildProblem(entry.problem as AgentProblem, transcriptChildRuns(messages))) continue;\n",
     "new": ""
   },
   {
@@ -128,9 +128,9 @@
     "id": "MONEY-compacted-dispatch-loses-stopped-spend",
     "claim": "NONE",
     "bug": "A stopped child whose dispatch was compacted loses its spend when the session switches",
-    "path": "src/session/session-manager.ts",
-    "old": "transcriptChildRuns(entries.flatMap((e) => (e.type === \"message\" ? [e.message] : [])))",
-    "new": "transcriptChildRuns(buildSessionContext(entries).messages)",
+    "path": "src/session/session-entry-log.ts",
+    "old": "      const messages = entries.flatMap((entry) => (entry.type === \"message\" ? [entry.message] : []));",
+    "new": "      const messages = buildSessionContext(entries).messages;",
     "fix": "1.3.0 group C"
   },
   {

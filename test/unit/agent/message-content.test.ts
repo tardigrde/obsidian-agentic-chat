@@ -134,6 +134,29 @@ describe("lastUserTurn", () => {
   it("returns undefined when there is no non-empty user turn", () => {
     expect(lastUserTurn([msg({ role: "user", content: "   " })])).toBeUndefined();
   });
+
+  it("skips subagent reports and compaction summaries (A01-M20)", () => {
+    const report = `<subagent_report id="sa-1" agent="explorer" status="done" call="call-1">\nfindings\n</subagent_report>`;
+    const summary = [{
+      type: "text",
+      text: "Earlier conversation was summarized to save context:\n\n<conversation-summary>\nfolded\n</conversation-summary>",
+    }];
+    expect(
+      lastUserTurn([
+        msg({ role: "user", content: "real question" }),
+        msg({ role: "assistant", content: [{ type: "text", text: "ok" }] }),
+        msg({ role: "user", content: [{ type: "text", text: report }] }),
+        msg({ role: "assistant", content: [{ type: "text", text: "ok" }] }),
+        msg({ role: "user", content: summary }),
+      ]),
+    ).toEqual({ text: "real question", images: [] });
+    expect(
+      lastUserTurn([
+        msg({ role: "user", content: [{ type: "text", text: report }] }),
+        msg({ role: "user", content: summary }),
+      ]),
+    ).toBeUndefined();
+  });
 });
 
 describe("messageImages", () => {

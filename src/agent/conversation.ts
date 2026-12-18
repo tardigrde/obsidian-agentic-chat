@@ -18,6 +18,12 @@ export interface ActiveSessionSnapshot {
 
 export interface ActivateSessionOptions {
   reloadResources?: boolean;
+  /**
+   * "rewind" replaces the transcript of the same session: running children,
+   * their live spend and waiting reports stay (A07-M1). "swap" (default)
+   * clears every session-local side state for a newly active session.
+   */
+  mode?: "swap" | "rewind";
 }
 
 /**
@@ -28,8 +34,8 @@ export interface ActivateSessionOptions {
  */
 export interface ConversationSessionState {
   sessionEvents: { markPersistedMessages(messages: AgentMessage[]): void };
-  sessionState: { reset(): void };
-  toolCalls: { clearSessionState(): void };
+  sessionState: { reset(): void; resetTranscriptState?(): void };
+  toolCalls: { clearSessionState(options: { rewind: boolean; messages: AgentMessage[] }): void };
   runtimeResources: { clearSessionState(messages?: readonly AgentMessage[]): void; reload(signal?: AbortSignal): Promise<unknown> };
 }
 
@@ -159,9 +165,11 @@ export class AgentConversation {
   /** Make `messages` the live transcript of a newly active session. */
   async activate(messages: AgentMessage[], options: ActivateSessionOptions = {}): Promise<void> {
     if (options.reloadResources !== false) await this.prepareResources();
+    const rewind = options.mode === "rewind";
     this.options.sessionEvents.markPersistedMessages(messages);
-    this.options.sessionState.reset();
-    this.options.toolCalls.clearSessionState();
+    if (rewind) this.options.sessionState.resetTranscriptState?.();
+    else this.options.sessionState.reset();
+    this.options.toolCalls.clearSessionState({ rewind, messages });
     this.options.runtimeResources.clearSessionState(messages);
     this.replaceAgent(messages);
   }
