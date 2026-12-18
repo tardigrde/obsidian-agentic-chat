@@ -23,7 +23,7 @@ const NOT_LIVE_HINT = "Reload the session to continue from the compacted transcr
 export interface AgentConversationCompactionOptions {
   getAgent: () => Agent | null;
   session: Pick<AgentSessionActions, "getSessionToken" | "getBinding">;
-  runtime: Pick<AgentCompactionRuntime, "compact" | "compactWithResult">;
+  runtime: Pick<AgentCompactionRuntime, "compact" | "compactWithResult"> & { isAborted?: () => boolean };
   audit: Pick<AgentActionAuditRecorder, "record">;
   /** Non-transcript load (system prompt, tool schemas, reserve), as the context bar counts it. */
   getOverheadTokens: () => number;
@@ -45,6 +45,9 @@ export class AgentConversationCompaction {
   async runManual(customInstructions?: string): Promise<ManualCompactionResult> {
     const agent = this.options.getAgent();
     if (!agent) return { compacted: false, message: "Nothing compacted. No active conversation is loaded." };
+    if (this.isClosed()) {
+      return { compacted: false, message: "Nothing compacted. The conversation was closed before compaction started." };
+    }
     // Compact the conversation only. pi's system message stays as agent state,
     // and the replacement agent re-seeds it from the current system prompt.
     const messages = conversationMessages(agent.state.messages);
@@ -73,7 +76,7 @@ export class AgentConversationCompaction {
         message: "Nothing compacted. The active session changed before compaction started.",
       };
     }
-    if (this.options.getAgent() === null) {
+    if (this.isClosed()) {
       return { compacted: false, message: "Nothing compacted. The conversation was closed before compaction started." };
     }
     let result: AgentCompactionRunResult;
@@ -99,7 +102,7 @@ export class AgentConversationCompaction {
         message: `Nothing compacted. The active session changed while compacting: ${errorMessage(error)}`,
       };
     }
-    if (this.options.getAgent() === null) {
+    if (this.isClosed()) {
       return {
         compacted: false,
         message: result.status === "skipped" ? result.message : "Nothing compacted. The active session changed while compacting.",
@@ -148,6 +151,11 @@ export class AgentConversationCompaction {
     };
   }
 
+  /** A closed conversation or an aborted runtime never starts or records a compaction pass. */
+  private isClosed(): boolean {
+    return this.options.getAgent() === null || this.options.runtime.isAborted?.() === true;
+  }
+
   /** The audit log is best effort: a failed write must not abort or hide compaction (A06-M14). */
   private async recordAudit(event: Parameters<AgentActionAuditRecorder["record"]>[0]): Promise<void> {
     try {
@@ -168,7 +176,7 @@ export class AgentConversationCompaction {
   async runAutomatic(signal?: AbortSignal): Promise<string | undefined> {
     const agent = this.options.getAgent();
     if (!agent) return undefined;
-    if (signal?.aborted) return undefined;
+    if (signal?.aborted || this.isClosed()) return undefined;
     const messages: AgentMessage[] = conversationMessages(agent.state.messages);
     try {
       await this.options.runtime.compact(messages, agent.state.model?.contextWindow ?? 0, {

@@ -118,6 +118,8 @@ export class AgentCompactionRuntime {
   private inFlight: Promise<AgentCompactionRunResult> | null = null;
   /** Controller for the in-flight pass; dispose aborts it so a closed tab cannot commit late. */
   private abortController: AbortController | null = null;
+  /** Set once: a closed tab must not start a pass that began after dispose's first await. */
+  private aborted = false;
 
   constructor(options: AgentCompactionRuntimeOptions) {
     this.getSettings = options.getSettings;
@@ -142,6 +144,9 @@ export class AgentCompactionRuntime {
     contextWindow: number,
     options: AgentCompactionRuntimeOptionsForRun = {},
   ): Promise<AgentCompactionRunResult> {
+    if (this.aborted) {
+      return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
+    }
     // An automatic caller joins the running pass: both want the same automatic
     // summary. A manual `/compact` must not join: its instructions and force
     // flag belong to a different request, and the joined pass would silently
@@ -172,9 +177,15 @@ export class AgentCompactionRuntime {
     }
   }
 
-  /** Abort the running pass: summary chunks stop and the commit is skipped. */
+  /** Abort the active pass and keep this runtime closed: later starts and commits are skipped. */
   abort(): void {
+    this.aborted = true;
     this.abortController?.abort();
+  }
+
+  /** True once dispose closed the owning service; no pass may start or write an audit. */
+  isAborted(): boolean {
+    return this.aborted;
   }
 
   private async performCompaction(
