@@ -41,17 +41,19 @@ function parse(text, filePath) {
   return { source, full, ranges: [...ranges.values()].sort((left, right) => left.pos - right.pos) };
 }
 
-export function scanComments(text, filePath = "input.ts") {
+/** Every comment in the file, including functional directives such as eslint-disable. */
+export function scanRawComments(text, filePath = "input.ts") {
   const { source, full, ranges } = parse(text, filePath);
-  return ranges
-    .map((comment) => ({ comment, raw: full.slice(comment.pos, comment.end) }))
-    .filter(({ raw }) => !isFunctionalComment(raw))
-    .map(({ comment, raw }) => ({
-      file: filePath,
-      line: source.getLineAndCharacterOfPosition(comment.pos).line + 1,
-      endLine: source.getLineAndCharacterOfPosition(comment.end).line + 1,
-      raw,
-    }));
+  return ranges.map((comment) => ({
+    file: filePath,
+    line: source.getLineAndCharacterOfPosition(comment.pos).line + 1,
+    endLine: source.getLineAndCharacterOfPosition(comment.end).line + 1,
+    raw: full.slice(comment.pos, comment.end),
+  }));
+}
+
+export function scanComments(text, filePath = "input.ts") {
+  return scanRawComments(text, filePath).filter((comment) => !isFunctionalComment(comment.raw));
 }
 
 export function blankComments(text, filePath = "input.ts") {

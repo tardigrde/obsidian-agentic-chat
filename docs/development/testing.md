@@ -15,7 +15,7 @@ npm run verify -- plan --explain src/ui/chat-view.ts   # why a path needs what i
 
 | Level (tier) | Runner and folder | Seam | Proves |
 |---|---|---|---|
-| Static (T0) | `check`: secret scan, typecheck, lint, Obsidian lint, cycles, knip, feature map, manifest, bot config, doc commands, skip rule, css tokens | none | the tree is well formed |
+| Static (T0) | `check`: secret scan, typecheck, lint, sonar on changed lines, Obsidian lint, cycles, knip, feature map, manifest, bot config, doc commands, skip rule, css tokens | none | the tree is well formed |
 | Unit (T1) | vitest `unit` (`test/unit/<domain>/`, properties), `ui` (happy-dom, `test/ui/`), `tooling` (gate scripts, eval graders: not product tests; product runs skip it) | none, or Loop | a rule: policy, parser, ledger, prefix match |
 | Wire (T1) | vitest `unit`, `test/acceptance/` | Wire | what the plugin sends and how it reads the answer |
 | App (T2) | real Obsidian: `test/e2e/scenarios/` (default), `test/e2e/specs/`, mobile, scripted dogfood | Wire (default) or Loop | what the user sees, plus vault, session, wire (smoke ≤ 25 s, suite ≤ 110 s) |
