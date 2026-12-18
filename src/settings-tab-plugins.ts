@@ -5,6 +5,7 @@ import type { AgenticChatSettings } from "./settings-schema";
 import { validatePluginsFolder } from "./settings-validation";
 import { FolderSuggestModal } from "./ui/folder-suggest";
 import { InstallPluginModal, noticeInstallResult } from "./ui/install-plugin-modal";
+import { confirmWithModal } from "./ui/confirm-modal";
 import { NewSkillModal } from "./ui/new-skill-modal";
 import type { SettingsTabHost } from "./settings-tab-host";
 import { builtinSkills } from "./skills/builtin-skills";
@@ -194,6 +195,14 @@ export function pluginRowDefinition(
       .setButtonText("Remove")
       .setDestructive()
       .onClick(async () => {
+        const confirmed = await confirmWithModal(host.app, {
+          title: `Remove ${plugin.name}?`,
+          message: "This deletes its folder from the vault.",
+          confirmText: "Remove",
+          cancelText: "Cancel",
+          destructive: true,
+        });
+        if (!confirmed) return;
         const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);
         if (existed) showNotice(`Removed agent plugin "${plugin.name}".`);
         else showNotice(`Agent plugin "${plugin.name}" was already deleted on disk — settings cleaned.`);

@@ -27,11 +27,12 @@ did not run (you stopped or denied it, or a reload ended the turn), the line is
 orange and says how many did not run.
 
 Mutating calls follow the approval policy. When a call is set to **ask**, an
-approval card appears below the activity line with a line-level diff (red
-removed, green added): **Allow**, **Allow in this chat**, or **Deny** with an optional
-reason. Enter allows; Esc starts the deny. If the approval is in another tab,
-the card waits there. If the path is not allowed, the card says why and only
-**Deny** works.
+approval card appears below the activity line with the full arguments and a
+line-level diff where one applies (red removed, green added): **Allow**,
+**Allow in this chat**, or **Deny** with an optional reason. A folder delete
+shows how many items it removes and marks a recursive delete. Enter allows; Esc
+starts the deny. If the approval is in another tab, the card waits there. If the
+path is not allowed, the card says why and only **Deny** works.
 
 ## Switch models
 

@@ -22,6 +22,9 @@ const INSTRUCTIONS_BODY = "# Agent instructions\n- Prefer concise vault updates.
 const REMEMBER_DENY_PATH = "E2E-Remember-Deny.md";
 const REMEMBER_DENY_SECOND_PATH = "E2E-Remember-Deny-Second.md";
 const EMPTY_FOLDER_PATH = "E2E-Empty-Folder";
+const FULL_FOLDER_PATH = "E2E-Full-Folder";
+const LONG_ARGS_PATH = "E2E-Long-Args.md";
+const REPEAT_APPROVAL_PATH = "E2E-Repeat-Approval.md";
 const STOP_APPROVAL_NOTE_PATH = "E2E-Stop-Approval.md";
 
 async function runSlashCommand(command: string): Promise<void> {
@@ -42,6 +45,9 @@ async function cleanupNotes(): Promise<void> {
     REMEMBER_DENY_PATH,
     REMEMBER_DENY_SECOND_PATH,
     EMPTY_FOLDER_PATH,
+    FULL_FOLDER_PATH,
+    LONG_ARGS_PATH,
+    REPEAT_APPROVAL_PATH,
     STOP_APPROVAL_NOTE_PATH,
   ]);
 }
@@ -344,6 +350,87 @@ describe("agentic-chat deterministic approvals", function () {
     });
     await expect($('[data-ac="messages"]')).toHaveText(/Deleted the empty folder/);
     expect(gateway.chatRequests).toHaveLength(2);
+  });
+
+  it("previews a recursive folder delete with its item count and recursive flag", async function () {
+    await turns([
+      tool("delete", { path: FULL_FOLDER_PATH, recursive: true }, { id: "e2e-delete-full-folder" }),
+      text("Deleted the full folder."),
+    ]);
+    await askForEveryChange();
+    await browser.executeObsidian(async ({ app }, path) => {
+      await app.vault.createFolder(path);
+      await app.vault.create(`${path}/One.md`, "one");
+      await app.vault.create(`${path}/Two.md`, "two");
+    }, FULL_FOLDER_PATH);
+
+    await sendPrompt("scripted recursive delete");
+    await waitForApproval();
+    await expectUserSees('[data-ac="approval"] .agentic-chat-approval-summary');
+    const summary = await browser.execute(
+      () => document.querySelector('[data-ac="approval"] .agentic-chat-approval-summary')?.textContent ?? "",
+    );
+    expect(summary).toContain("2 items");
+    expect(summary).toContain("recursive");
+    await allowApproval();
+    await browser.waitUntil(async () => !(await noteExists(FULL_FOLDER_PATH)), {
+      timeout: 10_000,
+      timeoutMsg: "approved recursive folder delete did not remove the folder",
+    });
+    await expect($('[data-ac="messages"]')).toHaveText(/Deleted the full folder/);
+  });
+
+  it("shows the whole argument list of a long non-preview call", async function () {
+    await turns([
+      tool(
+        "set_properties",
+        {
+          path: LONG_ARGS_PATH,
+          properties: { long: "a".repeat(2_500), last: "LATER_ARGUMENT_VISIBLE" },
+        },
+        { id: "e2e-long-args" },
+      ),
+      text("This turn stops before the property update."),
+    ]);
+    await askForEveryChange();
+    await browser.executeObsidian(async ({ app }, path) => {
+      if (!app.vault.getAbstractFileByPath(path)) await app.vault.create(path, "---\ntitle: E2E\n---\n");
+    }, LONG_ARGS_PATH);
+    await sendPrompt("scripted set properties with long arguments");
+    await waitForApproval();
+    await expectUserSees('[data-ac="approval"] .agentic-chat-approval-args');
+    const argsText = await browser.execute(
+      () => document.querySelector('[data-ac="approval"] .agentic-chat-approval-args')?.textContent ?? "",
+    );
+    expect(argsText).toContain("LATER_ARGUMENT_VISIBLE");
+    expect(argsText.length).toBeGreaterThan(2_500);
+    await $('[data-ac="stop"]').click();
+    await $(PENDING_APPROVAL).waitForExist({ reverse: true, timeout: 5_000 });
+    await waitForIdle();
+    expect(await readNote(LONG_ARGS_PATH)).not.toContain("LATER_ARGUMENT_VISIBLE");
+  });
+
+  it("ignores a repeated or composing Enter on an approval card", async function () {
+    await turns([
+      tool("write", { path: REPEAT_APPROVAL_PATH, content: "must not be written" }, { id: "e2e-repeat-enter" }),
+      text("This turn is denied."),
+    ]);
+    await askForEveryChange();
+    await sendPrompt("scripted write with repeated Enter");
+    await waitForApproval();
+    await expectUserSees(PENDING_APPROVAL);
+    const stillOpen = await browser.execute((selector) => {
+      const card = document.querySelector<HTMLElement>(selector);
+      if (!card) return false;
+      card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true }));
+      card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
+      return document.querySelector(selector) !== null;
+    }, PENDING_APPROVAL);
+    expect(stillOpen).toBe(true);
+    expect(await noteExists(REPEAT_APPROVAL_PATH)).toBe(false);
+    await denyApproval();
+    await waitForIdle();
+    expect(await noteExists(REPEAT_APPROVAL_PATH)).toBe(false);
   });
 
   it("resolves the approval card as stopped when the user stops the turn", async function () {
