@@ -116,6 +116,8 @@ export class AgentCompactionRuntime {
   private readonly spendCapReason: (inFlightCostUsd?: number) => string | undefined;
   /** Single-flight: equivalent callers share one run; forced/manual callers never do. */
   private inFlight: Promise<AgentCompactionRunResult> | null = null;
+  /** Controller for the in-flight pass; dispose aborts it so a closed tab cannot commit late. */
+  private abortController: AbortController | null = null;
 
   constructor(options: AgentCompactionRuntimeOptions) {
     this.getSettings = options.getSettings;
@@ -154,13 +156,25 @@ export class AgentCompactionRuntime {
       }
       return this.inFlight;
     }
-    const run = this.performCompaction(messages, contextWindow, options);
+    const controller = new AbortController();
+    const forwardAbort = (): void => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    else options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    this.abortController = controller;
+    const run = this.performCompaction(messages, contextWindow, { ...options, signal: controller.signal });
     this.inFlight = run;
     try {
       return await run;
     } finally {
+      options.signal?.removeEventListener("abort", forwardAbort);
+      if (this.abortController === controller) this.abortController = null;
       if (this.inFlight === run) this.inFlight = null;
     }
+  }
+
+  /** Abort the running pass: summary chunks stop and the commit is skipped. */
+  abort(): void {
+    this.abortController?.abort();
   }
 
   private async performCompaction(

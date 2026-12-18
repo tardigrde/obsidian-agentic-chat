@@ -70,8 +70,9 @@ message.
 
 Long sessions compact older turns before the context window fills. Run
 `/compact [instructions]` to summarize now; the text tells the summary what to
-keep. `/usage` shows tokens and cost, and `/export` saves the conversation as a
-Markdown note.
+keep. Closing a tab cancels a compaction still in progress, so a reopened
+conversation keeps the turns sent after it. `/usage` shows tokens and cost, and
+`/export` saves the conversation as a Markdown note.
 
 Do not downgrade, compact with an older version, and upgrade again when a
 stopped subagent is in the session. Its spend can then count twice in `/usage`

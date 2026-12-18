@@ -186,7 +186,7 @@ describe("hunt A06 probes", () => {
     expect(models[2]).toBe("test/override-model");
   });
 
-  it.fails("A06-M1: a compaction started before dispose cannot strand a turn sent after reopen", async () => {
+  it("A06-M1: a compaction started before dispose cannot strand a turn sent after reopen", async () => {
     let release!: () => void;
     let started!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));

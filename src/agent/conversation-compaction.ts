@@ -60,7 +60,7 @@ export class AgentConversationCompaction {
       contextWindow,
       hasInstructions: Boolean(instructions),
     };
-    await this.options.audit.record({
+    await this.recordAudit({
       category: "compaction",
       action: "start",
       trigger: "manual",
@@ -72,6 +72,9 @@ export class AgentConversationCompaction {
         compacted: false,
         message: "Nothing compacted. The active session changed before compaction started.",
       };
+    }
+    if (this.options.getAgent() === null) {
+      return { compacted: false, message: "Nothing compacted. The conversation was closed before compaction started." };
     }
     let result: AgentCompactionRunResult;
     try {
@@ -96,8 +99,14 @@ export class AgentConversationCompaction {
         message: `Nothing compacted. The active session changed while compacting: ${errorMessage(error)}`,
       };
     }
+    if (this.options.getAgent() === null) {
+      return {
+        compacted: false,
+        message: result.status === "skipped" ? result.message : "Nothing compacted. The active session changed while compacting.",
+      };
+    }
     if (result.status === "skipped") {
-      await this.options.audit.record({
+      await this.recordAudit({
         category: "compaction",
         action: "end",
         trigger: "manual",
@@ -119,7 +128,7 @@ export class AgentConversationCompaction {
     }
     // The rewrite carries existing audit entries over, so the start event
     // recorded above survives; record only the matching end event.
-    await this.options.audit.record({
+    await this.recordAudit({
       category: "compaction",
       action: "end",
       trigger: "manual",
@@ -137,6 +146,15 @@ export class AgentConversationCompaction {
       overheadTokens,
       contextWindow,
     };
+  }
+
+  /** The audit log is best effort: a failed write must not abort or hide compaction (A06-M14). */
+  private async recordAudit(event: Parameters<AgentActionAuditRecorder["record"]>[0]): Promise<void> {
+    try {
+      await this.options.audit.record(event);
+    } catch {
+      // The conversation outcome is already decided by the compaction runtime.
+    }
   }
 
   /**
