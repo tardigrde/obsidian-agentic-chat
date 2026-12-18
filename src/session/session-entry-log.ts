@@ -8,13 +8,12 @@ import {
   pendingReportFromMessage,
   pendingReportsOnBranch,
   pendingReportsToKeep,
-  reportedRunKeysInMessages,
+  reportedRunKeysOnBranch,
   type PendingReportRecord,
 } from "./pending-reports";
 import { normalizeFolderPath } from "../vault/path";
 import {
   assertSessionVersion,
-  buildSessionContext,
   createEntryId,
   getLastLeafId,
   type AgentProblemSessionEntry,
@@ -79,8 +78,9 @@ export class SessionEntryLog {
     const entries = this.host.activeEntries();
     const header = entries[0];
     if (header?.type !== "session") return [];
-    const reported = reportedRunKeysInMessages(buildSessionContext(entries, this.host.activeLeaf()).messages);
-    return pendingReportsOnBranch(entries, this.host.activeLeaf(), header.id)
+    const leaf = this.host.activeLeaf();
+    const reported = reportedRunKeysOnBranch(entries, leaf);
+    return pendingReportsOnBranch(entries, leaf, header.id)
       .filter((record) => !reported.has(record.key))
       .map((record) => record.message);
   }
@@ -97,8 +97,7 @@ export class SessionEntryLog {
       if (header?.type !== "session") return "";
       assertSessionVersion(header);
       const leaf = active ? this.host.activeLeaf() : getLastLeafId(entries);
-      const context = buildSessionContext(entries, leaf);
-      if (reportedRunKeysInMessages(context.messages).has(identity.key)) return "";
+      if (reportedRunKeysOnBranch(entries, leaf).has(identity.key)) return "";
       if (pendingReportsOnBranch(entries, leaf, header.id).some((record) => record.key === identity.key)) return "";
       if (active) {
         return this.host.appendActive(path, (base) => ({

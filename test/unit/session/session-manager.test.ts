@@ -226,6 +226,21 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     expect(reloaded.pendingReports()).toEqual([]);
   });
 
+  it("does not restore a delivered report after compaction folds it without a done marker", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("dispatch"));
+    const report = subagentReport("sa-1", "call-1", "findings");
+    await sm.appendPendingReportTo(info.path, report);
+    await sm.appendMessage(report);
+    await sm.appendMessage(userMessage("later"));
+    await sm.appendCompaction(userMessage("<conversation-summary>folded</conversation-summary>"), 2);
+    expect(sm.pendingReports()).toEqual([]);
+    const reloaded = reopen(adapter);
+    await reloaded.loadSession(info.path);
+    expect(reloaded.pendingReports()).toEqual([]);
+  });
+
   it("a rewind after compaction keeps old history reachable across a skipped waiting report", async () => {
     const { sm, adapter } = manager();
     const info = await sm.createSession(DEFAULTS);

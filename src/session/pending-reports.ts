@@ -51,6 +51,14 @@ export function pendingReportsOnBranch(
   return [...pending.values()];
 }
 
+/** Run keys of the reports already present in the branch's message entries (the file, not the compacted context). */
+export function reportedRunKeysOnBranch(entries: readonly SessionEntry[], leafId: string | null): Set<string> {
+  const messages = getSessionPath(entries as SessionEntry[], leafId).flatMap((entry) =>
+    entry.type === "message" ? [entry.message] : [],
+  );
+  return reportedRunKeysInMessages(messages);
+}
+
 /** Run keys of the reports already present in a transcript. */
 export function reportedRunKeysInMessages(messages: readonly AgentMessage[]): Set<string> {
   const keys = new Set<string>();

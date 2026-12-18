@@ -259,6 +259,27 @@ describe("session-bound waiting queue (G7)", () => {
     expect(marked).toHaveLength(1);
     expect(marked[0]?.sessionPath).toBe("sessions/a.jsonl");
   });
+
+  it("retries a failed done marker and resolves the binding by run key, not message identity", async () => {
+    let active = "sessions/a.jsonl";
+    let attempts = 0;
+    const paths: Array<string | null | undefined> = [];
+    const h = harness({
+      activeSessionPath: () => active,
+      markDelivered: async (_message, sessionPath) => {
+        attempts += 1;
+        paths.push(sessionPath);
+        if (attempts === 1) throw new Error("disk busy");
+      },
+    });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done", "sa-1"));
+    const waiting = h.delivery.takePending()[0] as AgentMessage;
+    active = "sessions/b.jsonl";
+    await h.delivery.markDelivered({ ...waiting } as AgentMessage);
+    expect(attempts).toBe(2);
+    expect(paths).toEqual(["sessions/a.jsonl", "sessions/a.jsonl"]);
+  });
 });
 
 describe("subagent report format", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { makeGatewayService } from "../../support/agent-service-harness";
+import { makeGatewayService, costOf } from "../../support/agent-service-harness";
 import { fail, hang, held, onlyWhen, text, tool, type GatewayTurn, type Usage } from "../../support/fake-gateway";
 import { parseSessionEntries } from "../../../src/session/jsonl";
 import { failedLastTurnIndex } from "../../../src/agent/message-content";
@@ -114,7 +114,8 @@ describe("G7: a waiting subagent report survives a reload (A02-M5)", () => {
   it("counts a restored report's spend once with the stopped-child problem record", async () => {
     const tab = await pausedReport();
     const path = tab.service.getSessionInfo()?.path as string;
-    const spent = tab.service.getSessionUsage().cost.total;
+    const expected = [PARENT, ANSWER, CHILD_1, CHILD_2].reduce((total, usage) => total + costOf(usage), 0);
+    expect(tab.service.getSessionUsage().cost.total).toBeCloseTo(expected, 10);
     await tab.service.dispose();
     const reloaded = await makeGatewayService({
       turns: [],
@@ -123,7 +124,7 @@ describe("G7: a waiting subagent report survives a reload (A02-M5)", () => {
       settings: tab.settings,
     });
     await reloaded.service.loadSession(path);
-    expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(spent, 10);
+    expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(expected, 10);
   });
 });
 
@@ -251,6 +252,49 @@ describe("G7: Ask again keeps a running child (A07-M1)", () => {
       await vi.waitFor(() => expect(JSON.stringify(tab.service.getMessages())).toContain(REPORT));
       await vi.waitFor(() => expect(tab.service.isStreaming()).toBe(false));
       expect(tab.service.hasRunningSubagents()).toBe(false);
+    } finally {
+      await tab.service.dispose();
+    }
+  });
+
+  it("a rejected Ask again after Stop keeps the post-Stop pause", async () => {
+    const REPORT = "child findings after rejected retry";
+    const tab = await makeGatewayService({
+      turns: [
+        onlyWhen(
+          (body) => has(body, PROMPT) && !has(body, "Started subagent"),
+          tool("subagent", { agent: "explorer", task: "map the vault" }, { id: "call-1" }),
+        ),
+        onlyWhen(
+          (body) => !has(body, PROMPT) && !has(body, "child-c1"),
+          tool("current_time", {}, { id: "child-c1" }),
+        ),
+        onlyWhen(
+          (body) => !has(body, PROMPT) && has(body, "child-c1"),
+          held(text(REPORT, { usage: CHILD_2 })),
+        ),
+        onlyWhen(
+          (body) => has(body, PROMPT) && has(body, "Started subagent"),
+          fail(401, JSON.stringify({ error: { message: "Invalid API key" } })),
+        ),
+        onlyWhen((body) => has(body, REPORT), text("Saw the report.", { usage: ANSWER })),
+      ],
+    });
+    try {
+      await tab.service.sendPrompt(PROMPT);
+      await vi.waitFor(() => expect(tab.service.hasRunningSubagents()).toBe(true));
+      await vi.waitFor(() => expect(tab.service.isStreaming()).toBe(false));
+      const failedIndex = failedLastTurnIndex(tab.service.getMessages()) as number;
+      tab.service.abort();
+      await tab.service.truncateMessages(failedIndex);
+      const requests = tab.gateway.chatRequests.length;
+      await tab.service.continueTurn(tab.service.getSessionToken() + 1);
+      expect(tab.gateway.chatRequests).toHaveLength(requests);
+      expect(tab.service.isSubagentRunning("sa-1")).toBe(true);
+      tab.gateway.release();
+      await vi.waitFor(() => expect(reportQueue(tab.service).pendingCount).toBe(1));
+      await vi.waitFor(() => expect(tab.service.hasRunningSubagents()).toBe(false));
+      expect(tab.gateway.chatRequests).toHaveLength(requests);
     } finally {
       await tab.service.dispose();
     }

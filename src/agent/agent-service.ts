@@ -48,7 +48,7 @@ import { AgentCompactionRuntime } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
 import { AgentSteeringQueue } from "./steering-queue";
 import { recordStoppedChild, type AgentProblem } from "./agent-problems";
-import { createReportDelivery, retainReportsForRewind, settleReportUsage } from "./report-delivery-runtime";
+import { createReportDelivery, retainReportsForRewind, settleMessageUsage } from "./report-delivery-runtime";
 import type { SubagentReportDelivery } from "./subagent-reports";
 import type { AgentServiceOptions } from "./agent-service-options";
 import { conversationMessages, createUserMessage } from "./conversation-messages";
@@ -667,10 +667,12 @@ export class AgentService {
    * reply, so a retry re-runs the turn instead of sending the prompt twice.
    */
   async continueTurn(expectedSessionToken?: number): Promise<void> {
-    // The user asked again after a Stop: a report arriving during the retry must steer into it.
-    this.reports.resume();
     await this.runPrompt(
-      (agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : agent.continue()),
+      (agent, waiting) => {
+        // The user asked again after a Stop: a report arriving during the retry must steer into it.
+        this.reports.resume();
+        return waiting.length > 0 ? agent.prompt(waiting) : agent.continue();
+      },
       expectedSessionToken,
     );
   }
@@ -951,12 +953,8 @@ export class AgentService {
       this.capStop.noteMessageEnd(event.message);
       this.capStop.stripAbortError(event.message);
     }
-    // A dispatch's tool result now carries its children's usage (U4 #8).
-    if (event.type === "message_end" && event.message.role === "toolResult") {
-      this.sessionState.settleSubagentUsage((event.message as { toolCallId: string }).toolCallId);
-    }
-    // A background child's report carries its usage now: drop the live count (keyed by child id).
-    if (event.type === "message_end") settleReportUsage(event.message, (id) => this.sessionState.settleSubagentUsage(id));
+    // Dispatch results and child reports carry their usage now: drop the live count.
+    if (event.type === "message_end") settleMessageUsage(event, this.sessionState);
     // Every assistant message counts once in the all-conversations ledger, as it ends.
     if (event.type === "message_end" && event.message.role === "assistant") {
       this.recordSpend((event.message as { usage?: Usage }).usage?.cost?.total ?? 0);

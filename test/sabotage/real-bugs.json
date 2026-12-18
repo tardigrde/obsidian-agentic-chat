@@ -1696,8 +1696,17 @@
     "claim": "NONE",
     "bug": "Ask again after a Stop starts a continued turn while reports stay paused, so a child report arriving during the retry waits until the next user message (A07-M1).",
     "path": "src/agent/agent-service.ts",
-    "old": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    // The user asked again after a Stop: a report arriving during the retry must steer into it.\n    this.reports.resume();\n",
-    "new": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    // The user asked again after a Stop: a report arriving during the retry must steer into it.\n",
+    "old": "        // The user asked again after a Stop: a report arriving during the retry must steer into it.\n        this.reports.resume();\n        return waiting.length > 0 ? agent.prompt(waiting) : agent.continue();\n",
+    "new": "        // The user asked again after a Stop: a report arriving during the retry must steer into it.\n        return waiting.length > 0 ? agent.prompt(waiting) : agent.continue();\n",
+    "fix": "G7 review (A07-M1)"
+  },
+  {
+    "id": "CONTINUE-resumes-before-token-check",
+    "claim": "NONE",
+    "bug": "A rejected Ask again after Stop lifts the post-Stop pause before the stale-token guard, so a later child report starts a turn by itself (A07-M1).",
+    "path": "src/agent/agent-service.ts",
+    "old": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    await this.runPrompt(\n",
+    "new": "  async continueTurn(expectedSessionToken?: number): Promise<void> {\n    this.reports.resume();\n    await this.runPrompt(\n",
     "fix": "G7 review (A07-M1)"
   },
   {
@@ -1717,5 +1726,23 @@
     "old": "    kept.push({ ...entry, parentId: relinkParent(entry.parentId) });\n",
     "new": "    kept.push(entry);\n",
     "fix": "G7 review (A04-M4)"
+  },
+  {
+    "id": "PENDING-compaction-restores-delivered-report",
+    "claim": "NONE",
+    "bug": "A delivered report whose done marker was lost is restored after compaction folds its message out of the context and is billed twice on reload.",
+    "path": "src/session/session-entry-log.ts",
+    "old": "    const reported = reportedRunKeysOnBranch(entries, leaf);\n    return pendingReportsOnBranch(entries, leaf, header.id)\n",
+    "new": "    const reported = new Set<string>();\n    return pendingReportsOnBranch(entries, leaf, header.id)\n",
+    "fix": "G7 review (A02-M5)"
+  },
+  {
+    "id": "PENDING-done-marker-not-retried",
+    "claim": "NONE",
+    "bug": "A failed done-marker write is swallowed without retry, so a delivered report can be restored and billed again after reload.",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch {\n      // Retry once: a missing marker is what lets a folded report bill twice.\n      try {\n        await this.options.markDelivered?.(message, sessionPath);\n        this.reportSessions.delete(key);\n      } catch (error) {\n        console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n      }\n    }\n",
+    "new": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch (error) {\n      console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n    }\n",
+    "fix": "G7 review (A02-M5)"
   }
 ]

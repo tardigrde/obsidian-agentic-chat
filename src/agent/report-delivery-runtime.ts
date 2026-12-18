@@ -1,4 +1,4 @@
-import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ObsidianSessionManager } from "../session/session-manager";
 import { keepsPendingReport } from "../session/pending-reports";
 import { transcriptChildRuns } from "./agent-problems";
@@ -43,11 +43,18 @@ export function createReportDelivery(options: ReportDeliveryRuntimeOptions): Sub
   });
 }
 
-/** Drop a report's live spend count once the report message carries its usage in the transcript. */
-export function settleReportUsage(message: AgentMessage, settle: (childId: string) => void): void {
-  if (message.role !== "user") return;
-  const report = parseSubagentReport(messageText(message));
-  if (report) settle(report.childId);
+/** Drop live child counts once a dispatch result or report message carries their usage. */
+export function settleMessageUsage(
+  event: AgentEvent,
+  sessionState: { settleSubagentUsage: (childId: string) => void },
+): void {
+  if (event.type !== "message_end") return;
+  if (event.message.role === "toolResult") {
+    sessionState.settleSubagentUsage((event.message as { toolCallId: string }).toolCallId);
+  } else if (event.message.role === "user") {
+    const report = parseSubagentReport(messageText(event.message));
+    if (report) sessionState.settleSubagentUsage(report.childId);
+  }
 }
 
 /** Keep only waiting reports whose dispatch the rewound transcript still carries (A07-M1). */
