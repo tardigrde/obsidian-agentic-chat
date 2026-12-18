@@ -439,13 +439,14 @@ describe("settings MCP dynamic rows", function () {
           if (!id) throw new Error("generated MCP package did not create state");
           const state = plugin.settings.plugins.mcpState[id];
           state.enabled = true;
+          state.lastUrl = "https://mcp.example.com/mcp";
           state.knownTools = [
-            { name: "X!", localName: `mcp__${id}__x`, title: "X!", readOnlyHint: false },
-            { name: "x", localName: `mcp__${id}__x_2`, title: "x", readOnlyHint: false },
+            { name: "foo-bar", localName: `mcp__${id}__foo_bar`, title: "foo-bar", readOnlyHint: false },
+            { name: "foo_bar", localName: `mcp__${id}__foo_bar_2`, title: "foo_bar", readOnlyHint: false },
           ];
           state.enabledTools = [];
           state.disabledTools = [];
-          plugin.settings.approval.perTool[`mcp__${id}__x_2`] = "deny";
+          plugin.settings.approval.perTool[`mcp__${id}__foo_bar_2`] = "deny";
         }
         await plugin.saveSettings();
         return id;
@@ -455,9 +456,14 @@ describe("settings MCP dynamic rows", function () {
     try {
       await openAgenticChatSettings();
       await selectSettingsTab("Advanced");
+      await waitForSetting("Enable MCP");
+      await browser.waitUntil(async () => (await readSettingsBodyText()).includes("e2e-approval"), {
+        timeout: 5_000,
+        timeoutMsg: "the seeded MCP server card did not render",
+      });
       await openMcpAdvancedFolds();
-      await waitForSetting("X!");
-      const hint = `legacy deny from mcp__${id}__x_2 applies to this family`;
+      await waitForSetting("foo-bar");
+      const hint = `legacy deny from mcp__${id}__foo_bar_2 applies to this family`;
       await browser.waitUntil(async () => (await readSettingsBodyText()).includes(hint), {
         timeout: 5_000,
         timeoutMsg: "the legacy sibling hint did not render",
@@ -478,12 +484,12 @@ describe("settings MCP dynamic rows", function () {
       }, hint);
       expect(marked).toBe(true);
       await expectUserSees('[data-e2e-target="mcp-legacy-hint"]');
-      await setSettingSelect("X!", "allow");
+      await setSettingSelect("foo-bar", "allow");
       await waitForAgenticChatSetting((settings) => {
         const snapshot = settings as unknown as {
           approval?: { perMcpTool?: Record<string, Record<string, string>> };
         };
-        return snapshot.approval?.perMcpTool?.[id]?.["X!"] === "allow";
+        return snapshot.approval?.perMcpTool?.[id]?.["foo-bar"] === "allow";
       }, "the per-tool MCP approval row did not save the remote tool policy");
     } finally {
       await closeAgenticChatSettings();
