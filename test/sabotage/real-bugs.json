@@ -3254,8 +3254,8 @@
     "fix": "P5 (#755)",
     "bug": "a parent approval Stop latches the shared controller and blocks a background child's next tool call, ending it early (SON-9/A07-M5).",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "    if (!isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn) {",
-    "new": "    if (this.stopTurn === this.currentTurn) {"
+    "old": "    const stopLatched = !isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn;",
+    "new": "    const stopLatched = this.stopTurn === this.currentTurn;"
   },
   {
     "id": "P5-a07-m11-skill-nfc",
