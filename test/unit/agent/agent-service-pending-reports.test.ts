@@ -169,6 +169,51 @@ describe("G7: a waiting subagent report survives a reload (A02-M5)", () => {
     expect(kept).toContain('"id":"bad-content-part"');
     await reloaded.service.dispose();
   });
+  it("keeps the live waiting report across a rewind that preserves its dispatch after compaction", async () => {
+    const tab = await makeGatewayService({ turns: [] });
+    const info = await tab.sessionManager.createSession({
+      provider: "openrouter",
+      modelId: "fake-model",
+      thinkingLevel: "off",
+    });
+    const message = (role: string, extra: Record<string, unknown>): AgentMessage =>
+      ({ role, ...extra, timestamp: 1 }) as unknown as AgentMessage;
+    const dispatch = [
+      message("user", { content: [{ type: "text", text: "map the vault" }] }),
+      message("assistant", {
+        content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: {} }],
+        stopReason: "toolUse",
+      }),
+      message("toolResult", {
+        toolCallId: "call-1",
+        toolName: "subagent",
+        content: [{ type: "text", text: "Started" }],
+        isError: false,
+      }),
+      message("user", { content: [{ type: "text", text: "latest" }] }),
+    ];
+    for (const entry of dispatch) await tab.sessionManager.appendMessage(entry);
+    const report = message("user", {
+      content: [
+        {
+          type: "text",
+          text: '<subagent_report id="sa-1" agent="explorer" status="done" call="call-1">\nkept findings\n</subagent_report>',
+        },
+      ],
+    });
+    await tab.sessionManager.appendPendingReportTo(info.path, report);
+    const summary = message("user", {
+      content: [{ type: "text", text: "<conversation-summary>short</conversation-summary>" }],
+    });
+    await tab.sessionManager.appendCompaction(summary, 3);
+    await tab.service.loadSession(info.path);
+    expect(reportQueue(tab.service).pendingCount).toBe(1);
+
+    await tab.service.truncateMessages(1);
+
+    expect(reportQueue(tab.service).pendingCount).toBe(1);
+    await tab.service.dispose();
+  });
 });
 
 describe("G7: slash commands and commands deliver a waiting report (A07-M6)", () => {

@@ -41,6 +41,7 @@ import {
   getContextMessageEntryIds,
   getLastCompactionEntry,
   getLastLeafId,
+  getSessionPath,
   hasSessionHeader,
   isCompactionSummary,
   migrateSessionEntries,
@@ -337,26 +338,21 @@ export class ObsidianSessionManager {
   async appendMessage(message: AgentMessage): Promise<string> {
     return this.appendEntry<MessageSessionEntry>((base) => ({ type: "message", ...base, message }));
   }
-
   async appendModelChange(provider: string, modelId: string): Promise<string> {
     return this.appendEntry<ModelChangeSessionEntry>((base) => ({ type: "model_change", ...base, provider, modelId }));
   }
-
   async appendThinkingLevelChange(thinkingLevel: ThinkingChoice): Promise<string> {
     return this.appendEntry<ThinkingLevelChangeSessionEntry>((base) => ({ type: "thinking_level_change", ...base, thinkingLevel }));
   }
-
   async appendSessionName(name: string | undefined): Promise<string> {
     return this.appendEntry<SessionInfoEntry>((base) => ({ type: "session_info", ...base, name }));
   }
-
   async appendTabLabel(label: string | undefined): Promise<string> {
     return this.appendEntry<TabLabelSessionEntry>((base) => ({ type: "tab_label", ...base, label: normalizeTabLabel(label) }));
   }
   async appendActionAuditEvent(event: ActionAuditEvent): Promise<string> {
     return this.appendEntry<ActionAuditSessionEntry>((base) => ({ type: "action_audit", ...base, event }), event.timestamp);
   }
-
   /** A `/doctor` summary (codes and counts) for the miner (U4 #17). */
   async appendDiagnostics(summary: Record<string, unknown>): Promise<string> {
     return this.appendEntry<DiagnosticsSessionEntry>((base) => ({ type: "diagnostics", ...base, summary }));
@@ -370,7 +366,6 @@ export class ObsidianSessionManager {
   appendAgentProblemTo(path: string, problem: Record<string, unknown>): Promise<string> {
     return this.entryLog.appendAgentProblemTo(normalizeFolderPath(path, { allowPluginInternals: true }), problem);
   }
-
   async appendFileCheckpoint(checkpoint: FileCheckpoint): Promise<string> {
     return this.appendEntry<FileCheckpointSessionEntry>((base, paths) => ({ type: "file_checkpoint", ...base, checkpoint: slimCheckpoint(checkpoint, paths) }), checkpoint.createdAt);
   }
@@ -390,6 +385,11 @@ export class ObsidianSessionManager {
   /** The waiting reports bound to the active session, in settle order. */
   pendingReports(): AgentMessage[] {
     return this.entryLog.pendingReports();
+  }
+
+  /** Every message on the active branch, including history the last compaction preserved on disk. */
+  branchMessages(): AgentMessage[] {
+    return getSessionPath(this.entries, this.leafId).flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
   }
 
   /**

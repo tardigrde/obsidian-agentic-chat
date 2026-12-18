@@ -14,6 +14,8 @@ export type ParentAgentConfiguration = Omit<ParentAgentOptions, "messages">;
 export interface ActiveSessionSnapshot {
   info: SessionInfo;
   messages: AgentMessage[];
+  /** Every message kept on the branch for rewind retention (includes compaction-preserved history). */
+  retainedMessages?: AgentMessage[];
 }
 
 export interface ActivateSessionOptions {
@@ -24,6 +26,8 @@ export interface ActivateSessionOptions {
    * clears every session-local side state for a newly active session.
    */
   mode?: "swap" | "rewind";
+  /** The kept branch messages a rewind checks for surviving children and waiting reports. */
+  retainedMessages?: AgentMessage[];
 }
 
 /**
@@ -169,7 +173,7 @@ export class AgentConversation {
     this.options.sessionEvents.markPersistedMessages(messages);
     if (rewind) this.options.sessionState.resetTranscriptState?.();
     else this.options.sessionState.reset();
-    this.options.toolCalls.clearSessionState({ rewind, messages });
+    this.options.toolCalls.clearSessionState({ rewind, messages: options.retainedMessages ?? messages });
     this.options.runtimeResources.clearSessionState(messages);
     this.replaceAgent(messages);
   }
@@ -213,7 +217,10 @@ export class AgentConversation {
     options: { expectedPath?: string | null; expectedGeneration?: number } = {},
   ): Promise<ActiveSessionSnapshot> {
     await this.options.sessionManager.rewriteMessages(messages, options);
-    return this.snapshot(this.options.sessionManager.getActiveSessionInfo());
+    return {
+      ...this.snapshot(this.options.sessionManager.getActiveSessionInfo()),
+      retainedMessages: this.options.sessionManager.branchMessages(),
+    };
   }
 
   async appendCompaction(
