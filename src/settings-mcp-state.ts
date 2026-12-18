@@ -5,7 +5,7 @@ import {
   type McpKnownToolSettings,
   type McpServerSettings,
 } from "./mcp/settings";
-import { mcpKnownToolFacts } from "./mcp/known-tool-facts";
+import { mcpKnownToolFacts, visibleMcpKnownTools } from "./mcp/known-tool-facts";
 import { localMcpToolName } from "./mcp/tools";
 import { getMcpLegacyApproval, getMcpPerToolApproval, getPerToolApproval, type ApprovalPolicy, type ApprovalSettings } from "./agent/approval";
 
@@ -102,15 +102,29 @@ export function mcpSecretIds(server: McpServerSettings): string[] {
   ].filter(Boolean);
 }
 
+function visibleKnownTools(server: McpServerSettings): McpKnownToolSettings[] {
+  return visibleMcpKnownTools(server.knownTools, server.enabledTools, server.disabledTools);
+}
+
+function visibleKnownToolFacts(
+  server: McpServerSettings,
+  visible: readonly McpKnownToolSettings[],
+  index: number,
+): ReturnType<typeof mcpKnownToolFacts> {
+  return mcpKnownToolFacts(server.id, visible.map(({ name }) => ({ name })), index);
+}
+
 export function mcpKnownToolLocalName(server: McpServerSettings, tool: McpKnownToolSettings): string {
-  const index = server.knownTools.indexOf(tool);
-  if (index >= 0) return mcpKnownToolFacts(server.id, server.knownTools, index).localName;
+  const visible = visibleKnownTools(server);
+  const index = visible.indexOf(tool);
+  if (index >= 0) return visibleKnownToolFacts(server, visible, index).localName;
   return tool.localName || localMcpToolName(server.id, tool.name);
 }
 
 function mcpLegacyFactsForTool(server: McpServerSettings, tool: McpKnownToolSettings) {
-  const index = server.knownTools.indexOf(tool);
-  if (index >= 0) return mcpKnownToolFacts(server.id, server.knownTools, index);
+  const visible = visibleKnownTools(server);
+  const index = visible.indexOf(tool);
+  if (index >= 0) return visibleKnownToolFacts(server, visible, index);
   const localName = mcpKnownToolLocalName(server, tool);
   return { localName, collides: false, legacyLocalNames: [localName] };
 }

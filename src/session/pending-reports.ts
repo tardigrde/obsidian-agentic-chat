@@ -27,6 +27,41 @@ export function pendingReportFromMessage(message: AgentMessage): Omit<PendingRep
   };
 }
 
+const PENDING_REPORT_KEYS = new Set(["type", "id", "parentId", "timestamp", "sessionId", "message"]);
+const PENDING_REPORT_DONE_KEYS = new Set([
+  "type",
+  "id",
+  "parentId",
+  "timestamp",
+  "sessionId",
+  "toolCallId",
+  "childId",
+]);
+
+function hasOnlyKeys(record: object, allowed: ReadonlySet<string>): boolean {
+  return Object.keys(record).every((key) => allowed.has(key));
+}
+
+/** True for a pending queue entry of the current shape; unknown fields or missing parts are future/corrupt data. */
+export function isCurrentPendingEntry(entry: SessionEntry): boolean {
+  if (entry.type === "pending_report") {
+    return (
+      hasOnlyKeys(entry, PENDING_REPORT_KEYS) &&
+      typeof entry.sessionId === "string" &&
+      pendingReportFromMessage(entry.message) !== null
+    );
+  }
+  if (entry.type === "pending_report_done") {
+    return (
+      hasOnlyKeys(entry, PENDING_REPORT_DONE_KEYS) &&
+      typeof entry.sessionId === "string" &&
+      typeof entry.toolCallId === "string" &&
+      typeof entry.childId === "string"
+    );
+  }
+  return false;
+}
+
 /** Replay the pending-report queue on the active branch: enqueue sets, done clears. */
 export function pendingReportsOnBranch(
   entries: readonly SessionEntry[],
@@ -36,16 +71,14 @@ export function pendingReportsOnBranch(
   const pending = new Map<string, PendingReportRecord>();
   for (const entry of getSessionPath(entries as SessionEntry[], leafId)) {
     if (entry.type === "pending_report") {
-      if (entry.sessionId !== sessionId) continue;
+      if (!isCurrentPendingEntry(entry) || entry.sessionId !== sessionId) continue;
       const identity = pendingReportFromMessage(entry.message);
       if (!identity) continue;
       pending.delete(identity.key);
       pending.set(identity.key, { ...identity, message: entry.message });
     } else if (entry.type === "pending_report_done") {
-      if (entry.sessionId !== sessionId) continue;
-      if (typeof entry.toolCallId === "string" && typeof entry.childId === "string") {
-        pending.delete(subagentRunKey(entry.toolCallId, entry.childId));
-      }
+      if (!isCurrentPendingEntry(entry) || entry.sessionId !== sessionId) continue;
+      pending.delete(subagentRunKey(entry.toolCallId, entry.childId));
     }
   }
   return [...pending.values()];

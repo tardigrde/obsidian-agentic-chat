@@ -15,6 +15,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | MCP-7 | A sign-in callback from another flow is rejected. | agreed 2026-12-04 | `test/unit/mcp/mcp-oauth.test.ts#does not let a fresh receiver consume another flow's callback`, `test/unit/mcp/mcp-oauth.test.ts#routes concurrent Obsidian protocol OAuth callbacks by state` |
 | MCP-8 | A server that needs OAuth shows a sign-in banner, and sign-in starts only when you click Authenticate & test. | agreed 2026-12-04 | `test/e2e/specs/settings-mcp-dynamic.e2e.ts#shows the OAuth banner for a bare MCP server whose 401 advertises resource_metadata (no auto-redirect)` |
 | MCP-9 | An expired OAuth token refreshes by itself before the next request. | agreed 2026-12-04 | `test/unit/mcp/mcp-client.test.ts#refreshes near-expiry OAuth tokens before sending MCP requests and persists the new token`, `test/unit/mcp/mcp-oauth.test.ts#refreshes expired OAuth access tokens` |
+| MCP-10 | A non-root trailing slash in an MCP server URL (`/mcp` to `/mcp/`) is an endpoint move: sign-in, tools, and approvals clear; formatting-only edits (host case, default port) keep them. | agreed 2026-12-18 | `test/unit/mcp/hunt-g8-url-format.test.ts#treats a non-root trailing slash as a move and clears auth and Allow`, `test/unit/mcp/hunt-g8-url-format.test.ts#A11-M18: keeps auth, tools, and approvals when only the URL formatting changed` |
 
 ## Sub-features
 

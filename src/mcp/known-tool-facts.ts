@@ -1,4 +1,5 @@
 import { mcpToolPrefix, sanitizeToolPart } from "./tool-names";
+import { filterMcpToolsByGlobs } from "./tool-filter";
 
 export function localMcpToolName(serverId: string, remoteToolName: string): string {
   return `${mcpToolPrefix(serverId)}${sanitizeToolPart(remoteToolName)}`;
@@ -25,6 +26,15 @@ function nextLocalToolName(serverId: string, remoteToolName: string, usedNames: 
   const fallback = `${base}_${usedNames.size + 1}`;
   usedNames.add(fallback);
   return fallback;
+}
+
+/** Saved tools that the server's allow/deny globs still expose, in saved order. */
+export function visibleMcpKnownTools<T extends { name: string }>(
+  knownTools: readonly T[],
+  enabledTools: readonly string[] = [],
+  disabledTools: readonly string[] = [],
+): T[] {
+  return filterMcpToolsByGlobs([...knownTools], [...enabledTools], [...disabledTools]);
 }
 
 /** The local name and collision family one saved known tool gets from discovery naming. */
