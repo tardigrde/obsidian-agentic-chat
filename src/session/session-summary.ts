@@ -23,6 +23,11 @@ export interface SessionInfo {
   newerVersion?: number;
 }
 
+/** A session file row with its mtime, for history sorting and cleanup. */
+export interface SessionFileInfo extends SessionInfo {
+  modifiedTime: number;
+}
+
 export function summarizeSession(path: string, entries: SessionEntry[], modifiedTime: number): SessionInfo {
   const header = entries[0];
   if (!header || header.type !== "session") {

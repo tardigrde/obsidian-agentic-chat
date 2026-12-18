@@ -128,7 +128,7 @@ describe("hunt M26 guarded edit submit", () => {
 });
 
 describe("hunt M20 Ask again after reload", () => {
-  it.fails("A01-M20: skips a subagent report when picking the last user turn", async () => {
+  it("A01-M20: skips a subagent report when picking the last user turn", async () => {
     const report = `<subagent_report id="c1" agent="explorer" status="done" call="t1">\nchild findings\n</subagent_report>`;
     const h = harness({ messages: [user("real question"), assistant(), user(report), assistant()] });
     await h.turn.retryLast();
@@ -136,7 +136,7 @@ describe("hunt M20 Ask again after reload", () => {
     expect((h.service.sendPrompt as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe("real question");
   });
 
-  it.fails("A01-M20: skips a compaction summary when picking the last user turn", async () => {
+  it("A01-M20: skips a compaction summary when picking the last user turn", async () => {
     const summary = buildSummaryMessage("folded summary", 3);
     const h = harness({ messages: [user("real question"), assistant(), summary, assistant()] });
     await h.turn.retryLast();

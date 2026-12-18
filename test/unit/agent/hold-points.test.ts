@@ -481,8 +481,8 @@ describe("hold point: a subagent runs", () => {
     await h.settle();
   });
 
-  // F4-2: a child's spend is saved only with its report. A report that never lands (Stop, spend cap) takes the spend with it.
-  it.fails("F4-2: the spend of a child that ran on after Stop is still counted after a reload", async () => {
+  // F4-2: a waiting report is saved in the session file, so its spend survives a reload (G7).
+  it("F4-2: the spend of a child that ran on after Stop is still counted after a reload", async () => {
     const usage = { prompt_tokens: 1000, completion_tokens: 500 };
     const h = await makeTurnHarness({ turns: [subagent(), held(text("child report", { usage })), text("must not run")] });
     h.send("go");
@@ -497,7 +497,7 @@ describe("hold point: a subagent runs", () => {
   });
 
   // U4 #9: the spend cap stops a running child; what it cost stays counted after a reload.
-  it.fails("F4-2: the spend cap ends the child, and the cost it billed stays counted after a reload", async () => {
+  it("F4-2: the spend cap ends the child, and the cost it billed stays counted after a reload", async () => {
     const usage = { prompt_tokens: 1000, completion_tokens: 500 };
     const h = await makeTurnHarness({
       turns: [subagent(), held(text("child answer", { usage })), text("parent reply")],

@@ -1,11 +1,12 @@
 import { ledgerSpent } from "./spend-ledger";
-import type { Agent } from "@earendil-works/pi-agent-core";
+import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
 import type { AgentConversation } from "./conversation";
 import type { AgentSessionLocalState } from "./session-local-state";
 import { promptRunBlockReason } from "./turn-control";
 
-export type PromptTurnRun = (agent: Agent) => Promise<void>;
+/** `waiting` are subagent reports drained for this turn once it is accepted. */
+export type PromptTurnRun = (agent: Agent, waiting: AgentMessage[]) => Promise<void>;
 
 /** Shared UX text for every stale-session guard on the prompt path. */
 export const SESSION_CHANGED_MESSAGE =
@@ -31,6 +32,8 @@ export interface AgentPromptTurnRuntimeOptions {
   onTurnStart?: () => void;
   consumeOverrides: () => void;
   notifyChange: () => void;
+  /** Reports waiting for the next prompt (send, steer, slash/command): drained once this turn is accepted. */
+  takeWaitingReports?: () => AgentMessage[];
 }
 
 /**
@@ -112,10 +115,11 @@ export class AgentPromptTurnRuntime {
         this.options.notifyChange();
         return;
       }
+      const waiting = this.options.takeWaitingReports?.() ?? [];
       try {
         this.options.errors.clearError();
         this.options.notifyChange();
-        await run(this.options.conversation.requireAgent());
+        await run(this.options.conversation.requireAgent(), waiting);
       } catch (error) {
         this.options.errors.setError(error);
       } finally {

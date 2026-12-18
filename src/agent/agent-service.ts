@@ -1,11 +1,6 @@
 import type { ApprovalRecord } from "./approval-outcomes";
 import { TFile, type App, type EventRef } from "obsidian";
-import {
-  type Agent,
-  type AgentEvent,
-  type AgentMessage,
-  type StreamFn,
-} from "@earendil-works/pi-agent-core";
+import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Skill } from "../skills/skill-prompt";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
@@ -15,7 +10,6 @@ import { activeModelId, apiKeyForProvider, type AgenticChatSettings } from "../s
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { effectiveProxy, type ProxySettings } from "../network/proxy";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
-import type { AskUserHandler } from "../tools/ask-user-tool";
 import { createDynamicProxiedFetcher } from "../mcp/fetcher";
 import { AgentObservabilityRuntime } from "../observability/agent-observability";
 import { errorMessage } from "../utils/errors";
@@ -38,7 +32,7 @@ import { AgentTurnConfiguration } from "./turn-configuration";
 import { AgentConversation } from "./conversation";
 import { AgentParentConfigurationRuntime } from "./parent-agent-configuration";
 import { AgentSessionLocalState } from "./session-local-state";
-import { AgentToolCallController, type ToolApprovalRequest, type UserApprovalChoice } from "./tool-call-controller";
+import { AgentToolCallController } from "./tool-call-controller";
 import { AgentSessionEventRecorder } from "./session-event-recorder";
 import { AgentActionAuditRecorder } from "./action-audit-log";
 import { AgentFileCheckpointRecorder } from "./file-checkpoints";
@@ -50,11 +44,13 @@ import {
   resolveInstructionCommand,
   resolveSkillCommand,
 } from "./command-dispatcher";
-import { AgentCompactionRuntime, type SummarizeFn } from "./compaction-runtime";
+import { AgentCompactionRuntime } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
 import { AgentSteeringQueue } from "./steering-queue";
-import { messageText, parseSubagentReport, SubagentReportDelivery } from "./subagent-reports";
 import { recordStoppedChild, type AgentProblem } from "./agent-problems";
+import { createReportDelivery, markSubagentReportDelivered, retainReportsForRewind } from "./report-delivery-runtime";
+import { messageText, parseSubagentReport, type SubagentReportDelivery } from "./subagent-reports";
+import type { AgentServiceOptions } from "./agent-service-options";
 import { conversationMessages, createUserMessage } from "./conversation-messages";
 import {
   AgentServiceListeners,
@@ -65,7 +61,6 @@ import { AgentStreamRuntime } from "./stream-runtime";
 import { AgentLoopGuard, DISABLED_LOOP_GUARD } from "./loop-guard";
 import { buildStopNoticeMessage, type StopNoticeModel } from "./stop-notice";
 import { AgentRuntimeResourceState } from "./runtime-resource-state";
-import type { PluginCatalog } from "../plugins/service";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import { AgentSubagentRuntime } from "./subagent-runtime";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
@@ -81,43 +76,12 @@ import {
 import { noticeOnce, tryShowNotice } from "../ui/notifications";
 import { StreamNotices } from "./stream-notices";
 export type { ToolApprovalRequest } from "./tool-call-controller";
+export type { AgentServiceOptions } from "./agent-service-options";
 
 export type { SummarizeFn } from "./compaction-runtime";
 
 /** Coalesces the vault events of one plugin install into one runtime reload. */
 const PLUGIN_RELOAD_DEBOUNCE_MS = 300;
-
-export interface AgentServiceOptions {
-  app: App;
-  getSettings: () => AgenticChatSettings;
-  /** Shared runtime posture; defaults to Safe for headless services. */
-  getMode?: () => AgentMode;
-  sessionManager: ObsidianSessionManager;
-  /** Resolve an "ask" approval gate; returns the user's decision. */
-  confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
-  /** Injected for tests; production streams through the pi-ai Models runtime. */
-  streamFn?: StreamFn;
-  /**
-   * Disable the loop guard for scripted e2e runs: the guard would soft-stop a
-   * scripted stream that repeats an identical tool batch, failing the spec
-   * with an unrelated-looking transcript divergence.
-   */
-  loopGuardDisabled?: boolean;
-  /** Injected for tests; production summarizes through the chat stream runtime. */
-  summarize?: SummarizeFn;
-  /** Injected for tests; production wraps Obsidian's `requestUrl` for the web tools. */
-  webFetch?: WebFetcher;
-  /** Injected for tests; production wraps Obsidian's `requestUrl` plus observability proxy settings. */
-  observabilityFetch?: WebFetcher;
-  /** Resolve an agent clarification question through the chat UI. */
-  askUser?: AskUserHandler;
-  /** Persist settings when runtime-managed credentials, such as MCP OAuth tokens, rotate. */
-  saveSettings?: () => void | Promise<void>;
-  /** Store large tool outputs so the transcript can reference them by id. */
-  artifactStore?: ToolArtifactStoreLike;
-  /** Shared plugin catalog: one cache for settings, the runtime, and MCP tools. */
-  pluginService?: PluginCatalog;
-}
 
 export type { ManualCompactionResult } from "./conversation-compaction";
 
@@ -166,7 +130,7 @@ export class AgentService {
   private readonly streamNotices = new StreamNotices(() => this.notifyChange());
   private readonly promptTurns: AgentPromptTurnRuntime;
   private disposal: Promise<void> | null = null;
-  /** Stopped-child records still landing in a session file, so dispose can wait for them. */
+  /** Stopped-child records and waiting reports still landing in a session file, so dispose can wait for them. */
   private readonly pendingStopRecords = new Set<Promise<void>>();
 
   private initialization: Promise<void> | null = null;
@@ -284,15 +248,15 @@ export class AgentService {
           )),
       },
     });
-    this.reports = new SubagentReportDelivery({
+    this.reports = createReportDelivery({
       getAgent: () => this.agent ?? undefined,
+      sessionManager: this.sessionManager,
+      settleSubagentUsage: (childId) => this.sessionState.settleSubagentUsage(childId),
       isDisposed: () => this.conversation.isDisposed,
       isTurnStarting: () => this.promptTurns.isInFlight(),
       startTurn: () =>
-        this.runPrompt((agent) => {
-          const messages = this.reports.takePending();
-          return messages.length > 0 ? agent.prompt(messages) : Promise.resolve();
-        }),
+        this.runPrompt((agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : Promise.resolve())),
+      trackWrite: (write) => this.trackStopRecord(write),
     });
     this.toolCalls = new AgentToolCallController({
       app: this.app,
@@ -324,14 +288,22 @@ export class AgentService {
       sessionEvents: this.sessionEvents,
       sessionState: this.sessionState,
       toolCalls: {
-        clearSessionState: () => {
+        clearSessionState: ({ rewind, messages }) => {
           this.toolCalls.clearSessionState();
+          if (rewind) {
+            // Same-session rewind: running children and their waiting reports
+            // stay; only reports whose dispatch the kept transcript dropped go.
+            retainReportsForRewind(this.reports, messages);
+            return;
+          }
           // A retained child belongs to the conversation that made it: no
           // `continue` across a session switch (its context and cost would leak).
           // Running children stop too: a child reports only into the conversation that started it.
           this.subagents.registry.clear();
-          // Reports waiting for a turn belong to the old conversation (review of #431).
+          // Waiting reports belong to the file they were saved in; restore the
+          // newly active session's own queue, never the previous one's.
           this.reports.reset();
+          this.reports.restore(this.sessionManager.pendingReports());
           // A held steer is the user's draft, not the old session's data: it goes back to the composer, unsent.
           this.steering.keepUndelivered(this.heldSteers.splice(0));
           this.steering.takeDrainedReports();
@@ -383,6 +355,7 @@ export class AgentService {
       onTurnStart: () => { this.toolCalls.beginTurn(); this.notifyChange(); },
       consumeOverrides: () => this.turns.consumeOverrides(),
       notifyChange: () => this.notifyChange(),
+      takeWaitingReports: () => this.reports.takePending(),
     });
     // External edits change a file's contents out from under the agent; drop any
     // memoized read of it so the next read serves fresh content instead of a
@@ -555,6 +528,7 @@ export class AgentService {
       messages: this.getMessages(),
       subagentUsage: this.sessionState.subagentUsage,
       problems: this.sessionManager.agentProblems(),
+      pendingReports: this.reports.pendingMessages(),
     });
   }
 
@@ -678,9 +652,8 @@ export class AgentService {
     const attached = images && images.length > 0 ? images : undefined;
     this.noticePriceUnknownCaps();
     this.reports.resume();
-    await this.runPrompt((agent) => {
+    await this.runPrompt((agent, waiting) => {
       // Reports that waited (a Stop drained them) go ahead of the user's message.
-      const waiting = this.reports.takePending();
       onAccepted?.();
       return waiting.length > 0
         ? agent.prompt([...waiting, createUserMessage(trimmed, attached)])
@@ -694,7 +667,10 @@ export class AgentService {
    * reply, so a retry re-runs the turn instead of sending the prompt twice.
    */
   async continueTurn(expectedSessionToken?: number): Promise<void> {
-    await this.runPrompt((agent) => agent.continue(), expectedSessionToken);
+    await this.runPrompt(
+      (agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : agent.continue()),
+      expectedSessionToken,
+    );
   }
 
   /**
@@ -740,11 +716,13 @@ export class AgentService {
 
     const message = createUserMessage(text, attached);
     this.reports.resume();
+    const waiting = this.reports.takePending();
     // The model will hold this text: a note in it counts as sent at once (U4).
     this.queuedTexts.push(text);
     this.sessionState.clearError();
     // Steering is user input too: user-provided info ends any running streak.
     this.resetTurnGuards();
+    for (const report of waiting) agent.steer(report);
     agent.steer(message);
     onAccepted?.();
     this.notifyChange();
@@ -932,16 +910,19 @@ export class AgentService {
     // A fresh prompt starts a new epoch: the identical-batch streak of a
     // previous user turn does not carry into this one.
     this.resetTurnGuards();
+    // The session this turn belongs to: work drained after a swap is saved in
+    // this session's file, never delivered into the next one (A04-M4).
+    const sessionPath = this.sessionManager.getActiveSessionPath();
     // Whether the turn really ran: a blocked preflight or a turn already starting
     // returns without calling `run`, and must not start a report turn (no loop).
     let ran = false;
     try {
       await this.promptTurns.run(
-        this.steering.settling((agent) => {
+        this.steering.settling((agent, waiting) => {
           ran = true;
           // Held steers ride as follow-ups: pi reads them when the turn would end, even after a text-only reply.
           for (const message of this.heldSteers.splice(0)) agent.followUp(message);
-          return run(agent);
+          return run(agent, waiting);
         }),
         expectedSessionToken,
       );
@@ -953,8 +934,8 @@ export class AgentService {
         this.notifyChange();
       }
       // A report steered in after the last poll did not reach the model: it waits again.
-      this.reports.keepDrained(this.steering.takeDrainedReports(), { startsTurn: true });
-      this.reports.afterTurn(ran);
+      this.reports.keepDrained(this.steering.takeDrainedReports(), { startsTurn: true, sessionPath });
+      this.reports.afterTurn(ran, sessionPath);
     }
   }
 
@@ -1002,6 +983,9 @@ export class AgentService {
       refreshActiveSessionInfo: () => this.conversation.refreshInfoIfActive(),
       notifyChange: () => this.notifyChange(),
     });
+    // The report is in the transcript now: close its waiting entry so a later
+    // load (even after compaction folds the report) never delivers it twice.
+    if (event.type === "message_end") await markSubagentReportDelivered(this.sessionManager, event.message);
   }
 
   /** Add one model call's cost to the plugin-wide ledger (all tabs share it) and save it. */
@@ -1089,7 +1073,14 @@ export class AgentService {
       this.setError(plan.message);
       return;
     }
-    await this.runPrompt((agent) => agent.prompt(plan.prompt));
+    // A slash command or `#` instruction is a user prompt too: it takes the
+    // reports waiting for the next prompt (A07-M6) and resumes after Stop.
+    this.reports.resume();
+    await this.runPrompt((agent, waiting) =>
+      waiting.length > 0
+        ? agent.prompt([...waiting, createUserMessage(plan.prompt)])
+        : agent.prompt(plan.prompt),
+    );
   }
 
   private setError(message: string): void {

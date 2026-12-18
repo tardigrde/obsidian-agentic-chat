@@ -19,6 +19,10 @@ function manager(): { sm: ObsidianSessionManager; adapter: MemoryAdapter } {
   return { sm, adapter };
 }
 
+function reopen(adapter: MemoryAdapter): ObsidianSessionManager {
+  return new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+}
+
 describe("ObsidianSessionManager.renameSession", () => {
   it("renames the active session in memory", async () => {
     const { sm } = manager();
@@ -174,7 +178,79 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     expect(texts).toEqual(["fresh"]);
   });
 
+  it("saves, dedupes, delivers, and reloads a waiting subagent report", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const report = subagentReport("sa-1", "call-1", "child findings");
+    await expect(sm.appendPendingReportTo(info.path, report)).resolves.not.toBe("");
+    // Same run key: no second entry.
+    expect(await sm.appendPendingReportTo(info.path, report)).toBe("");
+    expect(sm.pendingReports()).toEqual([report]);
+
+    const reloaded = reopen(adapter);
+    await reloaded.loadSession(info.path);
+    expect(reloaded.pendingReports()).toEqual([report]);
+    expect(JSON.stringify(reloaded.buildSessionContext().messages)).not.toContain("child findings");
+
+    await sm.markPendingReportDelivered(report);
+    expect(sm.pendingReports()).toEqual([]);
+    expect(parseSessionEntries(adapter.files.get(info.path) ?? "").some((entry) => entry.type === "pending_report_done")).toBe(true);
+    const after = reopen(adapter);
+    await after.loadSession(info.path);
+    expect(after.pendingReports()).toEqual([]);
+  });
+
+  it("ignores a waiting report bound to a different session id", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const report = subagentReport("sa-1", "call-1", "findings");
+    await sm.appendPendingReportTo(info.path, report);
+    const content = (adapter.files.get(info.path) ?? "").replace(/"sessionId":"[^"]+"/, '"sessionId":"other-session"');
+    adapter.files.set(info.path, content);
+    const other = reopen(adapter);
+    await other.loadSession(info.path);
+    expect(other.pendingReports()).toEqual([]);
+  });
+
+  it("a rewind keeps a waiting report whose dispatch stays and drops one whose dispatch goes", async () => {
+    const { sm } = manager();
+    await sm.createSession(DEFAULTS);
+    const dispatch: AgentMessage[] = [
+      userMessage("map the vault"),
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "map" } }],
+        stopReason: "toolUse",
+      } as unknown as AgentMessage,
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "subagent",
+        content: [{ type: "text", text: "Started subagent sa-1" }],
+        isError: false,
+      } as unknown as AgentMessage,
+    ];
+    for (const message of dispatch) await sm.appendMessage(message);
+    const kept = subagentReport("sa-1", "call-1", "kept findings");
+    const dropped = subagentReport("sa-2", "call-2", "dropped findings");
+    await sm.appendPendingReportTo(sm.getActiveSessionInfo().path, kept);
+    await sm.appendPendingReportTo(sm.getActiveSessionInfo().path, dropped);
+
+    // Keep the dispatch: the sa-1 report stays; sa-2 had no dispatch in the transcript and stays logically pending? It still belongs to the old branch.
+    await sm.rewriteMessages(dispatch);
+    expect(sm.pendingReports().map((message) => JSON.stringify(message))).toEqual([expect.stringContaining("kept findings")]);
+
+    // Drop the dispatch: the waiting report goes with the turn it belonged to.
+    await sm.rewriteMessages([dispatch[0]]);
+    expect(sm.pendingReports()).toEqual([]);
+  });
 });
+
+function subagentReport(childId: string, toolCallId: string, text: string): AgentMessage {
+  return userMessage(
+    `<subagent_report id="${childId}" agent="explorer" status="done" call="${toolCallId}">\n${text}\n</subagent_report>`,
+  );
+}
 
 describe("session format version", () => {
   it("lists a newer session but refuses to load it, leaving the file untouched", async () => {

@@ -1,5 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
+import { isSummaryMessage } from "./compaction";
+import { parseSubagentReport } from "./subagent-reports";
 
 /** A flattened tool result, keyed elsewhere by its tool-call id. */
 export interface ToolResultLite {
@@ -149,8 +151,11 @@ export function lastUserTurn(messages: AgentMessage[]): LastUserTurn | undefined
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (message.role !== "user") continue;
+    // Ask again re-runs the last real user prompt: a subagent report and a
+    // compaction summary are user-role messages, but not something the user sent.
+    if (isSummaryMessage(message)) continue;
     const text = messageText(message);
-    if (!text.trim()) continue;
+    if (!text.trim() || parseSubagentReport(text)) continue;
     const images: ImageContent[] = contentBlocks(message)
       .filter((block) => block.type === "image")
       .map((block) => ({

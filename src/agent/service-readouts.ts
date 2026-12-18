@@ -1,7 +1,7 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import type { AgenticChatSettings } from "../settings-schema";
-import { sumSessionUsage } from "./session-usage";
+import { sumSessionUsage, sumSubagentResultUsage } from "./session-usage";
 import { stoppedChildrenUsage, type AgentProblem } from "./agent-problems";
 import { addUsage } from "./usage";
 import {
@@ -27,7 +27,11 @@ type AgentContextReadoutInput = Pick<
   AgentServiceReadoutInput,
   "messages" | "model" | "settings" | "systemPrompt" | "tools"
 > & { parts?: ContextLoadParts };
-type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" | "subagentUsage"> & { problems?: readonly AgentProblem[] };
+type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" | "subagentUsage"> & {
+  problems?: readonly AgentProblem[];
+  /** Reports waiting in the session queue: their spend counts before they enter the transcript (G7). */
+  pendingReports?: readonly AgentMessage[];
+};
 export function agentContextReadout(
   input: AgentContextReadoutInput,
   counter?: ContextOverheadCounter,
@@ -61,8 +65,11 @@ export function hasCountedCostForModel(messages: readonly AgentMessage[], model:
 
 export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
   const total = sumSessionUsage(input.messages, input.subagentUsage);
-  // A stopped child's spend, recorded in the session until its report lands (#578 SC-4).
-  if (input.problems) addUsage(total, stoppedChildrenUsage(input.problems, input.messages));
+  const pending = input.pendingReports ?? [];
+  addUsage(total, sumSubagentResultUsage(pending).usage);
+  // A stopped child's spend counts from its waiting report while that report
+  // waits, so its problem record must not count it too (#578 SC-4, G7).
+  if (input.problems) addUsage(total, stoppedChildrenUsage(input.problems, [...input.messages, ...pending]));
   return total;
 }
 

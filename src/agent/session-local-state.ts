@@ -61,7 +61,14 @@ export class AgentSessionLocalState {
   }
 
   reset(): void {
+    this.resetTranscriptState();
+    // Running children are kept across a same-session rewind, so their live
+    // spend stays counted too; a session swap clears it.
     this.childUsage.clear();
+  }
+
+  /** Clear transcript-derived state but keep usage of children still running (a rewind). */
+  resetTranscriptState(): void {
     this.readMemo.clear();
     this.writePreviews.clear();
     this.errorMessage = undefined;
