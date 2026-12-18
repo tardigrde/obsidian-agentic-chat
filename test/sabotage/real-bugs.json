@@ -1651,8 +1651,8 @@
     "claim": "NONE",
     "bug": "A finished subagent report that waits for the next prompt is not saved in the session file, so a reload loses the findings and the child's spend (A02-M5, A07-M3).",
     "path": "src/agent/subagent-reports.ts",
-    "old": "    if (!entry.persisted) this.persistEntry(entry);\n",
-    "new": "    if (false && !entry.persisted) this.persistEntry(entry);\n",
+    "old": "    if (entry.persisted) this.options.onPending?.(message);\n    else this.persistEntry(entry);\n",
+    "new": "    if (entry.persisted) this.options.onPending?.(message);\n    else if (false) this.persistEntry(entry);\n",
     "fix": "G7 pending reports (A02-M5)"
   },
   {
@@ -1669,7 +1669,7 @@
     "claim": "NONE",
     "bug": "A slash command or # instruction runs without taking a report waiting after Stop (A07-M6).",
     "path": "src/agent/agent-service.ts",
-    "old": "    await this.runPrompt((agent, waiting) =>\n      waiting.length > 0\n        ? agent.prompt([...waiting, createUserMessage(plan.prompt)])\n        : agent.prompt(plan.prompt),\n    );\n",
+    "old": "    await this.runPrompt((agent, waiting) => {\n      this.reports.resume();\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    });\n",
     "new": "    await this.runPrompt((agent) => agent.prompt(plan.prompt));\n",
     "fix": "G7 pending reports (A07-M6)"
   },
@@ -1879,5 +1879,68 @@
     "old": "    try {\n      await this.options.audit.record(event);\n      return undefined;\n    } catch (error) {\n      // The caller decides: a failed start stops before spending; a failed end still returns the result.\n      return errorMessage(error);\n    }\n",
     "new": "    try {\n      await this.options.audit.record(event);\n      return undefined;\n    } catch {\n      return undefined;\n    }\n",
     "fix": "6853a8fd (A06-M14)"
+  },
+  {
+    "id": "COMMAND-pause-resume-before-accept",
+    "claim": "NONE",
+    "bug": "A slash command blocked by preflight lifts the post-Stop report pause before any turn is accepted, so a later child report starts a turn (A07-M6 follow-up).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    await this.runPrompt((agent, waiting) => {\n      this.reports.resume();\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    });\n",
+    "new": "    this.reports.resume();\n    await this.runPrompt((agent, waiting) => {\n      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);\n    });\n",
+    "fix": "b29d88c9 (review notes)"
+  },
+  {
+    "id": "PENDING-malformed-message-blocks-load",
+    "claim": "NONE",
+    "bug": "A stored pending_report with a malformed message shape throws during session restore and blocks loading an otherwise readable session (A02-M5 follow-up).",
+    "path": "src/session/pending-reports.ts",
+    "old": "  if (!message || typeof message !== \"object\" || (message as { role?: unknown }).role !== \"user\") return null;\n",
+    "new": "  if ((message as { role?: unknown }).role !== \"user\") return null;\n",
+    "fix": "b29d88c9 (review notes)"
+  },
+  {
+    "id": "PENDING-save-not-retried",
+    "claim": "NONE",
+    "bug": "A failed waiting-report append is not retried, so live spend is settled before the report is durable and a reload can lose it (A02-M5 follow-up).",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "  return attempt().catch(attempt);\n",
+    "new": "  return attempt();\n",
+    "fix": "b29d88c9 (review notes)"
+  },
+  {
+    "id": "PENDING-rewind-drops-preserved-dispatch",
+    "claim": "NONE",
+    "bug": "A rewind after compaction reads kept child runs only from the new messages, dropping a waiting report whose dispatch survives in the preserved prefix (A04-M4 follow-up).",
+    "path": "src/session/session-manager.ts",
+    "old": "    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...messages, ...preservedMessages]);\n",
+    "new": "    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, messages);\n",
+    "fix": "b29d88c9 (review notes)"
+  },
+  {
+    "id": "APPROVAL-folder-hidden-files-uncounted",
+    "claim": "NONE",
+    "bug": "A folder delete preview counts only indexed children, so hidden files and disk-only children are omitted or show 0 items (A02-M2 follow-up).",
+    "path": "src/vault/delete-guard.ts",
+    "old": "  const pending = [targetPath];\n",
+    "new": "  const pending: string[] = [];\n",
+    "fix": "b29d88c9 (review notes)"
+  },
+  {
+    "id": "APPROVAL-dot-folder-preview-dropped",
+    "claim": "NONE",
+    "bug": "The delete preview requires an indexed TFolder, so deleting an unindexed dot-folder renders a file diff instead of its item count (A02-M2 follow-up).",
+    "path": "src/vault/delete-guard.ts",
+    "old": "  if (!entry) {\n",
+    "new": "  if (false) {\n",
+    "fix": "b29d88c9 (review notes)"
+  },
+  {
+    "id": "COMPACT-start-audit-still-spends",
+    "claim": "NONE",
+    "bug": "A failed /compact start audit is swallowed and compaction proceeds to pay for a summary call before the unwritable session fails (A06-M14 follow-up).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (startAuditError !== undefined) {\n      return {\n        compacted: false,\n        message: `Nothing compacted. The compaction audit could not be saved: ${startAuditError}`,\n      };\n    }\n",
+    "new": "",
+    "fix": "b29d88c9 (review notes)"
   }
 ]
