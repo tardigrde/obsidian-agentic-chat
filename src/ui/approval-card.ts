@@ -1,4 +1,4 @@
-import { setIcon, TFile, type App } from "obsidian";
+import { setIcon, TFile, TFolder, type App } from "obsidian";
 import type { ToolApprovalRequest } from "../agent/agent-service";
 import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../agent/tool-call-controller";
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
@@ -129,6 +129,7 @@ export class ApprovalCard {
       attr: { placeholder: "Optional reason sent to the agent", rows: "2", "aria-label": "Reason for denying" },
     });
     this.reasonInput.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.repeat) return;
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         event.stopPropagation();
@@ -182,7 +183,7 @@ export class ApprovalCard {
   }
 
   private onKey(event: KeyboardEvent): void {
-    if (this.settled || event.isComposing) return;
+    if (this.settled || event.isComposing || event.repeat) return;
     const target = event.target as HTMLElement | null;
     const inField = !!target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT");
     // A button or the "Show SKILL.md" summary keeps its own Enter (activate / toggle);
@@ -264,15 +265,13 @@ export class ApprovalCard {
   private async renderPreview(container: HTMLElement): Promise<void> {
     const rawPath = (this.request.args as { path?: unknown })?.path;
     const path = typeof rawPath === "string" ? rawPath : "";
+    const target = path ? findVaultEntry(this.app, normalizeVaultPath(path)) : null;
     let current: string | null = null;
-    if (path && approvalPreviewNeedsContent(this.request.toolName)) {
-      const file = findVaultEntry(this.app, normalizeVaultPath(path));
-      if (file instanceof TFile) {
-        try {
-          current = await this.app.vault.cachedRead(file);
-        } catch {
-          current = null;
-        }
+    if (target instanceof TFile && approvalPreviewNeedsContent(this.request.toolName)) {
+      try {
+        current = await this.app.vault.cachedRead(target);
+      } catch {
+        current = null;
       }
     }
     if (this.settled) return;
@@ -281,16 +280,25 @@ export class ApprovalCard {
     container.empty();
     // A concrete preview says what happens, so the generic tool description goes.
     this.descEl?.remove();
-    this.renderPreviewBody(container, preview);
+    this.renderPreviewBody(container, preview, target instanceof TFolder ? target : null);
   }
 
-  private renderPreviewBody(container: HTMLElement, preview: EditPreview): void {
+  private renderPreviewBody(container: HTMLElement, preview: EditPreview, folder: TFolder | null): void {
     if (preview.kind === "rename") {
       this.setTitle("Rename", preview.from, ` → ${preview.to}`);
       return;
     }
     if (preview.kind === "delete") {
       this.setTitle("Move", preview.path, " to trash");
+      if (folder) {
+        const items = countFolderItems(folder);
+        const recursive = (this.request.args as { recursive?: unknown } | null)?.recursive === true;
+        container.createEl("p", {
+          cls: "agentic-chat-approval-summary",
+          text: `${items} item${items === 1 ? "" : "s"}${recursive ? " · recursive" : ""}`,
+        });
+        return;
+      }
       this.renderDiff(container, preview.content, "");
       return;
     }
@@ -423,15 +431,21 @@ export function sectionAbove(content: string, changedText: string | undefined): 
 
 type EditPreviewEdit = NonNullable<Extract<EditPreview, { kind: "diff" }>["edits"]>[number];
 
-function previewArgs(args: unknown): string {
-  let text: string;
-  try {
-    text = JSON.stringify(args, null, 2);
-  } catch {
-    text = String(args);
+function countFolderItems(folder: TFolder): number {
+  let count = 0;
+  for (const child of folder.children) {
+    count += 1;
+    if (child instanceof TFolder) count += countFolderItems(child);
   }
-  text ??= "(no arguments)";
-  return text.length > 2_000 ? `${text.slice(0, 2_000)}\n…` : text;
+  return count;
+}
+
+function previewArgs(args: unknown): string {
+  try {
+    return JSON.stringify(args, null, 2) ?? "(no arguments)";
+  } catch {
+    return String(args);
+  }
 }
 
 /** Render approval diff lines with their own scoped class. */

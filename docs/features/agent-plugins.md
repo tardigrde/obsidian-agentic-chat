@@ -35,7 +35,7 @@ A plugin with only `mcp.json` is valid (MCP-only is allowed), and so is one with
 **Advanced tab > Agent plugins > Install plugin…** imports from a GitHub URL, an archive, or a vault folder (desktop only); see [Installing agent plugins](../guide/install.md#installing-agent-plugins).
 
 - The importer converts Claude, Codex, and Copilot or VS Code packages to Agent Plugins 1.0: skills are copied whole, `mcpServers` becomes `mcp.json`, and unsupported fields are dropped with warnings.
-- Imported packages show their source (`Source:`, for example `github:user/repo`). **Remove** on the Advanced tab deletes the package and its MCP servers.
+- Imported packages show their source (`Source:`, for example `github:user/repo`). **Remove** on the Advanced tab asks first, then deletes the package and its MCP servers.
 - Importing over an existing name updates it in place; a disabled package stays disabled.
 - Marketplace catalogs (`marketplace.json`) are a pick list: `./`-relative entries install; other entries are listed but not fetched.
 
