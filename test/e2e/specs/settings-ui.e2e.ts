@@ -774,6 +774,7 @@ describe("agentic-chat settings UI", function () {
         const existing = app.vault.getAbstractFileByPath(target);
         if (existing) await app.vault.delete(existing, true);
       }, folder);
+      await openAgenticChatSettings();
     }
   });
 

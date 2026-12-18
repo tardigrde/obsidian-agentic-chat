@@ -383,21 +383,24 @@ describe("agentic-chat deterministic approvals", function () {
   it("shows the whole argument list of a long non-preview call", async function () {
     await turns([
       tool(
-        "download_file",
-        { url: `https://example.com/${"a".repeat(2_200)}`, path: LONG_ARGS_PATH },
+        "set_properties",
+        {
+          path: LONG_ARGS_PATH,
+          properties: { long: "a".repeat(2_500), last: "LATER_ARGUMENT_VISIBLE" },
+        },
         { id: "e2e-long-args" },
       ),
-      text("This turn stops before the download."),
+      text("This turn stops before the property update."),
     ]);
     await askForEveryChange();
-    await sendPrompt("scripted download with a long URL");
+    await sendPrompt("scripted set properties with long arguments");
     await waitForApproval();
     await expectUserSees('[data-ac="approval"] .agentic-chat-approval-args');
     const argsText = await browser.execute(
       () => document.querySelector('[data-ac="approval"] .agentic-chat-approval-args')?.textContent ?? "",
     );
-    expect(argsText).toContain(LONG_ARGS_PATH);
-    expect(argsText.length).toBeGreaterThan(2_200);
+    expect(argsText).toContain("LATER_ARGUMENT_VISIBLE");
+    expect(argsText.length).toBeGreaterThan(2_500);
     await $('[data-ac="stop"]').click();
     await $(PENDING_APPROVAL).waitForExist({ reverse: true, timeout: 5_000 });
     await waitForIdle();
