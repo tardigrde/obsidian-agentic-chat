@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { App } from "obsidian";
 import { attempt } from "../support/attempt";
 import { buildSkillInvocation, resolveSkillResourcePath } from "../../../src/skills/skills";
+import { createSkillTool } from "../../../src/tools/skill-tool";
 import { parseCommandArgs } from "../../../src/skills/command-args";
 import { slugifyPluginName, validatePluginName } from "../../../src/plugins/manifest";
 import { stepRowParts, summarizeSteps } from "../../../src/ui/activity-summary";
@@ -20,6 +22,19 @@ describe("M12: a vault folder starting with ( is not built-in", () => {
     const resolved = attempt(() => resolveSkillResourcePath(skill, "references/api.md"));
     expect(resolved.error).toBeUndefined();
     expect(resolved.value).toBe("(Agent Plugins)/my-skills/foo/references/api.md");
+  });
+
+  it.fails("A07-M12: keeps the source file hint for a skill under a ( folder", async () => {
+    const skill: Skill = {
+      name: "foo",
+      description: "d",
+      content: "c",
+      filePath: "(Agent Plugins)/my-skills/foo/SKILL.md",
+    };
+    const tool = createSkillTool({ vault: {} } as unknown as App, [skill]);
+    const result = await tool.execute("call-1", { action: "read", name: "foo" });
+    const text = result.content.find((c) => c.type === "text")?.text ?? "";
+    expect(text).toContain("Source file: (Agent Plugins)/my-skills/foo/SKILL.md");
   });
 });
 
