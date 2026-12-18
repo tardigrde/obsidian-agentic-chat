@@ -408,12 +408,8 @@ function persistWithRetry(
   message: AgentMessage,
   sessionPath: string,
 ): Promise<void> {
-  const attempt = (): Promise<void> => {
-    try {
-      return Promise.resolve(persist(message, sessionPath));
-    } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-    }
+  const attempt = async (): Promise<void> => {
+    await persist(message, sessionPath);
   };
   return attempt().catch(attempt);
 }
