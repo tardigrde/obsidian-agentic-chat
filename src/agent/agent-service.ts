@@ -1073,12 +1073,10 @@ export class AgentService {
     }
     // A slash command or `#` instruction is a user prompt too: it takes the
     // reports waiting for the next prompt (A07-M6) and resumes after Stop.
-    this.reports.resume();
-    await this.runPrompt((agent, waiting) =>
-      waiting.length > 0
-        ? agent.prompt([...waiting, createUserMessage(plan.prompt)])
-        : agent.prompt(plan.prompt),
-    );
+    await this.runPrompt((agent, waiting) => {
+      this.reports.resume();
+      return waiting.length > 0 ? agent.prompt([...waiting, createUserMessage(plan.prompt)]) : agent.prompt(plan.prompt);
+    });
   }
 
   private setError(message: string): void {

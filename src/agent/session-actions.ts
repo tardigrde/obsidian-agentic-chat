@@ -324,7 +324,11 @@ export class AgentSessionActions {
       });
       setPhase("activating");
       this.options.activation.detachAgent();
-      await this.options.activation.activate(snapshot.messages, { reloadResources: false, mode: "rewind" });
+      await this.options.activation.activate(snapshot.messages, {
+        reloadResources: false,
+        mode: "rewind",
+        retainedMessages: snapshot.retainedMessages,
+      });
       this.options.notifyChange();
       return committed;
     });

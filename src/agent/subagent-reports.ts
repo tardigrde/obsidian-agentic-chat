@@ -123,11 +123,17 @@ export function parseSubagentReport(text: string): ParsedSubagentReport | null {
   };
 }
 
-export function messageText(message: AgentMessage): string {
-  if (message.role !== "user") return "";
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .filter((part): part is { type: "text"; text: string } => part.type === "text")
+export function messageText(message: unknown): string {
+  if (!message || typeof message !== "object") return "";
+  const { role, content } = message as { role?: unknown; content?: unknown };
+  if (role !== "user") return "";
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(
+      (part): part is { type: "text"; text: string } =>
+        !!part && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string",
+    )
     .map((part) => part.text)
     .join("");
 }
@@ -288,7 +294,7 @@ export class SubagentReportDelivery {
 
   /** The waiting reports (for session usage while a report waits to be delivered). */
   pendingMessages(): AgentMessage[] {
-    return this.pending.map((entry) => entry.message);
+    return this.pending.filter((entry) => entry.persisted).map((entry) => entry.message);
   }
 
   get pendingCount(): number {
@@ -334,8 +340,8 @@ export class SubagentReportDelivery {
       persisted: !this.options.persistPending || sessionPath === null,
     };
     this.pending.push(entry);
-    this.options.onPending?.(message);
-    if (!entry.persisted) this.persistEntry(entry);
+    if (entry.persisted) this.options.onPending?.(message);
+    else this.persistEntry(entry);
   }
 
   /**
@@ -362,17 +368,20 @@ export class SubagentReportDelivery {
 
   private persist(message: AgentMessage, sessionPath: string | null): void {
     if (!this.options.persistPending || sessionPath === null) return;
-    void Promise.resolve(this.options.persistPending(message, sessionPath)).catch((error: unknown) => {
+    const persist = this.options.persistPending;
+    void persistWithRetry(persist, message, sessionPath).catch((error: unknown) => {
       console.warn("Agentic Chat: could not save a waiting subagent report.", error);
     });
   }
 
   private persistEntry(entry: PendingReport): void {
     if (!this.options.persistPending || entry.sessionPath === null) return;
+    const persist = this.options.persistPending;
     const sessionPath = entry.sessionPath;
-    void Promise.resolve(this.options.persistPending(entry.message, sessionPath)).then(
+    void persistWithRetry(persist, entry.message, sessionPath).then(
       () => {
         entry.persisted = true;
+        this.options.onPending?.(entry.message);
       },
       (error: unknown) => {
         console.warn("Agentic Chat: could not save a waiting subagent report.", error);
@@ -391,6 +400,18 @@ export class SubagentReportDelivery {
       console.warn("Agentic Chat: could not start a turn for a subagent report.", error);
     });
   }
+}
+
+/** Save a waiting report once, retrying a failed append once before giving up. */
+function persistWithRetry(
+  persist: (message: AgentMessage, sessionPath: string) => Promise<void>,
+  message: AgentMessage,
+  sessionPath: string,
+): Promise<void> {
+  const attempt = async (): Promise<void> => {
+    await persist(message, sessionPath);
+  };
+  return attempt().catch(attempt);
 }
 
 /** The row status a report settles (live or replayed): what `SubagentChildView` draws. */
