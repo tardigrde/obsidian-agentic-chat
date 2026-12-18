@@ -153,7 +153,9 @@ export function workerCount(env = process.env) {
 /** Vitest arguments for one scratch run: only tests related to `relatedPath`, or the full unit+ui suite. */
 export function suiteArgs(relatedPath, out) {
   const flags = ["--config", "config/vitest.config.ts", "--project", "unit", "--project", "ui", "--bail=1", "--reporter=json", `--outputFile=${out}`];
-  return relatedPath ? ["related", relatedPath, "--run", ...flags] : ["run", ...flags];
+  // Four scratch workers at most: two vitest workers each keeps the CPU at 8,
+  // instead of 4 x 7 workers thrashing on large related test sets.
+  return relatedPath ? ["related", relatedPath, "--run", "--maxWorkers=2", ...flags] : ["run", ...flags];
 }
 
 /** Every git call of the runner. */

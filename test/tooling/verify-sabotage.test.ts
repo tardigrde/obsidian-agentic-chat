@@ -99,6 +99,7 @@ describe("sabotage outcome", () => {
     const related = suiteArgs("src/a.ts", "/tmp/report.json");
     expect(related.slice(0, 3)).toEqual(["related", "src/a.ts", "--run"]);
     expect(related).toContain("--bail=1");
+    expect(related).toContain("--maxWorkers=2");
     expect(related).toContain("--outputFile=/tmp/report.json");
     expect(suiteArgs(null, "/tmp/report.json").slice(0, 2)).toEqual(["run", "--config"]);
     // A valid report with no test file is an empty related set; a load failure is a broken sabotage, not a fallback.
