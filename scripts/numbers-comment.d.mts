@@ -22,4 +22,5 @@ export function upsertComment(input: {
   pr: string | number;
   body: string;
   run?: (args: string[], input?: string) => string;
+  comments?: unknown[];
 }): { action: string; id?: number };

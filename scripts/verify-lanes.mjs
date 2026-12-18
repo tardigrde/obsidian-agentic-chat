@@ -88,6 +88,7 @@ export function staticSteps() {
     step("e2e typecheck", NODE, [TSC7, "-p", "config/tsconfig.e2e.json", "--noEmit"]),
     step("scripts typecheck", NODE, [TSC7, "-p", "config/tsconfig.eslint.json", "--noEmit"]),
     step("lint", bin("eslint"), ["-c", "config/eslint.config.mjs", "."]),
+    step("sonar", NODE, ["scripts/check-sonar.mjs"]),
     step("lint:obsidian", bin("eslint"), ["-c", "config/eslint.obsidian.mjs", "--max-warnings", "0", "src"]),
     step("knip", bin("knip"), ["--no-progress", "--config", "config/knip.json"]),
     step("feature map", NODE, ["scripts/check-feature-map.mjs"]),

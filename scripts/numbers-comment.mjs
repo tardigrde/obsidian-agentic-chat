@@ -179,12 +179,14 @@ export function isHeadCurrent({ repo, pr, sha, run = gh }) {
   return head === sha;
 }
 
+function readComments(run, repo, pr) {
+  return JSON.parse(run(["api", "--paginate", "--slurp", `repos/${repo}/issues/${pr}/comments`]) || "[]").flat();
+}
+
 /** Update the sticky comment, or create it. */
-export function upsertComment({ repo, pr, body, run = gh }) {
-  const comments = JSON.parse(
-    run(["api", "--paginate", "--slurp", `repos/${repo}/issues/${pr}/comments`]) || "[]",
-  ).flat();
-  const existing = comments.find(isNumbersComment);
+export function upsertComment({ repo, pr, body, run = gh, comments }) {
+  const list = comments ?? readComments(run, repo, pr);
+  const existing = list.find(isNumbersComment);
   const payload = JSON.stringify({ body });
   if (existing) {
     run(["api", "--method", "PATCH", `repos/${repo}/issues/comments/${existing.id}`, "--input", "-"], payload);
@@ -219,11 +221,14 @@ export function renderFromDir(dir, env = process.env) {
   });
 }
 
-/** Write the comment unless the PR head moved on since this run started. */
+/** Write the comment unless the PR head moved on, or the rendered numbers did not change. */
 export function publish({ dir, env = process.env, run = gh }) {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: pr, HEAD_SHA: sha } = env;
   if (!isHeadCurrent({ repo, pr, sha, run })) return { action: "skipped" };
-  return upsertComment({ repo, pr, body: renderFromDir(dir, env), run });
+  const comments = readComments(run, repo, pr);
+  const body = renderFromDir(dir, env);
+  if (comments.find(isNumbersComment)?.body === body) return { action: "unchanged" };
+  return upsertComment({ repo, pr, body, run, comments });
 }
 
 function main() {
@@ -233,11 +238,9 @@ function main() {
     return;
   }
   const outcome = publish({ dir });
-  console.log(
-    outcome.action === "skipped"
-      ? "numbers: skipped, the PR head moved on; a newer run writes the numbers"
-      : `numbers: comment ${outcome.action}`,
-  );
+  if (outcome.action === "skipped") console.log("numbers: skipped, the PR head moved on; a newer run writes the numbers");
+  else if (outcome.action === "unchanged") console.log("numbers: skipped, the rendered numbers did not change");
+  else console.log(`numbers: comment ${outcome.action}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

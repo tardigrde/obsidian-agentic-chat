@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- CLI prints the control line, each entry result and the summary. */
 /**
  * Sabotage: the measure of test trust (owner decision 2026-12-07).
  *
@@ -6,9 +7,14 @@
  *
  * The corpus in `test/sabotage/*.json` lists realistic bugs: one exact text
  * replacement in one `src/` file each. For every entry the runner applies the
- * bug in a scratch copy of the working tree, runs the unit suite, and records
- * whether a test failed ("caught") or not ("survived"). A failure that is only a
- * file that cannot load is "broken": the sabotage itself is wrong.
+ * bug in a scratch copy of the working tree, runs the tests related to that file
+ * (`vitest related`, with bail on first failure), and records whether a test
+ * failed ("caught") or not ("survived"). A failure that is only a file that
+ * cannot load is "broken": the sabotage itself is wrong. An entry whose related
+ * test set is empty falls back to the full unit suite and says so.
+ *
+ * Entries run in parallel, each worker in its own scratch copy. A control run
+ * first proves the full suite is green without any bug.
  *
  * Gate: an entry the baseline (`test/sabotage/baseline.json`) lists as caught
  * must stay caught, and every anchor must still match exactly once. A drop or a
@@ -18,7 +24,7 @@
  * on today's code. `--fixes` runs only those, and the report line prints the
  * real-bug rate apart from the invented one (testing v2, V1).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -30,6 +36,7 @@ export const BASELINE_FILE = path.join(CORPUS_DIR, "baseline.json");
 /** This file's own test reads the corpus anchors, so every sabotage would "fail" it: never run it here. */
 export const SELF_TEST = "test/tooling/verify-sabotage.test.ts";
 const ID = /^[A-Z][A-Z0-9]*(-[a-z0-9]+)+$/;
+const ENTRY_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** Every entry of every corpus file, with the file it came from. */
 export function loadCorpus(dir = CORPUS_DIR) {
@@ -99,6 +106,11 @@ export function failingTests(report) {
   return names;
 }
 
+/** A valid report that ran no test file: the related test set is empty, so run the full suite. */
+export function emptyRelatedSet(report) {
+  return Boolean(report) && Array.isArray(report.testResults) && report.testResults.length === 0;
+}
+
 /** Entries the baseline caught that now survive (or break): the gate. */
 export function compareBaseline(results, baseline) {
   const caughtBefore = new Set(baseline?.caught ?? []);
@@ -130,6 +142,32 @@ export function selectFixes(entries) {
   return entries.filter((entry) => typeof entry.fix === "string");
 }
 
+function cpuCount() {
+  return typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+}
+
+/** How many scratch workers run at once (SABOTAGE_WORKERS overrides, default 4 at most). */
+export function workerCount(env = process.env) {
+  const explicit = Number(env.SABOTAGE_WORKERS);
+  if (Number.isInteger(explicit) && explicit > 0) return explicit;
+  return Math.max(1, Math.min(4, Math.floor(cpuCount() / 2)));
+}
+
+/** Vitest arguments for one scratch run: only tests related to `relatedPath`, or the full unit+ui suite. */
+export function suiteArgs(relatedPath, out, maxWorkers) {
+  const flags = ["--config", "config/vitest.config.ts", "--project", "unit", "--project", "ui", "--bail=1", "--reporter=json", `--outputFile=${out}`];
+  if (!relatedPath) return ["run", ...flags];
+  // With one scratch worker let vitest use all cores; with several, split the
+  // cores instead of spawning 7 workers in each copy.
+  return [
+    "related",
+    relatedPath,
+    "--run",
+    ...(maxWorkers ? [`--maxWorkers=${maxWorkers}`] : []),
+    ...flags,
+  ];
+}
+
 /** Every git call of the runner. */
 function gitRun(args, cwd) {
   return spawnSync("git", args, { cwd, encoding: "utf8" }); // NOSONAR:S4036 -- git is the repository tool, resolved from PATH like the other scripts.
@@ -159,24 +197,41 @@ function scratchCopy(root) {
   return dir;
 }
 
-function runSuite(dir) {
+function readReport(out) {
+  if (!existsSync(out)) return null;
+  try {
+    return JSON.parse(readFileSync(out, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Run vitest in one scratch copy without blocking the event loop, so workers overlap. */
+function runSuite(dir, relatedPath = null, maxWorkers = undefined) {
   const out = path.join(dir, ".sabotage-report.json");
   rmSync(out, { force: true });
-  spawnSync(path.join("node_modules", ".bin", "vitest"), ["run", "--config", "config/vitest.config.ts", "--project", "unit", "--project", "ui", "--bail=1", "--reporter=json", `--outputFile=${out}`], {
-    cwd: dir,
-    encoding: "utf8",
-    stdio: ["ignore", "ignore", "ignore"],
-    timeout: 15 * 60 * 1000,
+  const bin = path.join("node_modules", ".bin", process.platform === "win32" ? "vitest.cmd" : "vitest");
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(readReport(out));
+    };
+    const child = spawn(bin, suiteArgs(relatedPath, out, maxWorkers), { cwd: dir, stdio: ["ignore", "ignore", "ignore"], shell: process.platform === "win32" });
+    const timer = setTimeout(() => child.kill("SIGKILL"), ENTRY_TIMEOUT_MS);
+    child.on("error", finish);
+    child.on("close", finish);
   });
-  return existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : null;
 }
 
 /**
  * The suite must be green without any sabotage, or every outcome is noise
  * (a red test would mark each bug "caught").
  */
-function controlRun(dir) {
-  const report = runSuite(dir);
+async function controlRun(dir) {
+  const report = await runSuite(dir);
   const total = (report?.testResults ?? []).reduce((sum, file) => sum + (file.assertionResults ?? []).length, 0);
   if (classify(report) !== "survived" || total === 0) {
     const failing = failingTests(report).slice(0, 10);
@@ -197,31 +252,62 @@ function stampedLogDir(root) {
   return logDir;
 }
 
-/** Apply each entry in one scratch copy, after a green control run. */
-function runEntries(root, entries) {
-  const dir = scratchCopy(root);
-  const results = [];
+/** Apply one entry in a worker copy, restore the file, and classify the result. */
+async function runEntry(dir, entry, workers) {
+  const target = path.join(dir, entry.path);
+  const original = readFileSync(target, "utf8");
+  writeFileSync(target, original.replace(entry.old, () => entry.new));
+  const started = Date.now();
+  let report;
+  let fallback = false;
   try {
-    controlRun(dir);
-    for (const [index, entry] of entries.entries()) {
-      const target = path.join(dir, entry.path);
-      const original = readFileSync(target, "utf8");
-      writeFileSync(target, original.replace(entry.old, () => entry.new));
-      const started = Date.now();
-      let report;
-      try {
-        report = runSuite(dir);
-      } finally {
-        writeFileSync(target, original);
-      }
-      const result = { id: entry.id, fix: entry.fix, claim: entry.claim, outcome: classify(report), failing: failingTests(report).slice(0, 5), seconds: Math.round((Date.now() - started) / 1000) };
-      results.push(result);
-      console.log(`[${index + 1}/${entries.length}] ${result.outcome.padEnd(8)} ${entry.id} (${result.seconds}s)`);
+    report = await runSuite(dir, entry.path, workers > 1 ? Math.max(1, Math.floor(cpuCount() / workers)) : undefined);
+    if (emptyRelatedSet(report)) {
+      fallback = true;
+      report = await runSuite(dir);
     }
   } finally {
-    gitRun(["worktree", "remove", "--force", dir], root);
+    writeFileSync(target, original);
   }
-  return results;
+  return {
+    id: entry.id,
+    fix: entry.fix,
+    claim: entry.claim,
+    outcome: classify(report),
+    failing: failingTests(report).slice(0, 5),
+    seconds: Math.round((Date.now() - started) / 1000),
+    ...(fallback ? { fallback: "full-suite" } : {}),
+  };
+}
+
+/** Apply each entry in its own worker scratch copy, in parallel, after a green control run. */
+async function runEntries(root, entries) {
+  const count = Math.max(1, Math.min(entries.length, workerCount()));
+  const dirs = [];
+  try {
+    for (let index = 0; index < count; index += 1) dirs.push(scratchCopy(root));
+    await controlRun(dirs[0]);
+    const results = new Array(entries.length);
+    let next = 0;
+    let completed = 0;
+    const worker = async (dir) => {
+      for (;;) {
+        const index = next;
+        next += 1;
+        if (index >= entries.length) return;
+        const entry = entries[index];
+        const result = await runEntry(dir, entry, count);
+        results[index] = result;
+        completed += 1;
+        const note = result.fallback ? ", full suite: no related tests" : "";
+        console.log(`[${completed}/${entries.length}] ${result.outcome.padEnd(8)} ${entry.id} (${result.seconds}s${note})`);
+      }
+    };
+    await Promise.all(dirs.map(worker));
+    return results;
+  } finally {
+    for (const dir of dirs) gitRun(["worktree", "remove", "--force", dir], root);
+  }
 }
 
 function selectEntries(args, entries, root) {
@@ -248,7 +334,7 @@ function writeBaseline(baseline, results) {
 }
 
 /** Exit code: 1 when the corpus is invalid or a caught entry now survives. */
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   const root = process.cwd();
   const read = (file) => (existsSync(path.join(root, file)) ? readFileSync(path.join(root, file), "utf8") : null);
@@ -265,7 +351,7 @@ function main() {
   }
   const baseline = existsSync(BASELINE_FILE) ? JSON.parse(readFileSync(BASELINE_FILE, "utf8")) : { caught: [] };
   const logDir = stampedLogDir(root);
-  const results = runEntries(root, entries);
+  const results = await runEntries(root, entries);
   const { dropped, newlyCaught } = compareBaseline(results, baseline);
   const line = summaryLine(results);
   writeFileSync(path.join(logDir, "result.json"), `${JSON.stringify({ line, dropped, newlyCaught, results }, null, 2)}\n`);
@@ -274,6 +360,8 @@ function main() {
     const entry = entries.find((item) => item.id === result.id);
     console.log(`  ${result.outcome}: ${result.id} [${entry.claim}] ${entry.bug}`);
   }
+  const fallbacks = results.filter((result) => result.fallback);
+  if (fallbacks.length > 0) console.log(`  full suite fallback (no related tests): ${fallbacks.map((result) => result.id).join(", ")}`);
   console.log(`report: ${path.relative(root, logDir)}/result.json`);
   if (args.includes("--update-baseline")) {
     writeBaseline(baseline, results);
@@ -288,5 +376,5 @@ function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  process.exitCode = main();
+  process.exitCode = await main();
 }

@@ -4,11 +4,14 @@ import {
   BASELINE_FILE,
   classify,
   compareBaseline,
+  emptyRelatedSet,
   loadCorpus,
   selectFixes,
   selectForPaths,
+  suiteArgs,
   summaryLine,
   validateCorpus,
+  workerCount,
 } from "../../scripts/sabotage.mjs";
 
 const readSource = (file: string): string | null => (existsSync(file) ? readFileSync(file, "utf8") : null);
@@ -90,6 +93,24 @@ describe("sabotage outcome", () => {
         { id: "D-d", outcome: "broken" },
       ]),
     ).toBe("sabotage: 1 caught, 2 survived, 1 broken; catch rate 33.3%; real bugs: 0/0 caught; invented: 1/4 caught");
+  });
+
+  it("runs only the tests related to the changed file, and falls back on an empty related set", () => {
+    const related = suiteArgs("src/a.ts", "/tmp/report.json", 4);
+    expect(related.slice(0, 3)).toEqual(["related", "src/a.ts", "--run"]);
+    expect(related).toContain("--bail=1");
+    expect(related).toContain("--maxWorkers=4");
+    expect(related).toContain("--outputFile=/tmp/report.json");
+    // One scratch worker leaves vitest free to use all cores.
+    expect(suiteArgs("src/a.ts", "/tmp/report.json")).not.toContain("--maxWorkers=2");
+    expect(suiteArgs(null, "/tmp/report.json").slice(0, 2)).toEqual(["run", "--config"]);
+    // A valid report with no test file is an empty related set; a load failure is a broken sabotage, not a fallback.
+    expect(emptyRelatedSet({ testResults: [] })).toBe(true);
+    expect(emptyRelatedSet({ testResults: [{ status: "failed", assertionResults: [] }] })).toBe(false);
+    expect(emptyRelatedSet(null)).toBe(false);
+    expect(workerCount({ SABOTAGE_WORKERS: "2" })).toBe(2);
+    expect(workerCount({})).toBeGreaterThanOrEqual(1);
+    expect(workerCount({})).toBeLessThanOrEqual(4);
   });
 
   it("keeps the fix field and selects the real-bug entries with --fixes; the line prints both rates", () => {

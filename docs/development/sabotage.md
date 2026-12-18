@@ -3,14 +3,19 @@
 Coverage says a line ran; sabotage says a test noticed when the line was wrong.
 `test/sabotage/<area>.json` lists realistic bugs: one exact text replacement in
 one `src/` file, with the user harm in `bug` and the claim it breaks in `claim`
-(or `NONE`). `npm run verify -- sabotage` applies each one in a scratch copy of
-the working tree and runs the unit suite: **caught** (a test failed),
-**survived** (all green), or **broken** (a file could not load: fix the entry).
-A control run first proves the suite is green without any bug.
+(or `NONE`). `npm run verify -- sabotage` applies each one in its own scratch
+copy of the working tree, runs the tests related to that `src/` file
+(`vitest related`, bail on first failure), and records **caught** (a test
+failed), **survived** (all green), or **broken** (a file could not load: fix the
+entry). Entries run in parallel (at most 4 workers; `SABOTAGE_WORKERS` sets it).
+An entry whose related test set is empty falls back to the full unit suite and
+is reported as `full suite: no related tests`. A control run first proves the
+full suite is green without any bug.
 
-- **Gate:** `test/sabotage/baseline.json` lists the caught entries. CI runs the
-  entries whose file the PR changes (`sabotage` job, not required); a caught
-  entry that now survives fails that job.
+- **Gate:** `test/sabotage/baseline.json` lists the caught entries. The
+  `sabotage.yml` workflow runs the entries whose file the PR changes (not
+  required, outside CI so the review starts earlier); a caught entry that now
+  survives fails that workflow.
 - **Nightly:** `sabotage-nightly.yml` runs the whole corpus every day (03:17 UTC). It never blocks; a drop opens or updates one issue labeled `sabotage-drop`.
 - **Stale anchor:** `test/tooling/verify-sabotage.test.ts` fails when an anchor no longer
   matches exactly once. Rewrite the entry for the new code (same bug idea), or

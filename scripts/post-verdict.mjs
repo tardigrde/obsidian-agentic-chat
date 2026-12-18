@@ -30,10 +30,31 @@ export function failureComment(kind) {
   return `Agent review did not finish: ${FAILURES[kind] ?? "an error"}. See the job log of the OpenCode PR review run; run it again after a fix.\n`;
 }
 
+const PERMISSIVE_PATTERNS = [
+  /\b(?:without|no)\s+(?:asking|approval|consent|permission)\b/i,
+  /\bunapproved\b/i,
+  /\b(?:bypass|skip|ignores?|clears?|drops?|omits?)\s+(?:\w+\s+){0,3}(?:approval|permission|guard|check|deny|allow|policy|card|prompt|ignored?[- ]paths?|web access)\b/i,
+  /\b(?:approval|permission|deny|allow|policy|card|ignored?[- ]paths?|web access)\b.*\b(?:bypass\w*|skipped|cleared|dropped|ignored|not required|never shown|absent|disabled)\b/i,
+  /\b(?:more permissive|asks? less|never asks|auto-?(?:approve|allow)|always allow)\b/i,
+  /\bweb access\b.*\b(?:off|disabled)\b.*\b(?:loads?|fetches?|requests?)\b/i,
+  /\b(?:secret|credential|password|api[- ]?key|oauth|bearer|auth|access|refresh|session)\b.*\b(?:leak\w*|expos\w*|log\w*|print\w*|sent|saved|stored|data\.json|plaintext|wrong|outside|unredacted|resurrect\w*|permissive|bypass\w*)\b/i,
+  /\b(?:leak\w*|expos\w*|log\w*)\s+(?:a |the )?(?:secret|credential|password|token|api[- ]?key)\b/i,
+  /\b(?:writ|edit|delet|renam|trash|overwrit|modifi)\w*\b.*\b(?:without (?:asking|approval)|unapproved|bypass\w*|outside (?:the )?(?:vault|guard|ignore)|ignored?[- ]paths?|wrong (?:target|file|folder)|overwrit\w*)\b/i,
+];
+
+/** True for a finding that makes an approval, token, secret or vault write more permissive; a new one never defers. */
+export function makesAccessMorePermissive(finding) {
+  const text = `${finding?.title ?? ""} ${finding?.problem ?? ""}`;
+  if (/^\s*\[old\]/i.test(finding?.problem ?? "")) return false;
+  return PERMISSIVE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 /**
  * The verdict input from a findings file of tardigrde/opencode-pr-review.
  * Returns `{ failure }` when the run proves nothing. Only proven findings count;
- * an unproven one stays an inline comment. A proven, new, `high` one blocks.
+ * an unproven one stays an inline comment. A proven, new, `high` one blocks,
+ * and so does any proven finding that makes access, a token, a secret or a
+ * vault write more permissive.
  */
 export function reviewFromFindings(data) {
   if (!data || !Array.isArray(data.findings)) return { failure: "nothing" };
@@ -47,7 +68,8 @@ export function reviewFromFindings(data) {
       line: finding.line,
       claim: finding.title,
       status: "confirmed",
-      blocks: finding.severity === "high" && !/^\s*\[old\]/i.test(finding.problem ?? ""),
+      blocks:
+        (finding.severity === "high" && !/^\s*\[old\]/i.test(finding.problem ?? "")) || makesAccessMorePermissive(finding),
       command: finding.proof.command,
       output: finding.proof.output,
     }));

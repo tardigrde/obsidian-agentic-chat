@@ -9,7 +9,10 @@ name: Numbers
 # parsed as JSON, never run. That also covers fork PRs.
 on:
   workflow_run:
-    workflows: [CI, Witness]
+    # Witness and Sabotage can finish before or after CI; a later artifact or a
+    # corrected CI rerun must reach the comment. The script skips the write when
+    # the rendered numbers are unchanged.
+    workflows: [CI, Witness, Sabotage]
     types: [completed]
 
 permissions:
@@ -48,7 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p numbers-artifacts
-          for workflow in ci.yml witness.yml; do
+          for workflow in ci.yml witness.yml sabotage.yml; do
             # Completed runs only: a run that is still going has no artifacts yet and would hide the last result.
             run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$HEAD_SHA" --event pull_request --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
             if [[ -z "$run_id" ]]; then continue; fi
@@ -57,6 +60,8 @@ jobs:
             # "witness-block" from the CI run must never count. A missing artifact is not an error here.
             if [[ "$workflow" == ci.yml ]]; then
               gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'run-result-*' --pattern 'dogfood-scripted' || true
+            elif [[ "$workflow" == sabotage.yml ]]; then
+              gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'run-result-sabotage' || true
             else
               gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir numbers-artifacts --pattern 'witness-block' || true
             fi

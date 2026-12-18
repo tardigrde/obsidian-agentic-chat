@@ -12,6 +12,7 @@ export interface SabotageResult {
   id: string;
   fix?: string;
   outcome: "caught" | "survived" | "broken";
+  fallback?: "full-suite";
 }
 export const CORPUS_DIR: string;
 export const BASELINE_FILE: string;
@@ -23,4 +24,7 @@ export function compareBaseline(results: SabotageResult[], baseline: { caught?: 
 export function selectForPaths<T extends { path: string }>(entries: T[], changedPaths: string[]): T[];
 export function summaryLine(results: SabotageResult[]): string;
 export function selectFixes<T extends { fix?: string }>(entries: T[]): T[];
+export function emptyRelatedSet(report: unknown): boolean;
+export function workerCount(env?: Record<string, string | undefined>): number;
+export function suiteArgs(relatedPath: string | null, out: string, maxWorkers?: number): string[];
 export const SELF_TEST: string;

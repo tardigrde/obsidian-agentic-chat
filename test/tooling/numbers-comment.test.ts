@@ -178,6 +178,31 @@ describe("numbers comment", () => {
     }
   });
 
+  it("skips the write when the rendered numbers are unchanged and updates when they change", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "numbers-"));
+    try {
+      const bot = { type: "Bot" };
+      const env = { GITHUB_REPOSITORY: "o/r", PR_NUMBER: "4", HEAD_SHA: "1234567890abcdef" };
+      const body = renderFromDir(dir, env);
+      const current = { id: 5, user: bot, body };
+      const calls: string[][] = [];
+      const runWith = (comment: unknown) => (args: string[], input?: string) => {
+        calls.push(args);
+        if (args.includes("--jq")) return "1234567890abcdef\n";
+        if (args.includes("--paginate")) return JSON.stringify([[comment]]);
+        void input;
+        return "";
+      };
+      expect(publish({ dir, env, run: runWith(current) })).toEqual({ action: "unchanged" });
+      expect(calls.some((args) => args.includes("POST") || args.includes("PATCH"))).toBe(false);
+      // A partial comment (for example before a late Witness/Sabotage artifact) is updated, not skipped.
+      const partial = { ...current, body: `${NUMBERS_MARKER}\n### CI numbers for \`1234567\`\n\nNot finished at this head yet.\n` };
+      expect(publish({ dir, env, run: runWith(partial) })).toEqual({ action: "updated", id: 5 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("skips a run for a head the PR has left", () => {
     const run = () => "newsha\n";
     expect(isHeadCurrent({ repo: "o/r", pr: 1, sha: "newsha", run })).toBe(true);
@@ -242,13 +267,15 @@ describe("numbers workflow contract", () => {
   const numbers = code(".github/workflows/numbers.yml");
   const witness = code(".github/workflows/witness.yml");
   const ci = code(".github/workflows/ci.yml");
+  const sabotage = code(".github/workflows/sabotage.yml");
 
   it("runs on workflow_run from the default branch, never on pull_request, with no persisted token", () => {
     expect(numbers).toMatch(/^on:\s*\n\s+workflow_run:/m);
     expect(numbers).not.toMatch(/^\s+pull_request(_target)?:/m);
     expect(numbers).toContain("ref: ${{ github.event.repository.default_branch }}");
     expect(numbers).toContain("persist-credentials: false");
-    expect(numbers).toContain("workflows: [CI, Witness]");
+    // Later Witness/Sabotage artifacts and CI reruns update the same comment; unchanged numbers skip the write.
+    expect(numbers).toContain("workflows: [CI, Witness, Sabotage]");
   });
 
   it("runs the script this repo has, on the artifacts the other workflows upload", () => {
@@ -257,13 +284,16 @@ describe("numbers workflow contract", () => {
     expect(witness).toContain("name: witness-block");
     expect(witness).toContain("pr/logs/witness/ci/witness.json");
     // Each workflow supplies only its own artifacts, and only completed runs count.
+    expect(numbers).toContain("for workflow in ci.yml witness.yml sabotage.yml; do");
     expect(numbers).toContain("--pattern 'run-result-*' --pattern 'dogfood-scripted'");
     expect(numbers).toContain("--pattern 'witness-block' ||");
+    expect(numbers).toContain("--pattern 'run-result-sabotage' ||");
     expect(numbers).not.toMatch(/--pattern 'run-result-\*' --pattern 'witness-block'/);
     expect(numbers).toContain("--status completed");
     expect(witness).toContain("rm -rf pr/logs/witness/ci/witness.json");
     expect(ci).toContain("name: run-result-ci");
     expect(ci).toContain("name: run-result-e2e-");
+    expect(sabotage).toContain("name: run-result-sabotage");
   });
 });
 
@@ -277,9 +307,9 @@ describe("numbers workflow structure", () => {
   const step = (id: string) => steps.find((s) => s.id === id) as Step;
   const pinned = /@[0-9a-f]{40}\b/;
 
-  it("runs when CI or Witness completes", () => {
+  it("runs when CI, Witness or Sabotage completes", () => {
     const raw = loadYaml(readFileSync(".github/workflows/numbers.yml", "utf8")) as { on: { workflow_run: { workflows: string[]; types: string[] } } };
-    expect(raw.on.workflow_run).toEqual({ workflows: ["CI", "Witness"], types: ["completed"] });
+    expect(raw.on.workflow_run).toEqual({ workflows: ["CI", "Witness", "Sabotage"], types: ["completed"] });
     const order = steps.map((s) => s.id ?? s.name ?? s.uses);
     expect(order.indexOf("collect")).toBeLessThan(order.indexOf("pr"));
     expect(order.indexOf("pr")).toBeLessThan(steps.findIndex((s) => s.run?.includes("numbers-comment.mjs")));
@@ -300,19 +330,24 @@ describe("numbers workflow structure", () => {
     expect(step("collect").env).toMatchObject({ GH_TOKEN: "${{ github.token }}", HEAD_SHA: "${{ github.event.workflow_run.head_sha }}" });
     expect(run).toContain("set -euo pipefail");
     expect(run).toContain("mkdir -p numbers-artifacts");
-    expect(run).toContain("for workflow in ci.yml witness.yml; do");
+    expect(run).toContain("for workflow in ci.yml witness.yml sabotage.yml; do");
     expect(run).toContain('--commit "$HEAD_SHA" --event pull_request --status completed --limit 1');
     expect(run).toContain("databaseId");
     expect(run).toContain('echo "$workflow=$run_id" >> "$GITHUB_OUTPUT"');
-    const [ciBranch, witnessBranch] = run.split(/\n\s*else\n/);
+    const [ciBranch, rest] = run.split(/\n\s*elif \[\[ "\$workflow" == sabotage\.yml \]\]; then\n/);
+    const [sabotageBranch, witnessBranch] = rest.split(/\n\s*else\n/);
     expect(ciBranch).toContain("--pattern 'run-result-*'");
     expect(ciBranch).toContain("--pattern 'dogfood-scripted'");
     expect(ciBranch).not.toContain("witness-block");
+    expect(sabotageBranch).toContain("--pattern 'run-result-sabotage'");
+    expect(sabotageBranch).not.toContain("dogfood-scripted");
     expect(witnessBranch).toContain("--pattern 'witness-block'");
     expect(witnessBranch).not.toContain("run-result");
     expect(ciBranch).toMatch(/if \[\[ "\$workflow" == ci\.yml \]\]/);
-    for (const branch of [ciBranch, witnessBranch]) expect(branch).toContain("--dir numbers-artifacts");
-    expect(ciBranch.match(/\|\| true/g)).toHaveLength(1); // a missing artifact is not an error
+    for (const branch of [ciBranch, sabotageBranch, witnessBranch]) {
+      expect(branch).toContain("--dir numbers-artifacts");
+      expect(branch.match(/\|\| true/g)).toHaveLength(1); // a missing artifact is not an error
+    }
   });
 
   it("finds the PR of a fork by its commit, open PRs only, and writes only when it found one", () => {
@@ -348,25 +383,27 @@ describe("numbers workflow structure", () => {
     expect(drop).toBeLessThan(ran);
   });
 
-  it("uploads the CI results the numbers comment reads", () => {
+  it("uploads the CI and sabotage results the numbers comment reads", () => {
     const ci = load(".github/workflows/ci.yml");
     const uploads = Object.values(ci.jobs).flatMap((job) => job.steps.filter((s) => String(s.with?.name ?? "").startsWith("run-result-")));
     expect(uploads.length).toBeGreaterThan(0);
-    // The sabotage job shows in the comment too.
-    expect(uploads.map((s) => s.with?.name)).toContain("run-result-sabotage");
-    const sabotageSteps = ci.jobs.sabotage.steps;
+    // Sabotage lives in its own workflow, off the review path; its result still shows in the comment.
+    expect(Object.keys(ci.jobs)).not.toContain("sabotage");
+    const sabotage = load(".github/workflows/sabotage.yml");
+    const sabotageSteps = Object.values(sabotage.jobs)[0].steps;
     const ranAt = sabotageSteps.findIndex((s) => s.run?.includes("verify -- sabotage"));
     const uploadAt = sabotageSteps.findIndex((s) => s.with?.name === "run-result-sabotage");
     expect(uploadAt).toBeGreaterThan(ranAt);
     expect(ranAt).toBeGreaterThan(-1);
     // Every upload step uses the one pinned action version and keeps the files the comment reads.
-    const pins = new Set(uploads.map((s) => s.uses));
+    const allUploads = [...uploads, sabotageSteps[uploadAt]];
+    const pins = new Set(allUploads.map((s) => s.uses));
     expect(pins.size).toBe(1);
     expect([...pins][0]).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/);
-    const sabotageUpload = sabotageSteps.find((s) => s.with?.name === "run-result-sabotage");
+    const sabotageUpload = sabotageSteps[uploadAt];
     expect(String(sabotageUpload?.with?.path).split("\n").map((line: string) => line.trim()).filter(Boolean)).toEqual(["logs/verify/*/run-result.json", "logs/verify/*/summary.json"]);
     expect(sabotageUpload?.with?.["retention-days"]).toBe(30);
-    for (const s of uploads) {
+    for (const s of allUploads) {
       expect(s.if).toBe("always()");
       expect(String(s.with?.path)).toContain("run-result.json");
     }

@@ -1,8 +1,8 @@
 name: Sabotage nightly
 
 # The whole sabotage corpus against the baseline (testing v2, 1c). A report,
-# never a gate: nothing requires this job. The per-PR `sabotage` job in ci.yml
-# runs only the entries whose file a PR changes, so an entry whose test was
+# never a gate: nothing requires this job. The per-PR `sabotage` workflow runs
+# only the entries whose file a PR changes, so an entry whose test was
 # weakened elsewhere can hide until this run. A drop opens (or updates) one
 # issue labeled `sabotage-drop`.
 

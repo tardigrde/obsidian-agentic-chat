@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureComment, FAILURES, reusableVerdict, reviewFromFindings, statusForVerdict } from "../../scripts/post-verdict.mjs";
+import { failureComment, FAILURES, makesAccessMorePermissive, reusableVerdict, reviewFromFindings, statusForVerdict } from "../../scripts/post-verdict.mjs";
 import { isCiReviewer, parseVerdict, reviewGate } from "../../scripts/check-review-gate.mjs";
 import { buildReviewPrompt } from "../../scripts/review-prompt.mjs";
 import { renderVerdict, validateReview } from "../../scripts/verdict.mjs";
@@ -22,12 +22,41 @@ describe("post verdict: the hunter's findings file", () => {
     return renderVerdict({ head: "abc1234", patch: null, reviewer: "agent-review (x)", review: review! }).split("\n")[0];
   };
 
-  it("fails only on a proven, new, high finding", () => {
+  it("fails only on a proven, new, high finding, or a proven finding that makes access more permissive", () => {
     expect(verdictOf([proven()])).toBe("Verdict: FAIL");
     expect(verdictOf([proven({ severity: "medium" })])).toBe("Verdict: PASS+NOTES");
     expect(verdictOf([proven({ problem: "[old] already on main" })])).toBe("Verdict: PASS+NOTES");
     expect(verdictOf([proven({ proof: undefined })])).toBe("Verdict: PASS");
     expect(verdictOf([])).toBe("Verdict: PASS");
+    // A new finding that makes an approval, token, secret or vault write more permissive always blocks.
+    expect(makesAccessMorePermissive({ title: "the write runs without approval", problem: "[new] bypassed card" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "token is saved in data.json", problem: "[new] oauth token leaked" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "disk-only hidden files uncounted", problem: "[new] count is low" })).toBe(false);
+    // Ordinary findings that merely mention policy, deny, allow or a file write do not block.
+    expect(makesAccessMorePermissive({ title: "policy error message is wrong", problem: "[new] read-only user cannot allow" })).toBe(false);
+    expect(makesAccessMorePermissive({ title: "the deny rule hides the real error", problem: "[new] read-only user cannot allow; existing policy rejects" })).toBe(false);
+    // Old findings never block, even when they mention a permissive path.
+    expect(makesAccessMorePermissive({ title: "write bypasses approval", problem: "[old] already on main" })).toBe(false);
+    expect(verdictOf([proven({ severity: "low", title: "approval is skipped", problem: "[new] the write runs without approval" })])).toBe("Verdict: FAIL");
+    expect(verdictOf([proven({ severity: "medium", title: "secret is logged", problem: "[new] password reaches the UI" })])).toBe("Verdict: FAIL");
+  });
+
+  it("labels each finding BLOCKS or NOTE in the verdict comment", () => {
+    const review = reviewFromFindings({ findings: [proven({ proof: { command: "npx vitest", output: "1 failed" } })], stopReason: "completed" }).review!;
+    const blockedText = renderVerdict({ head: "abc1234", patch: null, reviewer: "agent-review (x)", review });
+    expect(blockedText).toContain("BLOCKS: fix in this PR");
+    const noteText = renderVerdict({
+      head: "abc1234",
+      patch: null,
+      reviewer: "agent-review (x)",
+      review: {
+        behaviorChange: "none",
+        witness: "CI witness job",
+        findings: [{ source: "own", file: "src/a.ts", line: 12, claim: "a note", status: "confirmed", blocks: false, command: "npx vitest", output: "1 passed" }],
+      },
+    });
+    expect(noteText).toContain("NOTE: do not fix here; add to Collected notes");
+    expect(noteText).not.toContain("BLOCKS:");
   });
 
   it("gives no verdict for a run that proves nothing", () => {

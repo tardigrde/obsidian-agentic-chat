@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import * as stats from "../../scripts/factory-stats.mjs";
-import { ciRunsOldestFirst, formatTable, selectWindow, summarize } from "../../scripts/factory-stats.mjs";
+import {
+  LEDGER_HEADER,
+  ciRunsOldestFirst,
+  formatTable,
+  ledgerRow,
+  parseReviewerUsage,
+  reviewerCost,
+  selectWindow,
+  summarize,
+  upsertLedger,
+} from "../../scripts/factory-stats.mjs";
 
 // Read through the namespace: without the export, a test fails on its assertion, not on a TypeError.
 const parseWindow = (args: string[]): unknown => (stats as unknown as { parseWindow?: (args: string[]) => unknown }).parseWindow?.(args);
@@ -89,5 +99,53 @@ describe("factory stats", () => {
     expect(table).toContain("| Caught by a gate before merge (of fix PRs with a Found by line) | n/a |");
     expect(table).toContain("Owner turns per PR | not measured");
     expect(table).toContain("Claude tokens per PR | not measured");
+  });
+
+  it("parses reviewer usage lines and prices Ember tokens with reasoning as output", () => {
+    const log = [
+      "2026-12-18T11:49:51.3522391Z opencode-pr-review: usage: 43 steps, 238675 input tokens, 4959 output tokens, 25798 reasoning tokens, 2040832 cache read, 0 cache write, 603s",
+      "opencode-pr-review: usage: 33 steps, 175700 input tokens, 3000 output tokens, 1000 reasoning tokens, 1000000 cache read, 0 cache write, 100s",
+    ].join("\n");
+    const usage = parseReviewerUsage(log);
+    expect(usage).toEqual({
+      steps: 76,
+      input: 414375,
+      output: 7959,
+      reasoning: 26798,
+      cacheRead: 3040832,
+      cacheWrite: 0,
+      seconds: 703,
+      lines: 2,
+    });
+    expect(reviewerCost(usage)).toBe(0.047253);
+    expect(parseReviewerUsage("no usage line")).toMatchObject({ lines: 0, input: 0 });
+  });
+
+  it("writes one ledger line per PR and replaces it on a rerun", () => {
+    const row = ledgerRow({
+      pr: 733,
+      rounds: 2,
+      ciMinutes: 31.24,
+      usage: { input: 1000000, output: 100000, reasoning: 50000, cacheRead: 2000000 },
+      openToMergeHours: 0.456,
+    });
+    expect(LEDGER_HEADER.split("\t")).toEqual([
+      "pr",
+      "review_rounds",
+      "ci_minutes",
+      "review_input_tokens",
+      "review_output_tokens",
+      "review_reasoning_tokens",
+      "review_cache_read",
+      "review_cost_usd",
+      "open_to_merge_hours",
+    ]);
+    expect(row).toBe("733\t2\t31.2\t1000000\t100000\t50000\t2000000\t0.1265\t0.46");
+    const once = upsertLedger("", row);
+    expect(once).toBe(`${LEDGER_HEADER}\n${row}\n`);
+    const updated = upsertLedger(once, row.replace("733\t2", "733\t3"));
+    expect(updated).toBe(`${LEDGER_HEADER}\n${row.replace("733\t2", "733\t3")}\n`);
+    const two = upsertLedger(updated, ledgerRow({ pr: 734, rounds: 1, ciMinutes: 5, openToMergeHours: 1 }));
+    expect(two.trim().split("\n")).toHaveLength(3);
   });
 });

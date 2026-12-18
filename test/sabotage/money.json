@@ -110,10 +110,10 @@
     "id": "MONEY-malformed-stopped-usage",
     "claim": "NONE",
     "fix": "87e88118 (#651)",
-    "bug": "a string or non-finite token count in a stored stopped-child problem poisons the conversation total (\"0400\", Infinity) instead of counting as 0",
+    "bug": "a string or non-finite token count in a stored stopped-child problem reaches the stopped row as text or Infinity instead of counting as 0",
     "path": "src/agent/agent-problems.ts",
-    "old": "    if (problem.usage) addUsage(total, fromChildUsage(problem.usage));",
-    "new": "    if (problem.usage) addUsage(total, { ...emptyUsage(), input: problem.usage.input || 0, output: problem.usage.output || 0, totalTokens: problem.usage.totalTokens || 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: Number.isFinite(problem.usage.costUsd) ? problem.usage.costUsd : 0 } });"
+    "old": "        ...(problem.usage ? { usage: toChildUsage(fromChildUsage(problem.usage)) } : {}),",
+    "new": "        ...(problem.usage ? { usage: problem.usage } : {}),"
   },
   {
     "id": "MONEY-dispose-hangs-on-stuck-child",

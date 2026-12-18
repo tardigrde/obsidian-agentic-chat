@@ -22,6 +22,22 @@ PR, CI runs per PR, and verdicts per PR. Owner turns and Claude tokens are not
 on GitHub, so the table says "not measured". Judge the trend over windows of
 30 PRs, not single PRs.
 
+### Per-PR ledger
+
+```bash
+npm run factory:stats -- --ledger --pr 733   # one PR
+npm run factory:stats -- --ledger --prs 30   # backfill a window
+```
+
+One TSV line per PR in `logs/factory-ledger.tsv` (override with `--out`):
+review rounds (verdict comments), CI minutes (job minutes of the PR's
+`pull_request` runs plus the matched OpenCode review jobs), reviewer tokens
+(input, output, reasoning, cache read) parsed from the action's
+`opencode-pr-review: usage:` lines, their cost at Ember prices ($0.07 input,
+$0.35 output and reasoning, $0.002 cache read per million), and open->merge
+hours. A rerun replaces that PR's line. The owner uses this ledger to choose
+the reviewer model.
+
 ## When a defect escapes
 
 Reproduce it with the smallest user action, and name the missing assertion,
