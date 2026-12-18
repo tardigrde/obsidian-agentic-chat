@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { App } from "obsidian";
 import { convertToAgentPlugin } from "../../../src/plugins/import/convert";
 import { installPackage, type PackageWriter } from "../../../src/plugins/import/install";
 import { sniffSource } from "../../../src/plugins/import/sniff";
+import { PluginService } from "../../../src/plugins/service";
+import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
+import { FakeApp } from "../../helpers/fake-vault";
 
 const ENC = new TextEncoder();
 
@@ -54,5 +58,18 @@ describe("M2 skill-name traversal", () => {
     expect(result.skills).toBe(1);
     expect(result.warnings).toEqual([]);
     expect(writes.some((p) => p.endsWith(`/skills/${dir}/SKILL.md`))).toBe(true);
+  });
+
+  it("A11-M2: refuses a package whose skills are all invalid before writing", async () => {
+    const app = new FakeApp();
+    await app.vault.createFolder(".agentic-plugins");
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const service = new PluginService(app as unknown as App, () => settings, () => undefined);
+    const tree = new Map<string, Uint8Array>([
+      ["SKILL.md", ENC.encode("---\nname: ../../../evil\ndescription: x\n---\nBody\n")],
+      ["bin.dat", new Uint8Array([0, 1, 2, 3])],
+    ]);
+    await expect(service.installFromTree(tree, "test")).rejects.toThrow(/No installable skills/);
+    expect(app.vault.getAbstractFileByPath(".agentic-plugins/evil")).toBeNull();
   });
 });
