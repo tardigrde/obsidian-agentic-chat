@@ -27,32 +27,31 @@ Product decisions belong to the owner.
 | `@worktree` | one task per worktree, env-linked commands, safe cleanup |
 
 Skills live in `.agents/skills/` (`.claude/skills` links there). Load only the
-one you need; each names the next. A one-line fix or a check you can run
-directly needs no skill: run the targeted lane.
+one you need. A one-line fix or check you can run directly needs no skill: run
+the lane.
 
-Roles: the lead agent implements and fixes. A reviewer agent
-(`npm run delegate -- review`) reviews; a research agent
-(`npm run delegate -- research`) answers read-only questions. A worker
-(`npm run delegate -- work`) edits one worktree in a sandbox; the lead reads
-its diff, commits, and opens the PR.
+Roles: the lead implements and fixes. A reviewer (`npm run delegate -- review`)
+reviews; a researcher (`npm run delegate -- research`) answers read-only
+questions. A worker (`npm run delegate -- work`) edits one worktree in a
+sandbox; the lead reads its diff, commits, and opens the PR.
 
-After a big change (a new tool, a new UI entry point, a prompt rewrite, or 3+
-merged PRs), **propose** `npm run verify -- explore --mode explore --live` to
-the owner. It runs on request only.
+After a big change (new tool, UI entry point, prompt rewrite, or 3+ merged
+PRs), **propose** `npm run verify -- explore --mode explore --live` to the
+owner. It runs only on request.
 
 ## Rules
 
 This is the one rules list. Skills and docs link here; they do not repeat it.
-Brackets name the script or CI check that enforces a rule.
+Brackets name the enforcing script or CI check.
 
 1. **Witness.** Every behavior change has the smallest check that fails before
    and passes after; for a bug, run it before the fix. `npm run verify:witness`
    writes the evidence block; without one, CI computes it from the diff
-   [Witness job, for `src/`]. A tooling or test
-   change has no CI witness run: show its red-first test run in the PR.
-   `no-behavior-change` is only for a refactor the Witness job proves (old
-   tests unchanged, or an identical production bundle). A bug fix also adds a real-bug sabotage entry (`"fix"` field), or the PR
-   says why none fits.
+   [Witness job, for `src/`]. A tooling or test change has no CI witness: show
+   its red-first run in the PR. `no-behavior-change` is only for a refactor the
+   Witness job proves (old tests unchanged, or an identical production bundle).
+   A bug fix also adds a real-bug sabotage entry (`"fix"` field), or the PR says
+   why none fits.
 2. **Lowest lane that can fail.** Run what `npm run verify -- plan` prints. Cite
    `logs/verify/<ts>/summary.json` and its counts line (not in the PR body: the
    verdict carries them).
@@ -76,7 +75,7 @@ Brackets name the script or CI check that enforces a rule.
    did not write the PR gives the verdict (CI: the bug hunter, or `gh
    workflow run opencode-pr-review.yml -f pr=<n>`; local: `npm run delegate -- review`). A script writes it from
    proven findings, keyed to the diff; the first is final [review check]. A bot PR (Renovate) needs no verdict. At most 3 review rounds;
-   after the third, fix what was confirmed and ask the owner.
+   after the third, fix what was confirmed and ask the owner. Fix only findings the verdict labels BLOCKS. Put every NOTE in the collected-notes list of the batch; never fix a NOTE in the same PR.
 9. **Merge.** Default: only after the owner writes "merge"; green checks are
    not permission. An agent may merge on its own when every required check is
    green, the verdict is PASS or PASS+NOTES, and either:
@@ -95,24 +94,24 @@ Brackets name the script or CI check that enforces a rule.
 
 ## Testing
 
-Read [testing.md](docs/development/testing.md) for tiers, lanes, and what to run
-by change. The first command is always `plan`:
+Read [testing.md](docs/development/testing.md) for tiers, lanes, and commands.
+First runs `plan`:
 
 ```bash
-npm run verify -- plan                           # the commands this diff needs, and its lenses
-npm run verify -- change test/unit/settings/settings.test.ts   # the witness loop
-npm run verify -- check                          # merge gate; --no-app without a display
-npm run verify -- app settings-ui                # real Obsidian, one spec (scripted turns)
+npm run verify -- plan                         # the commands this diff needs, and its lenses
+npm run verify -- change <test>                # the witness loop
+npm run verify -- check                        # merge gate; --no-app without a display
+npm run verify -- app settings-ui              # real Obsidian, one spec (scripted turns)
 npm run verify:witness -- --base origin/main --test-file <test> --src <src...>
 ```
 
-`plan` names the design lenses that match the diff
-([lenses.md](docs/development/lenses.md)). Answer them in the PR.
+`plan` names the design lenses for the diff ([lenses.md](docs/development/lenses.md)).
+Answer them in the PR.
 
 ## Environment
 
 - Node 24+ and npm 11+ (`engines`). npm 10 rejects the lockfile; do not fix it.
 - Vault, hot reload, providers, env vars: [development guide](docs/development/index.md).
-  Scripts have no default vault: pass one (`~/MyTestVault`, or the one named).
+  Scripts have no default vault: pass one (`~/MyTestVault`).
 - One task, one branch, one worktree: `npm run worktree:new -- <name>`
   ([worktrees.md](docs/development/worktrees.md), `@worktree`).

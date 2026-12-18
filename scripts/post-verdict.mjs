@@ -30,10 +30,25 @@ export function failureComment(kind) {
   return `Agent review did not finish: ${FAILURES[kind] ?? "an error"}. See the job log of the OpenCode PR review run; run it again after a fix.\n`;
 }
 
+const PERMISSIVE_ACCESS =
+  /\b(?:approv(?:al|e|es|ed|ing)|permission\w*|allow(?:s|ed|ing)?|deny|denied|denies|bypass\w*|consent|unapproved|ignored?[- ]paths?|web access|yolo|auto-?(?:approve|allow)|policy)\b/i;
+const PERMISSIVE_SECRET =
+  /\b(?:secret\w*|credential\w*|password\w*|api[- ]?keys?|oauth|bearer|sign-?in|(?:auth|access|refresh|session|api)\s+tokens?)\b/i;
+const PERMISSIVE_WRITE =
+  /\b(?:vault (?:write|edit|delete|create|rename|move|trash|modify)|(?:write|edit|delete|rename|trash|overwrite|modify)(?:s|ed|es|ing)? (?:a |the |to |into |outside |over )?(?:vault|note|file|folder|existing)|overwrit(?:e|es|ing|ten)|unapproved (?:write|edit|delete|tool)|wrong target)\b/i;
+
+/** True for a finding about an approval, token, secret or vault write that becomes more permissive; it never defers. */
+export function makesAccessMorePermissive(finding) {
+  const text = `${finding?.title ?? ""} ${finding?.problem ?? ""}`;
+  return PERMISSIVE_ACCESS.test(text) || PERMISSIVE_SECRET.test(text) || PERMISSIVE_WRITE.test(text);
+}
+
 /**
  * The verdict input from a findings file of tardigrde/opencode-pr-review.
  * Returns `{ failure }` when the run proves nothing. Only proven findings count;
- * an unproven one stays an inline comment. A proven, new, `high` one blocks.
+ * an unproven one stays an inline comment. A proven, new, `high` one blocks,
+ * and so does any proven finding that makes access, a token, a secret or a
+ * vault write more permissive.
  */
 export function reviewFromFindings(data) {
   if (!data || !Array.isArray(data.findings)) return { failure: "nothing" };
@@ -47,7 +62,8 @@ export function reviewFromFindings(data) {
       line: finding.line,
       claim: finding.title,
       status: "confirmed",
-      blocks: finding.severity === "high" && !/^\s*\[old\]/i.test(finding.problem ?? ""),
+      blocks:
+        (finding.severity === "high" && !/^\s*\[old\]/i.test(finding.problem ?? "")) || makesAccessMorePermissive(finding),
       command: finding.proof.command,
       output: finding.proof.output,
     }));

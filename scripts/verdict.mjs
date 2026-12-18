@@ -54,7 +54,7 @@ function oneLine(text, max) {
 
 function tagOf(finding) {
   if (finding.status !== "confirmed") return "rejected";
-  return finding.blocks === true ? "confirmed, blocks" : "confirmed";
+  return finding.blocks === true ? "BLOCKS: fix in this PR" : "NOTE: do not fix here; add to Collected notes";
 }
 
 /** The verdict comment. Call only with a review that `validateReview` accepted. */
