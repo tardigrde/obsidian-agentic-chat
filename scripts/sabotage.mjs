@@ -142,20 +142,30 @@ export function selectFixes(entries) {
   return entries.filter((entry) => typeof entry.fix === "string");
 }
 
+function cpuCount() {
+  return typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+}
+
 /** How many scratch workers run at once (SABOTAGE_WORKERS overrides, default 4 at most). */
 export function workerCount(env = process.env) {
   const explicit = Number(env.SABOTAGE_WORKERS);
   if (Number.isInteger(explicit) && explicit > 0) return explicit;
-  const cores = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
-  return Math.max(1, Math.min(4, Math.floor(cores / 2)));
+  return Math.max(1, Math.min(4, Math.floor(cpuCount() / 2)));
 }
 
 /** Vitest arguments for one scratch run: only tests related to `relatedPath`, or the full unit+ui suite. */
-export function suiteArgs(relatedPath, out) {
+export function suiteArgs(relatedPath, out, maxWorkers) {
   const flags = ["--config", "config/vitest.config.ts", "--project", "unit", "--project", "ui", "--bail=1", "--reporter=json", `--outputFile=${out}`];
-  // Four scratch workers at most: two vitest workers each keeps the CPU at 8,
-  // instead of 4 x 7 workers thrashing on large related test sets.
-  return relatedPath ? ["related", relatedPath, "--run", "--maxWorkers=2", ...flags] : ["run", ...flags];
+  if (!relatedPath) return ["run", ...flags];
+  // With one scratch worker let vitest use all cores; with several, split the
+  // cores instead of spawning 7 workers in each copy.
+  return [
+    "related",
+    relatedPath,
+    "--run",
+    ...(maxWorkers ? [`--maxWorkers=${maxWorkers}`] : []),
+    ...flags,
+  ];
 }
 
 /** Every git call of the runner. */
@@ -197,7 +207,7 @@ function readReport(out) {
 }
 
 /** Run vitest in one scratch copy without blocking the event loop, so workers overlap. */
-function runSuite(dir, relatedPath = null) {
+function runSuite(dir, relatedPath = null, maxWorkers = undefined) {
   const out = path.join(dir, ".sabotage-report.json");
   rmSync(out, { force: true });
   const bin = path.join("node_modules", ".bin", process.platform === "win32" ? "vitest.cmd" : "vitest");
@@ -209,7 +219,7 @@ function runSuite(dir, relatedPath = null) {
       clearTimeout(timer);
       resolve(readReport(out));
     };
-    const child = spawn(bin, suiteArgs(relatedPath, out), { cwd: dir, stdio: ["ignore", "ignore", "ignore"], shell: process.platform === "win32" });
+    const child = spawn(bin, suiteArgs(relatedPath, out, maxWorkers), { cwd: dir, stdio: ["ignore", "ignore", "ignore"], shell: process.platform === "win32" });
     const timer = setTimeout(() => child.kill("SIGKILL"), ENTRY_TIMEOUT_MS);
     child.on("error", finish);
     child.on("close", finish);
@@ -243,7 +253,7 @@ function stampedLogDir(root) {
 }
 
 /** Apply one entry in a worker copy, restore the file, and classify the result. */
-async function runEntry(dir, entry) {
+async function runEntry(dir, entry, workers) {
   const target = path.join(dir, entry.path);
   const original = readFileSync(target, "utf8");
   writeFileSync(target, original.replace(entry.old, () => entry.new));
@@ -251,7 +261,7 @@ async function runEntry(dir, entry) {
   let report;
   let fallback = false;
   try {
-    report = await runSuite(dir, entry.path);
+    report = await runSuite(dir, entry.path, workers > 1 ? Math.max(1, Math.floor(cpuCount() / workers)) : undefined);
     if (emptyRelatedSet(report)) {
       fallback = true;
       report = await runSuite(dir);
@@ -286,7 +296,7 @@ async function runEntries(root, entries) {
         next += 1;
         if (index >= entries.length) return;
         const entry = entries[index];
-        const result = await runEntry(dir, entry);
+        const result = await runEntry(dir, entry, count);
         results[index] = result;
         completed += 1;
         const note = result.fallback ? ", full suite: no related tests" : "";

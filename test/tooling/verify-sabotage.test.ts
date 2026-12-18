@@ -96,11 +96,13 @@ describe("sabotage outcome", () => {
   });
 
   it("runs only the tests related to the changed file, and falls back on an empty related set", () => {
-    const related = suiteArgs("src/a.ts", "/tmp/report.json");
+    const related = suiteArgs("src/a.ts", "/tmp/report.json", 4);
     expect(related.slice(0, 3)).toEqual(["related", "src/a.ts", "--run"]);
     expect(related).toContain("--bail=1");
-    expect(related).toContain("--maxWorkers=2");
+    expect(related).toContain("--maxWorkers=4");
     expect(related).toContain("--outputFile=/tmp/report.json");
+    // One scratch worker leaves vitest free to use all cores.
+    expect(suiteArgs("src/a.ts", "/tmp/report.json")).not.toContain("--maxWorkers=2");
     expect(suiteArgs(null, "/tmp/report.json").slice(0, 2)).toEqual(["run", "--config"]);
     // A valid report with no test file is an empty related set; a load failure is a broken sabotage, not a fallback.
     expect(emptyRelatedSet({ testResults: [] })).toBe(true);
