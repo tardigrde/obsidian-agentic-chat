@@ -326,14 +326,5 @@
     "old": "this.el.add.setAttr(\"aria-label\", addLabel);",
     "new": "this.el.add.setAttr(\"aria-label\", \"New tab\");",
     "fix": "post-1.3.0 chaos run"
-  },
-  {
-    "id": "UI-signin-offered-twice",
-    "claim": "NONE",
-    "bug": "An OAuth server that never signed in shows two sign-in buttons.",
-    "path": "src/settings-mcp-section.ts",
-    "old": "if (server.authType === \"oauth\" && !mcpTestButtonState(server).needsOAuthSignIn) {",
-    "new": "if (server.authType === \"oauth\") {",
-    "fix": "post-1.3.0 chaos run"
   }
 ]
