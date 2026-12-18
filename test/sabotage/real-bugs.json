@@ -815,8 +815,8 @@
     "fix": "1.3.0 round-2 review",
     "bug": "a stopped child recorded after a torn line is lost",
     "path": "src/session/session-manager.ts",
-    "old": "      appendDetached: async (path, entry) => {\n        const writes = this.writesFor(path);\n        if (writes.deleted) return false;\n        await this.appendEntryLine(path, entry);\n        writes.leaf = entry.id;\n        return true;\n      },",
-    "new": "      appendDetached: async (path, entry) => {\n        const writes = this.writesFor(path);\n        if (writes.deleted) return false;\n        await this.adapter.append(path, `${JSON.stringify(entry)}\\n`);\n        writes.leaf = entry.id;\n        return true;\n      },"
+    "old": "      appendDetached: async (path, entry) => {\n        const writes = this.writesFor(path);\n        if (this.deletedPaths.has(path)) return false;\n        await this.appendEntryLine(path, entry);\n        writes.leaf = entry.id;\n        return true;\n      },",
+    "new": "      appendDetached: async (path, entry) => {\n        const writes = this.writesFor(path);\n        if (this.deletedPaths.has(path)) return false;\n        await this.adapter.append(path, `${JSON.stringify(entry)}\\n`);\n        writes.leaf = entry.id;\n        return true;\n      },"
   },
   {
     "id": "MONEY-recompute-drops-service-tier",
