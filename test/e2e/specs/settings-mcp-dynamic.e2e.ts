@@ -8,13 +8,16 @@ import {
   openAgenticChatSettings,
   openMcpAdvancedFolds,
   readAgenticChatSettings,
+  readSettingsBodyText,
   selectSettingsTab,
+  setSettingSelect,
   setSettingTextByPlaceholder,
   setSettingToggle,
   waitForAgenticChatSetting,
   waitForMcpAddRow,
   waitForSetting,
 } from "../support/settings-ui";
+import { expectUserSees } from "../support/visible";
 
 interface SettingsSnapshot {
   mcp: { enabled: boolean };
@@ -385,6 +388,106 @@ describe("settings MCP dynamic rows", function () {
     } finally {
       await closeAgenticChatSettings();
       await setServer(false);
+    }
+  });
+
+  it("shows a known tool's approval row and the sibling legacy hint; the row saves a per-MCP policy", async function () {
+    this.timeout(30_000);
+    await closeAgenticChatSettings();
+    const seed = async (add: boolean): Promise<string> =>
+      await browser.executeObsidian(async ({ app }, shouldSeed) => {
+        const plugin = (app as unknown as {
+          plugins: {
+            plugins: Record<
+              string,
+              {
+                settings: {
+                  mcp: { enabled: boolean };
+                  approval: { perTool: Record<string, string>; perMcpTool?: Record<string, Record<string, string>> };
+                  plugins: { mcpState: Record<string, Record<string, unknown>> };
+                };
+                pluginService?: {
+                  generateMcpServerPackage: (input: { serverName: string; url: string }) => Promise<{ rootPath: string }>;
+                };
+                saveSettings: () => Promise<void>;
+              }
+            >;
+          };
+        }).plugins.plugins["agentic-chat"];
+        const folder = ".agentic-plugins/e2e-approval";
+        const existing = app.vault.getAbstractFileByPath(folder);
+        if (existing) await app.vault.delete(existing, true);
+        for (const id of Object.keys(plugin.settings.plugins.mcpState)) {
+          if (!id.includes("e2e_approval")) continue;
+          delete plugin.settings.plugins.mcpState[id];
+          delete plugin.settings.approval.perMcpTool?.[id];
+          for (const key of Object.keys(plugin.settings.approval.perTool)) {
+            if (key.startsWith(`mcp__${id}__`)) delete plugin.settings.approval.perTool[key];
+          }
+        }
+        let id = "";
+        if (shouldSeed) {
+          plugin.settings.mcp.enabled = true;
+          plugin.settings.approval.perMcpTool ??= {};
+          if (!plugin.pluginService) throw new Error("pluginService is unavailable");
+          const before = new Set(Object.keys(plugin.settings.plugins.mcpState));
+          await plugin.pluginService.generateMcpServerPackage({
+            serverName: "e2e-approval",
+            url: "https://mcp.example.com/mcp",
+          });
+          id = Object.keys(plugin.settings.plugins.mcpState).find((candidate) => !before.has(candidate)) ?? "";
+          if (!id) throw new Error("generated MCP package did not create state");
+          const state = plugin.settings.plugins.mcpState[id];
+          state.enabled = true;
+          state.knownTools = [
+            { name: "X!", localName: `mcp__${id}__x`, title: "X!", readOnlyHint: false },
+            { name: "x", localName: `mcp__${id}__x_2`, title: "x", readOnlyHint: false },
+          ];
+          state.enabledTools = [];
+          state.disabledTools = [];
+          plugin.settings.approval.perTool[`mcp__${id}__x_2`] = "deny";
+        }
+        await plugin.saveSettings();
+        return id;
+      }, add);
+    const id = await seed(true);
+    expect(id).not.toBe("");
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      await openMcpAdvancedFolds();
+      await waitForSetting("X!");
+      const hint = `legacy deny from mcp__${id}__x_2 applies to this family`;
+      await browser.waitUntil(async () => (await readSettingsBodyText()).includes(hint), {
+        timeout: 5_000,
+        timeoutMsg: "the legacy sibling hint did not render",
+      });
+      const toolRows = await browser.execute((serverId) => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>(".setting-item"));
+        return rows.filter((row) =>
+          row.querySelector<HTMLElement>(".setting-item-description")?.textContent?.includes(`mcp__${serverId}__`),
+        ).length;
+      }, id);
+      expect(toolRows).toBe(2);
+      const marked = await browser.execute((expectedHint) => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find((candidate) =>
+          candidate.querySelector<HTMLElement>(".setting-item-description")?.textContent?.includes(expectedHint),
+        );
+        row?.setAttribute("data-e2e-target", "mcp-legacy-hint");
+        return Boolean(row);
+      }, hint);
+      expect(marked).toBe(true);
+      await expectUserSees('[data-e2e-target="mcp-legacy-hint"]');
+      await setSettingSelect("X!", "allow");
+      await waitForAgenticChatSetting((settings) => {
+        const snapshot = settings as unknown as {
+          approval?: { perMcpTool?: Record<string, Record<string, string>> };
+        };
+        return snapshot.approval?.perMcpTool?.[id]?.["X!"] === "allow";
+      }, "the per-tool MCP approval row did not save the remote tool policy");
+    } finally {
+      await closeAgenticChatSettings();
+      await seed(false);
     }
   });
 });

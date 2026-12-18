@@ -1,3 +1,5 @@
+import { isCurrentPendingEntry } from "./pending-reports";
+export { isCurrentPendingEntry };
 import {
   getSessionPath,
   type CompactionSessionEntry,
@@ -25,7 +27,7 @@ export function preservedPrefix(
   };
   const kept: NonHeaderEntry[] = [];
   for (const entry of getSessionPath(entries, leafId)) {
-    if (entry.type === "pending_report" || entry.type === "pending_report_done") {
+    if ((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)) {
       skippedParents.set(entry.id, entry.parentId);
       continue;
     }

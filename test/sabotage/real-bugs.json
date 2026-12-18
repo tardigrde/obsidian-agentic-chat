@@ -1744,5 +1744,50 @@
     "old": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch {\n      // Retry once: a missing marker is what lets a folded report bill twice.\n      try {\n        await this.options.markDelivered?.(message, sessionPath);\n        this.reportSessions.delete(key);\n      } catch (error) {\n        console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n      }\n    }\n",
     "new": "    try {\n      await this.options.markDelivered?.(message, sessionPath);\n      this.reportSessions.delete(key);\n    } catch (error) {\n      console.warn(\"Agentic Chat: could not mark a subagent report delivered.\", error);\n    }\n",
     "fix": "G7 review (A02-M5)"
+  },
+  {
+    "id": "IMPORT-invalid-skills-block-package",
+    "claim": "NONE",
+    "bug": "A package whose declared skills are all invalid fails to import, so its valid MCP server, manifest, and warnings are never installed (A11-M2, O3).",
+    "path": "src/plugins/service.ts",
+    "old": "    if (!converted.name || !converted.name.trim()) {\n      throw new Error(\"Could not determine a package name from this source.\");\n    }\n    if (sniffed.candidates.length > 1) {\n",
+    "new": "    if (!converted.name || !converted.name.trim()) {\n      throw new Error(\"Could not determine a package name from this source.\");\n    }\n    if (converted.skills.length > 0 && converted.skills.every((skill) => !/^[a-z0-9-]+$/.test(skill.name))) {\n      throw new Error(`No installable skills in this package: skills/${converted.skills[0].name}/SKILL.md`);\n    }\n    if (sniffed.candidates.length > 1) {\n",
+    "fix": "PR F audit fixes (A11-M2)"
+  },
+  {
+    "id": "NOTICE-benign-warning-error-toast",
+    "claim": "NONE",
+    "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
+    "fix": "PR F audit fixes (#724)"
+  },
+  {
+    "id": "PRUNE-healthy-owner-state-kept",
+    "claim": "NONE",
+    "bug": "A server removed from a healthy plugin package's mcp.json keeps its saved state and approvals because package owner and folder retention apply to every present package (A05-M6 follow-up).",
+    "path": "src/plugins/plugin-settings-records.ts",
+    "old": "    if (emptyManifestless) continue;\n    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n    if (broken) {\n",
+    "new": "    if (emptyManifestless) continue;\n    if (plugin.name) presentOwners.add(plugin.name);\n    if (plugin.manifestName) presentOwners.add(plugin.manifestName);\n    if (folder) presentFolders.add(folder);\n    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n    if (broken) {\n",
+    "fix": "PR F audit fixes (A05-M6)"
+  },
+  {
+    "id": "PENDING-unknown-entry-dropped-on-rewrite",
+    "claim": "NONE",
+    "bug": "A transcript rewrite drops pending_report/pending_report_done entries it cannot parse or with unknown fields instead of keeping them verbatim (1.x contract).",
+    "path": "src/session/session-manager.ts",
+    "old": "      if ((entry.type === \"pending_report\" || entry.type === \"pending_report_done\") && isCurrentPendingEntry(entry)) continue;\n",
+    "new": "      if (entry.type === \"pending_report\" || entry.type === \"pending_report_done\") continue;\n",
+    "fix": "PR F audit fixes (F4)"
+  },
+  {
+    "id": "MCP-URL-row-unfiltered-known-tools",
+    "claim": "NONE",
+    "bug": "The MCP approval row computes legacy family facts from unfiltered knownTools, so it disagrees with the gate when tool globs filter a collision sibling (A11-M5 follow-up).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "function visibleKnownTools(server: McpServerSettings): McpKnownToolSettings[] {\n  return visibleMcpKnownTools(server.knownTools, server.enabledTools, server.disabledTools);\n}\n",
+    "new": "function visibleKnownTools(server: McpServerSettings): McpKnownToolSettings[] {\n  return [...server.knownTools];\n}\n",
+    "fix": "PR F audit fixes (A11-M5)"
   }
 ]
