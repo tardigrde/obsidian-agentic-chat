@@ -1843,5 +1843,23 @@
     "old": "        if (!confirmed) return;\n        const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);\n",
     "new": "        const existed = await host.plugin.pluginService.removePackage(plugin.name, plugin.rootPath);\n",
     "fix": "b3e59b52 (A11-M3)"
+  },
+  {
+    "id": "SESSION-leaf-delete-not-shared",
+    "claim": "NONE",
+    "bug": "A second leaf keeps its own deleted flag, so it appends to a session another leaf deleted and recreates a headerless file (A03-M2).",
+    "path": "src/session/session-manager.ts",
+    "old": "    this.deletedPaths = ownership.deleted;\n",
+    "new": "    this.deletedPaths = new Set<string>();\n",
+    "fix": "2aab401d (A03-M2)"
+  },
+  {
+    "id": "SESSION-failed-new-tab-reopens-recent",
+    "claim": "NONE",
+    "bug": "A failed fresh-tab creation recovers onto the most recent session instead of a fresh one, opening another tab's session file (A03-M3).",
+    "path": "src/agent/session-actions.ts",
+    "old": "        // A failed fresh-tab creation must retry a fresh session on recovery,\n        // never continue the most recent one (that can be open in another tab).\n        this.freshOnRecovery = true;\n",
+    "new": "        // A failed fresh-tab creation must retry a fresh session on recovery,\n        // never continue the most recent one (that can be open in another tab).\n        this.freshOnRecovery = false;\n",
+    "fix": "2aab401d (A03-M3)"
   }
 ]
