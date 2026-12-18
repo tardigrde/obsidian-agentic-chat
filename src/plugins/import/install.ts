@@ -67,7 +67,7 @@ export async function installPackage(writer: PackageWriter, options: InstallPack
   let installedSkills = 0;
   const warnings = [...converted.warnings];
   for (const skill of converted.skills) {
-    const nameProblem = skillNameProblem(skill.name);
+    const nameProblem = skillNameProblem(skill.name.normalize("NFKC"));
     if (nameProblem) {
       warnings.push(`skills/${skill.name}/SKILL.md: ${nameProblem} Skill skipped.`);
       continue;

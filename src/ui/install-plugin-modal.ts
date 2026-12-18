@@ -6,7 +6,7 @@ import { reRootTree } from "../plugins/import/shared";
 import { stripSingleTopLevelDir } from "../plugins/import/url-source";
 import { sniffSource, type MarketplaceSourceEntry } from "../plugins/import/sniff";
 import { errorMessage } from "../utils/errors";
-import { showNotice } from "./notifications";
+import { showErrorNotice, showNotice } from "./notifications";
 
 /**
  * The Install plugin modal: install from a GitHub/archive URL, a vault folder
@@ -219,5 +219,10 @@ export function noticeInstallResult(result: InstallResult): void {
     `${result.mcpServers} MCP server${result.mcpServers === 1 ? "" : "s"}`,
     `${result.files} files`,
   ];
-  showNotice(`${parts.join(" · ")}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
+  const summary = parts.join(" · ");
+  if (result.warnings.length > 0) {
+    showErrorNotice(`${summary}\n\n${result.warnings.join("\n")}`);
+    return;
+  }
+  showNotice(summary, 6000);
 }
