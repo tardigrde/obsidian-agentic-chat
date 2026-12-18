@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TFolder, type App } from "obsidian";
-import { assertDeletableTree, DeleteRefusedError } from "../../../src/vault/delete-guard";
+import { assertDeletableTree, DeleteRefusedError, inspectDeleteScope } from "../../../src/vault/delete-guard";
 
 /** A vault whose index holds `indexed` and whose disk holds `disk` (folder path → [files, folders]). */
 function makeApp(options: {
@@ -66,5 +66,23 @@ describe("assertDeletableTree", () => {
     const attempt = assertDeletableTree(app, "Notes", nothingIgnored);
     await expect(attempt).rejects.toThrow(/unable to inspect it \(EACCES\)\. Nothing was deleted/);
     await expect(attempt).rejects.not.toBeInstanceOf(DeleteRefusedError);
+  });
+});
+
+describe("inspectDeleteScope", () => {
+  it("counts the union of index and disk children once, including hidden and nested disk files", async () => {
+    const app = makeApp({
+      indexed: { path: "Notes", children: ["Notes/a.md"] },
+      disk: {
+        Notes: { files: ["Notes/a.md", "Notes/.hidden.md"], folders: ["Notes/sub"] },
+        "Notes/sub": { files: ["Notes/sub/b.md"], folders: [] },
+      },
+    });
+    await expect(inspectDeleteScope(app, "Notes")).resolves.toEqual({ kind: "folder", itemCount: 4 });
+  });
+
+  it("fails closed when the disk listing fails", async () => {
+    const app = makeApp({ disk: { Notes: { files: [], folders: [] } }, listFails: true });
+    await expect(inspectDeleteScope(app, "Notes")).resolves.toEqual({ kind: "error", message: "EACCES" });
   });
 });

@@ -1,8 +1,9 @@
-import { setIcon, TFile, TFolder, type App } from "obsidian";
+import { setIcon, TFile, type App } from "obsidian";
 import type { ToolApprovalRequest } from "../agent/agent-service";
 import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../agent/tool-call-controller";
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
+import { inspectDeleteScope, type DeleteScope } from "../vault/delete-guard";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, type CompactDiffWindow, type DiffLine } from "../vault/diff";
 import { disallowedToolPath, normalizeVaultPath } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
@@ -266,7 +267,8 @@ export class ApprovalCard {
     const rawPath = (this.request.args as { path?: unknown })?.path;
     const path = typeof rawPath === "string" ? rawPath : "";
     const needsContent = approvalPreviewNeedsContent(this.request.toolName);
-    const target = path && needsContent ? findVaultEntry(this.app, normalizeVaultPath(path)) : null;
+    const normalizedPath = path && needsContent ? normalizeVaultPath(path) : "";
+    const target = normalizedPath ? findVaultEntry(this.app, normalizedPath) : null;
     let current: string | null = null;
     if (target instanceof TFile && needsContent) {
       try {
@@ -278,25 +280,35 @@ export class ApprovalCard {
     if (this.settled) return;
     const preview = buildEditPreview(this.request.toolName, this.request.args, current);
     if (preview.kind === "none") return;
+    const deleteScope =
+      preview.kind === "delete" && normalizedPath ? await inspectDeleteScope(this.app, normalizedPath) : null;
+    if (this.settled) return;
     container.empty();
     // A concrete preview says what happens, so the generic tool description goes.
     this.descEl?.remove();
-    this.renderPreviewBody(container, preview, target instanceof TFolder ? target : null);
+    this.renderPreviewBody(container, preview, deleteScope);
   }
 
-  private renderPreviewBody(container: HTMLElement, preview: EditPreview, folder: TFolder | null): void {
+  private renderPreviewBody(container: HTMLElement, preview: EditPreview, deleteScope: DeleteScope | null): void {
     if (preview.kind === "rename") {
       this.setTitle("Rename", preview.from, ` → ${preview.to}`);
       return;
     }
     if (preview.kind === "delete") {
       this.setTitle("Move", preview.path, " to trash");
-      if (folder) {
-        const items = countFolderItems(folder);
+      if (deleteScope?.kind === "error") {
+        container.createEl("p", {
+          cls: "agentic-chat-approval-summary",
+          text: `Cannot preview this folder: ${deleteScope.message}`,
+        });
+        return;
+      }
+      if (deleteScope?.kind === "folder") {
+        const { itemCount } = deleteScope;
         const recursive = (this.request.args as { recursive?: unknown } | null)?.recursive === true;
         container.createEl("p", {
           cls: "agentic-chat-approval-summary",
-          text: `${items} item${items === 1 ? "" : "s"}${recursive ? " · recursive" : ""}`,
+          text: `${itemCount} item${itemCount === 1 ? "" : "s"}${recursive ? " · recursive" : ""}`,
         });
         return;
       }
@@ -431,15 +443,6 @@ export function sectionAbove(content: string, changedText: string | undefined): 
 }
 
 type EditPreviewEdit = NonNullable<Extract<EditPreview, { kind: "diff" }>["edits"]>[number];
-
-function countFolderItems(folder: TFolder): number {
-  let count = 0;
-  for (const child of folder.children) {
-    count += 1;
-    if (child instanceof TFolder) count += countFolderItems(child);
-  }
-  return count;
-}
 
 function previewArgs(args: unknown): string {
   try {

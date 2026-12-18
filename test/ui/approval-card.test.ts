@@ -156,13 +156,46 @@ describe("ApprovalCard rendering", () => {
     const app = fakeApp();
     await seedFile(app, "Notes/Full/one.md", "one");
     await seedFile(app, "Notes/Full/Deep/two.md", "two");
+    app.vault.addDiskOnlyFile("Notes/Full/.hidden.md", "hidden");
     ask(app, { toolName: "delete", args: { path: "Notes/Full", recursive: true } });
     await settle();
     expect($(".agentic-chat-approval-title")?.textContent).toBe("Move Notes/Full to trash");
     const summary = $(".agentic-chat-approval-summary")?.textContent ?? "";
-    expect(summary).toContain("3 items");
+    expect(summary).toContain("4 items");
     expect(summary).toContain("recursive");
     expect(summary).not.toContain("+0");
+  });
+
+  it("previews an unindexed dot-folder delete with its disk item count", async () => {
+    const app = fakeApp();
+    await seedFile(app, ".Hidden/secret.md", "hidden");
+    app.vault.hideFolderFromTree(".Hidden");
+    Object.assign(app.app.vault.adapter, {
+      stat: async (path: string) => (path === ".Hidden" ? { type: "folder" } : null),
+    });
+    ask(app, { toolName: "delete", args: { path: ".Hidden", recursive: true } });
+    await settle();
+    expect($(".agentic-chat-approval-title")?.textContent).toBe("Move .Hidden to trash");
+    const summary = $(".agentic-chat-approval-summary")?.textContent ?? "";
+    expect(summary).toContain("1 item");
+    expect(summary).toContain("recursive");
+    expect(summary).not.toContain("+0");
+  });
+
+  it("fails closed in the folder delete preview when the disk listing fails", async () => {
+    const app = fakeApp();
+    await seedFile(app, "Notes/Full/one.md", "one");
+    Object.assign(app.app.vault.adapter, {
+      list: async () => {
+        throw new Error("permission denied");
+      },
+    });
+    ask(app, { toolName: "delete", args: { path: "Notes/Full", recursive: true } });
+    await settle();
+    const summary = $(".agentic-chat-approval-summary")?.textContent ?? "";
+    expect(summary).toContain("Cannot preview this folder");
+    expect(summary).toContain("permission denied");
+    expect(summary).not.toContain("items");
   });
 
   it("shows every argument when a non-preview tool has a long first argument", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { attemptAsync } from "../support/attempt";
 import { makeGatewayService, costOf } from "../../support/agent-service-harness";
 import { fail, hang, held, onlyWhen, text, tool, type GatewayTurn, type Usage } from "../../support/fake-gateway";
 import { parseSessionEntries } from "../../../src/session/jsonl";
@@ -17,7 +18,7 @@ const ANSWER = { prompt_tokens: 30, completion_tokens: 9 };
 const tokens = (usage: Usage): number => usage.prompt_tokens + usage.completion_tokens;
 
 function reportQueue(service: unknown) {
-  return (service as { reports: { pendingCount: number; pendingMessages(): AgentMessage[] } }).reports;
+  return (service as { reports: { pendingCount: number; pendingMessages(): AgentMessage[]; isPaused: boolean } }).reports;
 }
 
 /**
@@ -126,6 +127,48 @@ describe("G7: a waiting subagent report survives a reload (A02-M5)", () => {
     await reloaded.service.loadSession(path);
     expect(reloaded.service.getSessionUsage().cost.total).toBeCloseTo(expected, 10);
   });
+
+  it("loads a session with malformed stored pending reports and keeps them on disk", async () => {
+    const tab = await makeGatewayService({ turns: [] });
+    const info = await tab.sessionManager.createSession({
+      provider: "openrouter",
+      modelId: "fake-model",
+      thinkingLevel: "off",
+    });
+    const raw = tab.adapter.files.get(info.path) ?? "";
+    const entries = parseSessionEntries(raw);
+    const header = entries[0];
+    const leaf = entries.at(-1)?.id ?? null;
+    const sessionId = header?.type === "session" ? header.id : "";
+    const base = {
+      type: "pending_report",
+      timestamp: new Date().toISOString(),
+      sessionId,
+    };
+    const malformed = [
+      { ...base, id: "bad-null-message", parentId: leaf, message: null },
+      {
+        ...base,
+        id: "bad-content-part",
+        parentId: "bad-null-message",
+        message: { role: "user", content: [null, { type: "text", text: "broken" }] },
+      },
+    ];
+    tab.adapter.files.set(info.path, `${raw.trimEnd()}\n${malformed.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+
+    const reloaded = await makeGatewayService({
+      turns: [],
+      adapter: tab.adapter,
+      settings: tab.settings,
+    });
+    const outcome = await attemptAsync(() => reloaded.service.loadSession(info.path));
+    expect(outcome.error).toBeUndefined();
+    expect(reportQueue(reloaded.service).pendingCount).toBe(0);
+    const kept = tab.adapter.files.get(info.path) ?? "";
+    expect(kept).toContain('"id":"bad-null-message"');
+    expect(kept).toContain('"id":"bad-content-part"');
+    await reloaded.service.dispose();
+  });
 });
 
 describe("G7: slash commands and commands deliver a waiting report (A07-M6)", () => {
@@ -157,6 +200,17 @@ describe("G7: slash commands and commands deliver a waiting report (A07-M6)", ()
     const last = JSON.stringify(tab.gateway.chatRequests.at(-1)?.body ?? {});
     expect(last).toContain("<subagent_report");
     expect(last).toContain(FINDINGS);
+  });
+
+  it("a command rejected by preflight keeps waiting reports paused after Stop", async () => {
+    const tab = await pausedReport();
+    expect(reportQueue(tab.service).isPaused).toBe(true);
+    tab.settings.openaiCompatibleApiKey = "";
+    tab.settings.openrouterApiKey = "";
+    await tab.service.invokeAgent("explorer", "check my inbox");
+    expect(tab.service.getError()).toMatch(/API key/i);
+    expect(reportQueue(tab.service).isPaused).toBe(true);
+    await tab.service.dispose();
   });
 });
 

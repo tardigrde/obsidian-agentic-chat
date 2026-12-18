@@ -23,6 +23,7 @@ const REMEMBER_DENY_PATH = "E2E-Remember-Deny.md";
 const REMEMBER_DENY_SECOND_PATH = "E2E-Remember-Deny-Second.md";
 const EMPTY_FOLDER_PATH = "E2E-Empty-Folder";
 const FULL_FOLDER_PATH = "E2E-Full-Folder";
+const HIDDEN_FOLDER_PATH = ".E2E-Hidden-Folder";
 const LONG_ARGS_PATH = "E2E-Long-Args.md";
 const REPEAT_APPROVAL_PATH = "E2E-Repeat-Approval.md";
 const STOP_APPROVAL_NOTE_PATH = "E2E-Stop-Approval.md";
@@ -37,6 +38,9 @@ async function cleanupNotes(): Promise<void> {
       const file = app.vault.getAbstractFileByPath(path);
       if (file instanceof obsidian.TFile || file instanceof obsidian.TFolder) await app.vault.trash(file, true);
     }
+    if (await app.vault.adapter.exists(paths[paths.length - 1] as string)) {
+      await app.vault.adapter.rmdir(paths[paths.length - 1] as string, true);
+    }
   }, [
     WRITE_NOTE_PATH,
     EDIT_NOTE_PATH,
@@ -49,6 +53,7 @@ async function cleanupNotes(): Promise<void> {
     LONG_ARGS_PATH,
     REPEAT_APPROVAL_PATH,
     STOP_APPROVAL_NOTE_PATH,
+    HIDDEN_FOLDER_PATH,
   ]);
 }
 
@@ -362,6 +367,7 @@ describe("agentic-chat deterministic approvals", function () {
       await app.vault.createFolder(path);
       await app.vault.create(`${path}/One.md`, "one");
       await app.vault.create(`${path}/Two.md`, "two");
+      await app.vault.adapter.write(`${path}/.hidden.md`, "hidden");
     }, FULL_FOLDER_PATH);
 
     await sendPrompt("scripted recursive delete");
@@ -370,7 +376,7 @@ describe("agentic-chat deterministic approvals", function () {
     const summary = await browser.execute(
       () => document.querySelector('[data-ac="approval"] .agentic-chat-approval-summary')?.textContent ?? "",
     );
-    expect(summary).toContain("2 items");
+    expect(summary).toContain("3 items");
     expect(summary).toContain("recursive");
     await allowApproval();
     await browser.waitUntil(async () => !(await noteExists(FULL_FOLDER_PATH)), {
@@ -378,6 +384,34 @@ describe("agentic-chat deterministic approvals", function () {
       timeoutMsg: "approved recursive folder delete did not remove the folder",
     });
     await expect($('[data-ac="messages"]')).toHaveText(/Deleted the full folder/);
+  });
+
+  it("previews an unindexed dot-folder delete with its disk item count", async function () {
+    await turns([
+      tool("delete", { path: HIDDEN_FOLDER_PATH, recursive: true }, { id: "e2e-delete-hidden-folder" }),
+      text("Deleted the hidden folder."),
+    ]);
+    await askForEveryChange();
+    await browser.executeObsidian(async ({ app }, path) => {
+      await app.vault.adapter.mkdir(path);
+      await app.vault.adapter.write(`${path}/secret.md`, "hidden");
+    }, HIDDEN_FOLDER_PATH);
+
+    await sendPrompt("scripted hidden folder delete");
+    await waitForApproval();
+    await expectUserSees('[data-ac="approval"] .agentic-chat-approval-summary');
+    const summary = await browser.execute(
+      () => document.querySelector('[data-ac="approval"] .agentic-chat-approval-summary')?.textContent ?? "",
+    );
+    expect(summary).toContain("1 item");
+    expect(summary).toContain("recursive");
+    await allowApproval();
+    await browser.waitUntil(
+      async () =>
+        await browser.executeObsidian(async ({ app }, path) => !(await app.vault.adapter.exists(path)), HIDDEN_FOLDER_PATH),
+      { timeout: 10_000, timeoutMsg: "approved hidden folder delete did not remove the folder" },
+    );
+    await expect($('[data-ac="messages"]')).toHaveText(/Deleted the hidden folder/);
   });
 
   it("shows the whole argument list of a long non-preview call", async function () {

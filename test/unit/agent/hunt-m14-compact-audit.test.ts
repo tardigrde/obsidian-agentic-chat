@@ -9,16 +9,19 @@ const messages = [
   { role: "user", content: [{ type: "text", text: "second" }], timestamp: 3 },
 ] as never[];
 
-function makeCompaction(record: (event: { action: string }) => Promise<void>) {
+function makeCompaction(record: (event: { action: string }) => Promise<void>, onRuntime?: () => void) {
   return new AgentConversationCompaction({
     getAgent: () => ({ state: { messages, model: { contextWindow: 128_000 } } }) as never,
     session: { getSessionToken: () => 7, getBinding: () => ({}) as never },
     runtime: {
       compact: async () => null,
-      compactWithResult: async () => ({
-        status: "compacted",
-        messages: [buildSummaryMessage("summary", 4)],
-      }),
+      compactWithResult: async () => {
+        onRuntime?.();
+        return {
+          status: "compacted",
+          messages: [buildSummaryMessage("summary", 4)],
+        };
+      },
     } as never,
     audit: { record },
     getOverheadTokens: () => 0,
@@ -46,5 +49,24 @@ describe("M14 /compact audit failures", () => {
     const outcome = await attemptAsync(() => compaction.runManual());
     expect(outcome.error).toBeUndefined();
     expect(outcome.value).toBeDefined();
+  });
+
+  it("A06-M14 follow-up: a failed start audit stops /compact before any summary call", async () => {
+    let runtimeCalls = 0;
+    const compaction = makeCompaction(
+      async () => {
+        throw new Error("session file unwritable");
+      },
+      () => {
+        runtimeCalls += 1;
+      },
+    );
+    const outcome = await attemptAsync(() => compaction.runManual());
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.value).toMatchObject({
+      compacted: false,
+      message: expect.stringContaining("audit could not be saved"),
+    });
+    expect(runtimeCalls).toBe(0);
   });
 });

@@ -265,6 +265,38 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     }
   });
 
+  it("a rewind after compaction keeps a waiting report whose dispatch survives in the preserved prefix", async () => {
+    const { sm, adapter } = manager();
+    const info = await sm.createSession(DEFAULTS);
+    const dispatch: AgentMessage[] = [
+      userMessage("map the vault"),
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "map" } }],
+        stopReason: "toolUse",
+      } as unknown as AgentMessage,
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "subagent",
+        content: [{ type: "text", text: "Started subagent sa-1" }],
+        isError: false,
+      } as unknown as AgentMessage,
+    ];
+    for (const message of dispatch) await sm.appendMessage(message);
+    const report = subagentReport("sa-1", "call-1", "kept findings");
+    await sm.appendPendingReportTo(info.path, report);
+    await sm.appendMessage(userMessage("later"));
+    const summary = userMessage("<conversation-summary>short</conversation-summary>");
+    await sm.appendCompaction(summary, 1);
+    await sm.rewriteMessages([summary, userMessage("latest")]);
+
+    expect(sm.pendingReports().map((message) => JSON.stringify(message))).toEqual([
+      expect.stringContaining("kept findings"),
+    ]);
+    expect(adapter.files.get(info.path) ?? "").toContain('"pending_report"');
+  });
+
   it("a rewind keeps a waiting report whose dispatch stays and drops one whose dispatch goes", async () => {
     const { sm } = manager();
     await sm.createSession(DEFAULTS);

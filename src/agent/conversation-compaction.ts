@@ -63,13 +63,19 @@ export class AgentConversationCompaction {
       contextWindow,
       hasInstructions: Boolean(instructions),
     };
-    await this.recordAudit({
+    const startAuditError = await this.recordAudit({
       category: "compaction",
       action: "start",
       trigger: "manual",
       timestamp: new Date().toISOString(),
       ...stats,
     });
+    if (startAuditError !== undefined) {
+      return {
+        compacted: false,
+        message: `Nothing compacted. The compaction audit could not be saved: ${startAuditError}`,
+      };
+    }
     if (this.options.session.getSessionToken() !== sessionToken) {
       return {
         compacted: false,
@@ -156,12 +162,16 @@ export class AgentConversationCompaction {
     return this.options.getAgent() === null || this.options.runtime.isAborted?.() === true;
   }
 
-  /** The audit log is best effort: a failed write must not abort or hide compaction (A06-M14). */
-  private async recordAudit(event: Parameters<AgentActionAuditRecorder["record"]>[0]): Promise<void> {
+  /** The audit log is best effort: a failed write must not reject /compact (A06-M14). Returns the error text. */
+  private async recordAudit(
+    event: Parameters<AgentActionAuditRecorder["record"]>[0],
+  ): Promise<string | undefined> {
     try {
       await this.options.audit.record(event);
-    } catch {
-      // The conversation outcome is already decided by the compaction runtime.
+      return undefined;
+    } catch (error) {
+      // The caller decides: a failed start stops before spending; a failed end still returns the result.
+      return errorMessage(error);
     }
   }
 

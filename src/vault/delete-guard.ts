@@ -2,6 +2,7 @@ import { TFolder, type App } from "obsidian";
 import { errorMessage } from "../utils/errors";
 import type { IgnoreMatcher } from "./ignore";
 import { pluginsFolderHit } from "./path";
+import { findVaultEntry } from "./path-lookup";
 
 /** A rule refused the delete (as opposed to a failure to look at the folder). */
 export class DeleteRefusedError extends Error {}
@@ -48,4 +49,81 @@ export async function assertDeletableTree(
 
 function trim(entry: string): string {
   return entry.split("/").filter(Boolean).join("/");
+}
+
+export type DeleteScope =
+  | { kind: "file" }
+  | { kind: "folder"; itemCount: number }
+  | { kind: "error"; message: string };
+
+/**
+ * What a delete targets, for the approval preview: a folder's item count is
+ * the union of the vault index and the disk tree, so hidden files and
+ * unindexed dot-folders are counted. A failed inspection or listing returns
+ * an error (fail closed) instead of an undercount.
+ */
+export async function inspectDeleteScope(app: App, path: string): Promise<DeleteScope> {
+  const entry = findVaultEntry(app, path);
+  const targetPath = entry?.path ?? path;
+  let isFolder = entry instanceof TFolder;
+  if (!entry) {
+    const adapter = app.vault.adapter;
+    if (typeof adapter?.stat === "function") {
+      try {
+        const stat = await adapter.stat(targetPath);
+        if (!stat) return { kind: "file" };
+        isFolder = stat.type === "folder";
+      } catch (error) {
+        return { kind: "error", message: errorMessage(error) };
+      }
+    } else if (typeof adapter?.list === "function") {
+      try {
+        await adapter.list(targetPath);
+        isFolder = true;
+      } catch {
+        isFolder = false;
+      }
+    }
+  }
+  if (!isFolder) return { kind: "file" };
+  const items = new Set<string>();
+  if (entry instanceof TFolder) {
+    const walk = (folder: TFolder): void => {
+      for (const child of folder.children) {
+        items.add(trim(child.path));
+        if (child instanceof TFolder) walk(child);
+      }
+    };
+    walk(entry);
+  }
+  const adapter = app.vault.adapter;
+  if (typeof adapter?.list !== "function") return { kind: "error", message: "The folder cannot be listed." };
+  const pending = [targetPath];
+  const visited = new Set<string>([targetPath]);
+  while (pending.length > 0) {
+    const folder = pending.pop() as string;
+    let listing: { files?: unknown; folders?: unknown };
+    try {
+      listing = await adapter.list(folder);
+    } catch (error) {
+      return { kind: "error", message: errorMessage(error) };
+    }
+    if (!listing || !Array.isArray(listing.files) || !Array.isArray(listing.folders)) {
+      return { kind: "error", message: `The folder ${folder} could not be listed.` };
+    }
+    for (const child of [...listing.files, ...listing.folders]) {
+      if (typeof child !== "string") continue;
+      const clean = trim(child);
+      if (clean) items.add(clean);
+    }
+    for (const child of listing.folders) {
+      if (typeof child !== "string") continue;
+      const clean = trim(child);
+      if (clean && !visited.has(clean)) {
+        visited.add(clean);
+        pending.push(clean);
+      }
+    }
+  }
+  return { kind: "folder", itemCount: items.size };
 }

@@ -353,7 +353,6 @@ export class ObsidianSessionManager {
   async appendTabLabel(label: string | undefined): Promise<string> {
     return this.appendEntry<TabLabelSessionEntry>((base) => ({ type: "tab_label", ...base, label: normalizeTabLabel(label) }));
   }
-
   async appendActionAuditEvent(event: ActionAuditEvent): Promise<string> {
     return this.appendEntry<ActionAuditSessionEntry>((base) => ({ type: "action_audit", ...base, event }), event.timestamp);
   }
@@ -362,7 +361,6 @@ export class ObsidianSessionManager {
   async appendDiagnostics(summary: Record<string, unknown>): Promise<string> {
     return this.appendEntry<DiagnosticsSessionEntry>((base) => ({ type: "diagnostics", ...base, summary }));
   }
-
   /** A problem the agent ran into (`agent-problems.ts`). */
   async appendAgentProblem(problem: Record<string, unknown>): Promise<string> {
     return this.appendEntry<AgentProblemSessionEntry>((base) => ({ type: "agent_problem", ...base, problem }));
@@ -506,7 +504,9 @@ export class ObsidianSessionManager {
     const tabLabel = getTabLabel(this.entries);
     const context = this.buildSessionContext();
     const lastCompaction = getLastCompactionEntry(this.entries, this.leafId);
-    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, messages);
+    const preserved = lastCompaction ? preservedPrefix(this.entries, this.leafId, lastCompaction) : [];
+    const preservedMessages = preserved.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...messages, ...preservedMessages]);
     const rebuilt: SessionEntry[] = [header];
     let parentId: string | null = null;
     const push = (entry: Exclude<SessionEntry, SessionHeaderEntry>): void => {
@@ -518,7 +518,7 @@ export class ObsidianSessionManager {
       // Keep every byte before the last compaction, including the messages it
       // already summarized. The new compaction record overrides it for the
       // model, so a rewind cannot delete the user's history from disk.
-      for (const entry of preservedPrefix(this.entries, this.leafId, lastCompaction)) push(entry);
+      for (const entry of preserved) push(entry);
       const summary = isCompactionSummary(messages[0]) ? messages[0] : lastCompaction.summary;
       const kept = isCompactionSummary(messages[0]) ? messages.slice(1) : messages;
       const nextCompaction: CompactionSessionEntry = {

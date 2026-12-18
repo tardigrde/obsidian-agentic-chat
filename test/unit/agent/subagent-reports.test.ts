@@ -165,8 +165,10 @@ describe("SubagentReportDelivery", () => {
   });
 });
 
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 describe("session-bound waiting queue (G7)", () => {
-  it("saves a waiting report in its session file and settles its live spend once", () => {
+  it("saves a waiting report in its session file and settles its live spend once", async () => {
     const persisted: Array<{ message: AgentMessage; sessionPath: string }> = [];
     const settled: AgentMessage[] = [];
     const h = harness({
@@ -182,8 +184,52 @@ describe("session-bound waiting queue (G7)", () => {
     expect(h.delivery.pendingCount).toBe(1);
     expect(persisted).toHaveLength(1);
     expect(persisted[0]?.sessionPath).toBe("sessions/a.jsonl");
+    await flush();
     expect(h.delivery.pendingMessages()).toHaveLength(1);
     expect(settled).toHaveLength(1);
+  });
+
+  it("retries a failed waiting-report save once and settles live spend only after it is durable", async () => {
+    let attempts = 0;
+    const settled: AgentMessage[] = [];
+    const h = harness({
+      activeSessionPath: () => "sessions/a.jsonl",
+      persistPending: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("disk busy");
+      },
+      onPending: (message) => settled.push(message),
+    });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done"));
+    expect(h.delivery.pendingCount).toBe(1);
+    expect(attempts).toBe(1);
+    expect(settled).toHaveLength(0);
+    expect(h.delivery.pendingMessages()).toHaveLength(0);
+    await flush();
+    expect(attempts).toBe(2);
+    expect(settled).toHaveLength(1);
+    expect(h.delivery.pendingMessages()).toHaveLength(1);
+  });
+
+  it("keeps live spend unsettled when both waiting-report save attempts fail", async () => {
+    let attempts = 0;
+    const settled: AgentMessage[] = [];
+    const h = harness({
+      activeSessionPath: () => "sessions/a.jsonl",
+      persistPending: async () => {
+        attempts += 1;
+        throw new Error("disk full");
+      },
+      onPending: (message) => settled.push(message),
+    });
+    h.delivery.pauseAfterStop();
+    h.delivery.deliver(report("done"));
+    await flush();
+    expect(attempts).toBe(2);
+    expect(settled).toHaveLength(0);
+    expect(h.delivery.pendingCount).toBe(1);
+    expect(h.delivery.pendingMessages()).toHaveLength(0);
   });
 
   it("drains only the active session's reports and ignores a duplicate run key", () => {

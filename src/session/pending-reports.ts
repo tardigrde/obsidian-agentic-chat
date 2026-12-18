@@ -16,8 +16,8 @@ export interface PendingReportRecord {
 }
 
 /** The report identity of one user message, or null for any other message. */
-export function pendingReportFromMessage(message: AgentMessage): Omit<PendingReportRecord, "message"> | null {
-  if (message.role !== "user") return null;
+export function pendingReportFromMessage(message: unknown): Omit<PendingReportRecord, "message"> | null {
+  if (!message || typeof message !== "object" || (message as { role?: unknown }).role !== "user") return null;
   const report = parseSubagentReport(messageText(message));
   if (!report) return null;
   return {
