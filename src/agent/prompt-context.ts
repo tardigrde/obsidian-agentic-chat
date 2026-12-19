@@ -36,7 +36,7 @@ export const CONTEXT_OPENING = "<context>\nThe user attached the following from 
 export const CONTEXT_CLOSING = "</context>";
 export const SECTION_SEPARATOR = "\n\n---\n\n";
 const SECTION_HEADING = "(?:Folder listing for|Contents of note|Note|Selected text)";
-const FAKE_SECTION_BREAK = new RegExp(`${SECTION_SEPARATOR}(?=${SECTION_HEADING}\\b)`, "g");
+const FAKE_SECTION_BREAK = new RegExp(String.raw`${SECTION_SEPARATOR}(?=${SECTION_HEADING}\b)`, "g");
 
 // A section head, or the one-line stub of a note the model already holds.
 const ATTACHED_HEAD = /^(Contents of note|Selected text from|Folder listing for|Note) "([^"\n]+)"/;
@@ -99,7 +99,7 @@ function escapeContextSection(text: string): string {
     .replaceAll("</context>", "<\\/context>")
     .replaceAll("<context>", "<\\context>")
     .replaceAll("Focus:", "F\\ocus:")
-    .replace(FAKE_SECTION_BREAK, "\n\n\\---\n\n");
+    .replace(FAKE_SECTION_BREAK, "\n\n\\---\n\n"); // NOSONAR:S7780 -- literal backslash keeps a fake section break from restoring as an attachment.
 }
 
 /**

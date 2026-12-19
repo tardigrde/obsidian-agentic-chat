@@ -4,7 +4,7 @@ import { CONTEXT_CLOSING, CONTEXT_OPENING, SECTION_SEPARATOR } from "../agent/pr
 const OPENING = `${CONTEXT_OPENING}\n\n`;
 const CLOSING = `\n${CONTEXT_CLOSING}`;
 const SECTION_BOUNDARY = new RegExp(
-  `${SECTION_SEPARATOR}(?=(?:Folder listing for|Contents of note|Note|Selected text)\\b)`,
+  String.raw`${SECTION_SEPARATOR}(?=(?:Folder listing for|Contents of note|Note|Selected text)\b)`,
   "g",
 );
 const TRUNCATED = /\n\n\[Selected text truncated at \d+ characters\.\]$/;
