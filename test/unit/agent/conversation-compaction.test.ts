@@ -277,11 +277,13 @@ describe("A06-M5 automatic compaction due check", () => {
   it("reports a due pass when the transcript load is past the threshold", () => {
     const long = userMessage("word ".repeat(4_000));
     const h = harness({ agent: agentWith([long, userMessage("second")]) });
-    expect(h.compaction.isAutomaticDue()).toBe(true);
+    const due = (h.compaction as { isAutomaticDue?: () => boolean }).isAutomaticDue;
+    expect(due?.call(h.compaction)).toBe(true);
   });
 
   it("reports no due pass on a nearly empty conversation", () => {
     const h = harness();
-    expect(h.compaction.isAutomaticDue()).toBe(false);
+    const due = (h.compaction as { isAutomaticDue?: () => boolean }).isAutomaticDue;
+    expect(due?.call(h.compaction)).toBe(false);
   });
 });

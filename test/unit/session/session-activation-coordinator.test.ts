@@ -34,6 +34,7 @@ function makeCoordinator(messages: AgentMessage[] = [assistantMessage("loaded")]
         events.push(`render:${next.length}`);
         rendered.push(next);
       },
+      seedHistory: () => events.push("history"),
       syncActiveNote: () => events.push("active-note"),
       syncTabStrip: () => events.push("tabs"),
       syncChrome: () => events.push("chrome"),
@@ -55,6 +56,7 @@ describe("SessionActivationCoordinator", () => {
       "mute:true",
       "active-note",
       "render:1",
+      "history",
       "chrome",
       "flush",
       "mute:false",
@@ -92,6 +94,7 @@ describe("SessionActivationCoordinator", () => {
       "mute:false",
       "reset",
       "render:1",
+      "history",
       "chrome",
       "tabs",
     ]);
@@ -136,6 +139,7 @@ describe("SessionActivationCoordinator", () => {
       "mute:true",
       "active-note",
       "render:1",
+      "history",
       "chrome",
       "flush",
       "mute:false",
@@ -162,6 +166,7 @@ describe("SessionActivationCoordinator", () => {
       "mute:false",
       "active-note",
       "render:1",
+      "history",
       "chrome",
       "tabs",
     ]);

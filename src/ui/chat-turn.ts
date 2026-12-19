@@ -21,6 +21,7 @@ export interface ChatTurnComposerPort {
   pushHistory(text: string): void;
   clearQueuedPrompt(): void;
   endEditing(restoreDraft: boolean): void;
+  readonly editAttachments?: ContextAttachment[];
   /** Restore text through the composer (chrome sync, caret, autogrow), never by writing the field directly (#579). */
   setComposerValueQuiet(value: string): void;
   readonly editIndex: number | null;
@@ -120,26 +121,23 @@ export class ChatTurn {
       return;
     }
 
-    const editIndex = composer.editIndex;
+    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;
     composer.endEditing(false);
 
     composer.pushHistory(text);
-    await this.deliver(text, editIndex);
+    await this.deliver(text, editIndex, editAttachments);
   }
 
   /**
    * The one place that decides what composer text is: a standing instruction, a
    * slash command, or a prompt. A typed send and a queued send both end here.
    */
-  private async deliver(text: string, editIndex: number | null): Promise<void> {
+  private async deliver(text: string, editIndex: number | null, editAttachments?: ContextAttachment[]): Promise<void> {
     const input = this.deps.inputEl();
     input.value = "";
     autoGrow(input);
     // An edit rewrites a sent turn: its text is a prompt, even when it starts with "/" or "#".
-    if (editIndex !== null) {
-      await this.editAndResend(editIndex, text, this.deps.activeTab());
-      return;
-    }
+    if (editIndex !== null) { await this.editAndResend(editIndex, text, this.deps.activeTab(), editAttachments); return; }
     if (text === "#") {
       this.deps.renderErrorMessage("Add instruction text after #.");
       return;
@@ -191,7 +189,7 @@ export class ChatTurn {
   }
 
   /** Rewind to `index`, drop that turn and everything after, then send the edit. */
-  async editAndResend(index: number, text: string, boundTab?: ChatTab): Promise<void> {
+  async editAndResend(index: number, text: string, boundTab?: ChatTab, editAttachments?: ContextAttachment[]): Promise<void> {
     const tab = boundTab ?? this.deps.activeTab(), service = tab.service;
     // A send that cannot start (no key, spend cap) must leave the conversation as it is:
     // the rewind below is the one step that cannot be undone.
@@ -227,7 +225,7 @@ export class ChatTurn {
         return;
       }
       // Chips staged for the next message are not part of the rewritten turn: they stay staged.
-      await this.dispatchPrompt(text, "send", { withChips: false, tab });
+      await this.dispatchPrompt(text, "send", { withChips: false, tab, attachments: editAttachments });
     } finally {
       if (prep.owner === hold) prep.owner = null;
     }
@@ -293,11 +291,11 @@ export class ChatTurn {
    * turn ("steer"): stage context from the active tab, build the prompt (the
    * dedupe reads the session's own messages), and hand it to the service.
    */
-  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean; tab?: ChatTab } = {}): Promise<void> {
+  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean; tab?: ChatTab; attachments?: ContextAttachment[] } = {}): Promise<void> {
     const tab = options.tab ?? this.deps.activeTab();
     const service = tab.service;
     const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
-    if (options.withChips === false) staged.attachments = [];
+    if (options.attachments !== undefined) staged.attachments = [...options.attachments]; else if (options.withChips === false) staged.attachments = [];
     this.deps.clearEmptyState();
     let accepted = false;
     const prep = this.prepOf(tab.state);
@@ -430,7 +428,7 @@ export class ChatTurn {
     // The repin still follows the retry attempt, as the scroll did when the bubble rendered here.
     this.deps.scrollToBottom({ force: true });
     await service.sendPrompt(prompt, images, sessionToken, () => {
-      if (this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(display, [], images);
+      if (this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(display, [], images, service.getMessages().length);
     });
     if (!this.deps.isLiveTab(tab)) return;
     this.deps.showServiceError();

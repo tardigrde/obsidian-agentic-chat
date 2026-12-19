@@ -58,9 +58,9 @@ describe("P2 composer and live edit", () => {
     await ui!.idle();
   });
 
-  it("A06-M11: editing a sent turn restores its attachments as chips", async () => {
-    await mount([replayTextTurn("answer")]);
-    const file = await seedFile(ui!.app, "Notes/One.md", "one");
+  it("A06-M11: editing a sent turn restores its attachments as chips and resends them", async () => {
+    await mount([replayTextTurn("answer"), replayTextTurn("answer two")]);
+    const file = await seedFile(ui!.app, "Notes/One.md", "UNIQUE RESTORED BODY");
     ui!.view.attachVaultEntryFromMenu(file as never);
     await ui!.send("hello");
     await ui!.idle();
@@ -71,5 +71,12 @@ describe("P2 composer and live edit", () => {
     const labels = () =>
       ui!.$(".agentic-chat-chips")?.textContent ?? "";
     expect(labels()).toContain("Notes/One.md");
+    await ui!.send("hello edited");
+    await ui!.idle();
+    const service = (ui!.view as unknown as { service: { getMessages(): unknown[] } }).service;
+    const messages = service.getMessages();
+    const edited = messages.find((message) => JSON.stringify(message).includes("hello edited"));
+    expect(JSON.stringify(edited)).toContain("UNIQUE RESTORED BODY");
+    expect(labels()).not.toContain("Notes/One.md");
   });
 });

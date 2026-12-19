@@ -489,6 +489,12 @@ describe("P2: retry feedback and live edit index", () => {
     await h.turn.sendPrompt("hello");
     expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("hello", expect.anything(), expect.anything(), 1);
   });
+
+  it("A01-M24: a retried live bubble also carries the transcript edit index", async () => {
+    const h = harness({ messages: [userMessage("Q")] });
+    await h.turn.retryLast();
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("Q", [], [], 1);
+  });
 });
 
 

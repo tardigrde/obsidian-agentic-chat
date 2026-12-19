@@ -69,6 +69,8 @@ export class ChatComposer {
   private pendingChipPreviewValue: string | null = null;
   private editingEl: HTMLElement | null = null;
   private readonly promptEdit = new PromptEditState();
+  private editAttachmentKeys = new Set<string>();
+  private editAddedAttachments: ContextAttachment[] = [];
 
   constructor(private readonly deps: ChatComposerDeps) {}
 
@@ -168,6 +170,11 @@ export class ChatComposer {
     return candidates;
   }
 
+  /** Attachments restored from the edited turn that are still staged. */
+  get editAttachments(): ContextAttachment[] {
+    return this.deps.state().attachments.filter((entry) => this.editAttachmentKeys.has(contextAttachmentKey(entry)));
+  }
+
   /** Load a sent prompt back into the composer for rewriting. */
   beginEdit(index: number, displayText: string, el: HTMLElement): void {
     const service = this.deps.service();
@@ -180,6 +187,14 @@ export class ChatComposer {
     // discard the user's in-progress changes.
     const edit = this.promptEdit.begin(index, input.value);
     if (!edit.started) return;
+    const state = this.deps.state();
+    // A second click on another bubble drops the chips added by the first edit.
+    if (this.editAddedAttachments.length > 0) {
+      const added = new Set(this.editAddedAttachments.map((entry) => contextAttachmentKey(entry)));
+      state.attachments = state.attachments.filter((entry) => !added.has(contextAttachmentKey(entry)));
+    }
+    this.editAttachmentKeys.clear();
+    this.editAddedAttachments = [];
     this.clearEditingHighlight();
     this.editingEl = el;
     el.addClass("is-editing");
@@ -187,10 +202,14 @@ export class ChatComposer {
     // Editing a turn restores the attachments that went with it as chips.
     const message = service.getMessages()[index];
     if (message) {
-      const state = this.deps.state();
       for (const { path, folder } of attachedPaths(messageText(message))) {
         const entry = folder ? `${FOLDER_PREFIX}${path}` : path;
-        if (!state.attachments.some((existing) => contextAttachmentKey(existing) === entry)) state.attachments.push(entry);
+        const key = contextAttachmentKey(entry);
+        this.editAttachmentKeys.add(key);
+        if (!state.attachments.some((existing) => contextAttachmentKey(existing) === key)) {
+          state.attachments.push(entry);
+          this.editAddedAttachments.push(entry);
+        }
       }
       this.deps.renderChips();
     }
@@ -208,6 +227,14 @@ export class ChatComposer {
   endEditing(restoreDraft: boolean): void {
     const edit = this.promptEdit.end(restoreDraft);
     if (!edit.ended) return;
+    if (restoreDraft && this.editAddedAttachments.length > 0) {
+      const added = new Set(this.editAddedAttachments.map((entry) => contextAttachmentKey(entry)));
+      const state = this.deps.state();
+      state.attachments = state.attachments.filter((entry) => !added.has(contextAttachmentKey(entry)));
+      this.deps.renderChips();
+    }
+    this.editAttachmentKeys.clear();
+    this.editAddedAttachments = [];
     this.clearEditingHighlight();
     if (edit.draftToRestore !== null) this.setComposerValue(edit.draftToRestore);
     this.deps.statusEl().setText("");

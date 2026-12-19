@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  freshChatTabState,
-  resetChatTabState,
-  sentHistoryFromMessages,
-  stagePromptContext,
-} from "../../../src/ui/chat-tab-state";
+import * as chatTabState from "../../../src/ui/chat-tab-state";
+import { freshChatTabState, resetChatTabState, stagePromptContext } from "../../../src/ui/chat-tab-state";
 
 describe("freshChatTabState", () => {
   it("creates the default per-tab UI state", () => {
@@ -76,6 +72,7 @@ describe("sentHistoryFromMessages (A01-M29)", () => {
       { role: "user", content: '<subagent_report id="c1" agent="x" status="done" call="t1">\nx\n</subagent_report>', timestamp: 3 },
       { role: "user", content: "second question", timestamp: 4 },
     ] as never;
-    expect(sentHistoryFromMessages(messages)).toEqual(["hello there", "second question"]);
+    const sentHistory = (chatTabState as unknown as { sentHistoryFromMessages?: (list: readonly unknown[]) => string[] }).sentHistoryFromMessages;
+    expect(sentHistory?.(messages)).toEqual(["hello there", "second question"]);
   });
 });
