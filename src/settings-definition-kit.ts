@@ -363,7 +363,8 @@ export function secretInputDef(options: {
       text.inputEl.addEventListener("change", () => {
         if (!set) return;
         set = false;
-        void saving.catch(() => undefined).then(() => options.onCommit?.());
+        // Only a save that worked commits: a refused save must not redraw as stored.
+        void saving.then(() => options.onCommit?.(), () => undefined);
       });
     });
     setting.addButton((button) =>

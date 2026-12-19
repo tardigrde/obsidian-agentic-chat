@@ -104,6 +104,24 @@ describe("secret input redraw (A11-M17)", () => {
   });
 });
 
+describe("secret input after a failed save (PR #746 review)", () => {
+  it("does not commit, so the field does not show a value as stored", async () => {
+    const onSet = vi.fn(async () => {
+      throw new Error("secret store refused");
+    });
+    const onCommit = vi.fn();
+    const field = fakeTextSetting();
+    secretInputDef(
+      { name: "Auth value", desc: "", placeholder: "", hasValue: () => false, onSet, onForget: async () => undefined, onCommit },
+      vi.fn(),
+    ).render?.(field.setting as never, {} as never);
+    await field.type("t").catch(() => undefined);
+    field.commit();
+    await settle();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+});
+
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
