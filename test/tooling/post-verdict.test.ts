@@ -45,6 +45,10 @@ describe("post verdict: the hunter's findings file", () => {
     expect(makesAccessMorePermissive({ title: "the mode writes notes to the vault", problem: "[new] writes notes to the vault" })).toBe(true);
     expect(makesAccessMorePermissive({ title: "session token is logged", problem: "[new] token is logged" })).toBe(true);
     expect(makesAccessMorePermissive({ title: "the UI shows the error text", problem: "[new] error text differs" })).toBe(false);
+    // P7 review BLOCK: keep existing disabled and support base-form modify.
+    expect(makesAccessMorePermissive({ title: "approval card disabled", problem: "[new] approval card disabled" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "modify outside vault", problem: "[new] modify outside vault" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "modifies outside vault", problem: "[new] modifies outside vault" })).toBe(true);
   });
 
   it("labels each finding BLOCKS or NOTE in the verdict comment", () => {
