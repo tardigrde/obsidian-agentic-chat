@@ -1,12 +1,28 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ImageContent } from "@earendil-works/pi-ai";
 import { failedLastTurnIndex, isRetryTarget, lastUserTurn } from "../agent/message-content";
 import { stripContextPreamble } from "../agent/prompt-context";
 import { errorMessage } from "../utils/errors";
 import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
-import type { ChatTurnDeps } from "./chat-turn";
+import type { ChatTabWorkingState } from "./chat-tab-state";
+import type { ContextAttachment } from "./context-attachments";
+
+interface RetryTurnDeps {
+  activeTab(): ChatTab;
+  state(): ChatTabWorkingState;
+  statusEl(): HTMLElement;
+  clearEmptyState(): void;
+  scrollToBottom(options?: { force?: boolean }): void;
+  isLiveTab(tab: ChatTab): boolean;
+  renderOutgoingUserMessage(text: string, attachments: ContextAttachment[], images?: ImageContent[], editIndex?: number): (() => void) | void;
+  showServiceError(): void;
+  renderErrorMessage(message: string): void;
+  renderTranscript(messages: AgentMessage[]): void;
+}
 
 /** Re-run the last user turn (or the bound failed turn for `messageId`). */
-export async function retryLastTurn(deps: ChatTurnDeps, isPreparing: () => boolean, messageId?: number): Promise<void> {
+export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => boolean, messageId?: number): Promise<void> {
   const tab = deps.activeTab();
   const service = tab.service;
   const state = deps.state();
@@ -37,7 +53,7 @@ export async function retryLastTurn(deps: ChatTurnDeps, isPreparing: () => boole
 
 /** Replace the failed turn: drop only its trailing failed reply, then continue from the kept turn. */
 async function retryFailedTurn(
-  deps: ChatTurnDeps,
+  deps: RetryTurnDeps,
   tab: ChatTab,
   service: AgentService,
   messages: ReturnType<AgentService["getMessages"]>,
@@ -57,7 +73,7 @@ async function retryFailedTurn(
 }
 
 async function rewindFailedTurn(
-  deps: ChatTurnDeps,
+  deps: RetryTurnDeps,
   tab: ChatTab,
   service: AgentService,
   failedIndex: number,
