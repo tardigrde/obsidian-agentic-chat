@@ -118,6 +118,13 @@ describe("factory stats", () => {
       lines: 2,
     });
     expect(reviewerCost(usage)).toBe(0.047253);
+    // A custom table keeps output and reasoning prices separate.
+    expect(
+      reviewerCost(
+        { input: 1_000_000, output: 1_000_000, reasoning: 1_000_000, cacheRead: 1_000_000 },
+        { input: 1, output: 2, reasoning: 3, cacheRead: 4 },
+      ),
+    ).toBe(10);
     expect(parseReviewerUsage("no usage line")).toMatchObject({ lines: 0, input: 0 });
   });
 

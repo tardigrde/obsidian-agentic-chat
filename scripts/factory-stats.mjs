@@ -89,7 +89,7 @@ export function reviewerCost(usage, prices = EMBER_PRICES) {
   const output = usage?.output ?? 0;
   const reasoning = usage?.reasoning ?? 0;
   const cacheRead = usage?.cacheRead ?? 0;
-  const cost = (input * prices.input + (output + reasoning) * prices.reasoning + cacheRead * prices.cacheRead) / 1_000_000;
+  const cost = (input * prices.input + output * prices.output + reasoning * prices.reasoning + cacheRead * prices.cacheRead) / 1_000_000;
   return Math.round(cost * 1_000_000) / 1_000_000;
 }
 

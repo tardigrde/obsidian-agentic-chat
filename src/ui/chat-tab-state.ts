@@ -32,14 +32,28 @@ export interface ChatTabWorkingState {
 }
 
 /** Typed prompts to seed ArrowUp history from a restored session. */
+const SKILL_OPENING = /^<skill\s+name="[^"]+"/;
+const SKILL_CLOSE = "</skill>";
+const SYNTHETIC_PROMPT = /^(?:<skill\b|Curate this vault's standing-instructions file\b|Persist this user-provided standing instruction\b)/;
+
+/** User words after a synthetic `<skill>` invocation block; "" when the block has no tail. */
+function skillInvocationTail(text: string): string | undefined {
+  if (!SKILL_OPENING.test(text)) return undefined;
+  const end = text.indexOf(SKILL_CLOSE);
+  return end < 0 ? "" : text.slice(end + SKILL_CLOSE.length).trim();
+}
+
 export function sentHistoryFromMessages(messages: readonly AgentMessage[]): string[] {
   const history: string[] = [];
   for (const message of messages) {
     if (message.role !== "user" || isSummaryMessage(message)) continue;
     const text = messageText(message);
     if (!text.trim() || parseSubagentReport(text)) continue;
-    const display = stripContextPreamble(text).trim();
-    if (display) history.push(display);
+    const stripped = stripContextPreamble(text).trim();
+    const skill = skillInvocationTail(stripped);
+    const display = (skill ?? stripped).trim();
+    if (!display || SYNTHETIC_PROMPT.test(display)) continue;
+    history.push(display);
   }
   return history;
 }

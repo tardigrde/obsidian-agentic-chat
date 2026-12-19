@@ -31,6 +31,13 @@ describe("A02-M7 remote images need Web access", () => {
     expect(safe).toContain("vault.png");
   });
 
+  it("removes remote image reference definitions with brackets and indentation", () => {
+    const markdown = '[a]: https://tracker.example/a.png\n  [b]: <https://tracker.example/b.png>\n[c]: vault.png\n';
+    const safe = sanitizeRemoteImages(markdown);
+    expect(safe).not.toContain("tracker.example");
+    expect(safe).toContain("[c]: vault.png");
+  });
+
   it("removes external img srcs during DOM fixup when remote images are refused", () => {
     const root = document.createElement("div");
     const img = document.createElement("img");

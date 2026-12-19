@@ -604,6 +604,21 @@ describe("agentic-chat mobile viewport", function () {
     await expectUserSees('[data-ac="path-reveal"]');
     const revealed = await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="path-reveal"]')?.textContent ?? "");
     expect(revealed).toBe("Mobile/E2E-Mobile-Approval");
+    // A tap reveals the path too, and must not also open the linked note.
+    const activeBefore = await browser.executeObsidian(({ app }) => app.workspace.getActiveFile()?.path ?? null);
+    await browser.execute(() => {
+      const reveal = document.querySelector<HTMLElement>('[data-ac="path-reveal"]');
+      if (reveal) reveal.style.display = "none";
+      const arg = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-step-arg")).find((el) =>
+        (el.getAttribute("title") ?? "").includes("E2E-Mobile-Approval"),
+      );
+      // A real tap starts with a fresh pointerdown, which clears the long-press click swallow.
+      arg?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      arg?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    await expectUserSees('[data-ac="path-reveal"]');
+    const activeAfter = await browser.executeObsidian(({ app }) => app.workspace.getActiveFile()?.path ?? null);
+    expect(activeAfter).toBe(activeBefore);
   });
 
   it("keeps Allow and Deny on screen for a tall approval card (U7 #3)", async function () {

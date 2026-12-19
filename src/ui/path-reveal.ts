@@ -120,6 +120,10 @@ export function wireFullTextReveal(
       event.stopImmediatePropagation();
       return;
     }
-    if (options.tap) showFullText(target, text);
+    if (!options.tap) return;
+    showFullText(target, text);
+    // Tap-only reveal replaces the element's click action (e.g. opening a linked note).
+    event.preventDefault();
+    event.stopImmediatePropagation();
   });
 }

@@ -422,19 +422,19 @@ function indexOfCrlf(input: Buffer, start: number): number {
 
 function matchesNoProxy(url: URL, noProxy: string): boolean {
   const host = canonicalHost(url.hostname);
-  const hostPort = `${host}:${url.port || DEFAULT_HTTPS_PORT}`;
+  const defaultPort = url.protocol === "https:" ? DEFAULT_HTTPS_PORT : DEFAULT_HTTP_PORT;
+  const hostPort = `${host}:${url.port || defaultPort}`;
   for (const raw of noProxy.split(/[,\s]+/)) {
     const pattern = trimTrailingChar(raw.trim().toLowerCase(), ".");
-    if (!pattern) continue;
-    if (pattern === "*") return true;
-    if (pattern === host || pattern === hostPort) return true;
-    if (pattern.startsWith(".") && host.endsWith(pattern)) return true;
-    if (pattern.startsWith("*.")) {
-      const suffix = pattern.slice(1);
-      if (host.endsWith(suffix)) return true;
-    }
+    if (pattern && noProxyPatternMatches(pattern, host, hostPort)) return true;
   }
   return false;
+}
+
+function noProxyPatternMatches(pattern: string, host: string, hostPort: string): boolean {
+  if (pattern === "*" || pattern === host || pattern === hostPort) return true;
+  if (pattern.startsWith(".") && host.endsWith(pattern)) return true;
+  return pattern.startsWith("*.") && host.endsWith(pattern.slice(1));
 }
 
 function proxyPort(proxy: URL): number {
