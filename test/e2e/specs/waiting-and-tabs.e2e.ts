@@ -104,6 +104,24 @@ describe("waiting, not-run changes, and tabs", function () {
     await expectUserSees(chip);
   });
 
+  it("attaches a note whose name has a # and keeps the words typed after it (chaos rg2 2026-12-19)", async function () {
+    await newConversation();
+    await browser.executeObsidian(async ({ app }) => {
+      await app.vault.create("E2E-n#2.md", "hash name text");
+    });
+    await useGateway([text("It says hash name text.")]);
+    await $('[data-ac="composer-input"]').setValue("@E2E-n#2.md quote it");
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelector(".agentic-chat-autocomplete")?.textContent?.includes("E2E-n#2.md") ?? false)) === true);
+    await browser.keys("Enter");
+    await browser.waitUntil(async () => (await $('[data-ac="composer-input"]').getValue()).trim() === "quote it", {
+      timeoutMsg: "the words after the note name did not stay in the composer",
+    });
+    await browser.keys("Enter");
+    await waitForTranscript("It says hash name text.");
+    await waitForIdle();
+    await expectUserSees('.agentic-chat-source-chip[title="E2E-n#2.md"]');
+  });
+
   it("opens a conversation from history in a new tab, and brings the tabs back after a reload", async function () {
     await useGateway([text("Answer about apples."), text("Answer about pears.")]);
     await ask("Tell me about apples", "Answer about apples.");

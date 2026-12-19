@@ -2,7 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { throwIfAborted, type WebFetcher, type WebHttpRequest, type WebHttpResponse } from "./web-fetch";
 import { untrustedToolResult } from "./result";
-import { asRecord } from "../utils/records";
+import { asRecord, isRecord } from "../utils/records";
 import { plainTextFromHtml } from "../utils/html-entities";
 import { retryTransientStatus } from "../agent/error-classifier";
 import { withAbortSignal, withTimeout } from "../utils/async";
@@ -113,7 +113,7 @@ const TAVILY: ProviderAdapter = {
     body: JSON.stringify({ query, max_results: maxResults, search_depth: "basic" }),
   }),
   parse: (body) => {
-    const results = asArray(asRecord(body).results);
+    const results = providerResults("tavily", body, (record) => record.results);
     return results.map((item) => {
       const record = asRecord(item);
       return {
@@ -137,7 +137,7 @@ const BRAVE: ProviderAdapter = {
     };
   },
   parse: (body) => {
-    const results = asArray(asRecord(asRecord(body).web).results);
+    const results = providerResults("brave", body, (record) => asRecord(record.web).results);
     return results.map((item) => {
       const record = asRecord(item);
       return {
@@ -158,7 +158,7 @@ const SEARXNG: ProviderAdapter = {
     return { url: `${base}/search?${params.toString()}`, method: "GET", headers: { Accept: "application/json" } };
   },
   parse: (body) => {
-    const results = asArray(asRecord(body).results);
+    const results = providerResults("searxng", body, (record) => record.results);
     return results.map((item) => {
       const record = asRecord(item);
       return {
@@ -227,7 +227,7 @@ export function createWebSearchTool(config: WebSearchConfig): AgentTool<typeof S
         throw new Error(`web_search failed via ${config.provider} (HTTP ${response.status}).`);
       }
       const results = adapter
-        .parse(safeJsonParse(response.text))
+        .parse(parseJsonResponse(config.provider, response.text))
         .filter((result) => result.url)
         .slice(0, maxResults)
         // Providers mark matches with <strong> and escape text: plain text only.
@@ -256,16 +256,55 @@ function clampResults(requested: number): number {
   return Math.min(Math.floor(requested), MAX_RESULTS);
 }
 
-function safeJsonParse(text: string): unknown {
+function parseJsonResponse(provider: WebSearchProvider, text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    return {};
+    throw malformedResponse(provider, "not valid JSON");
   }
 }
 
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
+function malformedResponse(provider: WebSearchProvider, reason: string): Error {
+  return new Error(`web_search failed via ${provider}: malformed response (${reason}).`);
+}
+
+function providerResults(
+  provider: WebSearchProvider,
+  body: unknown,
+  select: (record: Record<string, unknown>) => unknown,
+): unknown[] {
+  if (!isRecord(body)) throw malformedResponse(provider, "expected a JSON object");
+  const reason = providerErrorReason(body);
+  if (reason) throw new Error(`web_search failed via ${provider}: ${reason}.`);
+  const results = select(body);
+  if (!Array.isArray(results)) throw malformedResponse(provider, "missing results list");
+  return results;
+}
+
+function providerErrorReason(record: Record<string, unknown>): string | undefined {
+  const error = record.error;
+  if (typeof error === "string" && shortReason(error)) return shortReason(error);
+  if (isRecord(error)) {
+    const message = asString(error.message) || asString(error.detail) || asString(error.error);
+    if (shortReason(message)) return shortReason(message);
+  }
+  if (error !== undefined && error !== null && error !== false && error !== "") return "provider reported an error";
+  if (record.status === "error") {
+    const message = asString(record.message);
+    return shortReason(message) || "provider reported an error";
+  }
+  const detail = record.detail;
+  if (typeof detail === "string" && shortReason(detail)) return shortReason(detail);
+  if (isRecord(detail)) {
+    const message = asString(detail.error) || asString(detail.message);
+    if (shortReason(message)) return shortReason(message);
+  }
+  return undefined;
+}
+
+function shortReason(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length > 200 ? `${trimmed.slice(0, 200)}...` : trimmed;
 }
 
 function asString(value: unknown): string {

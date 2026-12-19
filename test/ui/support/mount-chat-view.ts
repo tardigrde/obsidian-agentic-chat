@@ -66,9 +66,29 @@ export function fakeApp(): FakeApp {
     getActiveViewOfType: (type: new (...args: never[]) => unknown) =>
       workspace.activeView instanceof type ? workspace.activeView : null,
     getLeavesOfType: () => [],
+    getLeaf: () => ({
+      openFile: async (file: TFile, openState?: { eState?: { subpath?: unknown } }) => {
+        const subpath = typeof openState?.eState?.subpath === "string" ? openState.eState.subpath : "";
+        workspace.opened.push(`${file.path}${subpath}`);
+        workspace.activeFile = file;
+      },
+    }),
     openLinkText: async (target: string) => {
+      const hash = target.indexOf("#");
+      const linkpath = hash >= 0 ? target.slice(0, hash) : target;
+      const subpath = hash >= 0 ? target.slice(hash) : "";
+      // Obsidian treats an extensionless link as a Markdown note link: it
+      // resolves/creates `<path>.md` instead of opening the exact file.
+      if (linkpath && !/\.[^/]+$/.test(linkpath)) {
+        const mdPath = `${linkpath}.md`;
+        let file = vault.getFileByPath(mdPath);
+        if (!file) file = await vault.create(mdPath, "");
+        workspace.opened.push(`${mdPath}${subpath}`);
+        workspace.activeFile = file;
+        return;
+      }
       workspace.opened.push(target);
-      const file = vault.getFileByPath(target);
+      const file = vault.getFileByPath(linkpath);
       if (file) workspace.activeFile = file;
     },
   });

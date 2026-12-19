@@ -474,6 +474,11 @@ body.is-mobile,
   min-width: 0;
 }
 
+.agentic-chat-error-hint {
+  color: var(--ac-text-muted);
+  font-size: var(--ac-font-small);
+}
+
 .agentic-chat-error-retry {
   display: inline-flex;
   align-items: center;

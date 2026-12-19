@@ -1,7 +1,7 @@
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, afterEach, before, beforeEach, describe, it } from "mocha";
 import { expectUserSees } from "../support/visible";
-import { PENDING_APPROVAL, submitComposer, waitForIdle, waitForTranscript, allowApproval, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, readNote, sendPrompt, waitForApproval } from "../support/chat";
+import { openChat, PENDING_APPROVAL, submitComposer, waitForIdle, waitForTranscript, allowApproval, alwaysAllowApproval, denyApproval, dismissOpenApproval, lastApprovalOutcome, noteExists, readNote, sendPrompt, waitForApproval } from "../support/chat";
 import { held, text, tool, type FakeGateway, type GatewayTurn } from "../../support/fake-gateway";
 import { closeGateway, useGateway } from "../support/wire";
 
@@ -27,6 +27,8 @@ const HIDDEN_FOLDER_PATH = ".E2E-Hidden-Folder";
 const LONG_ARGS_PATH = "E2E-Long-Args.md";
 const REPEAT_APPROVAL_PATH = "E2E-Repeat-Approval.md";
 const STOP_APPROVAL_NOTE_PATH = "E2E-Stop-Approval.md";
+const LONG_DIFF_PATH = "E2E-Long-Diff.md";
+const RELOAD_APPROVAL_PATH = "E2E-Reload-Approval.md";
 
 async function runSlashCommand(command: string): Promise<void> {
   await sendPrompt(command);
@@ -53,6 +55,8 @@ async function cleanupNotes(): Promise<void> {
     LONG_ARGS_PATH,
     REPEAT_APPROVAL_PATH,
     STOP_APPROVAL_NOTE_PATH,
+    LONG_DIFF_PATH,
+    RELOAD_APPROVAL_PATH,
     HIDDEN_FOLDER_PATH,
   ]);
 }
@@ -495,6 +499,55 @@ describe("agentic-chat deterministic approvals", function () {
     });
     // The model was asked once (the tool call); the stopped turn never asked for the final answer.
     expect(gateway.chatRequests).toHaveLength(1);
+  });
+
+  it("pages a capped diff 100 lines per click (A02-M13)", async function () {
+    const body = Array.from({ length: 600 }, (_, index) => `L${String(index + 1).padStart(3, "0")}`).join("\n");
+    await turns([tool("write", { path: LONG_DIFF_PATH, content: body }, { id: "e2e-long-diff" }), text("Long note done.")]);
+    await askForEveryChange();
+    await sendPrompt("scripted write of a long note");
+    await waitForApproval();
+    const below = `${PENDING_APPROVAL} .agentic-chat-diff-expand`;
+    const buttonText = async () =>
+      await browser.execute((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)).map((el) => el.innerText).join("|"), below);
+    const diffText = async () => await browser.execute((selector) => document.querySelector<HTMLElement>(selector)?.innerText ?? "", PENDING_APPROVAL);
+    await browser.waitUntil(async () => (await buttonText()).includes("Show 100 more lines below"), {
+      timeout: 5_000,
+      timeoutMsg: "the capped diff did not offer 100 more lines",
+    });
+    expect(await diffText()).not.toContain("L500");
+    await expectUserSees(below);
+    await $(below).click();
+    await browser.waitUntil(async () => (await diffText()).includes("L500"), {
+      timeout: 5_000,
+      timeoutMsg: "one click did not show the next 100 lines",
+    });
+    await denyApproval();
+  });
+
+  it("labels an approval that a plugin reload cut off as interrupted, not stopped by the user (C-failure-paths-8)", async function () {
+    await turns([tool("write", { path: RELOAD_APPROVAL_PATH, content: "never written" }, { id: "e2e-reload-approval" }), text("Never asked.")]);
+    await askForEveryChange();
+    await submitComposer("/new");
+    await sendPrompt("scripted write cut off by a reload");
+    await waitForApproval();
+    await browser.executeObsidian(async ({ app }) => {
+      const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
+      await plugins.disablePlugin("agentic-chat");
+      await plugins.enablePlugin("agentic-chat");
+    });
+    await openChat();
+    await waitForTranscript("scripted write cut off by a reload");
+    await browser.execute(() => {
+      for (const head of Array.from(document.querySelectorAll<HTMLElement>('[data-ac="activity-head"][aria-expanded="false"]'))) head.click();
+    });
+    expect(await lastApprovalOutcome()).toBe("interrupted");
+    await browser.waitUntil(async () => (await $('[data-ac="messages"]').getText()).includes("Interrupted (reload)"), {
+      timeout: 5_000,
+      timeoutMsg: "the reloaded step does not say Interrupted (reload)",
+    });
+    expect(await $('[data-ac="messages"]').getText()).not.toContain("Stopped by you");
+    expect(await noteExists(RELOAD_APPROVAL_PATH)).toBe(false);
   });
 
   it("allows with Enter and starts the deny with Esc", async function () {

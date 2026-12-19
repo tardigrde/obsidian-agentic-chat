@@ -50,6 +50,7 @@ import {
   mcpKnownToolLocalName, mcpToolApprovalDescription, mcpToolApprovalTools,
   isSoleServerPackage,
   mcpTestButtonState,
+  noMcpServersText,
 } from "./settings-mcp-state";
 import type { AgenticChatSettings, NetworkSettings } from "./settings-schema";
 import { confirmWithModal } from "./ui/confirm-modal";
@@ -170,10 +171,8 @@ export class McpSettingsSection {
           this.host.ensurePluginsLoaded();
           const displayServers = this.mcpDisplayServers(settings);
           if (displayServers.length === 0) {
-            setting.settingEl.createDiv({
-              cls: "setting-item-description",
-              text: "No MCP servers. Generate a plugin package above, or add a plugin folder with an mcp.json inside the plugin folder.",
-            });
+            const text = noMcpServersText(this.host.plugin.pluginService.getLoaded());
+            setting.settingEl.createDiv({ cls: "setting-item-description", text });
             return;
           }
           for (const server of displayServers) {

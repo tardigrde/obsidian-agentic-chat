@@ -24,6 +24,8 @@ export interface AcItem {
   icon: string;
   /** Opaque value consumed by `resolve` (command name, skill name, attach entry). */
   value: string;
+  /** Mention only: typed text after the note name that stays in the composer. */
+  rest?: string;
 }
 
 export interface AcQuery {
@@ -178,21 +180,44 @@ function suggestMentions(query: string, files: MentionCandidate[]): AcItem[] {
   const parsed = parseMentionQuery(query);
   const scored = files.map((file): Scored<AcItem> => {
     const name = file.name ?? file.path.split("/").pop() ?? file.path;
+    const literal = file.type === "file" ? literalNameMatch(query, [file.path, name]) : undefined;
     // Match on the basename first; fall back to the full path so "folder/note" works.
-    const score = parsed.suffix && file.type === "folder" ? -1 : bestMatchScore(parsed.lookup, [name, file.path]);
-    const suffix = file.type === "file" ? parsed.suffix : "";
-    return {
-      score,
-      item: {
-        kind: "mention",
-        label: `${name}${suffix}`,
-        detail: `${file.path}${suffix}`,
-        icon: file.type === "folder" ? "folder" : "file-text",
-        value: file.type === "folder" ? `${FOLDER_PREFIX}${file.path}` : `${file.path}${suffix}`,
-      },
+    let score = parsed.suffix && file.type === "folder" ? -1 : bestMatchScore(parsed.lookup, [name, file.path]);
+    let suffix = file.type === "file" ? parsed.suffix : "";
+    if (literal) {
+      score = 0;
+      suffix = literal.suffix;
+    }
+    const item: AcItem = {
+      kind: "mention",
+      label: `${name}${suffix}`,
+      detail: `${file.path}${suffix}`,
+      icon: file.type === "folder" ? "folder" : "file-text",
+      value: file.type === "folder" ? `${FOLDER_PREFIX}${file.path}` : `${file.path}${suffix}`,
     };
+    if (literal?.rest) item.rest = literal.rest;
+    return { score, item };
   });
   return rank(scored);
+}
+
+/**
+ * A note whose own name has "#" or "^" ("n#2.md"): when the query starts with
+ * that name, the name is not cut at its "#". After it comes a heading or block
+ * suffix, or prose that stays in the composer.
+ */
+function literalNameMatch(query: string, names: string[]): { suffix: string; rest: string } | undefined {
+  const typed = query.normalize("NFC").toLowerCase();
+  for (const candidate of names) {
+    if (!/[#^]/.test(candidate)) continue;
+    const name = candidate.normalize("NFC").toLowerCase();
+    if (!typed.startsWith(name)) continue;
+    const after = query.slice(name.length);
+    if (!after) return { suffix: "", rest: "" };
+    if (after.startsWith("#") || after.startsWith("^")) return { suffix: after.trim(), rest: "" };
+    if (/^\s/.test(after)) return { suffix: "", rest: after };
+  }
+  return undefined;
 }
 
 function parseMentionQuery(query: string): { lookup: string; suffix: string } {
@@ -229,7 +254,8 @@ export function resolve(text: string, query: AcQuery, item: AcItem): AcResolutio
   const after = text.slice(query.range[1]);
 
   if (item.kind === "mention") {
-    return { text: before + after, caret: before.length, attach: item.value };
+    const rest = item.rest ?? "";
+    return { text: before + rest + after, caret: before.length + rest.length, attach: item.value };
   }
   const insert = item.kind === "command" ? `/${item.value} ` : `${item.value} `;
   return { text: before + insert + after, caret: before.length + insert.length };

@@ -85,6 +85,23 @@ describe("ApprovalCard rendering", () => {
     expect($(".agentic-chat-approval-title")?.textContent).toBe("Rename Notes/old.md → Archive/old.md");
   });
 
+  it("Show more pages a large diff past the first 400 lines until the end", async () => {
+    const app = fakeApp();
+    const content = Array.from({ length: 600 }, (_, index) => `line ${index + 1}`).join("\n");
+    ask(app, { toolName: "write", args: { path: "Notes/large.md", content } });
+    await settle();
+    expect(diffLines()).toHaveLength(400);
+    expect(diffLines().at(-1)).toContain("line 400");
+    const below = () => $$(".agentic-chat-diff-expand").find((el) => el.textContent?.includes("below")) as HTMLButtonElement | undefined;
+    expect(below()?.textContent).toBe("Show 100 more lines below");
+    below()?.click();
+    expect(diffLines()[0]).toContain("line 101");
+    expect(diffLines().at(-1)).toContain("line 500");
+    for (let clicks = 0; clicks < 10 && below(); clicks += 1) below()?.click();
+    expect(below()).toBeUndefined();
+    expect(diffLines().at(-1)).toContain("line 600");
+  });
+
   it("the head puts the path in its own accent span and wraps instead of cutting it", async () => {
     const app = fakeApp();
     const path = "Meetings/2026/11/Weekly sync notes with a very long name.md";

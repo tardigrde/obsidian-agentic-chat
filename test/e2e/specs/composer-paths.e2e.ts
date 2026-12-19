@@ -63,6 +63,8 @@ describe("agentic-chat composer paths", function () {
       },
       // #426 item 8: a turn error with the same words as the command error that follows it.
       { label: "same words error", content: [], stopReason: "error", errorMessage: 'No skill named "nope".' },
+      // C-failure-paths-7: a provider error says what to do next.
+      { label: "bad key error", content: [], stopReason: "error", errorMessage: "openai-compatible API error (401): Invalid API key" },
     ]);
 
     await configureScriptedPlugin("yolo");
@@ -256,6 +258,14 @@ describe("agentic-chat composer paths", function () {
       return panels[panels.length - 1]?.innerText ?? "";
     });
     expect(panel).toContain('No skill named "nope".');
+  });
+
+  it("tells the user what to do after a provider rejects the API key (C-failure-paths-7)", async function () {
+    await sendWithButton("bad key error");
+    await expectUserSees('[data-ac="turn-error"] .agentic-chat-error-hint', { timeout: 10_000 });
+    const hint = await $('[data-ac="turn-error"] .agentic-chat-error-hint').getText();
+    expect(hint).toContain("Check the API key");
+    await waitForIdle();
   });
 
   it("shows a failed turn's error without an empty green Thought pill", async function () {

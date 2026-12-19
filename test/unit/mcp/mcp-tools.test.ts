@@ -90,6 +90,20 @@ describe("MCP tools", () => {
     expect(result.diagnostics.map((diagnostic) => diagnostic.serverId)).toEqual(["slow", "fast"]);
   });
 
+  it("returns an MCP tool error as a top-level error result and tells the model", async () => {
+    const fetcher = queuedFetcher([
+      rpc(1, { protocolVersion: "2025-11-25" }),
+      { status: 202, text: "", headers: {} },
+      rpc(2, { tools: [{ name: "fail_tool" }] }),
+      rpc(3, { content: [{ type: "text", text: "it broke" }], isError: true }),
+    ]);
+    const tools = await createMcpTools(mcpSettings(), fetcher);
+    const result = await tools[0].execute("call-1", {});
+    expect(result.isError).toBe(true);
+    expect(result.details).toMatchObject({ isError: true });
+    expect(JSON.stringify(result.content)).toContain("[MCP tool reported an error]");
+  });
+
   it("keeps one client and one session per server across tool calls", async () => {
     const requests: WebHttpRequest[] = [];
     const fetcher: WebFetcher = async (request) => {

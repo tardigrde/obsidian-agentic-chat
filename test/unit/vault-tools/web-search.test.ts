@@ -108,7 +108,7 @@ describe("web_search tool", () => {
 
   it("clamps the requested result count and forwards it", async () => {
     let seen: WebHttpRequest | undefined;
-    const fetcher = stubFetcher({ text: "{}" }, (req) => {
+    const fetcher = stubFetcher({ text: JSON.stringify({ results: [] }) }, (req) => {
       seen = req;
     });
     const tool = createWebSearchTool(baseConfig({ fetcher }));
@@ -126,6 +126,20 @@ describe("web_search tool", () => {
   it("errors on a non-2xx response", async () => {
     const tool = createWebSearchTool(baseConfig({ fetcher: stubFetcher({ status: 500, text: "boom" }) }));
     await expect(run(tool, { query: "x" })).rejects.toThrow(/HTTP 500/);
+  });
+
+  it("A09-M28: reports a malformed 200 answer as an error instead of No web results", async () => {
+    const html = createWebSearchTool(baseConfig({ fetcher: stubFetcher({ text: "<html>captive portal</html>" }) }));
+    await expect(run(html, { query: "x" })).rejects.toThrow(/web_search failed via tavily:.*(JSON|malformed)/i);
+
+    const missing = createWebSearchTool(baseConfig({ fetcher: stubFetcher({ text: "{}" }) }));
+    await expect(run(missing, { query: "x" })).rejects.toThrow(/web_search failed via tavily:.*malformed/i);
+  });
+
+  it("A09-M28: reports a provider error answer with its reason instead of No web results", async () => {
+    const errorBody = JSON.stringify({ error: { message: "quota exceeded" } });
+    const tool = createWebSearchTool(baseConfig({ fetcher: stubFetcher({ text: errorBody }) }));
+    await expect(run(tool, { query: "x" })).rejects.toThrow(/web_search failed via tavily: quota exceeded/);
   });
 
   it("U4 #14: parallel searches run one at a time per provider, so Brave never sees three at once", async () => {

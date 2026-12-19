@@ -172,3 +172,18 @@ export function mcpToolApprovalDescription(
   const owner = mcpLegacyApprovalOwnerForTool(approval, server, tool);
   return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;
 }
+
+/** The empty MCP list text: name the disabled packages that hold servers, not "No MCP servers" (A12-M28). */
+export function noMcpServersText(plugins: readonly { name: string; enabled: boolean; mcpServers: readonly unknown[] }[]): string {
+  const disabled = plugins.filter((plugin) => !plugin.enabled && plugin.mcpServers.length > 0);
+  if (disabled.length === 0) {
+    return "No MCP servers. Generate a plugin package above, or add a plugin folder with an mcp.json inside the plugin folder.";
+  }
+  const count = disabled.reduce((total, plugin) => total + plugin.mcpServers.length, 0);
+  const names = disabled.map((plugin) => `"${plugin.name}"`).join(", ");
+  const one = disabled.length === 1;
+  return (
+    `MCP server${count === 1 ? "" : "s"} in disabled plugin package${one ? "" : "s"} ${names}. ` +
+    `Enable ${one ? "it" : "them"} in Advanced > Agent plugins to use ${count === 1 ? "it" : "them"} here.`
+  );
+}

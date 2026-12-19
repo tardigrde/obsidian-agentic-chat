@@ -32,7 +32,9 @@ export function showSkillList(ctx: SlashContext): void {
   const skills = ctx.service.getSkills();
   ctx.clearEmptyState();
   if (skills.length === 0) {
-    ctx.renderInfoMessage("Skills", [["(none)", "Set a skills folder in settings to add skills."]]);
+    ctx.renderInfoMessage("Skills", [
+      ["(none)", "No skills are loaded. Enable the builtins package or use “New skill…” in Settings → Advanced > Agent plugins to add one."],
+    ]);
     return;
   }
   ctx.renderActionList(

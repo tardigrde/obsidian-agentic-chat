@@ -350,7 +350,7 @@ async function deleteIndexedEntry(
     }
     throwIfAborted(signal); // Stop during the inspection wins over the refusal below
     if (onDisk?.isFolder && onDisk.childCount > 0) throw new Error(folderNotEmpty(entry.path, onDisk.childCount));
-    const disposition = await trashVaultEntry(app, entry);
+    const disposition = await trashVaultEntry(app, entry, { recursive });
     memo?.invalidate(path);
     return textResult(adapterDeletionMessage(path, disposition), { path, kind: "folder", ...bypassed(disposition) });
   }

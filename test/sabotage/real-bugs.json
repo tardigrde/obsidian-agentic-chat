@@ -2680,5 +2680,158 @@
     "path": "src/agent/agent-service.ts",
     "old": "    return this.sessionManager.hasActiveSession() ? this.sessionManager.compactionPassCount() : agentCompactionCount({ messages: this.getMessages() });",
     "new": "    return agentCompactionCount({ messages: this.getMessages() });"
+  },
+  {
+    "id": "NOTES-open-extensionless-exact",
+    "claim": "NONE",
+    "bug": "\"Open\" on a note without an extension creates and opens a second .md copy instead of the existing file (C-notes-approvals-1).",
+    "path": "src/ui/vault-open.ts",
+    "old": "  const leaf = app.workspace.getLeaf(newLeaf);\n  void leaf.openFile(file, subpath ? { eState: { subpath } } : undefined);",
+    "new": "  void app.workspace.openLinkText(`${file.path}${subpath}`, \"\", newLeaf);",
+    "fix": "C-notes-approvals-1 (batch 5)"
+  },
+  {
+    "id": "APPR-diff-show-more-paging",
+    "claim": "NONE",
+    "bug": "Diff \"Show more\" never passes the first 400 lines (A02-M13).",
+    "path": "src/ui/approval-card.ts",
+    "old": "        const maxStart = lines.length - MAX_DIFF_DISPLAY_LINES;\n        const start = Math.min(maxStart, Math.max(0, natural.start + page));\n        const end = start + MAX_DIFF_DISPLAY_LINES;",
+    "new": "        const start = natural.start;\n        const end = start + MAX_DIFF_DISPLAY_LINES;",
+    "fix": "A02-M13 (batch 5)"
+  },
+  {
+    "id": "MCP-tool-error-top-level",
+    "claim": "NONE",
+    "bug": "An MCP tool error renders as success because the result lacks the top-level error flag (A02-M18).",
+    "path": "src/mcp/tools.ts",
+    "old": "        content: rendered.content,\n        isError: result.isError === true,\n        details: {",
+    "new": "        content: rendered.content,\n        details: {",
+    "fix": "A02-M18 (batch 5)"
+  },
+  {
+    "id": "SUBAGENT-settled-running-label",
+    "claim": "NONE",
+    "bug": "A finished, failed or stopped subagent row keeps its \"Running <tool>\" activity text (C-subagents-context-full-4).",
+    "path": "src/ui/subagent-tree.ts",
+    "old": "  if (label?.textContent?.startsWith(\"Running \")) label.setText(label.textContent.slice(\"Running \".length));",
+    "new": "  if (false && label?.textContent?.startsWith(\"Running \")) label.setText(label.textContent.slice(\"Running \".length));",
+    "fix": "C-subagents-context-full-4 (batch 5)"
+  },
+  {
+    "id": "APPR-interrupted-reload-reason",
+    "claim": "NONE",
+    "bug": "An approval interrupted by a plugin reload or app close is labelled \"Stopped by you\" (C-failure-paths-8).",
+    "path": "src/agent/approval-outcomes.ts",
+    "old": "      if (event.reason === INTERRUPTED_APPROVAL_REASON) return \"interrupted\";",
+    "new": "      if (event.reason === INTERRUPTED_APPROVAL_REASON) return \"stopped\";",
+    "fix": "C-failure-paths-8 (batch 5)"
+  },
+  {
+    "id": "PLUGIN-author-shape-fatal",
+    "claim": "NONE",
+    "fix": "A11-M21 (batch 5)",
+    "bug": "A newer plugin.json author shape (extra fields, array, or string) rejects the whole plugin (A11-M21).",
+    "path": "src/plugins/manifest.ts",
+    "old": "    // A newer author shape is not fatal: report + ignore it, like extensions.\n    reports.push({ severity: \"warning\", message: 'plugin.json \"author\" is not understood; it was ignored.' });",
+    "new": "    const message = 'plugin.json \"author\" must be an object with only name, email, and url strings.';\n    reports.push({ severity: \"error\", message });\n    return message;"
+  },
+  {
+    "id": "OAUTH-callback-error-complete",
+    "claim": "NONE",
+    "fix": "A11-M38 (batch 5)",
+    "bug": "The OAuth callback page says authentication is complete when the callback carries an error (A11-M38).",
+    "path": "src/mcp/oauth/callback-receivers.ts",
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;\n    else if (callback.code)",
+    "new": "    if (callback.error) message = \"Agentic Chat authentication is complete. You can close this window.\";\n    else if (callback.code)"
+  },
+  {
+    "id": "SKILL-empty-picker-skills-folder",
+    "claim": "NONE",
+    "fix": "A07-M32 (batch 5)",
+    "bug": "The empty /skill picker points to a skills folder setting that does not exist (A07-M32).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "      [\"(none)\", \"No skills are loaded. Enable the builtins package or use “New skill…” in Settings → Advanced > Agent plugins to add one.\"],",
+    "new": "      [\"(none)\", \"Set a skills folder in settings to add skills.\"],"
+  },
+  {
+    "id": "VLLM-empty-key-blocked",
+    "claim": "NONE",
+    "fix": "A10-M23 (batch 5)",
+    "bug": "The vLLM preset says the key may be empty, but the app blocks sending, /model and /doctor with an empty key (A10-M23).",
+    "path": "src/settings-schema.ts",
+    "old": "    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? \"no-key\" : undefined;",
+    "new": "    return undefined;"
+  },
+  {
+    "id": "DOCTOR-partial-plugin-ok",
+    "claim": "NONE",
+    "fix": "A07-M33 (batch 5)",
+    "bug": "/doctor reports All OK when a plugin's skills were skipped (A07-M33).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === \"partial\")) {",
+    "new": "  for (const plugin of input.plugins.filter((plugin) => false)) {"
+  },
+  {
+    "id": "MCP-disabled-package-no-servers",
+    "claim": "NONE",
+    "fix": "A12-M28 (batch 5)",
+    "bug": "The MCP settings section says No MCP servers when the servers are in a disabled plugin package (A12-M28).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  if (disabled.length === 0) {",
+    "new": "  if (disabled.length >= 0) {"
+  },
+  {
+    "id": "F4-1-folder-fallback-rmdir",
+    "claim": "NONE",
+    "fix": "F4-1 (batch 5)",
+    "bug": "a folder delete whose trash calls fail falls back to rmdir with recursive=false, which real Obsidian rejects with EISDIR even for an empty folder (F4-1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "  if (!recursive) {\n    throw new Error(",
+    "new": "  if (false && !recursive) {\n    throw new Error("
+  },
+  {
+    "id": "A08-m39-search-missing-root",
+    "claim": "NONE",
+    "fix": "A08-M39 (batch 5)",
+    "bug": "a search with a path that does not exist returns No matches instead of a folder-not-found error (A08-M39).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  if (rootPath) assertSearchRoot(app, rootPath, isIgnored);",
+    "new": ""
+  },
+  {
+    "id": "A08-m29-case-sensitive-filename",
+    "claim": "NONE",
+    "fix": "A08-M29 (batch 5)",
+    "bug": "caseSensitive:true is ignored for file-name search, so wrong-case names match (A08-M29).",
+    "path": "src/vault/search.ts",
+    "old": "  if (options.caseSensitive) return path.includes(normalizedPattern);",
+    "new": "  if (false && options.caseSensitive) return path.includes(normalizedPattern);"
+  },
+  {
+    "id": "A09-m28-web-search-broken-answer",
+    "claim": "NONE",
+    "fix": "A09-M28 (batch 5)",
+    "bug": "a malformed or error provider answer is reported as No web results instead of an error (A09-M28).",
+    "path": "src/tools/web-search.ts",
+    "old": "  const results = select(body);\n  if (!Array.isArray(results)) throw malformedResponse(provider, \"missing results list\");\n  return results;",
+    "new": "  const results = select(body);\n  return Array.isArray(results) ? results : [];"
+  },
+  {
+    "id": "CHAOS-mention-hash-name",
+    "claim": "NONE",
+    "fix": "chaos rg2 2026-12-19 (batch 5)",
+    "bug": "an @-mention of a note whose name has # cuts the name at the #, swallows the typed words, and attaches nothing.",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    if (literal) {\n      score = 0;",
+    "new": "    if (false && literal) {\n      score = 0;"
+  },
+  {
+    "id": "C-failure-paths-7-error-hint",
+    "claim": "NONE",
+    "fix": "C-failure-paths-7 (batch 5)",
+    "bug": "a provider error (401, 429, 503, network) shows no hint about what the user can do (C-failure-paths-7).",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    if (hint) errorBody.createDiv({ cls: \"agentic-chat-error-hint\", text: hint });",
+    "new": ""
   }
 ]

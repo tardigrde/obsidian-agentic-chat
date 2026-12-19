@@ -193,6 +193,39 @@ describe("MCP OAuth", () => {
     await receiver.close();
   });
 
+  it("A11-M38: the loopback callback page says sign-in failed on error, with the error escaped", async () => {
+    type Handler = (req: { url?: string }, res: { statusCode: number; setHeader: () => void; end: (body?: string) => void }) => void;
+    let handler: Handler | undefined;
+    const fakeHttp = {
+      createServer: (next: Handler) => {
+        handler = next;
+        return {
+          listen: (_port: number, _host: string, callback: () => void) => callback(),
+          close: () => undefined,
+          address: () => ({ port: 37123 }),
+          on: () => undefined,
+        };
+      },
+    };
+    const receiver = await createLoopbackOAuthCallbackReceiver({ http: fakeHttp as never });
+    let body = "";
+    const response = {
+      statusCode: 0,
+      setHeader: () => undefined,
+      end: (value?: string) => {
+        body = value ?? "";
+      },
+    };
+    const description = encodeURIComponent("no <script>alert(1)</script>");
+    handler?.({ url: `/oauth/callback?error=access_denied&error_description=${description}&state=state-1` }, response);
+    expect(body).toContain("failed");
+    expect(body).toContain("access_denied");
+    expect(body).toContain("no &lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(body).not.toContain("<script>alert(1)</script>");
+    expect(body).not.toContain("is complete");
+    await receiver.close();
+  });
+
   it("tries the root well-known URL when the path one answers 200 HTML", async () => {
     const server = createOAuthMcpServer();
     const authMetadata = {
