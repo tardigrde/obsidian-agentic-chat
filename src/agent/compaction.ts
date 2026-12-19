@@ -293,6 +293,7 @@ export function collectCompactionManifest(messages: AgentMessage[]): CompactionM
 }
 
 const SUMMARY_PREFIX = "Earlier conversation was summarized to save context:\n\n<conversation-summary>\n";
+const LEGACY_AUTO_SUMMARY_PREFIX = "Earlier conversation was automatically summarized to save context:\n\n<conversation-summary>\n";
 const LEGACY_SUMMARY_PREFIX = "<conversation-summary>";
 const SUMMARY_SUFFIX = "</conversation-summary>";
 
@@ -310,7 +311,9 @@ export function isSummaryMessage(message: AgentMessage): boolean {
       value.type === "text" &&
       typeof value.text === "string" &&
       value.text.endsWith(SUMMARY_SUFFIX) &&
-      (value.text.startsWith(SUMMARY_PREFIX) || value.text.startsWith(LEGACY_SUMMARY_PREFIX))
+      (value.text.startsWith(SUMMARY_PREFIX) ||
+        value.text.startsWith(LEGACY_AUTO_SUMMARY_PREFIX) ||
+        value.text.startsWith(LEGACY_SUMMARY_PREFIX))
     );
   });
 }
