@@ -101,7 +101,6 @@ export class ChatView extends ItemView {
   ) {
     super(leaf);
   }
-
   /**
    * Obsidian binds Ctrl+W to "close tab" before the textarea sees the key.
    * While the composer has focus, Ctrl+W deletes the previous word, as in a
@@ -687,6 +686,7 @@ export class ChatView extends ItemView {
         isEditing: () => this.composer.isEditing,
         isStreaming: () => this.service.isStreaming(),
         isTurnInFlight: () => this.service.isTurnInFlight(),
+        isWebEnabled: () => this.plugin.settings.web.enabled,
         reconcileQueuedInput: (value, event) => this.reconcileQueuedInput(value, event),
       },
     });

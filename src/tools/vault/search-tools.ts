@@ -4,7 +4,7 @@ import type { IgnoreMatcher } from "../../vault/ignore";
 import { normalizeFolderPath } from "../../vault/path";
 import { throwIfAborted } from "../../utils/async";
 import { assertValidPattern, formatGrepMatches, grepContent, matchesFindPattern, type GrepMatch } from "../../vault/search";
-import { TEXT_EXTENSIONS, untrustedTextResult } from "./shared";
+import { MAX_SEARCH_FILE_BYTES, TEXT_EXTENSIONS, readBounded, untrustedTextResult } from "./shared";
 
 type SearchKind = "both" | "files" | "content";
 
@@ -126,7 +126,16 @@ async function searchVaultContent(
     throwIfAborted(options.signal);
     let content: string;
     try {
-      content = await app.vault.cachedRead(file);
+      const bounded = await readBounded({
+        maxBytes: MAX_SEARCH_FILE_BYTES,
+        size: file.stat?.size,
+        read: () => app.vault.cachedRead(file),
+      });
+      if (!bounded.ok) {
+        skipped += 1;
+        continue;
+      }
+      content = bounded.value;
     } catch {
       // A file can vanish (sync/external delete) between listing and reading:
       // skip it instead of failing the whole scan.

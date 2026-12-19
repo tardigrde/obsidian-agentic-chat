@@ -1,5 +1,6 @@
 import type { WebFetcher, WebHttpRequest } from "../tools/web-fetch";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "../mcp/http-headers";
+import { urlWithUserinfo } from "../utils/url";
 import {
   normalizeLangfuseOtlpTraceEndpoint,
   type ObservabilitySettings,
@@ -72,8 +73,9 @@ export function buildOtlpTraceRequest(input: OtlpExportInput): WebHttpRequest {
 }
 
 export function observabilityTraceEndpoint(settings: ObservabilitySettings): string {
-  if (settings.backend === "langfuse") return normalizeLangfuseOtlpTraceEndpoint(settings.endpoint);
-  return settings.endpoint.trim();
+  const endpoint = urlWithUserinfo(settings.endpoint, settings.endpointCredentials);
+  if (settings.backend === "langfuse") return normalizeLangfuseOtlpTraceEndpoint(endpoint);
+  return endpoint;
 }
 
 export function observabilityAuthHeaders(settings: ObservabilitySettings): Record<string, string> {

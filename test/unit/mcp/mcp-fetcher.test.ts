@@ -121,15 +121,24 @@ describe("createProxiedFetcher", () => {
     expect(fetcher).toBe(fallback);
   });
 
-  it("delegates non-proxied requests to the fallback", async () => {
+  it("delegates no_proxy requests to the fallback", async () => {
     const fallback = vi.fn<WebFetcher>(async () => ({ status: 200, text: "direct", headers: {} }));
-    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" }, fallback);
+    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "plain.example.com" }, fallback);
 
-    // Plain HTTP requests are never tunneled through the HTTP CONNECT proxy.
     const response = await fetcher({ url: "http://plain.example.com/mcp" });
 
     expect(response.text).toBe("direct");
     expect(fallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes plain HTTP through the proxy when no_proxy does not match", async () => {
+    const fallback = vi.fn<WebFetcher>(async () => ({ status: 200, text: "direct", headers: {} }));
+    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" }, fallback);
+
+    const response = await fetcher({ url: "http://plain.example.com/mcp" });
+
+    expect(fallback).not.toHaveBeenCalled();
+    expect(response.status).toBe(0);
   });
 
   it("delegates no_proxy matches to the fallback", async () => {

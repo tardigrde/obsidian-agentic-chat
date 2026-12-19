@@ -17,6 +17,7 @@ import {
   type AgenticChatSettings,
 } from "../settings-schema";
 import { createModelFetch } from "../llm/openai-compatible-request";
+import { createObsidianFetcher } from "../tools/web-fetch";
 import { markRejectedField, rejectedFields, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
 import { sharedAgentModels } from "../llm/providers";
 import { createProxiedFetcher } from "../mcp/fetcher";
@@ -29,6 +30,7 @@ import {
   type ClassifiedError,
 } from "./error-classifier";
 import { retryReason, shortenEventError, shortProviderError } from "./provider-error-text";
+import { classifyStreamTimeout, createAttemptTimer, hasUsableContent, StreamTimeoutError, timeoutAbortAsTransient } from "./stream-attempt";
 
 const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
 const X_TITLE = "Obsidian Agentic Chat";
@@ -140,6 +142,7 @@ export function withoutRejectedFields(payload: unknown, fields: ReadonlySet<stri
   return next;
 }
 
+
 function eventType(event: unknown): string | undefined {
   return (event as { type?: string }).type;
 }
@@ -162,22 +165,6 @@ function resultErrorMessage(result: AssistantMessage, previous: string | undefin
   if (result.stopReason === "error" && result.errorMessage) return result.errorMessage;
   if (result.stopReason === "aborted") return result.errorMessage ?? "aborted";
   return previous;
-}
-
-/**
- * A request timeout is not a user Stop. The SDK reports its own timeout as a
- * connection error ending in "Aborted", which classifies as aborted; when the
- * caller's signal did not fire, the abort came from the timeout, so the error
- * is transient and retryable.
- */
-function timeoutAbortAsTransient(classified: ClassifiedError, signal?: AbortSignal): ClassifiedError {
-  if (classified.class !== "aborted" || signal?.aborted) return classified;
-  if (!/timed out|timeout|connection/i.test(classified.message)) return classified;
-  const message = classified.message
-    .replace(/\s*:?\s*Aborted\.?\s*$/i, "")
-    .replace(/[.:\s]+$/u, ".")
-    .trim();
-  return { ...classified, class: "transient", retryable: true, message };
 }
 
 /** Stream-only guard on top of the shared retry decision: never replay after content. */
@@ -274,7 +261,7 @@ export class AgentStreamRuntime {
       // and reads a lone JSON response through the Responses converter.
       if (settings.network.proxyUrl && model.provider !== "ollama") {
         streamOptions.fetch = createModelFetch(
-          createProxiedFetcher(settings.network),
+          createProxiedFetcher(settings.network, createObsidianFetcher(DEFAULT_REQUEST_TIMEOUT_MS)),
           model.api === "openai-responses" ? "openai-responses" : "openai-completions",
         );
       }
@@ -349,18 +336,24 @@ export class AgentStreamRuntime {
     // the caller only through onResponse; capture Retry-After there (SC-2).
     let retryAfterMs: number | undefined;
     const callerOnResponse = streamOptions.onResponse;
+    const timeoutMs = typeof streamOptions.timeoutMs === "number" && streamOptions.timeoutMs > 0 ? streamOptions.timeoutMs : undefined;
+    const attemptTimer = createAttemptTimer(timeoutMs, signal);
     try {
       const innerOptions: SimpleStreamOptions = {
         ...streamOptions,
         maxRetries: 0,
-        signal,
+        signal: attemptTimer.signal,
         onResponse: async (response, responseModel) => {
           if (response.status >= 400) retryAfterMs = getRetryAfterMsFromHeaders(response.headers) ?? retryAfterMs;
           await callerOnResponse?.(response, responseModel);
         },
       };
       const inner = this.streamSimpleFn(model, context, innerOptions);
-      for await (const event of inner) {
+      const iterator = inner[Symbol.asyncIterator]();
+      while (true) {
+        const step = await attemptTimer.bounded(iterator.next());
+        if (step.done) break;
+        const event = step.value;
         buffered.push(event);
         if (isContentEvent(event) && !hadContent) {
           hadContent = true;
@@ -371,11 +364,21 @@ export class AgentStreamRuntime {
         if (hadContent) for (const held of buffered.splice(0)) outer.push(shortenEventError(held) as never);
         if (eventError !== undefined) errorMessage = eventError;
       }
-      const result = await inner.result();
+      const result = await attemptTimer.bounded(inner.result());
+      if (result.stopReason === "stop" && !hasUsableContent(result)) {
+        result.stopReason = "error";
+        result.errorMessage = "The model returned an empty response.";
+      }
       return { kind: "result", buffered, hadContent, result, errorMessage: resultErrorMessage(result, errorMessage), retryAfterMs };
     } catch (error) {
+      if (error instanceof StreamTimeoutError) {
+        const classified = classifyStreamTimeout(error, buffered.length > 0);
+        return { kind: "threw", buffered, hadContent, classified, errorMessage: error.message, retryAfterMs };
+      }
       const classified = timeoutAbortAsTransient(classifyError(error), signal);
       return { kind: "threw", buffered, hadContent, classified, errorMessage: shortProviderError(classified.message), retryAfterMs };
+    } finally {
+      attemptTimer.clear();
     }
   }
 
@@ -464,7 +467,9 @@ export class AgentStreamRuntime {
       await sleepWithAbort(delay, signal);
       return true;
     } catch {
-      for (const event of buffered) outer.push(event as never);
+      // Stop during the wait: do not replay the buffered provider error; end
+      // as the user's stop (A09-M18).
+      buffered.length = 0;
       this.pushStreamError(outer, model, "aborted", "aborted");
       return false;
     }

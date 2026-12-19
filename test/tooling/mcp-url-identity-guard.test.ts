@@ -16,7 +16,12 @@ const OWNER = "src/mcp/url.ts";
 
 const ALLOWED: Record<string, { rules: string[]; why: string }> = {
   "src/llm/capability-store.ts": { rules: ["compares the root path"], why: "model gateway path handling, not MCP endpoint identity" },
-  "src/llm/models.ts": { rules: ["compares the root path"], why: "model gateway API path handling, not MCP endpoint identity" },
+  "src/llm/model-urls.ts": { rules: ["compares the root path"], why: "model gateway API path handling, not MCP endpoint identity" },
+  "src/mcp/fetcher.ts": {
+    rules: ["canonicalizes a host", "builds an identity from the protocol"],
+    why: "proxy transport request line and host bypass matching, not MCP endpoint identity",
+  },
+  "src/tools/web-allowlist.ts": { rules: ["canonicalizes a host"], why: "web fetch host allowlist matching, not MCP endpoint identity" },
   "src/network/proxy.ts": { rules: ["clears a URL fragment"], why: "proxy URL parsing, not an MCP server move check" },
   "src/retrieval/source-artifacts.ts": { rules: ["clears a URL fragment"], why: "source provenance URL, not an MCP server move check" },
   "src/settings-validation.ts": { rules: ["builds an identity from the protocol"], why: "proxy validation error message only" },

@@ -2,6 +2,7 @@ import type { DataAdapter } from "obsidian";
 import type { WebFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
 import { isRecord } from "../utils/records";
+import { splitUrlUserinfo, trimTrailingChar } from "../utils/url";
 import {
   mergeCapabilities,
   parseLiteLLMModelGroup,
@@ -110,7 +111,8 @@ function isExpired(entry: Entry): boolean {
 }
 
 function cacheKey(provider: string, baseUrl: string, modelId: string): string {
-  return `${provider}|${baseUrl.replace(/\/+$/, "")}|${modelId}`;
+  // Never persist URL credentials in the capability cache key.
+  return `${provider}|${trimTrailingChar(splitUrlUserinfo(baseUrl).url, "/")}|${modelId}`;
 }
 
 function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: string): void {
@@ -151,7 +153,7 @@ async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvid
   const key = probeEnv.apiKey(provider);
   const headers: Record<string, string> = key ? { Authorization: `Bearer ${key}` } : {};
   const getJson = (url: string, body?: object) => requestJson(fetcher, url, headers, body);
-  const base = trimTrailingSlashes(baseUrl);
+  const base = provider === "ollama" ? trimTrailingSlashes(baseUrl).replace(/\/v1$/i, "") : trimTrailingSlashes(baseUrl);
   if (provider === "ollama") {
     const show = await getJson(joinUrlPath(base, "/api/show"), { model: modelId });
     return [{ source: "Ollama /api/show", answer: parseOllamaShow(show) }];

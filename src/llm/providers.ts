@@ -1,5 +1,4 @@
 import { createModels, createProvider, type Models, type ProviderAuth } from "@earendil-works/pi-ai";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { obsidianOpenAICompletionsApi, obsidianOpenAIResponsesApi } from "./openai-compatible-request";
 
@@ -45,7 +44,9 @@ export function createAgentModels(): Models {
       name: "Ollama",
       auth: passthroughAuth("Ollama"),
       models: [],
-      api: openAICompletionsApi(),
+      // Ollama goes through requestUrl like a gateway: renderer fetch fails
+      // network/CORS on a phone while probes over requestUrl may pass (A10-M8).
+      api: obsidianOpenAICompletionsApi({ oneAnswer: false }),
     }),
   );
   models.setProvider(

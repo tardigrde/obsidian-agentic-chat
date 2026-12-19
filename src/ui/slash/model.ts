@@ -2,6 +2,7 @@ import type { ThinkingChoice } from "../../constants";
 import { apiKeyForProvider, DEFAULT_REQUEST_TIMEOUT_MS } from "../../settings-schema";
 import { listOpenAICompatibleModels, listOpenRouterModels } from "../../llm/models";
 import { createProxiedFetcher } from "../../mcp/fetcher";
+import { urlWithUserinfo } from "../../utils/url";
 import { errorMessage } from "../../utils/errors";
 import { modelProviderLabel } from "../chrome-state";
 import { ModelSuggestModal } from "../model-suggest-modal";
@@ -34,7 +35,10 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
             .sort((a, b) => a.id.localeCompare(b.id))
         : (
             await listOpenAICompatibleModels(apiKey, {
-              baseUrl: settings.openaiCompatibleBaseUrl,
+              baseUrl: urlWithUserinfo(
+                settings.openaiCompatibleBaseUrl,
+                settings.openaiCompatibleBaseUrlCredentials,
+              ),
               apiFormat: settings.openaiCompatibleApiFormat,
               fetcher,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,

@@ -5,6 +5,8 @@ import { clampThinkingChoice, type ProviderId } from "../llm/models";
 export interface PromptRunPreflight {
   isStreaming: boolean;
   hasApiKey: boolean;
+  /** The active model id; an empty value blocks the send before any request. */
+  modelId?: string;
   provider: ProviderId;
   spendCapUsd: number;
   sessionCostUsd: number;
@@ -49,6 +51,9 @@ export function spendCapBlockReason(input: SpendCapInput): string | undefined {
 
 export function promptRunBlockReason(input: PromptRunPreflight): string | undefined {
   if (input.isStreaming) return "The agent is already responding.";
+  if (input.modelId !== undefined && !input.modelId.trim()) {
+    return "Choose a model in Settings → Models before sending a prompt.";
+  }
   if (!input.hasApiKey) return `Add a ${input.provider} API key in plugin settings before sending a prompt.`;
   return spendCapBlockReason(input);
 }

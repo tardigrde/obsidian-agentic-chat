@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { attemptAsync } from "../support/attempt";
 import type { Usage } from "@earendil-works/pi-ai";
@@ -19,7 +19,8 @@ import { parseSessionEntries } from "../../../src/session/jsonl";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { managerCompactionTarget } from "../../helpers/compaction-target";
-import { makeGatewayService } from "../../support/agent-service-harness";
+import { makeGatewayService, seedOpenRouterWindow } from "../../support/agent-service-harness";
+import { clearPricingCacheForTests } from "../../../src/llm/pricing-cache";
 import { text } from "../../support/fake-gateway";
 
 const DEFAULTS = { provider: "openrouter", modelId: "test/model", thinkingLevel: "off" as const };
@@ -67,6 +68,9 @@ async function runtimeSetup(summarize: ConstructorParameters<typeof AgentCompact
 
 const BIG_USAGE = { prompt_tokens: 110_000, completion_tokens: 100 };
 const replies = () => Array.from({ length: 8 }, () => text("ok", { usage: BIG_USAGE }));
+
+beforeEach(() => seedOpenRouterWindow("test/compaction-model", "test/settings-model"));
+afterEach(() => clearPricingCacheForTests());
 
 describe("hunt A06 probes", () => {
   it.fails("A06-M25: a rewind after compaction does not resurrect a cleared name/tab label", async () => {

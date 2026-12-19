@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { replayErrorTurn, replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
 import { mountChatView, seedFile, settle, type MountedChatView } from "./support/mount-chat-view";
+import { seedOpenRouterWindow } from "../support/agent-service-harness";
+import { DEFAULT_SETTINGS } from "../../src/settings-schema";
 
 /**
  * The composer state machine, driven through the real ChatView and a real
@@ -74,6 +76,7 @@ async function answerYoloDialog(accept = true, dontAskAgain = false): Promise<vo
 }
 
 async function mount(turns: ReplayTurn[], held?: Gate, settings = {}): Promise<void> {
+  seedOpenRouterWindow(DEFAULT_SETTINGS.openrouterModel);
   ui = await mountChatView({ turns, waitForRelease: held?.wait, settings });
 }
 

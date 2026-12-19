@@ -1,8 +1,9 @@
 import type { ObsidianSessionManager } from "../../../src/session/session-manager";
-import { describe, expect, it, vi } from "vitest";
-import { costOf, makeGatewayService, type GatewayServiceOptions } from "../../support/agent-service-harness";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { costOf, makeGatewayService, seedOpenRouterWindow, type GatewayServiceOptions } from "../../support/agent-service-harness";
 import { hang, onlyWhen, text, tool } from "../../support/fake-gateway";
 import { parseSessionEntries } from "../../../src/session/jsonl";
+import { clearPricingCacheForTests } from "../../../src/llm/pricing-cache";
 
 const PROMPT = "Use a subagent to map the vault";
 const has = (body: Record<string, unknown> | undefined, needle: string): boolean => JSON.stringify(body ?? {}).includes(needle);
@@ -31,6 +32,9 @@ async function startStuckChild(options: StartOptions = {}) {
   expect(tab.service.hasRunningSubagents()).toBe(true);
   return tab;
 }
+
+beforeEach(() => seedOpenRouterWindow("test/compaction-model"));
+afterEach(() => clearPricingCacheForTests());
 
 describe("a stopped subagent (#578 SC-4)", () => {
   it("keeps its spend in the conversation total after a reload", async () => {

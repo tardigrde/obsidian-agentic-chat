@@ -3,6 +3,9 @@
  * Keeps settings-schema pure (no `obsidian` import via web-fetch).
  */
 
+import { canonicalHost } from "../utils/host-policy";
+import { trimTrailingChar } from "../utils/url";
+
 /**
  * Normalize a user-entered allowlist to a canonical comma-separated list.
  * Empty or fully-invalid input collapses to "" (allow all public).
@@ -34,8 +37,11 @@ export function normalizeAllowedHosts(input: string | undefined): string {
  */
 export function isHostAllowedByAllowlist(hostname: string, allowlist: string): boolean {
   if (!allowlist || !allowlist.trim()) return true;
-  const host = hostname.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
-  const patterns = allowlist.split(/[,\s]+/).map((p) => p.trim().toLowerCase()).filter(Boolean);
+  const host = canonicalHost(hostname);
+  const patterns = allowlist
+    .split(/[,\s]+/)
+    .map((p) => trimTrailingChar(p.trim().toLowerCase(), "."))
+    .filter(Boolean);
   for (const pattern of patterns) {
     if (hostMatchesPattern(host, pattern)) return true;
   }

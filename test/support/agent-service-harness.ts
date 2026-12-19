@@ -18,6 +18,7 @@ import { GATEWAY_SETTINGS } from "../helpers/wire-turn";
 import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForTests } from "../../src/llm/capability-store";
 import { normalizeOpenAICompatibleApiBaseUrl } from "../../src/llm/models";
 import { createObsidianFetcher } from "../../src/tools/web-fetch";
+import { seedPricingCacheForTests } from "../../src/llm/pricing-cache";
 
 // ── Loop seam: for timing, order and abort only. ─────────────────────────────
 // Requests, usage, cost and retries go through makeGatewayService (Wire seam).
@@ -232,6 +233,18 @@ export function vaultBackedApp(): { app: App; vault: FakeVault } {
     } as unknown as App,
     vault,
   };
+}
+
+/** Seed an OpenRouter catalog row with a 128k window for tests that need compaction to run. */
+export function seedOpenRouterWindow(...modelIds: string[]): void {
+  const models: Record<string, {
+    id: string; n: string; c: number; m: number; pi: number; po: number; pr: number; pw: number;
+    t: 1; re: 1; tlm: null; im: 1;
+  }> = {};
+  for (const id of modelIds) {
+    models[id] = { id, n: id, c: 128_000, m: 16_384, pi: 0, po: 0, pr: 0, pw: 0, t: 1, re: 1, tlm: null, im: 1 };
+  }
+  seedPricingCacheForTests(models);
 }
 
 /** The price the fake gateway lists for `fake-model`, in USD per token (the `/models` row below). */

@@ -1,4 +1,3 @@
-import { requestUrl } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -11,98 +10,26 @@ import {
 } from "../retrieval/source-artifacts";
 import { isHostAllowedByAllowlist } from "./web-allowlist";
 import { untrustedToolResult } from "./result";
-import { errorMessage } from "../utils/errors";
-import { throwIfAborted, withAbortSignal } from "../utils/async";
+import { throwIfAborted, request } from "../utils/async";
+import { DEFAULT_FETCH_TIMEOUT_MS } from "./obsidian-fetcher";
+export {
+  createObsidianBinaryFetcher,
+  createObsidianFetcher,
+  DEFAULT_DOWNLOAD_TIMEOUT_MS,
+  DEFAULT_FETCH_TIMEOUT_MS,
+} from "./obsidian-fetcher";
 import { isPrivateNetworkHost } from "../utils/host-policy";
 export { throwIfAborted };
 export { isHostAllowedByAllowlist, normalizeAllowedHosts } from "./web-allowlist";
 
-/** A minimal HTTP request the web tools issue. */
-export interface WebHttpRequest {
-  url: string;
-  method?: "GET" | "POST";
-  headers?: Record<string, string>;
-  /** Already-serialized request body for POST. */
-  body?: string;
-}
-
-/** A minimal HTTP response the web tools consume. */
-export interface WebHttpResponse {
-  status: number;
-  /** Raw response body as text. */
-  text: string;
-  /** Response headers, keyed by lowercased name. */
-  headers: Record<string, string>;
-}
-
-/** A binary HTTP response, for `download_file`. */
-export interface WebBinaryResponse {
-  status: number;
-  bytes: ArrayBuffer;
-  /** Response headers, keyed by lowercased name. */
-  headers: Record<string, string>;
-  /** The error message when the request itself failed (status 0). */
-  errorText?: string;
-}
-
-/** Like {@link WebFetcher}, but returns the raw bytes. Injected so tests never hit the network. */
-export type WebBinaryFetcher = (request: WebHttpRequest, signal?: AbortSignal) => Promise<WebBinaryResponse>;
-
-/** Production binary fetcher over Obsidian's `requestUrl` (mobile-safe; no Node API). */
-export function createObsidianBinaryFetcher(): WebBinaryFetcher {
-  return async (request, signal) => {
-    throwIfAborted(signal);
-    try {
-      const response = await withAbortSignal(requestUrl({ url: request.url, method: request.method ?? "GET", headers: request.headers, throw: false }), signal);
-      throwIfAborted(signal);
-      const headers: Record<string, string> = {};
-      for (const [key, value] of Object.entries(response.headers ?? {})) headers[key.toLowerCase()] = String(value);
-      return { status: response.status, bytes: response.arrayBuffer, headers };
-    } catch (error) {
-      if (signal?.aborted || isAbortError(error)) throw error;
-      return { status: 0, bytes: new ArrayBuffer(0), headers: {}, errorText: errorMessage(error) };
-    }
-  };
-}
-
-/**
- * Issues an HTTP request for the web tools. Injected so tests never hit the
- * network; production wraps Obsidian's `requestUrl`, which is mobile-safe and
- * not subject to CORS (unlike `fetch` inside a renderer).
- */
-export type WebFetcher = (request: WebHttpRequest, signal?: AbortSignal) => Promise<WebHttpResponse>;
-
-/** Production fetcher over Obsidian's `requestUrl`. */
-export function createObsidianFetcher(): WebFetcher {
-  return async (request, signal) => {
-    throwIfAborted(signal);
-    try {
-      const response = await withAbortSignal(
-        requestUrl({
-          url: request.url,
-          method: request.method ?? "GET",
-          headers: request.headers,
-          body: request.body,
-          // Handle non-2xx ourselves so a 404/500 becomes a tool error the model
-          // can read, not an exception that aborts the turn.
-          throw: false,
-        }),
-        signal,
-      );
-      throwIfAborted(signal);
-      const headers: Record<string, string> = {};
-      for (const [key, value] of Object.entries(response.headers ?? {})) {
-        headers[key.toLowerCase()] = String(value);
-      }
-      return { status: response.status, text: response.text, headers };
-    } catch (error) {
-      if (signal?.aborted || isAbortError(error)) throw error;
-      // Offline / DNS failure / TLS error: surface as status 0 with the message
-      // so the tool reports a clean error instead of crashing the agent turn.
-      return { status: 0, text: errorMessage(error), headers: {} };
-    }
-  };
-}
+import type { WebFetcher, WebHttpResponse } from "./web-http";
+export type {
+  WebBinaryFetcher,
+  WebBinaryResponse,
+  WebFetcher,
+  WebHttpRequest,
+  WebHttpResponse,
+} from "./web-http";
 
 const FetchParameters = Type.Object({
   url: Type.String({ description: "http(s) URL" }),
@@ -128,6 +55,8 @@ export interface WebFetchConfig {
   allowedHosts?: string;
   /** True when this agent has `download_file`: a document URL then says how to read it. */
   downloadHint?: boolean;
+  /** Per-request timeout; default 30 s. */
+  timeoutMs?: number;
 }
 
 const ACCEPT_HEADER = "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.8";
@@ -192,7 +121,12 @@ export function createWebFetchTool(config: WebFetchConfig): AgentTool<typeof Fet
         throw new Error(`Blocked by allowlist: ${new URL(url).hostname}`);
       }
       throwIfAborted(signal);
-      const response = await fetchFollowingRedirects(config.fetcher, url, signal, config.allowedHosts ?? "");
+      const response = await request({
+        label: "fetch_url",
+        timeoutMs: config.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
+        signal,
+        run: (requestSignal) => fetchFollowingRedirects(config.fetcher, url, requestSignal, config.allowedHosts ?? ""),
+      });
       throwIfAborted(signal);
       if (response.status === 0) {
         throw new Error(`Could not fetch ${url}: ${response.text || "network error"}.`);
@@ -483,8 +417,4 @@ function clampCharLimit(requested: number | undefined, fallback: number): number
 /** Cap offsets to non-negative integer positions in the extracted text. */
 function clampOffset(requested: number | undefined): number {
   return Number.isFinite(requested) && (requested as number) > 0 ? Math.floor(requested as number) : 0;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && /aborted/i.test(error.message);
 }

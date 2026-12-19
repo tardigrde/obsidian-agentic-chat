@@ -1,6 +1,7 @@
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { createObsidianFetcher } from "../tools/web-fetch";
+import type { WebFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
 import { parseModelsPayload, type ParsedModel } from "./model-catalog";
 
@@ -19,6 +20,8 @@ export interface CompactModelInfo {
   de?: string; // default effort word (reasoning.default_effort), label only (#593 B10)
   im?: 0 | 1; // accepts image input (architecture.input_modalities)
   mo?: 1; // reasoning cannot be turned off (reasoning.mandatory)
+  /** In-memory only: loaded from a cache version older than this build. */
+  legacy?: true;
 }
 
 /** Bumped when CompactModelInfo gains a field; an older cache file is refetched. */
@@ -41,6 +44,7 @@ const ON_DEMAND_REFETCH_MS = 5 * 60_000;
 
 let vaultAdapter: DataAdapter | null = null;
 let cacheFilePath: string | null = null;
+const catalogAccess: { fetcher?: () => WebFetcher } = {};
 let inFlightPromise: Promise<PricingCache> | null = null;
 let memoryCache: PricingCache | null = null;
 let lastFetchError: string | null = null;
@@ -70,8 +74,9 @@ export function modelCatalogStatus(): ModelCatalogStatus {
   };
 }
 
-export function initPricingCache(app: App, plugin: Plugin): void {
+export function initPricingCache(app: App, plugin: Plugin, fetcher?: () => WebFetcher): void {
   vaultAdapter = app.vault.adapter;
+  catalogAccess.fetcher = fetcher;
   const pluginDir = plugin.manifest.dir ?? `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
   cacheFilePath = `${pluginDir}/pricing-cache.json`;
   // Warm the in-memory cache and, when the file is missing or stale, kick off a
@@ -99,10 +104,9 @@ export function resolveModelInfoSync(
 ): CompactModelInfo | undefined {
   if (provider === "ollama") return undefined;
   const cache = memoryCache;
-  if (!cache) return undefined;
-  const info = findInCache(cache, provider, modelId);
-  // A model the catalog does not know, or knows without an image flag (a file
-  // from an older release), refetches the catalog in the background.
+  const info = cache ? findInCache(cache, provider, modelId) : undefined;
+  // A model the catalog does not know, knows without an image flag (an older
+  // release), or a missing cache refetches in the background (A10-M4).
   if (provider === "openrouter" && (!info || info.im === undefined)) requestCatalogRefresh();
   return info;
 }
@@ -166,6 +170,7 @@ export function seedPricingCacheForTests(models: Record<string, CompactModelInfo
 /** Test-only: clear the in-memory catalog cache back to the unknown state. */
 export function clearPricingCacheForTests(): void {
   memoryCache = null;
+  catalogAccess.fetcher = undefined;
   lastFetchError = null;
   lastFetchAttemptAt = 0;
   failedAttempts = 0;
@@ -231,17 +236,34 @@ async function loadCacheIntoMemory(): Promise<void> {
     if (!raw) return;
     const parsed: unknown = JSON.parse(raw);
     if (!isPricingCache(parsed)) return;
+    if (parsed.version !== CACHE_VERSION) {
+      for (const info of Object.values(parsed.models)) {
+        if (info && typeof info === "object") info.legacy = true;
+      }
+    }
     memoryCache = parsed;
   } catch {
     // File missing or corrupt — will be fetched later
   }
 }
 
+/**
+ * Validate one catalog response before it can replace the last good cache.
+ * Empty and malformed bodies are refused (A10-M2), so prices stay known.
+ */
+export function acceptCatalog(payload: unknown): Record<string, CompactModelInfo> | null {
+  const parsed = parseModelsPayload(payload);
+  if (!parsed || parsed.length === 0) return null;
+  const models = compactifyModels(parsed);
+  return Object.keys(models).length > 0 ? models : null;
+}
+
 async function fetchAndStoreCache(): Promise<PricingCache> {
   lastFetchAttemptAt = Date.now();
   try {
+    const fetcher = catalogAccess.fetcher?.() ?? createObsidianFetcher();
     const response = await withTimeout(
-      createObsidianFetcher()({ url: OPENROUTER_MODELS_URL, method: "GET" }),
+      fetcher({ url: OPENROUTER_MODELS_URL, method: "GET" }),
       DEFAULT_TIMEOUT_MS,
     );
     if (response.status < 200 || response.status >= 300) {
@@ -252,7 +274,8 @@ async function fetchAndStoreCache(): Promise<PricingCache> {
       );
     }
     const payload = JSON.parse(response.text) as unknown;
-    const models = compactifyModels(parseModelsPayload(payload) ?? []);
+    const models = acceptCatalog(payload);
+    if (!models) throw new Error("OpenRouter models catalog was empty or malformed.");
     const cache: PricingCache = { version: CACHE_VERSION, fetchedAt: Date.now(), models };
     await writeCache(cache);
     memoryCache = cache;

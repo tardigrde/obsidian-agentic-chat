@@ -9,6 +9,26 @@ import type { ReadMemo } from "../../vault/read-memo";
 import { truncateToolOutput } from "../../vault/truncate";
 import { toolResult, untrustedToolResult } from "../result";
 
+/** Largest file a vault scan will read into memory; larger files are skipped and counted. */
+export const MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Read a vault file only after its size is known to fit. One bound for every
+ * scan/import path, so a huge log or archive is never buffered first.
+ */
+export async function readBounded<T>(options: {
+  maxBytes: number;
+  size?: number;
+  stat?: () => Promise<number | undefined>;
+  read: () => Promise<T>;
+}): Promise<{ ok: true; value: T } | { ok: false; size?: number }> {
+  const size = typeof options.size === "number" ? options.size : await options.stat?.();
+  if (typeof size === "number" && Number.isFinite(size) && size > options.maxBytes) {
+    return { ok: false, size };
+  }
+  return { ok: true, value: await options.read() };
+}
+
 export const TEXT_EXTENSIONS = new Set([
   "md", "txt", "json", "jsonl", "csv", "tsv", "yaml", "yml",
   "css", "js", "ts", "tsx", "jsx", "html", "xml",

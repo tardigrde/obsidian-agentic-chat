@@ -16,14 +16,15 @@ import { errorMessage } from "../utils/errors";
 import { type ObsidianSessionManager, type SessionInfo } from "../session/session-manager";
 import { type Subagent } from "./subagents";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
-import { isPriceUnknown } from "./cost";
 import {
   agentCompactionCount,
   agentContextOverheadTokens,
   agentContextReadout,
   agentSessionUsage,
   agentSupportsImages,
-  hasCountedCostForModel,
+  hasUnknownUsage,
+  priceUnknownCapNotice,
+  sessionPriceUnknown,
 } from "./service-readouts";
 import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
 import { normalizeSteeringText, spendCapAbortReason, spendCapBlockReason, type SpendCapInput } from "./turn-control";
@@ -349,6 +350,7 @@ export class AgentService {
       conversation: this.conversation,
       errors: this.sessionState,
       getSettings: this.getSettings,
+      getActiveModelId: () => this.getActiveModelId(),
       hasApiKey: () => this.hasApiKey(),
       getSessionCostUsd: () => this.getSessionUsage().cost?.total ?? 0,
       maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
@@ -565,23 +567,16 @@ export class AgentService {
    */
   isSessionPriceUnknown(): boolean {
     const model = this.turns.buildModelForTurn();
-    return isPriceUnknown(model) && !hasCountedCostForModel(this.getMessages(), model);
+    return sessionPriceUnknown(model, this.getMessages());
   }
 
-  /**
-   * Warn once per chat and model when a spend cap is set but cannot count
-   * this model's cost. Keyed by provider+model (stable from the first send,
-   * unlike the session id/token, which change when the first turn creates
-   * the session); this service instance is one chat view.
-   */
-  private noticePriceUnknownCaps(): void {
+  /** Warn once per chat and model when a spend cap cannot count this model's cost. */
+  private noticePriceUnknownCaps(extraUnknownUsage = false): void {
     const { costCapUsd, totalCapUsd } = this.getSettings().notifications;
     if (!(costCapUsd > 0 || totalCapUsd > 0)) return;
     const model = this.turns.buildModelForTurn();
-    if (!isPriceUnknown(model) || hasCountedCostForModel(this.getMessages(), model)) return;
-    const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;
-    const text = `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`;
-    noticeOnce(this.priceUnknownNoticed, key, text);
+    const text = priceUnknownCapNotice(model, this.getActiveModelId(), this.getMessages(), extraUnknownUsage);
+    if (text) noticeOnce(this.priceUnknownNoticed, `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`, text);
   }
 
   /** End this chat's "Allow in this chat" grants (a switch to Safe mode). */
@@ -887,6 +882,7 @@ export class AgentService {
 
   private async runPrompt(run: PromptTurnRun, expectedSessionToken?: number): Promise<void> {
     await this.initialize();
+    this.noticePriceUnknownCaps();
     // A fresh prompt starts a new epoch: the identical-batch streak of a
     // previous user turn does not carry into this one.
     this.resetTurnGuards();
@@ -934,6 +930,7 @@ export class AgentService {
     // Every assistant message counts once in the all-conversations ledger, as it ends.
     if (event.type === "message_end" && event.message.role === "assistant") {
       this.recordSpend((event.message as { usage?: Usage }).usage?.cost?.total ?? 0);
+      if (hasUnknownUsage(event.message)) this.noticePriceUnknownCaps(true);
     }
     this.observability.handleAgentEvent(event);
     await handleAgentRuntimeEvent(event, {

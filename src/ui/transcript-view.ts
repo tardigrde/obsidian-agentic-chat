@@ -54,6 +54,7 @@ export interface TranscriptViewHost {
   isSubagentRunning?(childId: string): boolean;
   /** Whether the tab that owns this transcript has a turn in flight. */
   isStreaming?(): boolean;
+  isWebEnabled?(): boolean;
 }
 
 /**
@@ -99,7 +100,6 @@ export class TranscriptView {
   ) {
     this.pin = new ScrollPin(messagesEl);
   }
-
   /** agent_start: drop the previous run's bubble. */
   beginRun(): void {
     this.bubble?.dispose();
@@ -501,7 +501,7 @@ export class TranscriptView {
     const copyText = [text, ...after.values()].filter((part) => part.trim().length > 0).join("\n\n");
     this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false, copyText } : null;
     if (text) {
-      void bubble.finalizeText(text, this.host.app, this.host.component);
+      void bubble.finalizeText(text, this.host.app, this.host.component, { allowRemoteImages: this.host.isWebEnabled?.() === true });
       if (!this.textAfter) this.showTurnActions(bubble, {...options, copyText});
     } else {
       bubble.finalizeWithoutText();
@@ -531,7 +531,7 @@ export class TranscriptView {
     if (pending.texts.size === 0) this.textAfter = null;
     const bubble = this.newBubble();
     if (earlier) bubble.continues(earlier);
-    void bubble.finalizeText(text, this.host.app, this.host.component);
+    void bubble.finalizeText(text, this.host.app, this.host.component, { allowRemoteImages: this.host.isWebEnabled?.() === true });
     if (!this.textAfter) this.showTurnActions(bubble, pending);
     return bubble;
   }

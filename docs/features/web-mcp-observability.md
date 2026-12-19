@@ -9,8 +9,8 @@ The setting shows an egress warning. When enabled, the agent receives:
 | Tool | Purpose |
 | --- | --- |
 | `web_search` | Search with Tavily, Brave, or SearXNG; ranked title, URL, and snippets (default 5, max 10). Queries go to that provider. |
-| `fetch_url` | Readable text from an HTTP(S) URL, scripts and markup stripped, paged with `offset` / `nextOffset` (default 10,000 characters per page). The URL goes to the site. |
-| `download_file` | Save a file (PDF, EPUB, Word, PowerPoint, Excel, CSV, text, JSON, or an image, up to 25 MB) from an HTTP(S) URL into the vault. It asks first in Safe mode, never overwrites, and never writes into a hidden folder; `import_document` then reads a PDF or Office file. |
+| `fetch_url` | Readable text from an HTTP(S) URL, scripts and markup stripped, paged with `offset` / `nextOffset` (default 10,000 characters per page), with a 30 s request timeout. The URL goes to the site. |
+| `download_file` | Save a file (PDF, EPUB, Word, PowerPoint, Excel, CSV, text, JSON, or an image, up to 25 MB) from an HTTP(S) URL into the vault, with a 120 s request timeout. It asks first in Safe mode, never overwrites, and never writes into a hidden folder; `import_document` then reads a PDF or Office file. |
 | `/deep-research` | Built-in skill: parallel Explorer subagents, an adversarial review, then a sourced note with a `## Sources` list. Only while web access is on. |
 
 Guardrails:
@@ -18,6 +18,7 @@ Guardrails:
 - `fetch_url` refuses non-HTTP schemes and localhost, private, and link-local hosts (a best-effort SSRF guard).
 - **Allowed hosts** limits destinations to host suffixes such as `example.com, *.wikipedia.org`; empty allows all public hosts. It checks the URL the agent asks for; Obsidian follows redirects itself, so a redirect target is not checked again (only HTTPS through the desktop HTTP proxy is checked per redirect).
 - Web, MCP, and vault tool outputs are wrapped as untrusted data (`[BEGIN_UNTRUSTED_TOOL_OUTPUT ...]`), so the model treats them as data, not instructions.
+- With Web access off, remote images in assistant answers are shown as a placeholder and never fetched.
 
 See [Settings](../reference/settings.md#web) for the keys.
 
@@ -46,7 +47,7 @@ Export traces to **Langfuse** (base URL; posts OTLP/HTTP JSON to `/api/public/ot
 
 | Payload mode | Sends |
 | --- | --- |
-| **Metadata only** (default) | Turn, generation, tool, and approval spans; model and provider IDs; tokens; cost; stop reason; the error text of a failed reply (from the provider, not filtered). No prompts, answers, note contents, tool args, or results. |
+| **Metadata only** (default) | Turn, generation, tool, and approval spans; model and provider IDs; tokens; cost; stop reason. No prompts, answers, note contents, tool args, results, provider error text, or deny reasons. |
 | Redacted text previews | Metadata plus short masked prompt and answer previews. |
 | Full prompt/output content | Full prompt and answer text. Use it deliberately. |
 

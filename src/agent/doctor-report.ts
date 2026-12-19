@@ -46,6 +46,8 @@ export interface DoctorInput {
   /** Session cost in USD, subagents included, and the subagent part. */
   sessionCostUsd: number;
   subagentCostUsd: number;
+  /** True when the active model's cost is unknown (no price, or gateway omitted usage). */
+  priceUnknown?: boolean;
   hasApiKey: boolean;
   builtinSkillNames: readonly string[];
   /** Legacy paths this load used (src/deprecations.ts); the next major removes them. */
@@ -68,6 +70,9 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
 
   if (!input.hasApiKey && d.provider !== "ollama") {
     problems.push({ code: "no_api_key", severity: "error", text: `No API key for ${d.provider}.`, fix: "Settings → Provider: add the key." });
+  }
+  if (!d.model.trim()) {
+    problems.push({ code: "no_model", severity: "error", text: `No model is selected for ${d.provider}.`, fix: "Settings → Models: choose a model." });
   }
   const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === "failed");
   for (const plugin of failedPlugins) {
@@ -111,19 +116,20 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     }
   }
 
-  const status: DoctorReport["status"] = problems.some((problem) => problem.severity === "error")
-    ? "error"
-    : problems.length > 0
-      ? "warn"
-      : "ok";
+  let status: DoctorReport["status"] = "ok";
+  if (problems.some((problem) => problem.severity === "error")) status = "error";
+  else if (problems.length > 0) status = "warn";
 
+  const priceUnknown = input.priceUnknown ?? Boolean(input.capabilities && !input.capabilities.price);
+  const subagentCost = input.subagentCostUsd > 0 ? ` (subagents ${formatUsd(input.subagentCostUsd)})` : "";
+  const costText = priceUnknown ? "unknown" : formatUsd(input.sessionCostUsd) + subagentCost;
   const essentials: Array<[string, string]> = [
     ["Model", `${d.provider} · ${d.model}`],
     ["Mode", d.approval.perToolOverrides > 0 ? `${d.mode} · ${d.approval.perToolOverrides} per-tool rows` : d.mode],
     // The active level, clamped to what the model supports (was in `/status`, U5 #4).
     ["Thinking", d.thinkingLevel],
     ["Context", d.state.contextPercent === null ? "unknown" : `${d.state.contextPercent}%`],
-    ["Cost", formatUsd(input.sessionCostUsd) + (input.subagentCostUsd > 0 ? ` (subagents ${formatUsd(input.subagentCostUsd)})` : "")],
+    ["Cost", costText],
   ];
 
   const overridden = input.plugins
@@ -146,13 +152,13 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const sections: DoctorSection[] = [
     {
       title: "Session and cost",
-      summary: `${d.session.messageCount} messages · ${formatUsd(input.sessionCostUsd)} · ${d.state.compactionCount} compactions`,
+      summary: `${d.session.messageCount} messages · ${priceUnknown ? "cost unknown" : formatUsd(input.sessionCostUsd)} · ${d.state.compactionCount} compactions`,
       rows: [
         ["Session", d.session.name ?? d.session.id ?? "(none)"],
         ["File", d.session.path ?? "(none)"],
         ["Tokens", d.state.totalTokens.toLocaleString("en-US")],
-        ["Cost", formatUsd(input.sessionCostUsd)],
-        ["Subagents", formatUsd(input.subagentCostUsd)],
+        ["Cost", priceUnknown ? "unknown" : formatUsd(input.sessionCostUsd)],
+        ["Subagents", priceUnknown ? "unknown" : formatUsd(input.subagentCostUsd)],
         ["Compactions", String(d.state.compactionCount)],
         ["Last error", d.state.lastError ?? "(none)"],
         ["Undo available", d.state.canUndo ? "yes" : "no"],

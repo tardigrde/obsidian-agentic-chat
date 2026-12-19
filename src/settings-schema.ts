@@ -70,8 +70,16 @@ export interface AgenticChatSettings {
   openrouterApiKey: string;
   openrouterModel: string;
   ollamaBaseUrl: string;
+  /** Secret id for `user:pass@` typed into the Ollama URL. */
+  ollamaBaseUrlCredentialsSecretId: string;
+  /** Runtime-only credentials moved out of the Ollama URL. */
+  ollamaBaseUrlCredentials: string;
   ollamaModel: string;
   openaiCompatibleBaseUrl: string;
+  /** Secret id for `user:pass@` typed into the gateway URL. */
+  openaiCompatibleBaseUrlCredentialsSecretId: string;
+  /** Runtime-only credentials moved out of the gateway URL. */
+  openaiCompatibleBaseUrlCredentials: string;
   /**
    * Wire format of the OpenAI-compatible gateway (#587): `chat-completions`
    * (`POST /chat/completions`, the default) or `responses` (`POST /responses`)
@@ -156,6 +164,10 @@ export interface WebSettings {
   searchApiKey: string;
   /** Base URL of a self-hosted SearXNG instance (used only when provider is SearXNG). */
   searxngUrl: string;
+  /** Secret id for `user:pass@` typed into the SearXNG URL. */
+  searxngUrlCredentialsSecretId: string;
+  /** Runtime-only credentials moved out of the SearXNG URL. */
+  searxngUrlCredentials: string;
   /** Comma-separated host suffixes for fetch_url allowlist; empty allows all public hosts. */
   allowedHosts: string;
 }
@@ -446,7 +458,9 @@ export function activeModelConfig(settings: AgenticChatSettings): ModelConfig {
     modelId: activeModelId(settings),
     privacy: settings.privacy,
     ollamaBaseUrl: settings.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL,
+    ollamaBaseUrlCredentials: settings.ollamaBaseUrlCredentials,
     openaiCompatibleBaseUrl: settings.openaiCompatibleBaseUrl || DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+    openaiCompatibleBaseUrlCredentials: settings.openaiCompatibleBaseUrlCredentials,
     openaiCompatibleApiFormat: settings.openaiCompatibleApiFormat,
     openaiCompatibleContextWindow: settings.openaiCompatibleContextWindow,
   };
