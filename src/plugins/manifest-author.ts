@@ -13,17 +13,20 @@ export interface ManifestAuthor {
  * known string fields; the first readable name in an array wins.
  */
 export function authorFromValue(value: unknown): ManifestAuthor | undefined {
+  if (!Array.isArray(value)) return singleAuthor(value);
+  // One level only: a nested array is not an author, and deep nesting must not recurse (PR745-N5).
+  const authors: ManifestAuthor[] = [];
+  for (const entry of value) {
+    const author = singleAuthor(entry);
+    if (author) authors.push(author);
+  }
+  return authors.find((author) => author.name) ?? authors[0];
+}
+
+function singleAuthor(value: unknown): ManifestAuthor | undefined {
   if (typeof value === "string") {
     const name = value.trim();
     return name ? { name } : undefined;
-  }
-  if (Array.isArray(value)) {
-    const authors: ManifestAuthor[] = [];
-    for (const entry of value) {
-      const author = authorFromValue(entry);
-      if (author) authors.push(author);
-    }
-    return authors.find((author) => author.name) ?? authors[0];
   }
   if (!isRecord(value)) return undefined;
   const author: ManifestAuthor = {};

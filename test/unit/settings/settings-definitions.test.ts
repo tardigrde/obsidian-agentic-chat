@@ -62,7 +62,7 @@ describe("secret inputs", () => {
     let placeholder = "";
     const values: string[] = [];
     const text = {
-      inputEl: { type: "" },
+      inputEl: { type: "", addEventListener() {} },
       setPlaceholder(value: string) {
         placeholder = value;
         return this;

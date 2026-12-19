@@ -571,7 +571,7 @@ export class McpSettingsSection {
 
     items.push(
       row("Auth header", (setting) => {
-        setting.setDesc("Header name sent with every MCP request.").addText((text) =>
+        setting.setDesc("Header name sent with every MCP request.").addText((text) => {
           text
             .setPlaceholder("X-API-Key")
             .setValue(server.authHeaderName)
@@ -579,9 +579,9 @@ export class McpSettingsSection {
               server.authHeaderName = value.trim();
               this.syncMcpServerToState(server);
               await this.host.save();
-              this.host.redraw();
-            }),
-        );
+            });
+          text.inputEl.addEventListener("change", () => this.host.redraw()); // per keystroke it drops the focus (A11-M17)
+        });
       }),
       this.authValueSecretDef(server, "Auth value", "Header value sent with every MCP request.", "secret header value"),
     );
@@ -694,8 +694,8 @@ export class McpSettingsSection {
         server.authHeaderValue = value;
         this.syncMcpServerToState(server);
         await this.host.save();
-        this.host.redraw();
       },
+      onCommit: () => this.host.redraw(),
       onForget: async () => {
         server.authHeaderValue = "";
         this.syncMcpServerToState(server);

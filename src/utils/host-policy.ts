@@ -59,10 +59,15 @@ export function isPrivateNetworkHost(hostname: string): boolean {
   return isUniqueLocalIpv6(host) || isLinkLocalIpv6(host);
 }
 
-/** Whether a URL string points at a private-network host (see isPrivateNetworkHost); false when it does not parse. */
+/**
+ * Whether an http(s) URL points at a private-network host (see isPrivateNetworkHost).
+ * False when it does not parse or has another scheme: "api.example.com:443/v1"
+ * parses with the scheme "api.example.com:" and an empty host (PR745-N4).
+ */
 export function isPrivateNetworkUrl(value: string): boolean {
   try {
-    return isPrivateNetworkHost(new URL(value.trim()).hostname);
+    const url = new URL(value.trim());
+    return (url.protocol === "http:" || url.protocol === "https:") && isPrivateNetworkHost(url.hostname);
   } catch {
     return false;
   }
