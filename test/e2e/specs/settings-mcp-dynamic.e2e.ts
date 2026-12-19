@@ -198,6 +198,56 @@ describe("settings MCP dynamic rows", function () {
     expect("servers" in settingsAfter.mcp).toBe(false);
   });
 
+  it("names a disabled package that holds MCP servers instead of saying there are none (A12-M28)", async function () {
+    this.timeout(30_000);
+    await closeAgenticChatSettings();
+    const setPackage = async (add: boolean): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, shouldAdd) => {
+        const plugin = (app as unknown as {
+          plugins: {
+            plugins: Record<
+              string,
+              {
+                settings: { mcp: { enabled: boolean }; plugins: { enabled: Record<string, boolean>; mcpState: Record<string, unknown> } };
+                pluginService?: { generateMcpServerPackage: (input: { serverName: string; url: string }) => Promise<{ rootPath: string }> };
+                saveSettings: () => Promise<void>;
+              }
+            >;
+          };
+        }).plugins.plugins["agentic-chat"];
+        const folder = ".agentic-plugins/e2e-off-pkg";
+        const existing = app.vault.getAbstractFileByPath(folder);
+        if (existing) await app.vault.delete(existing, true);
+        for (const id of Object.keys(plugin.settings.plugins.mcpState)) if (id.includes("e2e_off_pkg")) delete plugin.settings.plugins.mcpState[id];
+        delete plugin.settings.plugins.enabled["e2e-off-pkg"];
+        if (shouldAdd) {
+          plugin.settings.mcp.enabled = true;
+          if (!plugin.pluginService) throw new Error("pluginService is unavailable");
+          await plugin.pluginService.generateMcpServerPackage({ serverName: "e2e-off-pkg", url: "https://mcp.example.com/mcp" });
+          plugin.settings.plugins.enabled["e2e-off-pkg"] = false;
+        }
+        await plugin.saveSettings();
+      }, add);
+    };
+    await setPackage(true);
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      await browser.waitUntil(async () => (await readSettingsBodyText()).includes('"e2e-off-pkg"'), {
+        timeout: 5_000,
+        timeoutMsg: "the MCP section does not name the disabled package",
+      });
+      const body = await readSettingsBodyText();
+      expect(body).toContain("MCP server in disabled plugin package");
+      expect(body).not.toContain("No MCP servers.");
+    } finally {
+      await closeAgenticChatSettings();
+      await setPackage(false);
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+    }
+  });
+
   it("says why an address is refused, and when a taken name was changed", async function () {
     const notices = async (): Promise<string> =>
       await browser.execute(() => Array.from(document.querySelectorAll(".notice")).map((el) => el.textContent ?? "").join("\n"));

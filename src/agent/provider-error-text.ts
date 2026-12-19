@@ -47,6 +47,22 @@ export function shortProviderError(message: string): string {
   return once.length > MAX_PROVIDER_ERROR_CHARS ? `${once.slice(0, MAX_PROVIDER_ERROR_CHARS)}…` : once;
 }
 
+/**
+ * What the user can do about a provider failure, or undefined when the text is
+ * not one (C-failure-paths-7). Only a status at the start of the text counts.
+ */
+export function providerErrorHint(message: string): string | undefined {
+  const status = Number(/^[^\n(]{0,60}?\(?\b([45]\d{2})\b\)?:/.exec(message)?.[1]);
+  if (status === 401 || status === 403) return "Check the API key and the model access in Settings → Models.";
+  if (status === 404) return "Check the model name and the base URL in Settings → Models.";
+  if (status === 429) return "The provider limits requests or credit. Wait a moment, then retry.";
+  if (status >= 500) return "The provider has a problem. Retry, or try again later.";
+  if (/(?:^connection error)|network request failed|ENOTFOUND|ECONNREFUSED/i.test(message)) {
+    return "Check the network connection and the base URL in Settings → Models.";
+  }
+  return undefined;
+}
+
 /** Cuts the event's error in place and returns the event. */
 export function shortenEventError(event: unknown): unknown {
   const error = (event as { error?: { errorMessage?: unknown } } | null)?.error;

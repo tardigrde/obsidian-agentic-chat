@@ -17,6 +17,7 @@ import { acHook } from "./test-hooks";
 import { wireFullTextReveal } from "./path-reveal";
 import type { AskUserDetails } from "../tools/ask-user-tool";
 import { showErrorNotice, showNotice } from "./notifications";
+import { providerErrorHint } from "../agent/provider-error-text";
 
 export interface BubbleActions {
   /** Re-run a turn; `messageId` is the failed assistant message when known. */
@@ -365,6 +366,8 @@ export class AssistantBubble {
     } else {
       errorBody.createDiv({ cls: "agentic-chat-error-text", text });
     }
+    const hint = providerErrorHint(text);
+    if (hint) errorBody.createDiv({ cls: "agentic-chat-error-hint", text: hint });
     // A text+error turn already has "Ask again" in its actions; only a
     // text-less failure gets the inline Retry.
     if (this.actions.onRetry && !this.markdown && options.canRetry !== false) {

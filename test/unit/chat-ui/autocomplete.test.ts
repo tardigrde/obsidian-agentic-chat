@@ -228,3 +228,19 @@ describe("resolve", () => {
     expect(out).toEqual({ text: "a  b", caret: 2, attach: "x.md" });
   });
 });
+
+describe("mentions of a note whose name has # or ^ (chaos rg2 2026-12-19)", () => {
+  const files = { files: [{ path: "rg2/n#2.md", type: "file" as const }, { path: "rg2/notes.md", type: "file" as const }] };
+  it("keeps the # that is part of the file name and leaves the prose after it", () => {
+    const query = { kind: "mention" as const, range: [0, 47] as [number, number], query: "rg2/n#2.md read it and quote its exact content" };
+    const items = suggest(query, context(files));
+    expect(items[0]).toMatchObject({ value: "rg2/n#2.md", label: "n#2.md" });
+    const out = resolve("@rg2/n#2.md read it and quote its exact content", query, items[0]);
+    expect(out.attach).toBe("rg2/n#2.md");
+    expect(out.text).toBe(" read it and quote its exact content");
+  });
+  it("still takes a heading after a file name that has a #", () => {
+    const items = suggest({ kind: "mention", range: [0, 15], query: "rg2/n#2.md#Top" }, context(files));
+    expect(items[0]).toMatchObject({ value: "rg2/n#2.md#Top" });
+  });
+});

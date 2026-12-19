@@ -2815,5 +2815,23 @@
     "path": "src/tools/web-search.ts",
     "old": "  const results = select(body);\n  if (!Array.isArray(results)) throw malformedResponse(provider, \"missing results list\");\n  return results;",
     "new": "  const results = select(body);\n  return Array.isArray(results) ? results : [];"
+  },
+  {
+    "id": "CHAOS-mention-hash-name",
+    "claim": "NONE",
+    "fix": "chaos rg2 2026-12-19 (batch 5)",
+    "bug": "an @-mention of a note whose name has # cuts the name at the #, swallows the typed words, and attaches nothing.",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    if (literal) {\n      score = 0;",
+    "new": "    if (false && literal) {\n      score = 0;"
+  },
+  {
+    "id": "C-failure-paths-7-error-hint",
+    "claim": "NONE",
+    "fix": "C-failure-paths-7 (batch 5)",
+    "bug": "a provider error (401, 429, 503, network) shows no hint about what the user can do (C-failure-paths-7).",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    if (hint) errorBody.createDiv({ cls: \"agentic-chat-error-hint\", text: hint });",
+    "new": ""
   }
 ]
