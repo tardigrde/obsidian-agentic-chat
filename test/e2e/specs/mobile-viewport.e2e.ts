@@ -612,6 +612,8 @@ describe("agentic-chat mobile viewport", function () {
       const arg = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-step-arg")).find((el) =>
         (el.getAttribute("title") ?? "").includes("E2E-Mobile-Approval"),
       );
+      // A real tap starts with a fresh pointerdown, which clears the long-press click swallow.
+      arg?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
       arg?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
     await expectUserSees('[data-ac="path-reveal"]');
