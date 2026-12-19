@@ -2759,7 +2759,7 @@
     "fix": "A10-M23 (batch 5)",
     "bug": "The vLLM preset says the key may be empty, but the app blocks sending, /model and /doctor with an empty key (A10-M23).",
     "path": "src/settings-schema.ts",
-    "old": "    return isLocalNetworkUrl(settings.openaiCompatibleBaseUrl) ? \"no-key\" : undefined;",
+    "old": "    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? \"no-key\" : undefined;",
     "new": "    return undefined;"
   },
   {
@@ -2776,9 +2776,9 @@
     "claim": "NONE",
     "fix": "A12-M28 (batch 5)",
     "bug": "The MCP settings section says No MCP servers when the servers are in a disabled plugin package (A12-M28).",
-    "path": "src/settings-mcp-section.ts",
-    "old": "              .filter((plugin) => !plugin.enabled && plugin.mcpServers.length > 0);",
-    "new": "              .filter((plugin) => false);"
+    "path": "src/settings-mcp-state.ts",
+    "old": "  if (disabled.length === 0) {",
+    "new": "  if (disabled.length >= 0) {"
   },
   {
     "id": "F4-1-folder-fallback-rmdir",

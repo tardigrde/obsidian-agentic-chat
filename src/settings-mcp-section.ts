@@ -50,6 +50,7 @@ import {
   mcpKnownToolLocalName, mcpToolApprovalDescription, mcpToolApprovalTools,
   isSoleServerPackage,
   mcpTestButtonState,
+  noMcpServersText,
 } from "./settings-mcp-state";
 import type { AgenticChatSettings, NetworkSettings } from "./settings-schema";
 import { confirmWithModal } from "./ui/confirm-modal";
@@ -170,19 +171,8 @@ export class McpSettingsSection {
           this.host.ensurePluginsLoaded();
           const displayServers = this.mcpDisplayServers(settings);
           if (displayServers.length === 0) {
-            const disabledPackages = this.host.plugin.pluginService
-              .getLoaded()
-              .filter((plugin) => !plugin.enabled && plugin.mcpServers.length > 0);
-            const disabledCount = disabledPackages.reduce((total, plugin) => total + plugin.mcpServers.length, 0);
-            const names = disabledPackages.map((plugin) => `"${plugin.name}"`).join(", ");
-            setting.settingEl.createDiv({
-              cls: "setting-item-description",
-              text:
-                disabledPackages.length > 0
-                  ? `MCP server${disabledCount === 1 ? "" : "s"} in disabled plugin package${disabledPackages.length === 1 ? "" : "s"} ${names}. ` +
-                    `Enable ${disabledPackages.length === 1 ? "it" : "them"} in Advanced > Agent plugins to use ${disabledCount === 1 ? "it" : "them"} here.`
-                  : "No MCP servers. Generate a plugin package above, or add a plugin folder with an mcp.json inside the plugin folder.",
-            });
+            const text = noMcpServersText(this.host.plugin.pluginService.getLoaded());
+            setting.settingEl.createDiv({ cls: "setting-item-description", text });
             return;
           }
           for (const server of displayServers) {

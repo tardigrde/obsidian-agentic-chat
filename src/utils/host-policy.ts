@@ -59,6 +59,15 @@ export function isPrivateNetworkHost(hostname: string): boolean {
   return isUniqueLocalIpv6(host) || isLinkLocalIpv6(host);
 }
 
+/** Whether a URL string points at a private-network host (see isPrivateNetworkHost); false when it does not parse. */
+export function isPrivateNetworkUrl(value: string): boolean {
+  try {
+    return isPrivateNetworkHost(new URL(value.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * MCP endpoint policy: http(s) only, no user info or fragment; plain http is
  * allowed only for loopback hosts; https must not target non-routable

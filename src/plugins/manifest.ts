@@ -16,6 +16,7 @@
  *   An invalid server entry disables that entry only. Entries whose declared
  *   transport the client does not support are skipped (not errors).
  */
+import { authorFromValue } from "./manifest-author";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "../mcp/http-headers";
 import { mcpUrlProblem } from "../utils/host-policy";
 import { errorMessage } from "../utils/errors";
@@ -552,33 +553,6 @@ function isStringRecord(value: unknown): boolean {
 
 function isStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-/**
- * The author this client can read, from any author shape a newer manifest may
- * use: a string, an object with extra fields, or an array of either. Keeps the
- * known string fields; the first readable name in an array wins.
- */
-function authorFromValue(value: unknown): PluginManifestAuthor | undefined {
-  if (typeof value === "string") {
-    const name = value.trim();
-    return name ? { name } : undefined;
-  }
-  if (Array.isArray(value)) {
-    const authors: PluginManifestAuthor[] = [];
-    for (const entry of value) {
-      const author = authorFromValue(entry);
-      if (author) authors.push(author);
-    }
-    return authors.find((author) => author.name) ?? authors[0];
-  }
-  if (!isRecord(value)) return undefined;
-  const author: PluginManifestAuthor = {};
-  for (const field of ["name", "email", "url"] as const) {
-    const item = value[field];
-    if (typeof item === "string") author[field] = item;
-  }
-  return Object.keys(author).length > 0 ? author : undefined;
 }
 
 /** Parse text as a JSON object; returns undefined for anything else. */
