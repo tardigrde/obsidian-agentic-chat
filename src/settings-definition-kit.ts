@@ -351,16 +351,19 @@ export function secretInputDef(options: {
         .onChange(async (value) => {
           const trimmed = value.trim();
           if (!trimmed) return;
-          await options.onSet(trimmed);
+          // Marked before the save: a blur during the save still commits, after it ends.
           set = true;
+          saving = options.onSet(trimmed);
+          await saving;
         });
       // Each keystroke saves, so closing the settings keeps the value; a redraw
       // per keystroke would drop the focus, so it waits for blur or Enter.
       let set = false;
+      let saving: Promise<void> = Promise.resolve();
       text.inputEl.addEventListener("change", () => {
         if (!set) return;
         set = false;
-        options.onCommit?.();
+        void saving.catch(() => undefined).then(() => options.onCommit?.());
       });
     });
     setting.addButton((button) =>

@@ -77,11 +77,36 @@ describe("secret input redraw (A11-M17)", () => {
     expect(onSet).toHaveBeenLastCalledWith("tok");
     expect(onCommit).not.toHaveBeenCalled();
     field.commit();
+    await settle();
     expect(onCommit).toHaveBeenCalledTimes(1);
     field.commit();
+    await settle();
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("still commits when the field loses focus while the save runs (PR #746 review)", async () => {
+    let finishSave: () => void = () => undefined;
+    const onSet = vi.fn(() => new Promise<void>((resolve) => (finishSave = resolve)));
+    const onCommit = vi.fn();
+    const field = fakeTextSetting();
+    secretInputDef(
+      { name: "Auth value", desc: "", placeholder: "", hasValue: () => false, onSet, onForget: async () => undefined, onCommit },
+      vi.fn(),
+    ).render?.(field.setting as never, {} as never);
+    const typing = field.type("t");
+    field.commit();
+    await settle();
+    expect(onCommit).not.toHaveBeenCalled();
+    finishSave();
+    await typing;
+    await settle();
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
 });
+
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 describe("MCP header auth fields (A11-M17)", () => {
   function section() {
@@ -114,6 +139,7 @@ describe("MCP header auth fields (A11-M17)", () => {
       expect(host.save).toHaveBeenCalled();
       expect(host.redraw).not.toHaveBeenCalled();
       field.commit();
+      await settle();
       expect(host.redraw).toHaveBeenCalledTimes(1);
     });
   }
