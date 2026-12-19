@@ -82,7 +82,6 @@ describe("M33: /doctor reports a plugin with skipped skills as a problem", () =>
         session: { id: "s1", path: "sessions/s1.jsonl", name: "Plan", messageCount: 1 },
         provider: "ollama",
         model: "m",
-        modelOverride: null,
         thinkingLevel: "off",
         mode: "safe",
         approval: { perToolOverrides: 0 },

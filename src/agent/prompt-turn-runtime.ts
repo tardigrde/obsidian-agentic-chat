@@ -30,8 +30,6 @@ export interface AgentPromptTurnRuntimeOptions {
   sessionToken?: () => number;
   /** Called once an accepted turn starts, after the synchronous in-flight guard. */
   onTurnStart?: () => void;
-  overrideToken?: () => number;
-  consumeOverrides: (token?: number) => void;
   notifyChange: () => void;
   /** Reports waiting for the next prompt (send, steer, slash/command): drained once this turn is accepted. */
   takeWaitingReports?: () => AgentMessage[];
@@ -81,7 +79,6 @@ export class AgentPromptTurnRuntime {
       return;
     }
     this.inFlight = true;
-    const overrideToken = this.options.overrideToken?.();
     this.options.onTurnStart?.();
     const preparation = new AbortController();
     this.preparation = preparation;
@@ -125,9 +122,6 @@ export class AgentPromptTurnRuntime {
       } catch (error) {
         this.options.errors.setError(error);
       } finally {
-        // One-shot model/thinking overrides are consumed by the attempted turn,
-        // but an override set during the turn stays queued for the next prompt.
-        this.options.consumeOverrides(overrideToken);
         this.options.notifyChange();
       }
     } finally {

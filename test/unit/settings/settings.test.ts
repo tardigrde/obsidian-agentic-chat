@@ -87,7 +87,7 @@ describe("mergeSettings — retired working directories", () => {
     const merged = mergeSettings({
       approval: { mutating: "ask", perTool: { write: "allow" }, workingDirs: ["Notes", "Work"] },
     } as unknown as Partial<AgenticChatSettings>);
-    expect(merged.approval).toEqual({ perTool: { write: "allow" }, perMcpTool: {} });
+    expect(merged.approval).toEqual({ perTool: { write: "allow" }, perMcpTool: {}, confirmYolo: true });
     expect("workingDirs" in merged.approval).toBe(false);
     expect(JSON.stringify(merged)).not.toContain("workingDirs");
   });
@@ -98,7 +98,7 @@ describe("mergeSettings — retired working directories", () => {
       const merged = mergeSettings({
         approval: { mutating: "ask", perTool: {}, workingDirs },
       } as unknown as Partial<AgenticChatSettings>);
-      expect(merged.approval).toEqual({ perTool: {}, perMcpTool: {} });
+      expect(merged.approval).toEqual({ perTool: {}, perMcpTool: {}, confirmYolo: true });
     }
   });
 
@@ -106,7 +106,7 @@ describe("mergeSettings — retired working directories", () => {
     const merged = mergeSettings({
       approval: { perTool: { write: "ask" }, workingDirs: ["Notes"] },
     } as unknown as Partial<AgenticChatSettings>);
-    expect(merged.approval).toEqual({ perTool: { write: "ask" }, perMcpTool: {} });
+    expect(merged.approval).toEqual({ perTool: { write: "ask" }, perMcpTool: {}, confirmYolo: true });
   });
 });
 

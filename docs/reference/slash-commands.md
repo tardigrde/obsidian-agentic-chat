@@ -4,7 +4,7 @@ The plugin handles slash commands itself: the command word is not sent as a mess
 
 - `/new`: Start a new conversation.
 - `/sessions [clear --confirm]`: Browse, search, reopen, rename, or delete conversations; deleted ones go to the vault `.trash`, and `clear --confirm` moves all in scope there.
-- `/model`: Switch model; Shift applies a next-prompt-only override where supported. For Ollama, set the model in Settings.
+- `/model`: Switch and save the model. For Ollama, set the model in Settings.
 - `/effort [choice]`: Set reasoning effort (`default`, `off`, or a level the model offers) (see [Settings](settings.md#agent)). It persists across messages.
 - `/compact [instructions]`: Summarize older turns now; optional instructions guide the summary.
 - `/init [instructions]`: Create or update the vault standing-instructions file (`AGENTS.md`, else `CLAUDE.md` or `GEMINI.md`); optional text guides it.

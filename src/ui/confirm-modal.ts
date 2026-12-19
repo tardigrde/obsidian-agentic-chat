@@ -8,6 +8,14 @@ export interface ConfirmModalOptions {
   /** Cancel button label. Defaults to "Cancel". */
   cancelText?: string;
   destructive?: boolean;
+  /** Optional checkbox label, unchecked by default. */
+  checkboxLabel?: string;
+}
+
+export interface ConfirmModalResult {
+  confirmed: boolean;
+  /** Whether the optional checkbox was checked when the dialog settled. */
+  checked: boolean;
 }
 
 /**
@@ -20,6 +28,11 @@ export interface ConfirmModalOptions {
  * safe in a popout window.
  */
 export function confirmWithModal(app: App, options: ConfirmModalOptions): Promise<boolean> {
+  return confirmWithOption(app, options).then((result) => result.confirmed);
+}
+
+/** Like {@link confirmWithModal}, and also reports an optional checkbox. */
+export function confirmWithOption(app: App, options: ConfirmModalOptions): Promise<ConfirmModalResult> {
   return new Promise((resolve) => {
     new ConfirmModal(app, options, resolve).open();
   });
@@ -27,11 +40,12 @@ export function confirmWithModal(app: App, options: ConfirmModalOptions): Promis
 
 class ConfirmModal extends Modal {
   private settled = false;
+  private checked = false;
 
   constructor(
     app: App,
     private readonly options: ConfirmModalOptions,
-    private readonly resolve: (value: boolean) => void,
+    private readonly resolve: (result: ConfirmModalResult) => void,
   ) {
     super(app);
   }
@@ -39,6 +53,14 @@ class ConfirmModal extends Modal {
   onOpen(): void {
     this.setTitle(this.options.title);
     this.contentEl.createEl("p", { text: this.options.message });
+    if (this.options.checkboxLabel) {
+      new Setting(this.contentEl).setName(this.options.checkboxLabel).addToggle((toggle) => {
+        toggle.setValue(false);
+        toggle.onChange((value) => {
+          this.checked = value;
+        });
+      });
+    }
 
     new Setting(this.contentEl)
       .addButton((button) => {
@@ -60,10 +82,10 @@ class ConfirmModal extends Modal {
     this.settle(false);
   }
 
-  private settle(value: boolean): void {
+  private settle(confirmed: boolean): void {
     if (this.settled) return;
     this.settled = true;
-    this.resolve(value);
+    this.resolve({ confirmed, checked: this.checked });
     this.close();
   }
 

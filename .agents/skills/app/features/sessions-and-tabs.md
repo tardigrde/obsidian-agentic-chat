@@ -36,7 +36,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - A tab shows its number, or its label once the user names it. The label is a
   `tab_label` entry in the session JSONL; the session name does not change.
 - Rename: double-click (desktop), long-press 500 ms (touch), or the tab menu
-  item "Rename current tab". Enter or blur saves, Esc cancels, empty clears.
+  item "Rename current tab". Enter or blur saves, Esc cancels, empty clears; an
+  IME composition keeps its Enter/Escape first.
 - The tab menu (`+N ▾` when tabs are hidden, `⋯` otherwise) lists hidden tabs,
   then Rename current tab, Open from history…, and Close current tab.
 - Status dots, most urgent first: needs you, error, working, new reply.
@@ -70,6 +71,8 @@ await $(".agentic-chat-session-list").waitForExist();
 |---|---|---|---|
 | Tab strip renders | `src/ui/chat-view.ts#syncTabStrip` | `test/e2e/specs/tabs.e2e.ts#puts the tabs in a header row above the transcript` | `covered` |
 | Rename a tab (double-click; label persists, name stays) | `src/ui/tab-strip.ts#beginRename` | `test/e2e/specs/tabs.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` | `covered` |
+| IME Enter/Escape in a tab or conversation rename waits for composition | `src/ui/tab-strip.ts#beginRename`; `src/ui/session-list-modal.ts#beginRename` | `test/ui/mobile-touch-controls.test.ts#does not commit or cancel a tab rename on a composing Enter or Escape`; `test/ui/session-list-modal.test.ts#ignores IME composing Enter and Escape during a rename (A03-M18)` | `partial` |
+| Mobile rename inputs stay at 16px so iOS does not zoom | `src/ui/tab-strip.ts#beginRename`; `src/ui/session-list-modal.ts#beginRename` | `test/ui/mobile-css-targets.test.ts#keeps the tab and session rename inputs at body size on mobile so iOS does not zoom`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the tab rename input at 16px on a phone so iOS does not zoom` | `covered` |
 | Rename from the tab menu; Esc cancels | `src/ui/tab-strip.ts#renderMenu` | `test/e2e/specs/tabs.e2e.ts#renames the current tab from the menu; Esc cancels` | `covered` |
 | Long-press rename on touch | `src/ui/tab-strip.ts#wireLongPress` | `test/e2e/specs/tabs.e2e.ts#long-press renames on touch, and the close button is only in the menu there` (synthetic touch pointer event) | `partial` |
 | Five tabs, `+N` overflow menu | `src/ui/tab-strip.ts#layout` | `test/e2e/specs/tabs.e2e.ts#holds five tabs; in a 360px pane the rest go into the +N menu` | `covered` |

@@ -12,6 +12,7 @@ import { SubagentChildView, subagentChildren } from "./subagent-tree";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { acHook } from "./test-hooks";
 import { ReasoningEntry } from "./reasoning-entry";
+import { wireFullTextReveal } from "./path-reveal";
 
 /** How the user settled an approval, as recorded on the step row. */
 export type { ApprovalRecord };
@@ -165,6 +166,8 @@ export class ActivityLine {
     if (parts.arg) {
       const arg = head.createSpan({ cls: "agentic-chat-step-arg", text: parts.arg.length > 48 ? middleEllipsis(parts.arg, 48) : parts.arg });
       arg.setAttr("title", parts.arg);
+      // Touch has no hover: a tap or long-press shows the full path/argument.
+      wireFullTextReveal(arg, parts.arg, { tap: true });
       if (parts.path && this.options.isFolder?.(parts.path)) {
         arg.addClass("is-folder");
         setIcon(arg.createSpan({ cls: "agentic-chat-step-arg-icon", attr: { "aria-hidden": "true" } }), "folder");

@@ -60,6 +60,13 @@ export const DEPRECATIONS = {
     since: "1.2.0",
     removeIn: "2.0.0",
   },
+  "model-next-only-removed": {
+    what: "Shift-click or Shift+Enter in the model picker used to switch only the next prompt; it now saves the chosen model like a normal pick",
+    kind: "hint",
+    since: "1.3.0",
+    replacement: "choose the model normally; /model switches it again, and /effort sets reasoning effort",
+    removeIn: "2.0.0",
+  },
   "settings-approval-global-policy": {
     what: "approval.mutating (the global \"Before mutating tools\" policy) is dropped on load: a stored deny becomes a Deny row on each change tool and MCP server, a stored allow asks (ADR 0017)",
     kind: "migration",

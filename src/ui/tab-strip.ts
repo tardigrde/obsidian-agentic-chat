@@ -294,6 +294,8 @@ export class TabStrip {
     this.finishEdit = finish;
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
+      // An IME uses Enter/Escape to confirm or cancel its candidate; the rename must wait.
+      if (event.isComposing) return;
       if (event.key === "Enter") {
         event.preventDefault();
         finish(true);

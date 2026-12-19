@@ -1,4 +1,4 @@
-import { setIcon } from "obsidian";
+import { Platform, setIcon } from "obsidian";
 import type { AcItem } from "./autocomplete";
 
 /**
@@ -125,7 +125,8 @@ export class AutocompleteMenu {
         return true;
       case "Enter":
         event.preventDefault();
-        this.choose(!event.shiftKey && !event.isComposing);
+        // On a phone Return does not send or run: it only completes (A01-M18).
+        this.choose(!event.shiftKey && !event.isComposing && !Platform.isMobile);
         return true;
       case "Escape":
         event.preventDefault();
