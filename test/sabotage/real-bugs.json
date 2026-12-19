@@ -2786,8 +2786,8 @@
     "fix": "F4-1 (batch 5)",
     "bug": "a folder delete whose trash calls fail falls back to rmdir with recursive=false, which real Obsidian rejects with EISDIR even for an empty folder (F4-1).",
     "path": "src/tools/vault/adapter-trash.ts",
-    "old": "  await adapter.rmdir(path, true);",
-    "new": "  await adapter.rmdir(path, recursive);"
+    "old": "  if (!recursive) {\n    throw new Error(",
+    "new": "  if (false && !recursive) {\n    throw new Error("
   },
   {
     "id": "A08-m39-search-missing-root",
