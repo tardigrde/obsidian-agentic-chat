@@ -187,7 +187,7 @@ describe("agentic-chat settings migration", function () {
     expect(state.settings.openaiCompatibleModel).toBe("legacy/model");
     expect("mode" in state.settings).toBe(false);
     // The retired global policy is dropped (ADR 0017); the per-tool row stays.
-    expect(state.settings.approval).toEqual({ perTool: { write: "allow" }, perMcpTool: {} });
+    expect(state.settings.approval).toEqual({ perTool: { write: "allow" }, perMcpTool: {}, confirmYolo: true });
     // The legacy approval.workingDirs value ("Notes") is dropped, not carried.
     expect("workingDirs" in state.settings.approval).toBe(false);
     expect(state.settings.web).toMatchObject({
@@ -290,7 +290,7 @@ describe("agentic-chat settings migration", function () {
     );
     await expectUserSees('[data-e2e="global-allow-retired"]');
     const state = await readMigrationState();
-    expect(state.settings.approval).toEqual({ perTool: {}, perMcpTool: {} });
+    expect(state.settings.approval).toEqual({ perTool: {}, perMcpTool: {}, confirmYolo: true });
     expect("mutating" in objectAt(state.stored, "approval")).toBe(false);
     await $('[data-e2e="global-allow-retired"]').click();
   });

@@ -1032,6 +1032,13 @@ describe("agentic-chat runtime mode", function () {
   it("keeps the composer toggle runtime-only", async function () {
     await focusMainWindow();
     await $('[data-ac="mode-toggle"]').click();
+    const dialog = $(".modal-container .modal");
+    await dialog.waitForExist({ timeout: 5_000, timeoutMsg: "switching to YOLO did not ask to confirm" });
+    await browser.execute(() => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>(".modal-container .modal button"))
+        .find((button) => button.textContent === "Switch to YOLO")
+        ?.click();
+    });
     await waitForToggleState({ checked: "true", label: "Permission mode: YOLO" });
 
     const stored = await browser.executeObsidian(async ({ app }) => {

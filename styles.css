@@ -91,6 +91,8 @@ body,
   --ac-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
   --ac-shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.16);
   --ac-layer-popover: var(--layer-popover);
+  /* Above Obsidian's mobile drawer backdrop when a touch path reveal opens in the sidebar drawer. */
+  --ac-layer-reveal: 9999;
 
   /* sizes */
   --ac-dot: 7px;
@@ -1311,6 +1313,18 @@ body.is-mobile,
   font-size: var(--ac-font-body);
 }
 
+.agentic-chat-deny-reason-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.agentic-chat-deny-cancel {
+  min-height: var(--ac-hit);
+  padding: 0 var(--ac-space-3);
+  border-radius: var(--ac-radius-s);
+  color: var(--ac-text-muted);
+}
+
 .agentic-chat-approval-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1700,6 +1714,38 @@ body.is-mobile,
 
 .agentic-chat-status:empty {
   display: none;
+}
+
+/* Touch has no Esc key: an edit in progress gets a visible Cancel button. */
+.agentic-chat-edit-cancel {
+  flex: 0 0 auto;
+  min-height: var(--ac-hit);
+  padding: 0 var(--ac-space-2h);
+  border-radius: var(--ac-radius-s);
+  color: var(--ac-text-muted);
+  font-size: var(--ac-font-small);
+}
+
+/* A phone has no hover title: the full path/argument appears here on tap/long-press. */
+.agentic-chat-path-reveal {
+  position: fixed;
+  z-index: var(--ac-layer-reveal);
+  max-width: calc(100% - var(--ac-space-6));
+  padding: var(--ac-space-1) var(--ac-space-2);
+  border: var(--ac-line) solid var(--ac-border);
+  border-radius: var(--ac-radius-s);
+  background-color: var(--ac-surface);
+  color: var(--ac-text);
+  font-size: var(--ac-font-small);
+  box-shadow: var(--ac-shadow-menu);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.agentic-chat-mermaid-error-text {
+  margin-top: var(--ac-space-1);
+  color: var(--ac-status-error);
+  font-size: var(--ac-font-small);
 }
 
 /* --- Header: tabs · overflow · new tab · history --- */
@@ -2253,23 +2299,6 @@ body.is-mobile,
 .agentic-chat-model-pill:hover,
 .agentic-chat-effort:hover {
   color: var(--ac-text);
-}
-
-/* A one-shot model override (/model for one message) gets the accent ring. */
-.agentic-chat-model-pill.is-override {
-  box-shadow: var(--ac-ring-accent-inset);
-  border-radius: var(--ac-radius-pill);
-}
-
-.agentic-chat-model-pill.is-override .agentic-chat-model-provider {
-  color: var(--ac-link);
-}
-
-.agentic-chat-model-provider {
-  color: var(--ac-text-faint);
-  font-size: var(--ac-font-tiny);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .agentic-chat-model-name {
@@ -2947,8 +2976,21 @@ body.is-mobile,
 /* Touch: every control reaches 44px. Rows and buttons grow; small pills and
    the chip × keep their look and get an invisible 44px hit area around them. */
 .is-mobile .agentic-chat-step-head,
-.is-mobile .agentic-chat-error-retry {
+.is-mobile .agentic-chat-error-retry,
+.is-mobile .agentic-chat-thought-head,
+.is-mobile .agentic-chat-subagent-stop,
+.is-mobile .agentic-chat-diff-expand {
   min-height: var(--ac-hit);
+}
+
+.is-mobile .agentic-chat-subagent-stop {
+  min-width: var(--ac-hit);
+}
+
+/* iOS zooms a focused input under 16px: the tab and session rename inputs use body size. */
+.is-mobile .agentic-chat-tab-input,
+.is-mobile .agentic-chat-session-rename-input {
+  font-size: var(--ac-font-body);
 }
 
 .is-mobile .agentic-chat-source-chip,

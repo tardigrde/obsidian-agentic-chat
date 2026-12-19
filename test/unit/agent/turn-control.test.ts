@@ -1,23 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  normalizeModelOverride,
   promptRunBlockReason,
-  resolveModelConfigForTurn,
   resolveThinkingLevelForTurn,
   normalizeSteeringText,
   spendCapAbortReason,
-  visibleModelOverride,
 } from "../../../src/agent/turn-control";
-import type { ModelConfig } from "../../../src/llm/models";
-
-const BASE_CONFIG: ModelConfig = {
-  provider: "openrouter",
-  modelId: "default/model",
-  privacy: { denyDataCollection: true, requireZDR: false, allowFallbacks: false },
-  ollamaBaseUrl: "http://localhost:11434",
-  openaiCompatibleBaseUrl: "http://localhost:3000/api",
-  openaiCompatibleApiFormat: "chat-completions",
-};
 
 describe("turn control", () => {
   it("reports prompt-run block reasons in execution order", () => {
@@ -80,24 +67,6 @@ describe("turn control", () => {
     expect(spendCapAbortReason({ isStreaming: true, spendCapUsd: 0.01, sessionCostUsd: 0.009 })).toBeUndefined();
     expect(spendCapAbortReason({ isStreaming: true, spendCapUsd: 0.01, sessionCostUsd: 0.01 })).toBe(
       "Spend cap of $0.01 reached — stopped this turn.",
-    );
-  });
-
-  it("normalizes and exposes model overrides for browseable providers", () => {
-    expect(normalizeModelOverride("  anthropic/claude-sonnet  ")).toBe("anthropic/claude-sonnet");
-    expect(normalizeModelOverride("   ")).toBeNull();
-    expect(visibleModelOverride("openrouter", "anthropic/claude-sonnet")).toBe("anthropic/claude-sonnet");
-    expect(visibleModelOverride("openai-compatible", "WARN-GLOBAL_kimi-k2.6")).toBe("WARN-GLOBAL_kimi-k2.6");
-    expect(visibleModelOverride("ollama", "anthropic/claude-sonnet")).toBeNull();
-  });
-
-  it("applies model overrides only to browseable provider turn configs", () => {
-    expect(resolveModelConfigForTurn(BASE_CONFIG, "anthropic/claude-sonnet").modelId).toBe("anthropic/claude-sonnet");
-    expect(
-      resolveModelConfigForTurn({ ...BASE_CONFIG, provider: "openai-compatible" }, "WARN-GLOBAL_kimi-k2.6").modelId,
-    ).toBe("WARN-GLOBAL_kimi-k2.6");
-    expect(resolveModelConfigForTurn({ ...BASE_CONFIG, provider: "ollama" }, "anthropic/claude-sonnet").modelId).toBe(
-      "default/model",
     );
   });
 

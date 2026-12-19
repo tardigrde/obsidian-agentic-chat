@@ -21,7 +21,6 @@ export interface AgentRuntimeDiagnostics {
   };
   provider: string;
   model: string;
-  modelOverride: string | null;
   contextWindow: number | null;
   thinkingLevel: ThinkingChoice;
   mode: string;
@@ -64,7 +63,6 @@ export interface BuildRuntimeDiagnosticsOptions {
   tools: readonly AgentTool[];
   resources: AgentRuntimeResources;
   resourcesReloadedAt: string | null;
-  modelOverride: string | null;
   contextWindow: number | null;
   thinkingLevel: ThinkingChoice;
   isStreaming: boolean;
@@ -87,8 +85,7 @@ export function buildRuntimeDiagnostics(options: BuildRuntimeDiagnosticsOptions)
       messageCount: sessionInfo?.messageCount ?? 0,
     },
     provider: settings.provider,
-    model: options.modelOverride ?? activeModelId(settings),
-    modelOverride: options.modelOverride,
+    model: activeModelId(settings),
     /** Resolved context window for the active model (null when unknown). */
     contextWindow: options.contextWindow,
     thinkingLevel: options.thinkingLevel,

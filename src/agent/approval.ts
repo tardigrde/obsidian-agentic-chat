@@ -16,6 +16,11 @@ export interface ApprovalSettings {
    * in older stored settings; `perTool` stays readable (no migration).
    */
   perMcpTool?: Record<string, Record<string, ApprovalPolicy>>;
+  /**
+   * Ask before switching the chat to YOLO. Absent in older stored settings
+   * and read as true; the dialog's "Don't ask again" stores false.
+   */
+  confirmYolo?: boolean;
 }
 
 /** Every approval policy, in the order the settings show them. */

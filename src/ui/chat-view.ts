@@ -50,6 +50,7 @@ import type { SlashContext } from "./slash/context";
 import { persistEffortLevel } from "./slash/model";
 import { acHook } from "./test-hooks";
 import { deletePreviousWord } from "./composer-keys";
+import { resolveModeToggle } from "./yolo-mode";
 
 /** What a click must leave alone: controls, links, fields, and the approval card. */
 const INTERACTIVE_SELECTOR =
@@ -612,7 +613,7 @@ export class ChatView extends ItemView {
         this.transcript.approvalSettled();
         if (this.statusEl.textContent === APPROVAL_STATUS) this.statusEl.setText("");
         // The last card is done: back to the composer, the natural next step.
-        if (lost) this.inputEl.focus();
+        if (lost && !Platform.isMobile) this.inputEl.focus();
       } else if (tab === this.activeTab && !this.closed) {
         // Hand focus on to the next waiting card, so Enter and Esc keep working.
         // `focus` itself leaves the composer and another card's focus alone.
@@ -679,7 +680,7 @@ export class ChatView extends ItemView {
         handleDrop: (event) => this.handleDrop(event),
         cycleEffort: () => void this.cycleEffort(),
         attach: () => this.composer.openMentionPicker(),
-        toggleMode: () => this.toggleMode(),
+        toggleMode: () => void this.toggleMode(),
         switchModel: () => void this.switchModel(),
         addTab: () => void this.chatTabs.addTab(),
         openHistory: () => void this.actions.createSessionWorkflow().run(""),
@@ -728,10 +729,9 @@ export class ChatView extends ItemView {
     }
   }
 
-  /** The one gate for the Safe <-> YOLO toggle; `setMode` refuses while a turn is starting or running. */
-  private toggleMode(): void {
-    const target = this.plugin.mode === "yolo" ? "safe" : "yolo";
-    void this.setMode(target);
+  private async toggleMode(): Promise<void> {
+    const target = await resolveModeToggle({ app: this.app, mode: this.plugin.mode, busy: this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight(), confirmYolo: this.plugin.settings.approval.confirmYolo !== false, saveConfirmYolo: async () => { await this.plugin.settingsStore.update((settings) => { settings.approval.confirmYolo = false; }); } });
+    if (target) await this.setMode(target);
   }
 
   private renderEmptyState(): void {

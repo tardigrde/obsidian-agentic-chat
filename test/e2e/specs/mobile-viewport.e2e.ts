@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { $, $$, browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { expectWithinWindow, waitForStableBox } from "../support/layout";
+import { expectUserSees } from "../support/visible";
 import { text, tool } from "../../support/fake-gateway";
 import { closeGateway, useGateway } from "../support/wire";
 import { openAgenticChatSettings, openMcpAdvancedFolds, closeAgenticChatSettings, selectSettingsTab, waitForSetting, waitForSettingButton } from "../support/settings-ui";
@@ -314,16 +315,6 @@ function assertHeadingRowReadable(metrics: HeadingRowMetrics, label: string, exp
   }
 }
 
-async function allowApproval(): Promise<void> {
-  const card = await $('[data-ac="approval"]:not(.is-resolved)');
-  await card.waitForExist({ timeout: 10_000 });
-  await expect(card.$('[data-ac="approval-allow"]')).toBeDisplayed();
-  await expect(card.$('[data-ac="approval-deny"]')).toBeDisplayed();
-  await assertFits('[data-ac="approval"]:not(.is-resolved)', "approval card");
-  await card.$('[data-ac="approval-allow"]').click();
-  await card.waitForExist({ reverse: true, timeout: 5_000 });
-}
-
 describe("agentic-chat mobile viewport", function () {
   before(async function () {
     await setMobileViewport();
@@ -342,6 +333,7 @@ describe("agentic-chat mobile viewport", function () {
         ),
         text("Wrote the long note."),
         text(`MobileWrap ${Array.from({ length: 30 }, (_, index) => `long-mobile-response-token-${index + 1}`).join("-")}`),
+        text("Sent from the phone button."),
       ],
     );
   });
@@ -365,6 +357,18 @@ describe("agentic-chat mobile viewport", function () {
       await browser.execute(
         () => document.querySelector(".agentic-chat-mode-icon svg")?.getAttribute("class") ?? "",
       );
+    const answerDialog = async (accept = true) => {
+      const modal = $(".modal-container .modal");
+      await modal.waitForExist({ timeout: 5_000 });
+      await expectUserSees(".modal-container .modal");
+      await browser.execute((confirm) => {
+        const card = document.querySelector<HTMLElement>(".modal-container .modal");
+        const label = confirm ? "Switch to YOLO" : "Cancel";
+        Array.from(card?.querySelectorAll<HTMLButtonElement>("button") ?? [])
+          .find((button) => button.textContent === label)
+          ?.click();
+      }, accept);
+    };
     expect(await iconClass()).toContain("lucide-shield-check");
     expect(
       await browser.execute(
@@ -374,6 +378,13 @@ describe("agentic-chat mobile viewport", function () {
 
     await $('[data-ac="mode-toggle"]').click();
     try {
+      await answerDialog(false);
+      await browser.waitUntil(async () => (await iconClass()).includes("lucide-shield-check"), {
+        timeout: 5_000,
+        timeoutMsg: "Cancel on the YOLO confirmation still switched mode",
+      });
+      await $('[data-ac="mode-toggle"]').click();
+      await answerDialog(true);
       await browser.waitUntil(async () => (await iconClass()).includes("lucide-zap"), {
         timeout: 5_000,
         timeoutMsg: "the mode icon did not switch to zap in YOLO",
@@ -381,9 +392,39 @@ describe("agentic-chat mobile viewport", function () {
       if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
         await browser.saveScreenshot(`${process.env.AGENTIC_CHAT_SCREENSHOT_DIR}/mobile-mode-yolo.png`);
       }
+      // "Don't ask again" skips the dialog on the next switch to YOLO.
+      await $('[data-ac="mode-toggle"]').click();
+      await browser.waitUntil(async () => (await iconClass()).includes("lucide-shield-check"), {
+        timeout: 5_000,
+        timeoutMsg: "the mode icon did not return to shield-check in Safe",
+      });
+      await $('[data-ac="mode-toggle"]').click();
+      await $(".modal-container .modal").waitForExist({ timeout: 5_000 });
+      await browser.execute(() => {
+        const card = document.querySelector<HTMLElement>(".modal-container .modal");
+        if (!card?.textContent?.includes("Don't ask again")) throw new Error("no Don't ask again checkbox");
+        card.querySelector<HTMLElement>(".checkbox-container")?.click();
+        Array.from(card.querySelectorAll<HTMLButtonElement>("button"))
+          .find((button) => button.textContent === "Switch to YOLO")
+          ?.click();
+      });
+      await browser.waitUntil(async () => (await iconClass()).includes("lucide-zap"), {
+        timeout: 5_000,
+        timeoutMsg: "the mode icon did not switch to zap in YOLO",
+      });
+      await $('[data-ac="mode-toggle"]').click();
+      await browser.waitUntil(async () => (await iconClass()).includes("lucide-shield-check"), {
+        timeout: 5_000,
+        timeoutMsg: "the mode icon did not return to shield-check in Safe",
+      });
+      await $('[data-ac="mode-toggle"]').click();
+      await browser.waitUntil(async () => (await iconClass()).includes("lucide-zap"), {
+        timeout: 5_000,
+        timeoutMsg: "Don't ask again did not skip the confirmation",
+      });
+      expect(await $(".modal-container .modal").isExisting()).toBe(false);
     } finally {
-      // Leave Safe for the approval tests that follow, even when an assertion
-      // or the screenshot above fails.
+      // Leave Safe and restore the confirmation for later tests.
       if ((await iconClass()).includes("lucide-zap")) {
         await $('[data-ac="mode-toggle"]').click();
         await browser.waitUntil(async () => (await iconClass()).includes("lucide-shield-check"), {
@@ -391,6 +432,15 @@ describe("agentic-chat mobile viewport", function () {
           timeoutMsg: "the mode icon did not return to shield-check in Safe",
         });
       }
+      await browser.executeObsidian(async ({ app }) => {
+        const plugin = (app as unknown as {
+          plugins: { plugins: Record<string, { settings: { approval: Record<string, unknown> }; saveSettings?: () => Promise<void> }> };
+        }).plugins.plugins["agentic-chat"];
+        if (plugin) {
+          plugin.settings.approval.confirmYolo = true;
+          await plugin.saveSettings?.();
+        }
+      });
     }
   });
 
@@ -507,11 +557,53 @@ describe("agentic-chat mobile viewport", function () {
 
   it("keeps the approval card visible and touchable at phone width", async function () {
     await sendPrompt("mobile approval write");
-    await allowApproval();
+    const card = await $('[data-ac="approval"]:not(.is-resolved)');
+    await card.waitForExist({ timeout: 10_000 });
+    await expect(card.$('[data-ac="approval-allow"]')).toBeDisplayed();
+    await expect(card.$('[data-ac="approval-deny"]')).toBeDisplayed();
+    await assertFits('[data-ac="approval"]:not(.is-resolved)', "approval card");
+    // A phone has no Esc key: the deny reason box has its own Cancel button.
+    await card.$('[data-ac="approval-deny"]').click();
+    await expectUserSees('[data-ac="approval-deny-cancel"]');
+    await $('[data-ac="approval-deny-cancel"]').click();
+    await expect(card.$('[data-ac="approval-allow"]')).toBeDisplayed();
+    await expect(card.$('[data-ac="approval-deny"]')).toBeDisplayed();
+    await card.$('[data-ac="approval-allow"]').click();
+    await card.waitForExist({ reverse: true, timeout: 5_000 });
+    // Settling on a phone must not focus the composer and open the keyboard (A02-M24).
+    const focusedComposer = await browser.execute(
+      () => document.activeElement === document.querySelector('[data-ac="composer-input"]'),
+    );
+    expect(focusedComposer).toBe(false);
     await browser.waitUntil(async () => await noteExists(MOBILE_WRITE_PATH), {
       timeout: 10_000,
       timeoutMsg: "mobile approval write did not create the note",
     });
+    // Touch has no hover: a long-press on the step's truncated path shows the full path.
+    await browser.execute(async () => {
+      const activities = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="activity"]')).filter(
+        (el) => !el.classList.contains("is-hidden"),
+      );
+      const activity = activities.at(-1);
+      if (activity && !activity.classList.contains("is-open")) {
+        activity.querySelector<HTMLElement>(".agentic-chat-activity-head")?.click();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const arg = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-step-arg")).find((el) =>
+        (el.getAttribute("title") ?? "").includes("E2E-Mobile-Approval"),
+      );
+      if (!arg) throw new Error("approval step path not found");
+      arg.scrollIntoView({ block: "center" });
+      const box = arg.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      arg.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", clientX: x, clientY: y }));
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      arg.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch", clientX: x, clientY: y }));
+    });
+    await expectUserSees('[data-ac="path-reveal"]');
+    const revealed = await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="path-reveal"]')?.textContent ?? "");
+    expect(revealed).toBe("Mobile/E2E-Mobile-Approval");
   });
 
   it("keeps Allow and Deny on screen for a tall approval card (U7 #3)", async function () {
@@ -623,5 +715,43 @@ describe("agentic-chat mobile viewport", function () {
       };
       view?.service?.abort?.();
     }, VIEW_TYPE_AGENT_CHAT);
+  });
+
+  it("adds a newline on phone Return; only Send sends", async function () {
+    const input = await $('[data-ac="composer-input"]');
+    await input.click();
+    await input.setValue("phone line");
+    const before = await browser.execute(() => document.querySelectorAll('[data-ac="user-message"]').length);
+    await browser.keys("Enter");
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? "")).includes("\n"),
+      { timeout: 3_000, timeoutMsg: "phone Return did not insert a newline" },
+    );
+    const value = await browser.execute(() => document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value ?? "");
+    expect(value.trim()).toBe("phone line");
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelectorAll('[data-ac="user-message"]').length)) === before,
+      { timeout: 2_000, timeoutMsg: "phone Return sent the prompt" },
+    );
+
+    await $('[data-ac="send"]').click();
+    await browser.waitUntil(
+      async () => (await browser.execute(() => document.querySelector('[data-ac="messages"]')?.textContent ?? "")).includes("Sent from the phone button."),
+      { timeout: 10_000, timeoutMsg: "Send on a phone did not send the prompt" },
+    );
+  });
+
+  it("keeps the tab rename input at 16px on a phone so iOS does not zoom", async function () {
+    await browser.execute(() => {
+      document.querySelector('[data-ac="tab"]')?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    const input = await $('[data-ac="tab-input"]');
+    await input.waitForExist({ timeout: 5_000 });
+    const fontSize = await browser.execute(() =>
+      Number.parseFloat(getComputedStyle(document.querySelector('[data-ac="tab-input"]') as Element).fontSize),
+    );
+    expect(fontSize).toBeGreaterThanOrEqual(16);
+    await browser.keys("Escape");
+    await input.waitForExist({ reverse: true, timeout: 3_000 });
   });
 });

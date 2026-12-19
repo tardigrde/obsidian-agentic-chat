@@ -354,7 +354,6 @@ export class AgentService {
       maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
       sessionToken: () => this.sessionActions.getSessionToken(),
       onTurnStart: () => { this.toolCalls.beginTurn(); this.notifyChange(); },
-      overrideToken: () => this.turns.overrideToken(), consumeOverrides: (token) => this.turns.consumeOverrides(token),
       notifyChange: () => this.notifyChange(),
       takeWaitingReports: () => this.reports.takePending(),
     });
@@ -426,32 +425,7 @@ export class AgentService {
     return this.runtimeResources.getSkills();
   }
 
-  /**
-   * Set (or clear) a one-shot model override applied to the next prompt only,
-   * then automatically reverted. A stepping stone to per-agent model routing.
-   * Ignored for Ollama (the model id space is provider-specific).
-   */
-  setModelOverride(modelId: string | null): void {
-    this.turns.setModelOverride(modelId);
-    // Reflect the pending override in the chrome/estimate right away — but never
-    // swap the model out from under an in-flight turn; refreshConfiguration will
-    // pick it up before the next prompt.
-    if (this.agent && !this.agent.state.isStreaming) {
-      this.agent.state.model = this.turns.buildModelForTurn();
-    }
-    this.notifyChange();
-  }
-
-  /**
-   * The pending one-shot model override, or null when none is queued. Reported
-   * only for OpenRouter; other providers ignore the provider-specific override,
-   * so the UI must too.
-   */
-  getModelOverride(): string | null {
-    return this.turns.getModelOverride();
-  }
-
-  /** The model id the next prompt will actually use (override if queued, else settings). */
+  /** The model id the next prompt will use (the saved setting). */
   getActiveModelId(): string {
     return this.turns.getActiveModelId();
   }
@@ -571,7 +545,6 @@ export class AgentService {
       tools: this.agent?.state.tools ?? [],
       resources: this.runtimeResources.current,
       resourcesReloadedAt: this.runtimeResources.lastReloadAt,
-      modelOverride: this.getModelOverride(),
       contextWindow: this.turns.buildModelForTurn().contextWindow || null,
       thinkingLevel: this.getActiveThinkingLevel(),
       isStreaming: this.isStreaming(),
