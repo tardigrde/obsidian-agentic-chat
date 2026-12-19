@@ -421,6 +421,14 @@ describe("settings MCP dynamic rows", function () {
     try {
       await openAgenticChatSettings();
       await selectSettingsTab("Advanced");
+      // Packages load after the tab opens: a fold opened before the card exists stays closed.
+      await browser.waitUntil(
+        async () =>
+          await browser.execute(() =>
+            Array.from(document.querySelectorAll(".agentic-chat-mcp-server-header")).some((header) => header.textContent?.includes("e2e-header")),
+          ),
+        { timeout: 5_000, timeoutMsg: "no e2e-header MCP card" },
+      );
       await openMcpAdvancedFolds();
       await waitForSetting("Auth header");
       await browser.execute(() => {
