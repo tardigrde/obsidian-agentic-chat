@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { freshChatTabState, resetChatTabState, stagePromptContext } from "../../../src/ui/chat-tab-state";
+import {
+  freshChatTabState,
+  resetChatTabState,
+  sentHistoryFromMessages,
+  stagePromptContext,
+} from "../../../src/ui/chat-tab-state";
 
 describe("freshChatTabState", () => {
   it("creates the default per-tab UI state", () => {
@@ -58,5 +63,19 @@ describe("stagePromptContext", () => {
 
     expect(staged.attachments).toEqual(["A.md"]);
     expect(staged.autoPath).toBe("Active.md");
+  });
+});
+
+
+describe("sentHistoryFromMessages (A01-M29)", () => {
+  it("seeds ArrowUp history with typed prompts, skipping reports, summaries and context preambles", () => {
+    const context = '<context>\nContents of note "A.md":\n\nbody\n</context>\n\nhello there';
+    const messages = [
+      { role: "user", content: [{ type: "text", text: context }], timestamp: 1 },
+      { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 },
+      { role: "user", content: '<subagent_report id="c1" agent="x" status="done" call="t1">\nx\n</subagent_report>', timestamp: 3 },
+      { role: "user", content: "second question", timestamp: 4 },
+    ] as never;
+    expect(sentHistoryFromMessages(messages)).toEqual(["hello there", "second question"]);
   });
 });

@@ -9,7 +9,7 @@ import type { AgentService } from "../../../src/agent/agent-service";
 import { FakeApp } from "../../helpers/fake-vault";
 
 describe("M5 dedupe across the triggering auto-compaction", () => {
-  it.fails("A06-M5: re-sends a note in full when the turn's compaction folds the copy the model held", async () => {
+  it("A06-M5: re-sends a note in full when the turn's compaction folds the copy the model held", async () => {
     const fake = new FakeApp() as FakeApp & App;
     const body = `UNIQUE NOTE BODY ${"detail ".repeat(40)}`;
     await fake.vault.create("Note.md", body);
@@ -28,6 +28,8 @@ describe("M5 dedupe across the triggering auto-compaction", () => {
       getSessionToken: () => 1,
       queuedUserTexts: () => [],
       getMessages: () => messages,
+      // AgentService reports that this send triggers automatic compaction.
+      isAutoCompactionDue: () => true,
       isPathIgnored: () => false,
       supportsImages: () => false,
       // AgentService.sendPrompt compacts inside its prompt-turn runtime,

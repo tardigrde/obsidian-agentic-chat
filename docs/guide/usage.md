@@ -13,6 +13,8 @@ Add text yourself with `@note`, `@note#heading`, `@note^block-id`, the paperclip
 images (PNG, JPEG, GIF, WebP) for models that accept them, drag and drop, the
 Obsidian context menus, or **Send selection or note to chat** (set a hotkey): it
 adds the selection with line numbers, or the note, and nothing sends until Enter.
+A binary file (for example PDF, DOCX, or ZIP) that you attach by `@` is sent by
+reference, never pasted in as decoded bytes.
 
 In the `/` menu, Enter or a click runs the highlighted command at once. Tab only
 completes it, so you can type arguments.
@@ -85,6 +87,8 @@ and the spend cap. The conversation text does not change.
   current model turn. If the run ends first (Stop, loop guard, spend cap), it
   returns to the composer.
 - Shift+Enter inserts a newline.
+- Up/Down recalls prompts you sent in this conversation, including after a
+  reload; while a queued draft waits, the preview chip follows the recalled text.
 - **Queue** holds the draft until the turn ends; keep editing it meanwhile.
 - **Stop** ends the turn. Send the draft after Stop to replace the turn.
 
@@ -98,4 +102,5 @@ is skipped so the next `/undo` reaches the change before it. A change whose
 result could not be checked is refused the same way.
 
 Every answer has copy and retry actions. Click a sent message to rewind to that
-prompt, edit it, and regenerate.
+prompt, edit it, and regenerate. A just-sent message can be clicked at once, and
+editing a turn brings back its attached notes as chips.

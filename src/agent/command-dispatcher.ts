@@ -23,7 +23,8 @@ export function resolveSkillCommand(
   name: string,
   args?: string,
 ): AgentCommandPlan {
-  const skill = resources.skills.find((item) => item.name === name);
+  const wanted = name.trim().toLowerCase();
+  const skill = resources.skills.find((item) => item.name.toLowerCase() === wanted);
   if (!skill) return { type: "error", message: `No skill named "${name}".` };
   return { type: "prompt", prompt: buildSkillInvocation(skill, args) };
 }

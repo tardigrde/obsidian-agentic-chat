@@ -7,6 +7,7 @@ import { CompactionNotLiveError } from "../../../src/agent/session-actions";
 import { parseSessionEntries, type SessionEntry } from "../../../src/session/jsonl";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
+import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 
 function userMessage(text: string): AgentMessage {
   return { role: "user", content: [{ type: "text", text }], timestamp: 1 } as AgentMessage;
@@ -42,6 +43,7 @@ function harness(
   const agent = options.agent === undefined ? agentWith([userMessage("one"), userMessage("two")]) : options.agent;
   const compaction = new AgentConversationCompaction({
     getAgent: () => agent,
+    getSettings: () => DEFAULT_SETTINGS,
     session: {
       getSessionToken: () => token.value,
       getBinding: () => ({ expectedPath: "sessions/a.jsonl", expectedGeneration: 7 }),
@@ -190,6 +192,7 @@ describe("AgentConversationCompaction", () => {
       let compacted = false;
       const compaction = new AgentConversationCompaction({
         getAgent: () => agentWith([userMessage("one"), userMessage("two")]),
+        getSettings: () => DEFAULT_SETTINGS,
         session: {
           getSessionToken: () => manager.getConversationGeneration(),
           getBinding: () => ({
@@ -266,5 +269,19 @@ describe("AgentConversationCompaction", () => {
       });
       expect(events).toEqual([]);
     });
+  });
+});
+
+
+describe("A06-M5 automatic compaction due check", () => {
+  it("reports a due pass when the transcript load is past the threshold", () => {
+    const long = userMessage("word ".repeat(4_000));
+    const h = harness({ agent: agentWith([long, userMessage("second")]) });
+    expect(h.compaction.isAutomaticDue()).toBe(true);
+  });
+
+  it("reports no due pass on a nearly empty conversation", () => {
+    const h = harness();
+    expect(h.compaction.isAutomaticDue()).toBe(false);
   });
 });

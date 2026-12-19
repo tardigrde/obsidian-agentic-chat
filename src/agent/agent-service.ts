@@ -337,7 +337,7 @@ export class AgentService {
       spendCapReason: (inFlightCostUsd = 0) => spendCapBlockReason(this.spendCapInput(inFlightCostUsd)),
     });
     this.conversationCompaction = new AgentConversationCompaction({
-      getAgent: () => this.agent,
+      getAgent: () => this.agent, getSettings: () => this.getSettings(),
       session: this.sessionActions,
       runtime: this.compaction,
       audit: this.actionAudit,
@@ -353,7 +353,7 @@ export class AgentService {
       maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
       sessionToken: () => this.sessionActions.getSessionToken(),
       onTurnStart: () => { this.toolCalls.beginTurn(); this.notifyChange(); },
-      consumeOverrides: () => this.turns.consumeOverrides(),
+      overrideToken: () => this.turns.overrideToken(), consumeOverrides: (token) => this.turns.consumeOverrides(token),
       notifyChange: () => this.notifyChange(),
       takeWaitingReports: () => this.reports.takePending(),
     });
@@ -640,6 +640,9 @@ export class AgentService {
     }
   }
 
+  /** A06-M5: the next prompt's automatic compaction folds the old transcript copy. */
+  isAutoCompactionDue(): boolean { return this.conversationCompaction.isAutomaticDue(); }
+
   /** Why a prompt cannot start now (no key, spend cap), or undefined. The check the run itself makes first. */
   promptBlockReason(): string | undefined {
     return this.promptTurns.blockReason();
@@ -651,9 +654,9 @@ export class AgentService {
     if (!trimmed) return;
     const attached = images && images.length > 0 ? images : undefined;
     this.noticePriceUnknownCaps();
-    this.reports.resume();
     await this.runPrompt((agent, waiting) => {
       // Reports that waited (a Stop drained them) go ahead of the user's message.
+      this.reports.resume();
       onAccepted?.();
       return waiting.length > 0
         ? agent.prompt([...waiting, createUserMessage(trimmed, attached)])
@@ -1053,9 +1056,7 @@ export class AgentService {
     return effectiveProxy(settings.observability, settings.network);
   }
 
-  private hasApiKey(): boolean {
-    return !!apiKeyForProvider(this.getSettings(), this.getSettings().provider);
-  }
+  private hasApiKey(): boolean { return !!apiKeyForProvider(this.getSettings(), this.getSettings().provider); }
 
   private requireAgent(): Agent {
     return this.conversation.requireAgent();
@@ -1089,9 +1090,7 @@ export class AgentService {
   }
 
   /** The request being retried right now, for the running line of this service's tab. */
-  getRetryNotice(): string | undefined {
-    return this.streamNotices.retry;
-  }
+  getRetryNotice(): string | undefined { return this.streamNotices.retry; }
 
   /**
    * Steered text that never reached the model because the run ended or was

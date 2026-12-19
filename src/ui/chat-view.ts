@@ -16,10 +16,7 @@ import { Notifier, showErrorNotice, showNotice } from "./notifications";
 import { type AcItem, FOLDER_PREFIX } from "./autocomplete";
 import { AutocompleteMenu } from "./autocomplete-menu";
 import type { ComposerSubmitSource } from "./composer-input";
-import {
-  resetChatTabState,
-  type ChatTabWorkingState,
-} from "./chat-tab-state";
+import { resetChatTabState, sentHistoryFromMessages, type ChatTabWorkingState } from "./chat-tab-state";
 import { ChatTabs, type ChatTab } from "./chat-tabs";
 import { SavedTabs } from "./view-tab-state";
 import type { TabHeaderElements } from "./tab-strip";
@@ -262,7 +259,8 @@ export class ChatView extends ItemView {
       handleSlashCommand: (raw) => this.actions.handleSlashCommand(raw),
       sendPrompt: (text) => this.sendPrompt(text),
       renderErrorMessage: (message) => this.renderErrorMessage(message),
-      renderOutgoingUserMessage: (text, attachments, images) => this.renderOutgoingUserMessage(text, attachments, images),
+      renderOutgoingUserMessage: (text, attachments, images, editIndex) =>
+        editIndex === undefined ? this.renderOutgoingUserMessage(text, attachments, images) : this.renderOutgoingUserMessage(text, attachments, images, true, editIndex),
       renderTranscript: (messages) => this.renderTranscript(messages),
       showServiceError: () => this.showServiceError(),
       scrollToBottom: (options) => this.scrollToBottom(options),
@@ -955,7 +953,7 @@ export class ChatView extends ItemView {
       syncActiveNote: () => this.syncActiveNote(),
       syncTabStrip: () => this.syncTabStrip(),
       syncChrome: () => this.syncChrome(),
-      flushQueuedPromptIfReady: () => this.flushQueuedPromptIfReady(),
+      flushQueuedPromptIfReady: () => this.flushQueuedPromptIfReady(), seedHistory: () => this.state.history.load(sentHistoryFromMessages(this.service.getMessages())),
     });
   }
 
@@ -1046,9 +1044,9 @@ export class ChatView extends ItemView {
     text: string,
     attachments: ContextAttachment[],
     images?: ImageContent[],
-    pendingMessageEnd = true,
+    pendingMessageEnd = true, editIndex?: number,
   ): () => void {
-    return this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);
+    return this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd, editIndex);
   }
 
   private scrollToBottom(options: { force?: boolean } = {}): void {

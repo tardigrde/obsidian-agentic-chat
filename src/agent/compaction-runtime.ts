@@ -204,8 +204,8 @@ export class AgentCompactionRuntime {
       ? // A manual pass folds the whole transcript except the latest turn. The
         // automatic keep budget would otherwise cut at the first user boundary
         // that fits, leaving most turns unsummarized at low load.
-        { ...compactionConfig(this.getSettings()), enabled: true, thresholdFraction: 0, keepFraction: 0 }
-      : compactionConfig(this.getSettings());
+        { ...automaticCompactionConfig(this.getSettings()), enabled: true, thresholdFraction: 0, keepFraction: 0 }
+      : automaticCompactionConfig(this.getSettings());
     const plan = planCompaction(messages, contextWindow, config, options.overheadTokens);
     if (!plan) {
       return {
@@ -439,7 +439,7 @@ function chunkMessagesForSummary(messages: AgentMessage[], maxTokens: number): A
 }
 
 /** Map the persisted (percent-based) compaction settings to a {@link CompactionConfig}. */
-function compactionConfig(settings: AgenticChatSettings): CompactionConfig {
+export function automaticCompactionConfig(settings: AgenticChatSettings): CompactionConfig {
   const thresholdFraction = Math.min(0.95, Math.max(0.5, DEFAULT_COMPACTION_THRESHOLD_PERCENT / 100));
   return {
     enabled: settings.compaction?.enabled ?? DEFAULT_COMPACTION_CONFIG.enabled,

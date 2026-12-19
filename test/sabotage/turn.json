@@ -12,7 +12,7 @@
     "claim": "NONE",
     "bug": "An edit-resend that cannot start (no key, spend cap) still rewinds the conversation first (A01-M6).",
     "path": "src/ui/chat-turn.ts",
-    "old": "      blocked = this.deps.service().promptBlockReason();",
+    "old": "      blocked = service.promptBlockReason();",
     "new": "      blocked = undefined;"
   },
   {
@@ -44,8 +44,8 @@
     "claim": "NONE",
     "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
-    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+    "new": "    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-preparing-sticks",
@@ -60,7 +60,7 @@
     "claim": "NONE",
     "bug": "An edit-resend whose rewind fails drops the edited text from the composer.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        this.deps.renderErrorMessage(errorMessage(error));\n        this.restoreUnsentText(this.deps.activeTab(), text);\n        return;",
+    "old": "        this.deps.renderErrorMessage(errorMessage(error));\n        this.restoreUnsentText(tab, text);\n        return;",
     "new": "        this.deps.renderErrorMessage(errorMessage(error));\n        return;"
   },
   {
@@ -116,7 +116,7 @@
     "claim": "NONE",
     "bug": "Ask again runs ahead of a send that is still preparing, which reverses the order.",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isStreaming() || this.prepOf(state).owner !== null) return;\n    // Bind the retry",
+    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.prepOf(state).owner !== null) {\n      if (service.isStreaming() || service.isTurnInFlight?.()) this.deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n      return;\n    }\n    // Bind the retry",
     "new": "    if (service.isStreaming()) return;\n    // Bind the retry"
   },
   {
@@ -132,32 +132,32 @@
     "claim": "NONE",
     "bug": "A send whose render fails restores its text but leaves a snapshot, so Ask again re-runs a send that never ran.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n",
-    "new": "        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n"
+    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);\n        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n",
+    "new": "        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);\n"
   },
   {
     "id": "TURN-edit-render-fails-loses-text",
     "claim": "NONE",
     "bug": "An edit-resend whose transcript re-render throws after the rewind drops the edited text.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        await this.deps.service().truncateMessages(index);\n        this.deps.renderTranscript(this.deps.service().getMessages());\n      } catch",
-    "new": "        await this.deps.service().truncateMessages(index);\n      } catch"
+    "old": "        if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());\n      } catch",
+    "new": "      } catch"
   },
   {
     "id": "TURN-edit-skips-transcript-render",
     "claim": "NONE",
     "bug": "After an edit-resend's rewind the transcript still shows the dropped turns.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        this.deps.renderTranscript(this.deps.service().getMessages());\n      } catch",
-    "new": "      } catch"
+    "old": "        if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());",
+    "new": "        if (false && this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());"
   },
   {
     "id": "TURN-guard-split-clears-edit",
     "claim": "NONE",
     "bug": "The edit state is cleared before the preparing-send check, so a submit refused while a send prepares loses the edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
-    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n",
+    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-block-reason-key-only",
@@ -220,7 +220,7 @@
     "claim": "NONE",
     "bug": "An edit-resend whose text starts with / runs as a command instead of rewinding and resending (A01-M21).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (editIndex !== null) {\n      await this.editAndResend(editIndex, text);\n      return;\n    }\n    if (text === \"#\") {",
+    "old": "    if (editIndex !== null) {\n      await this.editAndResend(editIndex, text, this.deps.activeTab());\n      return;\n    }\n    if (text === \"#\") {",
     "new": "    if (text === \"#\") {"
   },
   {
@@ -228,7 +228,7 @@
     "claim": "NONE",
     "bug": "An edit-resend consumes the chips staged for the next message (A01-M11).",
     "path": "src/ui/chat-turn.ts",
-    "old": "await this.dispatchPrompt(text, \"send\", { withChips: false });",
+    "old": "await this.dispatchPrompt(text, \"send\", { withChips: false, tab });",
     "new": "await this.dispatchPrompt(text, \"send\");"
   },
   {
@@ -275,7 +275,7 @@
     "id": "TURN-image-notice-on-folder-chip",
     "claim": "NONE",
     "bug": "A folder chip whose name ends like an image gets the not-sent image notice (A01-M12).",
-    "path": "src/ui/chat-turn.ts",
+    "path": "src/ui/unsent-image-chips.ts",
     "old": "(!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined)",
     "new": "true"
   },
@@ -308,14 +308,14 @@
     "claim": "NONE",
     "bug": "ChatView does not hand the slot release back to the slash commands, so a failed /skill swallows the next user message (A01-M13).",
     "path": "src/ui/chat-view.ts",
-    "old": "    return this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);",
-    "new": "    this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd);\n    return () => {};"
+    "old": "    return this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd, editIndex);",
+    "new": "    this.transcript.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd, editIndex);\n    return () => {};"
   },
   {
     "id": "TURN-image-notice-crashes-on-text-chip",
     "claim": "NONE",
     "bug": "The image notice reads the path of a text-selection chip and throws inside the send (A01-M12).",
-    "path": "src/ui/chat-turn.ts",
+    "path": "src/ui/unsent-image-chips.ts",
     "old": "(entry): entry is string => typeof entry === \"string\" && isImagePath(entry)",
     "new": "(entry): entry is string => isImagePath(entry as string)"
   },
@@ -363,7 +363,7 @@
     "id": "TURN-notice-skips-real-folder-named-file",
     "claim": "NONE",
     "bug": "A real image file whose name starts with folder: gets no not-sent notice (A01-M12).",
-    "path": "src/ui/chat-turn.ts",
+    "path": "src/ui/unsent-image-chips.ts",
     "old": "(!entry.startsWith(FOLDER_PREFIX) || findVaultFile(app, entry) !== undefined)",
     "new": "!entry.startsWith(FOLDER_PREFIX)"
   },
@@ -372,7 +372,7 @@
     "claim": "NONE",
     "bug": "ChatView does not hand the slot release back to the # instruction, so a blocked # leaks its slot (A01-M13).",
     "path": "src/ui/chat-view.ts",
-    "old": "renderOutgoingUserMessage: (text, attachments, images) => this.renderOutgoingUserMessage(text, attachments, images),",
-    "new": "renderOutgoingUserMessage: (text, attachments, images) => { this.renderOutgoingUserMessage(text, attachments, images); },"
+    "old": "      renderOutgoingUserMessage: (text, attachments, images, editIndex) =>\n        editIndex === undefined ? this.renderOutgoingUserMessage(text, attachments, images) : this.renderOutgoingUserMessage(text, attachments, images, true, editIndex),",
+    "new": "      renderOutgoingUserMessage: (text, attachments, images, editIndex) => {\n        if (editIndex === undefined) this.renderOutgoingUserMessage(text, attachments, images);\n        else this.renderOutgoingUserMessage(text, attachments, images, true, editIndex);\n      },"
   }
 ]

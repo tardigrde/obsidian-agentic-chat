@@ -51,6 +51,11 @@ describe("agent command plans", () => {
     expect(expectError(resolveSkillCommand({ skills: [] }, "missing"))).toBe('No skill named "missing".');
   });
 
+  it("A01-M31: resolves a skill name without regard to case, so /skill Review runs Review", () => {
+    const plan = resolveSkillCommand({ skills: [skill("Review", "Review $1.")] }, "review", "file.md");
+    expect(expectPrompt(plan)).toContain('<skill name="Review"');
+  });
+
   it("resolves a named subagent with the trimmed task", () => {
     const plan = resolveAgentCommand(
       {

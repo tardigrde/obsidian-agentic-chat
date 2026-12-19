@@ -19,6 +19,7 @@ export interface SessionActivationCoordinatorOptions {
   syncTabStrip: () => void;
   syncChrome: () => void;
   flushQueuedPromptIfReady: () => void | Promise<void>;
+  seedHistory?: () => void;
 }
 
 const CLEAN_CONVERSATION_RESET: SessionUiResetOptions = {
@@ -39,6 +40,7 @@ export class SessionActivationCoordinator {
     try {
       this.options.syncActiveNote();
       this.options.renderTranscript(this.options.messages());
+      this.options.seedHistory?.();
       this.options.syncChrome();
       void this.options.flushQueuedPromptIfReady();
     } finally {
@@ -72,6 +74,7 @@ export class SessionActivationCoordinator {
     }
     this.options.syncActiveNote();
     this.options.renderTranscript(this.options.messages());
+    this.options.seedHistory?.();
     this.options.syncChrome();
     this.options.syncTabStrip();
   }
@@ -110,6 +113,7 @@ export class SessionActivationCoordinator {
       queuedPrompt: true,
     });
     this.options.renderTranscript(this.options.messages());
+    this.options.seedHistory?.();
     this.options.syncChrome();
     this.options.syncTabStrip();
   }

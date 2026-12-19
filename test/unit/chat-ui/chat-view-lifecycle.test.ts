@@ -293,7 +293,7 @@ describe("ChatView async lifecycle", () => {
     expect(renderOutgoingUserMessage).not.toHaveBeenCalled();
     onAccepted?.();
     expect(renderOutgoingUserMessage).toHaveBeenCalledTimes(1);
-    expect(renderOutgoingUserMessage).toHaveBeenCalledWith("hello there", [], []);
+    expect(renderOutgoingUserMessage).toHaveBeenCalledWith("hello there", [], [], true, 0);
   });
 
   it("sends the first prompt when a fresh service creates its session during initialization", async () => {

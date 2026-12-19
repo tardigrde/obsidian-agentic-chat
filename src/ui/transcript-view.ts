@@ -558,9 +558,9 @@ export class TranscriptView {
     text: string,
     attachments: ContextAttachment[],
     images?: ImageContent[],
-    pendingMessageEnd = true,
+    pendingMessageEnd = true, editIndex?: number,
   ): () => void {
-    this.renderUserMessage(text, attachments, undefined, { forceScroll: true, historyImages: images });
+    this.renderUserMessage(text, attachments, editIndex, { forceScroll: true, historyImages: images });
     return pendingMessageEnd ? this.pendingUserSlots.add() : () => {};
   }
 

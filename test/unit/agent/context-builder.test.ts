@@ -33,6 +33,22 @@ describe("buildPromptContext", () => {
     expect(context).not.toContain("PNG bytes should not be text context");
   });
 
+  it("A01-M28: a binary attachment is named by reference, never inlined as text", async () => {
+    const fake = app();
+    await fake.vault.create("Doc.pdf", "%PDF-1.4 binary garbage");
+    await fake.vault.create("Bytes.bin", "text\u0000with a null");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: ["Doc.pdf", "Bytes.bin"],
+      isPathIgnored: () => false,
+    });
+    expect(context).not.toContain("binary garbage");
+    expect(context).not.toContain("text\u0000with a null");
+    expect(context).toContain('Note "Doc.pdf" is attached by reference');
+    expect(context).toContain('Note "Bytes.bin" is attached by reference');
+  });
+
   it("never names an ignored active note, and withholds an ignored attachment's contents", async () => {
     const fake = app();
     await fake.vault.createFolder("Private");

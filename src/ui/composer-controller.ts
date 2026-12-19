@@ -29,6 +29,8 @@ import { parseDroppedVaultPath } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
+import { attachedPaths } from "../agent/prompt-context";
+import { messageText } from "../agent/message-content";
 import { autoGrow } from "./chat-layout";
 import { showNotice } from "./notifications";
 
@@ -168,7 +170,11 @@ export class ChatComposer {
 
   /** Load a sent prompt back into the composer for rewriting. */
   beginEdit(index: number, displayText: string, el: HTMLElement): void {
-    if (this.deps.service().isStreaming()) return;
+    const service = this.deps.service();
+    if (service.isStreaming() || service.isTurnInFlight?.()) {
+      this.deps.statusEl().setText("Wait for the current turn to finish before editing.");
+      return;
+    }
     const input = this.deps.inputEl();
     // Re-clicking the turn already being edited must not reset the composer and
     // discard the user's in-progress changes.
@@ -178,6 +184,16 @@ export class ChatComposer {
     this.editingEl = el;
     el.addClass("is-editing");
     this.setComposerValue(displayText);
+    // Editing a turn restores the attachments that went with it as chips.
+    const message = service.getMessages()[index];
+    if (message) {
+      const state = this.deps.state();
+      for (const { path, folder } of attachedPaths(messageText(message))) {
+        const entry = folder ? `${FOLDER_PREFIX}${path}` : path;
+        if (!state.attachments.some((existing) => contextAttachmentKey(existing) === entry)) state.attachments.push(entry);
+      }
+      this.deps.renderChips();
+    }
     input.focus();
     input.setSelectionRange(displayText.length, displayText.length);
     this.deps.statusEl().setText("Editing — Enter to resend, Esc to cancel");
@@ -263,7 +279,10 @@ export class ChatComposer {
       selectionEnd: input.selectionEnd,
     });
     if (!result.handled) return false;
-    if (result.value !== undefined) this.setComposerValueQuiet(result.value);
+    if (result.value !== undefined) {
+      this.setComposerValueQuiet(result.value);
+      if (this.deps.state().queuedPromptArmed) this.deps.renderChips();
+    }
     return true;
   }
 
