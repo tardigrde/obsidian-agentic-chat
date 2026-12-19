@@ -1,5 +1,6 @@
 import { App, SuggestModal } from "obsidian";
 import { formatContextWindow } from "../llm/models";
+import { deprecated } from "../deprecations";
 
 export interface BrowsableModel {
   id: string;
@@ -16,15 +17,12 @@ export class ModelSuggestModal extends SuggestModal<BrowsableModel> {
   constructor(
     app: App,
     private readonly models: BrowsableModel[],
-    private readonly onChoose: (model: BrowsableModel, once: boolean) => void,
+    private readonly onChoose: (model: BrowsableModel) => void,
     label = "model",
   ) {
     super(app);
     this.setPlaceholder(`Pick a ${label}…`);
-    this.setInstructions([
-      { command: "↵", purpose: "switch model" },
-      { command: "shift ↵ / shift-click", purpose: "use for next message only" },
-    ]);
+    this.setInstructions([{ command: "↵", purpose: "switch model" }]);
   }
 
   getSuggestions(query: string): BrowsableModel[] {
@@ -41,8 +39,10 @@ export class ModelSuggestModal extends SuggestModal<BrowsableModel> {
   }
 
   onChooseSuggestion(model: BrowsableModel, evt: MouseEvent | KeyboardEvent): void {
-    // Shift picks the model for the next prompt only, leaving the saved default untouched.
-    this.onChoose(model, evt.shiftKey);
+    // The one-shot "next prompt only" shortcut was removed; Shift now switches
+    // the saved model like a plain pick, and /doctor records the old habit.
+    if (evt.shiftKey) deprecated("model-next-only-removed");
+    this.onChoose(model);
   }
 }
 

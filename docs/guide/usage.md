@@ -22,6 +22,8 @@ completes it, so you can type arguments.
 ## Watch tool calls
 
 Tool calls render inline; expand one for arguments, results, and timing.
+Long-press a truncated path or a source chip on a phone to see its full path;
+tap a step's path to show it too.
 
 While you wait for the model, the line shows the time waited. When a request
 fails and is retried, it also shows the attempt and a short reason. If a change
@@ -33,21 +35,22 @@ approval card appears below the activity line with the full arguments and a
 line-level diff where one applies (red removed, green added): **Allow**,
 **Allow in this chat**, or **Deny** with an optional reason. A folder delete
 shows how many items it removes and marks a recursive delete. Enter allows; Esc
-starts the deny. If the approval is in another tab, the card waits there. If the
-path is not allowed, the card says why and only **Deny** works.
+starts the deny; **Cancel** in the reason box closes it and keeps the card
+open. If the approval is in another tab, the card waits there. If the path is
+not allowed, the card says why and only **Deny** works.
 
 ## Switch models
 
-Click the model pill or run `/model`. Shift-click (or Shift+Enter) in the picker
-applies a model to the next prompt only, with a "next only" badge. Alt+click the
-pill cycles reasoning effort, and `/effort [level]` sets it; the choice persists.
-See [Choosing a model](./models.md).
+Click the model pill or run `/model`. Choosing a model saves it for the
+conversation. Alt+click the pill cycles reasoning effort, and `/effort [level]`
+sets it; the choice persists. See [Choosing a model](./models.md).
 
 ## Safe and YOLO modes
 
 **Safe** asks before every change. **YOLO** auto-approves changes until you
-switch back to **Safe**. The switch is locked while a turn is starting or
-running, so a turn keeps the mode it started under. A per-tool or MCP server
+switch back to **Safe**. Switching to YOLO asks once to confirm; check **Don't
+ask again** to skip that question. The switch is locked while a turn is starting
+or running, so a turn keeps the mode it started under. A per-tool or MCP server
 **Ask** or **Deny** still applies in YOLO, and a recursive folder delete still
 asks unless the delete tool is set to Allow. To keep the agent from changing
 anything, set the change tools to **Deny** under **Agent > Approval gates >
@@ -88,7 +91,8 @@ and the spend cap. The conversation text does not change.
 - Enter while it responds steers the active turn; the text arrives after the
   current model turn. If the run ends first (Stop, loop guard, spend cap), it
   returns to the composer.
-- Shift+Enter inserts a newline.
+- Shift+Enter inserts a newline. On a phone Return inserts a newline and only
+  **Send** sends.
 - Up/Down recalls prompts you sent in this conversation, including after a
   reload; while a queued draft waits, the preview chip follows the recalled text.
 - **Queue** holds the draft until the turn ends; keep editing it meanwhile.
@@ -105,4 +109,5 @@ result could not be checked is refused the same way.
 
 Every answer has copy and retry actions. Click a sent message to rewind to that
 prompt, edit it, and regenerate. A just-sent message can be clicked at once, and
-editing a turn brings back its attached notes as chips.
+editing a turn brings back its attached notes as chips. Enter resends and Esc, or
+**Cancel** beside the status line, ends editing without sending.

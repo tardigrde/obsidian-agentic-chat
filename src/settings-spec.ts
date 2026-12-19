@@ -227,6 +227,7 @@ export const SETTINGS_SPEC = {
   approval: {
     perTool: { kind: "map", heal: healPerToolMap, default: () => ({}) },
     perMcpTool: { kind: "map", heal: healPerMcpToolMap, default: () => ({}) },
+    confirmYolo: { kind: "bool", default: true },
   },
   plugins: {
     folder: { kind: "text", default: DEFAULT_PLUGINS_FOLDER, validate: validatePluginsFolder, onInvalid: "default", normalize: pluginsFolder, redraw: true },

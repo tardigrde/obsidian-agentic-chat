@@ -23,7 +23,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
   and multi-file context menus.
 - Composer card: tab strip, textarea, context chip row, send and stop controls.
 - Keyboard: Enter sends, Shift+Enter inserts a newline, ArrowUp/ArrowDown recall
-  sent messages, Escape cancels a prompt edit.
+  sent messages, Escape or the visible Cancel button cancels a prompt edit. On a
+  phone Return inserts a newline and only **Send** sends.
 - Autocomplete trigger for slash commands, skills, and `@` mentions.
 - Attachments: active note, selected text, files, folders, images, and
   drag-and-drop.
@@ -84,6 +85,8 @@ await $(".agentic-chat-send").click();
 | Enter sends while idle | `src/ui/chat-view.ts#buildLayout` | `test/e2e/specs/composer-paths.e2e.ts#sends with Enter while the agent is idle` | `covered` |
 | Enter steers while the agent runs | `src/ui/composer-input.ts#resolveComposerAction` | `test/e2e/specs/composer-paths.e2e.ts#steers after a successful tool call while the agent is running` | `covered` |
 | Shift+Enter inserts a newline | `src/ui/chat-view.ts#buildLayout` | `test/e2e/specs/composer-paths.e2e.ts#inserts a newline with Shift+Enter without sending` | `covered` |
+| Phone Return inserts a newline; only Send sends | `src/ui/chat-layout.ts#buildLayout` | `test/e2e/specs/mobile-viewport.e2e.ts#adds a newline on phone Return; only Send sends`; `test/ui/mobile-touch-controls.test.ts#keeps Enter as a newline on a phone; only Send sends` | `covered` |
+| A Cancel button ends a prompt edit on touch | `src/ui/chat-layout.ts#buildLayout`; `src/ui/composer-controller.ts#beginEdit` | `test/ui/mobile-touch-controls.test.ts#shows a Cancel button while editing; tapping it restores the draft` | `partial` |
 | Ctrl+W deletes the previous word (the pane stays open; Cmd+W on macOS is untouched) | `src/ui/composer-keys.ts#deletePreviousWord` | `test/e2e/specs/chat-transcript.e2e.ts#U3 #7: Ctrl+W in the composer deletes the previous word and keeps the pane open` | `covered` |
 | A click on the chat pane, or a switch back to it, focuses the composer | `src/ui/chat-view.ts#focusComposerOnReturn` | `test/e2e/specs/chat-transcript.e2e.ts#U3 #6: a click on the chat pane, or a switch back to it, focuses the composer` | `covered` |
 | Send button | `src/ui/chat-layout.ts#cls: ["agentic-chat-send", "agentic-chat-round", "mod-cta"]` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted edit and undo restores the prior text` | `covered` |

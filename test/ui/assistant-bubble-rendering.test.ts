@@ -112,6 +112,8 @@ describe("assistant markdown rendering helpers", () => {
     await renderMermaidBlocks(root);
 
     expect(root.children[0].classList.contains("agentic-chat-mermaid-error")).toBe(true);
+    const note = root.querySelector(".agentic-chat-mermaid-error-text");
+    expect(note?.textContent).toContain("Mermaid error:");
   });
 });
 

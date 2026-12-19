@@ -40,6 +40,7 @@ export const AC_HOOKS = [
   "approval-allow",
   "approval-always",
   "approval-deny",
+  "approval-deny-cancel",
   "turn-actions",
   "turn-meta",
   "composer",
@@ -50,6 +51,7 @@ export const AC_HOOKS = [
   "send",
   "stop",
   "status",
+  "edit-cancel",
   "subagent-log",
   "subagent-event",
   "subagent-stop",
@@ -60,6 +62,7 @@ export const AC_HOOKS = [
   "mode-toggle",
   "context",
   "context-breakdown",
+  "path-reveal",
   "session-cost",
 ] as const;
 

@@ -2203,5 +2203,50 @@
     "old": "  const limited = truncateToBytes(cleaned || \"Conversation\", maxBytes).trim();\n",
     "new": "  const limited = (cleaned || \"Conversation\").slice(0, 80).trim();\n",
     "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "PHONE-edit-cancel-button-dead",
+    "claim": "NONE",
+    "bug": "The Cancel button shown while editing a prompt does nothing, so a touch user has no way out of edit mode (A01-M7).",
+    "path": "src/ui/chat-layout.ts",
+    "old": "    callbacks.cancelEditing();\n  });",
+    "new": "    callbacks.isEditing();\n  });",
+    "fix": "batch 4 P6 (uncommitted)"
+  },
+  {
+    "id": "PHONE-return-sends",
+    "claim": "NONE",
+    "bug": "On a phone Return sends the prompt instead of inserting a newline (A01-M18).",
+    "path": "src/ui/chat-layout.ts",
+    "old": "      if (Platform.isMobile) return;\n",
+    "new": "",
+    "fix": "batch 4 P6 (uncommitted)"
+  },
+  {
+    "id": "PHONE-approval-focuses-composer",
+    "claim": "NONE",
+    "bug": "Settling an approval on a phone focuses the composer and opens the keyboard over the transcript (A02-M24).",
+    "path": "src/ui/chat-view.ts",
+    "old": "        if (lost && !Platform.isMobile) this.inputEl.focus();",
+    "new": "        if (lost) this.inputEl.focus();",
+    "fix": "batch 4 P6 (uncommitted)"
+  },
+  {
+    "id": "PHONE-ime-rename-commits",
+    "claim": "NONE",
+    "bug": "Composing with an IME in a tab rename commits or cancels on Enter/Escape instead of letting the IME handle the key (A03-M18).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "      if (event.isComposing) return;\n",
+    "new": "",
+    "fix": "batch 4 P6 (uncommitted)"
+  },
+  {
+    "id": "PHONE-yolo-skips-confirm",
+    "claim": "NONE",
+    "bug": "Switching to YOLO no longer asks for confirmation (A05-M24).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    if (target === \"yolo\" && this.plugin.settings.approval.confirmYolo !== false) {",
+    "new": "    if (target === \"yolo\" && this.plugin.settings.approval.confirmYolo === false) {",
+    "fix": "batch 4 P6 (uncommitted)"
   }
 ]

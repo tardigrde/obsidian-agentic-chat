@@ -58,27 +58,6 @@ describe("AgentService", () => {
     });
   });
 
-  it("applies a one-shot model override to the next prompt only, then reverts", async () => {
-    const seen: string[] = [];
-    const base = cannedStreamFn("ok");
-    const streamFn: StreamFn = ((model: Model<"openai-completions">, context: unknown, options: unknown) => {
-      seen.push(model.id);
-      return (base as (...args: unknown[]) => unknown)(model, context, options);
-    }) as unknown as StreamFn;
-    const { service, settings } = makeService(streamFn);
-
-    service.setModelOverride("anthropic/claude-3.5-sonnet");
-    expect(service.getModelOverride()).toBe("anthropic/claude-3.5-sonnet");
-    expect(service.getActiveModelId()).toBe("anthropic/claude-3.5-sonnet");
-    await service.sendPrompt("first");
-    // The override was consumed by the turn it was set for.
-    expect(service.getModelOverride()).toBeNull();
-    expect(service.getActiveModelId()).toBe(settings.openrouterModel);
-
-    await service.sendPrompt("second");
-    expect(seen).toEqual(["anthropic/claude-3.5-sonnet", settings.openrouterModel]);
-  });
-
   it("keeps two tab services over one sessions dir independent", async () => {
     // Mirrors the C3 tab model: each tab is its own AgentService with its own
     // session manager, but they share the plugin's sessions directory.
@@ -320,17 +299,15 @@ describe("AgentService", () => {
     expect(await service.undoLastChange()).toBe("Nothing to undo.");
   });
 
-  it("records prompt run errors and consumes overrides for the attempted turn", async () => {
+  it("records prompt run errors for the attempted turn", async () => {
     const failingStream: StreamFn = (() => {
       throw new Error("stream failed");
     }) as unknown as StreamFn;
     const { service, settings } = makeService(failingStream);
 
-    service.setModelOverride("anthropic/claude-3.5-sonnet");
     await service.sendPrompt("fail");
 
     expect(service.getError()).toBe("stream failed");
-    expect(service.getModelOverride()).toBeNull();
     expect(service.getActiveModelId()).toBe(settings.openrouterModel);
     expect(service.getActiveThinkingLevel()).toBe(settings.thinkingLevel);
   });
@@ -338,12 +315,11 @@ describe("AgentService", () => {
   it("reports a friendly error when no API key is configured", async () => {
     const { service, settings } = makeService(cannedStreamFn("unused"));
     settings.openrouterApiKey = "";
-    service.setModelOverride("anthropic/claude-3.5-sonnet");
 
     await service.sendPrompt("Hi");
 
     expect(service.getError()).toMatch(/API key/);
     expect(service.getMessages()).toHaveLength(0);
-    expect(service.getModelOverride()).toBe("anthropic/claude-3.5-sonnet");
+    expect(service.getActiveModelId()).toBe(settings.openrouterModel);
   });
 });

@@ -170,23 +170,6 @@ describe("hunt A06 probes", () => {
     for (const tokens of chunkTokens) expect(tokens).toBeLessThanOrEqual(7_616);
   });
 
-  it.fails("A06-M13: auto-compaction summarizes with the turn's planned model (the /model override)", async () => {
-    const { service, gateway } = await makeGatewayService({
-      provider: "openrouter",
-      turns: replies(),
-      settings: { openrouterModel: "test/settings-model" },
-    });
-    await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
-    await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
-    service.setModelOverride("test/override-model");
-    await service.sendPrompt("third");
-
-    const models = gateway.chatRequests.map((r) => (r.body as { model?: unknown } | undefined)?.model);
-    // Requests: first turn, second turn, summary call, third turn.
-    expect(models[3]).toBe("test/override-model");
-    expect(models[2]).toBe("test/override-model");
-  });
-
   it("A06-M1: a compaction started before dispose cannot strand a turn sent after reopen", async () => {
     let release!: () => void;
     let started!: () => void;
