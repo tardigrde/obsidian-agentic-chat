@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { App } from "obsidian";
 import { createAssistantMessageEventStream, type Model, type SimpleStreamOptions, type TranscriptContext } from "@earendil-works/pi-ai";
@@ -15,10 +15,12 @@ import { FakeApp } from "../../helpers/fake-vault";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { managerCompactionTarget } from "../../helpers/compaction-target";
 import { withFakeClock } from "../../support/fake-clock";
-import { makeGatewayService } from "../../support/agent-service-harness";
+import { makeGatewayService, seedOpenRouterWindow } from "../../support/agent-service-harness";
 import { text } from "../../support/fake-gateway";
 
 const DEFAULTS = { provider: "openrouter", modelId: "test/model", thinkingLevel: "off" as const };
+
+beforeEach(() => seedOpenRouterWindow("test/compaction-model"));
 
 function user(value: string): AgentMessage {
   return { role: "user", content: [{ type: "text", text: value }], timestamp: 1 } as AgentMessage;
