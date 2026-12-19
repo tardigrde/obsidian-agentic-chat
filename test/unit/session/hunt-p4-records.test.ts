@@ -8,6 +8,9 @@ import {
 } from "../../../src/session/jsonl";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { sumSessionUsage } from "../../../src/agent/session-usage";
+import { agentSessionUsage } from "../../../src/agent/service-readouts";
+import { subagentReportMessage } from "../../../src/agent/subagent-reports";
+import { emptyUsage } from "../../../src/agent/usage";
 import { toolCalls } from "../../../src/agent/message-content";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { Notice } from "obsidian";
@@ -139,5 +142,54 @@ describe("P4 session records", () => {
       expect.arrayContaining([expect.stringContaining("kept")]),
     );
     await tab.service.dispose();
+  });
+});
+
+
+describe("P4 review fixes", () => {
+  it("A03-M11: keeps unknown keys on the first kept message when a rewind carries usage", async () => {
+    const adapter = new MemoryAdapter();
+    const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    const info = await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("first"));
+    await sm.appendMessage(assistantMessage("answer one", 2));
+    await sm.appendMessage(assistantMessage("answer two", 3));
+    const lines = (adapter.files.get(info.path) ?? "")
+      .trimEnd()
+      .split("\n")
+      .map((line) => {
+        const entry = JSON.parse(line) as Record<string, unknown>;
+        if (entry.type === "message" && JSON.stringify(entry.message).includes("first")) entry.futureKey = "keep-me";
+        return JSON.stringify(entry);
+      });
+    adapter.files.set(info.path, `${lines.join("\n")}\n`);
+    await sm.loadSession(info.path);
+    await sm.rewriteMessages([userMessage("first"), assistantMessage("answer one", 2)]);
+    const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
+    const first = entries.find((entry) => entry.type === "message" && JSON.stringify(entry.message).includes("first"));
+    expect((first as unknown as Record<string, unknown>)?.futureKey).toBe("keep-me");
+  });
+
+  it("A03-M11/A07-M7: rewinding away a subagent report does not count its persisted spend twice", async () => {
+    const adapter = new MemoryAdapter();
+    const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await sm.createSession(DEFAULTS);
+    await sm.appendMessage(userMessage("keep me"));
+    const report = subagentReportMessage({
+      childId: "sa-1",
+      agent: "explorer",
+      task: "t",
+      toolCallId: "call-1",
+      details: { kind: "subagent", children: [{ agent: "explorer", task: "t", status: "done", usage: { input: 50, output: 5, totalTokens: 55, costUsd: 0.25 } }] },
+      text: "done",
+    });
+    await sm.appendMessage(report as AgentMessage);
+    await sm.appendSubagentUsage({ toolCallId: "call-1", childId: "sa-1", usage: { input: 50, output: 5, totalTokens: 55, costUsd: 0.25 } });
+    const before = agentSessionUsage({ messages: sm.buildSessionContext().messages, subagentUsage: emptyUsage(), persistedSubagentUsage: sm.subagentUsageEntries() });
+    expect(before.cost.total).toBeCloseTo(0.25, 6);
+    await sm.rewriteMessages([userMessage("keep me")]);
+    const after = agentSessionUsage({ messages: sm.buildSessionContext().messages, subagentUsage: emptyUsage(), persistedSubagentUsage: sm.subagentUsageEntries() });
+    expect(after.cost.total).toBeCloseTo(0.25, 6);
+    expect(sm.subagentUsageEntries()).toHaveLength(0);
   });
 });

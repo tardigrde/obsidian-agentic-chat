@@ -1,5 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { keepsStoppedChildProblem, transcriptChildRuns, type AgentProblem } from "../agent/agent-problems";
+import { messageText } from "../agent/message-content";
+import { parseSubagentReport, subagentRunKey } from "../agent/subagent-reports";
+import { collectCompactedChildRuns } from "../agent/compaction";
 import { hasUsage, remainingUsage, sumSessionUsage } from "../agent/session-usage";
 import { isCurrentPendingEntry, type PendingReportRecord } from "./pending-reports";
 export { isCurrentPendingEntry };
@@ -78,7 +81,7 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
   };
   const sources = buildEntrySources(getSessionPath(entries, leafId));
   appendTranscript(rebuilt, push, () => parentId, cleaned, lastCompaction, preserved, sources);
-  appendCarriedEntries(rebuilt, push, () => parentId, entries, cleaned);
+  appendCarriedEntries(rebuilt, push, () => parentId, entries, cleaned, coveredChildRuns(context.messages), coveredChildRuns(cleaned));
   appendMetadata(rebuilt, push, () => parentId, context, sessionName, tabLabel, sources);
   for (const record of pendingToKeep) {
     push({
@@ -115,17 +118,18 @@ function buildEntrySources(oldPath: SessionEntry[]): EntrySources {
   const usedOldMessages = new Set<MessageSessionEntry>();
   const oldByMessage = new Map<AgentMessage, MessageSessionEntry>();
   const oldByJson = new Map<string, MessageSessionEntry[]>();
+  const keyOf = (message: AgentMessage): string => JSON.stringify(stripRewoundUsage(message));
   for (const entry of oldPath) {
     if (entry.type !== "message") continue;
     oldByMessage.set(entry.message, entry);
-    const key = JSON.stringify(entry.message);
+    const key = keyOf(entry.message);
     oldByJson.set(key, [...(oldByJson.get(key) ?? []), entry]);
   }
   const matchOldMessage = (message: AgentMessage): MessageSessionEntry | undefined => {
     const identical = oldByMessage.get(message);
     const candidate = identical && !usedOldMessages.has(identical)
       ? identical
-      : (oldByJson.get(JSON.stringify(message)) ?? []).find((entry) => !usedOldMessages.has(entry));
+      : (oldByJson.get(keyOf(message)) ?? []).find((entry) => !usedOldMessages.has(entry));
     if (candidate) usedOldMessages.add(candidate);
     return candidate;
   };
@@ -201,6 +205,8 @@ function appendCarriedEntries(
   parentId: () => string | null,
   entries: SessionEntry[],
   cleaned: AgentMessage[],
+  coveredBefore: Set<string>,
+  coveredAfter: Set<string>,
 ): void {
   const preservedIds = new Set(rebuilt.map((entry) => entry.id));
   const runs = transcriptChildRuns(cleaned);
@@ -208,8 +214,23 @@ function appendCarriedEntries(
     if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
     if ((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)) continue;
     if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, runs)) continue;
+    if (entry.type === "subagent_usage") {
+      const key = subagentRunKey(entry.toolCallId, entry.childId);
+      // The dropped report's usage moved into rewoundUsage; keep the bare call record only for hard-kill runs.
+      if (coveredBefore.has(key) && !coveredAfter.has(key)) continue;
+    }
     push({ ...(entry as NonHeaderEntry), id: createEntryId(rebuilt), parentId: parentId() });
   }
+}
+
+function coveredChildRuns(messages: AgentMessage[]): Set<string> {
+  const covered = new Set<string>();
+  for (const message of messages) {
+    const report = message.role === "user" ? parseSubagentReport(messageText(message)) : null;
+    if (report) covered.add(subagentRunKey(report.toolCallId, report.childId));
+  }
+  for (const run of collectCompactedChildRuns(messages)) covered.add(subagentRunKey(run.toolCallId, run.childId));
+  return covered;
 }
 
 function appendMetadata(
