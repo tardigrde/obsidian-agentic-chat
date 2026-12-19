@@ -239,7 +239,7 @@ export async function waitForPluginRow(name: string): Promise<void> {
 /** Toggle an installed plugin row through its checkbox, by manifest name. */
 export async function setPluginToggle(name: string, checked: boolean): Promise<void> {
   await waitForPluginRow(name);
-  await browser.execute(
+  const clicked = await browser.execute(
     ({ pluginName, nextChecked }) => {
       const row = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-plugin-row")).find(
         (candidate) =>
@@ -248,10 +248,21 @@ export async function setPluginToggle(name: string, checked: boolean): Promise<v
       const toggle = row?.querySelector<HTMLElement>(".checkbox-container");
       if (!row || !toggle) throw new Error(`Plugin toggle for "${pluginName}" not found`);
       const enabled = toggle.classList.contains("is-enabled");
-      if (enabled !== nextChecked) toggle.click();
+      if (enabled === nextChecked) return false;
+      row.setAttribute("data-e2e-plugin-toggling", "1");
+      toggle.click();
+      return true;
     },
     { pluginName: name, nextChecked: checked },
   );
+  // The plugin toggle saves, then redraws the settings tab. Wait for that redraw
+  // so the next setting action does not click a replaced control.
+  if (clicked) {
+    await browser.waitUntil(
+      async () => await browser.execute(() => document.querySelector("[data-e2e-plugin-toggling]") === null),
+      { timeout: 5_000, timeoutMsg: `the plugin row for "${name}" did not redraw after its toggle was saved` },
+    );
+  }
 }
 
 /** Read the placeholder of a named setting's text input. */
