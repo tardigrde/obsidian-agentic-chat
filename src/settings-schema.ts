@@ -21,7 +21,7 @@ import type { StoredProxySettings } from "./network/proxy";
 import type { SpendLedger } from "./agent/spend-ledger";
 import type { ObservabilitySettings } from "./observability/settings";
 import { CURRENT_SETTINGS_VERSION, type FieldSpec, type NoExtraKeys, SETTINGS_SPEC, type SpecOf } from "./settings-spec";
-import { defaultsFrom, fieldAt, healGroup, storedValueProblems } from "./settings-engine";
+import { defaultsFrom, fieldAt, healGroup, preserveUnknownSettingValues, storedValueProblems } from "./settings-engine";
 
 export { CURRENT_SETTINGS_VERSION, noticeSafeUrl };
 
@@ -218,7 +218,9 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
   const version = settingsVersionOf(stored);
   if (version > CURRENT_SETTINGS_VERSION) throw new SettingsVersionError(version);
   const remaining = dropRetiredSettingKeys(migrateSettings(stored, version));
-  return healGroup(SETTINGS_SPEC, remaining, remaining) as unknown as AgenticChatSettings;
+  const healed = healGroup(SETTINGS_SPEC, remaining, remaining) as unknown as AgenticChatSettings;
+  preserveUnknownSettingValues(SETTINGS_SPEC, remaining, healed);
+  return healed;
 }
 
 /**

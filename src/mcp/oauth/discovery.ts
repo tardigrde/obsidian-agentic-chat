@@ -2,6 +2,7 @@ import { isPrivateNetworkHost, mcpUrlProblem } from "../../utils/host-policy";
 import { errorMessage } from "../../utils/errors";
 import type { WebFetcher } from "../../tools/web-fetch";
 import { fetchWithMcpTimeout } from "../http";
+import { mcpUrlBasePath } from "../url";
 // Spelled via ../../mcp so the settings-tab import guard does not misfire.
 import type { McpServerSettings } from "../../mcp/settings";
 import type {
@@ -152,7 +153,7 @@ function protectedResourceMetadataUrls(input: string): string[] {
   const url = normalizeHttpsUrl(input);
   url.search = "";
   url.hash = "";
-  const path = url.pathname.replace(/\/$/, "");
+  const path = mcpUrlBasePath(url);
   const origin = url.origin;
   const urls = [];
   if (path && path !== "/") urls.push(`${origin}/.well-known/oauth-protected-resource${path}`);
@@ -214,7 +215,7 @@ function authorizationServerMetadataUrls(input: string): string[] {
   const url = normalizeHttpsUrl(input);
   url.search = "";
   url.hash = "";
-  const path = url.pathname.replace(/\/$/, "");
+  const path = mcpUrlBasePath(url);
   const origin = url.origin;
   if (path && path !== "/") {
     return [

@@ -198,6 +198,24 @@ describe("ApprovalCard rendering", () => {
     expect(summary).not.toContain("items");
   });
 
+  it("D6: fails closed with an error instead of +0 -0 when a stat-less adapter cannot list the target", async () => {
+    const app = fakeApp();
+    await seedFile(app, ".Hidden/one.md", "one");
+    app.vault.hideFolderFromTree(".Hidden");
+    Object.assign(app.app.vault.adapter, {
+      stat: undefined,
+      list: async () => {
+        throw new Error("permission denied");
+      },
+    });
+    ask(app, { toolName: "delete", args: { path: ".Hidden", recursive: true } });
+    await settle();
+    const summary = $(".agentic-chat-approval-summary")?.textContent ?? "";
+    expect(summary).toContain("Cannot preview this folder");
+    expect(summary).toContain("permission denied");
+    expect(summary).not.toContain("+0");
+  });
+
   it("shows every argument when a non-preview tool has a long first argument", () => {
     ask(fakeApp(), {
       toolName: "mcp__srv__send",

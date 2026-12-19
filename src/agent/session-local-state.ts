@@ -33,6 +33,11 @@ export class AgentSessionLocalState {
     return total;
   }
 
+  /** Child ids whose live usage is already counted in `subagentUsage`. */
+  subagentChildIds(): Set<string> {
+    return new Set(this.childUsage.keys());
+  }
+
   /** A dispatch's tool result landed in the transcript, which now carries its usage. */
   settleSubagentUsage(dispatchId: string): void {
     this.childUsage.delete(dispatchId);

@@ -89,6 +89,8 @@ export type GenerateMcpPackageResult = McpServerPackage;
  */
 export class PluginService {
   private cache: LoadedPlugin[] | null = null;
+  /** Bumped by invalidate(); a scan that started before an invalidation must not overwrite the cache. */
+  private invalidationVersion = 0;
   /** Single-flight: concurrent reloads must not run import recovery twice. */
   private reloadInFlight: Promise<LoadedPlugin[]> | null = null;
   /** Serializes install transactions with the recovery sweep. */
@@ -127,6 +129,7 @@ export class PluginService {
   }
 
   private async performReload(): Promise<LoadedPlugin[]> {
+    const version = this.invalidationVersion;
     const settings = this.getSettings();
     await this.sweepImportStages();
     const plugins = withBuiltinPackage(
@@ -136,6 +139,12 @@ export class PluginService {
       }),
       settings.plugins.enabled,
     );
+    if (this.invalidationVersion !== version) {
+      // A package changed while the scan ran: keep the cache invalid so the
+      // next load rescans, and do not prune/save from the stale list.
+      this.invalidate();
+      return plugins;
+    }
     this.cache = plugins;
     // A retained backup still owns the state keys of its package. Pruning now
     // would drop plugin/OAuth state before the backup can be restored.
@@ -177,6 +186,7 @@ export class PluginService {
   }
 
   invalidate(): void {
+    this.invalidationVersion += 1;
     this.cache = null;
     this.notifyInvalidated();
   }

@@ -2,7 +2,11 @@ import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import type { AgenticChatSettings } from "../settings-schema";
 import { sumSessionUsage, sumSubagentResultUsage } from "./session-usage";
-import { stoppedChildrenUsage, type AgentProblem } from "./agent-problems";
+import { stoppedChildProblemKeys, stoppedChildrenUsage, type AgentProblem } from "./agent-problems";
+import { collectCompactedChildRuns } from "./compaction";
+import { parseSubagentReport, subagentRunKey } from "./subagent-reports";
+import { messageText } from "./message-content";
+import { fromChildUsage, type ChildUsage } from "./usage";
 import { addUsage } from "./usage";
 import {
   compactionCount,
@@ -31,6 +35,10 @@ type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" |
   problems?: readonly AgentProblem[];
   /** Reports waiting in the session queue: their spend counts before they enter the transcript (G7). */
   pendingReports?: readonly AgentMessage[];
+  /** Persisted per-call child usage for a hard-killed run (A07-M7). */
+  persistedSubagentUsage?: ReadonlyArray<{ toolCallId: string; childId: string; usage: Partial<ChildUsage> }>;
+  /** Child ids still tracked live (their live usage already covers their persisted records). */
+  liveChildIds?: ReadonlySet<string>;
 };
 export function agentContextReadout(
   input: AgentContextReadoutInput,
@@ -67,9 +75,25 @@ export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
   const total = sumSessionUsage(input.messages, input.subagentUsage);
   const pending = input.pendingReports ?? [];
   addUsage(total, sumSubagentResultUsage(pending).usage);
+  const allMessages = [...input.messages, ...pending];
   // A stopped child's spend counts from its waiting report while that report
   // waits, so its problem record must not count it too (#578 SC-4, G7).
-  if (input.problems) addUsage(total, stoppedChildrenUsage(input.problems, [...input.messages, ...pending]));
+  if (input.problems) addUsage(total, stoppedChildrenUsage(input.problems, allMessages));
+  if (input.persistedSubagentUsage && input.persistedSubagentUsage.length > 0) {
+    const covered = new Set<string>();
+    for (const message of allMessages) {
+      const report = message.role === "user" ? parseSubagentReport(messageText(message)) : null;
+      if (report) covered.add(subagentRunKey(report.toolCallId, report.childId));
+    }
+    for (const run of collectCompactedChildRuns(allMessages)) covered.add(subagentRunKey(run.toolCallId, run.childId));
+    for (const key of stoppedChildProblemKeys(input.problems ?? [])) covered.add(key);
+    const live = input.liveChildIds ?? new Set<string>();
+    for (const record of input.persistedSubagentUsage) {
+      if (covered.has(subagentRunKey(record.toolCallId, record.childId))) continue;
+      if (live.has(record.childId)) continue;
+      addUsage(total, fromChildUsage(record.usage));
+    }
+  }
   return total;
 }
 

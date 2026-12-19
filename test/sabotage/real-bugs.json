@@ -67,7 +67,7 @@
     "claim": "NONE",
     "fix": "71a498e3 (#563)",
     "bug": "a rewind or compaction drops file checkpoints, diagnostics and unknown entries",
-    "path": "src/session/session-manager.ts",
+    "path": "src/session/session-rewrite.ts",
     "old": "if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;",
     "new": "if (!REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;"
   },
@@ -1776,9 +1776,9 @@
     "id": "PENDING-unknown-entry-dropped-on-rewrite",
     "claim": "NONE",
     "bug": "A transcript rewrite drops pending_report/pending_report_done entries it cannot parse or with unknown fields instead of keeping them verbatim (1.x contract).",
-    "path": "src/session/session-manager.ts",
-    "old": "      if ((entry.type === \"pending_report\" || entry.type === \"pending_report_done\") && isCurrentPendingEntry(entry)) continue;\n",
-    "new": "      if (entry.type === \"pending_report\" || entry.type === \"pending_report_done\") continue;\n",
+    "path": "src/session/session-rewrite.ts",
+    "old": "    if ((entry.type === \"pending_report\" || entry.type === \"pending_report_done\") && isCurrentPendingEntry(entry)) continue;\n",
+    "new": "    if (entry.type === \"pending_report\" || entry.type === \"pending_report_done\") continue;\n",
     "fix": "148c0553 (F4)"
   },
   {
@@ -1912,8 +1912,8 @@
     "claim": "NONE",
     "bug": "A rewind after compaction reads kept child runs only from the new messages, dropping a waiting report whose dispatch survives in the preserved prefix (A04-M4 follow-up).",
     "path": "src/session/session-manager.ts",
-    "old": "    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...messages, ...preservedMessages]);\n",
-    "new": "    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, messages);\n",
+    "old": "    pendingToKeep: (cleaned, preservedMessages) =>\n        this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...cleaned, ...preservedMessages]),\n",
+    "new": "    pendingToKeep: (cleaned, preservedMessages) =>\n        this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, cleaned),\n",
     "fix": "b29d88c9 (review notes)"
   },
   {
@@ -2068,5 +2068,140 @@
     "path": "src/agent/prompt-turn-runtime.ts",
     "old": "    const overrideToken = this.options.overrideToken?.();",
     "new": "    const overrideToken = undefined;"
+  },
+  {
+    "id": "RECORDS-spend-ledger-unknown-keys-dropped",
+    "claim": "NONE",
+    "bug": "Saving settings after loading drops keys inside spendLedger that a newer 1.x wrote (A06-M2).",
+    "path": "src/agent/spend-ledger.ts",
+    "old": "  for (const [key, value] of Object.entries(unknownKeys(source, new Set([\"days\"])))) {\n",
+    "new": "  for (const [key, value] of Object.entries({} as Record<string, unknown>)) {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-rewind-drops-entry-unknown-keys",
+    "claim": "NONE",
+    "bug": "A rewind rebuilds known message entries and drops unknown entry-level keys a newer 1.x wrote (A06-M3).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "  if (source) inheritUnknownFields(entry, source, [\"type\", \"id\", \"parentId\", \"timestamp\", \"message\"]);\n",
+    "new": "  if (source && false) inheritUnknownFields(entry, source, [\"type\", \"id\", \"parentId\", \"timestamp\", \"message\"]);\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-rewind-drops-billed-cost",
+    "claim": "NONE",
+    "bug": "A prompt-edit rewind drops the billed cost of removed turns, unfreezing the per-conversation spend cap (A03-M11).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "  if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);\n",
+    "new": "  if (false && hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-dangling-tool-call-not-healed",
+    "claim": "NONE",
+    "bug": "A crash during a tool leaves an unanswered tool call in the reloaded transcript, so every later model request fails (A04-M7).",
+    "path": "src/session/jsonl.ts",
+    "old": "  return { messages: healDanglingToolCalls(messages), model, thinkingLevel };\n",
+    "new": "  return { messages, model, thinkingLevel };\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-damaged-lines-no-notice",
+    "claim": "NONE",
+    "bug": "Damaged JSONL lines are skipped on load with no notice to the user (A03-M13).",
+    "path": "src/agent/session-actions.ts",
+    "old": "    if (count <= 0) return;\n",
+    "new": "    if (count >= 0) return;\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "HARDKILL-child-spend-not-saved",
+    "claim": "NONE",
+    "bug": "A killed app loses the billed spend of a still-running child because each child call is not persisted as it ends (A07-M7).",
+    "path": "src/agent/agent-service.ts",
+    "old": "        this.sessionState.recordSubagentUsage(usage, dispatchId); persistChildUsage(this.sessionManager, dispatchId, toolCallId, usage);\n",
+    "new": "        this.sessionState.recordSubagentUsage(usage, dispatchId);\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "MIGRATE-legacy-interrupted-not-retried",
+    "claim": "NONE",
+    "bug": "An interrupted legacy-skills migration leaves a folder without plugin.json, and the retry treats the folder as done (A07-M8).",
+    "path": "src/plugins/materialize.ts",
+    "old": "  if (await vault.fileExists(`${target}/plugin.json`)) return false;\n",
+    "new": "  if (await writer.folderExists(target)) return false;\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "PLUGIN-scan-overwrites-concurrent-change",
+    "claim": "NONE",
+    "bug": "A plugin scan that started before an install writes its stale list to the cache, losing the invalidation (A12-M8).",
+    "path": "src/plugins/service.ts",
+    "old": "    if (this.invalidationVersion !== version) {\n",
+    "new": "    if (false) {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "SETTINGS-load-save-blocks-plugin",
+    "claim": "NONE",
+    "bug": "A failed save during loadSettings rejects onload, so no view or command registers (B9-1, A12-M11).",
+    "path": "src/main.ts",
+    "old": "    try {\n      await this.saveSettings();\n    } catch {\n      // The store already refused a write or data.json is unwritable; a failing\n      // save must not block load, and no secret value is logged (#493).\n      console.warn(\n        unmigrated.length === 0\n          ? \"Agentic chat: could not save settings on load\"\n          : \"Agentic chat: could not save settings after secret migration failure\",\n      );\n    }\n",
+    "new": "    await this.saveSettings();\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "SETTINGS-external-change-not-reloaded",
+    "claim": "NONE",
+    "bug": "An external data.json change is ignored and the next save overwrites it (A12-M13).",
+    "path": "src/main.ts",
+    "old": "  async onExternalSettingsChange(): Promise<void> {\n",
+    "new": "  private async applyExternalSettings(): Promise<void> {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "SETTINGS-unknown-newer-values-lost-on-save",
+    "claim": "NONE",
+    "bug": "Unknown newer enum and approval values healed in memory are lost when the older build saves (A01-M23).",
+    "path": "src/secrets/secret-store.ts",
+    "old": "  restorePreservedSettingValues(settings, stored);\n",
+    "new": "",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "MCP-approval-row-includes-filtered-tool",
+    "claim": "NONE",
+    "bug": "The MCP per-tool approval list includes tools hidden by the current tool filters, duplicating a colliding local name (D2).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "    for (const tool of [...mcpToolApprovalTools(server)].sort((a, b) => a.name.localeCompare(b.name))) {\n",
+    "new": "    for (const tool of [...server.knownTools].sort((a, b) => a.name.localeCompare(b.name))) {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "DELETE-statless-list-fails-open",
+    "claim": "NONE",
+    "bug": "A stat-less adapter whose list rejects classifies an unknown delete target as a file and shows +0 -0 instead of an error (D6).",
+    "path": "src/vault/delete-guard.ts",
+    "old": "      } catch (error) {\n        // Without stat we cannot tell a folder from a file; a failed listing\n        // must fail closed instead of showing an empty file diff.\n        return { kind: \"error\", message: errorMessage(error) };\n      }\n",
+    "new": "      } catch {\n        // Without stat we cannot tell a folder from a file; a failed listing\n        // must fail closed instead of showing an empty file diff.\n        isFolder = false;\n      }\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "EXPORT-error-message-dropped",
+    "claim": "NONE",
+    "bug": "Session export drops the provider error message of a failed assistant turn (A03-M15).",
+    "path": "src/session/export.ts",
+    "old": "  if (error) lines.push(`Error: ${error}`, \"\");\n",
+    "new": "  if (false && error) lines.push(`Error: ${error}`, \"\");\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "EXPORT-filename-over-255-bytes",
+    "claim": "NONE",
+    "bug": "A long CJK session title produces an export filename over the 255-byte limit (A03-M19).",
+    "path": "src/session/export.ts",
+    "old": "  const limited = truncateToBytes(cleaned || \"Conversation\", maxBytes).trim();\n",
+    "new": "  const limited = (cleaned || \"Conversation\").slice(0, 80).trim();\n",
+    "fix": "5e3cda0e (P4)"
   }
 ]

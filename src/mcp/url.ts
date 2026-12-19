@@ -1,5 +1,6 @@
 /** URL identity for MCP servers: one rule for "the same server", used by the settings edit, the reconcile, and the runtime resolve. */
 import { canonicalHost, mcpUrlTransportProblem } from "../utils/host-policy";
+import { normalizeHttpsUrl } from "./oauth/values";
 
 /** The settings editor keeps auth while the user finishes typing ("https://"). */
 export function mcpCredentialResourceChanged(previousUrl: string, nextUrl: string): boolean {
@@ -48,4 +49,19 @@ export function mcpCredentialResourceState(value: string): { kind: "placeholder"
   } catch {
     return { kind: "invalid" };
   }
+}
+
+
+/** A URL path without its trailing slash, for building OAuth well-known metadata URLs. */
+export function mcpUrlBasePath(url: URL): string {
+  return url.pathname.replace(/\/$/, "");
+}
+
+/** The OAuth resource indicator for one MCP server URL: query/hash and root trailing slash removed. */
+export function mcpResourceUri(input: string): string {
+  const url = normalizeHttpsUrl(input);
+  url.hash = "";
+  url.search = "";
+  if (url.pathname === "/") url.pathname = "";
+  return url.toString().replace(/\/$/, "");
 }

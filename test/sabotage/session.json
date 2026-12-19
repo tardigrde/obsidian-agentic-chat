@@ -52,8 +52,8 @@
     "claim": "NONE",
     "bug": "One unparseable JSONL line makes the loader drop every later message, so reopening a chat silently loses the rest of the conversation.",
     "path": "src/session/jsonl.ts",
-    "old": "    } catch {\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n      continue;\n    }",
-    "new": "    } catch {\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n      break;\n    }"
+    "old": "    } catch {\n      skippedCount += 1;\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n      continue;\n    }",
+    "new": "    } catch {\n      skippedCount += 1;\n      // Skip a corrupt line; log it so silent data loss stays visible.\n      console.warn(\"Agentic chat: skipping unparseable session entry.\");\n      break;\n    }"
   },
   {
     "id": "SESSION-torn-file-accepted",

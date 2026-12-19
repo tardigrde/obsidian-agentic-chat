@@ -3,6 +3,8 @@
 // buckets let a later version cap a rolling window (day, week, month) without a
 // data change. Today the only window is "all time": the sum of every bucket.
 
+import { defineOwnValue, isRecord, unknownKeys } from "../utils/records";
+
 export interface SpendLedger {
   /** UTC date `YYYY-MM-DD` -> USD spent that day. */
   days: Record<string, number>;
@@ -20,16 +22,21 @@ export function emptySpendLedger(): SpendLedger {
   return { days: {} };
 }
 
-/** Keep only well-formed buckets: a date key and a finite, non-negative amount. */
+/** Keep well-formed buckets and sibling keys this build does not know (future versions). */
 export function healSpendLedger(raw: unknown): SpendLedger {
+  const source = isRecord(raw) ? raw : {};
   const days: Record<string, number> = {};
-  const stored = raw && typeof raw === "object" ? (raw as { days?: unknown }).days : undefined;
-  if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+  const stored = source.days;
+  if (isRecord(stored)) {
     for (const [key, value] of Object.entries(stored)) {
-      if (DAY_KEY.test(key) && typeof value === "number" && Number.isFinite(value) && value >= 0) days[key] = value;
+      if (DAY_KEY.test(key) && typeof value === "number" && Number.isFinite(value) && value >= 0) defineOwnValue(days, key, value);
     }
   }
-  return { days };
+  const ledger: SpendLedger = { days };
+  for (const [key, value] of Object.entries(unknownKeys(source, new Set(["days"])))) {
+    defineOwnValue(ledger as unknown as Record<string, unknown>, key, value);
+  }
+  return ledger;
 }
 
 export function spendDayKey(now: Date): string {

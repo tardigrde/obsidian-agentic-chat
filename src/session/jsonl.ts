@@ -4,6 +4,8 @@ import type { ThinkingChoice } from "../constants";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ActionAuditEvent } from "../agent/action-audit-types";
 import type { FileCheckpoint } from "../agent/checkpoint-types";
+import type { ChildUsage } from "../agent/usage";
+import { healDanglingToolCalls } from "./dangling-tool-calls";
 
 export const CURRENT_SESSION_VERSION = 1;
 
@@ -129,6 +131,21 @@ export interface FileCheckpointSessionEntry {
 }
 
 /**
+ * One billed subagent model call, saved as it ends so a hard kill cannot drop
+ * the conversation spend (A07-M7). The sum is ignored once a report or stopped
+ * child record for the run covers it.
+ */
+export interface SubagentUsageSessionEntry {
+  type: "subagent_usage";
+  id: string;
+  parentId: string | null;
+  timestamp: string;
+  toolCallId: string;
+  childId: string;
+  usage: ChildUsage;
+}
+
+/**
  * Append-only compaction record. The summary replaces every message before
  * `firstKeptEntryId` for the model; those messages stay in the file untouched.
  * The latest compaction on the active branch wins, so a rewind can append a
@@ -219,6 +236,7 @@ export type SessionEntry =
   | TabLabelSessionEntry
   | ActionAuditSessionEntry
   | FileCheckpointSessionEntry
+  | SubagentUsageSessionEntry
   | CompactionSessionEntry
   | DiagnosticsSessionEntry
   | AgentProblemSessionEntry
@@ -248,8 +266,15 @@ export function createSessionHeader(
   };
 }
 
-export function parseSessionEntries(content: string): SessionEntry[] {
+export interface ParsedSessionEntries {
+  entries: SessionEntry[];
+  /** Lines that were not valid entries and were skipped on load. */
+  skipped: number;
+}
+
+export function parseSessionEntriesWithStats(content: string): ParsedSessionEntries {
   const entries: SessionEntry[] = [];
+  let skippedCount = 0;
   // Skipped entry id → its parent, so the children stay on the chain.
   const skipped = new Map<string, string | null>();
   const text = content.startsWith("\uFEFF") ? content.slice(1) : content;
@@ -259,11 +284,13 @@ export function parseSessionEntries(content: string): SessionEntry[] {
     try {
       parsed = JSON.parse(line);
     } catch {
+      skippedCount += 1;
       // Skip a corrupt line; log it so silent data loss stays visible.
       console.warn("Agentic chat: skipping unparseable session entry.");
       continue;
     }
     if (!isSessionEntry(parsed)) {
+      skippedCount += 1;
       const bad = parsed as { id?: unknown; parentId?: string | null } | null;
       if (typeof bad?.id === "string") skipped.set(bad.id, bad.parentId ?? null);
       console.warn("Agentic chat: skipping malformed session entry.");
@@ -274,7 +301,11 @@ export function parseSessionEntries(content: string): SessionEntry[] {
     for (let hops = skipped.size; hops > 0 && entry.parentId && skipped.has(entry.parentId); hops--) entry.parentId = skipped.get(entry.parentId) ?? null;
     entries.push(entry);
   }
-  return entries;
+  return { entries, skipped: skippedCount };
+}
+
+export function parseSessionEntries(content: string): SessionEntry[] {
+  return parseSessionEntriesWithStats(content).entries;
 }
 
 /**
@@ -403,7 +434,7 @@ export function buildSessionContext(entries: SessionEntry[], leafId?: string | n
     const entry = byId.get(id);
     if (entry?.type === "message") messages.push(entry.message);
   }
-  return { messages, model, thinkingLevel };
+  return { messages: healDanglingToolCalls(messages), model, thinkingLevel };
 }
 
 export function getLastLeafId(entries: SessionEntry[]): string | null {

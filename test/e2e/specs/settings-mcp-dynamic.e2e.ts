@@ -475,6 +475,17 @@ describe("settings MCP dynamic rows", function () {
         ).length;
       }, id);
       expect(toolRows).toBe(2);
+      const markedRow = await browser.execute(() => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find(
+          (candidate) =>
+            candidate.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === "foo-bar" &&
+            candidate.querySelector("select") !== null,
+        );
+        row?.setAttribute("data-e2e-approval-row", "foo-bar");
+        return Boolean(row);
+      });
+      expect(markedRow).toBe(true);
+      await expectUserSees('[data-e2e-approval-row="foo-bar"]');
       const marked = await browser.execute((expectedHint) => {
         const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find((candidate) =>
           candidate.querySelector<HTMLElement>(".setting-item-description")?.textContent?.includes(expectedHint),

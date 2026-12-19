@@ -80,9 +80,13 @@ export async function inspectDeleteScope(app: App, path: string): Promise<Delete
       try {
         await adapter.list(targetPath);
         isFolder = true;
-      } catch {
-        isFolder = false;
+      } catch (error) {
+        // Without stat we cannot tell a folder from a file; a failed listing
+        // must fail closed instead of showing an empty file diff.
+        return { kind: "error", message: errorMessage(error) };
       }
+    } else {
+      return { kind: "error", message: "The folder cannot be listed." };
     }
   }
   if (!isFolder) return { kind: "file" };
