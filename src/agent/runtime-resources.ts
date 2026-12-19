@@ -17,7 +17,7 @@ import { createObsidianBinaryFetcher, type WebBinaryFetcher, type WebFetcher } f
 import { createAskUserTool, type AskUserHandler } from "../tools/ask-user-tool";
 import { createSkillTool } from "../tools/skill-tool";
 import { createCurrentTimeTool } from "../tools/current-time-tool";
-import { createMcpFetcher } from "../mcp/fetcher";
+import { createDynamicProxiedBinaryFetcher, createMcpFetcher } from "../mcp/fetcher";
 import { effectiveProxy } from "../network/proxy";
 import { createMcpToolsWithDiagnostics, mcpToolPolicyFacts, type McpServerDiagnostic } from "../mcp/tools";
 import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/settings";
@@ -299,7 +299,9 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
     ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, {
       app: options.app,
       isIgnored: options.resources.ignoreMatcher,
-      fetcher: options.webDownload ?? createObsidianBinaryFetcher(),
+      fetcher:
+        options.webDownload ??
+        createDynamicProxiedBinaryFetcher(() => options.settings.network, createObsidianBinaryFetcher()),
       pluginsFolder: options.settings.plugins.folder,
     }),
     ...(options.askUser ? [createAskUserTool(options.askUser)] : []),

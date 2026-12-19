@@ -53,7 +53,7 @@ describe("M24 cross-tab artifact index", () => {
 });
 
 describe("M15 broken stored artifact", () => {
-  it.fails("A08-M15: re-imports fresh when the dedupe match's text file is missing", async () => {
+  it("A08-M15: re-imports fresh when the dedupe match's text file is missing", async () => {
     const adapter = new MemoryAdapter();
     const seedStore = new ToolArtifactStore(adapter.asDataAdapter(), DIR);
     const keys = await sourceDedupKeys("test:source", "hello artifact");

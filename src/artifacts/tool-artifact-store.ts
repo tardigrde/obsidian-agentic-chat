@@ -58,10 +58,16 @@ export interface ToolArtifactStoreOptions {
 
 const DEFAULT_MAX_ARTIFACT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_ARTIFACT_COUNT = 200;
+
+
 export const DEFAULT_DESKTOP_MAX_TOTAL_ARTIFACT_BYTES = 250 * 1024 * 1024;
 export const DEFAULT_MOBILE_MAX_TOTAL_ARTIFACT_BYTES = 100 * 1024 * 1024;
 
 export class ToolArtifactStore implements ToolArtifactStoreLike {
+  // A write lands `.txt` before `.json`. Peer stores over one folder prune by
+  // scanning that folder, so an id whose write is still in flight must survive
+  // another instance's orphan sweep (A08-M11).
+  private static readonly inFlight = new Map<string, Set<string>>();
   private readonly adapter: DataAdapter;
   private readonly artifactDir: string;
   private readonly maxArtifactAgeMs: number;
@@ -70,6 +76,15 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
   private readonly referencedArtifactIds?: () => Iterable<string> | Promise<Iterable<string>>;
   private readonly now: () => number;
   private index: Map<string, ToolArtifactMetadata> | null = null;
+
+  private static inFlightSet(dir: string): Set<string> {
+    let set = ToolArtifactStore.inFlight.get(dir);
+    if (!set) {
+      set = new Set();
+      ToolArtifactStore.inFlight.set(dir, set);
+    }
+    return set;
+  }
 
   constructor(adapter: DataAdapter, artifactDir: string, options: ToolArtifactStoreOptions = {}) {
     this.adapter = adapter;
@@ -102,11 +117,17 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
       sourceTextHash: input.sourceTextHash,
       pinned: input.pinned === true,
     };
-    await this.adapter.write(this.artifactPath(metadata.id), input.text);
-    await this.adapter.write(this.metadataPath(metadata.id), JSON.stringify(metadata, null, 2));
-    (await this.ensureIndex()).set(metadata.id, metadata);
-    await this.pruneArtifacts();
-    return metadata;
+    const inFlight = ToolArtifactStore.inFlightSet(this.artifactDir);
+    inFlight.add(metadata.id);
+    try {
+      await this.adapter.write(this.artifactPath(metadata.id), input.text);
+      await this.adapter.write(this.metadataPath(metadata.id), JSON.stringify(metadata, null, 2));
+      (await this.ensureIndex()).set(metadata.id, metadata);
+      await this.pruneArtifacts();
+      return metadata;
+    } finally {
+      inFlight.delete(metadata.id);
+    }
   }
 
   async readArtifact(id: string): Promise<ToolArtifactReadResult> {
@@ -120,14 +141,12 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
 
   async findArtifactByDedupKey(dedupKey: string): Promise<ToolArtifactReadResult | null> {
     const key = dedupKey.trim();
-    const match = key ? await this.findNewestArtifact((artifact) => artifact.dedupKey === key) : null;
-    return match ? this.readArtifact(match.id) : null;
+    return key ? this.findNewestReadableArtifact((artifact) => artifact.dedupKey === key) : null;
   }
 
   async findArtifactBySourceTextHash(sourceTextHash: string): Promise<ToolArtifactReadResult | null> {
     const hash = sourceTextHash.trim();
-    const match = hash ? await this.findNewestArtifact((artifact) => artifact.sourceTextHash === hash) : null;
-    return match ? this.readArtifact(match.id) : null;
+    return hash ? this.findNewestReadableArtifact((artifact) => artifact.sourceTextHash === hash) : null;
   }
 
   async listArtifacts(): Promise<ToolArtifactMetadata[]> {
@@ -207,8 +226,9 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     }
     enforceTotalByteLimit(keep, byNewest, this.maxTotalArtifactBytes, referenced);
     const knownIds = new Set(validArtifacts.map((artifact) => artifact.id));
+    const inFlight = ToolArtifactStore.inFlightSet(this.artifactDir);
     for (const artifact of validArtifacts) {
-      if (!keep.has(artifact.id)) {
+      if (!keep.has(artifact.id) && !inFlight.has(artifact.id)) {
         await this.removeArtifactFiles(artifact.id);
         index.delete(artifact.id);
       }
@@ -240,9 +260,10 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
   }
 
   private async removeOrphanArtifactFiles(files: readonly string[], knownIds: Set<string>): Promise<void> {
+    const inFlight = ToolArtifactStore.inFlightSet(this.artifactDir);
     for (const path of files) {
       const match = /\/([^/]+)\.(txt|json)$/.exec(path);
-      if (match && !knownIds.has(match[1])) await this.removeIfExists(path);
+      if (match && !knownIds.has(match[1]) && !inFlight.has(match[1])) await this.removeIfExists(path);
     }
   }
 
@@ -250,13 +271,22 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     if (await this.adapter.exists(path)) await this.adapter.remove(path);
   }
 
-  private async findNewestArtifact(
+  private async findNewestReadableArtifact(
     predicate: (artifact: ToolArtifactMetadata) => boolean,
-  ): Promise<ToolArtifactMetadata | null> {
+  ): Promise<ToolArtifactReadResult | null> {
     const artifacts = await this.readAllMetadata();
-    return artifacts
+    const matches = artifacts
       .filter(predicate)
-      .sort((left, right) => timestampOf(right.createdAt) - timestampOf(left.createdAt))[0] ?? null;
+      .sort((left, right) => timestampOf(right.createdAt) - timestampOf(left.createdAt));
+    for (const match of matches) {
+      try {
+        return await this.readArtifact(match.id);
+      } catch {
+        // A stored metadata file whose text is gone is a cache miss, not a
+        // permanent dedupe failure: let the caller write a fresh artifact.
+      }
+    }
+    return null;
   }
 
   private async currentReferencedArtifactIds(): Promise<Set<string>> {

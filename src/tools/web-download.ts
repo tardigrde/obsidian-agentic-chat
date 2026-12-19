@@ -8,7 +8,9 @@ import type { IgnoreMatcher } from "../vault/ignore";
 import { normalizeVisibleVaultPath } from "./vault/shared";
 import { toolResult } from "./result";
 import { isHostAllowedByAllowlist } from "./web-allowlist";
-import { normalizeWebUrl, type WebBinaryFetcher } from "./web-fetch";
+import { DEFAULT_DOWNLOAD_TIMEOUT_MS, normalizeWebUrl, type WebBinaryFetcher } from "./web-fetch";
+import { request } from "../utils/async";
+import { throwIfAborted } from "../utils/async";
 
 /** Largest file `download_file` will save. A larger one is refused before any write. */
 export const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
@@ -36,6 +38,8 @@ export interface WebDownloadConfig {
   maxBytes?: number;
   /** Vault folders the tool never writes into (the user's plugins folder: a downloaded plugin.json must not plant a package). */
   pluginsFolder?: string;
+  /** Per-download timeout; default 120 s. */
+  timeoutMs?: number;
 }
 
 /**
@@ -81,9 +85,14 @@ export function createWebDownloadTool(config: WebDownloadConfig): PrecheckableTo
     execute: async (_id, params, signal) => {
       const { url, path } = await target(params);
 
-      if (signal?.aborted) throw new Error("Aborted.");
-      const response = await config.fetcher({ url, method: "GET" }, signal);
-      if (signal?.aborted) throw new Error("Aborted.");
+      throwIfAborted(signal);
+      const response = await request({
+        label: "download_file",
+        timeoutMs: config.timeoutMs ?? DEFAULT_DOWNLOAD_TIMEOUT_MS,
+        signal,
+        run: (requestSignal) => config.fetcher({ url, method: "GET" }, requestSignal),
+      });
+      throwIfAborted(signal);
       if (response.status === 0) throw new Error(`Could not download ${url}: ${response.errorText || "network error"}.`);
       if (response.status < 200 || response.status >= 300) throw new Error(`Could not download ${url} (HTTP ${response.status}).`);
 
@@ -99,7 +108,9 @@ export function createWebDownloadTool(config: WebDownloadConfig): PrecheckableTo
 
       // Checked again: the request took time, and a sync client may have created it meanwhile.
       await assertFree(config.app, path);
+      throwIfAborted(signal);
       await ensureVaultParentFolder(config.app, path);
+      throwIfAborted(signal);
       await config.app.vault.createBinary(path, response.bytes);
       const hint = /\.(pdf|epub|docx|pptx|xlsx)$/i.test(path) ? ` Use import_document on "${path}" to read it.` : "";
       // The server controls the Content-Type text; echo only a plain media type.

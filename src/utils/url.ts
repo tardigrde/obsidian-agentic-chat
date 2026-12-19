@@ -19,3 +19,46 @@ export function noticeSafeUrl(value: string): string {
 export function redactUrlUserinfo(value: string): string {
   return value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/i, "$1[redacted]@");
 }
+
+// The authority ends at `/`, `?`, `#`, or `\` (the parser reads a backslash
+// as a path delimiter in http URLs), so an `@` after them is not userinfo.
+const URL_USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#\\]*)@/i;
+
+/**
+ * Split `user:pass@` out of any URL. The common `scheme://user:pass@host`
+ * form is cut by string surgery; other parser-accepted spellings fall back to
+ * the URL parser so no userinfo stays in the URL.
+ */
+export function splitUrlUserinfo(url: string): { url: string; userinfo: string } {
+  const match = URL_USERINFO.exec(url);
+  if (match) return { url: match[1] + url.slice(match[0].length), userinfo: match[2] };
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { url, userinfo: "" };
+  }
+  if (!parsed.username && !parsed.password) return { url, userinfo: "" };
+  const userinfo = parsed.password ? `${parsed.username}:${parsed.password}` : parsed.username;
+  parsed.username = "";
+  parsed.password = "";
+  return { url: parsed.toString(), userinfo };
+}
+
+/** Put stored `user:pass` (percent-encoded as typed) back into a URL in memory only. */
+export function urlWithUserinfo(url: string, credentials: string | undefined): string {
+  const text = url.trim();
+  const value = credentials?.trim() ?? "";
+  if (!text || !value || splitUrlUserinfo(text).userinfo) return text;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(text);
+  if (scheme) return `${scheme[0]}${value}@${text.slice(scheme[0].length)}`;
+  try {
+    const parsed = new URL(text);
+    const colon = value.indexOf(":");
+    parsed.username = colon < 0 ? value : value.slice(0, colon);
+    parsed.password = colon < 0 ? "" : value.slice(colon + 1);
+    return parsed.toString();
+  } catch {
+    return text;
+  }
+}

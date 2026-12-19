@@ -35,7 +35,78 @@ export function matchesFindPattern(path: string, pattern: string, options: Pick<
 
 /** Compile the pattern once, so an invalid regex fails even when no file is searched. */
 export function assertValidPattern(pattern: string, options: Pick<GrepOptions, "regex" | "caseSensitive"> = {}): void {
-  if (options.regex) createLineMatcher(pattern, options);
+  if (!options.regex) return;
+  createLineMatcher(pattern, options);
+  if (unsafeRegexPattern(pattern)) {
+    throw new Error(
+      "Invalid regular expression: nested quantifiers (like (a+)+) can freeze vault search. Simplify the pattern.",
+    );
+  }
+}
+
+/**
+ * A nested-quantifier regex (for example `(a+)+$`) can take exponential time
+ * on one long line, blocking the renderer with no Stop check in between. The
+ * tool refuses it at entry; direct callers get no matches instead of a hang.
+ */
+export function unsafeRegexPattern(pattern: string): boolean {
+  const stack: boolean[] = [false];
+  let inClass = false;
+  let escaped = false;
+  const quantified = (at: number): boolean => {
+    const char = pattern[at];
+    if (char === "*" || char === "+" || char === "?") return true;
+    return char === "{" && /^\{\d+(?:,\d*)?\}/.test(pattern.slice(at));
+  };
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index] ?? "";
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (inClass) {
+      if (char === "]") inClass = false;
+      continue;
+    }
+    if (char === "[") {
+      inClass = true;
+      continue;
+    }
+    if (char === "(") {
+      stack.push(false);
+      if (pattern[index + 1] === "?") {
+        const marker = pattern[index + 2];
+        if (marker === "<" && pattern[index + 3] !== "=" && pattern[index + 3] !== "!") {
+          const end = pattern.indexOf(">", index + 3);
+          index = end >= 0 ? end : index + 2;
+        } else if (marker === "<") {
+          index += 3;
+        } else {
+          index += 2;
+        }
+      }
+      continue;
+    }
+    if (char === ")") {
+      const hadQuantifier = stack.pop() ?? false;
+      if (stack.length === 0) continue;
+      const next = index + 1;
+      // A lazy/possessive marker is punctuation after a quantifier, not a quantifier itself.
+      const groupQuantified = quantified(next);
+      if (hadQuantifier && groupQuantified) return true;
+      if (hadQuantifier || groupQuantified) stack[stack.length - 1] = true;
+      continue;
+    }
+    if (quantified(index)) {
+      // A quantifier following `(` as group syntax is handled above; mark its atom's group.
+      if (stack.length > 0) stack[stack.length - 1] = true;
+    }
+  }
+  return false;
 }
 
 export function grepContent(
@@ -117,6 +188,7 @@ function createLineMatcher(pattern: string, options: GrepOptions): (line: string
       const reason = (error as Error).message.replace(/^Invalid regular expression:\s*/, "");
       throw new Error(`Invalid regular expression: ${reason}`, { cause: error });
     }
+    if (unsafeRegexPattern(pattern)) return () => false;
     return (line) => regex.test(line);
   }
   const needle = options.caseSensitive ? pattern : pattern.toLowerCase();

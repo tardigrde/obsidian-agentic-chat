@@ -38,6 +38,8 @@ export interface ChatLayoutCallbacks {
   isStreaming(): boolean;
   /** Whether the active tab is preparing or running a turn. */
   isTurnInFlight(): boolean;
+  /** Whether Web access is on; off blocks remote images in answers. */
+  isWebEnabled?(): boolean;
   reconcileQueuedInput(value: string, event: UIEvent): void;
 }
 
@@ -145,6 +147,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     loadSubagentTimeline: (artifactId) => callbacks.loadSubagentTimeline(artifactId),
     isSubagentRunning: (childId) => callbacks.isSubagentRunning(childId),
     isStreaming: () => callbacks.isStreaming(),
+    isWebEnabled: () => callbacks.isWebEnabled?.() === true,
   });
   deps.registerDomEvent(messagesEl, "wheel", () => transcript.markUserScrollIntent());
   deps.registerDomEvent(messagesEl, "touchmove", () => transcript.markUserScrollIntent());

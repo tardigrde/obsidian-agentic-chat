@@ -31,7 +31,7 @@ const BEARER_PATTERN = /\bBearer\s+[-A-Za-z0-9._~+/=]{8,}/gi;
 const BASIC_PATTERN = /\bBasic\s+[-A-Za-z0-9+/=]{12,}/gi;
 const PROVIDER_KEY_PATTERN = /\b(?:sk|pk|rk|or)-[A-Za-z0-9._-]{8,}\b/g;
 const ASSIGNMENT_SECRET_PATTERN = new RegExp(
-  `\\b(${SECRET_KEY_SOURCE})\\s*[:=]\\s*(?:"[^"\\r\\n]*"|'[^'\\r\\n]*'|[^&\\s"']+)`,
+  `(["']?)\\b(${SECRET_KEY_SOURCE})\\1\\s*[:=]\\s*(?:"[^"\\r\\n]*"|'[^'\\r\\n]*'|[^&\\s"']+)`,
   "gi",
 );
 const HIGH_ENTROPY_PATTERN = /\b(?=[A-Za-z0-9+/=]{32,}\b)(?=[A-Za-z0-9+/=]*[A-Za-z])(?=[A-Za-z0-9+/=]*\d)[A-Za-z0-9+/]{32,}={0,2}\b/g;
@@ -83,7 +83,7 @@ export function redactText(value: string, options: RedactTextOptions = {}): stri
     .replace(BEARER_PATTERN, `Bearer ${REDACTED_VALUE}`)
     .replace(BASIC_PATTERN, `Basic ${REDACTED_VALUE}`)
     .replace(PROVIDER_KEY_PATTERN, REDACTED_VALUE)
-    .replace(ASSIGNMENT_SECRET_PATTERN, `$1=${REDACTED_VALUE}`);
+    .replace(ASSIGNMENT_SECRET_PATTERN, `$2=${REDACTED_VALUE}`);
   if (options.redactHighEntropy) redacted = redactHighEntropy(redacted);
   return truncateString(redacted, maxLength);
 }

@@ -1,6 +1,6 @@
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { createObsidianFetcher } from "../tools/web-fetch";
+import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
 import { parseModelsPayload, type ParsedModel } from "./model-catalog";
 
@@ -41,6 +41,7 @@ const ON_DEMAND_REFETCH_MS = 5 * 60_000;
 
 let vaultAdapter: DataAdapter | null = null;
 let cacheFilePath: string | null = null;
+const catalogAccess: { fetcher?: () => WebFetcher } = {};
 let inFlightPromise: Promise<PricingCache> | null = null;
 let memoryCache: PricingCache | null = null;
 let lastFetchError: string | null = null;
@@ -70,8 +71,9 @@ export function modelCatalogStatus(): ModelCatalogStatus {
   };
 }
 
-export function initPricingCache(app: App, plugin: Plugin): void {
+export function initPricingCache(app: App, plugin: Plugin, fetcher?: () => WebFetcher): void {
   vaultAdapter = app.vault.adapter;
+  catalogAccess.fetcher = fetcher;
   const pluginDir = plugin.manifest.dir ?? `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
   cacheFilePath = `${pluginDir}/pricing-cache.json`;
   // Warm the in-memory cache and, when the file is missing or stale, kick off a
@@ -166,6 +168,7 @@ export function seedPricingCacheForTests(models: Record<string, CompactModelInfo
 /** Test-only: clear the in-memory catalog cache back to the unknown state. */
 export function clearPricingCacheForTests(): void {
   memoryCache = null;
+  catalogAccess.fetcher = undefined;
   lastFetchError = null;
   lastFetchAttemptAt = 0;
   failedAttempts = 0;
@@ -240,8 +243,9 @@ async function loadCacheIntoMemory(): Promise<void> {
 async function fetchAndStoreCache(): Promise<PricingCache> {
   lastFetchAttemptAt = Date.now();
   try {
+    const fetcher = catalogAccess.fetcher?.() ?? createObsidianFetcher();
     const response = await withTimeout(
-      createObsidianFetcher()({ url: OPENROUTER_MODELS_URL, method: "GET" }),
+      fetcher({ url: OPENROUTER_MODELS_URL, method: "GET" }),
       DEFAULT_TIMEOUT_MS,
     );
     if (response.status < 200 || response.status >= 300) {

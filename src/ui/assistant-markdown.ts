@@ -156,6 +156,22 @@ export function resolveVaultImageResource(app: App, target: string, sourcePath: 
   }
 }
 
+/**
+ * Remove remote image references when Web access is off: the Markdown
+ * renderer would otherwise fetch them from the model's host even though web
+ * tools are disabled. Keeps a visible placeholder; code and vault embeds stay.
+ */
+export function sanitizeRemoteImages(markdown: string): string {
+  const placeholder = "[Image not loaded: Web access is off]";
+  return markdown
+    .replace(/!\[([^\]]*)\]\(\s*<?(?:https?:|data:|blob:|\/\/)[^)]*\)/gi, (_match, alt: string) =>
+      alt.trim() ? `${alt.trim()} ${placeholder}` : placeholder,
+    )
+    .replace(/!\[\[((?:https?:|data:|\/\/)[^\]]+)\]\]/gi, placeholder)
+    .replace(/<img\b[^>]*>/gi, placeholder)
+    .replace(/^\[([^\]]+)\]:\s*(?:https?:|data:|\/\/|blob:)[^\n]*$/gim, "");
+}
+
 /** Rewrite vault-local image references in assistant markdown to resource URLs. */
 export function rewriteAssistantMarkdownImages(app: App, markdown: string, sourcePath: string): string {
   return rewriteMarkdownImages(markdown, (target) => resolveVaultImageResource(app, target, sourcePath));
@@ -166,13 +182,24 @@ export function rewriteAssistantMarkdownImages(app: App, markdown: string, sourc
  * resource URLs and materialize unresolved internal image embeds the renderer
  * left behind (e.g. a `![[pic.png]]` it couldn't resolve with the sourcePath).
  */
-export function fixupRenderedAssistantImages(root: HTMLElement, app: App, sourcePath: string): void {
+export function fixupRenderedAssistantImages(
+  root: HTMLElement,
+  app: App,
+  sourcePath: string,
+  allowRemoteImages = true,
+): void {
   for (const img of Array.from(root.querySelectorAll("img"))) {
     const src = img.getAttribute("src");
     // Vault images already rewritten to resource URLs (the main path).
     if (src?.startsWith("app://")) {
       img.addClass("agentic-chat-image");
       img.setAttribute("loading", "lazy");
+      continue;
+    }
+    if (!allowRemoteImages && src && isExternalImageSrc(src)) {
+      img.removeAttribute("src");
+      img.setAttribute("alt", "Image not loaded: Web access is off");
+      img.setAttribute("data-blocked", "remote-image");
       continue;
     }
     if (!src || isExternalImageSrc(src)) continue;

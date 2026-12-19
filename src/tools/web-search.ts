@@ -74,7 +74,13 @@ async function fetchSearchOnce(
     }, controller.signal);
   } catch (error) {
     if (error instanceof SearchTimeoutError || (controller.signal.aborted && !signal?.aborted)) {
-      throw new Error(`web_search timed out after ${timeoutMs} ms via ${config.provider}.`, { cause: error });
+      // Return a transient status so the shared retry loop retries a GET
+      // timeout (a paid POST lists 408 as non-retryable in its options).
+      return {
+        status: 408,
+        text: `web_search timed out after ${timeoutMs} ms via ${config.provider}.`,
+        headers: {},
+      };
     }
     throw error;
   } finally {
@@ -211,6 +217,9 @@ export function createWebSearchTool(config: WebSearchConfig): AgentTool<typeof S
           }),
         signal,
       );
+      if (response.status === 408 && /timed out/i.test(response.text ?? "")) {
+        throw new Error(response.text);
+      }
       if (response.status === 0) {
         throw new Error(`web_search failed via ${config.provider}: ${response.text || "network error"}.`);
       }

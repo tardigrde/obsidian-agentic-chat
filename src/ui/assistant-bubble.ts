@@ -8,6 +8,7 @@ import {
   isAskUserDetails,
   renderMermaidBlocks,
   rewriteAssistantMarkdownImages,
+  sanitizeRemoteImages,
   sourceChipName,
 } from "./assistant-markdown";
 import type { ActivityLine } from "./activity-line";
@@ -253,7 +254,12 @@ export class AssistantBubble {
     anchor.after(record);
   }
 
-  async finalizeText(markdown: string, app: App, component: Component): Promise<void> {
+  async finalizeText(
+    markdown: string,
+    app: App,
+    component: Component,
+    options: { allowRemoteImages?: boolean } = {},
+  ): Promise<void> {
     // Commit buffered deltas (so streamed reasoning is not lost) before the
     // streamed text is replaced with rendered markdown.
     if (this.flushHandle !== null) {
@@ -266,10 +272,12 @@ export class AssistantBubble {
     this.textEl.removeClass("is-streaming");
     this.textEl.addClass("markdown-rendered");
     this.finalizeChrome();
+    const allowRemoteImages = options.allowRemoteImages === true;
     const sourcePath = assistantImageSourcePath(app);
-    const rewritten = rewriteAssistantMarkdownImages(app, markdown, sourcePath);
+    const safeMarkdown = allowRemoteImages ? markdown : sanitizeRemoteImages(markdown);
+    const rewritten = rewriteAssistantMarkdownImages(app, safeMarkdown, sourcePath);
     await MarkdownRenderer.render(app, rewritten, this.textEl, sourcePath, component);
-    fixupRenderedAssistantImages(this.textEl, app, sourcePath);
+    fixupRenderedAssistantImages(this.textEl, app, sourcePath, allowRemoteImages);
     enhanceCallouts(this.textEl);
     installRenderedLinkHandlers(this.textEl, app, this.actions.onOpenExternalLink);
     await renderMermaidBlocks(this.textEl);

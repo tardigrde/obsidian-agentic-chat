@@ -4,6 +4,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { FALLBACK_LEVELS, mergeCapabilities, type CapabilityAnswer, type CapabilitySource, type ModelCapabilities } from "./capabilities";
 import { gatewayCapabilities, joinUrlPath, rejectedFields, RESPONSES_REASONING_TOKEN, trimTrailingSlashes } from "./capability-store";
 import { findCatalogModel, type CompactModelInfo } from "./pricing-cache";
+import { urlWithUserinfo } from "../utils/url";
 import {
   fetchModelListCatalog,
   listOpenRouterModels,
@@ -30,7 +31,10 @@ export { THINKING_LEVEL_ORDER };
  */
 function responsesReasoningRejected(config: ModelConfig, baseUrl?: string): boolean {
   if (config.provider !== "openai-compatible" || config.openaiCompatibleApiFormat !== "responses") return false;
-  const root = baseUrl ?? normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "responses");
+  const root = baseUrl ?? urlWithUserinfo(
+    normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "responses"),
+    config.openaiCompatibleBaseUrlCredentials,
+  );
   return rejectedFields(config.provider, root, config.modelId, "openai-responses").has(RESPONSES_REASONING_TOKEN);
 }
 
@@ -187,8 +191,12 @@ export interface ModelConfig {
   privacy: PrivacySettings;
   /** Base URL of the local Ollama server (OpenAI-compatible endpoint is `${baseUrl}/v1`). */
   ollamaBaseUrl: string;
+  /** Runtime-only credentials moved out of the Ollama URL. */
+  ollamaBaseUrlCredentials?: string;
   /** Base URL whose `/chat/completions` endpoint follows the OpenAI chat completions API. */
   openaiCompatibleBaseUrl: string;
+  /** Runtime-only credentials moved out of the gateway URL. */
+  openaiCompatibleBaseUrlCredentials?: string;
   /** Wire format of the OpenAI-compatible gateway: Chat Completions or Responses (#587). */
   openaiCompatibleApiFormat: OpenAICompatibleApiFormat;
   /** Context-window override for OpenAI-compatible (0 = auto-detect / unknown). */
@@ -214,13 +222,20 @@ export function modelCapabilities(config: ModelConfig): ModelCapabilities {
     if (override > 0) answers.push({ source: "settings", answer: { contextWindow: override } });
     const gateway = gatewayCapabilities(
       "openai-compatible",
-      normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat),
+      urlWithUserinfo(
+        normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat),
+        config.openaiCompatibleBaseUrlCredentials,
+      ),
       config.modelId,
     );
     if (gateway) answers.push(...answersFrom(gateway));
   }
   if (config.provider === "ollama") {
-    const gateway = gatewayCapabilities("ollama", normalizeBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.modelId);
+    const gateway = gatewayCapabilities(
+      "ollama",
+      urlWithUserinfo(normalizeBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials),
+      config.modelId,
+    );
     if (gateway) answers.push(...answersFrom(gateway));
     return mergeCapabilities(answers);
   }
@@ -324,8 +339,11 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
   }
   const baseUrl =
     config.provider === "ollama"
-      ? `${normalizeBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL)}/v1`
-      : normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat);
+      ? `${urlWithUserinfo(normalizeBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials)}/v1`
+      : urlWithUserinfo(
+          normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat),
+          config.openaiCompatibleBaseUrlCredentials,
+        );
   // A gateway's unknown context (0) turns compaction off; an unknown output
   // cap (0) sends no limit, so the gateway keeps its own default. Ollama
   // keeps its old guesses on both.

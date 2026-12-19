@@ -15,6 +15,7 @@ import {
   normalizeSecretId,
 } from "./secret-ids";
 import { splitProxyUserinfo } from "../network/proxy";
+import { splitUrlUserinfo } from "../utils/url";
 import type { ObservabilitySettings } from "../observability/settings";
 import { type SecretSlot, restorePreservedSettingValues, secretSlotsFrom } from "../settings-engine";
 import { SETTINGS_SPEC } from "../settings-spec";
@@ -127,13 +128,16 @@ export type PersistedMcpServerState = WithoutPlaintext<McpServerState, "authHead
  */
 export type PersistedSettings = WithoutPlaintext<
   AgenticChatSettings,
-  "openrouterApiKey" | "openaiCompatibleApiKey"
+  | "openrouterApiKey"
+  | "openaiCompatibleApiKey"
+  | "ollamaBaseUrlCredentials"
+  | "openaiCompatibleBaseUrlCredentials"
 > & {
   network: WithoutPlaintext<NetworkSettings, "proxyCredentials">;
-  web: WithoutPlaintext<WebSettings, "searchApiKey">;
+  web: WithoutPlaintext<WebSettings, "searchApiKey" | "searxngUrlCredentials">;
   observability: WithoutPlaintext<
     ObservabilitySettings,
-    "langfusePublicKey" | "langfuseSecretKey" | "authHeaderValue" | "proxyCredentials"
+    "langfusePublicKey" | "langfuseSecretKey" | "authHeaderValue" | "proxyCredentials" | "endpointCredentials"
   >;
   mcp: WithoutPlaintext<McpSettings, "proxyCredentials">;
   // Optional: pre-S7 data.json predates client-owned plugin server state.
@@ -149,6 +153,7 @@ export function hydrateSettingsSecrets(settings: AgenticChatSettings, store: Sec
 export function settingsForStorage(settings: AgenticChatSettings, store: SecretStore): PersistedSettings {
   ensureSecretRefs(settings);
   takeProxyUserinfo(settings);
+  takeUrlCredentials(settings);
   // Clone as runtime shape; every plaintext key is deleted below before the
   // PersistedSettings cast at return, so the cast is covered by construction.
   const stored: AgenticChatSettings = cloneSettings(settings);
@@ -176,6 +181,25 @@ function takeProxyUserinfo(settings: AgenticChatSettings): void {
     proxy.proxyUrl = url;
     if (userinfo) proxy.proxyCredentials = userinfo;
     if (!url.trim()) proxy.proxyCredentials = "";
+  }
+}
+
+/** Settings URL fields whose `user:pass@` moves to secret storage like a proxy URL. */
+const URL_CREDENTIAL_FIELDS = [
+  { url: ["ollamaBaseUrl"], credentials: ["ollamaBaseUrlCredentials"] },
+  { url: ["openaiCompatibleBaseUrl"], credentials: ["openaiCompatibleBaseUrlCredentials"] },
+  { url: ["web", "searxngUrl"], credentials: ["web", "searxngUrlCredentials"] },
+  { url: ["observability", "endpoint"], credentials: ["observability", "endpointCredentials"] },
+] as const;
+
+function takeUrlCredentials(settings: AgenticChatSettings): void {
+  for (const field of URL_CREDENTIAL_FIELDS) {
+    const raw = readPath(settings, field.url);
+    if (typeof raw !== "string") continue;
+    const { url, userinfo } = splitUrlUserinfo(raw.trim());
+    writePath(settings, field.url, url);
+    if (userinfo) writePath(settings, field.credentials, userinfo);
+    if (!url.trim()) writePath(settings, field.credentials, "");
   }
 }
 

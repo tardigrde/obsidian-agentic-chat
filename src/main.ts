@@ -35,7 +35,7 @@ import {
 import { ObsidianSessionManager, SessionWriteRegistry } from "./session/session-manager";
 import { initPricingCache } from "./llm/pricing-cache";
 import { configureCapabilityProbe } from "./llm/capability-store";
-import { createProxiedFetcher } from "./mcp/fetcher";
+import { createDynamicProxiedBinaryFetcher, createDynamicProxiedFetcher, createProxiedFetcher } from "./mcp/fetcher";
 import { createObsidianBinaryFetcher, createObsidianFetcher } from "./tools/web-fetch";
 import { createImportBytesFetcher } from "./plugins/import/url-source";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
@@ -77,7 +77,10 @@ export default class AgenticChatPlugin extends Plugin {
     this.app,
     () => this.settings,
     () => this.saveSettings(),
-    () => createImportBytesFetcher(createObsidianBinaryFetcher()),
+    () =>
+      createImportBytesFetcher(
+        createDynamicProxiedBinaryFetcher(() => this.settings.network, createObsidianBinaryFetcher()),
+      ),
   );
 
   async onload(): Promise<void> {
@@ -90,7 +93,9 @@ export default class AgenticChatPlugin extends Plugin {
     } catch (error: unknown) {
       console.warn("Agentic chat: could not sweep interrupted plugin imports", error);
     }
-    initPricingCache(this.app, this);
+    initPricingCache(this.app, this, () =>
+      createDynamicProxiedFetcher(() => this.settings.network, createObsidianFetcher()),
+    );
     // Ask the user's own gateway what the model can do (levels, context), in the background.
     configureCapabilityProbe({
       fetcher: () => (this.settings.network.proxyUrl ? createProxiedFetcher(this.settings.network) : createObsidianFetcher()),
