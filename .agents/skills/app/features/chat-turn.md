@@ -108,6 +108,7 @@ await browser.waitUntil(async () =>
 | Stop then send replaces the turn | `src/ui/chat-view.ts#stopActiveTurn` | `test/e2e/specs/composer-paths.e2e.ts#stops, then sends the draft as a replacement turn` | `covered` |
 | Prompt is blocked when the session changes during preparation | `src/agent/prompt-turn-runtime.ts#async run(run: PromptTurnRun` | `test/unit/agent/agent-service-compaction.test.ts#blocks a prompt when the session changes during turn preparation` | `partial` |
 | Inline `ask_user` card | `src/ui/chat-view.ts#renderAskUserPrompt` | `test/ui/chat-ask-user.test.ts#shows the question and choices, and a choice answers and removes the card` | `covered` |
+| A waiting `ask_user` card survives a tab switch | `src/ui/chat-view.ts#renderAskUserPrompt`; `src/ui/ask-user-prompt.ts#createAskUserPrompt` | `test/ui/p3-session-tabs.test.ts#A02-M9: a waiting ask_user card survives switching tabs` | `covered` |
 | An answered question stays after the text written before it | `src/ui/assistant-bubble.ts#renderAnsweredQuestion` | `test/e2e/specs/chat-transcript.e2e.ts#U3 #15: the question shows after the text written before it` | `covered` |
 | Ctrl/Cmd+Enter sends an ask-user answer | `src/ui/chat-view.ts#renderAskUserPrompt` | `test/ui/chat-ask-user.test.ts#Ctrl+Enter sends a typed answer; an empty answer is not sent` | `covered` |
 | Copy response | `src/ui/assistant-bubble.ts#actionButton` | no committed check | `NONE` |
@@ -116,7 +117,12 @@ await browser.waitUntil(async () =>
 | Retry keeps image attachments | `src/ui/chat-view.ts#retryLast` | `test/unit/chat-ui/chat-view-retry.test.ts#ChatView retry` (unit only) | `partial` |
 | Vault images render inline in replies | `src/ui/assistant-bubble.ts#finalizeText` | `test/ui/chat-render.test.ts#renders vault image embeds in assistant markdown and leaves code untouched` | `covered` |
 | User bubble image thumbnails; click opens the vault image | `src/ui/transcript-view.ts#renderUserMessage` | `test/ui/chat-render.test.ts#shows one openable thumbnail per attached image and does not echo the sent user turn`, `test/ui/chat-render.test.ts#renders a replayed vision block as a data-URL thumbnail` | `covered` |
-| Error banner Retry | `src/ui/assistant-bubble.ts#showError` | `test/ui/chat-view-states.test.ts#streaming -> error -> idle: the error shows once in the bubble with Ask again` (happy-dom) | `partial` |
+| Error banner Retry | `src/ui/assistant-bubble.ts#showError` | `test/ui/chat-view-states.test.ts#streaming -> error -> idle: the error shows once in the bubble with Ask again` (happy-dom); `test/ui/p3-transcript.test.ts#A02-M11: an older error has no Retry button, and the failed turn's Retry carries its message id` | `partial` |
+| Retry is bound to the failed message, not just the newest turn | `src/ui/chat-turn.ts#retryLast`; `src/agent/message-content.ts#isRetryTarget` | `test/ui/p3-transcript.test.ts#A02-M11: an older error has no Retry button, and the failed turn's Retry carries its message id` | `partial` |
+| Automatic compaction backs off after failure or no gain with one notice | `src/agent/conversation-compaction.ts#runAutomatic` | `test/unit/agent/p3-compaction.test.ts#skips later automatic passes after` | `partial` |
+| Summary chunks stay inside the window; an empty or cut-off summary is not committed | `src/agent/compaction-chunks.ts#nextSummaryChunk`; `src/agent/compaction-summary.ts#generateSummaryWithStream` | `test/unit/agent/p3-compaction.test.ts#does not commit when an intermediate chunk returns empty`, `test/unit/agent/p3-compaction.test.ts#does not report ok for a summary stream stopped at length`; `test/unit/agent/hunt-a06-probes.test.ts#A06-M7: no summary chunk exceeds the input budget reserved for prompt plus output` | `partial` |
+| Compaction uses the turn's planned model and retries timed-out summary requests | `src/agent/compaction-runtime.ts#AgentCompactionRuntime` | `test/unit/agent/compaction-runtime.test.ts#A06-M13: summarizer uses the planned model and thinking level for the pass`, `test/unit/agent/p3-compaction.test.ts#retries after a timed-out summary attempt instead of aborting the pass` | `partial` |
+| Compaction count counts every pass | `src/agent/agent-service.ts#getCompactionCount` | `test/unit/agent/p3-compaction.test.ts#counts a second auto-compaction pass` | `partial` |
 | Edit and resend a user turn | `src/ui/chat-turn.ts#editAndResend` | `test/unit/chat-ui/prompt-edit-state.test.ts#starts editing a prompt and restores the original draft on cancel` (state only) | `partial` |
 | Context ring and breakdown tooltip | `src/ui/chat-chrome.ts#syncContextRing` | `test/unit/chat-ui/context-bar.test.ts#is high at 90% and above` (levels); `test/unit/chat-ui/context-breakdown.test.ts#splits the system prompt, tools, and conversation; deferred tools count as 0 tokens` (breakdown) | `partial` |
 | Usage readout | `src/ui/slash/info.ts#showUsage` | no committed check | `NONE` |
@@ -131,6 +137,7 @@ await browser.waitUntil(async () =>
 - The transcript grows across tests. Scope to the latest assistant turn or reset.
 - `ask_user` requires a non-empty answer. The card detaches after it settles.
 - "Ask again" re-runs the last user prompt. "Retry" appears only for failures
-  with no text. A turn with text and an error uses the action row instead.
+  with no text, and only on the latest turn; it carries the failed message's id.
+  A turn with text and an error uses the action row instead.
 - The plugin no longer shows a per-turn usage footer. Usage is in the bottom bar
   and `/usage`.

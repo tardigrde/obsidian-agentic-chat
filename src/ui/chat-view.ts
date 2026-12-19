@@ -37,6 +37,7 @@ import {
   validateModeTransition,
 } from "../agent/modes";
 import { SessionActivationCoordinator, type SessionUiResetOptions } from "./session-activation-coordinator";
+import { createAskUserPrompt } from "./ask-user-prompt";
 import {
   renderActionPanel,
   renderDoctorPanel,
@@ -66,6 +67,7 @@ export class ChatView extends ItemView {
   private chromeOwner?: ChatChrome;
   private turnOwner?: ChatTurn;
   private actionsOwner?: ChatActions;
+  private activationOwner?: SessionActivationCoordinator;
   private tabHeader?: TabHeaderElements;
   // The active note's path: it follows the focused leaf; each tab decides whether it is suppressed.
   private activeNotePath: string | null = null;
@@ -276,9 +278,13 @@ export class ChatView extends ItemView {
       service: () => this.service,
       tabs: () => this.chatTabs,
       switchToTab: (index) => this.switchToTab(index),
-      loadConversation: (load) => this.createSessionActivationCoordinator().loadConversation(load),
+      loadConversation: (load) => this.sessionActivation.loadConversation(load),
       clearQueuedPrompt: () => this.composer.clearQueuedPrompt(),
       clearEmptyState: () => this.clearEmptyState(),
+      afterActiveSessionDeleted: () => {
+        // Partial view harnesses have no pane to repaint.
+        if (this.transcript) this.sessionActivation.afterSessionsCleared();
+      },
       renderErrorMessage: (message) => this.renderErrorMessage(message),
       renderInfoMessage: (title, entries) => this.renderInfoMessage(title, entries),
     }));
@@ -412,7 +418,7 @@ export class ChatView extends ItemView {
   }
 
   private async initializeFreshTab(tab: ChatTab): Promise<void> {
-    await this.createSessionActivationCoordinator().initializeFreshTab(
+    await this.sessionActivation.initializeFreshTab(
       // A new tab is always a fresh session, never a continuation of tab 0's.
       () => tab.service.newSession(),
       (error) => showErrorNotice(`Agentic chat: ${errorMessage(error)}`),
@@ -457,7 +463,7 @@ export class ChatView extends ItemView {
     });
     this.registerDomEvent(this.contentEl, "click", (event) => this.focusComposerOnChromeClick(event));
     this.registerEvent(this.app.workspace.on("file-open", () => this.syncActiveNote()));
-    await this.createSessionActivationCoordinator().initializeActiveSession(
+    await this.sessionActivation.initializeActiveSession(
       () => this.service.initialize(),
       (error) => showErrorNotice(`Agentic chat: ${errorMessage(error)}`),
     );
@@ -538,7 +544,7 @@ export class ChatView extends ItemView {
 
   /** Re-render the transcript + chrome for the active tab (after a switch/close). */
   private renderActiveTab(): void {
-    this.createSessionActivationCoordinator().renderActiveTab();
+    this.sessionActivation.renderActiveTab();
     // Cards that settled while this tab was in the background: show them once.
     for (const card of this.activeTab.unseenApprovals ?? []) this.transcript.mountApproval(card);
     this.activeTab.unseenApprovals = [];
@@ -553,13 +559,15 @@ export class ChatView extends ItemView {
     // coordinator only syncs chrome, so re-render them here or a queued-prompt
     // chip (and context chips) would stay stale/invisible after a tab switch.
     this.renderChips();
+    // A background failure recorded in this tab's service shows on return (A03-M14).
+    this.showServiceError();
   }
 
   private async askUserForTab(tab: ChatTab, request: AskUserRequest, signal?: AbortSignal): Promise<string> {
     const index = this.tabs.indexOf(tab);
     if (index === -1) throw new Error("The chat tab that asked the question is no longer open.");
     if (tab !== this.activeTab) await this.switchToTab(index);
-    return await this.renderAskUserPrompt(request, signal);
+    return await this.renderAskUserPrompt(tab, request, signal);
   }
 
   /**
@@ -616,72 +624,17 @@ export class ChatView extends ItemView {
     }
   }
 
-  private async renderAskUserPrompt(request: AskUserRequest, signal?: AbortSignal): Promise<string> {
+  private async renderAskUserPrompt(tab: ChatTab, request: AskUserRequest, signal?: AbortSignal): Promise<string> {
     this.clearEmptyState();
-    const el = acHook(this.messagesEl.createDiv({ cls: ["agentic-chat-message", "agentic-chat-info", "agentic-chat-ask-user"] }), "ask-user");
-    const details = el.createEl("details", { cls: "agentic-chat-info-details" });
-    details.open = true;
-    details.createEl("summary", { text: "Question from agent" });
-    const body = details.createDiv({ cls: "agentic-chat-info-body" });
-    body.createDiv({ cls: "agentic-chat-ask-question", text: request.question });
-    const answerState = body.createDiv({ cls: "agentic-chat-ask-state", text: "Waiting for your answer." });
-    const controls = body.createDiv({ cls: "agentic-chat-ask-controls" });
-    const choices = request.choices.length ? controls.createDiv({ cls: "agentic-chat-ask-choices" }) : null;
-    const textarea = acHook(controls.createEl("textarea", {
-      cls: "agentic-chat-ask-input",
-      attr: { rows: "3", placeholder: "Type an answer..." },
-    }), "ask-input");
-    const submit = acHook(controls.createEl("button", { cls: ["mod-cta", "agentic-chat-ask-submit"], text: "Send answer" }), "ask-submit");
-
+    const prompt = createAskUserPrompt(this.messagesEl, request, signal, () => this.scrollToBottom({ force: true }));
+    tab.pendingAsk = { el: prompt.el, focus: prompt.focus };
     this.scrollToBottom({ force: true });
-    textarea.focus();
-
-    return await new Promise<string>((resolve, reject) => {
-      let settled = false;
-      const cleanup = () => signal?.removeEventListener("abort", onAbort);
-      const settle = (answer: string) => {
-        const trimmed = answer.trim();
-        if (!trimmed || settled) {
-          textarea.focus();
-          return;
-        }
-        settled = true;
-        cleanup();
-        textarea.disabled = true;
-        submit.disabled = true;
-        controls.addClass("is-answered");
-        answerState.setText(`Answered: ${trimmed}`);
-        el.detach();
-        this.scrollToBottom({ force: true });
-        resolve(trimmed);
-      };
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        textarea.disabled = true;
-        submit.disabled = true;
-        controls.addClass("is-cancelled");
-        answerState.setText("Question cancelled.");
-        reject(new Error("ask_user was cancelled."));
-      };
-
-      if (signal?.aborted) {
-        onAbort();
-        return;
-      }
-      signal?.addEventListener("abort", onAbort, { once: true });
-      for (const choice of request.choices) {
-        choices?.createEl("button", { cls: "agentic-chat-ask-choice", text: choice }).addEventListener("click", () => settle(choice));
-      }
-      submit.addEventListener("click", () => settle(textarea.value));
-      textarea.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-          event.preventDefault();
-          settle(textarea.value);
-        }
-      });
-    });
+    prompt.focus();
+    try {
+      return await prompt.answer;
+    } finally {
+      if (tab.pendingAsk?.el === prompt.el) tab.pendingAsk = undefined;
+    }
   }
 
   /** Close a tab by index, as its `×` does. The e2e specs drive it on the view. */
@@ -704,7 +657,7 @@ export class ChatView extends ItemView {
       callbacks: {
         renderEmptyState: () => this.renderEmptyState(),
         beginEdit: (index, text, el) => this.beginEdit(index, text, el),
-        retryLast: () => void this.retryLast(),
+        retryLast: (messageId?: number) => void this.retryLast(messageId),
         abortSubagentChild: (id) => this.service.abortSubagentChild(id),
         openSubagentReport: (artifactId, title) => {
           const service = this.service;
@@ -894,8 +847,8 @@ export class ChatView extends ItemView {
   }
 
   /** Re-run the conversation's last user turn (inline "Ask again" action). */
-  private async retryLast(): Promise<void> {
-    await this.turn.retryLast();
+  private async retryLast(messageId?: number): Promise<void> {
+    await this.turn.retryLast(messageId);
   }
 
   private async handleSlashCommand(raw: string): Promise<boolean> {
@@ -933,12 +886,16 @@ export class ChatView extends ItemView {
       syncChrome: () => view.syncChrome(),
       setComposerValue: (text) => view.setComposerValue(text),
       createSessionWorkflow: () => view.actions.createSessionWorkflow(),
-      createSessionActivationCoordinator: () => view.createSessionActivationCoordinator(),
+      createSessionActivationCoordinator: () => view.sessionActivation,
       workflowRenderer: () => view.actions.workflowRenderer(),
       clearAllSessions: () => view.actions.clearAllSessions(),
       loadSession: (path) => view.actions.loadSession(path),
       deleteSessionFromList: (path) => view.actions.deleteSessionFromList(path),
     });
+  }
+
+  private get sessionActivation(): SessionActivationCoordinator {
+    this.activationOwner ??= this.createSessionActivationCoordinator(); return this.activationOwner;
   }
 
   private createSessionActivationCoordinator(): SessionActivationCoordinator {
@@ -1038,6 +995,15 @@ export class ChatView extends ItemView {
 
   private renderTranscript(messages: AgentMessage[]): void {
     this.transcript.renderTranscript(messages, this.service.approvalRecords(), this.service.agentProblems());
+    this.mountPendingAsk();
+  }
+
+  /** Put the active tab's waiting ask_user card back after a rebuild. */
+  private mountPendingAsk(): void {
+    const pending = this.activeTab?.pendingAsk;
+    if (!pending || pending.el.isConnected) return;
+    this.messagesEl.appendChild(pending.el);
+    this.scrollToBottom({ force: true });
   }
 
   private renderOutgoingUserMessage(

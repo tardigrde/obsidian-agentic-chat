@@ -18,8 +18,8 @@ YOLO auto-approves most mutating tools until you switch back; a per-tool or MCP 
 
 ## Compaction
 
-Long sessions compact before the context window overflows. `/compact [instructions]` summarizes older turns now; text after the command guides what the summary keeps.
+Long sessions compact before the context window overflows. `/compact [instructions]` summarizes older turns now; text after the command guides what the summary keeps. Token estimates count CJK characters closer to one token each. A summary chunk that is empty or cut off at the token limit is not committed; a failed or no-gain automatic compaction backs off and shows one notice.
 
 The toolbar context ring shows the next-request load (transcript, prompt and skills, tool schemas, reserve); hover or tap for a breakdown. Deferred MCP tools show only as a count, and the numbers are estimates; the last line shows the provider count, when reported.
 
-Compaction keeps artifact references, so the `artifact` tool can reopen exact source snapshots later (`action=read` or `action=search`).
+Compaction keeps artifact references, so the `artifact` tool can reopen exact source snapshots later (`action=read` or `action=search`). After compaction, reading a note again serves its content instead of a pointer to text that was folded away.

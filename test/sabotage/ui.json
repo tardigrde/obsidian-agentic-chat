@@ -215,7 +215,7 @@
     "claim": "NONE",
     "bug": "a tab switch while the request waits drops the Thinking line, so the turn looks dead",
     "path": "src/ui/transcript-view.ts",
-    "old": "else if (!this.activity || messages.at(-1)?.role !== \"assistant\") this.showWaiting();",
+    "old": "else if (!this.activity || messages.at(-1)?.role !== \"assistant\") this.showWaiting(liveSnapshot);",
     "new": "",
     "fix": "rc.2 manual test (W3)"
   },

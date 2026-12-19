@@ -1,7 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import { type App, type Component } from "obsidian";
-import { errorMessage } from "../utils/errors";
 import { lastIndex } from "../utils/last-index";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
@@ -32,11 +31,10 @@ import { attachedPaths } from "../agent/prompt-context";
 import { stoppedChildDetails, unreportedStoppedChildren, type AgentProblem } from "../agent/agent-problems";
 import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
-import { openSystemUrl } from "../platform/system-browser";
+import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
-import { showErrorNotice } from "./notifications";
 
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
@@ -48,7 +46,7 @@ export interface TranscriptViewHost {
   readonly component: Component;
   renderEmptyState(): void;
   beginEdit(index: number, text: string, el: HTMLElement): void;
-  retryLast(): void;
+  retryLast(messageId?: number): void;
   abortSubagentChild(id: string): void;
   openSubagentReport?(artifactId: string, title: string): void;
   loadSubagentTimeline?(artifactId: string): Promise<SubagentTranscriptEntry[]>;
@@ -360,6 +358,9 @@ export class TranscriptView {
    */
   renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>, problems: readonly AgentProblem[] = []): void {
     if (approvals) this.approvalOutcomes = new Map(approvals);
+    const streaming = this.host.isStreaming?.() ?? false;
+    const liveSnapshot = streaming ? this.bubble?.liveSnapshot() : undefined;
+    this.pin.reset();
     this.resetSegments();
     // The DOM is rebuilt, so no earlier local render is pending its message_end.
     // Leaving the count here makes a later externally delivered user message
@@ -371,7 +372,7 @@ export class TranscriptView {
     this.reportSources.clear();
     this.turnUsage = null;
     const toolResults = collectToolResults(messages);
-    const lastPrompt = (this.host.isStreaming?.() ?? false) ? lastIndex(messages, (message) => message.role === "user" && !isSubagentReportMessage(message)) : -1;
+    const lastPrompt = streaming ? lastIndex(messages, (message) => message.role === "user" && !isSubagentReportMessage(message)) : -1;
     const lastAssistant = lastIndex(messages, (message) => message.role === "assistant");
     let rendered = 0;
     this.compactionCard = null;
@@ -409,7 +410,8 @@ export class TranscriptView {
         if (index === lastPrompt) this.resumeClock(message);
         rendered += 1;
       } else if (message.role === "assistant") {
-        this.renderAssistantMessage(message, toolResults, index === lastAssistant);
+        const lastTurn = index === lastAssistant && !messages.slice(index + 1).some((next) => next.role === "user");
+        this.renderAssistantMessage(message, toolResults, lastTurn, index);
         rendered += 1;
       }
     });
@@ -419,8 +421,8 @@ export class TranscriptView {
     for (const segment of this.allSegments) segment.settleOrphanedChildren(isRunning);
     // A turn still in flight (a tab switch mid-run) keeps its activity open,
     // so the live steps that follow land in it.
-    if (!(this.host.isStreaming?.() ?? false)) this.finishTurn();
-    else if (!this.activity || messages.at(-1)?.role !== "assistant") this.showWaiting();
+    if (!streaming) this.finishTurn();
+    else if (!this.activity || messages.at(-1)?.role !== "assistant") this.showWaiting(liveSnapshot);
     this.turnClock = undefined;
     placeSummary();
     if (rendered === 0) this.host.renderEmptyState();
@@ -435,9 +437,11 @@ export class TranscriptView {
   }
 
   /** The turn waits for the model (a tab switch mid-run): mount the bubble its answer lands in. */
-  private showWaiting(): void {
+  private showWaiting(snapshot?: { text: string; reasoning: string }): void {
     this.bubble = this.newBubble();
     this.bubble.beginThinking();
+    if (snapshot?.reasoning) this.bubble.appendReasoning(snapshot.reasoning);
+    if (snapshot?.text) this.bubble.appendText(snapshot.text);
     this.waitingBubble = this.bubble;
   }
 
@@ -445,9 +449,11 @@ export class TranscriptView {
     message: AgentMessage,
     toolResults: Map<string, ToolResultLite>,
     isLast: boolean,
+    retryMessageId: number,
   ): void {
-    if (!this.activity) this.startTurn(false);
+    if (!this.activity) this.startTurn(this.host.isStreaming?.() ?? false);
     const bubble = this.newBubble();
+    bubble.bindRetryMessage(isLast ? retryMessageId : undefined);
     // Mirror the live path: every assistant turn gets its Thinking → Thought
     // status pill (mount eagerly, settle on finalize) so history replay renders
     // identically to the live stream for text-only turns too.
@@ -503,7 +509,7 @@ export class TranscriptView {
     const errorMessage = (message as { errorMessage?: string }).errorMessage;
     if (errorMessage) {
       this.turnError = true;
-      bubble.showError(errorMessage);
+      bubble.showError(errorMessage, { canRetry: options.canRetry });
     }
   }
 
@@ -605,19 +611,11 @@ export class TranscriptView {
     return new AssistantBubble(this.messagesEl, activity, {
       nextSegment: () => this.openSegment(),
       segmentWith: (id) => this.turnSegments.find((segment) => segment.hasStep(id)),
-      onRetry: () => this.host.retryLast(),
-      onOpenExternalLink: (target) => void this.openRenderedExternalLink(target),
+      onRetry: (messageId) => this.host.retryLast(messageId),
+      onOpenExternalLink: (target) => void openRenderedExternalLink(this.host.app, target),
       onOpenNote: (path) => openVaultPath(this.host.app, path),
       onContentChange: () => this.scrollToBottom(),
     });
-  }
-
-  private async openRenderedExternalLink(target: string): Promise<void> {
-    try {
-      await openSystemUrl(target);
-    } catch (error) {
-      showErrorNotice(`Could not open link: ${errorMessage(error)}`);
-    }
   }
 
   ensureBubble(): AssistantBubble {

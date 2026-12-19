@@ -70,8 +70,9 @@ their tabs: `needs-you` beats `error`, which beats `running`, which beats
 - **Overflow.** Tabs that do not fit go into the menu; the active tab stays
   visible. The button reads `+N ▾` with the most urgent dot of the hidden tabs, or
   `⋯` when nothing is hidden. Menu: hidden tabs, Rename current tab, Open from
-  history…, Close current tab. An × on hover or focus and Delete close a tab on
-  desktop; on touch, close is only in the menu.
+  history…, and Close current tab when more than one tab is open. An × on hover
+  or focus and Delete close a tab on desktop; on touch, close is only in the
+  menu.
 - **Keyboard and a11y.** `role="tablist"` with roving tabindex; arrows, Home, and
   End move and activate. The status is in the `aria-label`
   (`Tab 2, Project plan, needs approval`).

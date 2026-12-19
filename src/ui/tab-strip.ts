@@ -388,7 +388,10 @@ export class TabStrip {
     // Next tick: the menu click must finish (and focus settle) before the input takes focus.
     this.iconItem(menu, "pencil", "Rename current tab", () => window.setTimeout(() => this.beginRename(this.activeIndex), 0));
     this.iconItem(menu, "history", "Open from history…", () => this.actions.openHistory());
-    this.iconItem(menu, "x", "Close current tab", () => this.actions.close(this.activeIndex));
+    // Closing the only tab is not a close: it resets the pane, so the menu item is hidden.
+    if (this.tabs.length > 1) {
+      this.iconItem(menu, "x", "Close current tab", () => this.actions.close(this.activeIndex));
+    }
   }
 
   private menuItem(menu: HTMLElement, onClick: () => void): HTMLButtonElement {

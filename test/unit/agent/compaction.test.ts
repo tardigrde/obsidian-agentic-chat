@@ -124,6 +124,20 @@ describe("buildSummaryMessage / isSummaryMessage", () => {
     expect(isSummaryMessage(message)).toBe(true);
   });
 
+  it("A06-M16: recognizes the 0.12-0.24 automatically-worded summary", () => {
+    const legacy = {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Earlier conversation was automatically summarized to save context:\n\n<conversation-summary>\nold context\n</conversation-summary>",
+        },
+      ],
+      timestamp: 1,
+    } as never;
+    expect(isSummaryMessage(legacy)).toBe(true);
+  });
+
   it("does not flag ordinary user messages as summaries", () => {
     expect(isSummaryMessage(user(10))).toBe(false);
     expect(isSummaryMessage(assistant(10))).toBe(false);

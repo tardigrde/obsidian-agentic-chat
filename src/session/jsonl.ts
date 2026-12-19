@@ -6,6 +6,7 @@ import type { ActionAuditEvent } from "../agent/action-audit-types";
 import type { FileCheckpoint } from "../agent/checkpoint-types";
 import type { ChildUsage } from "../agent/usage";
 import { healDanglingToolCalls } from "./dangling-tool-calls";
+import { isSummaryMessage } from "../agent/compaction";
 
 export const CURRENT_SESSION_VERSION = 1;
 
@@ -340,17 +341,7 @@ export function hasSessionHeader(content: string): boolean {
 
 /** True for the synthetic user message a compaction record stores as its summary. */
 export function isCompactionSummary(message: AgentMessage | undefined): boolean {
-  if (!message || message.role !== "user") return false;
-  const content = (message as { content?: unknown }).content;
-  if (!Array.isArray(content)) return false;
-  return content.some(
-    (block) =>
-      typeof block === "object" &&
-      block !== null &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string" &&
-      (block as { text: string }).text.includes("<conversation-summary>"),
-  );
+  return message !== undefined && isSummaryMessage(message);
 }
 
 /**
