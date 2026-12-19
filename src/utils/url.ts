@@ -62,3 +62,10 @@ export function urlWithUserinfo(url: string, credentials: string | undefined): s
     return text;
   }
 }
+
+/** Remove trailing copies of one character without a super-linear regex. */
+export function trimTrailingChar(value: string, char: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === char) end -= 1;
+  return value.slice(0, end);
+}

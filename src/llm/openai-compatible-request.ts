@@ -43,12 +43,7 @@ export function createModelFetch(
         url: typeof input === "string" || input instanceof URL ? input.toString() : input.url,
         method: init?.method === "GET" ? "GET" : "POST",
         headers: headersRecord(init?.headers),
-        body:
-          typeof init?.body === "string"
-            ? options.oneAnswer === false
-              ? init.body
-              : oneAnswerBody(init.body)
-            : undefined,
+        body: requestBody(init?.body, options.oneAnswer),
       },
       init?.signal ?? undefined,
     );
@@ -75,12 +70,17 @@ export function createModelFetch(
   };
 }
 
+function requestBody(body: unknown, oneAnswer: boolean | undefined): string | undefined {
+  if (typeof body !== "string") return undefined;
+  return oneAnswer === false ? body : oneAnswerBody(body);
+}
+
 /** A real SSE body has at least one parseable JSON `data:` event (not only comments or [DONE]). */
 function hasCompletionEvent(text: string): boolean {
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*data:\s*(.*)$/.exec(line);
-    if (!match) continue;
-    const data = (match[1] ?? "").trim();
+    const trimmed = line.trimStart();
+    if (!trimmed.startsWith("data:")) continue;
+    const data = trimmed.slice(5).trim();
     if (!data || data === "[DONE]") continue;
     try {
       const parsed: unknown = JSON.parse(data);

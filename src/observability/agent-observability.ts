@@ -74,8 +74,7 @@ export class AgentObservabilityRuntime {
       });
       // A deny reason is user text or names a path: metadata mode keeps only the decision;
       // other modes use the same short redacted preview in the attribute and status.
-      const reason =
-        trace.settings.payloadMode === "metadata" ? undefined : input.reason ? safePreview(input.reason) : undefined;
+      const reason = trace.settings.payloadMode === "metadata" || !input.reason ? undefined : safePreview(input.reason);
       if (reason) span.attributes["agentic.approval.reason"] = reason;
       this.endSpan(span, { code: input.decision === "denied" ? "error" : "ok", message: reason });
     } catch (error) {

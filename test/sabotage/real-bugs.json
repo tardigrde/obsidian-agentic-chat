@@ -2317,8 +2317,8 @@
     "claim": "NONE",
     "bug": "A redacted-preview trace sends the raw provider error and deny reason in span status (A09-M6).",
     "path": "src/observability/spans.ts",
-    "old": "    const text = payloadMode === \"metadata\" ? undefined : message.errorMessage ? safePreview(message.errorMessage) : undefined;",
-    "new": "    const text = payloadMode === \"metadata\" ? undefined : message.errorMessage;",
+    "old": "    const text = payloadMode === \"metadata\" || !message.errorMessage ? undefined : safePreview(message.errorMessage);",
+    "new": "    const text = payloadMode === \"metadata\" || !message.errorMessage ? undefined : message.errorMessage;",
     "fix": "54559428 (P5)"
   },
   {
@@ -2371,7 +2371,7 @@
     "claim": "NONE",
     "bug": "Stop during a provider retry wait replays the buffered raw provider error instead of stopped (A09-M18).",
     "path": "src/agent/stream-runtime.ts",
-    "old": "      for (const event of buffered.splice(0)) void event;",
+    "old": "      buffered.length = 0;",
     "new": "      for (const event of buffered) outer.push(event as never);",
     "fix": "54559428 (P5)"
   },

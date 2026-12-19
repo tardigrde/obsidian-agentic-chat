@@ -116,16 +116,13 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     }
   }
 
-  const status: DoctorReport["status"] = problems.some((problem) => problem.severity === "error")
-    ? "error"
-    : problems.length > 0
-      ? "warn"
-      : "ok";
+  let status: DoctorReport["status"] = "ok";
+  if (problems.some((problem) => problem.severity === "error")) status = "error";
+  else if (problems.length > 0) status = "warn";
 
   const priceUnknown = input.priceUnknown ?? Boolean(input.capabilities && !input.capabilities.price);
-  const costText = priceUnknown
-    ? "unknown"
-    : formatUsd(input.sessionCostUsd) + (input.subagentCostUsd > 0 ? ` (subagents ${formatUsd(input.subagentCostUsd)})` : "");
+  const subagentCost = input.subagentCostUsd > 0 ? ` (subagents ${formatUsd(input.subagentCostUsd)})` : "";
+  const costText = priceUnknown ? "unknown" : formatUsd(input.sessionCostUsd) + subagentCost;
   const model = d.modelOverride ? `${d.model} (next message only)` : d.model;
   const essentials: Array<[string, string]> = [
     ["Model", `${d.provider} · ${model}`],

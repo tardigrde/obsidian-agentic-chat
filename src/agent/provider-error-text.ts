@@ -21,21 +21,22 @@ function plainProviderMessage(text: string): { prefix: string; message: string }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
   const body = parsed as Record<string, unknown>;
   const error = body.error;
-  const message =
-    typeof body.message === "string"
-      ? body.message
-      : typeof error === "string"
-        ? error
-        : error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string"
-          ? (error as { message: string }).message
-          : undefined;
+  let message: string | undefined;
+  if (typeof body.message === "string") message = body.message;
+  else if (typeof error === "string") message = error;
+  else if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string") {
+    message = (error as { message: string }).message;
+  }
   if (!message || !message.trim()) return undefined;
-  return { prefix: text.slice(0, start).replace(/[:\s]+$/, ""), message: message.trim() };
+  let prefixEnd = start;
+  while (prefixEnd > 0 && /[\s:]/.test(text[prefixEnd - 1] ?? "")) prefixEnd -= 1;
+  return { prefix: text.slice(0, prefixEnd), message: message.trim() };
 }
 
 export function shortProviderError(message: string): string {
   const page = message.search(/<!doctype\b|<html\b/i);
-  let text = page < 0 ? message : `${message.slice(0, page).trimEnd()} (the server sent an HTML page)`;
+  let text = message;
+  if (page >= 0) text = `${message.slice(0, page).trimEnd()} (the server sent an HTML page)`;
   // Provider JSON like {"error":{"message":"..."}} becomes its plain message
   // (C-failure-paths-7); the status prefix stays so the classifier and user
   // keep the HTTP context.

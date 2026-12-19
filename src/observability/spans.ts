@@ -137,7 +137,7 @@ function usageDetails(usage: Usage): Record<string, number> {
 export function statusForAssistant(message: AgentMessage, payloadMode: ObservabilityPayloadMode): OtlpSpan["status"] {
   if (message.role !== "assistant") return { code: "unset" };
   if (message.stopReason === "error" || message.stopReason === "aborted") {
-    const text = payloadMode === "metadata" ? undefined : message.errorMessage ? safePreview(message.errorMessage) : undefined;
+    const text = payloadMode === "metadata" || !message.errorMessage ? undefined : safePreview(message.errorMessage);
     return { code: "error", message: text ?? message.stopReason };
   }
   return { code: "ok" };

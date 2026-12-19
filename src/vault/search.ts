@@ -50,63 +50,73 @@ export function assertValidPattern(pattern: string, options: Pick<GrepOptions, "
  * tool refuses it at entry; direct callers get no matches instead of a hang.
  */
 export function unsafeRegexPattern(pattern: string): boolean {
-  const stack: boolean[] = [false];
-  let inClass = false;
-  let escaped = false;
-  const quantified = (at: number): boolean => {
-    const char = pattern[at];
-    if (char === "*" || char === "+" || char === "?") return true;
-    return char === "{" && /^\{\d+(?:,\d*)?\}/.test(pattern.slice(at));
-  };
-  for (let index = 0; index < pattern.length; index += 1) {
-    const char = pattern[index] ?? "";
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (char === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (inClass) {
-      if (char === "]") inClass = false;
-      continue;
-    }
-    if (char === "[") {
-      inClass = true;
-      continue;
-    }
-    if (char === "(") {
-      stack.push(false);
-      if (pattern[index + 1] === "?") {
-        const marker = pattern[index + 2];
-        if (marker === "<" && pattern[index + 3] !== "=" && pattern[index + 3] !== "!") {
-          const end = pattern.indexOf(">", index + 3);
-          index = end >= 0 ? end : index + 2;
-        } else if (marker === "<") {
-          index += 3;
-        } else {
-          index += 2;
-        }
-      }
-      continue;
-    }
-    if (char === ")") {
-      const hadQuantifier = stack.pop() ?? false;
-      if (stack.length === 0) continue;
-      const next = index + 1;
-      // A lazy/possessive marker is punctuation after a quantifier, not a quantifier itself.
-      const groupQuantified = quantified(next);
-      if (hadQuantifier && groupQuantified) return true;
-      if (hadQuantifier || groupQuantified) stack[stack.length - 1] = true;
-      continue;
-    }
-    if (quantified(index)) {
-      // A quantifier following `(` as group syntax is handled above; mark its atom's group.
-      if (stack.length > 0) stack[stack.length - 1] = true;
-    }
+  const state = { stack: [false], inClass: false, escaped: false };
+  let index = 0;
+  while (index < pattern.length) {
+    const next = scanRegexChar(pattern, index, state);
+    if (next < 0) return true;
+    index = next;
   }
   return false;
+}
+
+interface RegexScanState {
+  stack: boolean[];
+  inClass: boolean;
+  escaped: boolean;
+}
+
+function scanRegexChar(pattern: string, index: number, state: RegexScanState): number {
+  const char = pattern[index] ?? "";
+  if (state.escaped) {
+    state.escaped = false;
+    return index + 1;
+  }
+  if (char === "\\") {
+    state.escaped = true;
+    return index + 1;
+  }
+  if (state.inClass) {
+    if (char === "]") state.inClass = false;
+    return index + 1;
+  }
+  if (char === "[") {
+    state.inClass = true;
+    return index + 1;
+  }
+  if (char === "(") return openRegexGroup(pattern, index, state.stack);
+  if (char === ")") return closeRegexGroup(pattern, index, state.stack);
+  if (isRegexQuantifier(pattern, index) && state.stack.length > 0) state.stack[state.stack.length - 1] = true;
+  return index + 1;
+}
+
+function isRegexQuantifier(pattern: string, at: number): boolean {
+  const char = pattern[at];
+  if (char === "*" || char === "+" || char === "?") return true;
+  if (char !== "{") return false;
+  const match = /^\{\d+(?:,\d*)?\}/.exec(pattern.slice(at));
+  return match !== null;
+}
+
+function openRegexGroup(pattern: string, start: number, stack: boolean[]): number {
+  stack.push(false);
+  if (pattern[start + 1] !== "?") return start + 1;
+  const marker = pattern[start + 2];
+  const after = start + 3;
+  if (marker === "<" && pattern[start + 3] !== "=" && pattern[start + 3] !== "!") {
+    const end = pattern.indexOf(">", start + 3);
+    return end >= 0 ? end + 1 : start + 3;
+  }
+  return marker === "<" ? after + 1 : after;
+}
+
+function closeRegexGroup(pattern: string, index: number, stack: boolean[]): number {
+  const hadQuantifier = stack.pop() ?? false;
+  if (stack.length === 0) return index + 1;
+  const groupQuantified = isRegexQuantifier(pattern, index + 1);
+  if (hadQuantifier && groupQuantified) return -1;
+  if (hadQuantifier || groupQuantified) stack[stack.length - 1] = true;
+  return index + 1;
 }
 
 export function grepContent(

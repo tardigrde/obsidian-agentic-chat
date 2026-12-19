@@ -4,6 +4,7 @@
  */
 
 import { canonicalHost } from "../utils/host-policy";
+import { trimTrailingChar } from "../utils/url";
 
 /**
  * Normalize a user-entered allowlist to a canonical comma-separated list.
@@ -39,7 +40,7 @@ export function isHostAllowedByAllowlist(hostname: string, allowlist: string): b
   const host = canonicalHost(hostname);
   const patterns = allowlist
     .split(/[,\s]+/)
-    .map((p) => p.trim().toLowerCase().replace(/\.+$/, ""))
+    .map((p) => trimTrailingChar(p.trim().toLowerCase(), "."))
     .filter(Boolean);
   for (const pattern of patterns) {
     if (hostMatchesPattern(host, pattern)) return true;

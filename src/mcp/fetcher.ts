@@ -3,6 +3,7 @@ import { optionalNodeRequire } from "../platform/node-runtime";
 import { createObsidianBinaryFetcher, createObsidianFetcher } from "../tools/web-fetch";
 import { proxyConnectionUrl, type ProxySettings } from "../network/proxy";
 import { canonicalHost } from "../utils/host-policy";
+import { trimTrailingChar } from "../utils/url";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
 import { errorMessage } from "../utils/errors";
 import { decodeUserinfoPart } from "../utils/async";
@@ -422,7 +423,7 @@ function matchesNoProxy(url: URL, noProxy: string): boolean {
   const host = canonicalHost(url.hostname);
   const hostPort = `${host}:${url.port || DEFAULT_HTTPS_PORT}`;
   for (const raw of noProxy.split(/[,\s]+/)) {
-    const pattern = raw.trim().toLowerCase().replace(/\.+$/, "");
+    const pattern = trimTrailingChar(raw.trim().toLowerCase(), ".");
     if (!pattern) continue;
     if (pattern === "*") return true;
     if (pattern === host || pattern === hostPort) return true;

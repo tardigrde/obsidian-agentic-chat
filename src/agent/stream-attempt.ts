@@ -58,9 +58,19 @@ export function hasUsableContent(message: AssistantMessage): boolean {
 export function timeoutAbortAsTransient(classified: ClassifiedError, signal?: AbortSignal): ClassifiedError {
   if (classified.class !== "aborted" || signal?.aborted) return classified;
   if (!/timed out|timeout|connection/i.test(classified.message)) return classified;
-  const message = classified.message
-    .replace(/\s*:?\s*Aborted\.?\s*$/i, "")
-    .replace(/[.:\s]+$/u, ".")
-    .trim();
+  let message = classified.message;
+  let end = message.length;
+  while (end > 0 && isSpace(message[end - 1] ?? "")) end -= 1;
+  if (end > 0 && message[end - 1] === ".") end -= 1;
+  if (message.slice(Math.max(0, end - 7), end).toLowerCase() === "aborted") end -= 7;
+  while (end > 0 && (message[end - 1] === ":" || isSpace(message[end - 1] ?? ""))) end -= 1;
+  message = message.slice(0, end);
+  end = message.length;
+  while (end > 0 && (message[end - 1] === "." || message[end - 1] === ":" || isSpace(message[end - 1] ?? ""))) end -= 1;
+  message = `${message.slice(0, end).trim()}.`;
   return { ...classified, class: "transient", retryable: true, message };
+}
+
+function isSpace(char: string): boolean {
+  return char === " " || char === "\t" || char === "\n" || char === "\r";
 }

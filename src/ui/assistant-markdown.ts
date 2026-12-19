@@ -188,40 +188,43 @@ export function fixupRenderedAssistantImages(
   sourcePath: string,
   allowRemoteImages = true,
 ): void {
-  for (const img of Array.from(root.querySelectorAll("img"))) {
-    const src = img.getAttribute("src");
-    // Vault images already rewritten to resource URLs (the main path).
-    if (src?.startsWith("app://")) {
-      img.addClass("agentic-chat-image");
-      img.setAttribute("loading", "lazy");
-      continue;
-    }
-    if (!allowRemoteImages && src && isExternalImageSrc(src)) {
-      img.removeAttribute("src");
-      img.setAttribute("alt", "Image not loaded: Web access is off");
-      img.setAttribute("data-blocked", "remote-image");
-      continue;
-    }
-    if (!src || isExternalImageSrc(src)) continue;
-    const resolved = resolveVaultImageResource(app, src, sourcePath);
-    if (resolved) {
-      img.setAttribute("src", resolved);
-      img.addClass("agentic-chat-image");
-      img.setAttribute("loading", "lazy");
-    }
+  for (const img of Array.from(root.querySelectorAll<HTMLElement>("img"))) fixupOneImage(img, app, sourcePath, allowRemoteImages);
+  for (const embed of Array.from(root.querySelectorAll<HTMLElement>(".internal-embed"))) fixupOneEmbed(embed, app, sourcePath);
+}
+
+function fixupOneImage(img: HTMLElement, app: App, sourcePath: string, allowRemoteImages: boolean): void {
+  const src = img.getAttribute("src");
+  if (src?.startsWith("app://")) return markVaultImage(img);
+  if (!allowRemoteImages && src && isExternalImageSrc(src)) {
+    img.removeAttribute("src");
+    img.setAttribute("alt", "Image not loaded: Web access is off");
+    img.setAttribute("data-blocked", "remote-image");
+    return;
   }
-  for (const embed of Array.from(root.querySelectorAll(".internal-embed"))) {
-    if (embed.querySelector("img")) continue;
-    const src = embed.getAttribute("src") ?? "";
-    if (!src || !isImagePath(stripImageQueryFragment(src))) continue;
-    const resolved = resolveVaultImageResource(app, src, sourcePath);
-    if (!resolved) continue;
-    embed.empty();
-    embed.removeClass("is-unresolved");
-    embed.addClass("image-embed");
-    const img = embed.createEl("img", { attr: { src: resolved, alt: imageBasename(src), loading: "lazy" } });
-    img.addClass("agentic-chat-image");
+  if (!src || isExternalImageSrc(src)) return;
+  const resolved = resolveVaultImageResource(app, src, sourcePath);
+  if (resolved) {
+    img.setAttribute("src", resolved);
+    markVaultImage(img);
   }
+}
+
+function markVaultImage(img: HTMLElement): void {
+  img.addClass("agentic-chat-image");
+  img.setAttribute("loading", "lazy");
+}
+
+function fixupOneEmbed(embed: HTMLElement, app: App, sourcePath: string): void {
+  if (embed.querySelector("img")) return;
+  const src = embed.getAttribute("src") ?? "";
+  if (!src || !isImagePath(stripImageQueryFragment(src))) return;
+  const resolved = resolveVaultImageResource(app, src, sourcePath);
+  if (!resolved) return;
+  embed.empty();
+  embed.removeClass("is-unresolved");
+  embed.addClass("image-embed");
+  const img = embed.createEl("img", { attr: { src: resolved, alt: imageBasename(src), loading: "lazy" } });
+  img.addClass("agentic-chat-image");
 }
 
 export function enhanceCallouts(root: HTMLElement): void {

@@ -2,7 +2,7 @@ import type { DataAdapter } from "obsidian";
 import type { WebFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
 import { isRecord } from "../utils/records";
-import { splitUrlUserinfo } from "../utils/url";
+import { splitUrlUserinfo, trimTrailingChar } from "../utils/url";
 import {
   mergeCapabilities,
   parseLiteLLMModelGroup,
@@ -112,7 +112,7 @@ function isExpired(entry: Entry): boolean {
 
 function cacheKey(provider: string, baseUrl: string, modelId: string): string {
   // Never persist URL credentials in the capability cache key.
-  return `${provider}|${splitUrlUserinfo(baseUrl).url.replace(/\/+$/, "")}|${modelId}`;
+  return `${provider}|${trimTrailingChar(splitUrlUserinfo(baseUrl).url, "/")}|${modelId}`;
 }
 
 function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: string): void {

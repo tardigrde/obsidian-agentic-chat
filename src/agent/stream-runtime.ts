@@ -469,7 +469,7 @@ export class AgentStreamRuntime {
     } catch {
       // Stop during the wait: do not replay the buffered provider error; end
       // as the user's stop (A09-M18).
-      for (const event of buffered.splice(0)) void event;
+      buffered.length = 0;
       this.pushStreamError(outer, model, "aborted", "aborted");
       return false;
     }
