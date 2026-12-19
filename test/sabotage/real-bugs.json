@@ -2399,7 +2399,7 @@
     "fix": "69faa313 (P3)",
     "bug": "User text that quotes <conversation-summary> is treated as a real compaction summary (A06-M16).",
     "path": "src/agent/compaction.ts",
-    "old": "      value.text.endsWith(SUMMARY_SUFFIX) &&\n      (value.text.startsWith(SUMMARY_PREFIX) || value.text.startsWith(LEGACY_SUMMARY_PREFIX))",
+    "old": "      value.text.endsWith(SUMMARY_SUFFIX) &&\n      (value.text.startsWith(SUMMARY_PREFIX) ||\n        value.text.startsWith(LEGACY_AUTO_SUMMARY_PREFIX) ||\n        value.text.startsWith(LEGACY_SUMMARY_PREFIX))",
     "new": "      value.text.includes(LEGACY_SUMMARY_PREFIX)"
   },
   {
