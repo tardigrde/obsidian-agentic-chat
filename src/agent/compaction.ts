@@ -54,6 +54,10 @@ export interface CompactedChildRun {
 const CJK_CHARS = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/gu;
 const CJK_WEIGHT = 1 - 1 / 3.5;
 
+function textField(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 /** CJK characters carry about one token each, not the Latin 3.5 chars/token (A06-M10). */
 function estimateMessageUsage(message: AgentMessage): number {
   const base = estimateMessageTokens(message);
@@ -63,8 +67,9 @@ function estimateMessageUsage(message: AgentMessage): number {
     text = content
       .map((block) => {
         const item = block as { type?: unknown; text?: unknown; thinking?: unknown; name?: unknown; arguments?: unknown };
-        if (item.type === "text" || item.type === "thinking") return String(item.text ?? item.thinking ?? "");
-        if (item.type === "toolCall") return `${String(item.name ?? "")}${JSON.stringify(item.arguments ?? {})}`;
+        if (item.type === "text") return textField(item.text);
+        if (item.type === "thinking") return textField(item.thinking);
+        if (item.type === "toolCall") return `${textField(item.name)}${JSON.stringify(item.arguments ?? {})}`;
         return "";
       })
       .join("\n");

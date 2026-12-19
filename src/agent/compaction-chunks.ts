@@ -39,13 +39,13 @@ export function nextSummaryChunk(queue: AgentMessage[], maxTokens: number): Agen
   const chunk: AgentMessage[] = [];
   let tokens = 0;
   while (queue.length > 0) {
-    let next = queue[0]!;
+    let next = queue[0];
     let nextTokens = estimateContextUsage([next]);
     if (nextTokens > maxTokens) {
       const parts = splitSummaryMessage(next, maxTokens);
       queue.shift();
       queue.unshift(...parts);
-      next = queue[0]!;
+      next = queue[0];
       nextTokens = estimateContextUsage([next]);
     }
     if (chunk.length > 0 && tokens + nextTokens > maxTokens) break;
@@ -79,15 +79,19 @@ function splitSummaryMessage(message: AgentMessage, maxTokens: number): AgentMes
 }
 
 function slicedMessage(message: AgentMessage, text: string): AgentMessage {
-  return { ...message, content: [textContent(text)] } as AgentMessage;
+  return { ...message, content: [textContent(text)] };
 }
 
 function blockText(block: unknown): string {
   if (typeof block !== "object" || block === null) return "";
   const value = block as { type?: unknown; text?: unknown; thinking?: unknown; name?: unknown; arguments?: unknown };
-  if (value.type === "text") return String(value.text ?? "");
-  if (value.type === "thinking") return String(value.thinking ?? "");
-  if (value.type === "toolCall") return `${String(value.name ?? "")}(${JSON.stringify(value.arguments ?? {})})`;
+  if (value.type === "text") return textField(value.text);
+  if (value.type === "thinking") return textField(value.thinking);
+  if (value.type === "toolCall") return `${textField(value.name)}(${JSON.stringify(value.arguments ?? {})})`;
   if (value.type === "image") return "[image]";
   return "";
+}
+
+function textField(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }
