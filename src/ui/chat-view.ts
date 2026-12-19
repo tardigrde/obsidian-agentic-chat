@@ -207,7 +207,7 @@ export class ChatView extends ItemView {
       inputEl: () => this.inputEl,
       menu: () => this.menu,
       chipsEl: () => this.chipsEl,
-      statusEl: () => this.statusEl,
+      statusEl: () => this.statusEl, isPreparing: () => this.turn.isPreparing(),
       activeNotePath: () => this.activeNotePath,
       setActiveNotePath: (path) => {
         this.activeNotePath = path;

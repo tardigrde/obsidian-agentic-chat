@@ -2057,8 +2057,8 @@
     "fix": "281c83e7",
     "bug": "clicking a sent message while the model streams gives no reason why editing does nothing (A01-M34)",
     "path": "src/ui/composer-controller.ts",
-    "old": "    if (service.isStreaming() || service.isTurnInFlight?.()) {\n      this.deps.statusEl().setText(\"Wait for the current turn to finish before editing.\");\n      return;\n    }",
-    "new": "    if (service.isStreaming() || service.isTurnInFlight?.()) return;"
+    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) {\n      this.deps.statusEl().setText(\"Wait for the current turn to finish before editing.\");\n      return;\n    }",
+    "new": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) return;"
   },
   {
     "id": "P2-override-token-capture",

@@ -71,6 +71,8 @@ export class ChatTurn {
    */
   private readonly prep = new WeakMap<object, { owner: symbol | null; stops: number }>();
 
+  isPreparing(): boolean { return this.prepOf(this.deps.state()).owner !== null; }
+
   private prepOf(state: object): { owner: symbol | null; stops: number } {
     let entry = this.prep.get(state);
     if (!entry) {

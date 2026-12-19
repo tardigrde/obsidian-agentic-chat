@@ -43,6 +43,7 @@ export interface ChatComposerDeps {
   app: App;
   service: () => AgentService;
   state: () => ChatTabWorkingState;
+  isPreparing: () => boolean;
   inputEl: () => HTMLTextAreaElement;
   menu: () => AutocompleteMenu;
   chipsEl: () => HTMLElement;
@@ -178,7 +179,7 @@ export class ChatComposer {
   /** Load a sent prompt back into the composer for rewriting. */
   beginEdit(index: number, displayText: string, el: HTMLElement): void {
     const service = this.deps.service();
-    if (service.isStreaming() || service.isTurnInFlight?.()) {
+    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) {
       this.deps.statusEl().setText("Wait for the current turn to finish before editing.");
       return;
     }

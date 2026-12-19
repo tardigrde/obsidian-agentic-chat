@@ -80,6 +80,26 @@ describe("P2 composer and live edit", () => {
     expect(labels()).not.toContain("Notes/One.md");
   });
 
+  it("A01-M34: clicking a sent bubble while a new send still prepares says to wait", async () => {
+    await mount([replayTextTurn("answer one"), replayTextTurn("answer two")]);
+    await ui!.send("first");
+    await ui!.idle();
+    const service = (ui!.view as unknown as { service: { initialize: () => Promise<void> } }).service;
+    const original = service.initialize.bind(service);
+    let release!: () => void;
+    service.initialize = () => new Promise<void>((resolve) => { release = resolve; });
+    await ui!.send("second");
+    await settle();
+    const bubble = ui!.$('[data-ac="user-message"]') as HTMLElement;
+    bubble.click();
+    await settle();
+    expect(ui!.$('[data-ac="status"]')?.textContent ?? "").toContain("Wait for the current turn to finish");
+    expect(ui!.$<HTMLTextAreaElement>('[data-ac="composer-input"]')!.value).toBe("");
+    release();
+    service.initialize = original;
+    await ui!.idle();
+  });
+
   it("A06-M11: editing a sent selection restores only the selection, never the whole note", async () => {
     await mount([replayTextTurn("answer"), replayTextTurn("answer two")]);
     await seedFile(ui!.app, "Notes/Secret.md", "TOP SECRET LINE 1\nvisible selection line\nTOP SECRET LINE 3");
