@@ -79,4 +79,22 @@ describe("P2 composer and live edit", () => {
     expect(JSON.stringify(edited)).toContain("UNIQUE RESTORED BODY");
     expect(labels()).not.toContain("Notes/One.md");
   });
+
+  it("A06-M11: editing a sent selection restores only the selection, never the whole note", async () => {
+    await mount([replayTextTurn("answer"), replayTextTurn("answer two")]);
+    await seedFile(ui!.app, "Notes/Secret.md", "TOP SECRET LINE 1\nvisible selection line\nTOP SECRET LINE 3");
+    ui!.view.attachSelectionFromMenu("visible selection line", "Notes/Secret.md", { from: 2, to: 2 });
+    await ui!.send("read it");
+    await ui!.idle();
+    const bubble = ui!.$('[data-ac="user-message"]') as HTMLElement | null;
+    expect(bubble).not.toBeNull();
+    bubble!.click();
+    await settle();
+    await ui!.send("read it again");
+    await ui!.idle();
+    const service = (ui!.view as unknown as { service: { getMessages(): unknown[] } }).service;
+    const edited = service.getMessages().find((message) => JSON.stringify(message).includes("read it again"));
+    expect(JSON.stringify(edited)).toContain("visible selection line");
+    expect(JSON.stringify(edited)).not.toContain("TOP SECRET LINE 1");
+  });
 });

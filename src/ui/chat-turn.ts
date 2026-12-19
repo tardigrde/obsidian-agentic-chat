@@ -308,7 +308,7 @@ export class ChatTurn {
       // A Stop pressed while this was preparing cancels it: the text goes back to the composer.
       if (prep.stops !== stopsBefore) return;
       // Chips are send-only: they leave the composer once the model run takes them.
-      const sent = (): void => {
+      const sent = (waitingReports = 0): void => {
         // From here the service's own in-flight flag guards the next send.
         if (owner && prep.owner === owner) prep.owner = null;
         // The bubble renders only on acceptance (#579): a blocked send (no key, spend cap,
@@ -316,7 +316,7 @@ export class ChatTurn {
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
         // Render before marking acceptance: a render failure leaves the send unaccepted, so the
         // text restores in the finally below instead of vanishing with a turn that never ran.
-        if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);
+        if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);
         // The retry snapshot is what was really sent, so only an accepted send records it, and only
         // after the render above: a send that restores its text must not leave a snapshot behind.
         tab.state.lastSentPrompt = prepared.prompt;
@@ -427,8 +427,8 @@ export class ChatTurn {
     // on acceptance, like a blocked send (#579): a refused retry leaves no bubble or counter slot.
     // The repin still follows the retry attempt, as the scroll did when the bubble rendered here.
     this.deps.scrollToBottom({ force: true });
-    await service.sendPrompt(prompt, images, sessionToken, () => {
-      if (this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(display, [], images, service.getMessages().length);
+    await service.sendPrompt(prompt, images, sessionToken, (waitingReports = 0) => {
+      if (this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(display, [], images, service.getMessages().length + waitingReports);
     });
     if (!this.deps.isLiveTab(tab)) return;
     this.deps.showServiceError();

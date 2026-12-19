@@ -648,8 +648,8 @@ export class AgentService {
     return this.promptTurns.blockReason();
   }
 
-  /** `onAccepted` runs only when the turn really starts, not when it is blocked. */
-  async sendPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: () => void): Promise<void> {
+  /** `onAccepted` runs only when the turn really starts, not when it is blocked; its argument is the count of waiting reports prepended. */
+  async sendPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: (waitingReports?: number) => void): Promise<void> {
     const trimmed = prompt.trim();
     if (!trimmed) return;
     const attached = images && images.length > 0 ? images : undefined;
@@ -657,7 +657,7 @@ export class AgentService {
     await this.runPrompt((agent, waiting) => {
       // Reports that waited (a Stop drained them) go ahead of the user's message.
       this.reports.resume();
-      onAccepted?.();
+      onAccepted?.(waiting.length);
       return waiting.length > 0
         ? agent.prompt([...waiting, createUserMessage(trimmed, attached)])
         : agent.prompt(trimmed, attached);
@@ -698,7 +698,7 @@ export class AgentService {
    * current model turn, or the run ends and takeUndeliveredSteers returns it.
    * When the agent is idle, the same call sends the text as a normal prompt.
    */
-  async steerPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: () => void): Promise<void> {
+  async steerPrompt(prompt: string, images?: ImageContent[], expectedSessionToken?: number, onAccepted?: (waitingReports?: number) => void): Promise<void> {
     const text = normalizeSteeringText(prompt);
     if (!text) return;
     await this.initialize();

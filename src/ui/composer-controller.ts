@@ -29,8 +29,8 @@ import { parseDroppedVaultPath } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
-import { attachedPaths } from "../agent/prompt-context";
 import { messageText } from "../agent/message-content";
+import { restoreTurnAttachments } from "./edit-attachments";
 import { autoGrow } from "./chat-layout";
 import { showNotice } from "./notifications";
 
@@ -202,8 +202,7 @@ export class ChatComposer {
     // Editing a turn restores the attachments that went with it as chips.
     const message = service.getMessages()[index];
     if (message) {
-      for (const { path, folder } of attachedPaths(messageText(message))) {
-        const entry = folder ? `${FOLDER_PREFIX}${path}` : path;
+      for (const entry of restoreTurnAttachments(messageText(message))) {
         const key = contextAttachmentKey(entry);
         this.editAttachmentKeys.add(key);
         if (!state.attachments.some((existing) => contextAttachmentKey(existing) === key)) {

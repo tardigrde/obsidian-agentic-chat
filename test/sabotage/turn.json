@@ -132,8 +132,8 @@
     "claim": "NONE",
     "bug": "A send whose render fails restores its text but leaves a snapshot, so Ask again re-runs a send that never ran.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);\n        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n",
-    "new": "        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);\n"
+    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);\n        // The retry snapshot is what was really sent, so only an accepted send records it, and only\n        // after the render above: a send that restores its text must not leave a snapshot behind.\n        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n",
+    "new": "        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);\n"
   },
   {
     "id": "TURN-edit-render-fails-loses-text",

@@ -24,6 +24,7 @@ interface Opts {
   live?: boolean;
   /** The active note the context preamble names, so the sent prompt differs from the typed text. */
   activeNote?: string | null;
+  waitingReports?: number;
 }
 
 function harness(opts: Opts = {}) {
@@ -48,7 +49,7 @@ function harness(opts: Opts = {}) {
     queuedUserTexts: () => [],
     isPathIgnored: () => false,
     supportsImages: () => false,
-    sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as (() => void) | undefined)?.(); }),
+    sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as ((n?: number) => void) | undefined)?.(opts.waitingReports); }),
     steerPrompt: vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
     promptBlockReason: opts.blockReason ?? (() => undefined),
@@ -494,6 +495,18 @@ describe("P2: retry feedback and live edit index", () => {
     const h = harness({ messages: [userMessage("Q")] });
     await h.turn.retryLast();
     expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("Q", [], [], 1);
+  });
+
+  it("A01-M24: waiting reports prepended ahead of a send offset the live edit index", async () => {
+    const h = harness({ messages: [userMessage("older")], waitingReports: 2 });
+    await h.turn.sendPrompt("hello");
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("hello", expect.anything(), expect.anything(), 3);
+  });
+
+  it("A01-M24: waiting reports prepended ahead of a retry offset the retry edit index", async () => {
+    const h = harness({ messages: [userMessage("Q")], waitingReports: 1 });
+    await h.turn.retryLast();
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("Q", [], [], 2);
   });
 });
 

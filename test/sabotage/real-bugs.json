@@ -2003,8 +2003,8 @@
     "fix": "281c83e7",
     "bug": "a just-sent message has no edit index, so clicking it does nothing until a redraw (A01-M24)",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);",
-    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);"
+    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);",
+    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);"
   },
   {
     "id": "P2-queued-chip-recall",
@@ -2048,8 +2048,8 @@
     "fix": "281c83e7",
     "bug": "a blocked sendPrompt resumes waiting subagent reports before the turn is accepted (D7)",
     "path": "src/agent/agent-service.ts",
-    "old": "    this.noticePriceUnknownCaps();\n    await this.runPrompt((agent, waiting) => {\n      // Reports that waited (a Stop drained them) go ahead of the user's message.\n      this.reports.resume();\n      onAccepted?.();",
-    "new": "    this.noticePriceUnknownCaps();\n    this.reports.resume();\n    await this.runPrompt((agent, waiting) => {\n      // Reports that waited (a Stop drained them) go ahead of the user's message.\n      onAccepted?.();"
+    "old": "    this.noticePriceUnknownCaps();\n    await this.runPrompt((agent, waiting) => {\n      // Reports that waited (a Stop drained them) go ahead of the user's message.\n      this.reports.resume();\n      onAccepted?.(waiting.length);",
+    "new": "    this.noticePriceUnknownCaps();\n    this.reports.resume();\n    await this.runPrompt((agent, waiting) => {\n      // Reports that waited (a Stop drained them) go ahead of the user's message.\n      onAccepted?.(waiting.length);"
   },
   {
     "id": "P2-streaming-feedback",
