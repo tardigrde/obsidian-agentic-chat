@@ -1,6 +1,7 @@
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
+import { createObsidianFetcher } from "../tools/web-fetch";
+import type { WebFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
 import { parseModelsPayload, type ParsedModel } from "./model-catalog";
 
@@ -19,6 +20,8 @@ export interface CompactModelInfo {
   de?: string; // default effort word (reasoning.default_effort), label only (#593 B10)
   im?: 0 | 1; // accepts image input (architecture.input_modalities)
   mo?: 1; // reasoning cannot be turned off (reasoning.mandatory)
+  /** In-memory only: loaded from a cache version older than this build. */
+  legacy?: true;
 }
 
 /** Bumped when CompactModelInfo gains a field; an older cache file is refetched. */
@@ -101,10 +104,9 @@ export function resolveModelInfoSync(
 ): CompactModelInfo | undefined {
   if (provider === "ollama") return undefined;
   const cache = memoryCache;
-  if (!cache) return undefined;
-  const info = findInCache(cache, provider, modelId);
-  // A model the catalog does not know, or knows without an image flag (a file
-  // from an older release), refetches the catalog in the background.
+  const info = cache ? findInCache(cache, provider, modelId) : undefined;
+  // A model the catalog does not know, knows without an image flag (an older
+  // release), or a missing cache refetches in the background (A10-M4).
   if (provider === "openrouter" && (!info || info.im === undefined)) requestCatalogRefresh();
   return info;
 }
@@ -234,10 +236,26 @@ async function loadCacheIntoMemory(): Promise<void> {
     if (!raw) return;
     const parsed: unknown = JSON.parse(raw);
     if (!isPricingCache(parsed)) return;
+    if (parsed.version !== CACHE_VERSION) {
+      for (const info of Object.values(parsed.models)) {
+        if (info && typeof info === "object") info.legacy = true;
+      }
+    }
     memoryCache = parsed;
   } catch {
     // File missing or corrupt — will be fetched later
   }
+}
+
+/**
+ * Validate one catalog response before it can replace the last good cache.
+ * Empty and malformed bodies are refused (A10-M2), so prices stay known.
+ */
+export function acceptCatalog(payload: unknown): Record<string, CompactModelInfo> | null {
+  const parsed = parseModelsPayload(payload);
+  if (!parsed || parsed.length === 0) return null;
+  const models = compactifyModels(parsed);
+  return Object.keys(models).length > 0 ? models : null;
 }
 
 async function fetchAndStoreCache(): Promise<PricingCache> {
@@ -256,7 +274,8 @@ async function fetchAndStoreCache(): Promise<PricingCache> {
       );
     }
     const payload = JSON.parse(response.text) as unknown;
-    const models = compactifyModels(parseModelsPayload(payload) ?? []);
+    const models = acceptCatalog(payload);
+    if (!models) throw new Error("OpenRouter models catalog was empty or malformed.");
     const cache: PricingCache = { version: CACHE_VERSION, fetchedAt: Date.now(), models };
     await writeCache(cache);
     memoryCache = cache;

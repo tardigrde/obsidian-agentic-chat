@@ -2,7 +2,23 @@ import { THINKING_CHOICE_ORDER, THINKING_LEVEL_ORDER, type ThinkingChoice } from
 import { type Model, type OpenRouterRouting, type ThinkingLevelMap } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { FALLBACK_LEVELS, mergeCapabilities, type CapabilityAnswer, type CapabilitySource, type ModelCapabilities } from "./capabilities";
-import { gatewayCapabilities, joinUrlPath, rejectedFields, RESPONSES_REASONING_TOKEN, trimTrailingSlashes } from "./capability-store";
+import { gatewayCapabilities, rejectedFields, RESPONSES_REASONING_TOKEN } from "./capability-store";
+import {
+  DEFAULT_OLLAMA_BASE_URL,
+  OPENAI_COMPATIBLE_API_FORMATS,
+  normalizeOllamaBaseUrl,
+  normalizeOpenAICompatibleApiBaseUrl,
+  openAICompatibleModelsUrl,
+  type OpenAICompatibleApiFormat,
+} from "./model-urls";
+export {
+  apiFormatFromBaseUrl,
+  DEFAULT_OLLAMA_BASE_URL,
+  DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+  normalizeOpenAICompatibleApiBaseUrl,
+  OPENAI_COMPATIBLE_API_FORMATS,
+  type OpenAICompatibleApiFormat,
+} from "./model-urls";
 import { findCatalogModel, type CompactModelInfo } from "./pricing-cache";
 import { urlWithUserinfo } from "../utils/url";
 import {
@@ -31,11 +47,22 @@ export { THINKING_LEVEL_ORDER };
  */
 function responsesReasoningRejected(config: ModelConfig, baseUrl?: string): boolean {
   if (config.provider !== "openai-compatible" || config.openaiCompatibleApiFormat !== "responses") return false;
-  const root = baseUrl ?? urlWithUserinfo(
-    normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "responses"),
+  const root =
+    baseUrl ??
+    urlWithUserinfo(
+      normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "responses"),
+      config.openaiCompatibleBaseUrlCredentials,
+    );
+  return rejectedFields(config.provider, root, config.modelId, "openai-responses").has(RESPONSES_REASONING_TOKEN);
+}
+
+function completionsReasoningEffortRejected(config: ModelConfig): boolean {
+  if (config.provider !== "openai-compatible" || config.openaiCompatibleApiFormat === "responses") return false;
+  const root = urlWithUserinfo(
+    normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, "chat-completions"),
     config.openaiCompatibleBaseUrlCredentials,
   );
-  return rejectedFields(config.provider, root, config.modelId, "openai-responses").has(RESPONSES_REASONING_TOKEN);
+  return rejectedFields(config.provider, root, config.modelId, "openai-completions").has("reasoning_effort");
 }
 
 export function thinkingChoices(config: ModelConfig): ThinkingChoice[] {
@@ -44,6 +71,9 @@ export function thinkingChoices(config: ModelConfig): ThinkingChoice[] {
   if (responsesReasoningRejected(config)) return ["off"];
   const support = thinkingSupport(config.provider, modelCapabilities(config));
   if (!support.reasoning) return ["off"];
+  // A gateway that refused reasoning_effort gets no unsent effort levels
+  // offered in the knob (A10-M10): only Default remains.
+  if (completionsReasoningEffortRejected(config)) return ["default"];
   return ["default", ...(support.offValue ? (["off"] as const) : []), ...support.levels];
 }
 
@@ -151,17 +181,6 @@ export interface PrivacySettings {
 
 export type ProviderId = "openrouter" | "ollama" | "openai-compatible";
 
-/**
- * The wire format of an OpenAI-compatible gateway (#587): Chat
- * Completions (`POST /chat/completions`, today) or Responses
- * (`POST /responses`). One provider id serves both; the format is an
- * orthogonal choice in settings. This is a 1.x contract: do not rename it.
- */
-export type OpenAICompatibleApiFormat = "chat-completions" | "responses";
-
-/** Every OpenAI-compatible API format, in settings order. */
-export const OPENAI_COMPATIBLE_API_FORMATS: readonly OpenAICompatibleApiFormat[] = ["chat-completions", "responses"];
-
 /** Heal an unknown persisted API format to Chat Completions (the pre-#587 default). */
 export function healApiFormat(value: unknown): OpenAICompatibleApiFormat {
   return typeof value === "string" && (OPENAI_COMPATIBLE_API_FORMATS as readonly string[]).includes(value)
@@ -203,10 +222,6 @@ export interface ModelConfig {
   openaiCompatibleContextWindow?: number;
 }
 
-/** Canonical OpenRouter endpoint. */
-export const DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
-export const DEFAULT_OPENAI_COMPATIBLE_BASE_URL = "http://localhost:3000/api";
-
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 8_192;
 
@@ -233,7 +248,7 @@ export function modelCapabilities(config: ModelConfig): ModelCapabilities {
   if (config.provider === "ollama") {
     const gateway = gatewayCapabilities(
       "ollama",
-      urlWithUserinfo(normalizeBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials),
+      urlWithUserinfo(normalizeOllamaBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials),
       config.modelId,
     );
     if (gateway) answers.push(...answersFrom(gateway));
@@ -295,10 +310,13 @@ function catalogAnswer(info: CompactModelInfo): CapabilityAnswer {
   const levels = map ? THINKING_LEVEL_ORDER.filter((level) => level !== "off" && typeof map[level] === "string") : undefined;
   const deWord = typeof info.de === "string" ? info.de.toLowerCase() : undefined;
   const defaultLevel = deWord ? levels?.find((level) => level === deWord) : undefined;
+  // A cache from before mandatory-reasoning existed cannot prove Off works;
+  // be conservative until the refresh lands (A10-M9).
+  const legacyWithoutOff = info.legacy === true && typeof map?.off !== "string";
   return {
     reasoning: info.re === 1 ? "yes" : "no",
     ...(levels?.length ? { levels, canDisable: typeof map?.off === "string", values: catalogValues(map) } : {}),
-    ...(info.mo ? { mandatory: true } : {}),
+    ...(info.mo || legacyWithoutOff ? { mandatory: true } : {}),
     ...(defaultLevel ? { defaultLevel } : {}),
     contextWindow: info.c,
     maxOutput: info.m,
@@ -331,7 +349,8 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
       api: "openai-completions",
       provider: "openrouter",
       baseUrl: OPENROUTER_BASE_URL,
-      contextWindow: capabilities.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+      // Unknown context window is 0 (compaction off), never a guessed 128k (A10-M3).
+      contextWindow: capabilities.contextWindow ?? 0,
       maxTokens: capabilities.maxOutput ?? DEFAULT_MAX_TOKENS,
     };
     model.compat = { openRouterRouting: buildOpenRouterRouting(config.privacy) };
@@ -339,7 +358,7 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
   }
   const baseUrl =
     config.provider === "ollama"
-      ? `${urlWithUserinfo(normalizeBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials)}/v1`
+      ? `${urlWithUserinfo(normalizeOllamaBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials)}/v1`
       : urlWithUserinfo(
           normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat),
           config.openaiCompatibleBaseUrlCredentials,
@@ -395,10 +414,6 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
   };
 }
 
-function normalizeBaseUrl(value: string, fallback: string): string {
-  return trimTrailingSlashes(value.trim() || fallback);
-}
-
 export function buildOpenRouterRouting(privacy: PrivacySettings): OpenRouterRouting {
   const routing: OpenRouterRouting = { allow_fallbacks: privacy.allowFallbacks };
   if (privacy.denyDataCollection) routing.data_collection = "deny";
@@ -437,66 +452,3 @@ export async function listOpenAICompatibleModels(
   const url = openAICompatibleModelsUrl(options.baseUrl, options.apiFormat);
   return fetchModelListCatalog(url, apiKey, options);
 }
-
-function openAICompatibleModelsUrl(baseUrl: string, apiFormat: OpenAICompatibleApiFormat): string {
-  return joinUrlPath(normalizeOpenAICompatibleApiBaseUrl(baseUrl, apiFormat), "/models");
-}
-
-/** The endpoint suffix a path ends with, and the path without it (trailing slashes ignored). */
-function endpointSuffix(path: string): { path: string; format?: OpenAICompatibleApiFormat } {
-  const trimmed = trimTrailingSlashes(path);
-  const lower = trimmed.toLowerCase();
-  if (lower.endsWith("/responses")) return { path: trimmed.slice(0, -"/responses".length), format: "responses" };
-  if (lower.endsWith("/chat/completions")) return { path: trimmed.slice(0, -"/chat/completions".length), format: "chat-completions" };
-  return { path: trimmed };
-}
-
-/**
- * The API format a pasted endpoint URL names (#587): a `/responses` suffix
- * is Responses, a `/chat/completions` suffix is Chat Completions, anything else
- * names no format. Case-insensitive; a trailing slash is allowed. Only the URL
- * pathname counts: a query string (`?next=/responses`) names nothing, and a
- * real query on a pasted endpoint (`…/responses?api-version=…`) still counts.
- */
-export function apiFormatFromBaseUrl(baseUrl: string): OpenAICompatibleApiFormat | undefined {
-  try {
-    return endpointSuffix(new URL(baseUrl.trim()).pathname).format;
-  } catch {
-    return endpointSuffix(baseUrl.trim()).format;
-  }
-}
-
-/**
- * The API root requests are built on: trailing slashes and a pasted
- * `/chat/completions` (or `/responses`, #587) endpoint are removed — whatever
- * format is selected, the suffix names the root — and a bare server root
- * (OpenWebUI) gets `/api`, except for a Responses gateway, whose bare root is
- * the root (`https://host` must post to `/responses`, not `/api/responses`).
- * A pasted endpoint names its own root, even an empty one
- * (`https://host/chat/completions`): 1.1 sent it as is, so it keeps working.
- * Only the pathname is examined; a query string or hash is preserved. The
- * stored base URL stays as typed; this runs at use time.
- */
-export function normalizeOpenAICompatibleApiBaseUrl(baseUrl: string, apiFormat: OpenAICompatibleApiFormat): string {
-  const base = normalizeBaseUrl(baseUrl, DEFAULT_OPENAI_COMPATIBLE_BASE_URL);
-  try {
-    const url = new URL(base);
-    const suffix = endpointSuffix(url.pathname);
-    if (suffix.format) {
-      // Rewrite the pathname in place (never `url.origin`, which would drop
-      // any `user:password@` the pasted endpoint carried).
-      url.pathname = suffix.path || "/";
-      return trimTrailingSlashes(url.toString());
-    }
-    if (apiFormat !== "responses" && (url.pathname === "" || url.pathname === "/")) {
-      url.pathname = "/api";
-      return trimTrailingSlashes(url.toString());
-    }
-    return base;
-  } catch {
-    // Keep the string rule for relative or otherwise non-URL test doubles.
-    const suffix = endpointSuffix(base);
-    return suffix.format ? suffix.path : base;
-  }
-}
-

@@ -15,7 +15,7 @@ const ping: Context = { messages: [{ role: "user", content: "ping", timestamp: 1
 describe("A10-M6 gateway streams SSE with no usage despite stream:false", () => {
   afterEach(() => clearPricingCacheForTests());
 
-  it.fails("A10-M6: a priced model's reply with no usage from the gateway is not left as a known zero cost", async () => {
+  it("A10-M6: a priced model's reply with no usage from the gateway is not left as a known zero cost", async () => {
     seedPricingCacheForTests({
       "vendor/priced": { id: "vendor/priced", n: "Priced", c: 128_000, m: 16_384, pi: 1, po: 2, pr: 0, pw: 0, t: 1 as const, re: 0 as const, tlm: null, im: 1 as const },
     } as Parameters<typeof seedPricingCacheForTests>[0]);

@@ -1,6 +1,7 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import type { AgenticChatSettings } from "../settings-schema";
+import { isPriceUnknown } from "./cost";
 import { sumSessionUsage, sumSubagentResultUsage } from "./session-usage";
 import { stoppedChildProblemKeys, stoppedChildrenUsage, type AgentProblem } from "./agent-problems";
 import { collectCompactedChildRuns } from "./compaction";
@@ -71,6 +72,20 @@ export function hasCountedCostForModel(messages: readonly AgentMessage[], model:
   return messages.some((m) => m.role === "assistant" && m.provider === model.provider && m.model === model.id && m.api === model.api && (m.usage?.cost?.totalFromProvider === true || (m.usage?.cost?.total ?? 0) > 0));
 }
 
+/** True when a reply carried the unknown-cost marker (usage missing from the gateway). */
+export function hasUnknownUsage(message: AgentMessage): boolean {
+  if (message.role !== "assistant") return false;
+  const usage = (message as { usage?: { unknown?: boolean; cost?: { unknown?: boolean } } }).usage;
+  return usage?.unknown === true || usage?.cost?.unknown === true;
+}
+
+/** True when any reply on this model has an unknown cost, so its total cannot be trusted as $0. */
+export function hasUnknownCostForModel(messages: readonly AgentMessage[], model: { provider: string; id: string; api: string }): boolean {
+  return messages.some(
+    (m) => m.role === "assistant" && m.provider === model.provider && m.model === model.id && m.api === model.api && hasUnknownUsage(m),
+  );
+}
+
 export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
   const total = sumSessionUsage(input.messages, input.subagentUsage);
   const pending = input.pendingReports ?? [];
@@ -103,4 +118,29 @@ export function agentCompactionCount(input: Pick<AgentServiceReadoutInput, "mess
 
 export function agentSupportsImages(model: Model<Api> | undefined): boolean {
   return !!model?.input?.includes("image");
+}
+
+type UsageModel = { provider: string; id: string; api: string; baseUrl: string; cost: Model<Api>["cost"] | undefined };
+
+/** True when the active model's cost is unknown: no price, or missing gateway usage. */
+export function sessionPriceUnknown(model: UsageModel, messages: readonly AgentMessage[]): boolean {
+  return (
+    (isPriceUnknown(model) && !hasCountedCostForModel(messages, model)) ||
+    hasUnknownCostForModel(messages, model)
+  );
+}
+
+/** The once-per-chat warning text when a spend cap cannot count this model's cost. */
+export function priceUnknownCapNotice(
+  model: UsageModel,
+  modelId: string,
+  messages: readonly AgentMessage[],
+  extraUnknownUsage = false,
+): string | undefined {
+  const missingPrice = isPriceUnknown(model) && !hasCountedCostForModel(messages, model);
+  if (!missingPrice && !extraUnknownUsage && !hasUnknownCostForModel(messages, model)) return undefined;
+  const reason = missingPrice
+    ? `The price of ${modelId} is unknown`
+    : `The cost of ${modelId} is unknown (the gateway did not report usage)`;
+  return `Agentic Chat: ${reason}, so the spend limits cannot stop this conversation.`;
 }

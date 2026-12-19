@@ -1,6 +1,6 @@
 import { ledgerSpent } from "./spend-ledger";
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AgenticChatSettings } from "../settings-schema";
+import { activeModelId, type AgenticChatSettings } from "../settings-schema";
 import type { AgentConversation } from "./conversation";
 import type { AgentSessionLocalState } from "./session-local-state";
 import { promptRunBlockReason } from "./turn-control";
@@ -18,6 +18,7 @@ export interface AgentPromptTurnRuntimeOptions {
   /** Where a blocked, stale, or failed turn reports its error. */
   errors: Pick<AgentSessionLocalState, "clearError" | "setError" | "setErrorMessage">;
   getSettings: () => AgenticChatSettings;
+  getActiveModelId?: () => string;
   hasApiKey: () => boolean;
   getSessionCostUsd: () => number;
   /**
@@ -149,6 +150,7 @@ export class AgentPromptTurnRuntime {
     return promptRunBlockReason({
       isStreaming: this.options.conversation.requireAgent().state.isStreaming,
       hasApiKey: this.options.hasApiKey(),
+      modelId: this.options.getActiveModelId?.() ?? activeModelId(settings),
       provider: settings.provider,
       spendCapUsd: settings.notifications.costCapUsd,
       sessionCostUsd: this.options.getSessionCostUsd(),

@@ -29,9 +29,12 @@ type FetchFunction = typeof fetch;
  * A fetcher answers a network failure with status 0; real `fetch` throws a
  * `TypeError` there, which is what the client and the retry policy expect.
  */
+const MODEL_REQUEST_TIMEOUT_MS = 90_000;
+
 export function createModelFetch(
-  fetcher: WebFetcher = createObsidianFetcher(),
+  fetcher: WebFetcher = createObsidianFetcher(MODEL_REQUEST_TIMEOUT_MS),
   api: "openai-completions" | "openai-responses" = "openai-completions",
+  options: { oneAnswer?: boolean } = {},
 ): FetchFunction {
   const readJson = api === "openai-responses" ? responsesAsStream : completionAsStream;
   return async (input, init) => {
@@ -40,7 +43,12 @@ export function createModelFetch(
         url: typeof input === "string" || input instanceof URL ? input.toString() : input.url,
         method: init?.method === "GET" ? "GET" : "POST",
         headers: headersRecord(init?.headers),
-        body: typeof init?.body === "string" ? oneAnswerBody(init.body) : undefined,
+        body:
+          typeof init?.body === "string"
+            ? options.oneAnswer === false
+              ? init.body
+              : oneAnswerBody(init.body)
+            : undefined,
       },
       init?.signal ?? undefined,
     );
@@ -56,9 +64,32 @@ export function createModelFetch(
         headers: { "content-type": "application/json" },
       });
     }
+    if (response.status === 200 && !json && !hasCompletionEvent(response.text)) {
+      return new Response(JSON.stringify({ error: { message: "The gateway answered 200 without a completion event." } }), {
+        status: 422,
+        headers: { "content-type": "application/json" },
+      });
+    }
     if (json) return new Response(json.sse, { status: 200, headers: { "content-type": "text/event-stream" } });
     return new Response(response.text, { status: response.status, headers: response.headers });
   };
+}
+
+/** A real SSE body has at least one parseable JSON `data:` event (not only comments or [DONE]). */
+function hasCompletionEvent(text: string): boolean {
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*data:\s*(.*)$/.exec(line);
+    if (!match) continue;
+    const data = (match[1] ?? "").trim();
+    if (!data || data === "[DONE]") continue;
+    try {
+      const parsed: unknown = JSON.parse(data);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return true;
+    } catch {
+      // A partial line is not a completion event.
+    }
+  }
+  return false;
 }
 
 /**
@@ -152,9 +183,9 @@ function headersRecord(headers: HeadersInit | undefined): Record<string, string>
  * model library's own request builder and parser, over `requestUrl` unless the
  * caller passes another `fetch` (the proxy).
  */
-export function obsidianOpenAICompletionsApi(): ProviderStreams {
+export function obsidianOpenAICompletionsApi(options: { oneAnswer?: boolean } = {}): ProviderStreams {
   const base = openAICompletionsApi();
-  const defaultFetch = createModelFetch();
+  const defaultFetch = createModelFetch(undefined, "openai-completions", options);
   return {
     stream: (model, context, options) => completionsStream(model, () => base.stream(model, context, gatewayOptions(model, options, defaultFetch))),
     streamSimple: (model, context, options) =>
@@ -283,9 +314,11 @@ function forwardFinalMessages(
         if (event.type === "done") {
           final = event.message;
           apply(final);
+          markMissingUsage(model, final);
         } else if (event.type === "error") {
           final = event.error;
           apply(final);
+          markMissingUsage(model, final);
         }
         outer.push(event);
       }
@@ -303,9 +336,27 @@ function forwardFinalMessages(
       }
     }
     apply(final);
+    markMissingUsage(model, final);
     outer.end(final);
   })();
   return outer;
+}
+
+/**
+ * A priced model whose successful reply carries no token usage (for example a
+ * gateway that streams despite `stream: false` and drops `stream_options`)
+ * has an unknown cost, never a known $0 (A10-M6). The composer and cap warning
+ * read this marker instead of treating the zero as free.
+ */
+function markMissingUsage(model: Model<Api>, message: AssistantMessage): void {
+  if (message.stopReason === "error" || message.stopReason === "aborted") return;
+  const cost = model.cost as { input?: number; output?: number } | undefined;
+  if (!cost || ((cost.input ?? 0) <= 0 && (cost.output ?? 0) <= 0)) return;
+  const usage = message.usage as AssistantMessage["usage"] & { unknown?: boolean; cost?: AssistantMessage["usage"]["cost"] & { unknown?: boolean } };
+  if (!usage || !usage.cost) return;
+  if ((usage.input ?? 0) > 0 || (usage.output ?? 0) > 0 || (usage.totalTokens ?? 0) > 0) return;
+  usage.unknown = true;
+  usage.cost.unknown = true;
 }
 
 /** Put the captured terminal usage (tokens of a failed turn, and the cost) on the final message. */
@@ -328,7 +379,10 @@ function capturedUsageStream(
  */
 function completionsStream(model: Model<Api>, run: () => AssistantMessageEventStream): AssistantMessageEventStream {
   const inner = guarded(model, run);
-  return isOpenRouterHost(model.baseUrl) ? inner : forwardFinalMessages(model, inner, (message) => calculateCost(model, message.usage));
+  const onOpenRouter = isOpenRouterHost(model.baseUrl);
+  return forwardFinalMessages(model, inner, (message) => {
+    if (!onOpenRouter) calculateCost(model, message.usage);
+  });
 }
 
 function gatewayOptions<T extends StreamOptions | SimpleStreamOptions>(

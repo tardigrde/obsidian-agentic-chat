@@ -6,9 +6,41 @@ const MAX_PROVIDER_ERROR_CHARS = 1_000;
  * A provider error as the chat shows and stores it: the status prefix stays
  * (the classifier reads it), an HTML error page goes, and the rest is capped.
  */
+/** Pull the human message out of a provider JSON error body, if there is one. */
+function plainProviderMessage(text: string): { prefix: string; message: string } | undefined {
+  const start = text.indexOf("{");
+  if (start < 0) return undefined;
+  const end = text.lastIndexOf("}");
+  if (end <= start) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const body = parsed as Record<string, unknown>;
+  const error = body.error;
+  const message =
+    typeof body.message === "string"
+      ? body.message
+      : typeof error === "string"
+        ? error
+        : error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string"
+          ? (error as { message: string }).message
+          : undefined;
+  if (!message || !message.trim()) return undefined;
+  return { prefix: text.slice(0, start).replace(/[:\s]+$/, ""), message: message.trim() };
+}
+
 export function shortProviderError(message: string): string {
   const page = message.search(/<!doctype\b|<html\b/i);
-  const text = page < 0 ? message : `${message.slice(0, page).trimEnd()} (the server sent an HTML page)`;
+  let text = page < 0 ? message : `${message.slice(0, page).trimEnd()} (the server sent an HTML page)`;
+  // Provider JSON like {"error":{"message":"..."}} becomes its plain message
+  // (C-failure-paths-7); the status prefix stays so the classifier and user
+  // keep the HTTP context.
+  const plain = plainProviderMessage(text);
+  if (plain) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;
   // "error (503): 503 ..." names the status twice.
   const once = text.replace(/\((\d{3})\): \1(?!\d)/, "($1)");
   return once.length > MAX_PROVIDER_ERROR_CHARS ? `${once.slice(0, MAX_PROVIDER_ERROR_CHARS)}…` : once;

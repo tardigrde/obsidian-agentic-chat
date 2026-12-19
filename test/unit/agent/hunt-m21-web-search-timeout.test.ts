@@ -7,7 +7,7 @@ import { createWebSearchTool, type WebSearchConfig } from "../../../src/tools/we
  * GET network error (status 0), which retries (#595). The first send stalls
  * past the timeout; the retry answers. */
 describe("M21 GET web_search timeout retry", () => {
-  it.fails("A04-M21: retries a timed-out GET send and returns the result", async () => {
+  it("A04-M21: retries a timed-out GET send and returns the result", async () => {
     let calls = 0;
     const fetcher: WebFetcher = async (_request, signal) => {
       calls += 1;

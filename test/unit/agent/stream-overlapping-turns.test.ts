@@ -25,7 +25,7 @@ function overlapModel() {
 
 const errorResult = (errorMessage: string) =>
   ({ role: "assistant", content: [], stopReason: "error", errorMessage }) as never;
-const okResult = () => ({ role: "assistant", content: [], stopReason: "stop" }) as never;
+const okResult = () => ({ role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" }) as never;
 
 function heldStreams() {
   const streams: AssistantMessageEventStream[] = [];
