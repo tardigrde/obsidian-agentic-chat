@@ -399,7 +399,7 @@ describe("fetch_url tool", () => {
     controller.abort();
 
     await expect(pending).rejects.toThrow(/Aborted/);
-    expect(seenSignal).toBe(controller.signal);
+    expect(seenSignal?.aborted).toBe(true);
     expect(artifacts.writes).toHaveLength(0);
   });
 

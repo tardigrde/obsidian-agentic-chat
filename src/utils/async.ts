@@ -79,6 +79,7 @@ export async function request<T>(ctx: RequestContext<T>): Promise<T> {
       })
     : undefined;
   if (ctx.signal) {
+    if (ctx.signal.aborted) controller.abort();
     onCallerAbort = () => {
       controller.abort();
       rejectCaller?.(new Error("Aborted."));
@@ -86,7 +87,7 @@ export async function request<T>(ctx: RequestContext<T>): Promise<T> {
     ctx.signal.addEventListener("abort", onCallerAbort, { once: true });
   }
   const races: Promise<T>[] = [
-    ctx.run(ctx.signal ?? controller.signal).catch((error: unknown) => {
+    ctx.run(controller.signal).catch((error: unknown) => {
       if (ctx.signal?.aborted) throw new Error("Aborted.");
       throw error;
     }),

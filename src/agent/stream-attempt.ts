@@ -13,6 +13,11 @@ export function createAttemptTimer(timeoutMs: number | undefined, signal?: Abort
   const controller = new AbortController();
   let timer: number | undefined;
   let timeout: Promise<never> | undefined;
+  const onCallerAbort = (): void => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    signal.addEventListener("abort", onCallerAbort, { once: true });
+  }
   if (timeoutMs !== undefined) {
     timeout = new Promise<never>((_, reject) => {
       timer = window.setTimeout(() => {
@@ -23,12 +28,13 @@ export function createAttemptTimer(timeoutMs: number | undefined, signal?: Abort
     void timeout.catch(() => undefined);
   }
   return {
-    signal: signal ?? controller.signal,
+    signal: controller.signal,
     bounded<T>(promise: PromiseLike<T>): Promise<T> {
       return timeout ? Promise.race([promise, timeout]) : Promise.resolve(promise);
     },
     clear(): void {
       if (timer !== undefined) window.clearTimeout(timer);
+      signal?.removeEventListener("abort", onCallerAbort);
     },
   };
 }
