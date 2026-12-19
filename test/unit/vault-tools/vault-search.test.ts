@@ -12,6 +12,13 @@ describe("matchesFindPattern", () => {
     expect(matchesFindPattern("Daily/2026-06-13.md", "*.txt")).toBe(false);
     expect(matchesFindPattern("a/b.md", "a/?.md")).toBe(true);
   });
+
+  it("A08-M29: caseSensitive applies to file-name substring and glob matches", () => {
+    expect(matchesFindPattern("Projects/Ideas.md", "ideas", { caseSensitive: true })).toBe(false);
+    expect(matchesFindPattern("Projects/Ideas.md", "Ideas", { caseSensitive: true })).toBe(true);
+    expect(matchesFindPattern("Daily/2026-06-13.MD", "Daily/*.md", { caseSensitive: true })).toBe(false);
+    expect(matchesFindPattern("Daily/2026-06-13.md", "Daily/*.md", { caseSensitive: true })).toBe(true);
+  });
 });
 
 describe("grepContent", () => {

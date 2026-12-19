@@ -558,6 +558,16 @@ describe("search", () => {
     expect(text).not.toContain("Papers/notes.pdf.md");
   });
 
+  it("A08-M39: a search path that does not exist says Folder not found, not No matches", async () => {
+    const app = makeApp({ files: { "Projects/Note.md": { content: "needle" } } });
+    const tool = getTool(app, "search");
+
+    await expect(run(tool, { query: "needle", path: "Project" })).rejects.toThrow(
+      /Folder not found: Project\nDid you mean "Projects"\?/,
+    );
+    await expect(run(tool, { query: "needle", path: "Nowhere" })).rejects.toThrow(/Folder not found: Nowhere/);
+  });
+
 });
 
 
@@ -929,6 +939,10 @@ describe("delete", () => {
       rmdir: async (path: string) => {
         calls.push("rmdir");
         onDisk.delete(path);
+      },
+      list: async (path: string) => {
+        const children = [...onDisk].filter((entry) => entry.startsWith(`${path}/`) && !entry.slice(path.length + 1).includes("/"));
+        return { files: children.filter((entry) => !onDisk.has(`${entry}/`)), folders: [] };
       },
     };
     return calls;

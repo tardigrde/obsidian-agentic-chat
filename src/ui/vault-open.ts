@@ -25,7 +25,8 @@ export function openVaultPath(app: App, target: string, newLeaf = false): void {
     showErrorNotice(`Not found in the vault: ${linkpath}`);
     return;
   }
-  void app.workspace.openLinkText(`${file.path}${subpath}`, "", newLeaf);
+  const leaf = app.workspace.getLeaf(newLeaf);
+  void leaf.openFile(file, subpath ? { eState: { subpath } } : undefined);
 }
 
 /** True when `path` names a vault folder (a folder is never a note link). */

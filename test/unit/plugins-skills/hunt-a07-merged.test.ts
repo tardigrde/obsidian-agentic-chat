@@ -260,7 +260,7 @@ describe("M29: replayed stopped row loses its stop reason", () => {
 });
 
 describe("M32: empty /skill picker points at a settings control that does not exist", () => {
-  it.fails("A07-M32: names a real control (builtins toggle or New skill) instead of a skills folder", () => {
+  it("A07-M32: names a real control (builtins toggle or New skill) instead of a skills folder", () => {
     const seen: string[] = [];
     const ctx = {
       service: { getSkills: () => [] },

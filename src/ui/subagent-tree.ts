@@ -191,6 +191,12 @@ export class SubagentChildView {
     for (let i = rendered; i < entries.length; i++) appendLogEntry(log, entries[i]);
     if (entries.length > rendered) log.dataset.rendered = String(entries.length);
     log.querySelector(".agentic-chat-subagent-report")?.remove();
+    if (!this.isRunning) {
+      const outcome = child.status === "done" ? "done" : "error";
+      for (const line of Array.from(log.querySelectorAll<HTMLElement>(".agentic-chat-subagent-tool.is-running"))) {
+        settleToolLine(line, outcome);
+      }
+    }
     if (!this.isRunning && child.summary) {
       const el = acHook(log.createDiv({ cls: "agentic-chat-subagent-report" }), "subagent-report");
       el.createDiv({ cls: "agentic-chat-step-section-label", text: child.status === "done" ? "Report" : "Result" });
@@ -228,17 +234,22 @@ function appendLogEntry(log: HTMLElement, entry: SubagentTranscriptEntry): void 
       (line) => line.dataset.tool === entry.name,
     );
     const line = open.at(0);
-    if (line) {
-      line.removeClass("is-running");
-      line.addClass(entry.isError ? "is-error" : "is-done");
-      renderChildIcon(line.querySelector<HTMLElement>(".agentic-chat-status-icon") as HTMLElement, entry.isError ? "error" : "done");
-    }
+    if (line) settleToolLine(line, entry.isError ? "error" : "done");
     return;
   }
   const line = log.createDiv({ cls: ["agentic-chat-subagent-tool", "is-running"] });
   line.dataset.tool = entry.name;
   renderChildIcon(line.createSpan({ cls: "agentic-chat-status-icon", attr: { "aria-hidden": "true" } }), "running");
   line.createSpan({ cls: "agentic-chat-subagent-tool-label", text: describeCall(entry.name, safeJson(entry.args ?? {})) });
+}
+
+function settleToolLine(line: HTMLElement, outcome: "done" | "error"): void {
+  line.removeClass("is-running");
+  line.addClass(outcome === "error" ? "is-error" : "is-done");
+  const icon = line.querySelector<HTMLElement>(".agentic-chat-status-icon");
+  if (icon) renderChildIcon(icon, outcome);
+  const label = line.querySelector<HTMLElement>(".agentic-chat-subagent-tool-label");
+  if (label?.textContent?.startsWith("Running ")) label.setText(label.textContent.slice("Running ".length));
 }
 
 function renderChildIcon(el: HTMLElement, status: SubagentChildStatus["status"]): void {

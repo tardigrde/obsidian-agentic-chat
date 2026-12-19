@@ -68,7 +68,7 @@ export async function trashVaultEntry(app: App, entry: TAbstractFile): Promise<"
     // Fall through to the existence check and permanent removal.
   }
   if (!(await stillOnDisk(adapter, path))) return "trash";
-  if (isFolder) await adapter.rmdir(path, false);
+  if (isFolder) await removeFolder(adapter, path, false);
   else await adapter.remove(path);
   return "removed";
 }
@@ -177,6 +177,20 @@ export async function trashAdapterFolder(app: App, path: string, recursive: bool
   } catch {
     // Fall through to permanent removal.
   }
-  await app.vault.adapter.rmdir(path, recursive);
+  await removeFolder(app.vault.adapter, path, recursive);
   return "removed";
+}
+
+/**
+ * Real Obsidian throws EISDIR for `rmdir(path, false)` on any folder, even an
+ * empty one (F4-1), so the removal is always recursive. A non-recursive delete
+ * re-checks on disk first: a file that arrived after the caller's check stays.
+ */
+async function removeFolder(adapter: App["vault"]["adapter"], path: string, recursive: boolean): Promise<void> {
+  if (!recursive) {
+    const listed = await adapter.list(path);
+    const count = listed.files.length + listed.folders.length;
+    if (count > 0) throw new Error(`${path} is not empty (${count} item${count === 1 ? "" : "s"}); nothing was deleted.`);
+  }
+  await adapter.rmdir(path, true);
 }

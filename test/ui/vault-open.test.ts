@@ -19,6 +19,17 @@ describe("openVaultPath", () => {
     expect(fake.workspace.opened).toEqual(["Notes/Plan.md", "Notes/Plan.md#Steps", "Notes/Plan.md"]);
   });
 
+  it("opens an existing extensionless file and other extensions as-is, without creating a .md copy", async () => {
+    const fake = fakeApp();
+    await seedFile(fake, "QA NoExt", "exact");
+    await seedFile(fake, "Files/report.pdf", "pdf");
+    openVaultPath(fake.app, "QA NoExt");
+    openVaultPath(fake.app, "Files/report.pdf");
+    expect(fake.workspace.opened).toEqual(["QA NoExt", "Files/report.pdf"]);
+    expect(fake.workspace.activeFile?.path).toBe("Files/report.pdf");
+    expect(fake.vault.getAbstractFileByPath("QA NoExt.md")).toBeNull();
+  });
+
   it("never opens a folder (with or without a trailing slash) or a missing path", async () => {
     const fake = fakeApp();
     await seedFile(fake, "Shared/inside.md");

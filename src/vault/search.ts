@@ -28,8 +28,9 @@ export function matchesFindPattern(path: string, pattern: string, options: Pick<
   if (!normalizedPattern) return true;
   if (options.regex) return createLineMatcher(normalizedPattern, options)(path);
   if (hasGlobCharacters(normalizedPattern)) {
-    return globToRegExp(normalizedPattern).test(path);
+    return globToRegExp(normalizedPattern, options.caseSensitive === true).test(path);
   }
+  if (options.caseSensitive) return path.includes(normalizedPattern);
   return path.toLowerCase().includes(normalizedPattern.toLowerCase());
 }
 
@@ -212,10 +213,10 @@ function hasGlobCharacters(pattern: string): boolean {
   return pattern.includes("*") || pattern.includes("?");
 }
 
-function globToRegExp(pattern: string): RegExp {
+function globToRegExp(pattern: string, caseSensitive = false): RegExp {
   const escaped = pattern
     .replace(REGEX_SPECIAL_CHARS, String.raw`\$&`)
     .replaceAll(String.raw`\*`, ".*")
     .replaceAll(String.raw`\?`, ".");
-  return new RegExp(`^${escaped}$`, "i");
+  return new RegExp(`^${escaped}$`, caseSensitive ? "" : "i");
 }

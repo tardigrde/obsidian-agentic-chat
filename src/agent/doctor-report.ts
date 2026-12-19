@@ -83,6 +83,22 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
       fix: `Open ${input.pluginsFolder}/${plugin.name} and fix its plugin.json, or disable it in Settings → Plugins.`,
     });
   }
+  // A partial plugin loaded, but something was skipped (usually skills): say so
+  // up front with the count and the first reason, not only in the folded section.
+  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === "partial")) {
+    const skillReports = plugin.skillReports ?? [];
+    const reasons = skillReports.length > 0 ? skillReports : (plugin.reports ?? []).filter((report) => report.severity === "error");
+    const reason = reasons[0]?.message ?? "some skills were skipped";
+    problems.push({
+      code: skillReports.length > 0 ? "skills_skipped" : "plugin_partial",
+      severity: "warn",
+      text:
+        skillReports.length > 0
+          ? `Agent plugin "${plugin.name}" skipped ${skillReports.length} skill${skillReports.length === 1 ? "" : "s"}: ${reason}`
+          : `Agent plugin "${plugin.name}" is only partially loaded: ${reason}`,
+      fix: `Open ${input.pluginsFolder}/${plugin.name} and fix the skipped part, or disable it in Settings → Plugins.`,
+    });
+  }
   for (const server of d.resources.mcpServers.filter((entry) => entry.status === "error")) {
     problems.push({
       code: "mcp_error",

@@ -515,7 +515,7 @@ export class ChatView extends ItemView {
     await Promise.all(
       tabs.map((tab) => {
         tab.unsubscribe();
-        for (const card of tab.pendingApprovals ?? []) card.stop();
+        for (const card of tab.pendingApprovals ?? []) card.interrupt();
         return tab.service.dispose();
       }),
     );

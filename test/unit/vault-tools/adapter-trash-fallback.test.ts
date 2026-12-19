@@ -9,8 +9,7 @@ import { FakeVault } from "../../helpers/fake-vault";
  * even an empty one. The product passes recursive=false for a plain folder delete.
  */
 describe("trashAdapterFolder fallback", () => {
-  // Owner decision 2026-12-15 (factory v4 batch 1): a bug a row shows is recorded, not fixed here. Finding F4-1 in NEXT.md.
-  it.fails("F4-1: an empty folder is removed by rmdir when trashSystem and trashLocal fail", async () => {
+  it("F4-1: an empty folder is removed by rmdir when trashSystem and trashLocal fail", async () => {
     const vault = new FakeVault();
     await vault.createFolder("empty");
     const adapter = vault.adapter as unknown as Record<string, unknown>;
@@ -23,8 +22,23 @@ describe("trashAdapterFolder fallback", () => {
     expect(await vault.adapter.exists("empty")).toBe(false);
   });
 
+  // The removal is recursive now, so a plain delete re-checks on disk: a file that arrived after the caller's check stays.
+  it("F4-1: a plain folder delete refuses a folder that is not empty on disk and deletes nothing", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("late");
+    await vault.create("late/new.md", "arrived after the check");
+    const adapter = vault.adapter as unknown as Record<string, unknown>;
+    adapter.trashSystem = async () => false;
+    adapter.trashLocal = async () => {
+      throw new Error("no trash");
+    };
+    const app = { vault } as unknown as App;
+    await expect(trashAdapterFolder(app, "late", false)).rejects.toThrow("late is not empty (1 item); nothing was deleted.");
+    expect(await vault.adapter.exists("late/new.md")).toBe(true);
+  });
+
   // The same last fallback in trashVaultEntry (src/tools/vault/adapter-trash.ts:71): the trash call leaves the folder on disk.
-  it.fails("F4-1: trashVaultEntry removes an empty folder by rmdir when the trash leaves it and trashLocal fails", async () => {
+  it("F4-1: trashVaultEntry removes an empty folder by rmdir when the trash leaves it and trashLocal fails", async () => {
     const vault = new FakeVault();
     await vault.createFolder("empty");
     const adapter = vault.adapter as unknown as Record<string, unknown>;

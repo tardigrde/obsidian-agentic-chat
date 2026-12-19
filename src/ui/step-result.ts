@@ -37,5 +37,6 @@ export const APPROVAL_RECORD_TEXT: Record<ApprovalRecord, string> = {
   always: "Allowed by you (this chat)",
   denied: "Denied by you",
   stopped: "Stopped by you",
+  interrupted: "Interrupted (reload)",
   blocked: "Blocked by your settings",
 };

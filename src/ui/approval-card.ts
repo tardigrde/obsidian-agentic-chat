@@ -1,6 +1,7 @@
 import { setIcon, TFile, type App } from "obsidian";
 import type { ToolApprovalRequest } from "../agent/agent-service";
 import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../agent/tool-call-controller";
+import { INTERRUPTED_APPROVAL_REASON } from "../agent/approval-outcomes";
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
 import { inspectDeleteScope, type DeleteScope } from "../vault/delete-guard";
@@ -13,6 +14,8 @@ import { isVaultFolder } from "./vault-open";
 /** Cap diff lines rendered in the card so a huge change cannot bloat the transcript. */
 export const MAX_DIFF_DISPLAY_LINES = 400;
 const DEFAULT_DIFF_CONTEXT_LINES = 5;
+/** A diff longer than MAX_DIFF_DISPLAY_LINES pages its window by this many lines per "Show more" (A02-M13). */
+const CAPPED_DIFF_PAGE_LINES = 100;
 
 /**
  * Lifecycle of one inline approval. `settled` is terminal: the promise has
@@ -24,7 +27,7 @@ const DEFAULT_DIFF_CONTEXT_LINES = 5;
 export type ApprovalCardPhase = "open" | "deny-armed" | "settled";
 
 /** What the resolved card says, in one muted line. */
-export type ApprovalOutcome = "allowed" | "always" | "denied" | "stopped";
+export type ApprovalOutcome = "allowed" | "always" | "denied" | "stopped" | "interrupted";
 
 export interface ApprovalCardOptions {
   app: App;
@@ -107,6 +110,11 @@ export class ApprovalCard {
   /** Stop, abort, or a closing tab: settle as stopped. */
   stop(): void {
     this.finish({ approved: false, remember: false, reason: STOPPED_APPROVAL_REASON, stopped: true }, "stopped");
+  }
+
+  /** A reload or app close: settle as interrupted, not as a user Stop. */
+  interrupt(): void {
+    this.finish({ approved: false, remember: false, reason: INTERRUPTED_APPROVAL_REASON, stopped: true }, "interrupted");
   }
 
   private render(): void {
@@ -265,6 +273,7 @@ export class ApprovalCard {
       always: `Allowed in this chat: ${this.request.toolName}`,
       denied: "Denied",
       stopped: "Stopped",
+      interrupted: "Interrupted (reload)",
     };
     this.actionsEl.createSpan({ cls: "agentic-chat-approval-outcome", text: text[outcome] });
     this.headIcon.removeClass("is-needs-you");
@@ -345,18 +354,39 @@ export class ApprovalCard {
     const diffEl = container.createDiv({ cls: "agentic-chat-diff-window" });
     let contextBefore = DEFAULT_DIFF_CONTEXT_LINES;
     let contextAfter = DEFAULT_DIFF_CONTEXT_LINES;
+    let page = 0;
     const renderWindow = () => {
-      const windowed = compactDiffLines(lines, { contextBefore, contextAfter, maxLines: MAX_DIFF_DISPLAY_LINES });
+      const natural = compactDiffLines(lines, { contextBefore, contextAfter });
+      const capped = natural.end - natural.start > MAX_DIFF_DISPLAY_LINES;
+      let windowed: CompactDiffWindow;
+      if (capped) {
+        const maxStart = lines.length - MAX_DIFF_DISPLAY_LINES;
+        const start = Math.min(maxStart, Math.max(0, natural.start + page));
+        const end = start + MAX_DIFF_DISPLAY_LINES;
+        windowed = {
+          lines: lines.slice(start, end),
+          start,
+          end,
+          total: lines.length,
+          hiddenBefore: start,
+          hiddenAfter: lines.length - end,
+        };
+      } else {
+        windowed = { ...natural, total: lines.length, hiddenBefore: natural.start, hiddenAfter: lines.length - natural.end };
+      }
       diffEl.empty();
       this.renderDiffWindow(diffEl.createEl("pre", { cls: "agentic-chat-diff" }), windowed, {
         expandAbove: () => {
-          contextBefore += DEFAULT_DIFF_CONTEXT_LINES;
+          if (capped) page -= CAPPED_DIFF_PAGE_LINES;
+          else contextBefore += DEFAULT_DIFF_CONTEXT_LINES;
           renderWindow();
         },
         expandBelow: () => {
-          contextAfter += DEFAULT_DIFF_CONTEXT_LINES;
+          if (capped) page += CAPPED_DIFF_PAGE_LINES;
+          else contextAfter += DEFAULT_DIFF_CONTEXT_LINES;
           renderWindow();
         },
+        step: capped ? CAPPED_DIFF_PAGE_LINES : DEFAULT_DIFF_CONTEXT_LINES,
       });
     };
     renderWindow();
@@ -393,14 +423,14 @@ export class ApprovalCard {
       diffEl.empty();
       const pre = diffEl.createEl("pre", { cls: "agentic-chat-diff" });
       if (windowed.hiddenBefore > 0) {
-        this.renderDiffExpandButton(pre, "above", windowed.hiddenBefore, () => {
+        this.renderDiffExpandButton(pre, "above", Math.min(DEFAULT_DIFF_CONTEXT_LINES, windowed.hiddenBefore), () => {
           contextBefore += DEFAULT_DIFF_CONTEXT_LINES;
           renderWindow();
         });
       }
       renderApprovalDiffLines(pre, lines);
       if (windowed.hiddenAfter > 0) {
-        this.renderDiffExpandButton(pre, "below", windowed.hiddenAfter, () => {
+        this.renderDiffExpandButton(pre, "below", Math.min(DEFAULT_DIFF_CONTEXT_LINES, windowed.hiddenAfter), () => {
           contextAfter += DEFAULT_DIFF_CONTEXT_LINES;
           renderWindow();
         });
@@ -413,15 +443,14 @@ export class ApprovalCard {
   private renderDiffWindow(
     container: HTMLElement,
     windowed: CompactDiffWindow,
-    callbacks: { expandAbove: () => void; expandBelow: () => void },
+    callbacks: { expandAbove: () => void; expandBelow: () => void; step: number },
   ): void {
-    if (windowed.hiddenBefore > 0) this.renderDiffExpandButton(container, "above", windowed.hiddenBefore, callbacks.expandAbove);
+    if (windowed.hiddenBefore > 0) this.renderDiffExpandButton(container, "above", Math.min(callbacks.step, windowed.hiddenBefore), callbacks.expandAbove);
     renderApprovalDiffLines(container, windowed.lines);
-    if (windowed.hiddenAfter > 0) this.renderDiffExpandButton(container, "below", windowed.hiddenAfter, callbacks.expandBelow);
+    if (windowed.hiddenAfter > 0) this.renderDiffExpandButton(container, "below", Math.min(callbacks.step, windowed.hiddenAfter), callbacks.expandBelow);
   }
 
-  private renderDiffExpandButton(container: HTMLElement, direction: "above" | "below", hiddenLines: number, onClick: () => void): void {
-    const count = Math.min(DEFAULT_DIFF_CONTEXT_LINES, hiddenLines);
+  private renderDiffExpandButton(container: HTMLElement, direction: "above" | "below", count: number, onClick: () => void): void {
     const button = container.createEl("button", {
       cls: "agentic-chat-diff-expand",
       text: `Show ${count} more line${count === 1 ? "" : "s"} ${direction}`,

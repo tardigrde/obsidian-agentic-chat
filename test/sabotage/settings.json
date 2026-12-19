@@ -20,8 +20,8 @@
     "claim": "NONE",
     "bug": "With the OpenAI-compatible provider selected, the plugin sends the OpenRouter API key to that endpoint, exposing the key to a third party.",
     "path": "src/settings-schema.ts",
-    "old": "  if (provider === \"openai-compatible\") return settings.openaiCompatibleApiKey.trim() || undefined;",
-    "new": "  if (provider === \"openai-compatible\") return settings.openrouterApiKey.trim() || undefined;"
+    "old": "    const key = settings.openaiCompatibleApiKey.trim();",
+    "new": "    const key = settings.openrouterApiKey.trim();"
   },
   {
     "id": "SETTINGS-save-queue-poisoned",

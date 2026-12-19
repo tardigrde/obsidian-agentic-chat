@@ -1,4 +1,4 @@
-import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
+import { INTERRUPTED_APPROVAL_REASON, STOPPED_APPROVAL_REASON } from "./approval-outcomes";
 
 /** The result texts of a call the user denied or stopped. */
 
@@ -10,6 +10,7 @@ export const DENIED_OR_STOPPED_RESULTS: ReadonlySet<string> = new Set([
   DECLINED_REASON,
   DECLINED_MCP_REASON,
   STOPPED_APPROVAL_REASON,
+  INTERRUPTED_APPROVAL_REASON,
   // pi and the web tools, when Stop lands on a running call.
   "Operation aborted",
   "Aborted.",

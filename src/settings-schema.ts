@@ -1,3 +1,4 @@
+import { isPrivateNetworkHost } from "./utils/host-policy";
 import { deprecated } from "./deprecations";
 import { THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
 import {
@@ -466,10 +467,28 @@ export function activeModelConfig(settings: AgenticChatSettings): ModelConfig {
   };
 }
 
-/** API key for a provider. Ollama needs no real key but the OpenAI SDK wants a non-empty string. */
+/**
+ * API key for a provider. Ollama needs no real key but the OpenAI SDK wants a
+ * non-empty string. A self-hosted OpenAI-compatible server on this machine or
+ * the local network (vLLM, LM Studio, llama.cpp) may run without a key too
+ * (A10-M23), so an empty key there gets the same kind of placeholder. A hosted
+ * gateway with an empty key stays blocked: "No API key" is the clearer error.
+ */
+function isLocalNetworkUrl(value: string): boolean {
+  try {
+    return isPrivateNetworkHost(new URL(value.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function apiKeyForProvider(settings: AgenticChatSettings, provider: string): string | undefined {
   if (provider === "ollama") return "ollama";
-  if (provider === "openai-compatible") return settings.openaiCompatibleApiKey.trim() || undefined;
+  if (provider === "openai-compatible") {
+    const key = settings.openaiCompatibleApiKey.trim();
+    if (key) return key;
+    return isLocalNetworkUrl(settings.openaiCompatibleBaseUrl) ? "no-key" : undefined;
+  }
   return settings.openrouterApiKey.trim() || undefined;
 }
 
