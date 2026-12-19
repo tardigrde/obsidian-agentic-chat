@@ -310,7 +310,6 @@ export class AgentCompactionRuntime {
     const queue = [...messages];
     let previousSummary: string | undefined;
     let usage: Usage | undefined;
-    let emptyChunk = false;
     while (queue.length > 0) {
       if (signal?.aborted) {
         return { ok: false, reason: "summary_failed", message: "Nothing compacted. Summarization aborted.", usage };
@@ -325,18 +324,14 @@ export class AgentCompactionRuntime {
       if (result.usage) addUsage((usage ??= emptyUsage()), result.usage);
       if (!result.ok) return { ...result, usage };
       if (!result.summary.trim()) {
-        emptyChunk = true;
-        continue;
+        return {
+          ok: false,
+          reason: "summary_empty",
+          message: "Nothing compacted. The summary request returned no text, so the transcript was left unchanged.",
+          usage,
+        };
       }
       previousSummary = capSummaryForWindow(result.summary, contextWindow);
-    }
-    if (emptyChunk) {
-      return {
-        ok: false,
-        reason: "summary_empty",
-        message: "Nothing compacted. The summary request returned no text, so the transcript was left unchanged.",
-        usage,
-      };
     }
     return { ok: true, summary: previousSummary ?? "", usage };
   }

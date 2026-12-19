@@ -20,14 +20,34 @@ export function summaryInputBudget(
   );
 }
 
-/** Keep a growing previous summary within a bounded share of the window. */
+function summaryTokenCount(text: string): number {
+  return estimateContextUsage([slicedMessage({ role: "assistant", content: [], timestamp: 0 } as unknown as AgentMessage, text)]);
+}
+
+/** Keep a growing previous summary within a bounded share of the window (CJK-aware). */
 export function capSummaryForWindow(summary: string, contextWindow: number): string {
   const maxTokens = Math.max(1, Math.floor(contextWindow * 0.1));
-  const maxChars = Math.floor(maxTokens * 3.5) - 8;
-  if (summary.length <= maxChars) return summary;
-  const head = summary.slice(0, Math.max(1, Math.floor(maxChars * 0.7)));
-  const tail = summary.slice(-Math.max(1, Math.floor(maxChars * 0.25)));
-  return `${head}\n…\n${tail}`;
+  if (summaryTokenCount(summary) <= maxTokens) return summary;
+  const marker = "\n…\n";
+  const trimmed = (keep: number): string => {
+    const head = Math.max(1, Math.floor(keep * 0.7));
+    const tail = Math.max(1, keep - head);
+    return `${summary.slice(0, head)}${marker}${summary.slice(-tail)}`;
+  };
+  let low = 2;
+  let high = Math.max(2, summary.length - 1);
+  let best = "";
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = trimmed(middle);
+    if (summaryTokenCount(candidate) <= maxTokens) {
+      best = candidate;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return best;
 }
 
 /**

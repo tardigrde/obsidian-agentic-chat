@@ -71,6 +71,8 @@ export class ChatTurn {
    * presses: a send or steer that started preparing before one must not start after it.
    */
   private readonly prep = new WeakMap<object, { owner: symbol | null; stops: number }>();
+  /** One Ask again per tab state at a time, including while its failed-turn rewind is landing. */
+  private readonly retrying = new WeakSet<object>();
 
   isPreparing(): boolean { return this.prepOf(this.deps.state()).owner !== null; }
 
@@ -371,7 +373,17 @@ export class ChatTurn {
 
   /** Re-run the last user turn (or the bound failed turn for `messageId`). */
   async retryLast(messageId?: number): Promise<void> {
-    await retryLastTurn(this.deps, () => this.prepOf(this.deps.state()).owner !== null, messageId);
+    const state = this.deps.state();
+    if (this.retrying.has(state)) {
+      this.deps.statusEl().setText("Wait for the current turn to finish before asking again.");
+      return;
+    }
+    this.retrying.add(state);
+    try {
+      await retryLastTurn(this.deps, () => this.prepOf(state).owner !== null, messageId);
+    } finally {
+      this.retrying.delete(state);
+    }
   }
 
   async captureInlineInstruction(instruction: string): Promise<void> {

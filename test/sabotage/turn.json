@@ -116,7 +116,7 @@
     "claim": "NONE",
     "bug": "Ask again runs ahead of a send that is still preparing, which reverses the order.",
     "path": "src/ui/retry-turn.ts",
-    "old": "  if (service.isStreaming() || service.isTurnInFlight?.()) {\n    deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n  }\n  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) return;",
+    "old": "  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) {\n    deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n    return;\n  }",
     "new": "  if (service.isStreaming()) return;"
   },
   {

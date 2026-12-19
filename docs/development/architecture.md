@@ -114,11 +114,13 @@ Invariants:
 
 ## Compaction
 
-`AgentCompactionRuntime` owns the single in-flight pass. `AgentConversationCompaction`
-owns the two flows: manual `/compact` with its audit pair, and automatic before a
-turn. The pass captures the binding (path + generation), then summarizes without
-a lock. `AgentSessionActions.commitCompaction` lands the result: guarded rewrite,
-install on the live agent, reload the saved transcript if the install fails.
+`AgentCompactionRuntime` owns the per-session compaction passes: automatic
+callers for the same session token share one in-flight pass (`A06-M4`), while
+different sessions run independently. `AgentConversationCompaction` owns the two
+flows: manual `/compact` with its audit pair, and automatic before a turn. The
+pass captures the binding (path + generation), then summarizes without a lock.
+`AgentSessionActions.commitCompaction` lands the result: guarded rewrite, install
+on the live agent, reload the saved transcript if the install fails.
 
 Invariants:
 
@@ -126,7 +128,7 @@ Invariants:
 - A swap, rewind, or other rewrite after the binding was captured fails the
   commit before it writes.
 - A failed compaction never loses the pending prompt.
-- One pass at a time; a manual pass never joins an automatic one (`busy`).
+- One pass at a time per session token; a manual pass never joins an automatic one (`busy`).
 - The audit end event is recorded only when the conversation token is unchanged.
 - The audit start event belongs to the session that began the pass: the append
   binds that file first, so a swap during the write cannot land it in the new

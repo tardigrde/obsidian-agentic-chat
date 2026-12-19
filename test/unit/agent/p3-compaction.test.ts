@@ -3,6 +3,8 @@ import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { App } from "obsidian";
 import { createAssistantMessageEventStream, type Model, type SimpleStreamOptions, type TranscriptContext } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime } from "../../../src/agent/compaction-runtime";
+import { estimateContextUsage } from "../../../src/agent/compaction";
+import { capSummaryForWindow } from "../../../src/agent/compaction-chunks";
 import { AgentConversation } from "../../../src/agent/conversation";
 import { AgentConversationCompaction } from "../../../src/agent/conversation-compaction";
 import { AgentSessionLocalState } from "../../../src/agent/session-local-state";
@@ -66,7 +68,7 @@ function largeTranscript(): AgentMessage[] {
 }
 
 describe("A06-M6: incomplete summary chunks", () => {
-  it("does not commit when an intermediate chunk returns empty", async () => {
+  it("stops at the first empty summary chunk instead of paying for more", async () => {
     const transcript = largeTranscript();
     let calls = 0;
     const { adapter, manager, runtime } = await runtimeForTranscript(transcript, async () => {
@@ -78,9 +80,16 @@ describe("A06-M6: incomplete summary chunks", () => {
 
     const result = await runtime.compactWithResult(transcript, 10_000, { force: true });
 
-    expect(calls).toBeGreaterThan(1);
+    expect(calls).toBe(1);
     expect(result).toMatchObject({ status: "skipped", reason: "summary_empty" });
     expect(adapter.files.get(path)).toBe(before);
+  });
+
+  it("caps a CJK summary to 10% of the window", () => {
+    const capped = capSummaryForWindow("汉".repeat(2_000), 10_000);
+    const message = { role: "assistant", content: [{ type: "text", text: capped }], timestamp: 0 } as unknown as AgentMessage;
+    expect(capped.length).toBeLessThan(2_000);
+    expect(estimateContextUsage([message])).toBeLessThanOrEqual(1_000);
   });
 
   it("does not report ok for a summary stream stopped at length", async () => {
@@ -112,7 +121,7 @@ describe("A06-M6: incomplete summary chunks", () => {
 });
 
 describe("A06-M8: automatic compaction backs off", () => {
-  function harness(reason: "summary_failed" | "no_gain") {
+  function harness(reason: "summary_failed" | "no_gain" | "throws") {
     const notices: string[] = [];
     let calls = 0;
     const messages = [user("first ".repeat(3000)), assistant("ok")];
@@ -125,6 +134,7 @@ describe("A06-M8: automatic compaction backs off", () => {
         compactWithResult: async () => ({ status: "skipped", reason: "no_plan", message: "" }) as never,
         compactFor: async () => {
           calls += 1;
+          if (reason === "throws") throw new Error("Session write failed.");
           return { status: "skipped", reason, message: "Nothing compacted. The summary request failed." } as never;
         },
       },
@@ -137,7 +147,7 @@ describe("A06-M8: automatic compaction backs off", () => {
   }
 
   for (const reason of ["summary_failed", "no_gain"] as const) {
-    it(`skips later automatic passes after ${reason} and shows one notice`, async () => {
+    it(`skips later automatic passes after ${reason} and shows one notice per episode`, async () => {
       const h = harness(reason);
 
       await h.compaction.runAutomatic();
@@ -147,13 +157,24 @@ describe("A06-M8: automatic compaction backs off", () => {
       expect(h.notices).toHaveLength(1);
       expect(h.notices[0]).toMatch(/Auto-compaction/);
 
-      // Growth past the backoff window allows another try.
+      // Growth past the backoff window allows another try and starts a new episode.
       h.messages.push(user("later ".repeat(1000)));
       await h.compaction.runAutomatic();
       expect(h.calls()).toBe(2);
-      expect(h.notices).toHaveLength(1);
+      expect(h.notices).toHaveLength(2);
     });
   }
+
+  it("backs off after a thrown compaction error too", async () => {
+    const h = harness("throws");
+
+    await h.compaction.runAutomatic();
+    await h.compaction.runAutomatic();
+
+    expect(h.calls()).toBe(1);
+    expect(h.notices).toHaveLength(1);
+    expect(h.notices[0]).toMatch(/Auto-compaction failed/);
+  });
 });
 
 describe("A06-M15: compaction timeout keeps retries", () => {

@@ -910,7 +910,7 @@ export class ChatView extends ItemView {
       syncActiveNote: () => this.syncActiveNote(),
       syncTabStrip: () => this.syncTabStrip(),
       syncChrome: () => this.syncChrome(),
-      flushQueuedPromptIfReady: () => this.flushQueuedPromptIfReady(), seedHistory: () => this.state.history.load(sentHistoryFromMessages(this.service.getMessages())),
+      flushQueuedPromptIfReady: () => this.flushQueuedPromptIfReady(), seedHistory: () => this.state.history.seed(sentHistoryFromMessages(this.service.getMessages())),
     });
   }
 
