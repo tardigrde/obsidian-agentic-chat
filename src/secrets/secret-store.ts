@@ -16,7 +16,7 @@ import {
 } from "./secret-ids";
 import { splitProxyUserinfo } from "../network/proxy";
 import type { ObservabilitySettings } from "../observability/settings";
-import { type SecretSlot, secretSlotsFrom } from "../settings-engine";
+import { type SecretSlot, restorePreservedSettingValues, secretSlotsFrom } from "../settings-engine";
 import { SETTINGS_SPEC } from "../settings-spec";
 
 export {
@@ -152,6 +152,7 @@ export function settingsForStorage(settings: AgenticChatSettings, store: SecretS
   // Clone as runtime shape; every plaintext key is deleted below before the
   // PersistedSettings cast at return, so the cast is covered by construction.
   const stored: AgenticChatSettings = cloneSettings(settings);
+  restorePreservedSettingValues(settings, stored);
   for (const slot of SETTINGS_SECRET_SLOTS) storeSettingsSecretSlot(settings, stored, slot, store);
   for (const [id, state] of Object.entries(settings.plugins.mcpState ?? {})) {
     const storedState = stored.plugins.mcpState?.[id];

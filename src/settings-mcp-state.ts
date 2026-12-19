@@ -106,6 +106,11 @@ function visibleKnownTools(server: McpServerSettings): McpKnownToolSettings[] {
   return visibleMcpKnownTools(server.knownTools, server.enabledTools, server.disabledTools);
 }
 
+/** Tools the current server filters expose: the rows per-tool approvals can control. */
+export function mcpToolApprovalTools(server: McpServerSettings): McpKnownToolSettings[] {
+  return visibleKnownTools(server);
+}
+
 function visibleKnownToolFacts(
   server: McpServerSettings,
   visible: readonly McpKnownToolSettings[],

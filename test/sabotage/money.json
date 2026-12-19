@@ -84,8 +84,8 @@
     "claim": "NONE",
     "fix": "fix-group-C",
     "bug": "a rewind past a stopped child's dispatch keeps its agent_problem entry, so its spend still counts in the rewound conversation total and spend cap",
-    "path": "src/session/session-manager.ts",
-    "old": "      if (entry.type === \"agent_problem\" && !keepsStoppedChildProblem(entry.problem as AgentProblem, transcriptChildRuns(messages))) continue;\n",
+    "path": "src/session/session-rewrite.ts",
+    "old": "    if (entry.type === \"agent_problem\" && !keepsStoppedChildProblem(entry.problem as AgentProblem, transcriptChildRuns(cleaned))) continue;\n",
     "new": ""
   },
   {

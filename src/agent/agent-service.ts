@@ -47,7 +47,7 @@ import {
 import { AgentCompactionRuntime } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
 import { AgentSteeringQueue } from "./steering-queue";
-import { recordStoppedChild, type AgentProblem } from "./agent-problems";
+import { persistChildUsage, recordStoppedChild, type AgentProblem } from "./agent-problems";
 import { createReportDelivery, retainReportsForRewind, settleMessageUsage } from "./report-delivery-runtime";
 import type { SubagentReportDelivery } from "./subagent-reports";
 import type { AgentServiceOptions } from "./agent-service-options";
@@ -215,8 +215,8 @@ export class AgentService {
       getResources: () => this.runtimeResources.current,
       buildStreamFn: () => this.streams.buildStreamFn(),
       // Each child model call counts at once, so the spend cap stops a running fan-out (U4 #9).
-      recordUsage: (usage, dispatchId) => {
-        this.sessionState.recordSubagentUsage(usage, dispatchId);
+      recordUsage: (usage, dispatchId, toolCallId) => {
+        this.sessionState.recordSubagentUsage(usage, dispatchId); persistChildUsage(this.sessionManager, dispatchId, toolCallId, usage);
         this.recordSpend(usage.cost?.total ?? 0);
         this.enforceSpendCap();
       },
@@ -525,10 +525,10 @@ export class AgentService {
   /** Sum token usage and cost across all assistant turns in the active session. */
   getSessionUsage(): Usage {
     return agentSessionUsage({
-      messages: this.getMessages(),
-      subagentUsage: this.sessionState.subagentUsage,
-      problems: this.sessionManager.agentProblems(),
-      pendingReports: this.reports.pendingMessages(),
+      messages: this.getMessages(), subagentUsage: this.sessionState.subagentUsage,
+      problems: this.sessionManager.agentProblems(), pendingReports: this.reports.pendingMessages(),
+      persistedSubagentUsage: this.sessionManager.subagentUsageEntries(),
+      liveChildIds: this.sessionState.subagentChildIds(),
     });
   }
 

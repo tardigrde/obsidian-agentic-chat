@@ -85,4 +85,18 @@ describe("inspectDeleteScope", () => {
     const app = makeApp({ disk: { Notes: { files: [], folders: [] } }, listFails: true });
     await expect(inspectDeleteScope(app, "Notes")).resolves.toEqual({ kind: "error", message: "EACCES" });
   });
+
+  it("D6: fails closed on a stat-less adapter whose list throws, instead of calling the target a file", async () => {
+    const app = {
+      vault: {
+        getAbstractFileByPath: () => null,
+        adapter: {
+          list: async () => {
+            throw new Error("EACCES: cannot list");
+          },
+        },
+      },
+    } as unknown as App;
+    await expect(inspectDeleteScope(app, "Notes")).resolves.toEqual({ kind: "error", message: "EACCES: cannot list" });
+  });
 });

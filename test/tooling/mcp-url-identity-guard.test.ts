@@ -22,10 +22,6 @@ const ALLOWED: Record<string, { rules: string[]; why: string }> = {
   "src/settings-validation.ts": { rules: ["builds an identity from the protocol"], why: "proxy validation error message only" },
   "src/utils/host-policy.ts": { rules: ["canonicalizes a host"], why: "shared host and transport policy used by src/mcp/url.ts" },
   "src/utils/url.ts": { rules: ["clears a URL fragment"], why: "notice-safe URL display, not identity" },
-  "src/mcp/oauth.ts": {
-    rules: ["clears a URL fragment", "rewrites a URL path", "compares the root path"],
-    why: "OAuth resource indicator built from one server URL",
-  },
   "src/mcp/oauth/discovery.ts": { rules: ["clears a URL fragment"], why: "OAuth metadata URLs built from one server URL" },
 };
 
@@ -34,6 +30,8 @@ const RULES: Array<{ name: string; pattern: RegExp }> = [
   { name: "rewrites a URL path", pattern: /\.pathname\s*=\s*["']{2}/ },
   { name: "compares the root path", pattern: /\.pathname\s*===\s*["']\/["']/ },
   { name: "compares a trailing slash path", pattern: /\.pathname\.endsWith\(\s*["']\/["']\s*\)/ },
+  { name: "normalizes or slices a URL path", pattern: /\.pathname\.(?:replace|replaceAll|slice|substring|trim|toLowerCase|toUpperCase)\s*\(/ },
+  { name: "compares a lowercase URL host", pattern: /\.host\s*\.toLowerCase\s*\(/ },
   { name: "canonicalizes a host", pattern: /\bcanonicalHost\s*\(/ },
   { name: "builds an identity from the protocol", pattern: /\$\{[^}]*\.protocol\}\/\// },
   { name: "reads the URL identity state", pattern: /\bmcpCredentialResourceState\s*\(/ },
@@ -108,5 +106,17 @@ describe("MCP URL identity guard", () => {
     expect(hits.length).toBeGreaterThanOrEqual(6);
     const stateCopy = "const s = mcpCredentialResourceState(url);";
     expect(RULES.some((rule) => rule.pattern.test(stateCopy))).toBe(true);
+  });
+
+  it("catches the path and host normalization variants planted in source", () => {
+    const variants = [
+      'const same = (a: URL, b: URL) => a.pathname.replace(/\\/$/, "") === b.pathname.replace(/\\/$/, "");',
+      'const root = (u: URL) => u.pathname.slice(-1) === "/";',
+      'const host = (a: string) => new URL(a).host.toLowerCase();',
+      'const clean = (u: URL) => u.pathname.replace(/\\/+$/, "");',
+    ];
+    for (const planted of variants) {
+      expect(RULES.some((rule) => rule.pattern.test(planted)), planted).toBe(true);
+    }
   });
 });

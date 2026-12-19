@@ -47,8 +47,7 @@ import {
   formatMcpToolSample,
   mcpAuthProblem,
   mcpEndpointProblem,
-  mcpKnownToolLocalName,
-  mcpToolApprovalDescription,
+  mcpKnownToolLocalName, mcpToolApprovalDescription, mcpToolApprovalTools,
   isSoleServerPackage,
   mcpTestButtonState,
 } from "./settings-mcp-state";
@@ -505,7 +504,7 @@ export class McpSettingsSection {
       return items;
     }
 
-    for (const tool of [...server.knownTools].sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const tool of [...mcpToolApprovalTools(server)].sort((a, b) => a.name.localeCompare(b.name))) {
       const localName = mcpKnownToolLocalName(server, tool);
       const title = tool.title && tool.title !== tool.name ? `${tool.title} (${tool.name})` : tool.name;
       items.push(

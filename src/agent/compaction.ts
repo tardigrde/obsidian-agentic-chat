@@ -241,7 +241,7 @@ export function collectCompactedChildRuns(messages: readonly AgentMessage[]): Co
   for (const message of messages) {
     for (const run of getCompactedChildRuns(message)) runs.set(subagentRunKey(run.toolCallId, run.childId), run);
     const report = message.role === "user" ? parseSubagentReport(messageText(message)) : null;
-    if (report?.status !== "aborted") continue;
+    if (!report) continue;
     const run = { toolCallId: report.toolCallId, childId: report.childId };
     runs.set(subagentRunKey(run.toolCallId, run.childId), run);
   }

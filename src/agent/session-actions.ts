@@ -1,4 +1,5 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import { tryShowNotice } from "../ui/notifications";
 import type { LoadSessionOptions, SessionInfo } from "../session/session-manager";
 import type { ActivateSessionOptions, ActiveSessionSnapshot } from "./conversation";
 import { conversationMessages } from "./conversation-messages";
@@ -127,16 +128,18 @@ export class AgentSessionActions {
     return this.sessionSwaps.enqueue(async (setPhase) => {
       if (this.options.activation.currentAgent) return;
       const fresh = this.freshOnRecovery;
-      await this.loadIntoNewAgent(setPhase, () =>
+      const loaded = await this.loadIntoNewAgent(setPhase, () =>
         fresh ? this.options.sessions.create() : this.options.sessions.continueRecent(),
       );
+      this.noticeSkippedLines(loaded);
       this.freshOnRecovery = false;
     });
   }
 
   async continueRecentSession(): Promise<void> {
     return this.sessionSwaps.enqueue(async (setPhase) => {
-      await this.loadIntoNewAgent(setPhase, () => this.options.sessions.continueRecent());
+      const loaded = await this.loadIntoNewAgent(setPhase, () => this.options.sessions.continueRecent());
+      this.noticeSkippedLines(loaded);
     });
   }
 
@@ -182,8 +185,11 @@ export class AgentSessionActions {
       this.options.activation.detachAgent();
       setPhase("loading");
       let messages: AgentMessage[];
+      let skippedLines: number | undefined;
       try {
-        ({ messages } = await this.options.sessions.load(path));
+        const loaded = await this.options.sessions.load(path);
+        messages = loaded.messages;
+        skippedLines = loaded.skippedLines;
       } catch (error) {
         if (await this.restorePreviousSession(previousPath, setPhase)) {
           throw new Error(`Could not load ${path}; the previous session is still open.`, { cause: error });
@@ -192,7 +198,14 @@ export class AgentSessionActions {
       }
       setPhase("activating");
       await this.activateSession(messages);
+      this.noticeSkippedLines({ skippedLines });
     });
+  }
+
+  private noticeSkippedLines(snapshot: { skippedLines?: number }): void {
+    const count = snapshot.skippedLines ?? 0;
+    if (count <= 0) return;
+    tryShowNotice(`Agentic chat: ${count} damaged line${count === 1 ? "" : "s"} skipped while loading this conversation.`);
   }
 
   async deleteSession(path: string): Promise<void> {
@@ -440,13 +453,14 @@ export class AgentSessionActions {
   private async loadIntoNewAgent(
     setPhase: (phase: "loading" | "activating") => void,
     load: () => Promise<ActiveSessionSnapshot>,
-  ): Promise<void> {
+  ): Promise<ActiveSessionSnapshot> {
     await this.options.activation.prepareResources();
     this.options.activation.detachAgent();
     setPhase("loading");
-    const { messages } = await load();
+    const snapshot = await load();
     setPhase("activating");
-    await this.activateSession(messages);
+    await this.activateSession(snapshot.messages);
+    return snapshot;
   }
 
   private async activateSession(messages: AgentMessage[]): Promise<void> {

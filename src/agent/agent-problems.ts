@@ -122,6 +122,15 @@ export function keepsStoppedChildProblem(problem: AgentProblem, runs: Transcript
   return runs.toolCallIds.has(problem.toolCallId) || runs.runKeys.has(subagentRunKey(problem.toolCallId, problem.childId));
 }
 
+/** Run keys (call id + child id) of stopped-child problems this build counts. */
+export function stoppedChildProblemKeys(problems: readonly AgentProblem[]): Set<string> {
+  const keys = new Set<string>();
+  for (const problem of problems) {
+    if (isStoppedChild(problem)) keys.add(subagentRunKey(problem.toolCallId, problem.childId));
+  }
+  return keys;
+}
+
 /** The spend of stopped children not yet counted through their report. */
 export function stoppedChildrenUsage(problems: readonly AgentProblem[], messages: readonly AgentMessage[]): Usage {
   const total = emptyUsage();
@@ -168,4 +177,21 @@ export function recordStoppedChild(
     () => liveUsage.settleSubagentUsage(problem.childId),
     (error: unknown) => console.warn("Agentic Chat: could not record a stopped subagent in the session.", error),
   );
+}
+
+
+/** Persist one billed child call; a failed write is a warning, never a failed turn. */
+export function persistChildUsage(
+  session: {
+    getActiveSessionPath(): string | null;
+    appendSubagentUsage(entry: { toolCallId: string; childId: string; usage: ChildUsage }): Promise<string>;
+  },
+  childId: string,
+  toolCallId: string | undefined,
+  usage: Usage,
+): void {
+  if (!toolCallId || session.getActiveSessionPath() === null) return;
+  void session.appendSubagentUsage({ toolCallId, childId, usage: toChildUsage(usage) }).catch((error: unknown) => {
+    console.warn("Agentic Chat: could not save subagent spend; the conversation total may be low after a restart.", error);
+  });
 }

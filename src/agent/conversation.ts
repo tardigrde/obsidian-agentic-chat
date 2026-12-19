@@ -16,6 +16,8 @@ export interface ActiveSessionSnapshot {
   messages: AgentMessage[];
   /** Every message kept on the branch for rewind retention (includes compaction-preserved history). */
   retainedMessages?: AgentMessage[];
+  /** Damaged JSONL lines skipped while loading the active session. */
+  skippedLines?: number;
 }
 
 export interface ActivateSessionOptions {
@@ -201,7 +203,8 @@ export class AgentConversation {
   }
 
   async continueRecent(): Promise<ActiveSessionSnapshot> {
-    return this.snapshot(await this.options.sessionManager.continueRecentSession(this.options.getDefaults()));
+    const snapshot = this.snapshot(await this.options.sessionManager.continueRecentSession(this.options.getDefaults()));
+    return { ...snapshot, skippedLines: this.options.sessionManager.getLastLoadSkippedLines() };
   }
 
   async create(): Promise<ActiveSessionSnapshot> {
@@ -209,7 +212,8 @@ export class AgentConversation {
   }
 
   async load(path: string, options?: LoadSessionOptions): Promise<ActiveSessionSnapshot> {
-    return this.snapshot(await this.options.sessionManager.loadSession(path, options));
+    const snapshot = this.snapshot(await this.options.sessionManager.loadSession(path, options));
+    return { ...snapshot, skippedLines: this.options.sessionManager.getLastLoadSkippedLines() };
   }
 
   async rewriteMessages(

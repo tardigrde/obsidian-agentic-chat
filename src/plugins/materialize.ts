@@ -56,7 +56,9 @@ export async function materializeMySkills(vault: PluginVault): Promise<boolean> 
 export async function materializeLegacySkills(vault: PluginVault, folders: string[]): Promise<boolean> {
   const writer = vault.writer();
   const target = `${vault.folder()}/legacy-skills`;
-  if (await writer.folderExists(target)) return false;
+  // A package is finished only when its manifest exists: a crash after the
+  // folder/files landed must retry and complete it.
+  if (await vault.fileExists(`${target}/plugin.json`)) return false;
   const skills = await collectLegacyVaultSkills(vault.app, folders);
   if (skills.length === 0) return false;
 
@@ -72,20 +74,24 @@ export async function materializeLegacySkills(vault: PluginVault, folders: strin
 
   await writer.ensureFolder(`${target}/skills`);
   for (const [rel, bytes] of files) {
-    await writer.writeFile(`${target}/${rel}`, bytes);
+    if (!(await vault.fileExists(`${target}/${rel}`))) await writer.writeFile(`${target}/${rel}`, bytes);
   }
-  await writer.writeFile(
-    `${target}/plugin.json`,
-    scaffoldManifest(
-      "legacy-skills",
-      "Skills from the vault skills/templates folders, migrated when Agent Plugins became the single source of truth.",
-    ),
-  );
-  await writer.writeFile(
-    `${target}/README.md`,
-    "This package holds the skills that used to live in the settings' Skills folder / Prompt templates folder. " +
-      "Edit or remove it freely; the migration only creates it once and never overwrites your edits.\n",
-  );
+  if (!(await vault.fileExists(`${target}/plugin.json`))) {
+    await writer.writeFile(
+      `${target}/plugin.json`,
+      scaffoldManifest(
+        "legacy-skills",
+        "Skills from the vault skills/templates folders, migrated when Agent Plugins became the single source of truth.",
+      ),
+    );
+  }
+  if (!(await vault.fileExists(`${target}/README.md`))) {
+    await writer.writeFile(
+      `${target}/README.md`,
+      "This package holds the skills that used to live in the settings' Skills folder / Prompt templates folder. " +
+        "Edit or remove it freely; the migration only creates it once and never overwrites your edits.\n",
+    );
+  }
   return true;
 }
 
