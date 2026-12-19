@@ -403,7 +403,7 @@ function completionsStream(
 type ProviderOnResponse = NonNullable<StreamOptions["onResponse"]>;
 
 function probeMissingUsage<T extends StreamOptions | SimpleStreamOptions>(options: T | undefined, mark: () => void): T {
-  const caller = options?.onResponse as ProviderOnResponse | undefined;
+  const caller = options?.onResponse;
   return {
     ...options,
     onResponse: async (response: Parameters<ProviderOnResponse>[0], responseModel: Parameters<ProviderOnResponse>[1]) => {
