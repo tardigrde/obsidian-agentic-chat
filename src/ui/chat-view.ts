@@ -727,7 +727,7 @@ export class ChatView extends ItemView {
         handleDrop: (event) => this.handleDrop(event),
         cycleEffort: () => void this.cycleEffort(),
         attach: () => this.composer.openMentionPicker(),
-        toggleMode: () => this.toggleMode(),
+        toggleMode: () => void this.toggleMode(),
         switchModel: () => void this.switchModel(),
         addTab: () => void this.chatTabs.addTab(),
         openHistory: () => void this.actions.createSessionWorkflow().run(""),

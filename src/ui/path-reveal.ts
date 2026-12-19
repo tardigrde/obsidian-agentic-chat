@@ -25,11 +25,8 @@ function revealElement(doc: Document, target: HTMLElement): RevealState {
   const existing = host[REVEAL_STATE];
   if (existing?.el.isConnected && existing.el.parentElement === container) return existing;
   existing?.el.remove();
-  const el = acHook(doc.createElement("div"), "path-reveal");
-  el.className = "agentic-chat-path-reveal";
-  el.setAttribute("role", "status");
-  el.style.display = "none";
-  container.appendChild(el);
+  const el = acHook(container.createDiv({ cls: "agentic-chat-path-reveal", attr: { role: "status" } }), "path-reveal");
+  el.hide();
   const state: RevealState = { el, timer: existing?.timer ?? null };
   if (existing?.timer != null) doc.defaultView?.clearTimeout(existing.timer);
   host[REVEAL_STATE] = state;
@@ -44,7 +41,7 @@ export function showFullText(target: HTMLElement, text: string): void {
   const state = revealElement(doc, target);
   const el = state.el;
   el.textContent = text;
-  el.style.display = "block";
+  el.show();
   const rect = target.getBoundingClientRect();
   const gap = 6;
   const margin = 8;
@@ -56,7 +53,7 @@ export function showFullText(target: HTMLElement, text: string): void {
   el.style.top = `${Math.round(top)}px`;
   if (state.timer !== null) win.clearTimeout(state.timer);
   state.timer = win.setTimeout(() => {
-    el.style.display = "none";
+    el.hide();
     state.timer = null;
   }, REVEAL_VISIBLE_MS);
 }
@@ -94,9 +91,9 @@ export function wireFullTextReveal(
 
   target.addEventListener("pointerdown", (event) => {
     suppressClick = false;
-    if ((event as PointerEvent).pointerType !== "touch") return;
+    if (event.pointerType !== "touch") return;
     cancel();
-    start = { x: (event as PointerEvent).clientX, y: (event as PointerEvent).clientY };
+    start = { x: event.clientX, y: event.clientY };
     timer = win?.setTimeout(() => {
       timer = null;
       if (!start) return;
@@ -105,13 +102,12 @@ export function wireFullTextReveal(
   });
   target.addEventListener("pointermove", (event) => {
     if (!start) return;
-    const pointer = event as PointerEvent;
-    if (Math.hypot(pointer.clientX - start.x, pointer.clientY - start.y) > MOVE_SLOP_PX) cancel();
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_SLOP_PX) cancel();
   });
   target.addEventListener("pointerup", cancel);
   target.addEventListener("pointercancel", cancel);
   target.addEventListener("contextmenu", (event) => {
-    if ((event as PointerEvent).pointerType !== "touch") return;
+    if (event.pointerType !== "touch") return;
     // A touch long-press also opens the system context menu; show our bubble instead.
     event.preventDefault();
     cancel();
