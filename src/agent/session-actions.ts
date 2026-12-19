@@ -181,7 +181,6 @@ export class AgentSessionActions {
       // Reload before detaching: a failed reload must leave the previous agent
       // and its session-local state intact.
       await this.options.activation.prepareResources();
-      this.commitSessionChange();
       this.options.activation.detachAgent();
       setPhase("loading");
       let messages: AgentMessage[];
@@ -196,6 +195,8 @@ export class AgentSessionActions {
         }
         throw error;
       }
+      // Commit only after the target really loaded: a failed load is not a switch.
+      this.commitSessionChange();
       setPhase("activating");
       await this.activateSession(messages);
       this.noticeSkippedLines({ skippedLines });
@@ -441,9 +442,10 @@ export class AgentSessionActions {
   ): Promise<boolean> {
     if (!previousPath) return false;
     try {
-      const { messages } = await this.options.sessions.load(previousPath);
+      const { messages } = await this.options.sessions.load(previousPath, { expectedPath: previousPath });
       setPhase("activating");
-      await this.activateSession(messages);
+      await this.options.activation.activate(messages, { reloadResources: false, preserveSessionState: true });
+      this.options.notifyChange();
       return true;
     } catch {
       return false;

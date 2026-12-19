@@ -1,5 +1,6 @@
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { contentText, normalizeContext, type Usage } from "@earendil-works/pi-ai";
+import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { AgentModel } from "../llm/models";
 import { textContent } from "../tools/result";
 import { isStopNoticeMessage } from "./stop-notice";
@@ -190,6 +191,14 @@ function serializeToolResultMessage(content: Parameters<typeof contentText>[0]):
   return `[Tool result]: ${truncateForSummary(text, COMPACTION_TOOL_RESULT_MAX_CHARS)}`;
 }
 
+/** Tokens the summarization prompt itself adds to every chunk request (A06-M7). */
+export function summaryPromptOverheadTokens(customInstructions?: string, previousSummary?: string): number {
+  let text = `${SUMMARIZATION_SYSTEM_PROMPT}\n${SUMMARIZATION_PROMPT}\n${UPDATE_SUMMARIZATION_PROMPT}\n<conversation>\n\n</conversation>\n\n<previous-summary>\n\n</previous-summary>\n\n`;
+  if (customInstructions) text += `\nAdditional instructions: ${customInstructions}`;
+  if (previousSummary) text += previousSummary;
+  return estimateTextTokens(text) + 32;
+}
+
 export async function generateSummaryWithStream(
   currentMessages: AgentMessage[],
   model: AgentModel,
@@ -202,7 +211,7 @@ export async function generateSummaryWithStream(
   previousSummary?: string,
   thinkingLevel?: ThinkingLevel,
 ): Promise<SummaryResult> {
-  const maxTokens = Math.min(
+  const configuredMaxTokens = Math.min(
     Math.floor(0.8 * reserveTokens),
     model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
   );
@@ -228,6 +237,11 @@ export async function generateSummaryWithStream(
     },
   ];
 
+  // Keep input + output inside the model's window, even for a small window.
+  const inputTokens = estimateTextTokens(SUMMARIZATION_SYSTEM_PROMPT) + estimateTextTokens(promptText) + 32;
+  const contextWindow = (model as { contextWindow?: number }).contextWindow ?? 0;
+  const windowCap = contextWindow > 0 ? Math.max(256, contextWindow - inputTokens - 128) : Number.POSITIVE_INFINITY;
+  const maxTokens = Math.min(configuredMaxTokens, windowCap);
   const responseStream = await streamFn(
     model,
     // `StreamFn` takes a `TranscriptContext`, which carries the prompt as a
@@ -251,6 +265,14 @@ export async function generateSummaryWithStream(
       ok: false,
       reason: "summary_failed",
       message: `Nothing compacted. Summarization failed: ${response.errorMessage || "Unknown error"}.`,
+      usage: response.usage,
+    };
+  }
+  if (response.stopReason === "length") {
+    return {
+      ok: false,
+      reason: "summary_failed",
+      message: "Nothing compacted. The summary was cut off at the token limit, so the transcript was left unchanged.",
       usage: response.usage,
     };
   }

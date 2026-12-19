@@ -344,6 +344,7 @@ export class AgentService {
       audit: this.actionAudit,
       getOverheadTokens: () => this.getContextOverheadTokens(),
       setError: (message) => this.setError(message),
+      notify: (message) => tryShowNotice(message),
     });
     this.promptTurns = new AgentPromptTurnRuntime({
       conversation: this.conversation,
@@ -512,10 +513,9 @@ export class AgentService {
   agentProblems(): AgentProblem[] {
     return this.sessionManager.agentProblems();
   }
-
-  /** Number of times this session has been auto-compacted (for one-shot UI notices). */
+  /** Number of compaction passes this session recorded (for one-shot UI notices). */
   getCompactionCount(): number {
-    return agentCompactionCount({ messages: this.getMessages() });
+    return this.sessionManager.hasActiveSession() ? this.sessionManager.compactionPassCount() : agentCompactionCount({ messages: this.getMessages() });
   }
 
   /**

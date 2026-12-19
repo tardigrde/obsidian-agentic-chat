@@ -2011,9 +2011,9 @@
     "claim": "NONE",
     "fix": "281c83e7",
     "bug": "a second Ask again while a turn is still preparing reaches the service and paints a false in-flight error (A02-M19)",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.prepOf(state).owner !== null) {",
-    "new": "    if (service.isStreaming() || this.prepOf(state).owner !== null) {"
+    "path": "src/ui/retry-turn.ts",
+    "old": "  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) return;",
+    "new": "  if (service.isStreaming() || isPreparing()) return;"
   },
   {
     "id": "P2-edit-tab-binding",
@@ -2455,5 +2455,230 @@
     "old": "  if (target === \"yolo\" && options.confirmYolo) {",
     "new": "  if (target === \"yolo\" && !options.confirmYolo) {",
     "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "P3-a02-m9-ask-tab",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Switching tabs destroys a waiting ask_user card (A02-M9).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    this.mountPendingAsk();\n  }",
+    "new": "    // pending ask not remounted\n  }"
+  },
+  {
+    "id": "P3-a02-m11-old-retry",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "An older error still offers Retry, which re-runs the newest turn (A02-M11).",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    if (this.actions.onRetry && !this.markdown && options.canRetry !== false) {",
+    "new": "    if (this.actions.onRetry && !this.markdown) {"
+  },
+  {
+    "id": "P3-a03-m5-delete-active",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Deleting the open conversation leaves its transcript on screen (A03-M5).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "    if (deletingActive) this.deps.afterActiveSessionDeleted?.();",
+    "new": "    if (false && deletingActive) this.deps.afterActiveSessionDeleted?.();"
+  },
+  {
+    "id": "P3-a03-m6-late-swap",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A late session swap resets the tab that is active now instead of the one that started it (A03-M6).",
+    "path": "src/ui/session-activation-coordinator.ts",
+    "old": "      if (started && this.isCurrent(token)) {",
+    "new": "      if (started) {"
+  },
+  {
+    "id": "P3-a03-m8-rename-rewind",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A background rewind reverts a rename written by another tab (A03-M8).",
+    "path": "src/session/session-manager.ts",
+    "old": "    const latestEntries = diskEntries[0]?.type === \"session\" ? diskEntries : this.entries;",
+    "new": "    const latestEntries = this.entries;"
+  },
+  {
+    "id": "P3-a03-m9-load-undo",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A failed load restores the previous session but clears its undo history (A03-M9).",
+    "path": "src/agent/session-actions.ts",
+    "old": "      await this.options.activation.activate(messages, { reloadResources: false, preserveSessionState: true });",
+    "new": "      await this.options.activation.activate(messages, { reloadResources: false });"
+  },
+  {
+    "id": "P3-a02-m15-scroll-pin",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The scroll pin carries over to a freshly loaded transcript (A02-M15).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.pin.reset();\n    this.resetSegments();",
+    "new": "    this.resetSegments();"
+  },
+  {
+    "id": "P3-a02-m16-reasoning-redraw",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A mid-turn redraw truncates the streaming reasoning trace (A02-M16).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (snapshot?.reasoning) this.bubble.appendReasoning(snapshot.reasoning);\n",
+    "new": ""
+  },
+  {
+    "id": "P3-a02-m17-clocks-redraw",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Activity clocks freeze after a mid-turn redraw (A02-M17).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (!this.activity) this.startTurn(this.host.isStreaming?.() ?? false);",
+    "new": "    if (!this.activity) this.startTurn(false);"
+  },
+  {
+    "id": "P3-a03-m14-background-error",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A background session error vanishes on switch-back (A03-M14).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    // A background failure recorded in this tab's service shows on return (A03-M14).\n    this.showServiceError();",
+    "new": "    // A background failure recorded in this tab's service shows on return (A03-M14)."
+  },
+  {
+    "id": "P3-a03-m17-second-load",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A second history load during the first load silently replaces it in the same tab (A03-M17).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "        (swapState === \"idle\" || swapState === \"live\");",
+    "new": "        true;"
+  },
+  {
+    "id": "P3-a03-m21-history-double",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Double-clicking History while the list loads stacks two modals (A03-M21).",
+    "path": "src/ui/session-workflow-controller.ts",
+    "old": "    if (this.openingList) return;",
+    "new": "    if (false && this.openingList) return;"
+  },
+  {
+    "id": "P3-a03-m23-empty-tab-restore",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A tab with no message is restored after a reload (A03-M23).",
+    "path": "src/ui/view-tab-state.ts",
+    "old": "    const kept = all.filter((tab) => (tab.service.getSessionInfo()?.messageCount ?? 0) > 0);",
+    "new": "    const kept = all;"
+  },
+  {
+    "id": "P3-a03-m26-saved-tab-notice",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A saved tab that fails to load disappears without a notice (A03-M26).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "        showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);",
+    "new": "        // notice suppressed"
+  },
+  {
+    "id": "P3-a03-m27-close-only-tab",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The tab menu offers Close current tab when only one tab is open (A03-M27).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "    if (this.tabs.length > 1) {\n      this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));\n    }",
+    "new": "    this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));"
+  },
+  {
+    "id": "P3-a06-m4-session-pass-key",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "An automatic compaction for session B joins session A's in-flight pass (A06-M4).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    const running = this.inFlight.get(key);",
+    "new": "    const running = [...this.inFlight.values()][0];"
+  },
+  {
+    "id": "P3-a06-m6-empty-chunk",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "An empty intermediate summary chunk is committed as a complete summary (A06-M6).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      if (!result.summary.trim()) {\n        emptyChunk = true;\n        continue;\n      }",
+    "new": "      if (!result.summary.trim()) {\n        continue;\n      }"
+  },
+  {
+    "id": "P3-a06-m7-chunk-budget",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A summary chunk larger than the input budget is sent to the model (A06-M7).",
+    "path": "src/agent/compaction-chunks.ts",
+    "old": "      const parts = splitSummaryMessage(next, maxTokens);",
+    "new": "      const parts = [next];"
+  },
+  {
+    "id": "P3-a06-m8-auto-backoff",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A failed or no-gain auto-compaction is retried and billed every turn with no notice (A06-M8).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (this.isAutoBackedOff(token, messages, overheadTokens, contextWindow)) return undefined;",
+    "new": "    if (false && this.isAutoBackedOff(token, messages, overheadTokens, contextWindow)) return undefined;"
+  },
+  {
+    "id": "P3-a06-m10-cjk-estimate",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The token estimate undercounts CJK text, so compaction triggers too late (A06-M10).",
+    "path": "src/agent/compaction.ts",
+    "old": "  const cjk = text.match(CJK_CHARS)?.length ?? 0;",
+    "new": "  const cjk = 0;"
+  },
+  {
+    "id": "P3-a06-m13-summary-model",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Auto-compaction summarizes with the settings model instead of the turn's planned model (A06-M13).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    const runOptions = {\n      overheadTokens,\n      signal,\n      model: agent.state.model as AgentModel | undefined,\n      thinkingLevel: agent.state.thinkingLevel,\n    };",
+    "new": "    const runOptions = {\n      overheadTokens,\n      signal,\n      model: undefined,\n      thinkingLevel: agent.state.thinkingLevel,\n    };"
+  },
+  {
+    "id": "P3-a08-m17-read-memo-after-compaction",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "After compaction, reading the same note returns a pointer to folded content instead of the text (A08-M17).",
+    "path": "src/agent/conversation.ts",
+    "old": "    // Compaction folds the old transcript: a read memo must not point at text\n    // that is no longer in context (A08-M17).\n    this.options.sessionState.resetTranscriptState?.();",
+    "new": "    // Compaction folds the old transcript: a read memo must not point at text\n    // that is no longer in context (A08-M17)."
+  },
+  {
+    "id": "P3-a06-m15-timeout-retry",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The outer compaction timeout aborts the pass before the stream runtime can retry a timed-out summary attempt (A06-M15).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "        { \"HTTP-Referer\": HTTP_REFERER, \"X-Title\": X_TITLE },\n        signal,\n        customInstructions,",
+    "new": "        { \"HTTP-Referer\": HTTP_REFERER, \"X-Title\": X_TITLE },\n        linkedAbortController(signal).controller.signal,\n        customInstructions,"
+  },
+  {
+    "id": "P3-a06-m16-quoted-summary",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "User text that quotes <conversation-summary> is treated as a real compaction summary (A06-M16).",
+    "path": "src/agent/compaction.ts",
+    "old": "      value.text.endsWith(SUMMARY_SUFFIX) &&\n      (value.text.startsWith(SUMMARY_PREFIX) ||\n        value.text.startsWith(LEGACY_AUTO_SUMMARY_PREFIX) ||\n        value.text.startsWith(LEGACY_SUMMARY_PREFIX))",
+    "new": "      value.text.includes(LEGACY_SUMMARY_PREFIX)"
+  },
+  {
+    "id": "P3-a06-m23-compaction-count",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The compaction count stays at 1 after a second pass (A06-M23).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    return this.sessionManager.hasActiveSession() ? this.sessionManager.compactionPassCount() : agentCompactionCount({ messages: this.getMessages() });",
+    "new": "    return agentCompactionCount({ messages: this.getMessages() });"
   }
 ]

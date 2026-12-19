@@ -1,0 +1,94 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ImageContent } from "@earendil-works/pi-ai";
+import { failedLastTurnIndex, isRetryTarget, lastUserTurn } from "../agent/message-content";
+import { stripContextPreamble } from "../agent/prompt-context";
+import { errorMessage } from "../utils/errors";
+import type { AgentService } from "../agent/agent-service";
+import type { ChatTab } from "./chat-tabs";
+import type { ChatTabWorkingState } from "./chat-tab-state";
+import type { ContextAttachment } from "./context-attachments";
+
+interface RetryTurnDeps {
+  activeTab(): ChatTab;
+  state(): ChatTabWorkingState;
+  statusEl(): HTMLElement;
+  clearEmptyState(): void;
+  scrollToBottom(options?: { force?: boolean }): void;
+  isLiveTab(tab: ChatTab): boolean;
+  renderOutgoingUserMessage(text: string, attachments: ContextAttachment[], images?: ImageContent[], editIndex?: number): (() => void) | void;
+  showServiceError(): void;
+  renderErrorMessage(message: string): void;
+  renderTranscript(messages: AgentMessage[]): void;
+}
+
+/** Re-run the last user turn (or the bound failed turn for `messageId`). */
+export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => boolean, messageId?: number): Promise<void> {
+  const tab = deps.activeTab();
+  const service = tab.service;
+  const state = deps.state();
+  if (service.isStreaming() || service.isTurnInFlight?.()) {
+    deps.statusEl().setText("Wait for the current turn to finish before asking again.");
+  }
+  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) return;
+  const sessionToken = service.getSessionToken();
+  const messages = service.getMessages();
+  const failedIndex = failedLastTurnIndex(messages);
+  if (messageId !== undefined && !isRetryTarget(messages, messageId, failedIndex)) return;
+  const lastTurn = lastUserTurn(messages);
+  const prompt = state.lastSentPrompt ?? lastTurn?.text;
+  if (!prompt) return;
+  const images = lastTurn?.text === prompt ? lastTurn.images : [];
+  const display = state.lastSentDisplay ?? stripContextPreamble(prompt);
+  if (failedIndex !== undefined && lastTurn?.text === prompt) {
+    await retryFailedTurn(deps, tab, service, messages, failedIndex, sessionToken);
+    return;
+  }
+  deps.clearEmptyState();
+  deps.scrollToBottom({ force: true });
+  await service.sendPrompt(prompt, images, sessionToken, (waitingReports = 0) => {
+    if (deps.isLiveTab(tab)) deps.renderOutgoingUserMessage(display, [], images, service.getMessages().length + waitingReports);
+  });
+  if (deps.isLiveTab(tab)) deps.showServiceError();
+}
+
+/** Replace the failed turn: drop only its trailing failed reply, then continue from the kept turn. */
+async function retryFailedTurn(
+  deps: RetryTurnDeps,
+  tab: ChatTab,
+  service: AgentService,
+  messages: ReturnType<AgentService["getMessages"]>,
+  failedIndex: number,
+  sessionToken: number,
+): Promise<void> {
+  deps.clearEmptyState();
+  let token = sessionToken;
+  if (failedIndex < messages.length) {
+    const rewound = await rewindFailedTurn(deps, tab, service, failedIndex);
+    if (rewound === null) return;
+    token = rewound;
+  }
+  await service.continueTurn(token);
+  if (!deps.isLiveTab(tab)) return;
+  deps.showServiceError();
+}
+
+async function rewindFailedTurn(
+  deps: RetryTurnDeps,
+  tab: ChatTab,
+  service: AgentService,
+  failedIndex: number,
+): Promise<number | null> {
+  try {
+    const nextToken = await service.truncateMessages(failedIndex);
+    if (service.getSessionToken() !== nextToken) {
+      service.reportSessionChanged();
+      deps.showServiceError();
+      return null;
+    }
+    if (deps.isLiveTab(tab)) deps.renderTranscript(service.getMessages());
+    return nextToken;
+  } catch (error) {
+    deps.renderErrorMessage(errorMessage(error));
+    return null;
+  }
+}

@@ -107,17 +107,17 @@
     "id": "TURN-retry-transcript-first",
     "claim": "NONE",
     "bug": "Ask again prefers the transcript's last user turn over the accepted send's snapshot (A01-M10).",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    const prompt = state.lastSentPrompt ?? lastTurn?.text;",
-    "new": "    const prompt = lastTurn?.text ?? state.lastSentPrompt;"
+    "path": "src/ui/retry-turn.ts",
+    "old": "  const prompt = state.lastSentPrompt ?? lastTurn?.text;",
+    "new": "  const prompt = lastTurn?.text ?? state.lastSentPrompt;"
   },
   {
     "id": "TURN-retry-ignores-preparing",
     "claim": "NONE",
     "bug": "Ask again runs ahead of a send that is still preparing, which reverses the order.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.prepOf(state).owner !== null) {\n      if (service.isStreaming() || service.isTurnInFlight?.()) this.deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n      return;\n    }\n    // Bind the retry",
-    "new": "    if (service.isStreaming()) return;\n    // Bind the retry"
+    "path": "src/ui/retry-turn.ts",
+    "old": "  if (service.isStreaming() || service.isTurnInFlight?.()) {\n    deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n  }\n  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) return;",
+    "new": "  if (service.isStreaming()) return;"
   },
   {
     "id": "TURN-edit-rewind-unguarded",

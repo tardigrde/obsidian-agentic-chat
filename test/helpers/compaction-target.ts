@@ -7,6 +7,7 @@ import type { ObsidianSessionManager } from "../../src/session/session-manager";
  */
 export function managerCompactionTarget(manager: ObsidianSessionManager): CompactionTarget {
   return {
+    getSessionToken: () => manager.getConversationGeneration(),
     getBinding: () => ({
       expectedPath: manager.getActiveSessionPath(),
       expectedGeneration: manager.getActiveSessionGeneration(),

@@ -19,8 +19,8 @@ import type { AskUserDetails } from "../tools/ask-user-tool";
 import { showErrorNotice, showNotice } from "./notifications";
 
 export interface BubbleActions {
-  /** Re-run the conversation's last user turn. */
-  onRetry?: () => void;
+  /** Re-run a turn; `messageId` is the failed assistant message when known. */
+  onRetry?: (messageId?: number) => void;
   /** Open an external rendered link such as https://. */
   onOpenExternalLink?: (target: string) => void;
   /** Open a vault-relative note path (a source chip). */
@@ -69,6 +69,7 @@ export class AssistantBubble {
   private pendingReasoning = "";
   private flushHandle: number | null = null;
   private finalized = false;
+  private retryMessageId: number | undefined;
 
   // Segments this message wrote steps into; a step's later events go to its own.
   private readonly segments: ActivityLine[] = [];
@@ -113,6 +114,19 @@ export class AssistantBubble {
     return this.markdown.trim().length > 0;
   }
 
+  /** Bind this bubble's retry action to the message it belongs to (A02-M11). */
+  bindRetryMessage(messageId: number | undefined): void {
+    this.retryMessageId = messageId;
+  }
+
+  /** Text and reasoning streamed so far, to restore after a mid-turn redraw (A02-M16). */
+  liveSnapshot(): { text: string; reasoning: string } {
+    return {
+      text: this.markdown || `${this.textEl.textContent ?? ""}${this.pendingText}`,
+      reasoning: `${this.reasoning?.text ?? ""}${this.pendingReasoning}`,
+    };
+  }
+
   /** Hide the text node when it holds no meaningful text (incl. whitespace-only). */
   private syncTextEmpty(): void {
     const empty = (this.textEl.textContent ?? "").trim().length === 0 && this.textEl.childElementCount === 0;
@@ -152,10 +166,13 @@ export class AssistantBubble {
 
   private scheduleFlush(): void {
     if (this.flushHandle !== null) return;
-    this.flushHandle = window.requestAnimationFrame(() => {
+    // A synchronous requestAnimationFrame stub runs the callback before it returns.
+    this.flushHandle = -1;
+    const handle = window.requestAnimationFrame(() => {
       this.flushHandle = null;
       this.flushBuffers();
     });
+    if (this.flushHandle === -1) this.flushHandle = handle;
   }
 
   private flushBuffers(): void {
@@ -330,7 +347,7 @@ export class AssistantBubble {
    * One error block: the red tint and an alert icon. A multi-line trace folds
    * into a `<details>`. Skips a duplicate of the same text.
    */
-  showError(message: string): void {
+  showError(message: string, options: { canRetry?: boolean } = {}): void {
     const text = message.trim();
     if (!text) return;
     this.dropEmptyReasoning();
@@ -350,7 +367,7 @@ export class AssistantBubble {
     }
     // A text+error turn already has "Ask again" in its actions; only a
     // text-less failure gets the inline Retry.
-    if (this.actions.onRetry && !this.markdown) {
+    if (this.actions.onRetry && !this.markdown && options.canRetry !== false) {
       const retry = errorBody.createEl("button", {
         cls: "agentic-chat-error-retry",
         attr: { type: "button", "aria-label": "Retry the failed request" },
@@ -358,7 +375,7 @@ export class AssistantBubble {
       const icon = retry.createSpan();
       setIcon(icon, "refresh-cw");
       retry.createSpan({ text: "Retry" });
-      retry.addEventListener("click", () => this.actions.onRetry?.());
+      retry.addEventListener("click", () => this.actions.onRetry?.(this.retryMessageId));
     }
     this.el.insertBefore(banner, this.actionsEl);
     this.syncTextEmpty();
@@ -374,7 +391,7 @@ export class AssistantBubble {
     this.copyText = opts.copyText?.trim() ? opts.copyText : this.markdown;
     this.actionButton("copy", "Copy response", () => void this.copy());
     if (opts.canRetry && this.actions.onRetry) {
-      this.actionButton("refresh-cw", "Ask again", this.actions.onRetry);
+      this.actionButton("refresh-cw", "Ask again", () => this.actions.onRetry?.(this.retryMessageId));
     }
     if (opts.meta) acHook(this.actionsEl.createSpan({ cls: "agentic-chat-turn-meta", text: opts.meta }), "turn-meta");
     this.syncTextEmpty();

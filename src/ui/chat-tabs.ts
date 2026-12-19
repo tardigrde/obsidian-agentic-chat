@@ -30,6 +30,8 @@ export interface ChatTab {
    * that an approval was asked and how it ended.
    */
   unseenApprovals?: ApprovalCard[];
+  /** The ask_user card this tab is waiting on; mounted again after a tab switch. */
+  pendingAsk?: { el: HTMLElement; focus: () => void };
 }
 
 /** Maximum independent sessions ("tabs") in one chat leaf. Each tab owns an AgentService. */

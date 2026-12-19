@@ -3,6 +3,7 @@ import { after, before, describe, it } from "mocha";
 import { openChat, submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
 import { text } from "../../support/fake-gateway";
 import { closeGateway, useGateway } from "../support/wire";
+import { expectUserSees } from "../support/visible";
 
 /**
  * Tabs v2 in real Obsidian: the header row, number-or-label tabs, rename by
@@ -79,6 +80,18 @@ describe("tabs v2", function () {
     expect(order.slice(0, 3)).toEqual(["header", "messages", "composer"]);
     await expect($('[data-ac="header"] [data-ac="tab-strip"][role="tablist"]')).toExist();
     expect(await tabLabels()).toEqual(["1"]);
+  });
+
+  it("hides Close current tab in the menu while only one tab is open", async function () {
+    await $('[data-ac="tab-overflow"]').click();
+    await $('[data-ac="tab-menu"]').waitForDisplayed({ timeout: 3_000 });
+    await expectUserSees('[data-ac="tab-menu"]');
+    const items = await browser.execute(() =>
+      Array.from(document.querySelectorAll('[data-ac="tab-menu"] .agentic-chat-menu-item')).map((el) => el.textContent ?? ""),
+    );
+    expect(items).toEqual(expect.arrayContaining(["Rename current tab", "Open from history…"]));
+    expect(items).not.toContain("Close current tab");
+    await $('[data-ac="tab-overflow"]').click();
   });
 
   it("renames a tab by double-click; the label survives a reload and the session name does not change", async function () {

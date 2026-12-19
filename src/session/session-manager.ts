@@ -57,17 +57,9 @@ import {
   type ThinkingLevelChangeSessionEntry,
 } from "./jsonl";
 
-export interface SessionWriteOwnership {
-  temps: Set<string>;
-  backups: Set<string>;
-  deleted: Set<string>; // Session files deleted by any manager over this adapter.
-}
+import { SessionWriteRegistry, type SessionWriteOwnership } from "./session-write-registry";
+export { SessionWriteRegistry, type SessionWriteOwnership };
 
-/**
- * Shared by every chat tab over one vault. "Is this temp/backup mine?" must be
- * answered across all managers, not per instance. Keyed by adapter so separate
- * vaults (and separate test adapters) never share entries.
- */
 type EntryBase = { id: string; parentId: string | null; timestamp: string };
 
 /**
@@ -85,19 +77,6 @@ interface FileWrites {
   checkpointPaths: Set<string>;
   /** Whether the file's last byte is a newline, or null when that is unknown. */
   tailEndsWithNewline: boolean | null;
-}
-
-export class SessionWriteRegistry {
-  private readonly ownershipByAdapter = new WeakMap<DataAdapter, SessionWriteOwnership>();
-
-  ownershipFor(adapter: DataAdapter): SessionWriteOwnership {
-    let ownership = this.ownershipByAdapter.get(adapter);
-    if (!ownership) {
-      ownership = { temps: new Set(), backups: new Set(), deleted: new Set() };
-      this.ownershipByAdapter.set(adapter, ownership);
-    }
-    return ownership;
-  }
 }
 
 export interface SessionDefaults {
@@ -521,19 +500,23 @@ export class ObsidianSessionManager {
     const context = this.buildSessionContext();
     const lastCompaction = getLastCompactionEntry(this.entries, this.leafId);
     const preserved = lastCompaction ? preservedPrefix(this.entries, this.leafId, lastCompaction) : [];
+    // Another tab may have appended a rename or label: rewrite from the latest disk copy (A03-M8).
+    const diskEntries = await this.readSessionContent(sessionFile).then(parseSessionEntries).catch(() => this.entries);
+    const latestEntries = diskEntries[0]?.type === "session" ? diskEntries : this.entries;
     const { rebuilt, parentId } = buildRewrittenEntries({
       header,
-      entries: this.entries,
+      entries: latestEntries,
       leafId: this.leafId,
       context,
       lastCompaction,
       preserved,
-      sessionName: getSessionName(this.entries),
-      tabLabel: getTabLabel(this.entries),
+      sessionName: getSessionName(latestEntries),
+      tabLabel: getTabLabel(latestEntries),
       messages,
       pendingToKeep: (cleaned, preservedMessages) =>
         this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...cleaned, ...preservedMessages]),
     });
+
     await this.writeSessionFile(sessionFile, serializeSessionEntries(rebuilt));
     this.writesFor(sessionFile).leaf = parentId;
     this.writesFor(sessionFile).tailEndsWithNewline = true;
@@ -626,6 +609,11 @@ export class ObsidianSessionManager {
   /** The current generation: the token a rewrite or reload must still match. */
   getActiveSessionGeneration(): number {
     return this.sessionGeneration;
+  }
+
+  /** Number of compaction passes recorded on the active branch (A06-M23). */
+  compactionPassCount(): number {
+    return getSessionPath(this.entries, this.leafId).filter((entry) => entry.type === "compaction").length;
   }
 
   /** The token a send must still match: it survives compaction, not a swap or rewind. */

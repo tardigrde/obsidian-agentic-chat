@@ -11,7 +11,7 @@ import { TranscriptView } from "./transcript-view";
 export interface ChatLayoutCallbacks {
   renderEmptyState(): void;
   beginEdit(index: number, text: string, el: HTMLElement): void;
-  retryLast(): void;
+  retryLast(messageId?: number): void;
   abortSubagentChild(id: string): void;
   openSubagentReport(artifactId: string, title: string): void;
   loadSubagentTimeline(artifactId: string): Promise<SubagentTranscriptEntry[]>;
@@ -143,7 +143,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     component: deps.component,
     renderEmptyState: () => callbacks.renderEmptyState(),
     beginEdit: (index, text, el) => callbacks.beginEdit(index, text, el),
-    retryLast: () => callbacks.retryLast(),
+    retryLast: (messageId?: number) => callbacks.retryLast(messageId),
     abortSubagentChild: (id) => callbacks.abortSubagentChild(id),
     openSubagentReport: (artifactId, title) => callbacks.openSubagentReport(artifactId, title),
     loadSubagentTimeline: (artifactId) => callbacks.loadSubagentTimeline(artifactId),

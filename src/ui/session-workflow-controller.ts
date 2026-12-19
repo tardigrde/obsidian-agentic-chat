@@ -16,6 +16,9 @@ export interface SessionWorkflowControllerOptions {
 }
 
 export class SessionWorkflowController {
+  /** One History open at a time: a double-click must not stack two modals (A03-M21). */
+  private openingList = false;
+
   constructor(private readonly options: SessionWorkflowControllerOptions) {}
 
   async run(arg: string): Promise<void> {
@@ -42,6 +45,8 @@ export class SessionWorkflowController {
   }
 
   private async openList(): Promise<void> {
+    if (this.openingList) return;
+    this.openingList = true;
     let listed: SessionInfo[];
     try {
       listed = await this.options.listSessions();
@@ -50,6 +55,8 @@ export class SessionWorkflowController {
       // here would leave the user with no modal and no message.
       this.options.renderer.error(`Could not list conversations: ${errorMessage(error)}`);
       return;
+    } finally {
+      this.openingList = false;
     }
     // Empty sessions stay hidden; an unreadable file is shown so it is not lost
     // without a notice.
