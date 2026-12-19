@@ -419,8 +419,8 @@
     "fix": "1.3.0 group D",
     "bug": "the invalid-base-URL error echoes the raw URL, writing its password into the stored session message",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,",
-    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,"
+    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,",
+    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,"
   },
   {
     "id": "RESPONSES-billed-cost-after-error-event",
@@ -1597,7 +1597,7 @@
     "claim": "NONE",
     "bug": "The MCP tool row does not say when a sibling's legacy Deny/Ask applies to the family (A11-M5).",
     "path": "src/settings-mcp-state.ts",
-    "old": "  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;\n",
+    "old": "  return owner && owner !== localName ? `${base} \u00b7 legacy ${effective} from ${owner} applies to this family` : base;\n",
     "new": "  return base;\n",
     "fix": "G8c follow-up review (A11-M5)"
   },
@@ -1759,7 +1759,7 @@
     "claim": "NONE",
     "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" \u00b7 see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
     "fix": "148c0553 (F1, #724)"
   },
@@ -1811,7 +1811,7 @@
   {
     "id": "APPROVAL-folder-delete-count",
     "claim": "NONE",
-    "bug": "A folder delete approval card shows +0 −0 with no item count or recursive flag (A02-M2).",
+    "bug": "A folder delete approval card shows +0 \u22120 with no item count or recursive flag (A02-M2).",
     "path": "src/ui/approval-card.ts",
     "old": "      if (deleteScope?.kind === \"folder\") {\n",
     "new": "      if (deleteScope?.kind === \"folder\" && false) {\n",
@@ -1823,7 +1823,7 @@
     "bug": "A non-preview approval card cuts its JSON arguments at 2,000 characters, hiding later arguments (A02-M8).",
     "path": "src/ui/approval-card.ts",
     "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
-    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
+    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n\u2026` : text;\n",
     "fix": "b3e59b52 (A02-M8)"
   },
   {
@@ -1951,5 +1951,122 @@
     "old": "    this.options.toolCalls.clearSessionState({ rewind, messages: options.retainedMessages ?? messages });\n",
     "new": "    this.options.toolCalls.clearSessionState({ rewind, messages });\n",
     "fix": "f9d9bf70 (review notes)"
+  },
+  {
+    "id": "P2-skill-case-insensitive",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a case-mismatched /skill name resolves as unknown after the UI already showed the skill block (A01-M31)",
+    "path": "src/agent/command-dispatcher.ts",
+    "old": "  const wanted = name.trim().toLowerCase();\n  const skill = resources.skills.find((item) => item.name.toLowerCase() === wanted);",
+    "new": "  const skill = resources.skills.find((item) => item.name === name);"
+  },
+  {
+    "id": "P2-override-token",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a one-shot model override picked during a turn is cleared when that turn ends, so the next prompt uses the default (A04-M6)",
+    "path": "src/agent/turn-configuration.ts",
+    "old": "  consumeOverrides(token?: number): void {\n    if (token === undefined || token === this.overrideRevision) this.modelOverride = null;\n  }",
+    "new": "  consumeOverrides(token?: number): void {\n    this.modelOverride = null;\n  }"
+  },
+  {
+    "id": "P2-binary-attachment",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a binary note attached with @ is pasted into the prompt as decoded garbage instead of a by-reference note (A01-M28)",
+    "path": "src/ui/context-builder.ts",
+    "old": "  const binaryKind = binaryKindByExtension(ref.path);\n  if (binaryKind) {\n    return `Note \"${displayPath}\" is attached by reference (${binaryKind} is binary; cannot read as text). Use the read tool or an import tool to open it.`;\n  }\n",
+    "new": ""
+  },
+  {
+    "id": "P2-history-seed",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "ArrowUp history stays empty after a session reload even though the conversation has sent prompts (A01-M29)",
+    "path": "src/ui/chat-tab-state.ts",
+    "old": "export function sentHistoryFromMessages(messages: readonly AgentMessage[]): string[] {\n  const history: string[] = [];",
+    "new": "export function sentHistoryFromMessages(messages: readonly AgentMessage[]): string[] {\n  const history: string[] = [];\n  return history;"
+  },
+  {
+    "id": "P2-edit-restores-attachments",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "editing a sent turn drops the attachments it carried instead of restoring them as chips (A06-M11)",
+    "path": "src/ui/composer-controller.ts",
+    "old": "    const message = service.getMessages()[index];\n    if (message) {",
+    "new": "    const message = service.getMessages()[index];\n    if (false && message) {"
+  },
+  {
+    "id": "P2-live-edit-index",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a just-sent message has no edit index, so clicking it does nothing until a redraw (A01-M24)",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);",
+    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);"
+  },
+  {
+    "id": "P2-queued-chip-recall",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "ArrowUp recall while a queued prompt waits leaves the chip preview naming the old queued text (A01-M27)",
+    "path": "src/ui/composer-controller.ts",
+    "old": "    if (result.value !== undefined) {\n      this.setComposerValueQuiet(result.value);\n      if (this.deps.state().queuedPromptArmed) this.deps.renderChips();\n    }",
+    "new": "    if (result.value !== undefined) this.setComposerValueQuiet(result.value);"
+  },
+  {
+    "id": "P2-retry-inflight-guard",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a second Ask again while a turn is still preparing reaches the service and paints a false in-flight error (A02-M19)",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.prepOf(state).owner !== null) {",
+    "new": "    if (service.isStreaming() || this.prepOf(state).owner !== null) {"
+  },
+  {
+    "id": "P2-edit-tab-binding",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a tab switch during the edit rewind sends the edit into the other tab's conversation (A01-M6c)",
+    "path": "src/ui/chat-turn.ts",
+    "old": "        if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {",
+    "new": "        if (false) {"
+  },
+  {
+    "id": "P2-compaction-dedupe",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a re-attached note is sent as an unchanged stub on the turn whose auto-compaction folds the old copy (A06-M5)",
+    "path": "src/ui/chat-turn.ts",
+    "old": "      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages(), service.queuedUserTexts()),",
+    "new": "      sentText: sentUserText(service.getMessages(), service.queuedUserTexts()),"
+  },
+  {
+    "id": "P2-report-resume",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a blocked sendPrompt resumes waiting subagent reports before the turn is accepted (D7)",
+    "path": "src/agent/agent-service.ts",
+    "old": "    this.noticePriceUnknownCaps();\n    await this.runPrompt((agent, waiting) => {\n      // Reports that waited (a Stop drained them) go ahead of the user's message.\n      this.reports.resume();\n      onAccepted?.(waiting.length);",
+    "new": "    this.noticePriceUnknownCaps();\n    this.reports.resume();\n    await this.runPrompt((agent, waiting) => {\n      // Reports that waited (a Stop drained them) go ahead of the user's message.\n      onAccepted?.(waiting.length);"
+  },
+  {
+    "id": "P2-streaming-feedback",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "clicking a sent message while the model streams gives no reason why editing does nothing (A01-M34)",
+    "path": "src/ui/composer-controller.ts",
+    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) {\n      this.deps.statusEl().setText(\"Wait for the current turn to finish before editing.\");\n      return;\n    }",
+    "new": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) return;"
+  },
+  {
+    "id": "P2-override-token-capture",
+    "claim": "NONE",
+    "fix": "281c83e7",
+    "bug": "a turn consumes an override set while it was running because it captures no token at start (A04-M6 capture)",
+    "path": "src/agent/prompt-turn-runtime.ts",
+    "old": "    const overrideToken = this.options.overrideToken?.();",
+    "new": "    const overrideToken = undefined;"
   }
 ]

@@ -12,6 +12,7 @@ import { extractNoteSlice } from "./note-slices";
 import { composeContext } from "../agent/prompt-context";
 import { findVaultFile } from "../vault/path-lookup";
 import { selectionForPath } from "../vault/editor-for-path";
+import { binaryKindByExtension, looksBinary } from "../vault/binary-file";
 
 export interface PromptContextOptions {
   app: App;
@@ -90,11 +91,18 @@ async function loadAttachmentSection(options: PromptContextOptions, entry: strin
     return buildAttachmentSection({ path: displayPath, full: null, restricted: true });
   }
 
+  const binaryKind = binaryKindByExtension(ref.path);
+  if (binaryKind) {
+    return `Note "${displayPath}" is attached by reference (${binaryKind} is binary; cannot read as text). Use the read tool or an import tool to open it.`;
+  }
   const file = options.app.vault.getAbstractFileByPath(ref.path);
   let full: string | null = null;
   if (file instanceof TFile) {
     try {
       full = await options.app.vault.cachedRead(file);
+      if (looksBinary(full)) {
+        return `Note "${displayPath}" is attached by reference (binary file; cannot read as text). Use the read tool to open it.`;
+      }
     } catch {
       full = null;
     }

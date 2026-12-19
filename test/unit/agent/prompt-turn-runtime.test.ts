@@ -17,6 +17,8 @@ function harness(overrides: {
   refreshConfiguration?: (signal?: AbortSignal) => Promise<void>;
   maybeCompact?: (signal?: AbortSignal) => Promise<string | undefined | void>;
   onTurnStart?: () => void;
+  overrideToken?: () => number;
+  consumeOverrides?: (token?: number) => void;
 } = {}): Harness {
   const settings: AgenticChatSettings = {
     ...DEFAULT_SETTINGS,
@@ -57,8 +59,10 @@ function harness(overrides: {
       events.push("compact");
     }),
     onTurnStart: overrides.onTurnStart,
-    consumeOverrides: () => {
-      events.push("consume-overrides");
+    overrideToken: overrides.overrideToken,
+    consumeOverrides: (token) => {
+      if (overrides.consumeOverrides) overrides.consumeOverrides(token);
+      else events.push("consume-overrides");
     },
     notifyChange: () => {
       events.push("notify");
@@ -86,6 +90,16 @@ describe("AgentPromptTurnRuntime", () => {
       "notify",
       "notify",
     ]);
+  });
+
+  it("A04-M6: consumes only the override token captured when the turn started", async () => {
+    let token = 1;
+    const seen: Array<number | undefined> = [];
+    const { runtime } = harness({ overrideToken: () => token, consumeOverrides: (value) => { seen.push(value); } });
+    await runtime.run(async () => {
+      token = 2;
+    });
+    expect(seen).toEqual([1]);
   });
 
   it("blocks before refresh without consuming one-shot overrides", async () => {

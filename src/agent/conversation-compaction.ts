@@ -1,7 +1,9 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AgenticChatSettings } from "../settings-schema";
 import { errorMessage } from "../utils/errors";
 import type { AgentActionAuditRecorder } from "./action-audit-log";
-import { estimateContextUsage } from "./compaction";
+import { checkCompactionDue, estimateContextUsage } from "./compaction";
+import { automaticCompactionConfig } from "./compaction-runtime";
 import type { AgentCompactionRuntime, AgentCompactionRunResult } from "./compaction-runtime";
 import { conversationMessages } from "./conversation-messages";
 import { CompactionNotLiveError, type AgentSessionActions } from "./session-actions";
@@ -22,6 +24,7 @@ const NOT_LIVE_HINT = "Reload the session to continue from the compacted transcr
 
 export interface AgentConversationCompactionOptions {
   getAgent: () => Agent | null;
+  getSettings: () => AgenticChatSettings;
   session: Pick<AgentSessionActions, "getSessionToken" | "getBinding">;
   runtime: Pick<AgentCompactionRuntime, "compact" | "compactWithResult"> & { isAborted?: () => boolean };
   audit: Pick<AgentActionAuditRecorder, "record">;
@@ -155,6 +158,24 @@ export class AgentConversationCompaction {
       overheadTokens,
       contextWindow,
     };
+  }
+
+  /**
+   * True when the next prompt's automatic pass would compact: the transcript
+   * load is past the threshold (A06-M5). The UI uses it to skip context
+   * dedupe, because a stub would point at a copy the compaction folds away.
+   */
+  isAutomaticDue(): boolean {
+    const agent = this.options.getAgent();
+    if (!agent || this.isClosed()) return false;
+    return (
+      checkCompactionDue(
+        conversationMessages(agent.state.messages),
+        agent.state.model?.contextWindow ?? 0,
+        automaticCompactionConfig(this.options.getSettings()),
+        this.options.getOverheadTokens(),
+      ).reason === "due"
+    );
   }
 
   /** A closed conversation or an aborted runtime never starts or records a compaction pass. */

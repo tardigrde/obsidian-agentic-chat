@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AgentConversationCompaction } from "../../../src/agent/conversation-compaction";
 import { attemptAsync } from "../support/attempt";
 import { buildSummaryMessage } from "../../../src/agent/compaction";
+import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 
 const messages = [
   { role: "user", content: [{ type: "text", text: "first" }], timestamp: 1 },
@@ -12,6 +13,7 @@ const messages = [
 function makeCompaction(record: (event: { action: string }) => Promise<void>, onRuntime?: () => void) {
   return new AgentConversationCompaction({
     getAgent: () => ({ state: { messages, model: { contextWindow: 128_000 } } }) as never,
+    getSettings: () => DEFAULT_SETTINGS,
     session: { getSessionToken: () => 7, getBinding: () => ({}) as never },
     runtime: {
       compact: async () => null,

@@ -257,6 +257,17 @@ describe("G7: slash commands and commands deliver a waiting report (A07-M6)", ()
     expect(reportQueue(tab.service).isPaused).toBe(true);
     await tab.service.dispose();
   });
+
+  it("D7: a blocked sendPrompt keeps waiting reports paused after Stop", async () => {
+    const tab = await pausedReport();
+    expect(reportQueue(tab.service).isPaused).toBe(true);
+    tab.settings.openaiCompatibleApiKey = "";
+    tab.settings.openrouterApiKey = "";
+    await tab.service.sendPrompt("blocked prompt");
+    expect(tab.service.getError()).toMatch(/API key/i);
+    expect(reportQueue(tab.service).isPaused).toBe(true);
+    await tab.service.dispose();
+  });
 });
 
 describe("G7: Ask again keeps a running child (A07-M1)", () => {

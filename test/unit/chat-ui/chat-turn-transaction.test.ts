@@ -24,6 +24,7 @@ interface Opts {
   live?: boolean;
   /** The active note the context preamble names, so the sent prompt differs from the typed text. */
   activeNote?: string | null;
+  waitingReports?: number;
 }
 
 function harness(opts: Opts = {}) {
@@ -48,7 +49,7 @@ function harness(opts: Opts = {}) {
     queuedUserTexts: () => [],
     isPathIgnored: () => false,
     supportsImages: () => false,
-    sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as (() => void) | undefined)?.(); }),
+    sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as ((n?: number) => void) | undefined)?.(opts.waitingReports); }),
     steerPrompt: vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
     promptBlockReason: opts.blockReason ?? (() => undefined),
@@ -65,13 +66,14 @@ function harness(opts: Opts = {}) {
     editIndex: null as number | null,
   };
   const tab = { service, unsubscribe: () => {}, state } as unknown as ChatTab;
+  let currentTab = tab;
   const holder: { turn?: ChatTurn } = {};
   const deps = {
     app: { vault: { getAbstractFileByPath: () => null }, workspace: { iterateAllLeaves: () => undefined, getActiveViewOfType: () => null, activeEditor: null } } as unknown as App,
     service: () => service as unknown as AgentService,
-    activeTab: () => tab,
+    activeTab: () => currentTab,
     state: () => state,
-    isLiveTab: () => live,
+    isLiveTab: (candidate: ChatTab) => candidate === currentTab && live,
     inputEl: () => input,
     statusEl: () => ({ setText: (t: string) => { statusTexts.push(t); } }) as unknown as HTMLElement,
     transcript: () => ({}),
@@ -91,7 +93,7 @@ function harness(opts: Opts = {}) {
   } as unknown as ChatTurnDeps;
   const turn = new ChatTurn(deps);
   holder.turn = turn;
-  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderTranscript, renderOutgoingUserMessage, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; }, setInFlight: (v: boolean) => { inFlight = v; } };
+  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderTranscript, renderOutgoingUserMessage, switchTab: (next: ChatTab) => { currentTab = next; }, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; }, setInFlight: (v: boolean) => { inFlight = v; } };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -461,5 +463,72 @@ describe("ChatTurn: a Stop during preparation", () => {
     await h.turn.submit("button");
     expect(h.composer.queueComposerPrompt).toHaveBeenCalledTimes(1);
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("P2: retry feedback and live edit index", () => {
+  it("A02-M19: a second Ask again while a turn is in flight shows no error and does not send", async () => {
+    const h = harness({ messages: [userMessage("Q")], inFlight: true });
+    h.state.lastSentPrompt = "Q";
+    await h.turn.retryLast();
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(h.renderErrorMessage).not.toHaveBeenCalled();
+    expect(h.statusTexts.join(" ")).toContain("Wait for the current turn to finish");
+  });
+
+  it("A01-M34: Ask again while streaming says to wait instead of silently doing nothing", async () => {
+    const h = harness({ messages: [userMessage("Q")], streaming: true });
+    h.state.lastSentPrompt = "Q";
+    await h.turn.retryLast();
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(h.statusTexts.join(" ")).toContain("Wait for the current turn to finish");
+  });
+
+  it("A01-M24: a live accepted send renders its user bubble with the transcript index for editing", async () => {
+    const h = harness({ messages: [userMessage("older")] });
+    await h.turn.sendPrompt("hello");
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("hello", expect.anything(), expect.anything(), 1);
+  });
+
+  it("A01-M24: a retried live bubble also carries the transcript edit index", async () => {
+    const h = harness({ messages: [userMessage("Q")] });
+    await h.turn.retryLast();
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("Q", [], [], 1);
+  });
+
+  it("A01-M24: waiting reports prepended ahead of a send offset the live edit index", async () => {
+    const h = harness({ messages: [userMessage("older")], waitingReports: 2 });
+    await h.turn.sendPrompt("hello");
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("hello", expect.anything(), expect.anything(), 3);
+  });
+
+  it("A01-M24: waiting reports prepended ahead of a retry offset the retry edit index", async () => {
+    const h = harness({ messages: [userMessage("Q")], waitingReports: 1 });
+    await h.turn.retryLast();
+    expect(h.renderOutgoingUserMessage).toHaveBeenCalledWith("Q", [], [], 2);
+  });
+});
+
+
+describe("ChatTurn: edit-and-resend tab binding (A01-M6c)", () => {
+  it("does not send the edit into a tab that became active during the rewind", async () => {
+    const h = harness({ messages: [userMessage("kept")] });
+    const otherState = freshChatTabState();
+    const otherService = { sendPrompt: vi.fn(async () => {}) };
+    const otherTab = { service: otherService, unsubscribe: () => {}, state: otherState } as unknown as ChatTab;
+    const original = h.service.truncateMessages.getMockImplementation();
+    h.service.truncateMessages.mockImplementationOnce(async () => {
+      h.switchTab(otherTab);
+      return original ? original() : 1;
+    });
+    await h.turn.editAndResend(1, "edited");
+    expect(otherService.sendPrompt).not.toHaveBeenCalled();
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(otherState.draft).toBe("");
+    expect(h.service.reportSessionChanged).toHaveBeenCalledTimes(1);
+    // The text stays parked in the rewound tab's own draft, not dropped.
+    expect(h.state.draft).toBe("edited");
+    expect(h.service.truncateMessages).toHaveBeenCalledWith(1);
   });
 });

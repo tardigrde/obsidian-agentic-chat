@@ -26,6 +26,7 @@ export class AgentTurnConfiguration {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly resolveSupportedThinkingLevels: (config: ModelConfig) => ThinkingChoice[];
   private modelOverride: string | null = null;
+  private overrideRevision = 0;
   private cachedLevels: { key: string; generation: number; levels: ThinkingChoice[] } | null = null;
 
   constructor(options: AgentTurnConfigurationOptions) {
@@ -36,6 +37,7 @@ export class AgentTurnConfiguration {
 
   setModelOverride(modelId: string | null): void {
     this.modelOverride = normalizeModelOverride(modelId);
+    this.overrideRevision += 1;
   }
 
   getModelOverride(): string | null {
@@ -93,7 +95,11 @@ export class AgentTurnConfiguration {
     return agentThinkingLevel(this.thinkingChoiceForTurn(settings));
   }
 
-  consumeOverrides(): void {
-    this.modelOverride = null;
+  overrideToken(): number {
+    return this.overrideRevision;
+  }
+
+  consumeOverrides(token?: number): void {
+    if (token === undefined || token === this.overrideRevision) this.modelOverride = null;
   }
 }

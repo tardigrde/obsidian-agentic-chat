@@ -29,6 +29,8 @@ import { parseDroppedVaultPath } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
+import { messageText } from "../agent/message-content";
+import { restoreTurnAttachments } from "./edit-attachments";
 import { autoGrow } from "./chat-layout";
 import { showNotice } from "./notifications";
 
@@ -41,6 +43,7 @@ export interface ChatComposerDeps {
   app: App;
   service: () => AgentService;
   state: () => ChatTabWorkingState;
+  isPreparing: () => boolean;
   inputEl: () => HTMLTextAreaElement;
   menu: () => AutocompleteMenu;
   chipsEl: () => HTMLElement;
@@ -67,6 +70,8 @@ export class ChatComposer {
   private pendingChipPreviewValue: string | null = null;
   private editingEl: HTMLElement | null = null;
   private readonly promptEdit = new PromptEditState();
+  private editAttachmentKeys = new Set<string>();
+  private editAddedAttachments: ContextAttachment[] = [];
 
   constructor(private readonly deps: ChatComposerDeps) {}
 
@@ -166,18 +171,48 @@ export class ChatComposer {
     return candidates;
   }
 
+  /** Attachments restored from the edited turn that are still staged. */
+  get editAttachments(): ContextAttachment[] {
+    return this.deps.state().attachments.filter((entry) => this.editAttachmentKeys.has(contextAttachmentKey(entry)));
+  }
+
   /** Load a sent prompt back into the composer for rewriting. */
   beginEdit(index: number, displayText: string, el: HTMLElement): void {
-    if (this.deps.service().isStreaming()) return;
+    const service = this.deps.service();
+    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) {
+      this.deps.statusEl().setText("Wait for the current turn to finish before editing.");
+      return;
+    }
     const input = this.deps.inputEl();
     // Re-clicking the turn already being edited must not reset the composer and
     // discard the user's in-progress changes.
     const edit = this.promptEdit.begin(index, input.value);
     if (!edit.started) return;
+    const state = this.deps.state();
+    // A second click on another bubble drops the chips added by the first edit.
+    if (this.editAddedAttachments.length > 0) {
+      const added = new Set(this.editAddedAttachments.map((entry) => contextAttachmentKey(entry)));
+      state.attachments = state.attachments.filter((entry) => !added.has(contextAttachmentKey(entry)));
+    }
+    this.editAttachmentKeys.clear();
+    this.editAddedAttachments = [];
     this.clearEditingHighlight();
     this.editingEl = el;
     el.addClass("is-editing");
     this.setComposerValue(displayText);
+    // Editing a turn restores the attachments that went with it as chips.
+    const message = service.getMessages()[index];
+    if (message) {
+      for (const entry of restoreTurnAttachments(messageText(message))) {
+        const key = contextAttachmentKey(entry);
+        this.editAttachmentKeys.add(key);
+        if (!state.attachments.some((existing) => contextAttachmentKey(existing) === key)) {
+          state.attachments.push(entry);
+          this.editAddedAttachments.push(entry);
+        }
+      }
+      this.deps.renderChips();
+    }
     input.focus();
     input.setSelectionRange(displayText.length, displayText.length);
     this.deps.statusEl().setText("Editing — Enter to resend, Esc to cancel");
@@ -192,6 +227,14 @@ export class ChatComposer {
   endEditing(restoreDraft: boolean): void {
     const edit = this.promptEdit.end(restoreDraft);
     if (!edit.ended) return;
+    if (restoreDraft && this.editAddedAttachments.length > 0) {
+      const added = new Set(this.editAddedAttachments.map((entry) => contextAttachmentKey(entry)));
+      const state = this.deps.state();
+      state.attachments = state.attachments.filter((entry) => !added.has(contextAttachmentKey(entry)));
+      this.deps.renderChips();
+    }
+    this.editAttachmentKeys.clear();
+    this.editAddedAttachments = [];
     this.clearEditingHighlight();
     if (edit.draftToRestore !== null) this.setComposerValue(edit.draftToRestore);
     this.deps.statusEl().setText("");
@@ -263,7 +306,10 @@ export class ChatComposer {
       selectionEnd: input.selectionEnd,
     });
     if (!result.handled) return false;
-    if (result.value !== undefined) this.setComposerValueQuiet(result.value);
+    if (result.value !== undefined) {
+      this.setComposerValueQuiet(result.value);
+      if (this.deps.state().queuedPromptArmed) this.deps.renderChips();
+    }
     return true;
   }
 

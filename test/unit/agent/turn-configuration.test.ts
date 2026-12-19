@@ -85,4 +85,18 @@ describe("AgentTurnConfiguration", () => {
     expect(turns.getActiveModelId()).toBe("default/model");
     expect(turns.getActiveThinkingLevel()).toBe("low");
   });
+
+  it("A04-M6: keeps an override set during a turn for the next prompt", () => {
+    const turns = new AgentTurnConfiguration({
+      getSettings: () => settings(),
+      resolveSupportedThinkingLevels: () => ["off", "low"],
+    });
+    turns.setModelOverride("first/model");
+    const token = turns.overrideToken();
+    turns.setModelOverride("second/model");
+    turns.consumeOverrides(token);
+    expect(turns.getModelOverride()).toBe("second/model");
+    turns.consumeOverrides(turns.overrideToken());
+    expect(turns.getModelOverride()).toBeNull();
+  });
 });

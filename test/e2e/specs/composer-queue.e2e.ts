@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { browser, expect, $ } from "@wdio/globals";
+import { browser, expect, $, $$ } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
 import { submitComposer, trashPaths, waitForIdle, waitForTranscript } from "../support/chat";
 import { held, text, type FakeGateway } from "../../support/fake-gateway";
@@ -108,6 +108,25 @@ describe("composer queue", () => {
     expect(JSON.stringify(gateway.chatRequests[0]?.body)).not.toContain("/nosuchcommand");
     expect((await userBubbles()).some((text) => text.includes("/nosuchcommand"))).toBe(false);
   });
+
+  it("A01-M27: ArrowUp recall updates the queued chip preview to the recalled text", async () => {
+    gateway = await useGateway([held(text("Held for recall."))], { newConversation: false });
+    await submitComposer("history recall prompt");
+    await $('[data-ac="stop"]').waitForDisplayed({ timeout: 5_000 });
+    await queue("queued draft text");
+    const input = await $('[data-ac="composer-input"]');
+    await input.click();
+    await browser.keys("ArrowUp");
+    await browser.waitUntil(
+      async () => ((await $(".agentic-chat-chip.is-pending").getText()) || "").includes("history recall prompt"),
+      { timeout: 5_000, timeoutMsg: "the queued chip did not follow the recalled prompt" },
+    );
+    await expectUserSees(".agentic-chat-chip.is-pending");
+    expect(await input.getValue()).toBe("history recall prompt");
+    expect(await $(".agentic-chat-chip.is-pending").getText()).not.toContain("queued draft text");
+    gateway.release();
+    await waitForIdle(10_000);
+  });
 });
 
 async function typeInComposer(value: string): Promise<void> {
@@ -192,5 +211,26 @@ describe("composer polish", () => {
     await waitForIdle();
     await expect($(".agentic-chat-chip.is-pending")).not.toExist();
     expect(wire.chatRequests).toHaveLength(3);
+  });
+
+  it("A01-M24/A06-M11: clicking the just-sent bubble edits it and restores its attachment chip", async () => {
+    wire = await useGateway([text("Read it again.")]);
+    await browser.executeObsidian(async ({ app }, path) => {
+      const file = app.vault.getAbstractFileByPath(path) ?? (await app.vault.create(path, "body"));
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0]?.view as unknown as {
+        attachVaultEntryFromMenu: (entry: unknown) => void;
+      };
+      view.attachVaultEntryFromMenu(file);
+    }, ATTACHED);
+    await expect($(".agentic-chat-chip-label")).toExist();
+    await submitComposer("summarize it again");
+    await waitForTranscript("Read it again.");
+    await waitForIdle();
+    const bubbles = await $$('[data-ac="user-message"]');
+    await bubbles[bubbles.length - 1].click();
+    await expect($('[data-ac="composer-input"]')).toHaveValue("summarize it again");
+    await expectUserSees(".agentic-chat-chip-label");
+    expect(await $(".agentic-chat-chip-label").getText()).toContain(ATTACHED);
+    await browser.keys("Escape");
   });
 });

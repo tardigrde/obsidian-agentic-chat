@@ -1,3 +1,8 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { isSummaryMessage } from "../agent/compaction";
+import { messageText } from "../agent/message-content";
+import { stripContextPreamble } from "../agent/prompt-context";
+import { parseSubagentReport } from "../agent/subagent-reports";
 import { ComposerHistory } from "./composer-history";
 import type { ContextAttachment } from "./context-attachments";
 
@@ -24,6 +29,19 @@ export interface ChatTabWorkingState {
   lastSentPrompt: string | null;
   /** What the user typed for that prompt, shown in the retried bubble. */
   lastSentDisplay: string | null;
+}
+
+/** Typed prompts to seed ArrowUp history from a restored session. */
+export function sentHistoryFromMessages(messages: readonly AgentMessage[]): string[] {
+  const history: string[] = [];
+  for (const message of messages) {
+    if (message.role !== "user" || isSummaryMessage(message)) continue;
+    const text = messageText(message);
+    if (!text.trim() || parseSubagentReport(text)) continue;
+    const display = stripContextPreamble(text).trim();
+    if (display) history.push(display);
+  }
+  return history;
 }
 
 /** A clean per-tab working state for a fresh conversation. */

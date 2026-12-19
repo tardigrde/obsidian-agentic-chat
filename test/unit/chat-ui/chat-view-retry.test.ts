@@ -260,7 +260,7 @@ describe("ChatView retry", () => {
     // The bubble renders from the acceptance callback, so the retry passes one (#579).
     expect(sendPrompt).toHaveBeenCalledWith("what is in this picture?", [IMAGE], "session-a", expect.any(Function));
     expect(view.renderOutgoingUserMessage).toHaveBeenCalledTimes(1);
-    expect(view.renderOutgoingUserMessage).toHaveBeenCalledWith("what is in this picture?", [], [IMAGE]);
+    expect(view.renderOutgoingUserMessage).toHaveBeenCalledWith("what is in this picture?", [], [IMAGE], true, 2);
   });
 
   it("blocked retry renders no user bubble", async () => {
