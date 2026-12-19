@@ -329,7 +329,7 @@ describe("AgentStreamRuntime", () => {
     expect(calls.every((call) => call.options?.fetch === undefined)).toBe(true);
   });
 
-  it("sends remote providers through the proxy, but keeps local Ollama direct", () => {
+  it("wires the configured proxy for every provider; noProxy keeps local Ollama direct", () => {
     const calls: CapturedCall[] = [];
     const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
       calls.push({ model, context, options });
@@ -353,7 +353,7 @@ describe("AgentStreamRuntime", () => {
       void runtime.buildStreamFn()(model, context, { apiKey: "test-key" });
     }
 
-    expect(calls.map((call) => typeof call.options?.fetch)).toEqual(["function", "function", "undefined"]);
+    expect(calls.map((call) => typeof call.options?.fetch)).toEqual(["function", "function", "function"]);
   });
 
   it("keeps the thinking level on OpenRouter behind a proxy", async () => {

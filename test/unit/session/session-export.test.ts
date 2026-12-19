@@ -61,6 +61,13 @@ describe("session export", () => {
     expect(md).not.toContain("- `read` (error)");
   });
 
+  it("keeps a failed empty assistant turn in the export", () => {
+    const failed = { role: "assistant", content: [], stopReason: "error", timestamp: 1 } as unknown as AgentMessage;
+    const md = sessionToMarkdown([user("hi"), failed], info);
+    expect(md).toContain("## Assistant (error)");
+    expect(md).toContain("The reply failed before any content.");
+  });
+
   it("detects whether there's anything to export", () => {
     expect(hasExportableTurns([])).toBe(false);
     expect(hasExportableTurns([user("hi")])).toBe(true);

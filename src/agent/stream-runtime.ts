@@ -255,11 +255,12 @@ export class AgentStreamRuntime {
         if (typeof next === "object" && next !== null) seenPayload.keys = new Set(Object.keys(next));
         return withoutRejectedFields(next, rejectedFields(model.provider, model.baseUrl, model.id, model.api), model.api);
       };
-      // A configured proxy carries every remote model request (OpenRouter and
-      // self-hosted gateways); local Ollama stays direct. The fetch speaks the
-      // model's own API format (#587): a Responses model keeps `stream: true`
-      // and reads a lone JSON response through the Responses converter.
-      if (settings.network.proxyUrl && model.provider !== "ollama") {
+      // A configured proxy carries every remote model request (OpenRouter,
+      // self-hosted gateways, and a remote Ollama URL); noProxy keeps a local
+      // Ollama server direct. The fetch speaks the model's own API format (#587):
+      // a Responses model keeps `stream: true` and reads a lone JSON response
+      // through the Responses converter.
+      if (settings.network.proxyUrl) {
         streamOptions.fetch = createModelFetch(
           createProxiedFetcher(settings.network, createObsidianFetcher(DEFAULT_REQUEST_TIMEOUT_MS)),
           model.api === "openai-responses" ? "openai-responses" : "openai-completions",

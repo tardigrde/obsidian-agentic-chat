@@ -75,8 +75,7 @@ same-repo PR (not Renovate, not a fork). The owner can start them by hand:
 | bug hunter | `.github/review/hunter.md` | shell, a throwaway copy it may edit | yes |
 | design | `.github/review/design.md` | read only | never |
 
-Each posts its findings as inline threads. Answer every thread and resolve it; the ruleset needs no open thread. The
-answers: `Fixed in <sha>`, `Not a bug`, or `Partly fixed`.
+A blocker is an inline thread; non-blocking notes are posted in one summary comment. Answer every inline thread and resolve it; the ruleset needs no open thread. The answers: `Fixed in <sha>`, `Not a bug`, or `Partly fixed`. Non-blocking notes go into the batch collected-notes list, not this PR.
 
 The `verdict` job turns the hunter's findings file into one verdict per diff
 (BRAIN-44 P3):

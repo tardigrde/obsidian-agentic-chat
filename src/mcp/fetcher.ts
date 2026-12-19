@@ -422,7 +422,7 @@ function indexOfCrlf(input: Buffer, start: number): number {
 
 function matchesNoProxy(url: URL, noProxy: string): boolean {
   const host = canonicalHost(url.hostname);
-  const hostPort = `${host}:${url.port || DEFAULT_HTTPS_PORT}`;
+  const hostPort = `${host}:${url.port || (url.protocol === "https:" ? DEFAULT_HTTPS_PORT : DEFAULT_HTTP_PORT)}`;
   for (const raw of noProxy.split(/[,\s]+/)) {
     const pattern = trimTrailingChar(raw.trim().toLowerCase(), ".");
     if (!pattern) continue;

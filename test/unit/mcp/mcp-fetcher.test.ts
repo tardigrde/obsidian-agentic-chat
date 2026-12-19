@@ -131,6 +131,16 @@ describe("createProxiedFetcher", () => {
     expect(fallback).toHaveBeenCalledTimes(1);
   });
 
+  it("matches a no_proxy host:80 rule for plain http", async () => {
+    const fallback = vi.fn<WebFetcher>(async () => ({ status: 200, text: "direct", headers: {} }));
+    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "plain.example.com:80" }, fallback);
+
+    const response = await fetcher({ url: "http://plain.example.com/mcp" });
+
+    expect(response.text).toBe("direct");
+    expect(fallback).toHaveBeenCalledTimes(1);
+  });
+
   it("routes plain HTTP through the proxy when no_proxy does not match", async () => {
     const fallback = vi.fn<WebFetcher>(async () => ({ status: 200, text: "direct", headers: {} }));
     const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" }, fallback);

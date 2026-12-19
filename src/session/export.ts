@@ -51,7 +51,7 @@ function renderAssistantMessage(message: AgentMessage, toolResults: ToolResultLo
   const rawError = (message as { errorMessage?: unknown }).errorMessage;
   const error = typeof rawError === "string" ? rawError.trim() : "";
   const failed = error !== "" || (message as { stopReason?: unknown }).stopReason === "error";
-  if (calls.length === 0 && !text && !error) return [];
+  if (calls.length === 0 && !text && !error && !failed) return [];
   const lines: string[] = [failed ? "## Assistant (error)" : "## Assistant", ""];
   for (const call of calls) {
     const errored = failed || toolResults.get(call.id)?.isError ? " (error)" : "";

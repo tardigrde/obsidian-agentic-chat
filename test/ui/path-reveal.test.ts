@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FULL_TEXT_LONG_PRESS_MS, wireFullTextReveal } from "../../src/ui/path-reveal";
+import { ActivityLine } from "../../src/ui/activity-line";
 
 describe("touch full-text reveal", () => {
   afterEach(() => {
@@ -43,5 +44,40 @@ describe("touch full-text reveal", () => {
     vi.advanceTimersByTime(FULL_TEXT_LONG_PRESS_MS);
     const reveal = document.querySelector<HTMLElement>('[data-ac="path-reveal"]');
     expect(reveal?.style.display ?? "none").toBe("none");
+  });
+});
+
+describe("activity line path reveal", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  });
+
+  it("reveals a linked path on tap and does not open the note", () => {
+    const opened: string[] = [];
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const line = new ActivityLine(parent, { live: false, onOpenNote: (path) => opened.push(path) });
+    line.startStep("1", "read", '{"path":"Notes/Plan.md"}');
+    const arg = parent.querySelector<HTMLElement>(".agentic-chat-step-arg");
+    expect(arg).not.toBeNull();
+    const full = arg?.getAttribute("title") ?? "";
+    arg?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(opened).toEqual([]);
+    const reveal = document.querySelector<HTMLElement>('[data-ac="path-reveal"]');
+    expect(reveal?.style.display).not.toBe("none");
+    expect(reveal?.textContent).toBe(full);
+  });
+
+  it("reveals a plain argument on tap when it has no link action", () => {
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const line = new ActivityLine(parent, { live: false });
+    line.startStep("1", "web_search", '{"query":"long search argument that needs revealing"}');
+    const arg = parent.querySelector<HTMLElement>(".agentic-chat-step-arg");
+    arg?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const reveal = document.querySelector<HTMLElement>('[data-ac="path-reveal"]');
+    expect(reveal?.style.display).not.toBe("none");
+    expect(reveal?.textContent).toBe("long search argument that needs revealing");
   });
 });
