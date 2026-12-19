@@ -198,7 +198,7 @@ function fixupOneImage(img: HTMLElement, app: App, sourcePath: string, allowRemo
   if (!allowRemoteImages && src && isExternalImageSrc(src)) {
     img.removeAttribute("src");
     img.setAttribute("alt", "Image not loaded: Web access is off");
-    img.setAttribute("data-blocked", "remote-image");
+    img.dataset.blocked = "remote-image";
     return;
   }
   if (!src || isExternalImageSrc(src)) return;

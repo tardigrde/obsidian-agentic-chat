@@ -1,3 +1,6 @@
+import { splitUrlUserinfo, urlWithUserinfo } from "../utils/url";
+export { splitUrlUserinfo, urlWithUserinfo };
+
 /**
  * Shared proxy configuration for every plugin-owned egress path (chat/model
  * requests, MCP servers, observability export). Each subsystem persists its own
@@ -95,58 +98,8 @@ export function effectiveProxy(override: ProxySettings, base: ProxySettings): Pr
     : { proxyUrl: base.proxyUrl, noProxy: base.noProxy, proxyCredentials: base.proxyCredentials };
 }
 
-// The authority ends at `/`, `?`, `#`, or `\` (the parser reads a backslash
-// as a path delimiter in http URLs), so an `@` after them is not userinfo.
-const URL_USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#\\]*)@/i;
-
-/**
- * Split `user:pass@` out of a proxy URL. The common `scheme://user:pass@host`
- * form is cut by string surgery, so the rest keeps the exact text the user
- * typed. Any other http spelling the URL parser accepts (`http:/u:p@host`,
- * `http:u:p@host`, backslashes) falls back to the parser, so no accepted
- * spelling keeps credentials in the URL. No userinfo: the URL comes back
- * unchanged with empty userinfo.
- */
-export function splitUrlUserinfo(url: string): { url: string; userinfo: string } {
-  const match = URL_USERINFO.exec(url);
-  if (match) return { url: match[1] + url.slice(match[0].length), userinfo: match[2] };
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return { url, userinfo: "" };
-  }
-  if (!parsed.username && !parsed.password) return { url, userinfo: "" };
-  const userinfo = parsed.password ? `${parsed.username}:${parsed.password}` : parsed.username;
-  parsed.username = "";
-  parsed.password = "";
-  return { url: parsed.toString(), userinfo };
-}
-
 /** Proxy URL spelling kept for existing callers: same authority split as any URL. */
 export const splitProxyUserinfo = splitUrlUserinfo;
-
-/**
- * Put stored `user:pass` (percent-encoded as typed) back into a URL in memory
- * only. Userinfo already in the URL itself wins.
- */
-export function urlWithUserinfo(url: string, credentials: string | undefined): string {
-  const text = url.trim();
-  const value = credentials?.trim() ?? "";
-  if (!text || !value || splitUrlUserinfo(text).userinfo) return text;
-  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(text);
-  if (scheme) return `${scheme[0]}${value}@${text.slice(scheme[0].length)}`;
-  // Another spelling the http parser accepts (`http:/host`): set the parts.
-  try {
-    const parsed = new URL(text);
-    const colon = value.indexOf(":");
-    parsed.username = colon < 0 ? value : value.slice(0, colon);
-    parsed.password = colon < 0 ? "" : value.slice(colon + 1);
-    return parsed.toString();
-  } catch {
-    return text;
-  }
-}
 
 /** The URL a proxied connection dials: the stored URL with its credentials put back in memory only. */
 export function proxyConnectionUrl(settings: ProxySettings): string {

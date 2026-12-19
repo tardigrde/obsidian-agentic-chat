@@ -30,6 +30,7 @@ type FetchFunction = typeof fetch;
  * `TypeError` there, which is what the client and the retry policy expect.
  */
 const MODEL_REQUEST_TIMEOUT_MS = 90_000;
+const MISSING_USAGE_HEADER = "x-agentic-chat-missing-usage";
 
 export function createModelFetch(
   fetcher: WebFetcher = createObsidianFetcher(MODEL_REQUEST_TIMEOUT_MS),
@@ -65,8 +66,11 @@ export function createModelFetch(
         headers: { "content-type": "application/json" },
       });
     }
-    if (json) return new Response(json.sse, { status: 200, headers: { "content-type": "text/event-stream" } });
-    return new Response(response.text, { status: response.status, headers: response.headers });
+    const servedText = json ? json.sse : response.text;
+    const missingUsage = response.status === 200 && !servedText.includes('"usage"');
+    const usageHeader: Record<string, string> = missingUsage ? { [MISSING_USAGE_HEADER]: "1" } : {};
+    if (json) return new Response(json.sse, { status: 200, headers: { "content-type": "text/event-stream", ...usageHeader } });
+    return new Response(response.text, { status: response.status, headers: { ...response.headers, ...usageHeader } as Record<string, string> });
   };
 }
 
@@ -187,9 +191,10 @@ export function obsidianOpenAICompletionsApi(options: { oneAnswer?: boolean } = 
   const base = openAICompletionsApi();
   const defaultFetch = createModelFetch(undefined, "openai-completions", options);
   return {
-    stream: (model, context, options) => completionsStream(model, () => base.stream(model, context, gatewayOptions(model, options, defaultFetch))),
+    stream: (model, context, options) =>
+      completionsStream(model, options, defaultFetch, (opts) => base.stream(model, context, opts)),
     streamSimple: (model, context, options) =>
-      completionsStream(model, () => base.streamSimple(model, context, gatewayOptions(model, options, defaultFetch))),
+      completionsStream(model, options, defaultFetch, (opts) => base.streamSimple(model, context, opts)),
   };
 }
 
@@ -223,16 +228,17 @@ function responsesStream(
 ): AssistantMessageEventStream {
   // The capture is per request, so parallel subagent turns never share it.
   const captured: { reported?: OpenRouterUsageAccounting } = {};
+  const missingUsage = { value: false };
   const callerOnEvent = options?.onProviderStreamEvent;
   const withCapture: StreamOptions | SimpleStreamOptions = {
-    ...options,
+    ...probeMissingUsage(options, () => { missingUsage.value = true; }),
     onProviderStreamEvent: async (data: unknown, eventModel: Model<Api>) => {
       captureTerminalUsage(data, captured);
       await callerOnEvent?.(data, eventModel);
     },
   };
   const inner = guarded(model, () => run(gatewayOptions(model, withCapture, defaultFetch)));
-  return capturedUsageStream(model, inner, captured);
+  return capturedUsageStream(model, inner, captured, missingUsage);
 }
 
 /**
@@ -305,6 +311,7 @@ function forwardFinalMessages(
   model: Model<Api>,
   inner: AssistantMessageEventStream,
   apply: (message: AssistantMessage) => void,
+  missingUsage?: { value: boolean },
 ): AssistantMessageEventStream {
   const outer = createAssistantMessageEventStream();
   void (async () => {
@@ -314,11 +321,11 @@ function forwardFinalMessages(
         if (event.type === "done") {
           final = event.message;
           apply(final);
-          markMissingUsage(model, final);
+          markMissingUsage(model, final, missingUsage?.value);
         } else if (event.type === "error") {
           final = event.error;
           apply(final);
-          markMissingUsage(model, final);
+          markMissingUsage(model, final, missingUsage?.value);
         }
         outer.push(event);
       }
@@ -336,7 +343,7 @@ function forwardFinalMessages(
       }
     }
     apply(final);
-    markMissingUsage(model, final);
+    markMissingUsage(model, final, missingUsage?.value);
     outer.end(final);
   })();
   return outer;
@@ -348,12 +355,13 @@ function forwardFinalMessages(
  * has an unknown cost, never a known $0 (A10-M6). The composer and cap warning
  * read this marker instead of treating the zero as free.
  */
-function markMissingUsage(model: Model<Api>, message: AssistantMessage): void {
+function markMissingUsage(model: Model<Api>, message: AssistantMessage, missingUsage = false): void {
+  if (!missingUsage) return;
   if (message.stopReason === "error" || message.stopReason === "aborted") return;
   const cost = model.cost as { input?: number; output?: number } | undefined;
   if (!cost || ((cost.input ?? 0) <= 0 && (cost.output ?? 0) <= 0)) return;
   const usage = message.usage as AssistantMessage["usage"] & { unknown?: boolean; cost?: AssistantMessage["usage"]["cost"] & { unknown?: boolean } };
-  if (!usage || !usage.cost) return;
+  if (!usage?.cost) return;
   if ((usage.input ?? 0) > 0 || (usage.output ?? 0) > 0 || (usage.totalTokens ?? 0) > 0) return;
   usage.unknown = true;
   usage.cost.unknown = true;
@@ -364,10 +372,11 @@ function capturedUsageStream(
   model: Model<Api>,
   inner: AssistantMessageEventStream,
   captured: { reported?: OpenRouterUsageAccounting },
+  missingUsage?: { value: boolean },
 ): AssistantMessageEventStream {
   return forwardFinalMessages(model, inner, (message) => {
     if (captured.reported) applyCapturedUsage(model, message.usage, captured.reported);
-  });
+  }, missingUsage);
 }
 
 /**
@@ -377,12 +386,31 @@ function capturedUsageStream(
  * catalog cost on the final message there. On the exact host, pi-ai's trust
  * is correct and the stream passes through.
  */
-function completionsStream(model: Model<Api>, run: () => AssistantMessageEventStream): AssistantMessageEventStream {
-  const inner = guarded(model, run);
+function completionsStream(
+  model: Model<Api>,
+  options: StreamOptions | SimpleStreamOptions | undefined,
+  defaultFetch: FetchFunction,
+  run: (options: StreamOptions | SimpleStreamOptions) => AssistantMessageEventStream,
+): AssistantMessageEventStream {
+  const missingUsage = { value: false };
+  const inner = guarded(model, () => run(gatewayOptions(model, probeMissingUsage(options, () => { missingUsage.value = true; }), defaultFetch)));
   const onOpenRouter = isOpenRouterHost(model.baseUrl);
   return forwardFinalMessages(model, inner, (message) => {
     if (!onOpenRouter) calculateCost(model, message.usage);
-  });
+  }, missingUsage);
+}
+
+type ProviderOnResponse = NonNullable<StreamOptions["onResponse"]>;
+
+function probeMissingUsage<T extends StreamOptions | SimpleStreamOptions>(options: T | undefined, mark: () => void): T {
+  const caller = options?.onResponse as ProviderOnResponse | undefined;
+  return {
+    ...options,
+    onResponse: async (response: Parameters<ProviderOnResponse>[0], responseModel: Parameters<ProviderOnResponse>[1]) => {
+      if (response.headers[MISSING_USAGE_HEADER] === "1") mark();
+      await caller?.(response, responseModel);
+    },
+  } as T;
 }
 
 function gatewayOptions<T extends StreamOptions | SimpleStreamOptions>(

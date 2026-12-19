@@ -27,7 +27,7 @@ function plainProviderMessage(text: string): { prefix: string; message: string }
   else if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string") {
     message = (error as { message: string }).message;
   }
-  if (!message || !message.trim()) return undefined;
+  if (!message?.trim()) return undefined;
   let prefixEnd = start;
   while (prefixEnd > 0 && /[\s:]/.test(text[prefixEnd - 1] ?? "")) prefixEnd -= 1;
   return { prefix: text.slice(0, prefixEnd), message: message.trim() };

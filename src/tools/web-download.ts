@@ -9,8 +9,7 @@ import { normalizeVisibleVaultPath } from "./vault/shared";
 import { toolResult } from "./result";
 import { isHostAllowedByAllowlist } from "./web-allowlist";
 import { DEFAULT_DOWNLOAD_TIMEOUT_MS, normalizeWebUrl, type WebBinaryFetcher } from "./web-fetch";
-import { request } from "../utils/async";
-import { throwIfAborted } from "../utils/async";
+import { request, throwIfAborted } from "../utils/async";
 
 /** Largest file `download_file` will save. A larger one is refused before any write. */
 export const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
