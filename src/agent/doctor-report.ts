@@ -89,12 +89,13 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     const skillReports = plugin.skillReports ?? [];
     const reasons = skillReports.length > 0 ? skillReports : (plugin.reports ?? []).filter((report) => report.severity === "error");
     const reason = reasons[0]?.message ?? "some skills were skipped";
+    const skipped = skillReports.length === 1 ? "1 skill" : `${skillReports.length} skills`;
     problems.push({
       code: skillReports.length > 0 ? "skills_skipped" : "plugin_partial",
       severity: "warn",
       text:
         skillReports.length > 0
-          ? `Agent plugin "${plugin.name}" skipped ${skillReports.length} skill${skillReports.length === 1 ? "" : "s"}: ${reason}`
+          ? `Agent plugin "${plugin.name}" skipped ${skipped}: ${reason}`
           : `Agent plugin "${plugin.name}" is only partially loaded: ${reason}`,
       fix: `Open ${input.pluginsFolder}/${plugin.name} and fix the skipped part, or disable it in Settings → Plugins.`,
     });

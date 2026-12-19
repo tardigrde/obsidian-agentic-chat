@@ -252,6 +252,8 @@ describe("G7: slash commands and commands deliver a waiting report (A07-M6)", ()
     expect(reportQueue(tab.service).isPaused).toBe(true);
     tab.settings.openaiCompatibleApiKey = "";
     tab.settings.openrouterApiKey = "";
+    // A hosted gateway: a local one may run without a key (A10-M23).
+    tab.settings.openaiCompatibleBaseUrl = "https://gateway.example/v1";
     await tab.service.invokeAgent("explorer", "check my inbox");
     expect(tab.service.getError()).toMatch(/API key/i);
     expect(reportQueue(tab.service).isPaused).toBe(true);
@@ -263,6 +265,8 @@ describe("G7: slash commands and commands deliver a waiting report (A07-M6)", ()
     expect(reportQueue(tab.service).isPaused).toBe(true);
     tab.settings.openaiCompatibleApiKey = "";
     tab.settings.openrouterApiKey = "";
+    // A hosted gateway: a local one may run without a key (A10-M23).
+    tab.settings.openaiCompatibleBaseUrl = "https://gateway.example/v1";
     await tab.service.sendPrompt("blocked prompt");
     expect(tab.service.getError()).toMatch(/API key/i);
     expect(reportQueue(tab.service).isPaused).toBe(true);

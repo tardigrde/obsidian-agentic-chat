@@ -2741,8 +2741,8 @@
     "fix": "A11-M38 (batch 5)",
     "bug": "The OAuth callback page says authentication is complete when the callback carries an error (A11-M38).",
     "path": "src/mcp/oauth/callback-receivers.ts",
-    "old": "      ? `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`",
-    "new": "      ? \"Agentic Chat authentication is complete. You can close this window.\""
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;\n    else if (callback.code)",
+    "new": "    if (callback.error) message = \"Agentic Chat authentication is complete. You can close this window.\";\n    else if (callback.code)"
   },
   {
     "id": "SKILL-empty-picker-skills-folder",
@@ -2786,8 +2786,8 @@
     "fix": "F4-1 (batch 5)",
     "bug": "a folder delete whose trash calls fail falls back to rmdir with recursive=false, which real Obsidian rejects with EISDIR even for an empty folder (F4-1).",
     "path": "src/tools/vault/adapter-trash.ts",
-    "old": "  if (isFolder) await adapter.rmdir(path, true);",
-    "new": "  if (isFolder) await adapter.rmdir(path, false);"
+    "old": "  await adapter.rmdir(path, true);",
+    "new": "  await adapter.rmdir(path, recursive);"
   },
   {
     "id": "A08-m39-search-missing-root",

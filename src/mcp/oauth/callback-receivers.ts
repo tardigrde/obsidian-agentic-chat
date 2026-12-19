@@ -39,11 +39,9 @@ export async function createLoopbackOAuthCallbackReceiver(
     response.statusCode = callback.code || callback.error ? 200 : 400;
     response.setHeader("Content-Type", "text/html; charset=utf-8");
     const detail = callback.errorDescription ? ` (${escapeHtml(callback.errorDescription)})` : "";
-    const message = callback.error
-      ? `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`
-      : response.statusCode === 200
-        ? "Agentic Chat authentication is complete. You can close this window."
-        : "Agentic Chat authentication did not return an authorization code.";
+    let message = "Agentic Chat authentication did not return an authorization code.";
+    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;
+    else if (callback.code) message = "Agentic Chat authentication is complete. You can close this window.";
     response.end("<!doctype html><title>Agentic Chat OAuth</title><body>" + message + "</body>");
     resolveCallback?.(callback);
   });
