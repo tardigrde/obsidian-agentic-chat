@@ -67,15 +67,8 @@ export interface RewriteResult {
 export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
   const { header, entries, leafId, context, lastCompaction, preserved, sessionName, tabLabel } = input;
   const preservedMessages = preserved.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
-
-  // A rewind must not lower the billed total: carry any usage the kept
-  // messages no longer show on the first kept message (A03-M11).
-  const cleaned = input.messages.map(stripRewoundUsage);
-  const previousUsage = sumSessionUsage(context.messages);
-  const newUsage = sumSessionUsage(cleaned);
-  const carried = remainingUsage(previousUsage, newUsage);
-  if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);
-
+  // A rewind must not lower the billed total: carry usage the kept messages no longer show (A03-M11).
+  const cleaned = carryRewoundUsage(input.messages, context.messages);
   const pendingToKeep = input.pendingToKeep(cleaned, preservedMessages);
   const rebuilt: SessionEntry[] = [header];
   let parentId: string | null = null;
@@ -83,127 +76,10 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
     rebuilt.push(entry);
     parentId = entry.id;
   };
-  const oldPath = getSessionPath(entries, leafId);
-  const oldByType = (type: SessionEntry["type"]): SessionEntry | undefined => {
-    for (let index = oldPath.length - 1; index >= 0; index -= 1) {
-      if (oldPath[index]?.type === type) return oldPath[index];
-    }
-    return undefined;
-  };
-  const usedOldMessages = new Set<MessageSessionEntry>();
-  const oldByMessage = new Map<AgentMessage, MessageSessionEntry>();
-  const oldByJson = new Map<string, MessageSessionEntry[]>();
-  const keyOf = (message: AgentMessage): string => JSON.stringify(message);
-  for (const entry of oldPath) {
-    if (entry.type !== "message") continue;
-    oldByMessage.set(entry.message, entry);
-    const key = keyOf(entry.message);
-    const list = oldByJson.get(key) ?? [];
-    list.push(entry);
-    oldByJson.set(key, list);
-  }
-  const matchOldMessage = (message: AgentMessage): MessageSessionEntry | undefined => {
-    const identical = oldByMessage.get(message);
-    if (identical && !usedOldMessages.has(identical)) {
-      usedOldMessages.add(identical);
-      return identical;
-    }
-    for (const candidate of oldByJson.get(keyOf(message)) ?? []) {
-      if (!usedOldMessages.has(candidate)) {
-        usedOldMessages.add(candidate);
-        return candidate;
-      }
-    }
-    return undefined;
-  };
-  const messageEntry = (message: AgentMessage, parent: string | null): MessageSessionEntry => {
-    const entry: MessageSessionEntry = {
-      type: "message",
-      id: createEntryId(rebuilt),
-      parentId: parent,
-      timestamp: new Date().toISOString(),
-      message,
-    };
-    const source = matchOldMessage(message);
-    if (source) inheritUnknownFields(entry, source, ["type", "id", "parentId", "timestamp", "message"]);
-    return entry;
-  };
-  const withInherited = <T extends NonHeaderEntry>(entry: T, type: SessionEntry["type"], known: string[]): T => {
-    const source = oldByType(type);
-    if (source) inheritUnknownFields(entry, source, known);
-    return entry;
-  };
-
-  if (lastCompaction) {
-    for (const entry of preserved) push(entry);
-    const summary = isCompactionSummary(cleaned[0]) ? cleaned[0] : stripRewoundUsage(lastCompaction.summary);
-    const kept = isCompactionSummary(cleaned[0]) ? cleaned.slice(1) : cleaned;
-    const nextCompaction: CompactionSessionEntry = withInherited(
-      {
-        type: "compaction",
-        id: createEntryId(rebuilt),
-        parentId: lastCompaction.id,
-        timestamp: new Date().toISOString(),
-        summary,
-        firstKeptEntryId: lastCompaction.id,
-      },
-      "compaction",
-      ["type", "id", "parentId", "timestamp", "summary", "firstKeptEntryId"],
-    );
-    push(nextCompaction);
-    let firstKeptEntryId = lastCompaction.id;
-    for (const message of kept) {
-      const entry = messageEntry(message, parentId);
-      if (firstKeptEntryId === lastCompaction.id) firstKeptEntryId = entry.id;
-      push(entry);
-    }
-    nextCompaction.firstKeptEntryId = firstKeptEntryId;
-  } else {
-    for (const message of cleaned) push(messageEntry(message, parentId));
-  }
-
-  const preservedIds = new Set(rebuilt.map((entry) => entry.id));
-  for (const entry of entries) {
-    if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
-    if ((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)) continue;
-    if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, transcriptChildRuns(cleaned))) continue;
-    push({ ...(entry as NonHeaderEntry), id: createEntryId(rebuilt), parentId });
-  }
-  if (context.model) {
-    push(withInherited({
-      type: "model_change",
-      id: createEntryId(rebuilt),
-      parentId,
-      timestamp: new Date().toISOString(),
-      provider: context.model.provider,
-      modelId: context.model.modelId,
-    }, "model_change", ["type", "id", "parentId", "timestamp", "provider", "modelId"]));
-  }
-  push(withInherited({
-    type: "thinking_level_change",
-    id: createEntryId(rebuilt),
-    parentId,
-    timestamp: new Date().toISOString(),
-    thinkingLevel: context.thinkingLevel,
-  }, "thinking_level_change", ["type", "id", "parentId", "timestamp", "thinkingLevel"]));
-  if (sessionName) {
-    push(withInherited({
-      type: "session_info",
-      id: createEntryId(rebuilt),
-      parentId,
-      timestamp: new Date().toISOString(),
-      name: sessionName,
-    }, "session_info", ["type", "id", "parentId", "timestamp", "name"]));
-  }
-  if (tabLabel) {
-    push(withInherited({
-      type: "tab_label",
-      id: createEntryId(rebuilt),
-      parentId,
-      timestamp: new Date().toISOString(),
-      label: tabLabel,
-    }, "tab_label", ["type", "id", "parentId", "timestamp", "label"]));
-  }
+  const sources = buildEntrySources(getSessionPath(entries, leafId));
+  appendTranscript(rebuilt, push, () => parentId, cleaned, lastCompaction, preserved, sources);
+  appendCarriedEntries(rebuilt, push, () => parentId, entries, cleaned);
+  appendMetadata(rebuilt, push, () => parentId, context, sessionName, tabLabel, sources);
   for (const record of pendingToKeep) {
     push({
       type: "pending_report",
@@ -215,6 +91,143 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
     });
   }
   return { rebuilt, parentId };
+}
+
+function carryRewoundUsage(messages: AgentMessage[], previous: AgentMessage[]): AgentMessage[] {
+  const cleaned = messages.map(stripRewoundUsage);
+  const carried = remainingUsage(sumSessionUsage(previous), sumSessionUsage(cleaned));
+  if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);
+  return cleaned;
+}
+
+interface EntrySources {
+  oldByType(type: SessionEntry["type"]): SessionEntry | undefined;
+  matchOldMessage(message: AgentMessage): MessageSessionEntry | undefined;
+}
+
+function buildEntrySources(oldPath: SessionEntry[]): EntrySources {
+  const oldByType = (type: SessionEntry["type"]): SessionEntry | undefined => {
+    for (let index = oldPath.length - 1; index >= 0; index -= 1) {
+      if (oldPath[index]?.type === type) return oldPath[index];
+    }
+    return undefined;
+  };
+  const usedOldMessages = new Set<MessageSessionEntry>();
+  const oldByMessage = new Map<AgentMessage, MessageSessionEntry>();
+  const oldByJson = new Map<string, MessageSessionEntry[]>();
+  for (const entry of oldPath) {
+    if (entry.type !== "message") continue;
+    oldByMessage.set(entry.message, entry);
+    const key = JSON.stringify(entry.message);
+    oldByJson.set(key, [...(oldByJson.get(key) ?? []), entry]);
+  }
+  const matchOldMessage = (message: AgentMessage): MessageSessionEntry | undefined => {
+    const identical = oldByMessage.get(message);
+    const candidate = identical && !usedOldMessages.has(identical)
+      ? identical
+      : (oldByJson.get(JSON.stringify(message)) ?? []).find((entry) => !usedOldMessages.has(entry));
+    if (candidate) usedOldMessages.add(candidate);
+    return candidate;
+  };
+  return { oldByType, matchOldMessage };
+}
+
+function messageEntry(
+  message: AgentMessage,
+  parentId: string | null,
+  rebuilt: SessionEntry[],
+  sources: EntrySources,
+): MessageSessionEntry {
+  const entry: MessageSessionEntry = {
+    type: "message",
+    id: createEntryId(rebuilt),
+    parentId,
+    timestamp: new Date().toISOString(),
+    message,
+  };
+  const source = sources.matchOldMessage(message);
+  if (source) inheritUnknownFields(entry, source, ["type", "id", "parentId", "timestamp", "message"]);
+  return entry;
+}
+
+function withInherited<T extends NonHeaderEntry>(
+  entry: T,
+  type: SessionEntry["type"],
+  known: string[],
+  sources: EntrySources,
+): T {
+  const source = sources.oldByType(type);
+  if (source) inheritUnknownFields(entry, source, known);
+  return entry;
+}
+
+function appendTranscript(
+  rebuilt: SessionEntry[],
+  push: (entry: NonHeaderEntry) => void,
+  parentId: () => string | null,
+  cleaned: AgentMessage[],
+  lastCompaction: CompactionSessionEntry | undefined,
+  preserved: NonHeaderEntry[],
+  sources: EntrySources,
+): void {
+  if (!lastCompaction) {
+    for (const message of cleaned) push(messageEntry(message, parentId(), rebuilt, sources));
+    return;
+  }
+  for (const entry of preserved) push(entry);
+  const summary = isCompactionSummary(cleaned[0]) ? cleaned[0] : stripRewoundUsage(lastCompaction.summary);
+  const kept = isCompactionSummary(cleaned[0]) ? cleaned.slice(1) : cleaned;
+  const nextCompaction: CompactionSessionEntry = withInherited({
+    type: "compaction",
+    id: createEntryId(rebuilt),
+    parentId: lastCompaction.id,
+    timestamp: new Date().toISOString(),
+    summary,
+    firstKeptEntryId: lastCompaction.id,
+  }, "compaction", ["type", "id", "parentId", "timestamp", "summary", "firstKeptEntryId"], sources);
+  push(nextCompaction);
+  let firstKeptEntryId = lastCompaction.id;
+  for (const message of kept) {
+    const entry = messageEntry(message, parentId(), rebuilt, sources);
+    if (firstKeptEntryId === lastCompaction.id) firstKeptEntryId = entry.id;
+    push(entry);
+  }
+  nextCompaction.firstKeptEntryId = firstKeptEntryId;
+}
+
+function appendCarriedEntries(
+  rebuilt: SessionEntry[],
+  push: (entry: NonHeaderEntry) => void,
+  parentId: () => string | null,
+  entries: SessionEntry[],
+  cleaned: AgentMessage[],
+): void {
+  const preservedIds = new Set(rebuilt.map((entry) => entry.id));
+  const runs = transcriptChildRuns(cleaned);
+  for (const entry of entries) {
+    if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
+    if ((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)) continue;
+    if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, runs)) continue;
+    push({ ...(entry as NonHeaderEntry), id: createEntryId(rebuilt), parentId: parentId() });
+  }
+}
+
+function appendMetadata(
+  rebuilt: SessionEntry[],
+  push: (entry: NonHeaderEntry) => void,
+  parentId: () => string | null,
+  context: SessionContext,
+  sessionName: string | undefined,
+  tabLabel: string | undefined,
+  sources: EntrySources,
+): void {
+  const base = () => ({ id: createEntryId(rebuilt), parentId: parentId(), timestamp: new Date().toISOString() });
+  if (context.model) {
+    push(withInherited({ type: "model_change", ...base(), provider: context.model.provider, modelId: context.model.modelId }, "model_change", ["type", "id", "parentId", "timestamp", "provider", "modelId"], sources));
+  }
+  push(withInherited({ type: "thinking_level_change", ...base(), thinkingLevel: context.thinkingLevel }, "thinking_level_change", ["type", "id", "parentId", "timestamp", "thinkingLevel"], sources));
+  if (sessionName) push(withInherited({ type: "session_info", ...base(), name: sessionName }, "session_info", ["type", "id", "parentId", "timestamp", "name"], sources));
+  if (tabLabel) push(withInherited({ type: "tab_label", ...base(), label: tabLabel }, "tab_label", ["type", "id", "parentId", "timestamp", "label"], sources));
 }
 
 function stripRewoundUsage(message: AgentMessage): AgentMessage {

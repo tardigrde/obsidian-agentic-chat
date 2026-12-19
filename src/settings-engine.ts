@@ -232,27 +232,27 @@ const PRESERVED_SETTINGS = Symbol("agentic-chat.preserved-settings");
 export function preserveUnknownSettingValues(spec: SettingsGroupSpec, stored: unknown, healed: unknown): void {
   if (!stored || typeof stored !== "object" || !healed || typeof healed !== "object") return;
   const out: PreservedSetting[] = [];
-  const walk = (node: SettingsGroupSpec, prefix: readonly string[]): void => {
-    for (const [key, child] of Object.entries(node)) {
-      const path = [...prefix, key];
-      if (isFieldSpec(child)) {
-        const raw = readPath(stored, path);
-        const current = readPath(healed, path);
-        if (child.kind === "enum") {
-          if (typeof raw === "string" && !child.values.includes(raw) && raw !== current) {
-            out.push({ path, raw, healed: current });
-          }
-        } else if (child.kind === "map" && isApprovalMapPath(path)) {
-          collectDroppedMapValues(raw, current, path, out);
-        }
-      } else {
-        walk(child, path);
-      }
-    }
-  };
-  walk(spec, []);
+  walkSettings(spec, [], stored, healed, out);
   if (out.length > 0) {
     Object.defineProperty(healed, PRESERVED_SETTINGS, { value: out, enumerable: false, configurable: true });
+  }
+}
+
+function walkSettings(node: SettingsGroupSpec, prefix: readonly string[], stored: object, healed: object, out: PreservedSetting[]): void {
+  for (const [key, child] of Object.entries(node)) {
+    const path = [...prefix, key];
+    if (isFieldSpec(child)) preserveFieldValue(child, path, stored, healed, out);
+    else walkSettings(child, path, stored, healed, out);
+  }
+}
+
+function preserveFieldValue(child: FieldSpec, path: readonly string[], stored: object, healed: object, out: PreservedSetting[]): void {
+  const raw = readPath(stored, path);
+  const current = readPath(healed, path);
+  if (child.kind === "enum" && typeof raw === "string" && !child.values.includes(raw) && raw !== current) {
+    out.push({ path: [...path], raw, healed: current });
+  } else if (child.kind === "map" && isApprovalMapPath(path)) {
+    collectDroppedMapValues(raw, current, path, out);
   }
 }
 
@@ -267,23 +267,26 @@ function isUnsafeKey(key: string): boolean {
 function collectDroppedMapValues(raw: unknown, healed: unknown, path: readonly string[], out: PreservedSetting[]): void {
   if (!isPlainRecord(raw)) return;
   const healedMap = isPlainRecord(healed) ? healed : {};
-  if (path[1] === "perTool") {
-    for (const [key, value] of Object.entries(raw)) {
-      if (isUnsafeKey(key) || typeof value !== "string") continue;
-      if (!Object.prototype.hasOwnProperty.call(healedMap, key)) {
-        out.push({ path: [...path, key], raw: value, healed: undefined });
-      }
-    }
-    return;
+  if (path[1] === "perTool") collectDroppedToolValues(raw, healedMap, path, out);
+  else collectDroppedMcpValues(raw, healedMap, path, out);
+}
+
+function collectDroppedToolValues(raw: Record<string, unknown>, healedMap: Record<string, unknown>, path: readonly string[], out: PreservedSetting[]): void {
+  for (const [key, value] of Object.entries(raw)) {
+    if (isUnsafeKey(key) || typeof value !== "string") continue;
+    if (Object.prototype.hasOwnProperty.call(healedMap, key)) continue;
+    out.push({ path: [...path, key], raw: value, healed: undefined });
   }
+}
+
+function collectDroppedMcpValues(raw: Record<string, unknown>, healedMap: Record<string, unknown>, path: readonly string[], out: PreservedSetting[]): void {
   for (const [serverId, rows] of Object.entries(raw)) {
     if (isUnsafeKey(serverId) || !isPlainRecord(rows)) continue;
     const healedRows = isPlainRecord(healedMap[serverId]) ? healedMap[serverId] : {};
     for (const [toolName, value] of Object.entries(rows)) {
       if (isUnsafeKey(toolName) || typeof value !== "string") continue;
-      if (!Object.prototype.hasOwnProperty.call(healedRows, toolName)) {
-        out.push({ path: [...path, serverId, toolName], raw: value, healed: undefined });
-      }
+      if (Object.prototype.hasOwnProperty.call(healedRows, toolName)) continue;
+      out.push({ path: [...path, serverId, toolName], raw: value, healed: undefined });
     }
   }
 }
@@ -312,6 +315,6 @@ function writePathSafe(root: Json, path: readonly string[], value: unknown): voi
       node = existing;
     }
   }
-  const last = path[path.length - 1];
+  const last = path.at(-1);
   if (last !== undefined) defineOwnValue(node, last, value);
 }
