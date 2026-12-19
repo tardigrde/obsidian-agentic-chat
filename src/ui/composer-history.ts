@@ -35,6 +35,33 @@ export class ComposerHistory {
     this.resetNavigation();
   }
 
+  /** Add entries from a restored transcript without dropping live entries. */
+  seed(seeded: string[]): void {
+    if (this.history.length === 0) {
+      if (seeded.length > 0) this.load(seeded);
+      return;
+    }
+    const current = this.history;
+    const inCurrent = new Set(current);
+    const merged: string[] = [];
+    let si = 0;
+    for (const entry of current) {
+      while (si < seeded.length && !inCurrent.has(seeded[si] ?? "")) {
+        merged.push(seeded[si] ?? "");
+        si += 1;
+      }
+      if (si < seeded.length && seeded[si] === entry) si += 1;
+      merged.push(entry);
+    }
+    while (si < seeded.length) {
+      const next = seeded[si];
+      si += 1;
+      if (!inCurrent.has(next)) merged.push(next);
+    }
+    const trimmed = trimHistory(merged, this.maxEntries);
+    if (trimmed.length !== current.length || trimmed.some((entry, index) => entry !== current[index])) this.load(trimmed);
+  }
+
   /** Record a submitted message, skipping consecutive duplicates. */
   record(text: string): void {
     if (this.history[this.history.length - 1] !== text) {

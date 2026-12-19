@@ -2012,8 +2012,8 @@
     "fix": "281c83e7",
     "bug": "a second Ask again while a turn is still preparing reaches the service and paints a false in-flight error (A02-M19)",
     "path": "src/ui/retry-turn.ts",
-    "old": "  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) return;",
-    "new": "  if (service.isStreaming() || isPreparing()) return;"
+    "old": "  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) {\n    deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n    return;\n  }",
+    "new": "  if (service.isStreaming() || isPreparing()) {\n    deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n    return;\n  }"
   },
   {
     "id": "P2-edit-tab-binding",
@@ -2606,7 +2606,7 @@
     "fix": "69faa313 (P3)",
     "bug": "An empty intermediate summary chunk is committed as a complete summary (A06-M6).",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "      if (!result.summary.trim()) {\n        emptyChunk = true;\n        continue;\n      }",
+    "old": "      if (!result.summary.trim()) {\n        return {\n          ok: false,\n          reason: \"summary_empty\",\n          message: \"Nothing compacted. The summary request returned no text, so the transcript was left unchanged.\",\n          usage,\n        };\n      }",
     "new": "      if (!result.summary.trim()) {\n        continue;\n      }"
   },
   {

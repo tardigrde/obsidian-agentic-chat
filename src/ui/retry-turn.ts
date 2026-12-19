@@ -26,10 +26,10 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   const tab = deps.activeTab();
   const service = tab.service;
   const state = deps.state();
-  if (service.isStreaming() || service.isTurnInFlight?.()) {
+  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) {
     deps.statusEl().setText("Wait for the current turn to finish before asking again.");
+    return;
   }
-  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) return;
   const sessionToken = service.getSessionToken();
   const messages = service.getMessages();
   const failedIndex = failedLastTurnIndex(messages);

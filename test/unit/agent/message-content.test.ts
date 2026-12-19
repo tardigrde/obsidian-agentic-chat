@@ -4,6 +4,7 @@ import {
   assistantUsage,
   collectToolResults,
   failedLastTurnIndex,
+  isRetryTarget,
   lastUserTurn,
   messageImages,
   messageText,
@@ -234,5 +235,12 @@ describe("failedLastTurnIndex", () => {
     expect(failedLastTurnIndex([user("a")])).toBeUndefined();
     expect(failedLastTurnIndex([reply("error")])).toBeUndefined();
     expect(failedLastTurnIndex([])).toBeUndefined();
+    expect(isRetryTarget([user("a"), reply("error")], 1, 1)).toBe(true);
+    expect(isRetryTarget([user("a"), reply("error")], 0, 1)).toBe(false);
+    // A stopped tool batch binds Ask again to its owning assistant toolUse call.
+    const stoppedBatch = [user("a"), reply("toolUse"), toolResult];
+    expect(failedLastTurnIndex(stoppedBatch)).toBe(3);
+    expect(isRetryTarget(stoppedBatch, 1, 3)).toBe(true);
+    expect(isRetryTarget(stoppedBatch, 0, 3)).toBe(false);
   });
 });

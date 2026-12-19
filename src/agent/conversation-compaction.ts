@@ -251,6 +251,7 @@ export class AgentConversationCompaction {
         );
       }
       // Compaction is an optimization; never let it break the pending prompt.
+      this.backOff(token, messages, overheadTokens, contextWindow, "failed");
       return undefined;
     }
     if (result.status === "compacted") {
@@ -263,21 +264,30 @@ export class AgentConversationCompaction {
       result.reason === "no_gain" ||
       result.reason === "missing_api_key"
     ) {
-      const loadTokens = estimateContextUsage(messages) + overheadTokens;
-      this.autoBackoff = {
-        token,
-        retryAboveTokens: loadTokens + Math.max(1_000, Math.floor(contextWindow * 0.05)),
-      };
-      if (this.noticedBackoffToken !== token) {
-        this.noticedBackoffToken = token;
-        this.options.notify?.(
-          result.reason === "no_gain"
-            ? "Auto-compaction did not shrink the conversation. It will try again after the conversation grows; run /compact to try now."
-            : "Auto-compaction failed. It will try again after the conversation grows; run /compact to try now.",
-        );
-      }
+      this.backOff(token, messages, overheadTokens, contextWindow, result.reason === "no_gain" ? "no_gain" : "failed");
     }
     return undefined;
+  }
+
+  private backOff(
+    token: number,
+    messages: AgentMessage[],
+    overheadTokens: number,
+    contextWindow: number,
+    kind: "failed" | "no_gain",
+  ): void {
+    const loadTokens = estimateContextUsage(messages) + overheadTokens;
+    this.autoBackoff = {
+      token,
+      retryAboveTokens: loadTokens + Math.max(1_000, Math.floor(contextWindow * 0.05)),
+    };
+    if (this.noticedBackoffToken === token) return;
+    this.noticedBackoffToken = token;
+    this.options.notify?.(
+      kind === "no_gain"
+        ? "Auto-compaction did not shrink the conversation. It will try again after the conversation grows; run /compact to try now."
+        : "Auto-compaction failed. It will try again after the conversation grows; run /compact to try now.",
+    );
   }
 
   private isAutoBackedOff(
@@ -294,6 +304,7 @@ export class AgentConversationCompaction {
     const loadTokens = estimateContextUsage(messages) + overheadTokens;
     if (loadTokens > this.autoBackoff.retryAboveTokens) {
       this.autoBackoff = undefined;
+      this.noticedBackoffToken = undefined;
       return false;
     }
     return true;
