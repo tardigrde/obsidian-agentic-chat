@@ -2020,9 +2020,9 @@
     "claim": "NONE",
     "fix": "281c83e7",
     "bug": "a second Ask again while a turn is still preparing reaches the service and paints a false in-flight error (A02-M19)",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.prepOf(state).owner !== null) {",
-    "new": "    if (service.isStreaming() || this.prepOf(state).owner !== null) {"
+    "path": "src/ui/retry-turn.ts",
+    "old": "  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) return;",
+    "new": "  if (service.isStreaming() || isPreparing()) return;"
   },
   {
     "id": "P2-edit-tab-binding",
