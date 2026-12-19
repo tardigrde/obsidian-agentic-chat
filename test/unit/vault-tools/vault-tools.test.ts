@@ -568,6 +568,27 @@ describe("search", () => {
     await expect(run(tool, { query: "needle", path: "Nowhere" })).rejects.toThrow(/Folder not found: Nowhere/);
   });
 
+  it("searches one note when the path is a file, as before #745", async () => {
+    const app = makeApp({ files: { "Projects/Note.md": { content: "the needle line" }, "Projects/Other.md": { content: "needle too" } } });
+    const { text } = await run(getTool(app, "search"), { query: "needle", path: "Projects/Note.md" });
+    expect(unwrapToolOutput(text)).toContain("Projects/Note.md");
+    expect(unwrapToolOutput(text)).not.toContain("Projects/Other.md");
+  });
+
+  it("PR745-N1: a search path inside Ignored paths is blocked the same way whether it exists or not", async () => {
+    const app = makeApp({ files: { "Private/Passwords.md": { content: "needle" }, "Private/Sub/Deep.md": { content: "needle" } } });
+    const tool = getTool(app, "search", createIgnoreMatcher(["Private/**", "Private"]));
+    const answers: string[] = [];
+    for (const path of ["Private/Passwords.md", "Private/Sub", "Private/Missing"]) {
+      answers.push(await run(tool, { query: "needle", path }).then(
+        () => "resolved",
+        (error: unknown) => String(error instanceof Error ? error.message : error).replace(path, "<path>"),
+      ));
+    }
+    expect(answers[0]).toMatch(/Blocked: "<path>" is private/);
+    expect(new Set(answers).size).toBe(1);
+  });
+
 });
 
 

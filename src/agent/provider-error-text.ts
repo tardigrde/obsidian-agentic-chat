@@ -49,10 +49,12 @@ export function shortProviderError(message: string): string {
 
 /**
  * What the user can do about a provider failure, or undefined when the text is
- * not one (C-failure-paths-7). Only a status at the start of the text counts.
+ * not one (C-failure-paths-7). A status counts only where providers put one:
+ * at the start, in parentheses, or after "status" or "HTTP" (PR745-N9).
  */
 export function providerErrorHint(message: string): string | undefined {
-  const status = Number(/^[^\n(]{0,60}?\(?\b([45]\d{2})\b\)?:/.exec(message)?.[1]);
+  const head = message.slice(0, 160);
+  const status = Number(/(?:^|\(|\bstatus(?: code)?:?\s*|\bHTTP(?:\/[\d.]+)?\s+)([45]\d{2})\b/i.exec(head)?.[1]);
   if (status === 401 || status === 403) return "Check the API key and the model access in Settings → Models.";
   if (status === 404) return "Check the model name and the base URL in Settings → Models.";
   if (status === 429) return "The provider limits requests or credit. Wait a moment, then retry.";

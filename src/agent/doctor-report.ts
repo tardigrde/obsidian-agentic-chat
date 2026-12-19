@@ -85,10 +85,13 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   }
   // A partial plugin loaded, but something was skipped (usually skills): say so
   // up front with the count and the first reason, not only in the folded section.
-  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === "partial")) {
+  // A disabled plugin is not used, so what it skipped is not a problem (PR745-N8).
+  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === "partial" && plugin.enabled !== false)) {
     const skillReports = plugin.skillReports ?? [];
-    const reasons = skillReports.length > 0 ? skillReports : (plugin.reports ?? []).filter((report) => report.severity === "error");
-    const reason = reasons[0]?.message ?? "some skills were skipped";
+    const reports = plugin.reports ?? [];
+    // An MCP-only partial plugin has no skill report: name its own first reason (PR745-N3).
+    const reasons = skillReports.length > 0 ? skillReports : [...reports.filter((report) => report.severity === "error"), ...reports];
+    const reason = reasons[0]?.message ?? "part of it did not load";
     const skipped = skillReports.length === 1 ? "1 skill" : `${skillReports.length} skills`;
     problems.push({
       code: skillReports.length > 0 ? "skills_skipped" : "plugin_partial",

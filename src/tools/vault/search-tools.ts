@@ -2,6 +2,7 @@ import { TFile, TFolder, type App } from "obsidian";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { normalizeFolderPath } from "../../vault/path";
+import { privatePathMessage } from "../../vault/private-rules";
 import { findVaultEntry, pathSuggestion } from "../../vault/path-lookup";
 import { throwIfAborted } from "../../utils/async";
 import { assertValidPattern, formatGrepMatches, grepContent, matchesFindPattern, type GrepMatch } from "../../vault/search";
@@ -85,10 +86,14 @@ function normalizeSearchKind(kind: string | undefined): SearchKind {
   throw new Error('search: kind must be "both", "files", or "content".');
 }
 
+/**
+ * A search root is a folder or one note. A private path is blocked before any
+ * lookup, so the answer does not tell whether it exists (like listFolder).
+ */
 function assertSearchRoot(app: App, path: string, isIgnored: IgnoreMatcher): void {
+  if (isIgnored(path)) throw new Error(privatePathMessage(path, isIgnored));
   const entry = findVaultEntry(app, path);
-  if (entry instanceof TFile) throw new Error(`${entry.path} is a file, not a folder.`);
-  if (entry instanceof TFolder) return;
+  if (entry instanceof TFile || entry instanceof TFolder) return;
   const base = `Folder not found: ${path}`;
   const suggestion = pathSuggestion(app, path, isIgnored);
   throw new Error(suggestion ? `${base}\nDid you mean "${suggestion}"?` : base);

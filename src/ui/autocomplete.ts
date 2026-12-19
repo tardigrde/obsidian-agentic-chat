@@ -207,17 +207,28 @@ function suggestMentions(query: string, files: MentionCandidate[]): AcItem[] {
  * suffix, or prose that stays in the composer.
  */
 function literalNameMatch(query: string, names: string[]): { suffix: string; rest: string } | undefined {
-  const typed = query.normalize("NFC").toLowerCase();
+  // NFC on both sides, and slice the normalized text: a macOS NFD spelling has another length.
+  const typed = query.normalize("NFC");
+  const lowered = typed.toLowerCase();
   for (const candidate of names) {
     if (!/[#^]/.test(candidate)) continue;
     const name = candidate.normalize("NFC").toLowerCase();
-    if (!typed.startsWith(name)) continue;
-    const after = query.slice(name.length);
+    // A part-typed name ("n#2" of "n#2.md") is the note itself, not a heading of "n".
+    if (name.startsWith(lowered)) return { suffix: "", rest: "" };
+    if (!lowered.startsWith(name)) continue;
+    const after = typed.slice(name.length);
     if (!after) return { suffix: "", rest: "" };
-    if (after.startsWith("#") || after.startsWith("^")) return { suffix: after.trim(), rest: "" };
+    if (after.startsWith("^")) return splitBlockReference(after);
+    if (after.startsWith("#")) return { suffix: after.trim(), rest: "" };
     if (/^\s/.test(after)) return { suffix: "", rest: after };
   }
   return undefined;
+}
+
+/** A block id has no spaces: the reference ends at the first one, and the prose after it stays. */
+function splitBlockReference(after: string): { suffix: string; rest: string } {
+  const end = after.search(/\s/);
+  return end < 0 ? { suffix: after, rest: "" } : { suffix: after.slice(0, end), rest: after.slice(end) };
 }
 
 function parseMentionQuery(query: string): { lookup: string; suffix: string } {

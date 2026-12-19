@@ -2768,7 +2768,7 @@
     "fix": "A07-M33 (batch 5)",
     "bug": "/doctor reports All OK when a plugin's skills were skipped (A07-M33).",
     "path": "src/agent/doctor-report.ts",
-    "old": "  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === \"partial\")) {",
+    "old": "  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === \"partial\" && plugin.enabled !== false)) {",
     "new": "  for (const plugin of input.plugins.filter((plugin) => false)) {"
   },
   {
@@ -2833,5 +2833,95 @@
     "path": "src/ui/assistant-bubble.ts",
     "old": "    if (hint) errorBody.createDiv({ cls: \"agentic-chat-error-hint\", text: hint });",
     "new": ""
+  },
+  {
+    "id": "SEARCH-file-root",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "search with a file as path throws since #745 (rc.1 follow-up).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  if (entry instanceof TFile || entry instanceof TFolder) return;",
+    "new": "  if (entry instanceof TFolder) return;"
+  },
+  {
+    "id": "SEARCH-ignored-root-oracle",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a search root inside Ignored paths tells whether it exists (PR745-N1).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  if (isIgnored(path)) throw new Error(privatePathMessage(path, isIgnored));\n",
+    "new": ""
+  },
+  {
+    "id": "MENTION-partial-hash-name",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a part-typed #-named note mention attaches a wrong heading path (PR745-N6).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    if (name.startsWith(lowered)) return { suffix: \"\", rest: \"\" };",
+    "new": "    if (false && name.startsWith(lowered)) return { suffix: \"\", rest: \"\" };"
+  },
+  {
+    "id": "MENTION-block-ref-prose",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a block reference after a #-named note takes the prose into the subpath (PR745-N7).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    if (after.startsWith(\"^\")) return splitBlockReference(after);",
+    "new": "    if (after.startsWith(\"^\")) return { suffix: after.trim(), rest: \"\" };"
+  },
+  {
+    "id": "MENTION-nfd-hash-name",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "an NFD-typed #-named note misses the literal name match (PR745-N2).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    const after = typed.slice(name.length);",
+    "new": "    const after = query.slice(name.length);"
+  },
+  {
+    "id": "DOCTOR-disabled-partial",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "/doctor warns about a disabled plugin that skipped skills (PR745-N8).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "plugin.auditStatus === \"partial\" && plugin.enabled !== false)) {",
+    "new": "plugin.auditStatus === \"partial\")) {"
+  },
+  {
+    "id": "HINT-status-spellings",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "the provider error hint misses (401) without a colon, status 429 and HTTP 503 (PR745-N9).",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "|\\bstatus(?: code)?:?\\s*|\\bHTTP(?:\\/[\\d.]+)?\\s+)",
+    "new": ")"
+  },
+  {
+    "id": "MANIFEST-author-nesting",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a deeply nested author array overflows the stack (PR745-N5).",
+    "path": "src/plugins/manifest-author.ts",
+    "old": "    const author = singleAuthor(entry);",
+    "new": "    const author = authorFromValue(entry);"
+  },
+  {
+    "id": "VLLM-schemeless-url",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a base URL without http(s) counts as local, so a hosted gateway gets no-key (PR745-N4).",
+    "path": "src/utils/host-policy.ts",
+    "old": "    return (url.protocol === \"http:\" || url.protocol === \"https:\") && isPrivateNetworkHost(url.hostname);",
+    "new": "    return isPrivateNetworkHost(url.hostname);"
+  },
+  {
+    "id": "MCP-auth-field-redraw",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "typing in an MCP auth field redraws the tab on each keystroke and drops focus (A11-M17).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "              await this.host.save();\n            });\n          text.inputEl.addEventListener",
+    "new": "              await this.host.save();\n              this.host.redraw();\n            });\n          text.inputEl.addEventListener"
   }
 ]

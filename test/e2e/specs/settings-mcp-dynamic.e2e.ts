@@ -383,6 +383,67 @@ describe("settings MCP dynamic rows", function () {
     }
   });
 
+  it("keeps the focus while the user types an MCP auth header name (A11-M17)", async function () {
+    this.timeout(30_000);
+    await closeAgenticChatSettings();
+    const setServer = async (add: boolean): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, shouldAdd) => {
+        const plugin = (app as unknown as {
+          plugins: {
+            plugins: Record<
+              string,
+              {
+                settings: { mcp: { enabled: boolean }; plugins: { mcpState: Record<string, Record<string, unknown>> } };
+                pluginService?: { generateMcpServerPackage: (input: { serverName: string; url: string }) => Promise<{ rootPath: string }> };
+                saveSettings: () => Promise<void>;
+              }
+            >;
+          };
+        }).plugins.plugins["agentic-chat"];
+        const folder = ".agentic-plugins/e2e-header";
+        const existing = app.vault.getAbstractFileByPath(folder);
+        if (existing) await app.vault.delete(existing, true);
+        for (const id of Object.keys(plugin.settings.plugins.mcpState)) if (id.includes("e2e_header")) delete plugin.settings.plugins.mcpState[id];
+        if (shouldAdd) {
+          plugin.settings.mcp.enabled = true;
+          if (!plugin.pluginService) throw new Error("pluginService is unavailable");
+          const before = new Set(Object.keys(plugin.settings.plugins.mcpState));
+          await plugin.pluginService.generateMcpServerPackage({ serverName: "e2e-header", url: "https://mcp.example.com/mcp" });
+          const id = Object.keys(plugin.settings.plugins.mcpState).find((candidate) => !before.has(candidate));
+          if (!id) throw new Error("generated MCP package did not create state");
+          plugin.settings.plugins.mcpState[id].authType = "header";
+          plugin.settings.plugins.mcpState[id].authHeaderName = "";
+        }
+        await plugin.saveSettings();
+      }, add);
+    };
+    await setServer(true);
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      await openMcpAdvancedFolds();
+      await waitForSetting("Auth header");
+      await browser.execute(() => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find(
+          (item) => item.querySelector(".setting-item-name")?.textContent === "Auth header",
+        );
+        row?.querySelector<HTMLInputElement>("input")?.focus();
+      });
+      await browser.keys("X-Api-Key");
+      const focused = await browser.execute(() => {
+        const active = document.activeElement as HTMLInputElement | null;
+        const row = active?.closest(".setting-item");
+        return { name: row?.querySelector(".setting-item-name")?.textContent ?? "", value: active?.value ?? "" };
+      });
+      expect(focused).toEqual({ name: "Auth header", value: "X-Api-Key" });
+    } finally {
+      await closeAgenticChatSettings();
+      await setServer(false);
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+    }
+  });
+
   it("offers Test connection but no Refresh tools on a disabled MCP server", async function () {
     this.timeout(30_000);
     await closeAgenticChatSettings();
