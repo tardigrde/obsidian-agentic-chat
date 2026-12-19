@@ -2193,7 +2193,7 @@
     "path": "src/ui/chat-layout.ts",
     "old": "    callbacks.cancelEditing();\n  });",
     "new": "    callbacks.isEditing();\n  });",
-    "fix": "70ec16bd (P6)"
+    "fix": "6f7d99e8 (P6)"
   },
   {
     "id": "PHONE-return-sends",
@@ -2202,7 +2202,7 @@
     "path": "src/ui/chat-layout.ts",
     "old": "      if (Platform.isMobile) return;\n",
     "new": "",
-    "fix": "70ec16bd (P6)"
+    "fix": "6f7d99e8 (P6)"
   },
   {
     "id": "PHONE-approval-focuses-composer",
@@ -2211,7 +2211,7 @@
     "path": "src/ui/chat-view.ts",
     "old": "        if (lost && !Platform.isMobile) this.inputEl.focus();",
     "new": "        if (lost) this.inputEl.focus();",
-    "fix": "70ec16bd (P6)"
+    "fix": "6f7d99e8 (P6)"
   },
   {
     "id": "PHONE-ime-rename-commits",
@@ -2220,7 +2220,7 @@
     "path": "src/ui/tab-strip.ts",
     "old": "      if (event.isComposing) return;\n",
     "new": "",
-    "fix": "70ec16bd (P6)"
+    "fix": "6f7d99e8 (P6)"
   },
   {
     "id": "PHONE-yolo-skips-confirm",
@@ -2229,6 +2229,6 @@
     "path": "src/ui/yolo-mode.ts",
     "old": "  if (target === \"yolo\" && options.confirmYolo) {",
     "new": "  if (target === \"yolo\" && !options.confirmYolo) {",
-    "fix": "70ec16bd (P6)"
+    "fix": "6f7d99e8 (P6)"
   }
 ]
