@@ -2211,7 +2211,7 @@
     "path": "src/llm/pricing-cache.ts",
     "old": "export function acceptCatalog(payload: unknown): Record<string, CompactModelInfo> | null {\n  const parsed = parseModelsPayload(payload);\n  if (!parsed || parsed.length === 0) return null;\n  const models = compactifyModels(parsed);\n  return Object.keys(models).length > 0 ? models : null;\n}",
     "new": "export function acceptCatalog(payload: unknown): Record<string, CompactModelInfo> | null {\n  const parsed = parseModelsPayload(payload) ?? [];\n  const models = compactifyModels(parsed);\n  return models;\n}",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PRICING-openrouter-guessed-context",
@@ -2220,7 +2220,7 @@
     "path": "src/llm/models.ts",
     "old": "      contextWindow: capabilities.contextWindow ?? 0,",
     "new": "      contextWindow: capabilities.contextWindow ?? DEFAULT_CONTEXT_WINDOW,",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PRICING-no-cache-refetch",
@@ -2229,7 +2229,7 @@
     "path": "src/llm/pricing-cache.ts",
     "old": "  const info = cache ? findInCache(cache, provider, modelId) : undefined;\n  // A model the catalog does not know, knows without an image flag (an older\n  // release), or a missing cache refetches in the background (A10-M4).",
     "new": "  if (!cache) return undefined;\n  const info = findInCache(cache, provider, modelId);\n  // A model the catalog does not know, knows without an image flag (an older\n  // release), or a missing cache refetches in the background (A10-M4).",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PROVIDER-empty-sse-success",
@@ -2238,7 +2238,7 @@
     "path": "src/llm/openai-compatible-request.ts",
     "old": "    if (response.status === 200 && !json && !hasCompletionEvent(response.text)) {",
     "new": "    if (false && response.status === 200 && !json && !hasCompletionEvent(response.text)) {",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PROVIDER-missing-usage-known-zero",
@@ -2247,7 +2247,7 @@
     "path": "src/llm/openai-compatible-request.ts",
     "old": "  usage.unknown = true;\n  usage.cost.unknown = true;",
     "new": "  void usage;\n  void usage.cost;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PROVIDER-ollama-v1-doubled",
@@ -2256,7 +2256,7 @@
     "path": "src/llm/model-urls.ts",
     "old": "  return normalizeBaseUrl(value, fallback).replace(/\\/v1$/i, \"\");",
     "new": "  return normalizeBaseUrl(value, fallback);",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "WORKER-import-whole-file-before-cap",
@@ -2265,7 +2265,7 @@
     "path": "src/tools/document-tools.ts",
     "old": "        stat: async () => (await adapter.stat?.(path))?.size,",
     "new": "        stat: async () => undefined,",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "WORKER-prune-deletes-inflight-artifact",
@@ -2274,7 +2274,7 @@
     "path": "src/artifacts/tool-artifact-store.ts",
     "old": "      if (match && !knownIds.has(match[1]) && !inFlight.has(match[1])) await this.removeIfExists(path);",
     "new": "      if (match && !knownIds.has(match[1])) await this.removeIfExists(path);",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "WORKER-search-whole-huge-file",
@@ -2283,7 +2283,7 @@
     "path": "src/tools/vault/search-tools.ts",
     "old": "        maxBytes: MAX_SEARCH_FILE_BYTES,",
     "new": "        maxBytes: Number.POSITIVE_INFINITY,",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "WORKER-pdf-cut-warning-hidden",
@@ -2292,7 +2292,7 @@
     "path": "src/tools/document-tools.ts",
     "old": "  const warnings = result.extraction.warnings.length > 0 ? `\\nWarning: ${result.extraction.warnings.join(\" \")}` : \"\";",
     "new": "  const warnings = \"\";",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PRIVACY-remote-image-web-off",
@@ -2301,7 +2301,7 @@
     "path": "src/ui/assistant-bubble.ts",
     "old": "    const safeMarkdown = allowRemoteImages ? markdown : sanitizeRemoteImages(markdown);",
     "new": "    const safeMarkdown = markdown;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PRIVACY-url-credentials-persisted",
@@ -2310,7 +2310,7 @@
     "path": "src/secrets/secret-store.ts",
     "old": "  takeUrlCredentials(settings);",
     "new": "  void takeUrlCredentials;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PRIVACY-span-status-raw",
@@ -2319,7 +2319,7 @@
     "path": "src/observability/spans.ts",
     "old": "    const text = payloadMode === \"metadata\" || !message.errorMessage ? undefined : safePreview(message.errorMessage);",
     "new": "    const text = payloadMode === \"metadata\" || !message.errorMessage ? undefined : message.errorMessage;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PROXY-plain-http-goes-direct",
@@ -2328,7 +2328,7 @@
     "path": "src/mcp/fetcher.ts",
     "old": "  if ((parsed.protocol !== \"https:\" && parsed.protocol !== \"http:\") || proxy.protocol !== \"http:\") return false;",
     "new": "  if (parsed.protocol !== \"https:\" || proxy.protocol !== \"http:\") return false;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "PROXY-raw-percent-password",
@@ -2337,7 +2337,7 @@
     "path": "src/settings-validation.ts",
     "old": "  if (/%/.test(userinfo) && /%(?![0-9a-f]{2})/i.test(userinfo)) {",
     "new": "  if (false && /%/.test(userinfo) && /%(?![0-9a-f]{2})/i.test(userinfo)) {",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "STREAM-post-header-stall",
@@ -2346,7 +2346,7 @@
     "path": "src/agent/stream-runtime.ts",
     "old": "        const classified = classifyStreamTimeout(error, buffered.length > 0);",
     "new": "        const classified = classifyStreamTimeout(error, false);",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "STREAM-empty-success-silent",
@@ -2355,7 +2355,7 @@
     "path": "src/agent/stream-runtime.ts",
     "old": "      if (result.stopReason === \"stop\" && !hasUsableContent(result)) {",
     "new": "      if (false && result.stopReason === \"stop\" && !hasUsableContent(result)) {",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "STREAM-broken-stream-permanent",
@@ -2364,7 +2364,7 @@
     "path": "src/agent/error-classifier.ts",
     "old": "    /stream ended without finish_reason|without a final message|malformed_response/i.test(lower)",
     "new": "    false && /stream ended without finish_reason|without a final message|malformed_response/i.test(lower)",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "STREAM-stop-retry-raw-error",
@@ -2373,7 +2373,7 @@
     "path": "src/agent/stream-runtime.ts",
     "old": "      buffered.length = 0;",
     "new": "      for (const event of buffered) outer.push(event as never);",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "DOCTOR-empty-model-ok",
@@ -2382,7 +2382,7 @@
     "path": "src/agent/doctor-report.ts",
     "old": "  if (!d.model.trim()) {",
     "new": "  if (false && !d.model.trim()) {",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "DOCTOR-unknown-price-zero",
@@ -2391,7 +2391,7 @@
     "path": "src/agent/doctor-report.ts",
     "old": "  const priceUnknown = input.priceUnknown ?? Boolean(input.capabilities && !input.capabilities.price);",
     "new": "  const priceUnknown = false;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "SEARCH-catastrophic-regex",
@@ -2400,7 +2400,7 @@
     "path": "src/vault/search.ts",
     "old": "    if (unsafeRegexPattern(pattern)) return () => false;",
     "new": "    if (false && unsafeRegexPattern(pattern)) return () => false;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "ALLOWLIST-trailing-dot-bypass",
@@ -2409,7 +2409,7 @@
     "path": "src/tools/web-allowlist.ts",
     "old": "  const host = canonicalHost(hostname);",
     "new": "  const host = hostname.toLowerCase();",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "REDACT-json-quoted-secret",
@@ -2418,7 +2418,7 @@
     "path": "src/privacy/redaction.ts",
     "old": "  `([\"']?)\\\\b(${SECRET_KEY_SOURCE})\\\\1\\\\s*[:=]\\\\s*(?:\"[^\"\\\\r\\\\n]*\"|'[^'\\\\r\\\\n]*'|[^&\\\\s\"']+)`,",
     "new": "  `\\\\b(${SECRET_KEY_SOURCE})\\\\s*[:=]\\\\s*(?:\"[^\"\\\\r\\\\n]*\"|'[^'\\\\r\\\\n]*'|[^&\\\\s\"']+)`,",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   },
   {
     "id": "ERRORS-provider-json-raw",
@@ -2427,6 +2427,6 @@
     "path": "src/agent/provider-error-text.ts",
     "old": "  if (plain) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;",
     "new": "  if (plain && false) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;",
-    "fix": "54559428 (P5)"
+    "fix": "dd6c08af (P5)"
   }
 ]
