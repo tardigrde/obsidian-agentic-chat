@@ -165,6 +165,34 @@ describe("A06-M8: automatic compaction backs off", () => {
     });
   }
 
+  it("passes the turn's planned model and thinking level to automatic compaction", async () => {
+    const planned = { contextWindow: 10_000, id: "planned/model" };
+    let model: unknown;
+    let thinkingLevel: unknown;
+    const compaction = new AgentConversationCompaction({
+      getAgent: () => ({ state: { messages: [user("hello")], model: planned, thinkingLevel: "high" } }) as never,
+      getSettings: settings,
+      session: { getSessionToken: () => 7, getBinding: () => ({}) as never },
+      runtime: {
+        compact: async () => null,
+        compactWithResult: async () => ({ status: "skipped", reason: "no_plan", message: "" }) as never,
+        compactFor: async (_token, _messages, _window, runOptions) => {
+          model = runOptions?.model;
+          thinkingLevel = runOptions?.thinkingLevel;
+          return { status: "skipped", reason: "no_plan", message: "" };
+        },
+      },
+      audit: { record: async () => undefined },
+      getOverheadTokens: () => 0,
+      setError: () => undefined,
+    });
+
+    await compaction.runAutomatic();
+
+    expect(model).toBe(planned);
+    expect(thinkingLevel).toBe("high");
+  });
+
   it("backs off after a thrown compaction error too", async () => {
     const h = harness("throws");
 
