@@ -49,7 +49,7 @@ import type { SlashContext } from "./slash/context";
 import { persistEffortLevel } from "./slash/model";
 import { acHook } from "./test-hooks";
 import { deletePreviousWord } from "./composer-keys";
-import { confirmWithOption } from "./confirm-modal";
+import { resolveModeToggle } from "./yolo-mode";
 
 /** What a click must leave alone: controls, links, fields, and the approval card. */
 const INTERACTIVE_SELECTOR =
@@ -83,7 +83,6 @@ export class ChatView extends ItemView {
   private sendButton!: HTMLButtonElement;
   private stopButton!: HTMLButtonElement;
   private statusEl!: HTMLElement;
-  private editCancelEl!: HTMLButtonElement;
   private modelPillEl!: HTMLElement;
   private effortKnobEl!: HTMLElement;
   private contextEl!: HTMLElement;
@@ -210,7 +209,6 @@ export class ChatView extends ItemView {
       menu: () => this.menu,
       chipsEl: () => this.chipsEl,
       statusEl: () => this.statusEl, isPreparing: () => this.turn.isPreparing(),
-      editCancelEl: () => this.editCancelEl,
       activeNotePath: () => this.activeNotePath,
       setActiveNotePath: (path) => {
         this.activeNotePath = path;
@@ -607,7 +605,6 @@ export class ChatView extends ItemView {
         this.transcript.approvalSettled();
         if (this.statusEl.textContent === APPROVAL_STATUS) this.statusEl.setText("");
         // The last card is done: back to the composer, the natural next step.
-        // On a phone that focus opens the keyboard over the transcript (A02-M24).
         if (lost && !Platform.isMobile) this.inputEl.focus();
       } else if (tab === this.activeTab && !this.closed) {
         // Hand focus on to the next waiting card, so Enter and Esc keep working.
@@ -756,7 +753,6 @@ export class ChatView extends ItemView {
     this.sendButton = layout.sendButton;
     this.stopButton = layout.stopButton;
     this.statusEl = layout.statusEl;
-    this.editCancelEl = layout.editCancelEl;
     this.modelPillEl = layout.modelPillEl;
     this.effortKnobEl = layout.effortKnobEl;
     this.contextEl = layout.contextEl;
@@ -780,35 +776,9 @@ export class ChatView extends ItemView {
     }
   }
 
-  /** The one gate for the Safe <-> YOLO toggle; `setMode` refuses while a turn is starting or running. */
   private async toggleMode(): Promise<void> {
-    const target = this.plugin.mode === "yolo" ? "safe" : "yolo";
-    const blocked = validateModeTransition(this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight());
-    if (blocked) {
-      showNotice(blocked);
-      return;
-    }
-    if (target === "yolo" && this.plugin.settings.approval.confirmYolo !== false) {
-      const { confirmed, checked } = await confirmWithOption(this.app, {
-        title: "Switch to YOLO?",
-        message:
-          "YOLO runs vault changes without asking. A per-tool or MCP server Ask or Deny, and a recursive folder delete, " +
-          "still apply. The chat returns to Safe when Obsidian restarts.",
-        confirmText: "Switch to YOLO",
-        checkboxLabel: "Don't ask again",
-      });
-      if (!confirmed) return;
-      if (checked) {
-        try {
-          await this.plugin.settingsStore.update((settings) => {
-            settings.approval.confirmYolo = false;
-          });
-        } catch (error) {
-          showErrorNotice(`Could not save the YOLO confirmation choice: ${errorMessage(error)}`);
-        }
-      }
-    }
-    await this.setMode(target);
+    const target = await resolveModeToggle({ app: this.app, mode: this.plugin.mode, busy: this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight(), confirmYolo: this.plugin.settings.approval.confirmYolo !== false, saveConfirmYolo: async () => { await this.plugin.settingsStore.update((settings) => { settings.approval.confirmYolo = false; }); } });
+    if (target) await this.setMode(target);
   }
 
   private renderEmptyState(): void {

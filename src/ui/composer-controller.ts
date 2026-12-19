@@ -48,7 +48,6 @@ export interface ChatComposerDeps {
   menu: () => AutocompleteMenu;
   chipsEl: () => HTMLElement;
   statusEl: () => HTMLElement;
-  editCancelEl: () => HTMLElement;
   activeNotePath: () => string | null;
   setActiveNotePath: (path: string | null) => void;
   renderChips: () => void;
@@ -177,6 +176,10 @@ export class ChatComposer {
     return this.deps.state().attachments.filter((entry) => this.editAttachmentKeys.has(contextAttachmentKey(entry)));
   }
 
+  private editCancelEl(): HTMLElement | null {
+    return this.deps.statusEl().parentElement?.querySelector<HTMLElement>(".agentic-chat-edit-cancel") ?? null;
+  }
+
   /** Load a sent prompt back into the composer for rewriting. */
   beginEdit(index: number, displayText: string, el: HTMLElement): void {
     const service = this.deps.service();
@@ -217,7 +220,7 @@ export class ChatComposer {
     input.focus();
     input.setSelectionRange(displayText.length, displayText.length);
     this.deps.statusEl().setText("Editing — Enter to resend, Esc to cancel");
-    this.deps.editCancelEl().show();
+    this.editCancelEl()?.show();
   }
 
   /** Cancel an in-progress edit, restoring the draft the user had before editing. */
@@ -240,7 +243,7 @@ export class ChatComposer {
     this.clearEditingHighlight();
     if (edit.draftToRestore !== null) this.setComposerValue(edit.draftToRestore);
     this.deps.statusEl().setText("");
-    this.deps.editCancelEl().hide();
+    this.editCancelEl()?.hide();
   }
 
   /** Set the composer text and notify input listeners (autocomplete) of the change. */

@@ -16,11 +16,13 @@ interface RevealState {
   timer: number | null;
 }
 
-const reveals = new WeakMap<Document, RevealState>();
+const REVEAL_STATE = Symbol("agentic-chat-path-reveal");
+type RevealDocument = Document & { [REVEAL_STATE]?: RevealState };
 
 function revealElement(doc: Document, target: HTMLElement): RevealState {
   const container = target.closest<HTMLElement>(".agentic-chat-view") ?? doc.body;
-  const existing = reveals.get(doc);
+  const host = doc as RevealDocument;
+  const existing = host[REVEAL_STATE];
   if (existing?.el.isConnected && existing.el.parentElement === container) return existing;
   existing?.el.remove();
   const el = acHook(doc.createElement("div"), "path-reveal");
@@ -30,7 +32,7 @@ function revealElement(doc: Document, target: HTMLElement): RevealState {
   container.appendChild(el);
   const state: RevealState = { el, timer: existing?.timer ?? null };
   if (existing?.timer != null) doc.defaultView?.clearTimeout(existing.timer);
-  reveals.set(doc, state);
+  host[REVEAL_STATE] = state;
   return state;
 }
 
