@@ -95,6 +95,9 @@ export class AgentConversation {
    */
   installTranscript(messages: AgentMessage[]): Agent | null {
     this.options.sessionEvents.markPersistedMessages(messages);
+    // Compaction folds the old transcript: a read memo must not point at text
+    // that is no longer in context (A08-M17).
+    this.options.sessionState.resetTranscriptState?.();
     return this.replaceAgent(messages);
   }
 

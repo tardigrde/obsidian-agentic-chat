@@ -2338,5 +2338,95 @@
     "path": "src/ui/tab-strip.ts",
     "old": "    if (this.tabs.length > 1) {\n      this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));\n    }",
     "new": "    this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));"
+  },
+  {
+    "id": "P3-a06-m4-session-pass-key",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "An automatic compaction for session B joins session A's in-flight pass (A06-M4).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    const running = this.inFlight.get(key);",
+    "new": "    const running = [...this.inFlight.values()][0];"
+  },
+  {
+    "id": "P3-a06-m6-empty-chunk",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "An empty intermediate summary chunk is committed as a complete summary (A06-M6).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      if (!result.summary.trim()) {\n        emptyChunk = true;\n        continue;\n      }",
+    "new": "      if (!result.summary.trim()) {\n        continue;\n      }"
+  },
+  {
+    "id": "P3-a06-m7-chunk-budget",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A summary chunk larger than the input budget is sent to the model (A06-M7).",
+    "path": "src/agent/compaction-chunks.ts",
+    "old": "      const parts = splitSummaryMessage(next, maxTokens);",
+    "new": "      const parts = [next];"
+  },
+  {
+    "id": "P3-a06-m8-auto-backoff",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A failed or no-gain auto-compaction is retried and billed every turn with no notice (A06-M8).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (this.isAutoBackedOff(token, messages, overheadTokens, contextWindow)) return undefined;",
+    "new": "    if (false && this.isAutoBackedOff(token, messages, overheadTokens, contextWindow)) return undefined;"
+  },
+  {
+    "id": "P3-a06-m10-cjk-estimate",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "The token estimate undercounts CJK text, so compaction triggers too late (A06-M10).",
+    "path": "src/agent/compaction.ts",
+    "old": "  const cjk = text.match(CJK_CHARS)?.length ?? 0;",
+    "new": "  const cjk = 0;"
+  },
+  {
+    "id": "P3-a06-m13-summary-model",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "Auto-compaction summarizes with the settings model instead of the turn's planned model (A06-M13).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    const runOptions = {\n      overheadTokens,\n      signal,\n      model: agent.state.model as AgentModel | undefined,\n      thinkingLevel: agent.state.thinkingLevel,\n    };",
+    "new": "    const runOptions = {\n      overheadTokens,\n      signal,\n      model: undefined,\n      thinkingLevel: agent.state.thinkingLevel,\n    };"
+  },
+  {
+    "id": "P3-a08-m17-read-memo-after-compaction",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "After compaction, reading the same note returns a pointer to folded content instead of the text (A08-M17).",
+    "path": "src/agent/conversation.ts",
+    "old": "    // Compaction folds the old transcript: a read memo must not point at text\n    // that is no longer in context (A08-M17).\n    this.options.sessionState.resetTranscriptState?.();",
+    "new": "    // Compaction folds the old transcript: a read memo must not point at text\n    // that is no longer in context (A08-M17)."
+  },
+  {
+    "id": "P3-a06-m15-timeout-retry",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "The outer compaction timeout aborts the pass before the stream runtime can retry a timed-out summary attempt (A06-M15).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "        { \"HTTP-Referer\": HTTP_REFERER, \"X-Title\": X_TITLE },\n        signal,\n        customInstructions,",
+    "new": "        { \"HTTP-Referer\": HTTP_REFERER, \"X-Title\": X_TITLE },\n        linkedAbortController(signal).controller.signal,\n        customInstructions,"
+  },
+  {
+    "id": "P3-a06-m16-quoted-summary",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "User text that quotes <conversation-summary> is treated as a real compaction summary (A06-M16).",
+    "path": "src/agent/compaction.ts",
+    "old": "      value.text.endsWith(SUMMARY_SUFFIX) &&\n      (value.text.startsWith(SUMMARY_PREFIX) || value.text.startsWith(LEGACY_SUMMARY_PREFIX))",
+    "new": "      value.text.includes(LEGACY_SUMMARY_PREFIX)"
+  },
+  {
+    "id": "P3-a06-m23-compaction-count",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "The compaction count stays at 1 after a second pass (A06-M23).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    return this.sessionManager.hasActiveSession() ? this.sessionManager.compactionPassCount() : agentCompactionCount({ messages: this.getMessages() });",
+    "new": "    return agentCompactionCount({ messages: this.getMessages() });"
   }
 ]

@@ -51,8 +51,30 @@ export interface CompactedChildRun {
   childId: string;
 }
 
+const CJK_CHARS = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/gu;
+const CJK_WEIGHT = 1 - 1 / 3.5;
+
+/** CJK characters carry about one token each, not the Latin 3.5 chars/token (A06-M10). */
+function estimateMessageUsage(message: AgentMessage): number {
+  const base = estimateMessageTokens(message);
+  const content = (message as { content?: unknown }).content;
+  let text = typeof content === "string" ? content : "";
+  if (Array.isArray(content)) {
+    text = content
+      .map((block) => {
+        const item = block as { type?: unknown; text?: unknown; thinking?: unknown; name?: unknown; arguments?: unknown };
+        if (item.type === "text" || item.type === "thinking") return String(item.text ?? item.thinking ?? "");
+        if (item.type === "toolCall") return `${String(item.name ?? "")}${JSON.stringify(item.arguments ?? {})}`;
+        return "";
+      })
+      .join("\n");
+  }
+  const cjk = text.match(CJK_CHARS)?.length ?? 0;
+  return base + (cjk > 0 ? Math.ceil(cjk * CJK_WEIGHT) : 0);
+}
+
 export function estimateContextUsage(messages: AgentMessage[]): number {
-  return messages.reduce((total, message) => total + estimateMessageTokens(message), 0);
+  return messages.reduce((total, message) => total + estimateMessageUsage(message), 0);
 }
 
 /**
@@ -156,7 +178,7 @@ export function planCompaction(
   const suffixTokens = new Array<number>(messages.length + 1);
   suffixTokens[messages.length] = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
-    suffixTokens[i] = suffixTokens[i + 1] + estimateMessageTokens(messages[i]);
+    suffixTokens[i] = suffixTokens[i + 1] + estimateMessageUsage(messages[i]);
   }
   // Candidate cut points are user boundaries after the first turn. Pick the
   // earliest cut whose retained tokens fit the keep budget (i.e. retain as much
@@ -194,9 +216,7 @@ export function buildSummaryMessage(
   return {
     role: "user",
     content: [
-      textContent(
-        `Earlier conversation was summarized to save context:\n\n<conversation-summary>\n${summaryWithManifest}\n</conversation-summary>`,
-      ),
+      textContent(`${SUMMARY_PREFIX}${summaryWithManifest}\n${SUMMARY_SUFFIX}`),
     ],
     timestamp,
     // Carried on the message (not just in memory) so the dropped turns' usage
@@ -267,19 +287,27 @@ export function collectCompactionManifest(messages: AgentMessage[]): CompactionM
   };
 }
 
+const SUMMARY_PREFIX = "Earlier conversation was summarized to save context:\n\n<conversation-summary>\n";
+const LEGACY_SUMMARY_PREFIX = "<conversation-summary>";
+const SUMMARY_SUFFIX = "</conversation-summary>";
+
 /** True when a message is a compaction summary produced by {@link buildSummaryMessage}. */
 export function isSummaryMessage(message: AgentMessage): boolean {
   if (message.role !== "user") return false;
   const content = (message as { content?: unknown }).content;
   if (!Array.isArray(content)) return false;
-  return content.some(
-    (block) =>
-      typeof block === "object" &&
-      block !== null &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string" &&
-      (block as { text: string }).text.includes("<conversation-summary>"),
-  );
+  // The producer (or an older stored summary) wraps the whole text; quoted tags
+  // inside user prose are not a summary (A06-M16).
+  return content.some((block) => {
+    if (typeof block !== "object" || block === null) return false;
+    const value = block as { type?: unknown; text?: unknown };
+    return (
+      value.type === "text" &&
+      typeof value.text === "string" &&
+      value.text.endsWith(SUMMARY_SUFFIX) &&
+      (value.text.startsWith(SUMMARY_PREFIX) || value.text.startsWith(LEGACY_SUMMARY_PREFIX))
+    );
+  });
 }
 
 function appendCompactionManifest(summary: string, manifest: CompactionManifest | undefined): string {

@@ -612,6 +612,11 @@ export class ObsidianSessionManager {
     return this.sessionGeneration;
   }
 
+  /** Number of compaction passes recorded on the active branch (A06-M23). */
+  compactionPassCount(): number {
+    return getSessionPath(this.entries, this.leafId).filter((entry) => entry.type === "compaction").length;
+  }
+
   /** The token a send must still match: it survives compaction, not a swap or rewind. */
   getConversationGeneration(): number {
     return this.conversationGeneration;
