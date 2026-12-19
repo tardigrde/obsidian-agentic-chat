@@ -56,14 +56,19 @@ Per-tool overrides**.
 ## Sessions and long chats
 
 Each chat is a session, saved as JSONL in the plugin folder. Your open tabs come
-back after a reload or an Obsidian restart (a tab with no message is not kept). Up to five tabs sit in the header row; `+` opens a new one. A tab shows
-its number until you name it: double-click it (long-press on a phone), or use
-**Rename current tab**. `/new` starts a conversation in the current tab;
+back after a reload or an Obsidian restart (a tab with no message is not kept,
+and a saved tab that cannot load is named in a notice). Up to five tabs sit in
+the header row; `+` opens a new one. A tab shows its number until you name it:
+double-click it (long-press on a phone), or use **Rename current tab**. The tab
+menu hides **Close current tab** while only one tab is open. `/new` starts a
+conversation in the current tab;
 `/sessions` browses, searches, reopens, renames, deletes (with confirmation), and
 clears sessions. A session you reopen gets its own tab; if a tab already has it, the view switches there, and an empty tab is
 reused. With five tabs open, it replaces the current tab. Deleting a session that
 is open in another tab resets that tab to a fresh conversation, and a failed
-new-tab creation starts fresh rather than reopening another tab's session.
+new-tab creation starts fresh rather than reopening another tab's session. If a
+turn fails in a background tab (for example the spend cap), its error shows when
+you switch back to that tab.
 
 Known limit: rename a session in its own tab. If two tabs have the same session
 open and you rename it in the other tab while the open tab is sending, the newest
@@ -98,6 +103,7 @@ and the spend cap. The conversation text does not change.
 
 `/undo` reverts the last vault change the agent made **in this chat**. It does
 not reach another chat or tab, and a reload or session switch clears the history.
+A failed load that leaves the current conversation open keeps its undo history.
 If you edited the file after the agent's content change (a write, an edit, or a
 property change), `/undo` refuses and says so: your edit stays, and that change
 is skipped so the next `/undo` reaches the change before it. A change whose

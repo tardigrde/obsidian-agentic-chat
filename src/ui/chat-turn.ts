@@ -10,7 +10,7 @@ import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
 import { errorMessage } from "../utils/errors";
-import { failedLastTurnIndex, lastUserTurn, toolResultText } from "../agent/message-content";
+import { failedLastTurnIndex, isRetryTarget, lastUserTurn, toolResultText } from "../agent/message-content";
 import { safeJson } from "./format";
 import type { TranscriptView } from "./transcript-view";
 import { autoGrow } from "./chat-layout";
@@ -354,11 +354,7 @@ export class ChatTurn {
     this.deps.showServiceError();
   }
 
-  /**
-   * A send that did not start (no key, spend cap, session changed) keeps its
-   * chips, so it keeps its text too: the next send must not carry the chips
-   * without the words they were attached to.
-   */
+  /** A send that did not start (no key, spend cap, session changed) keeps its chips and its text too. */
   private restoreUnsentText(tab: ChatTab, text: string): void {
     if (!this.deps.isLiveTab(tab)) {
       // The tab is in the background: park the text in its own draft, so a
@@ -372,8 +368,8 @@ export class ChatTurn {
     this.deps.composer().setComposerValueQuiet(typed.trim() === "" ? text : (restoreUndeliveredText("", [text, typed]) ?? typed));
   }
 
-  /** Re-run the conversation's last user turn (inline "Ask again" action). */
-  async retryLast(): Promise<void> {
+  /** Re-run the last user turn (or the bound failed turn for `messageId`). */
+  async retryLast(messageId?: number): Promise<void> {
     const tab = this.deps.activeTab();
     const service = tab.service;
     const state = this.deps.state();
@@ -387,6 +383,8 @@ export class ChatTurn {
     // receive this prompt.
     let sessionToken = service.getSessionToken();
     const messages = service.getMessages();
+    const failedIndex = failedLastTurnIndex(messages);
+    if (messageId !== undefined && !isRetryTarget(messages, messageId, failedIndex)) return;
     const lastTurn = lastUserTurn(messages);
     const prompt = state.lastSentPrompt ?? lastTurn?.text;
     if (!prompt) return;
@@ -399,7 +397,6 @@ export class ChatTurn {
     // results, so the model sees the prompt once. Only when it is the turn
     // being retried. `messages.length` means a stopped tool batch with no reply
     // to drop: keep everything and continue from the tool results.
-    const failedIndex = failedLastTurnIndex(messages);
     if (failedIndex !== undefined && lastTurn?.text === prompt) {
       this.deps.clearEmptyState();
       if (failedIndex < messages.length) {

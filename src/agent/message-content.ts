@@ -177,6 +177,11 @@ export function lastUserTurn(messages: AgentMessage[]): LastUserTurn | undefined
  * `messages.length`: keep everything and continue from the tools. Returns
  * undefined for a successful turn or a bare user turn.
  */
+/** Whether `messageId` still names a message of the trailing failed turn. */
+export function isRetryTarget(messages: AgentMessage[], messageId: number, failedIndex: number | undefined): boolean {
+  return messages[messageId]?.role === "assistant" && failedIndex !== undefined && messageId >= failedIndex;
+}
+
 export function failedLastTurnIndex(messages: AgentMessage[]): number | undefined {
   let index = messages.length - 1;
   while (index >= 0 && messages[index].role === "assistant") {

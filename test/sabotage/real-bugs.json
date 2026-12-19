@@ -2203,5 +2203,140 @@
     "old": "  const limited = truncateToBytes(cleaned || \"Conversation\", maxBytes).trim();\n",
     "new": "  const limited = (cleaned || \"Conversation\").slice(0, 80).trim();\n",
     "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "P3-a02-m9-ask-tab",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "Switching tabs destroys a waiting ask_user card (A02-M9).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    this.mountPendingAsk();\n  }",
+    "new": "    // pending ask not remounted\n  }"
+  },
+  {
+    "id": "P3-a02-m11-old-retry",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "An older error still offers Retry, which re-runs the newest turn (A02-M11).",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    if (this.actions.onRetry && !this.markdown && options.canRetry !== false) {",
+    "new": "    if (this.actions.onRetry && !this.markdown) {"
+  },
+  {
+    "id": "P3-a03-m5-delete-active",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "Deleting the open conversation leaves its transcript on screen (A03-M5).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "    if (deletingActive) this.deps.afterActiveSessionDeleted?.();",
+    "new": "    if (false && deletingActive) this.deps.afterActiveSessionDeleted?.();"
+  },
+  {
+    "id": "P3-a03-m6-late-swap",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A late session swap resets the tab that is active now instead of the one that started it (A03-M6).",
+    "path": "src/ui/session-activation-coordinator.ts",
+    "old": "      if (started && this.isCurrent(token)) {",
+    "new": "      if (started) {"
+  },
+  {
+    "id": "P3-a03-m8-rename-rewind",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A background rewind reverts a rename written by another tab (A03-M8).",
+    "path": "src/session/session-manager.ts",
+    "old": "    const latestEntries = diskEntries[0]?.type === \"session\" ? diskEntries : this.entries;",
+    "new": "    const latestEntries = this.entries;"
+  },
+  {
+    "id": "P3-a03-m9-load-undo",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A failed load restores the previous session but clears its undo history (A03-M9).",
+    "path": "src/agent/session-actions.ts",
+    "old": "      await this.options.activation.activate(messages, { reloadResources: false, preserveSessionState: true });",
+    "new": "      await this.options.activation.activate(messages, { reloadResources: false });"
+  },
+  {
+    "id": "P3-a02-m15-scroll-pin",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "The scroll pin carries over to a freshly loaded transcript (A02-M15).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.pin.reset();\n    this.resetSegments();",
+    "new": "    this.resetSegments();"
+  },
+  {
+    "id": "P3-a02-m16-reasoning-redraw",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A mid-turn redraw truncates the streaming reasoning trace (A02-M16).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (snapshot?.reasoning) this.bubble.appendReasoning(snapshot.reasoning);\n",
+    "new": ""
+  },
+  {
+    "id": "P3-a02-m17-clocks-redraw",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "Activity clocks freeze after a mid-turn redraw (A02-M17).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (!this.activity) this.startTurn(this.host.isStreaming?.() ?? false);",
+    "new": "    if (!this.activity) this.startTurn(false);"
+  },
+  {
+    "id": "P3-a03-m14-background-error",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A background session error vanishes on switch-back (A03-M14).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    // A background failure recorded in this tab's service shows on return (A03-M14).\n    this.showServiceError();",
+    "new": "    // A background failure recorded in this tab's service shows on return (A03-M14)."
+  },
+  {
+    "id": "P3-a03-m17-second-load",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A second history load during the first load silently replaces it in the same tab (A03-M17).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "        (swapState === \"idle\" || swapState === \"live\");",
+    "new": "        true;"
+  },
+  {
+    "id": "P3-a03-m21-history-double",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "Double-clicking History while the list loads stacks two modals (A03-M21).",
+    "path": "src/ui/session-workflow-controller.ts",
+    "old": "    if (this.openingList) return;",
+    "new": "    if (false && this.openingList) return;"
+  },
+  {
+    "id": "P3-a03-m23-empty-tab-restore",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A tab with no message is restored after a reload (A03-M23).",
+    "path": "src/ui/view-tab-state.ts",
+    "old": "    const kept = all.filter((tab) => (tab.service.getSessionInfo()?.messageCount ?? 0) > 0);",
+    "new": "    const kept = all;"
+  },
+  {
+    "id": "P3-a03-m26-saved-tab-notice",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "A saved tab that fails to load disappears without a notice (A03-M26).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "        showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);",
+    "new": "        // notice suppressed"
+  },
+  {
+    "id": "P3-a03-m27-close-only-tab",
+    "claim": "NONE",
+    "fix": "P3 pending commit",
+    "bug": "The tab menu offers Close current tab when only one tab is open (A03-M27).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "    if (this.tabs.length > 1) {\n      this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));\n    }",
+    "new": "    this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));"
   }
 ]

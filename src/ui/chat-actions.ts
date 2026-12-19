@@ -27,6 +27,8 @@ export interface ChatActionsDeps {
   loadConversation: (load: () => Promise<void>) => Promise<void>;
   clearQueuedPrompt: () => void;
   clearEmptyState: () => void;
+  /** The active conversation was deleted and the service sits on a fresh session. */
+  afterActiveSessionDeleted?: () => void;
   renderErrorMessage: (message: string) => void;
   renderInfoMessage: (title: string, entries: Array<[string, string]>) => void;
 }
@@ -37,6 +39,8 @@ export interface ChatActionsDeps {
  * one place that routes user words to them.
  */
 export class ChatActions {
+  private workflowOwner?: SessionWorkflowController;
+
   constructor(private readonly deps: ChatActionsDeps) {}
 
   async handleSlashCommand(raw: string): Promise<boolean> {
@@ -88,7 +92,9 @@ export class ChatActions {
 
   runDoctor(): Promise<void> { return runDoctor(this.deps.slashCtx()); }
 
-  createSessionWorkflow(): SessionWorkflowController { return createSessionWorkflow(this.deps.slashCtx()); }
+  createSessionWorkflow(): SessionWorkflowController {
+    return (this.workflowOwner ??= createSessionWorkflow(this.deps.slashCtx()));
+  }
 
   runSkill(name: string | undefined, extra: string, display?: string): Promise<void> {
     return runSkill(this.deps.slashCtx(), name, extra, display);
@@ -122,10 +128,13 @@ export class ChatActions {
     // its own queue. Otherwise it keeps appending to the deleted file, which
     // comes back without a session header: gone from history, lost on reload.
     await this.releaseInBackgroundTabs(new Set([path]));
-    if (this.deps.service().getSessionInfo()?.path === path) this.deps.clearQueuedPrompt();
+    const deletingActive = this.deps.service().getSessionInfo()?.path === path;
+    if (deletingActive) this.deps.clearQueuedPrompt();
     // Let the history modal restore its optimistically removed row and show
     // the delete failure. Swallowing the rejection would leave the row gone.
     await this.deps.service().deleteSession(path);
+    // The active tab now sits on a fresh session: reset the pane and queue state.
+    if (deletingActive) this.deps.afterActiveSessionDeleted?.();
   }
 
   /**
@@ -186,7 +195,11 @@ export class ChatActions {
     if (this.deps.service().getSessionInfo()?.path === path) return;
     try {
       const current = this.deps.service();
-      const isEmpty = current.getMessages().length === 0 && !current.isStreaming();
+      const swapState = current.getSessionSwapState?.() ?? "live";
+      const isEmpty =
+        current.getMessages().length === 0 &&
+        !current.isStreaming() &&
+        (swapState === "idle" || swapState === "live");
       if (isEmpty) {
         await this.loadHere(path);
       } else if (tabs.allTabs().length < MAX_TABS) {
@@ -212,7 +225,14 @@ export class ChatActions {
     const tabs = this.deps.tabs();
     if (tabs.allTabs().length > 1 || this.deps.service().isStreaming()) return;
     // Only files of the history list: the layout must not make any file a conversation.
-    const known = new Set((await this.deps.service().listSessions()).map((session) => session.path));
+    const listed = await this.deps.service().listSessions();
+    // A clean empty session is not restored (A03-M23); a broken saved tab is
+    // still attempted so its failure gets a notice (A03-M26).
+    const known = new Set(
+      listed
+        .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)
+        .map((session) => session.path),
+    );
     let opened = 0;
     for (const path of state.openTabs.filter((candidate) => known.has(candidate))) {
       try {
@@ -221,6 +241,7 @@ export class ChatActions {
         opened += 1;
       } catch (error) {
         console.warn("Agentic Chat: a conversation of an earlier tab did not load", path, error);
+        showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);
       }
     }
     const wanted = state.openTabs[state.activeTab];

@@ -30,6 +30,8 @@ export interface ActivateSessionOptions {
   mode?: "swap" | "rewind";
   /** The kept branch messages a rewind checks for surviving children and waiting reports. */
   retainedMessages?: AgentMessage[];
+  /** Restore the previous agent after a failed swap without clearing session-local state (A03-M09). */
+  preserveSessionState?: boolean;
 }
 
 /**
@@ -173,10 +175,12 @@ export class AgentConversation {
     if (options.reloadResources !== false) await this.prepareResources();
     const rewind = options.mode === "rewind";
     this.options.sessionEvents.markPersistedMessages(messages);
-    if (rewind) this.options.sessionState.resetTranscriptState?.();
-    else this.options.sessionState.reset();
-    this.options.toolCalls.clearSessionState({ rewind, messages: options.retainedMessages ?? messages });
-    this.options.runtimeResources.clearSessionState(messages);
+    if (!options.preserveSessionState) {
+      if (rewind) this.options.sessionState.resetTranscriptState?.();
+      else this.options.sessionState.reset();
+      this.options.toolCalls.clearSessionState({ rewind, messages: options.retainedMessages ?? messages });
+      this.options.runtimeResources.clearSessionState(messages);
+    }
     this.replaceAgent(messages);
   }
 
