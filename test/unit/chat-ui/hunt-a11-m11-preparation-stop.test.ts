@@ -75,7 +75,6 @@ function chromeHarness(overrides: { isStreaming?: boolean; isTurnInFlight?: bool
     isSessionPriceUnknown: () => false,
     getCompactionCount: () => 0,
     getContextFraction: () => undefined,
-    getModelOverride: () => null,
     getActiveThinkingLevel: () => "default",
     getActiveThinkingLevels: () => ["default"],
     getActiveThinkingLabel: () => "Default",

@@ -25,7 +25,10 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 
 - Inline approval card for a mutating tool call, in the transcript below the
   turn's activity line: Allow, Allow <tool> in this chat, and Deny (two-step, with an
-  optional reason). Enter allows, Esc starts the deny. The ApprovalModal is gone.
+  optional reason and a **Cancel** button back to the open card). Enter allows,
+  Esc starts the deny. The ApprovalModal is gone.
+- Switching to YOLO asks once to confirm, with a **Don't ask again** checkbox;
+  the preference is stored, and the mode itself stays runtime-only.
 - Diff, rename, delete, and skill-body previews.
 - No global policy (ADR 0017): Safe asks before a change, YOLO does not; a
   per-tool or MCP server row wins over the mode.
@@ -43,7 +46,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
   focus unless the composer has text. The composer's Stop resolves it as stopped.
 - Open Settings and select Agentic Chat, then open the **Agent** tab and find **Approval gates** for
   gates and per-tool overrides.
-- Composer toolbar: click the Safe/YOLO toggle.
+- Composer toolbar: click the Safe/YOLO toggle; the first switch to YOLO asks
+  to confirm.
 
 ## Driving it with the probe harness
 
@@ -77,6 +81,7 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Allow applies the change | `src/ui/approval-card.ts#render` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted edit and undo restores the prior text` | `covered` |
 | Deny is two-step and blocks the change | `src/ui/approval-card.ts#armDeny` | `test/e2e/specs/approval-deterministic.e2e.ts#continues after a denied scripted write without creating the note` | `covered` |
 | Enter allows, Esc starts the deny | `src/ui/approval-card.ts#onKey` | `test/e2e/specs/approval-deterministic.e2e.ts#allows with Enter and starts the deny with Esc` | `covered` |
+| Deny reason box has a Cancel button on touch | `src/ui/approval-card.ts#render` | `test/ui/approval-card.test.ts#the deny reason box has a Cancel button that disarms without denying`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the approval card visible and touchable at phone width` | `covered` |
 | Diff preview before an edit | `src/ui/approval-card.ts#renderPreview` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted edit and undo restores the prior text` | `covered` |
 | Allow in this chat stops asking in this chat only, never in settings | `src/agent/tool-call-controller.ts#hasChatGrant` | `test/e2e/specs/approval-deterministic.e2e.ts#Allow in this chat stops asking in this chat only, and never writes settings (A5)` | `covered` |
 | Approval audit records Allow once vs Allow in this chat | `src/agent/action-audit-log.ts#buildApprovalAuditEvent` | `test/unit/vault-tools/tool-call-controller.test.ts#records remember on the user's approval decision, so a log can tell the two apart` (unit only) | `partial` |
@@ -89,6 +94,8 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Working directories and `/add-dir` are gone | `src/ui/commands.ts#SLASH_COMMANDS` | `test/unit/agent/commands.test.ts` (unit) plus `/help` absence in `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
 | Safe asks before mutating tools | `src/agent/tool-call-controller.ts#beforeToolCall` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted write and undo removes the created note` | `covered` |
 | Safe/YOLO toggle | `src/ui/chat-view.ts#syncControls`; `src/ui/chat-layout.ts#buildLayout` | `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming`; `test/unit/chat-ui/chat-view-mode-toggle.test.ts#disables the toggle while a tab has a turn in flight before streaming (A05-M1)`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the mode readable when the label is hidden: the icon changes` | `covered` |
+| Switching to YOLO asks once; Cancel stays Safe; Don't ask again is remembered | `src/ui/chat-view.ts#toggleMode`; `src/ui/confirm-modal.ts#confirmWithOption` | `test/ui/chat-view-states.test.ts#switching to YOLO asks first, Cancel keeps Safe, and Don't ask again stops asking`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the mode readable when the label is hidden: the icon changes` | `covered` |
+| Phone approval settle does not focus the composer (no keyboard pop) | `src/ui/chat-view.ts#confirmToolCallForTab` | `test/ui/mobile-touch-controls.test.ts#does not focus the composer and open the keyboard after Allow on a phone`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the approval card visible and touchable at phone width` | `covered` |
 | An approval does not open the activity block | `src/ui/activity-line.ts#setNeedsYou` | `test/e2e/specs/activity-line.e2e.ts#renders an approval as an inline card below the activity line, never a modal`; `test/ui/chat-view-states.test.ts#streaming -> approval pending -> Allow -> idle: the inline card blocks the tool until allowed` | `covered` |
 | `/plan` and the Plan badge are gone | `src/ui/chat-view.ts#buildLayout` | `test/e2e/specs/smoke.e2e.ts#renders a scripted turn, answers /plan locally, runs /skill, and Stop clears a running turn` | `covered` |
 | Invalid mode transition is blocked | `src/ui/chat-view.ts#setMode` | `test/unit/agent/hunt-a05-m1-turn-start.test.ts#refuses a Safe -> YOLO flip while a turn is in flight but not yet streaming`; `test/unit/plugins-skills/plugin-mode-broadcast.test.ts#refuses a mode change while any view has a turn preparing before streaming (A05-M1)`; `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming` (happy-dom) | `covered` |

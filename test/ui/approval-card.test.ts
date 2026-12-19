@@ -228,6 +228,21 @@ describe("ApprovalCard rendering", () => {
 });
 
 describe("ApprovalCard decisions", () => {
+  it("the deny reason box has a Cancel button that disarms without denying", async () => {
+    const c = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
+    button("Deny")?.click();
+    expect(c.phase).toBe("deny-armed");
+    const cancel = $<HTMLButtonElement>('[data-ac="approval-deny-cancel"]');
+    expect(cancel?.textContent).toBe("Cancel");
+    expect($(".agentic-chat-deny-reason")?.style.display).not.toBe("none");
+    cancel?.click();
+    expect(c.phase).toBe("open");
+    expect($(".agentic-chat-deny-reason")?.style.display).toBe("none");
+    expect(button("Deny")?.textContent).toBe("Deny");
+    expect(c.settled).toBe(false);
+    expect($<HTMLInputElement>(".agentic-chat-deny-reason-input")?.value).toBe("");
+  });
+
   it("Allow in this chat remembers the choice for the tool in this chat (A5)", async () => {
     const c = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
     button("Allow in this chat")?.click();

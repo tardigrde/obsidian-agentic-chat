@@ -1,5 +1,5 @@
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
-import { setIcon, type App, type Component } from "obsidian";
+import { Platform, setIcon, type App, type Component } from "obsidian";
 import type { AcItem } from "./autocomplete";
 import { AutocompleteMenu } from "./autocomplete-menu";
 import type { ComposerSubmitSource } from "./composer-input";
@@ -67,6 +67,8 @@ export interface ChatLayoutElements {
   sendButton: HTMLButtonElement;
   stopButton: HTMLButtonElement;
   statusEl: HTMLElement;
+  /** Visible Cancel button for prompt editing (touch has no Esc key). */
+  editCancelEl: HTMLButtonElement;
   modelPillEl: HTMLElement;
   effortKnobEl: HTMLElement;
   contextEl: HTMLElement;
@@ -162,6 +164,20 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   // the tab dot and the activity line already show a running turn (U7 #2).
   const statusLineEl = composer.createDiv({ cls: "agentic-chat-status-line", attr: { "aria-live": "polite" } });
   const statusEl = acHook(statusLineEl.createSpan({ cls: "agentic-chat-status" }), "status");
+  const editCancelEl = acHook(
+    statusLineEl.createEl("button", {
+      cls: "agentic-chat-edit-cancel",
+      text: "Cancel",
+      attr: { type: "button", "aria-label": "Cancel editing" },
+    }),
+    "edit-cancel",
+  );
+  editCancelEl.hide();
+  editCancelEl.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    callbacks.cancelEditing();
+  });
   // Screen-reader text for a running turn. Visually hidden: the tab dot and the
   // activity line show it to everyone else (U7 #2).
   statusLineEl.createSpan({ cls: "agentic-chat-sr-only" });
@@ -204,6 +220,8 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
       return;
     }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      // On a phone Return adds a newline; only the Send button sends (A01-M18).
+      if (Platform.isMobile) return;
       event.preventDefault();
       callbacks.submit("enter");
     }
@@ -363,6 +381,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     sendButton,
     stopButton,
     statusEl,
+    editCancelEl,
     modelPillEl,
     effortKnobEl,
     contextEl,

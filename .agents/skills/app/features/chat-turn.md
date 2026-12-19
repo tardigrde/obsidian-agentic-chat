@@ -48,7 +48,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Assistant turns show their actions under the text.
 - `ask_user` renders a question card in the transcript.
 - Click a sent user message to load it back into the composer. Enter resends;
-  Escape cancels.
+  Escape or **Cancel** cancels. Long-press a path in a tool step on a phone to
+  show its full text.
 
 ## Driving it with the probe harness
 
@@ -89,6 +90,8 @@ await browser.waitUntil(async () =>
 | Markdown rendering | `src/ui/assistant-bubble.ts#MarkdownRenderer.render` | `test/ui/assistant-bubble-rendering.test.ts#converts Obsidian callout blockquotes when MarkdownRenderer leaves them plain` (unit only) | `partial` |
 | Tool step rows and diffs | `src/ui/activity-line.ts#startStep` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted edit and undo restores the prior text` | `covered` |
 | Tool-step vault path link; a folder is plain text with a folder icon and never creates a note | `src/ui/vault-open.ts#openVaultPath`; `src/ui/activity-line.ts#startStep` | `test/e2e/specs/chat-transcript.e2e.ts#U3 #5 #3 #4: one spinner per turn; thoughts in event order; a folder is never a note link` | `covered` |
+| Full step path on touch: tap or long-press shows it; a broken Mermaid block shows its error text | `src/ui/activity-line.ts#startStep`; `src/ui/path-reveal.ts#wireFullTextReveal`; `src/ui/assistant-markdown.ts#renderMermaidBlocks` | `test/e2e/specs/mobile-viewport.e2e.ts#keeps the approval card visible and touchable at phone width`; `test/ui/mobile-touch-controls.test.ts#shows the full path on a tap or long-press of an activity step path`; `test/ui/path-reveal.test.ts#shows the full text after a touch long-press and swallows the click` | `covered` |
+| Thought, Stop, and diff-expand controls reach the 44px touch target | `src/ui/reasoning-entry.ts#ReasoningEntry`; `src/ui/subagent-tree.ts#SubagentChildView` | `test/ui/mobile-css-targets.test.ts#grows Thought, subagent Stop, and diff-expand to the 44px hit token on touch` | `partial` |
 | Stop the active turn (Escape in the composer; Stop on an empty draft) | `src/ui/chat-view.ts#stopActiveTurn`; `src/ui/chat-layout.ts#buildLayout` | `test/e2e/specs/composer-paths.e2e.ts#stops, then sends the draft as a replacement turn`; `test/e2e/specs/chat-timeline.e2e.ts#Stop/Queue: one round button (Stop on an empty draft, Queue with text); Escape stops` | `covered` |
 | Stop one tab without aborting the other | `src/ui/chat-view.ts#buildLayout` | `test/e2e/specs/two-tab-stop.e2e.ts#stopping one tab does not abort the other tab's turn` | `covered` |
 | Stop clears queued steering | `src/agent/steering-queue.ts#stop(agent: Agent)` | `test/unit/agent/agent-service-spend.test.ts#clears queued steering when the spend cap stops a run` (unit only) | `partial` |

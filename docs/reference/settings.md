@@ -35,6 +35,8 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 | --- | --- | --- |
 | Per-tool overrides | default | One row per built-in tool: allow, ask, or deny. **Default** shows what an unset tool follows: a read-only tool runs; a tool that changes the vault asks in Safe and runs in YOLO. A row wins over the mode, so a **Deny** holds in YOLO too. A recursive delete always asks unless the delete row is Allow. There is no global setting for all tools ([ADR 0017](../adr/0017-one-permission-posture.md)). |
 
+Switching to YOLO asks once to confirm. **Don't ask again** remembers that choice; the mode itself is runtime-only and starts Safe.
+
 ### Spend limits
 
 The master switch controls background toasts; errors always show. **Cost alert (USD)** sends one notice when the cost passes an amount; **Spend cap per conversation (USD)** stops the running turn and blocks new turns at an amount. **Spend cap, all conversations (USD)** is the same stop for the sum of every conversation: it counts from the first turn after the update and never resets (rolling windows may come later). All three default to `0` (disabled). <!-- key: notifications.costAlertUsd --><!-- key: notifications.costCapUsd --><!-- key: notifications.totalCapUsd --> A cap stop lets the tools the agent already started finish and stops at the next model call, so the last note change can still be applied after the limit is reached.

@@ -123,9 +123,8 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   const priceUnknown = input.priceUnknown ?? Boolean(input.capabilities && !input.capabilities.price);
   const subagentCost = input.subagentCostUsd > 0 ? ` (subagents ${formatUsd(input.subagentCostUsd)})` : "";
   const costText = priceUnknown ? "unknown" : formatUsd(input.sessionCostUsd) + subagentCost;
-  const model = d.modelOverride ? `${d.model} (next message only)` : d.model;
   const essentials: Array<[string, string]> = [
-    ["Model", `${d.provider} · ${model}`],
+    ["Model", `${d.provider} · ${d.model}`],
     ["Mode", d.approval.perToolOverrides > 0 ? `${d.mode} · ${d.approval.perToolOverrides} per-tool rows` : d.mode],
     // The active level, clamped to what the model supports (was in `/status`, U5 #4).
     ["Thinking", d.thinkingLevel],

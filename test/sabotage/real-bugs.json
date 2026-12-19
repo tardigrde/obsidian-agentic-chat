@@ -1962,15 +1962,6 @@
     "new": "  const skill = resources.skills.find((item) => item.name === name);"
   },
   {
-    "id": "P2-override-token",
-    "claim": "NONE",
-    "fix": "281c83e7",
-    "bug": "a one-shot model override picked during a turn is cleared when that turn ends, so the next prompt uses the default (A04-M6)",
-    "path": "src/agent/turn-configuration.ts",
-    "old": "  consumeOverrides(token?: number): void {\n    if (token === undefined || token === this.overrideRevision) this.modelOverride = null;\n  }",
-    "new": "  consumeOverrides(token?: number): void {\n    this.modelOverride = null;\n  }"
-  },
-  {
     "id": "P2-binary-attachment",
     "claim": "NONE",
     "fix": "281c83e7",
@@ -2059,15 +2050,6 @@
     "path": "src/ui/composer-controller.ts",
     "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) {\n      this.deps.statusEl().setText(\"Wait for the current turn to finish before editing.\");\n      return;\n    }",
     "new": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) return;"
-  },
-  {
-    "id": "P2-override-token-capture",
-    "claim": "NONE",
-    "fix": "281c83e7",
-    "bug": "a turn consumes an override set while it was running because it captures no token at start (A04-M6 capture)",
-    "path": "src/agent/prompt-turn-runtime.ts",
-    "old": "    const overrideToken = this.options.overrideToken?.();",
-    "new": "    const overrideToken = undefined;"
   },
   {
     "id": "RECORDS-spend-ledger-unknown-keys-dropped",
@@ -2428,5 +2410,50 @@
     "old": "  if (plain) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;",
     "new": "  if (plain && false) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;",
     "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PHONE-edit-cancel-button-dead",
+    "claim": "NONE",
+    "bug": "The Cancel button shown while editing a prompt does nothing, so a touch user has no way out of edit mode (A01-M7).",
+    "path": "src/ui/chat-layout.ts",
+    "old": "    callbacks.cancelEditing();\n  });",
+    "new": "    callbacks.isEditing();\n  });",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-return-sends",
+    "claim": "NONE",
+    "bug": "On a phone Return sends the prompt instead of inserting a newline (A01-M18).",
+    "path": "src/ui/chat-layout.ts",
+    "old": "      if (Platform.isMobile) return;\n",
+    "new": "",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-approval-focuses-composer",
+    "claim": "NONE",
+    "bug": "Settling an approval on a phone focuses the composer and opens the keyboard over the transcript (A02-M24).",
+    "path": "src/ui/chat-view.ts",
+    "old": "        if (lost && !Platform.isMobile) this.inputEl.focus();",
+    "new": "        if (lost) this.inputEl.focus();",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-ime-rename-commits",
+    "claim": "NONE",
+    "bug": "Composing with an IME in a tab rename commits or cancels on Enter/Escape instead of letting the IME handle the key (A03-M18).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "      if (event.isComposing) return;\n",
+    "new": "",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-yolo-skips-confirm",
+    "claim": "NONE",
+    "bug": "Switching to YOLO no longer asks for confirmation (A05-M24).",
+    "path": "src/ui/yolo-mode.ts",
+    "old": "  if (target === \"yolo\" && options.confirmYolo) {",
+    "new": "  if (target === \"yolo\" && !options.confirmYolo) {",
+    "fix": "6f7d99e8 (P6)"
   }
 ]

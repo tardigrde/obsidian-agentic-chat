@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { ModelSuggestModal, type BrowsableModel } from "../../../src/ui/model-suggest-modal";
+import { deprecationsInUse, resetDeprecationsInUse } from "../../../src/deprecations";
 
 const MODELS: BrowsableModel[] = [
   { id: "openai/gpt-5", name: "GPT-5", contextLength: 400_000 },
@@ -47,13 +48,17 @@ describe("ModelSuggestModal", () => {
     expect((el as { setText: ReturnType<typeof vi.fn> }).setText).toHaveBeenCalledWith("meta/llama");
   });
 
-  it("treats a shift-modified choice as a next-message-only override", () => {
+  it("switches the saved model on a plain pick, and Shift no longer makes a one-shot override", () => {
+    resetDeprecationsInUse();
     const { instance, onChoose } = modal();
 
     instance.onChooseSuggestion(MODELS[1], { shiftKey: true } as KeyboardEvent);
     instance.onChooseSuggestion(MODELS[0], { shiftKey: false } as MouseEvent);
 
-    expect(onChoose).toHaveBeenNthCalledWith(1, MODELS[1], true);
-    expect(onChoose).toHaveBeenNthCalledWith(2, MODELS[0], false);
+    expect(onChoose).toHaveBeenNthCalledWith(1, MODELS[1]);
+    expect(onChoose).toHaveBeenNthCalledWith(2, MODELS[0]);
+    expect(onChoose.mock.calls.every((call) => call.length === 1)).toBe(true);
+    expect(deprecationsInUse().map((entry) => entry.id)).toContain("model-next-only-removed");
+    resetDeprecationsInUse();
   });
 });

@@ -13,7 +13,6 @@ function diagnostics(overrides: Partial<AgentRuntimeDiagnostics> = {}): AgentRun
     session: { id: "s1", path: "sessions/s1.jsonl", name: "Plan", messageCount: 12 },
     provider: "openrouter",
     model: "deepseek/deepseek-v4.1-flash",
-    modelOverride: null,
     contextWindow: 163_840,
     thinkingLevel: "off",
     mode: "safe",

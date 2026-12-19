@@ -14,6 +14,7 @@ import {
 import type { ActivityLine } from "./activity-line";
 import type { ReasoningEntry } from "./reasoning-entry";
 import { acHook } from "./test-hooks";
+import { wireFullTextReveal } from "./path-reveal";
 import type { AskUserDetails } from "../tools/ask-user-tool";
 import { showErrorNotice, showNotice } from "./notifications";
 
@@ -314,6 +315,9 @@ export class AssistantBubble {
       const icon = chip.createSpan({ cls: "agentic-chat-source-chip-icon" });
       setIcon(icon, "file-text");
       chip.createSpan({ cls: "agentic-chat-source-chip-name", text: sourceChipName(path) });
+      // A phone cannot hover the title: long-press shows the full path, so two
+      // chips with the same file name stay distinguishable. Tap still opens.
+      wireFullTextReveal(chip, path);
       chip.addEventListener("click", () => this.actions.onOpenNote?.(path));
     }
     const remaining = paths.size - shown.length;

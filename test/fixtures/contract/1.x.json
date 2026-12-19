@@ -45,6 +45,7 @@
     "agentic-chat-mcp-oauth"
   ],
   "settingKeys": [
+    "approval.confirmYolo",
     "approval.mutating",
     "approval.perMcpTool",
     "approval.perTool",

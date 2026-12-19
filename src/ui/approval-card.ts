@@ -141,6 +141,16 @@ export class ApprovalCard {
         this.disarmDeny();
       }
     });
+    const reasonActions = this.reasonWrap.createDiv({ cls: "agentic-chat-deny-reason-actions" });
+    const cancel = acHook(
+      reasonActions.createEl("button", { cls: "agentic-chat-deny-cancel", text: "Cancel", attr: { type: "button" } }),
+      "approval-deny-cancel",
+    );
+    cancel.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.disarmDeny();
+    });
 
     this.actionsEl = this.el.createDiv({ cls: "agentic-chat-approval-actions" });
     const allow = acHook(this.button("Allow", ["mod-cta"]), "approval-allow");

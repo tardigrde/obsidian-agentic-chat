@@ -1,6 +1,6 @@
 import type { ThinkingChoice } from "../constants";
 import { formatUsd } from "../utils/format-usd";
-import { clampThinkingChoice, type ModelConfig, type ProviderId } from "../llm/models";
+import { clampThinkingChoice, type ProviderId } from "../llm/models";
 
 export interface PromptRunPreflight {
   isStreaming: boolean;
@@ -68,21 +68,6 @@ export function spendCapAbortReason(input: SpendCapEnforcementInput): string | u
 
 export function normalizeSteeringText(text: string): string | null {
   return text.trim() || null;
-}
-
-export function normalizeModelOverride(modelId: string | null): string | null {
-  return modelId?.trim() || null;
-}
-
-export function visibleModelOverride(provider: ProviderId, modelOverride: string | null): string | null {
-  return provider === "openrouter" || provider === "openai-compatible" ? modelOverride : null;
-}
-
-export function resolveModelConfigForTurn(config: ModelConfig, modelOverride: string | null): ModelConfig {
-  if ((config.provider === "openrouter" || config.provider === "openai-compatible") && modelOverride) {
-    return { ...config, modelId: modelOverride };
-  }
-  return config;
 }
 
 export function resolveThinkingLevelForTurn(

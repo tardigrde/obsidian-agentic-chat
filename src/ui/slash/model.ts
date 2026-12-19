@@ -44,17 +44,11 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
             })
           ).sort((a, b) => a.id.localeCompare(b.id));
-    new ModelSuggestModal(ctx.app, models, (model, once) => {
-      if (once) {
-        // Per-request override: use this model for the next prompt only, then revert.
-        ctx.service.setModelOverride(model.id);
-      } else {
-        void ctx.plugin.settingsStore.update((current) => {
-          if (current.provider === "openrouter") current.openrouterModel = model.id;
-          else current.openaiCompatibleModel = model.id;
-        });
-        ctx.service.setModelOverride(null);
-      }
+    new ModelSuggestModal(ctx.app, models, (model) => {
+      void ctx.plugin.settingsStore.update((current) => {
+        if (current.provider === "openrouter") current.openrouterModel = model.id;
+        else current.openaiCompatibleModel = model.id;
+      });
       ctx.syncChrome();
     }, `${modelProviderLabel(settings.provider)} model`).open();
   } catch (error) {

@@ -14,19 +14,15 @@ function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSett
 }
 
 describe("AgentTurnConfiguration", () => {
-  it("normalizes and exposes one-shot model overrides only for OpenRouter", () => {
+  it("resolves the active model from the saved settings", () => {
     const state = settings();
     const turns = new AgentTurnConfiguration({ getSettings: () => state });
 
-    turns.setModelOverride("  anthropic/claude-sonnet  ");
-
-    expect(turns.getModelOverride()).toBe("anthropic/claude-sonnet");
-    expect(turns.getActiveModelId()).toBe("anthropic/claude-sonnet");
-    expect(turns.modelConfigForTurn().modelId).toBe("anthropic/claude-sonnet");
+    expect(turns.getActiveModelId()).toBe("default/model");
+    expect(turns.modelConfigForTurn().modelId).toBe("default/model");
 
     state.provider = "ollama";
 
-    expect(turns.getModelOverride()).toBeNull();
     expect(turns.getActiveModelId()).toBe("llama3.1");
     expect(turns.modelConfigForTurn().modelId).toBe("llama3.1");
   });
@@ -42,11 +38,12 @@ describe("AgentTurnConfiguration", () => {
 
   it("caches supported thinking levels by active model id", () => {
     let calls = 0;
+    const state = settings();
     const turns = new AgentTurnConfiguration({
-      getSettings: () => settings(),
+      getSettings: () => state,
       resolveSupportedThinkingLevels: (config: ModelConfig) => {
         calls += 1;
-        return config.modelId === "override/model" ? ["off", "high"] : ["off", "low"];
+        return config.modelId === "next/model" ? ["off", "high"] : ["off", "low"];
       },
     });
 
@@ -54,7 +51,7 @@ describe("AgentTurnConfiguration", () => {
     expect(turns.getActiveThinkingLevels()).toEqual(["off", "low"]);
     expect(calls).toBe(1);
 
-    turns.setModelOverride("override/model");
+    state.openrouterModel = "next/model";
 
     expect(turns.getActiveThinkingLevels()).toEqual(["off", "high"]);
     expect(calls).toBe(2);
@@ -72,31 +69,4 @@ describe("AgentTurnConfiguration", () => {
     expect(turns.getActiveThinkingLevels()).toEqual(["default", "high"]);
   });
 
-  it("consumes the one-shot model override", () => {
-    const turns = new AgentTurnConfiguration({
-      getSettings: () => settings(),
-      resolveSupportedThinkingLevels: () => ["off", "low"],
-    });
-
-    turns.setModelOverride("override/model");
-    turns.consumeOverrides();
-
-    expect(turns.getModelOverride()).toBeNull();
-    expect(turns.getActiveModelId()).toBe("default/model");
-    expect(turns.getActiveThinkingLevel()).toBe("low");
-  });
-
-  it("A04-M6: keeps an override set during a turn for the next prompt", () => {
-    const turns = new AgentTurnConfiguration({
-      getSettings: () => settings(),
-      resolveSupportedThinkingLevels: () => ["off", "low"],
-    });
-    turns.setModelOverride("first/model");
-    const token = turns.overrideToken();
-    turns.setModelOverride("second/model");
-    turns.consumeOverrides(token);
-    expect(turns.getModelOverride()).toBe("second/model");
-    turns.consumeOverrides(turns.overrideToken());
-    expect(turns.getModelOverride()).toBeNull();
-  });
 });

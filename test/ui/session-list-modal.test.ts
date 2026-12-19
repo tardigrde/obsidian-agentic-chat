@@ -153,6 +153,23 @@ describe("SessionListModal", () => {
     expect(cb.load).not.toHaveBeenCalled();
   });
 
+  it("ignores IME composing Enter and Escape during a rename (A03-M18)", async () => {
+    const cb = open([session("a", { name: "Old name" })]);
+    rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-rename")?.click();
+    const input = document.querySelector<HTMLInputElement>(".agentic-chat-session-rename-input")!;
+    input.value = "New name";
+    const composing = (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "isComposing", { value: true });
+      return event;
+    };
+    input.dispatchEvent(composing("Enter"));
+    input.dispatchEvent(composing("Escape"));
+    await settle();
+    expect(cb.rename).not.toHaveBeenCalled();
+    expect(document.querySelector(".agentic-chat-session-rename-input")).not.toBeNull();
+  });
+
   it("renames inline on Enter, keeps the modal open, and does not load the row", async () => {
     const cb = open([session("a", { name: "Old name" }), session("b")]);
     rows()[0].querySelector<HTMLButtonElement>(".agentic-chat-session-rename")?.click();

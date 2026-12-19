@@ -322,8 +322,15 @@ async function renderSingleMermaidBlock(code: HTMLElement, mermaid: MermaidRende
     if (typeof rendered !== "string") rendered.bindFunctions?.(target);
     pre.replaceWith(target);
   } catch (error) {
+    const message = errorMessage(error);
     pre.addClass("agentic-chat-mermaid-error");
-    pre.setAttr("title", errorMessage(error));
+    pre.setAttr("title", message);
+    // The title is hover-only; touch users need the reason as visible text.
+    const note = createActiveDiv();
+    note.className = "agentic-chat-mermaid-error-text";
+    note.setAttribute("role", "note");
+    note.textContent = `Mermaid error: ${message}`;
+    pre.parentElement?.insertBefore(note, pre.nextSibling);
   }
 }
 
