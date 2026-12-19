@@ -7,7 +7,6 @@ function diagnostics(overrides: Partial<AgentRuntimeDiagnostics> = {}): AgentRun
     session: { id: "s1", path: "sessions/s1.jsonl", name: null, messageCount: 0 },
     provider: "openai-compatible",
     model: "",
-    modelOverride: null,
     contextWindow: 0,
     thinkingLevel: "default",
     mode: "safe",

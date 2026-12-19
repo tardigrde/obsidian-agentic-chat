@@ -1,6 +1,3 @@
-import { splitUrlUserinfo, urlWithUserinfo } from "../utils/url";
-export { splitUrlUserinfo, urlWithUserinfo };
-
 /**
  * Shared proxy configuration for every plugin-owned egress path (chat/model
  * requests, MCP servers, observability export). Each subsystem persists its own
@@ -98,10 +95,3 @@ export function effectiveProxy(override: ProxySettings, base: ProxySettings): Pr
     : { proxyUrl: base.proxyUrl, noProxy: base.noProxy, proxyCredentials: base.proxyCredentials };
 }
 
-/** Proxy URL spelling kept for existing callers: same authority split as any URL. */
-export const splitProxyUserinfo = splitUrlUserinfo;
-
-/** The URL a proxied connection dials: the stored URL with its credentials put back in memory only. */
-export function proxyConnectionUrl(settings: ProxySettings): string {
-  return urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
-}

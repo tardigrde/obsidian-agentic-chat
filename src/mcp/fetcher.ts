@@ -1,7 +1,8 @@
 import type { WebBinaryFetcher, WebBinaryResponse, WebFetcher, WebHttpRequest, WebHttpResponse } from "../tools/web-fetch";
 import { optionalNodeRequire } from "../platform/node-runtime";
 import { createObsidianBinaryFetcher, createObsidianFetcher } from "../tools/web-fetch";
-import { proxyConnectionUrl, type ProxySettings } from "../network/proxy";
+import type { ProxySettings } from "../network/proxy";
+import { urlWithUserinfo } from "../utils/url";
 import { canonicalHost } from "../utils/host-policy";
 import { trimTrailingChar } from "../utils/url";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
@@ -25,7 +26,7 @@ export function createProxiedFetcher(
   settings: ProxyFetchSettings,
   fallback: WebFetcher = createObsidianFetcher(),
 ): WebFetcher {
-  const proxyUrl = proxyConnectionUrl(settings);
+  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
   if (!proxyUrl) return fallback;
   return async (request, signal) => {
     if (!shouldProxyRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);
@@ -38,7 +39,7 @@ export function createProxiedBinaryFetcher(
   settings: ProxyFetchSettings,
   fallback: WebBinaryFetcher = createObsidianBinaryFetcher(),
 ): WebBinaryFetcher {
-  const proxyUrl = proxyConnectionUrl(settings);
+  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
   if (!proxyUrl) return fallback;
   return async (request, signal) => {
     if (!shouldProxyRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);

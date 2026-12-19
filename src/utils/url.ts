@@ -69,3 +69,11 @@ export function trimTrailingChar(value: string, char: string): string {
   while (end > 0 && value[end - 1] === char) end -= 1;
   return value.slice(0, end);
 }
+
+/** Proxy URL spelling kept for callers that name the proxy authority explicitly. */
+export const splitProxyUserinfo = splitUrlUserinfo;
+
+/** The URL a proxied connection dials: the stored URL with its credentials put back in memory only. */
+export function proxyConnectionUrl(settings: { proxyUrl: string; noProxy?: string; proxyCredentials?: string }): string {
+  return urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
+}

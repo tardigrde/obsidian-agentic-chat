@@ -9,7 +9,6 @@ function diagnostics(): AgentRuntimeDiagnostics {
     session: { id: "s1", path: "sessions/s1.jsonl", name: "Plan", messageCount: 3 },
     provider: "openrouter",
     model: "acme/unknown-price",
-    modelOverride: null,
     contextWindow: 128_000,
     thinkingLevel: "off",
     mode: "safe",

@@ -14,7 +14,6 @@ import {
   mcpSecretId,
   normalizeSecretId,
 } from "./secret-ids";
-import { splitProxyUserinfo } from "../network/proxy";
 import { splitUrlUserinfo } from "../utils/url";
 import type { ObservabilitySettings } from "../observability/settings";
 import { type SecretSlot, restorePreservedSettingValues, secretSlotsFrom } from "../settings-engine";
@@ -177,7 +176,7 @@ function takeProxyUserinfo(settings: AgenticChatSettings): void {
   for (const scope of PROXY_SCOPES) {
     const proxy = settings[scope];
     if (!proxy || typeof proxy.proxyUrl !== "string") continue;
-    const { url, userinfo } = splitProxyUserinfo(proxy.proxyUrl.trim());
+    const { url, userinfo } = splitUrlUserinfo(proxy.proxyUrl.trim());
     proxy.proxyUrl = url;
     if (userinfo) proxy.proxyCredentials = userinfo;
     if (!url.trim()) proxy.proxyCredentials = "";

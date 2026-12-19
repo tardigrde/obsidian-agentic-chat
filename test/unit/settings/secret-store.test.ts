@@ -12,7 +12,8 @@ import {
 } from "../../../src/secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "../../../src/secrets/legacy-plaintext";
 import { clearMcpSecretSlots } from "../../../src/settings-mcp-edits";
-import { effectiveProxy, proxyConnectionUrl, splitProxyUserinfo } from "../../../src/network/proxy";
+import { effectiveProxy } from "../../../src/network/proxy";
+import { proxyConnectionUrl, splitProxyUserinfo } from "../../../src/utils/url";
 import { AgenticChatSettingTab } from "../../../src/settings";
 
 describe("secret storage migration", () => {
