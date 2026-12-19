@@ -895,7 +895,7 @@ export class ChatView extends ItemView {
   }
 
   private get sessionActivation(): SessionActivationCoordinator {
-    return (this.activationOwner ??= this.createSessionActivationCoordinator());
+    this.activationOwner ??= this.createSessionActivationCoordinator(); return this.activationOwner;
   }
 
   private createSessionActivationCoordinator(): SessionActivationCoordinator {

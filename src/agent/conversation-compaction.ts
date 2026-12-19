@@ -284,7 +284,7 @@ export class AgentConversationCompaction {
     token: number,
     messages: AgentMessage[],
     overheadTokens: number,
-    contextWindow: number,
+    _contextWindow: number,
   ): boolean {
     if (!this.autoBackoff || this.autoBackoff.token !== token) {
       this.autoBackoff = undefined;
@@ -296,7 +296,6 @@ export class AgentConversationCompaction {
       this.autoBackoff = undefined;
       return false;
     }
-    if (contextWindow <= 0) return true;
     return true;
   }
 

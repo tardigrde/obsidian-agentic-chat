@@ -93,7 +93,7 @@ export class ChatActions {
   runDoctor(): Promise<void> { return runDoctor(this.deps.slashCtx()); }
 
   createSessionWorkflow(): SessionWorkflowController {
-    return (this.workflowOwner ??= createSessionWorkflow(this.deps.slashCtx()));
+    this.workflowOwner ??= createSessionWorkflow(this.deps.slashCtx()); return this.workflowOwner;
   }
 
   runSkill(name: string | undefined, extra: string, display?: string): Promise<void> {

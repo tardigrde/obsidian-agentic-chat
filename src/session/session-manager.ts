@@ -517,7 +517,6 @@ export class ObsidianSessionManager {
         this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...cleaned, ...preservedMessages]),
     });
 
-    });
     await this.writeSessionFile(sessionFile, serializeSessionEntries(rebuilt));
     this.writesFor(sessionFile).leaf = parentId;
     this.writesFor(sessionFile).tailEndsWithNewline = true;

@@ -369,6 +369,7 @@ export class ChatTurn {
   }
 
   /** Re-run the last user turn (or the bound failed turn for `messageId`). */
+  // eslint-disable-next-line sonarjs/cognitive-complexity -- retry guard, rewind and continue stay one prompt transaction.
   async retryLast(messageId?: number): Promise<void> {
     const tab = this.deps.activeTab();
     const service = tab.service;
