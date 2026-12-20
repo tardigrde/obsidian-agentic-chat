@@ -65,7 +65,7 @@ describe("post verdict: the hunter's findings file", () => {
         findings: [{ source: "own", file: "src/a.ts", line: 12, claim: "a note", status: "confirmed", blocks: false, command: "npx vitest", output: "1 passed" }],
       },
     });
-    expect(noteText).toContain("NOTE: do not fix here; add to Collected notes");
+    expect(noteText).toContain("NOTE: not a blocker; write it down (issue or local notes), fix it here or in a follow-up PR");
     expect(noteText).not.toContain("BLOCKS:");
   });
 

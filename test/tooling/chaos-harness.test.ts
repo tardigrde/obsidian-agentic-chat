@@ -3,8 +3,8 @@ import { normalizeOpenAICompatibleApiBaseUrl } from "../../src/llm/models";
 import { splitBatchArgs } from "../../scripts/chaos/batch-args";
 import { checkQuestion } from "../../scripts/chaos/check-question";
 import { explorerUserPrompt, loopVerdict, parseExplorerDecision, type Observation } from "../../scripts/chaos/explorer-core";
-import { faultFor, startFaultProxy } from "../../scripts/chaos/fault-proxy";
-import { runVerdict } from "../../scripts/chaos/monkey-core";
+import { faultFor, forwardPath, startFaultProxy } from "../../scripts/chaos/fault-proxy";
+import { monkeyVerdict, runVerdict } from "../../scripts/chaos/monkey-core";
 import { preflightProvider, preflightRequest } from "../../scripts/chaos/preflight";
 
 const chat = (text: string): string => JSON.stringify({ messages: [{ role: "user", content: text }] });
@@ -32,7 +32,30 @@ describe("fault proxy (H9)", () => {
   });
 });
 
+describe("fault proxy base URL query (#676)", () => {
+  it("adds the upstream query to a forwarded request, and lets the request win", () => {
+    expect(forwardPath("/api/v1/chat/completions", "?api-version=2")).toBe("/api/v1/chat/completions?api-version=2");
+    expect(forwardPath("/x?a=1", "?b=2")).toBe("/x?a=1&b=2");
+    expect(forwardPath("/x?b=9", "?b=2")).toBe("/x?b=9");
+    expect(forwardPath("/x", "")).toBe("/x");
+  });
+});
+
+describe("chaos monkey verdict", () => {
+  it("a run of two steps is INCONCLUSIVE, not PASS", () => {
+    expect(monkeyVerdict([{ status: "ok" }, { status: "ok" }], 0)).toBe("INCONCLUSIVE");
+    expect(monkeyVerdict([{ status: "ok" }, { status: "skipped" }, { status: "ok" }, { status: "ok" }], 0)).toBe("PASS");
+    expect(monkeyVerdict([{ status: "ok" }], 1)).toBe("FINDINGS");
+    expect(monkeyVerdict([], 0)).toBe("INCONCLUSIVE");
+  });
+});
+
 describe("provider preflight (H5)", () => {
+  it("matches the responses suffix in any case, as the plugin does (#676)", () => {
+    expect(preflightRequest("https://x.test/v1/Responses", "m").url).toBe("https://x.test/v1/responses");
+    expect(preflightRequest("https://x.test/v1/Chat/Completions", "m").url).toBe("https://x.test/v1/chat/completions");
+  });
+
   it("asks the endpoint the plugin will use", () => {
     expect(preflightRequest("https://x.test/v1/", "m").url).toBe("https://x.test/v1/chat/completions");
     expect(preflightRequest("https://x.test/v1/responses", "m").url).toBe("https://x.test/v1/responses");

@@ -3,6 +3,8 @@ import {
   BUILTIN_CHARTERS,
   SEVERITY_SCALE,
   actionRef,
+  capOptions,
+  textKeys,
   extractJsonObject,
   explorerSystemPrompt,
   explorerUserPrompt,
@@ -307,5 +309,18 @@ describe("explorer loop guard", () => {
     const five = [fail(1), other(2), fail(3), other(4), fail(5), other(6), fail(7), other(8), fail(9)];
     expect(loopVerdict('type "x" into input', five).action).toBe("skip");
     expect(loopVerdict("click Rename", five)).toEqual({ action: "run" });
+  });
+});
+
+describe("explorer text and option helpers (#494)", () => {
+  it("types an emoji as one key, and an empty text as Backspace", () => {
+    expect(textKeys("a😀b")).toEqual(["a", "😀", "b"]);
+    expect(textKeys("")).toEqual(["Backspace"]);
+  });
+
+  it("says how many select options it left out", () => {
+    const many = Array.from({ length: 15 }, (_, index) => `option ${index}`);
+    expect(capOptions(many)).toEqual([...many.slice(0, 12), "(+3 more)"]);
+    expect(capOptions(many.slice(0, 12))).toEqual(many.slice(0, 12));
   });
 });

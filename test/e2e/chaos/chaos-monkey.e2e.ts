@@ -7,6 +7,7 @@ import {
   CHAOS_TARGETS,
   decideStop,
   estimateTokens,
+  monkeyVerdict,
   redactSecrets,
   type ChaosCaps,
   type ChaosPlan,
@@ -1146,13 +1147,7 @@ describe("chaos monkey live driver", function () {
     if (!result) return;
     result.clock.finishedAt = Date.now();
     result.stopReason = stopReason;
-    const executed = result.steps.filter((step) => step.status !== "skipped");
-    result.verdict =
-      executed.length === 0
-        ? "INCONCLUSIVE"
-        : result.findings.length > 0
-          ? "FINDINGS"
-          : "PASS";
+    result.verdict = monkeyVerdict(result.steps, result.findings.length);
 
     if (outDir) {
       await mkdir(outDir, { recursive: true });

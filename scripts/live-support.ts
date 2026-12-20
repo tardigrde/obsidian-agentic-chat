@@ -351,18 +351,30 @@ export async function extractFrames(
   const shotsDir = path.join(outDir, "shots");
   await mkdir(shotsDir, { recursive: true });
 
-  const files: string[] = [];
-  for (const [index, entry] of timeline.entries()) {
+  // A few seeks at a time: each ffmpeg seek is cheap (`-ss` before `-i`), but one per mark in a row is slow.
+  const found = await mapPool(timeline, FRAME_JOBS, async (entry, index) => {
     const name = `${String(index + 1).padStart(2, "0")}-${slug(entry.label)}.png`;
     const target = path.join(shotsDir, name);
-    await run( // NOSONAR:S9382 -- run ffmpeg one frame at a time; parallel seeks contend for CPU.
-      binary,
-      frameArgs(mp4, entry.t, target),
-      { allowFailure: true, quiet: true },
-    );
-    if (existsSync(target)) files.push(path.join("shots", name));
-  }
-  return files;
+    await run(binary, frameArgs(mp4, entry.t, target), { allowFailure: true, quiet: true });
+    return existsSync(target) ? path.join("shots", name) : undefined;
+  });
+  return found.filter((file): file is string => file !== undefined);
+}
+
+const FRAME_JOBS = 3;
+
+/** Run `fn` over the items with at most `limit` at a time; the results keep the order of the items. */
+export async function mapPool<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 /**

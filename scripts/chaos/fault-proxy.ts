@@ -33,6 +33,15 @@ export function faultFor(body: string, flaked: Set<string>): Fault {
   return undefined;
 }
 
+/** The path to forward: the request path plus the upstream base URL's own query (an `?api-version=` or a token), unless the request sets that name. */
+export function forwardPath(requestUrl: string, upstreamSearch: string): string {
+  if (!upstreamSearch) return requestUrl;
+  const [path, query = ""] = requestUrl.split("?", 2);
+  const merged = new URLSearchParams(query);
+  for (const [name, value] of new URLSearchParams(upstreamSearch)) if (!merged.has(name)) merged.set(name, value);
+  return `${path}?${merged.toString()}`;
+}
+
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
 
 /** Returns the base URL to give the plugin instead of `upstream`, and a way to stop. */
@@ -57,7 +66,7 @@ export async function startFaultProxy(upstream: string): Promise<{ baseUrl: stri
       delete headers.referer;
       delete headers["accept-encoding"];
       const forward = transport.request(
-        { hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers },
+        { hostname: target.hostname, port: target.port, path: forwardPath(req.url ?? "/", target.search), method: req.method, headers },
         (reply) => {
           res.writeHead(reply.statusCode ?? 502, { ...reply.headers, ...CORS });
           reply.pipe(res);

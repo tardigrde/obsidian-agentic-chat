@@ -4,6 +4,7 @@ import path from "node:path";
 import { $, browser } from "@wdio/globals";
 import { assertChaosModel, decideStop, redactSecrets, type ChaosPlan } from "../../../scripts/chaos/monkey-core";
 import {
+  textKeys,
   BUILTIN_CHARTERS,
   actionRef,
   explorerSystemPrompt,
@@ -283,7 +284,7 @@ function collectWindow(windowNumber: number, limit: number): RawWindow {
     const options =
       tag === "select"
         ? Array.from((element as HTMLSelectElement).options)
-            .slice(0, 12)
+            .slice(0, 60)
             .map((option) => `${flat(option.text).slice(0, 40)}${option.disabled ? " (disabled)" : ""}`)
         : undefined;
     const checked =
@@ -338,7 +339,7 @@ function collectWindow(windowNumber: number, limit: number): RawWindow {
       approvalOpen: Boolean(document.querySelector('[data-ac="approval"]:not(.is-resolved)')),
       overflowX: Boolean(messagesEl && messagesEl.scrollWidth > messagesEl.clientWidth + 2),
       lastMessages: messages,
-      messageCount: view.querySelectorAll('[data-ac="user-message"], [data-ac="assistant-message"]').length,
+      messageCount: Array.from(view.querySelectorAll<HTMLElement>('[data-ac="user-message"], [data-ac="assistant-message"]')).filter((element) => element.getClientRects().length > 0).length,
       status: flat(view.querySelector<HTMLElement>('[data-ac="status"]')?.innerText),
       rows: Array.from(view.querySelectorAll<HTMLElement>('[data-ac="activity"], [data-ac="step"], [data-ac="subagent-event"], .agentic-chat-chip'))
         .map((row) => flat(row.innerText).slice(0, 160))
@@ -597,7 +598,7 @@ async function perform(
       if (editable === "true") {
         await element.click().catch(() => undefined);
         await browser.keys(["Control", "a"]);
-        await browser.keys(decision.text ? decision.text.split("") : ["Backspace"]);
+        await browser.keys(textKeys(decision.text));
       } else {
         // Focus and select by script, then type real keys. Not setValue: its
         // WebDriver "Element Clear" blurs the field, and a field that commits on
@@ -611,7 +612,7 @@ async function perform(
           return document.activeElement === field;
         }, decision.ref);
         if (!ready) throw new Error(`ref ${decision.ref} could not take focus`);
-        await browser.keys(decision.text ? decision.text.split("") : ["Backspace"]);
+        await browser.keys(textKeys(decision.text));
       }
       if (decision.submit) await browser.keys("Enter");
       await browser.pause(400);

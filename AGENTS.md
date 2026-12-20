@@ -75,7 +75,7 @@ Brackets name the enforcing script or CI check.
    did not write the PR gives the verdict (CI: the bug hunter, or `gh
    workflow run opencode-pr-review.yml -f pr=<n>`; local: `npm run delegate -- review`). A script writes it from
    proven findings, keyed to the diff; the first is final [review check]. A bot PR (Renovate) needs no verdict. At most 3 review rounds;
-   after the third, fix what was confirmed and ask the owner. Fix only findings the verdict labels BLOCKS. Put every NOTE in the collected-notes list of the batch; never fix a NOTE in the same PR.
+   after the third, fix what was confirmed and ask the owner. Fix only findings the verdict labels BLOCKS. A NOTE does not block: record it (issue or notes), fix it here or later.
 9. **Merge.** Default: only after the owner writes "merge"; green checks are
    not permission. An agent may merge on its own when every required check is
    green, the verdict is PASS or PASS+NOTES, and either:
