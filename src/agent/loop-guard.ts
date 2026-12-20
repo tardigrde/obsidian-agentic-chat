@@ -82,7 +82,7 @@ export function toolResultKey(results: readonly ToolResultMessage[]): string {
   return results
     .map(
       (result) =>
-        `${result.isError ? "err" : "ok"}:${hashToolContent(result.content)}`,
+        `${result.isError ? "err" : "ok"}:${hashToolContent(result.content as readonly { type: string; text?: string }[])}`,
     )
     .join("\n");
 }
