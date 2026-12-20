@@ -467,3 +467,43 @@ describe("fetchHttpsViaHttpProxy (tunnel path)", () => {
     }
   });
 });
+
+describe("A09-M27 shared proxy failure label", () => {
+  it("does not label a failed CONNECT as MCP on a non-MCP fetch", async () => {
+    class MockSocket extends EventEmitter {
+      onWrite?: (data: string, socket: MockSocket) => void;
+      write(data: string): void {
+        this.onWrite?.(data, this);
+      }
+      destroy(): void {}
+    }
+    const proxySocket = new MockSocket();
+    proxySocket.onWrite = (data, socket) => {
+      if (data.includes("CONNECT")) {
+        setTimeout(() => socket.emit("data", Buffer.from("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")), 0);
+      }
+    };
+    const holder = window as unknown as { require?: (name: string) => unknown };
+    holder.require = (name: string) => {
+      if (name === "net") {
+        return {
+          connect: () => {
+            setTimeout(() => proxySocket.emit("connect"), 0);
+            return proxySocket;
+          },
+        };
+      }
+      if (name === "tls") return { connect: () => new MockSocket() };
+      throw new Error(`unexpected module ${name}`);
+    };
+    try {
+      const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" });
+      const response = await fetcher({ url: "https://example.com/page" });
+      expect(response.status).toBe(0);
+      expect(response.text).not.toContain("MCP proxy");
+      expect(response.text).toMatch(/proxy/i);
+    } finally {
+      delete holder.require;
+    }
+  });
+});

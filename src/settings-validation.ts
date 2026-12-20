@@ -13,6 +13,7 @@ import { compileGitignorePatternSource } from "./vault/glob-pattern";
 import { maxUserDenyGlobs } from "./vault/file-system-sandbox";
 import { parsePrivateRules } from "./vault/private-rules";
 import { splitUrlUserinfo } from "./utils/url";
+import { isValidHttpHeaderName } from "./mcp/http-headers";
 
 export type Validation = { ok: true } | { ok: false; message: string };
 
@@ -77,6 +78,15 @@ export function validateNoProxy(raw: string): Validation {
     if (!/^[a-z0-9.*:[\]_-]+$/i.test(token)) return fail(`"${shown(token)}" is not a host or domain. Not saved.`);
   }
   return OK;
+}
+
+/** Observability auth header name: empty, or one RFC token header name. */
+export function validateHttpHeaderName(raw: string): Validation {
+  const trimmed = raw.trim();
+  if (!trimmed) return OK;
+  return isValidHttpHeaderName(trimmed)
+    ? OK
+    : fail("Header names may contain only RFC token characters (for example X-OTel-Token). Not saved.");
 }
 
 /** Observability endpoint: empty, or an http(s) URL. */

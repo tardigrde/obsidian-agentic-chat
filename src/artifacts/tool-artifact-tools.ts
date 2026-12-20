@@ -146,14 +146,17 @@ async function searchArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
   if (!query.trim()) throw new Error('artifact: query is required for action "search".');
   const maxMatches = normalizeLimit(params.maxMatches, DEFAULT_SEARCH_MATCHES, MAX_SEARCH_MATCHES);
   const read = await store.readArtifact(id);
-  const matches = findMatches(read.text, query, maxMatches);
+  const matches = findMatches(read.text, query, maxMatches + 1);
+  const truncated = matches.length > maxMatches;
+  const shown = matches.slice(0, maxMatches);
   return untrustedToolResult(
-    truncateToolOutput(formatArtifactSearch(read, query, matches)),
+    truncateToolOutput(formatArtifactSearch(read, query, shown, truncated)),
     {
       action: "search",
       artifactId: read.metadata.id,
       query,
-      matches: matches.length,
+      matches: shown.length,
+      truncated,
       totalChars: read.text.length,
     },
     ARTIFACT_TOOL_NAME,
@@ -167,7 +170,7 @@ async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
   const truncated = read.text.length > limit;
   const payload = formatArtifactExport(read, format, limit);
   return untrustedToolResult(
-    truncateToolOutput(payload, MAX_EXPORT_LIMIT + 2_000),
+    payload,
     {
       action: "export",
       artifactId: read.metadata.id,
@@ -178,6 +181,7 @@ async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
       truncated,
     },
     ARTIFACT_TOOL_NAME,
+    MAX_EXPORT_LIMIT + 2_000,
   );
 }
 
@@ -230,18 +234,20 @@ interface ArtifactMatch {
 }
 
 function findMatches(text: string, query: string, maxMatches: number): ArtifactMatch[] {
-  const needle = query.toLowerCase();
-  if (!needle) return [];
-  const haystack = text.toLowerCase();
+  const needle = query;
+  if (!needle.trim()) return [];
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(escaped, "giu");
   const matches: ArtifactMatch[] = [];
-  let index = haystack.indexOf(needle);
-  while (index !== -1 && matches.length < maxMatches) {
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null && matches.length < maxMatches) {
+    const index = match.index;
     matches.push({
       offset: index,
       line: lineNumberAt(text, index),
-      snippet: snippetAt(text, index, query.length),
+      snippet: snippetAt(text, index, needle.length),
     });
-    index = haystack.indexOf(needle, index + Math.max(needle.length, 1));
+    pattern.lastIndex = index + Math.max(match[0].length, 1);
   }
   return matches;
 }
@@ -262,14 +268,15 @@ function snippetAt(text: string, offset: number, length: number): string {
   return `${prefix}${text.slice(start, end).replace(/\s+/g, " ").trim()}${suffix}`;
 }
 
-function formatArtifactSearch(read: ToolArtifactReadResult, query: string, matches: ArtifactMatch[]): string {
+function formatArtifactSearch(read: ToolArtifactReadResult, query: string, matches: ArtifactMatch[], truncated = false): string {
   const header = [
     ...artifactMetadataLines(read),
     `Query: ${query}`,
   ].join("\n");
   if (matches.length === 0) return `${header}\n\nNo matches.`;
   const rows = matches.map((match, index) => `${index + 1}. offset ${match.offset}, line ${match.line}: ${match.snippet}`);
-  return `${header}\n\n${rows.join("\n")}`;
+  const more = truncated ? "\n\n[Matches truncated; raise maxMatches for more.]" : "";
+  return `${header}\n\n${rows.join("\n")}${more}`;
 }
 
 function formatArtifactList(artifacts: readonly ToolArtifactReadResult["metadata"][], sourceKind: string | undefined): string {

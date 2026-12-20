@@ -46,9 +46,9 @@ export function pathSuggestion(
   for (const entry of app.vault.getAllLoadedFiles()) {
     if (!entry.path || isIgnored(entry.path)) continue;
     const candidate = foldForComparison(entry.path);
-    // Equal after folding is the automatic NFC/NFD case. It either resolved
-    // already or it is ambiguous; never guess between the spellings.
-    if (!candidate || candidate === target) continue;
+    // Equal after folding is a case/accent-only miss or an automatic NFC/NFD
+    // case; the margin rule rejects twins (A08-M31).
+    if (!candidate || entry.path === path) continue;
     scored.push({ path: entry.path, score: bigramDice(target, candidate) });
   }
   scored.sort((left, right) => right.score - left.score);
