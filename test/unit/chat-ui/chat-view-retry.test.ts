@@ -432,4 +432,15 @@ describe("ChatView retry", () => {
 
     expect(userTexts(contexts[1])).toEqual(["hello", "hello"]);
   });
+
+  it("RW-11: a replayed last answer's bound Ask again re-runs the successful turn", async () => {
+    const { streamFn, contexts } = capturingStreamFn();
+    const service = realService(streamFn);
+    await service.sendPrompt("hello");
+    const lastAssistant = service.getMessages().length - 1;
+
+    await retryView(service).retryLast(lastAssistant);
+
+    expect(userTexts(contexts[1])).toEqual(["hello", "hello"]);
+  });
 });
