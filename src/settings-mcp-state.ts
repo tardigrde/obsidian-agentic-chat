@@ -2,6 +2,7 @@ import { hasMcpOAuthAccess } from "./mcp/oauth";
 import {
   mcpServerAuthProblem,
   mcpServerEndpointProblem,
+  type McpAuthType,
   type McpKnownToolSettings,
   type McpServerSettings,
 } from "./mcp/settings";
@@ -65,11 +66,20 @@ export function formatMcpAuthType(server: McpServerSettings): string {
   if (server.authType === "header") {
     return server.authHeaderName && server.authHeaderValue ? `header ${server.authHeaderName}` : "static header incomplete";
   }
-  return hasMcpOAuthAccess(server) ? "OAuth authenticated" : "OAuth not authenticated";
+  if (hasMcpOAuthAccess(server)) return "OAuth authenticated";
+  return server.oauth.accessToken && server.oauth.refreshToken ? "OAuth token expired, will refresh" : "OAuth not authenticated";
 }
 
 export function mcpEndpointProblem(url: string): string {
   return mcpServerEndpointProblem(url);
+}
+
+/** Change the auth type and drop an OAuth challenge from the old setting (OWN-7). */
+export function applyMcpAuthType(server: McpServerSettings, authType: McpAuthType): void {
+  server.authType = authType;
+  if (authType === "bearer") server.authHeaderName = "";
+  server.pendingOAuthChallenge = undefined;
+  server.pendingOAuthResourceUrl = undefined;
 }
 
 export function mcpAuthProblem(server: McpServerSettings): string {
@@ -78,7 +88,10 @@ export function mcpAuthProblem(server: McpServerSettings): string {
 
 export function mcpTestButtonState(server: McpServerSettings): McpTestButtonState {
   const hasPendingOAuth = Boolean(server.pendingOAuthChallenge && server.pendingOAuthResourceUrl);
-  const needsOAuthSignIn = (server.authType === "oauth" && !hasMcpOAuthAccess(server)) || hasPendingOAuth;
+  const canRefresh = Boolean(server.oauth.accessToken && server.oauth.refreshToken);
+  const needsOAuthSignIn =
+    (server.authType === "oauth" && !hasMcpOAuthAccess(server) && !canRefresh) ||
+    (server.authType === "none" && hasPendingOAuth);
   const problem = mcpEndpointProblem(server.url) || (needsOAuthSignIn ? "" : mcpAuthProblem(server));
   return {
     label: needsOAuthSignIn ? "Authenticate & test" : "Test connection",

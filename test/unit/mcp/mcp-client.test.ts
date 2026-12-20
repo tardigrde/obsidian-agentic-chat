@@ -1176,6 +1176,54 @@ describe("McpHttpClient OAuth detection without a challenge header (U7 #11)", ()
     await expect(client.listTools()).rejects.toThrow(/HTTP 401/);
     expect(urls.some((url) => url.includes("/.well-known/"))).toBe(false);
   });
+
+  it("OWN-7: a header or bearer 401 with resource_metadata is a token problem, not an OAuth flow", async () => {
+    for (const authType of ["header", "bearer"] as const) {
+      const target = server({ authType, authHeaderName: authType === "header" ? "Authorization" : "", authHeaderValue: "token" });
+      const client = new McpHttpClient({
+        server: target,
+        fetcher: queuedFetcher([{
+          status: 401,
+          text: "",
+          headers: { "www-authenticate": 'Bearer resource_metadata="https://auth.example.com/.well-known/oauth-protected-resource"' },
+        }]),
+      });
+      await expect(client.listTools()).rejects.toThrow(/rejected the (auth header|bearer token).*HTTP 401/i);
+      expect(target.pendingOAuthResourceUrl).toBe("https://auth.example.com/.well-known/oauth-protected-resource");
+    }
+  });
+});
+
+describe("A11-M28 proactive refresh fallback", () => {
+  it("sends the request with the still-valid token when refresh throws", async () => {
+    const target = createMcpServerSettings({
+      id: "oauth_mcp",
+      name: "OAuth MCP",
+      url: "https://oauth-mcp.example.com/mcp",
+      authType: "oauth",
+    });
+    target.oauth.clientId = "client-1";
+    target.oauth.tokenEndpoint = "https://auth.example.com/token";
+    target.oauth.refreshToken = "refresh-old";
+    target.oauth.accessToken = "access-old";
+    target.oauth.expiresAt = Date.now() + 30_000;
+    const seenAuth: Array<string | undefined> = [];
+    const fetcher: WebFetcher = async (request) => {
+      if (request.url === "https://auth.example.com/token") return { status: 200, text: "<html>bad gateway</html>", headers: {} };
+      const body = JSON.parse(request.body ?? "{}") as { id?: number; method?: string };
+      const id = body.id ?? 0;
+      if (body.method === "initialize") return jsonRpc(id, { protocolVersion: "2025-11-25" }, { "mcp-session-id": "s1" });
+      if (body.method === "notifications/initialized") return { status: 202, text: "", headers: {} };
+      if (body.method === "tools/call") {
+        seenAuth.push(request.headers?.Authorization);
+        return jsonRpc(id, { content: [{ type: "text", text: "ok" }] });
+      }
+      return jsonRpc(id, {});
+    };
+    const client = new McpHttpClient({ server: target, fetcher });
+    await expect(client.callTool("ping", {})).resolves.toMatchObject({ content: [{ type: "text", text: "ok" }] });
+    expect(seenAuth).toContain("Bearer access-old");
+  });
 });
 
 describe("shared handshake", () => {

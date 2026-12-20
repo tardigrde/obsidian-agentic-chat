@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { App, SettingControl } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
 import { normalizeWrite } from "../../../src/settings-engine";
-import { PROVIDERS, DEFAULT_SETTINGS, settingsField } from "../../../src/settings-schema";
+import { PROVIDERS, DEFAULT_SETTINGS, mergeSettings, settingsField } from "../../../src/settings-schema";
+import { deprecationsInUse, resetDeprecationsInUse } from "../../../src/deprecations";
 
 type Settings = typeof DEFAULT_SETTINGS;
 
@@ -194,6 +195,28 @@ describe("setControlValue normalization (#286)", () => {
     await tab.setControlValue("notAKey", "x");
     expect(settings.approval.perTool).toEqual({});
     expect(settings).not.toHaveProperty("notAKey");
+  });
+
+  it("A12-M31: a retired mcp.servers key records its deprecation for /doctor", () => {
+    resetDeprecationsInUse();
+    mergeSettings({ mcp: { servers: [{ name: "Old", url: "https://old.example/mcp", source: "user" }] } } as never);
+    expect(deprecationsInUse().map((entry) => entry.id)).toContain("settings-retired-keys");
+    resetDeprecationsInUse();
+  });
+
+  it("A12-M17: observability auth header name refuses invalid names and keeps the old value", () => {
+    const field = settingsField("observability.authHeaderName")!;
+    expect(normalizeWrite(field, "X-API Key", "Authorization")).toBe("Authorization");
+    expect(normalizeWrite(field, "Authorization: Bearer abc", "Authorization")).toBe("Authorization");
+    expect(normalizeWrite(field, "X-Api-Key", "Authorization")).toBe("X-Api-Key");
+  });
+
+  it("A09-M30: SearXNG URL needs a scheme", () => {
+    const field = settingsField("web.searxngUrl")!;
+    if (field.kind !== "text") throw new Error("expected text field");
+    expect(field.validate?.("searx.example.com", {})).toMatchObject({ ok: false });
+    expect(field.validate?.("https://searx.example.com", {})).toMatchObject({ ok: true });
+    expect(field.validate?.("", {})).toMatchObject({ ok: true });
   });
 
   it("keeps the empty base URL fallback", async () => {

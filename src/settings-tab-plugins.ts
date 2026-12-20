@@ -190,7 +190,7 @@ export function pluginRowDefinition(
     if (plugin.builtin) return;
     new ButtonComponent(controls)
       .setButtonText("Open folder")
-      .onClick(() => openInVault(host, plugin.rootPath));
+      .onClick(() => void openInVault(host, plugin.rootPath));
     new ButtonComponent(controls)
       .setButtonText("Remove")
       .setDestructive()
@@ -258,13 +258,19 @@ export function openInstallModal(host: SettingsTabHost): void {
   }).open();
 }
 
-export function openInVault(host: SettingsTabHost, path: string): void {
+export async function openInVault(host: SettingsTabHost, path: string): Promise<void> {
   const entry = host.app.vault.getAbstractFileByPath(path);
+  const vault = host.app.vault as unknown as { open?: (path: string) => Promise<void> };
   if (!entry) {
+    // The vault tree can lag behind the adapter for dot-folder packages (A11-M37).
+    const exists = await host.app.vault.adapter.exists(path).catch(() => false);
+    if (exists) {
+      if (vault.open) void vault.open(`/${path}`);
+      return;
+    }
     showErrorNotice(`Agentic Chat: ${path} no longer exists.`);
     return;
   }
-  const vault = host.app.vault as unknown as { open?: (path: string) => Promise<void> };
   if (entry instanceof TFolder) {
     // WorkspaceLeaf.openFile only accepts files; folders get revealed in
     // the File Explorer view when one exists.

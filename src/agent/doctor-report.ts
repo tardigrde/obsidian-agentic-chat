@@ -51,7 +51,7 @@ export interface DoctorInput {
   hasApiKey: boolean;
   builtinSkillNames: readonly string[];
   /** Legacy paths this load used (src/deprecations.ts); the next major removes them. */
-  deprecations?: ReadonlyArray<{ what: string; replacement?: string; removeIn: string }>;
+  deprecations?: ReadonlyArray<{ id?: string; what: string; replacement?: string; removeIn: string }>;
   /** What is known about the active model and who said it (gateway probe, catalog, settings). */
   capabilities?: ModelCapabilities;
   now?: number;
@@ -74,7 +74,8 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   if (!d.model.trim()) {
     problems.push({ code: "no_model", severity: "error", text: `No model is selected for ${d.provider}.`, fix: "Settings → Models: choose a model." });
   }
-  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === "failed");
+  // A disabled plugin is not used, so its failed load is not a problem (PR746-N4).
+  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === "failed" && plugin.enabled !== false);
   for (const plugin of failedPlugins) {
     problems.push({
       code: "plugin_failed",
@@ -109,6 +110,15 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
       severity: "warn",
       text: `MCP server "${server.serverName}" fails: ${server.error ?? "unknown error"}.`,
       fix: server.authType === "oauth" ? "Settings → MCP: sign in again." : "Settings → MCP: check the URL and the key, then Test.",
+    });
+  }
+  // An enabled server that connects but exposes no tools is not "ok" (OWN-8).
+  for (const server of d.resources.mcpServers.filter((entry) => entry.status === "ok" && entry.toolCount === 0)) {
+    problems.push({
+      code: "mcp_no_tools",
+      severity: "warn",
+      text: `MCP server "${server.serverName}" is connected but exposes no tools.`,
+      fix: "Settings → MCP: Test connection; check its auth and URL.",
     });
   }
   if (d.state.lastError) {
@@ -156,19 +166,25 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     .filter((plugin) => plugin.enabled && !plugin.builtin)
     .flatMap((plugin) => plugin.skills.map((skill) => ({ plugin: plugin.name, skill: skill.name })))
     .filter((entry) => input.builtinSkillNames.includes(entry.skill));
+  const leftoverNotes = input.plugins.filter((plugin) => plugin.builtin).flatMap((plugin) => plugin.reports.map((report) => `ℹ️ ${report.message}`));
   const notes = [
     // A leftover vault folder the builtins row ignores (#498).
-    ...input.plugins.filter((plugin) => plugin.builtin).flatMap((plugin) => plugin.reports.map((report) => `ℹ️ ${report.message}`)),
+    ...leftoverNotes,
     ...overridden.map((entry) => `ℹ️ The vault skill "${entry.skill}" (plugin ${entry.plugin}) overrides the built-in one.`),
-    ...(input.deprecations ?? []).map((entry) => {
-      const use = entry.replacement ? " Use " + entry.replacement + "." : "";
-      return `ℹ️ Deprecated, removed in ${entry.removeIn}: ${entry.what}.${use}`;
-    }),
+    // The leftover report already names the folder: do not repeat it as a deprecation line (OWN-9).
+    ...(input.deprecations ?? [])
+      .filter((entry) => !(leftoverNotes.length > 0 && entry.id === "plugins-legacy-builtins-folder"))
+      .map((entry) => {
+        const use = entry.replacement ? " Use " + entry.replacement + "." : "";
+        return `ℹ️ Deprecated, removed in ${entry.removeIn}: ${entry.what}.${use}`;
+      }),
   ];
 
   const okPlugins = input.plugins.length - failedPlugins.length;
   const mcp = d.resources.mcpServers;
-  const mcpFailed = mcp.filter((server) => server.status === "error").length;
+  const mcpFailing = (server: (typeof mcp)[number]) =>
+    server.status === "error" || (server.status === "ok" && server.toolCount === 0);
+  const mcpFailed = mcp.filter(mcpFailing).length;
   const sections: DoctorSection[] = [
     {
       title: "Session and cost",
@@ -278,9 +294,9 @@ export function doctorDiagnosticsSummary(report: DoctorReport, input: DoctorInpu
     problems: report.problems.map((problem) => problem.code),
     counts: {
       plugins: input.plugins.length,
-      pluginsFailed: input.plugins.filter((plugin) => plugin.auditStatus === "failed").length,
+      pluginsFailed: input.plugins.filter((plugin) => plugin.auditStatus === "failed" && plugin.enabled !== false).length,
       mcp: d.resources.mcpServers.length,
-      mcpFailed: d.resources.mcpServers.filter((server) => server.status === "error").length,
+      mcpFailed: d.resources.mcpServers.filter((server) => server.status === "error" || (server.status === "ok" && server.toolCount === 0)).length,
       tools: d.tools.length,
       skills: d.resources.skillCount,
       messages: d.session.messageCount,
