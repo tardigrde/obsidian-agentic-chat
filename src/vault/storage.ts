@@ -1,5 +1,6 @@
 import { TFile, TFolder, type App, type DataAdapter } from "obsidian";
 import { getParentPath } from "./path";
+import { findVaultEntry } from "./path-lookup";
 
 /**
  * The one place that creates folders and replaces files on the vault's disk.
@@ -125,17 +126,36 @@ export async function isFolderOnDisk(app: App, path: string): Promise<boolean> {
  * Losing a creation race to an external sync is absorbed only when the folder
  * really landed: a file at that path is a real conflict and still throws.
  */
-export async function ensureVaultFolder(app: App, folderPath: string): Promise<void> {
-  for (const current of folderSegments(folderPath)) {
-    if (app.vault.getAbstractFileByPath(current) instanceof TFile) throw new Error(fileNotFolder(folderPath, current));
-    if (await isFolderOnDisk(app, current)) continue;
+async function resolveVaultFolder(app: App, folderPath: string): Promise<string> {
+  let canonical = "";
+  for (const segment of folderPath.split("/").filter(Boolean)) {
+    const current = canonical ? `${canonical}/${segment}` : segment;
+    const existing = findVaultEntry(app, current);
+    if (existing instanceof TFile) throw new Error(fileNotFolder(folderPath, current));
+    if (existing) {
+      canonical = existing.path;
+      continue;
+    }
+    if (await isFolderOnDisk(app, current)) {
+      canonical = current;
+      continue;
+    }
     try {
       await app.vault.createFolder(current);
+      canonical = current;
     } catch (error) {
-      if (isFolderCollision(error) && (await isFolderOnDisk(app, current))) continue;
+      if (isFolderCollision(error) && (await isFolderOnDisk(app, current))) {
+        canonical = current;
+        continue;
+      }
       throw error;
     }
   }
+  return canonical;
+}
+
+export async function ensureVaultFolder(app: App, folderPath: string): Promise<void> {
+  await resolveVaultFolder(app, folderPath);
 }
 
 /** The one text for a folder path that runs through a file; the folder helper and the prechecks use it. */
@@ -155,13 +175,19 @@ export function parentFileInTheWay(app: App, filePath: string): string | null {
   return null;
 }
 
-/** Create every missing parent folder of the vault file at `filePath`. */
-export async function ensureVaultParentFolder(app: App, filePath: string): Promise<void> {
-  await ensureVaultFolder(app, getParentPath(filePath));
+/** Create every missing parent folder of the vault file at `filePath`; returns the canonical parent path. */
+export async function ensureVaultParentFolder(app: App, filePath: string): Promise<string> {
+  return resolveVaultFolder(app, getParentPath(filePath));
+}
+
+/** The file's own name under its canonical parent folder (NFC healing for existing folders, A08-M32). */
+export function pathUnderParent(parent: string, filePath: string): string {
+  const name = filePath.slice(filePath.lastIndexOf("/") + 1);
+  return parent ? `${parent}/${name}` : name;
 }
 
 /** Create a whole file through the vault API, with its parent folders. */
 export async function writeVaultFile(app: App, path: string, content: string): Promise<TFile> {
-  await ensureVaultParentFolder(app, path);
-  return app.vault.create(path, content);
+  const parent = await ensureVaultParentFolder(app, path);
+  return app.vault.create(pathUnderParent(parent, path), content);
 }

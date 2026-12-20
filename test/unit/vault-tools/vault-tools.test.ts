@@ -558,6 +558,14 @@ describe("search", () => {
     expect(text).not.toContain("Papers/notes.pdf.md");
   });
 
+  it("A08-M37: content search names the extensions it covers", async () => {
+    const app = makeApp({ files: { "Board.canvas": { content: "needle" }, "a.md": { content: "" } } });
+    const { text } = await run(getTool(app, "search"), { query: "needle", kind: "content" });
+    expect(text).toContain("No matches.");
+    expect(text).toContain("Content search covers only:");
+    expect(text).toContain(".md");
+  });
+
   it("A08-M39: a search path that does not exist says Folder not found, not No matches", async () => {
     const app = makeApp({ files: { "Projects/Note.md": { content: "needle" } } });
     const tool = getTool(app, "search");

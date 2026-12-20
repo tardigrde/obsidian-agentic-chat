@@ -1,5 +1,6 @@
 import {
   Setting,
+  type ButtonComponent,
   type SettingControl,
   type SettingDefinitionControl,
   type SettingDefinitionItem,
@@ -97,28 +98,31 @@ export function boundedNumberRow(options: {
       text.inputEl.max = String(max);
       text.inputEl.step = decimals ? "any" : "1";
       text.setValue(String(options.get()));
-      text.inputEl.addEventListener("change", () => {
+      const apply = (rewrite: boolean): void => {
         const raw = text.getValue().trim();
         const parsed = Number(raw);
         if (raw === "" && options.emptyValue !== undefined) {
-          text.setValue(String(options.emptyValue));
+          if (rewrite) text.setValue(String(options.emptyValue));
           note.setText("");
           void options.set(options.emptyValue);
           return;
         }
         if (raw === "" || !Number.isFinite(parsed)) {
-          text.setValue(String(options.get()));
+          if (rewrite) text.setValue(String(options.get()));
           note.setText(`Enter ${decimals ? "a number" : "a whole number"} from ${range}.`);
           return;
         }
         const next = Math.min(max, Math.max(min, decimals ? parsed : Math.round(parsed)));
-        text.setValue(String(next));
+        if (rewrite) text.setValue(String(next));
         const saved = fmt(next);
         if (next === parsed) note.setText("");
         else if (parsed < min || parsed > max) note.setText(`${raw} is outside ${range}. Saved ${saved}.`);
         else note.setText(`Whole numbers only. Saved ${saved}.`);
         void options.set(next);
-      });
+      };
+      // Input saves too, so closing the settings without a blur keeps the value (CH-140-4).
+      text.inputEl.addEventListener("input", () => apply(false));
+      text.inputEl.addEventListener("change", () => apply(true));
     });
   });
 }
@@ -171,9 +175,14 @@ export function validatedTextRow(options: {
 }): SettingDefinitionRender {
   const saveOnInput = options.commitOn !== "change";
   return row(options.name, (setting) => {
+    if (options.multiline) (setting as { settingEl?: HTMLElement }).settingEl?.addClass("agentic-chat-setting-multiline");
     setting.setDesc(options.desc);
     const note = setting.descEl.createDiv({ cls: "agentic-chat-settings-note" });
     const wire = (text: TextComponent | TextAreaComponent): void => {
+      // Code-like values must not be capitalized or autocorrected by a phone keyboard (A12-M26).
+      text.inputEl.setAttribute("autocapitalize", "off");
+      text.inputEl.setAttribute("autocorrect", "off");
+      text.inputEl.setAttribute("spellcheck", "false");
       if (options.placeholder) text.setPlaceholder(options.placeholder);
       if (options.cls) text.inputEl.addClass(options.cls);
       if (options.rows && "rows" in text.inputEl) text.inputEl.rows = options.rows;
@@ -337,11 +346,19 @@ export function secretInputDef(options: {
   /** Called on blur or Enter after a value was set: for a field whose status redraws the tab (A11-M17). */
   onCommit?: () => void;
 }, redraw: () => void): SettingDefinitionRender {
+  const STORED = "A value is stored with Obsidian secret storage. Enter a new value to replace it.";
+  const EMPTY = "No value is stored yet.";
   return row(options.name, (setting) => {
-    const status = options.hasValue()
-      ? "A value is stored with Obsidian secret storage. Enter a new value to replace it."
-      : "No value is stored yet.";
-    setting.setDesc(`${options.desc} ${status}`).addText((text) => {
+    let textRef: TextComponent | undefined;
+    let forgetButton: ButtonComponent | undefined;
+    const syncStoredState = (): void => {
+      const stored = options.hasValue();
+      setting.setDesc(`${options.desc} ${stored ? STORED : EMPTY}`);
+      textRef?.setPlaceholder(stored ? "••••••••" : options.placeholder);
+      forgetButton?.setDisabled(!stored);
+    };
+    setting.setDesc(`${options.desc} ${options.hasValue() ? STORED : EMPTY}`).addText((text) => {
+      textRef = text;
       text.inputEl.type = "password";
       // A stored secret must not look like an empty field. The dots are a
       // placeholder only: the value never enters the input.
@@ -352,32 +369,65 @@ export function secretInputDef(options: {
           const trimmed = value.trim();
           if (!trimmed) return;
           // Marked before the save: a blur during the save still commits, after it ends.
+          const current = ++version;
           set = true;
           saving = options.onSet(trimmed);
           await saving;
+          if (current === version) syncStoredState();
         });
       // Each keystroke saves, so closing the settings keeps the value; a redraw
       // per keystroke would drop the focus, so it waits for blur or Enter.
       let set = false;
+      let version = 0;
       let saving: Promise<void> = Promise.resolve();
       text.inputEl.addEventListener("change", () => {
         if (!set) return;
         set = false;
-        // Only a save that worked commits: a refused save must not redraw as stored.
-        void saving.then(() => options.onCommit?.(), () => undefined);
+        const committing = version;
+        // Only the latest save commits, and only if the user has not retyped since (PR746-N3).
+        void saving.then(() => {
+          if (version === committing && !set) options.onCommit?.();
+        }, () => undefined);
       });
     });
-    setting.addButton((button) =>
-      button
+    setting.addButton((button) => {
+      forgetButton = button;
+      return button
         .setButtonText("Forget")
         .setDisabled(!options.hasValue())
         .onClick(async () => {
           button.setDisabled(true);
           await options.onForget();
           redraw();
-        }),
-    );
+        });
+    });
   });
+}
+
+/** Save on each change; commit on blur only after the latest save succeeded and nothing changed since. */
+export function guardedFieldCommit(options: {
+  save: (value: string) => Promise<void>;
+  onCommit: () => void;
+}): { onChange: (value: string) => Promise<void>; onBlur: () => void } {
+  let version = 0;
+  let dirty = false;
+  let saving: Promise<void> = Promise.resolve();
+  return {
+    async onChange(value: string): Promise<void> {
+      version += 1;
+      dirty = true;
+      saving = options.save(value);
+      await saving;
+    },
+    onBlur(): void {
+      if (!dirty) return;
+      dirty = false;
+      const committing = version;
+      void saving.then(() => {
+        if (version === committing && !dirty) options.onCommit();
+      }, () => undefined);
+    },
+  };
 }
 
 export async function copyToClipboard(value: string): Promise<boolean> {

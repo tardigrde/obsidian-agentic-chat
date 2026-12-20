@@ -22,9 +22,10 @@ export function untrustedToolResult<TDetails = Record<string, unknown>>(
   text: string,
   details: TDetails = {} as TDetails,
   toolName?: string,
+  maxChars?: number,
 ): AgentToolResult<TDetails> {
   return {
-    content: [textContent(wrapToolOutputTruncated(text, toolName))],
+    content: [textContent(wrapToolOutputTruncated(text, toolName, maxChars))],
     details,
   };
 }

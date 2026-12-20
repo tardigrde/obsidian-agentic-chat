@@ -31,7 +31,7 @@ function storeWith(text: string): ToolArtifactStoreLike {
 }
 
 describe("M24 cross-tab artifact index", () => {
-  it.fails("A08-M24: sees a peer store's artifact in list and dedupe after this store loaded its index", async () => {
+  it("A08-M24: sees a peer store's artifact in list and dedupe after this store loaded its index", async () => {
     const adapter = new MemoryAdapter();
     const peer = new ToolArtifactStore(adapter.asDataAdapter(), DIR);
     const mine = new ToolArtifactStore(adapter.asDataAdapter(), DIR);
@@ -92,7 +92,7 @@ describe("M15 broken stored artifact", () => {
 });
 
 describe("M30 artifact search offsets", () => {
-  it.fails("A08-M30: reports offsets in the original text after İ characters", async () => {
+  it("A08-M30: reports offsets in the original text after İ characters", async () => {
     const tool = createArtifactTool(storeWith("İx İ target rest"));
     if (!tool) throw new Error("artifact tool missing");
 
@@ -104,8 +104,20 @@ describe("M30 artifact search offsets", () => {
   });
 });
 
+describe("A08-M38 artifact search cap", () => {
+  it("marks the result as truncated when matches remain past the cap", async () => {
+    const body = Array.from({ length: 25 }, () => "term").join(" ");
+    const tool = createArtifactTool(storeWith(body));
+    if (!tool) throw new Error("artifact tool missing");
+    const result = await tool.execute("call-1", { action: "search", id: "artifact-1", query: "term" });
+    const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+    expect(text).toMatch(/Matches truncated|raise maxMatches/i);
+    expect(result.details).toMatchObject({ truncated: true });
+  });
+});
+
 describe("M33 artifact export over the wrapper budget", () => {
-  it.fails("A08-M33: returns the full requested JSON export, not a mid-string cut", async () => {
+  it("A08-M33: returns the full requested JSON export, not a mid-string cut", async () => {
     const body = "a".repeat(60_000);
     const tool = createArtifactTool(storeWith(body));
     if (!tool) throw new Error("artifact tool missing");

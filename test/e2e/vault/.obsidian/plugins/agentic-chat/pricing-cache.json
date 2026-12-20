@@ -1,0 +1,20 @@
+{
+  "version": 5,
+  "fetchedAt": 1893456000000,
+  "models": {
+    "deepseek/deepseek-v4.1-flash": {
+      "id": "deepseek/deepseek-v4.1-flash",
+      "n": "DeepSeek V4.1 Flash",
+      "c": 128000,
+      "m": 65536,
+      "pi": 0.1,
+      "po": 0.4,
+      "pr": 0.01,
+      "pw": 0,
+      "t": 1,
+      "re": 1,
+      "tlm": null,
+      "im": 1
+    }
+  }
+}
