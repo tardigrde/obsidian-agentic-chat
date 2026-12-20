@@ -2931,7 +2931,7 @@
     "bug": "a folder cycle in adapter.list makes a recursive delete loop forever (SON-3).",
     "path": "src/vault/delete-guard.ts",
     "old": "      const clean = trim(child);\n      if (!clean || visited.has(clean)) continue;\n      visited.add(clean);\n      pending.push(clean);",
-    "new": "      pending.push(trim(child));"
+    "new": "      const clean = trim(child);\n      if (!clean) continue;\n      if (visited.has(clean)) throw new Error(\"folder cycle\");\n      visited.add(clean);\n      pending.push(clean);"
   },
   {
     "id": "P4-own4-rename-folder",
