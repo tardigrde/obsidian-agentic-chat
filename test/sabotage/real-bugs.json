@@ -3047,7 +3047,7 @@
     "fix": "ba9322b3 (#751)",
     "bug": "the observability auth header name accepts invalid header names (A12-M17).",
     "path": "src/settings-spec.ts",
-    "old": "    authHeaderName: { kind: \"text\", default: \"\", validate: validateHttpHeaderName, onInvalid: \"keep\" },",
+    "old": "    authHeaderName: { kind: \"text\", default: \"\", validate: validateHttpHeaderName, onInvalid: \"keep\", label: \"Auth header name\" },",
     "new": "    authHeaderName: { kind: \"text\", default: \"\" },"
   },
   {
@@ -3056,7 +3056,7 @@
     "fix": "ba9322b3 (#751)",
     "bug": "the SearXNG URL field accepts a scheme-less host (A09-M30).",
     "path": "src/settings-spec.ts",
-    "old": "    searxngUrl: { kind: \"text\", default: \"\", validate: validateHttpEndpoint, onInvalid: \"keep\" },",
+    "old": "    searxngUrl: { kind: \"text\", default: \"\", validate: validateHttpEndpoint, onInvalid: \"keep\", label: \"SearXNG instance URL\" },",
     "new": "    searxngUrl: { kind: \"text\", default: \"\" },"
   },
   {

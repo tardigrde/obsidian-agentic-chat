@@ -175,6 +175,7 @@ export function validatedTextRow(options: {
 }): SettingDefinitionRender {
   const saveOnInput = options.commitOn !== "change";
   return row(options.name, (setting) => {
+    if (options.multiline) (setting as { settingEl?: HTMLElement }).settingEl?.addClass("agentic-chat-setting-multiline");
     setting.setDesc(options.desc);
     const note = setting.descEl.createDiv({ cls: "agentic-chat-settings-note" });
     const wire = (text: TextComponent | TextAreaComponent): void => {

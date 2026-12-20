@@ -2644,11 +2644,11 @@ body.is-mobile,
 
 /* A multi-line setting row (Ignored paths, tool globs) gets the full row width
    instead of a narrow control column beside the description (OWN-5). */
-.setting-item:has(textarea.agentic-chat-system-prompt) {
+.agentic-chat-setting-multiline {
   flex-wrap: wrap;
 }
 
-.setting-item:has(textarea.agentic-chat-system-prompt) .setting-item-control {
+.agentic-chat-setting-multiline .setting-item-control {
   flex: 1 1 100%;
   width: 100%;
 }
