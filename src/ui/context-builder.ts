@@ -3,7 +3,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import { isInstructionFilePath } from "../agent/instructions";
 import { buildAttachmentSection } from "./attachments";
 import { buildActiveNotePointer, MAX_OPEN_NOTES } from "./active-note";
-import { attachmentDisplayPath, parseVaultAttachmentRef, type VaultAttachmentRef } from "./attachment-ref";
+import { attachmentDisplayPath, parseAttachmentFragment, parseVaultAttachmentRef, type VaultAttachmentRef } from "./attachment-ref";
 import { FOLDER_PREFIX } from "./autocomplete";
 import { isTextContextAttachment, textContextSection, type ContextAttachment } from "./context-attachments";
 import { arrayBufferToBase64, imageMimeType, isImagePath } from "./image-attachments";
@@ -85,7 +85,7 @@ export async function loadImageAttachments(options: ImageAttachmentOptions): Pro
 async function loadAttachmentSection(options: PromptContextOptions, entry: string): Promise<string> {
   // A real file whose name contains # or ^ is that file, not a note with a subref.
   const named = findVaultFile(options.app, entry);
-  const ref: VaultAttachmentRef = named ? { path: named.path, fragment: null } : parseVaultAttachmentRef(entry);
+  const ref: VaultAttachmentRef = named ? { path: named.path, fragment: null } : resolveAttachmentRef(options, entry);
   const displayPath = attachmentDisplayPath(ref);
   if (options.isPathIgnored(ref.path)) {
     return buildAttachmentSection({ path: displayPath, full: null, restricted: true });
@@ -113,6 +113,18 @@ async function loadAttachmentSection(options: PromptContextOptions, entry: strin
     return `Note "${displayPath}" is attached by reference (the ${ref.fragment.type} was not found). Use the read tool to open "${ref.path}".`;
   }
   return buildAttachmentSection({ path: displayPath, full });
+}
+
+/** Resolve a note path that may itself contain # or ^ plus a trailing heading/block ref (PR746-N8). */
+function resolveAttachmentRef(options: PromptContextOptions, entry: string): VaultAttachmentRef {
+  for (let index = 1; index < entry.length; index += 1) {
+    const delimiter = entry[index];
+    if (delimiter !== "#" && delimiter !== "^") continue;
+    const prefix = entry.slice(0, index);
+    if (!findVaultFile(options.app, prefix)) continue;
+    return { path: prefix, fragment: parseAttachmentFragment(entry.slice(index)) };
+  }
+  return parseVaultAttachmentRef(entry);
 }
 
 /** The pointer for the active note: its path, the selection, and the other open notes. */
