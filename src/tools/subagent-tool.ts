@@ -1,5 +1,5 @@
 import { type Agent, type AgentEvent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { childEndedEarlyError, lastAssistantText } from "./subagent-cut-off";
+import { childEndedEarlyError, followUpNote, lastAssistantText } from "./subagent-cut-off";
 export { lastAssistantText };
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
@@ -489,10 +489,7 @@ async function runInBackground(deps: SubagentToolDeps, registry: SubagentRegistr
       : status.status === "aborted"
         ? `Subagent "${run.agent}" was stopped before it finished. Do not start the same task again unless the user asks.`
         : modelText ?? status.summary ?? "(no output)";
-  const followUp =
-    status.status === "aborted"
-      ? ""
-      : `${status.sourcesCut ? `\n\n[This subagent read more files than are listed: only the first ${MAX_CHILD_SOURCES} are cited as sources.]` : ""}\n\n[To follow up with this subagent, call subagent with {action: "continue", id: "${run.childId}", task}.]`;
+  const followUp = followUpNote(status, run.childId, MAX_CHILD_SOURCES);
   const report: SubagentReport = {
     childId: run.childId,
     agent: run.agent,

@@ -217,20 +217,22 @@ export class ChatTurn {
    * The step of a resend that cannot be undone, so it runs after everything that can
    * still stop the send (A01-M6b). Resolves with the rewound session token.
    */
-  private async rewindForResend(tab: ChatTab, index: number): Promise<number | null> {
+  private async rewindForResend(tab: ChatTab, preparedToken: number, rewind?: { index: number; done: boolean }): Promise<number | null> {
+    if (!rewind) return preparedToken;
     const service = tab.service;
     const blocked = service.promptBlockReason();
     if (blocked) {
       this.deps.renderErrorMessage(blocked);
       return null;
     }
-    const nextToken = await service.truncateMessages(index);
+    const nextToken = await service.truncateMessages(rewind.index);
     // A tab switch or session change during the rewind must not send the edit into another conversation (A01-M6c).
     if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {
       service.reportSessionChanged(); this.deps.showServiceError(); return null;
     }
     if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());
     this.deps.clearEmptyState();
+    rewind.done = true;
     return nextToken;
   }
 
@@ -270,7 +272,7 @@ export class ChatTurn {
       attachments: staged.attachments,
       activeNotePath: staged.autoPath,
       isPathIgnored: (path) => service.isPathIgnored(path),
-      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages().slice(0, keepMessages), service.queuedUserTexts()),
+      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages().slice(0, keepMessages ?? Number.MAX_SAFE_INTEGER), service.queuedUserTexts()),
     });
     if (!stillBound()) return null;
     const prompt = assemblePrompt(context, text);
@@ -314,13 +316,8 @@ export class ChatTurn {
       if (!prepared) return;
       // A Stop pressed while this was preparing cancels it: the text goes back to the composer.
       if (prep.stops !== stopsBefore) return;
-      let { sessionToken } = prepared;
-      if (options.rewind) {
-        const rewound = await this.rewindForResend(tab, options.rewind.index);
-        if (rewound === null) return;
-        options.rewind.done = true;
-        sessionToken = rewound;
-      }
+      const sessionToken = await this.rewindForResend(tab, prepared.sessionToken, options.rewind);
+      if (sessionToken === null) return;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (waitingReports = 0): void => {
         // From here the service's own in-flight flag guards the next send.
