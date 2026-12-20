@@ -17,6 +17,15 @@ describe("openVaultPath", () => {
     openVaultPath(fake.app, "Notes/Plan.md#Steps");
     openVaultPath(fake.app, "Plan.md"); // basename, through the metadata cache
     expect(fake.workspace.opened).toEqual(["Notes/Plan.md", "Notes/Plan.md#Steps", "Notes/Plan.md"]);
+    expect(fake.workspace.leafRequests).toEqual([false, false, false]);
+  });
+
+  it("PR745-N10: opens a note in a new leaf only when newLeaf is true", async () => {
+    const fake = fakeApp();
+    await seedFile(fake, "Notes/Plan.md");
+    openVaultPath(fake.app, "Notes/Plan.md", true);
+    openVaultPath(fake.app, "Notes/Plan.md", false);
+    expect(fake.workspace.leafRequests).toEqual([true, false]);
   });
 
   it("opens an existing extensionless file and other extensions as-is, without creating a .md copy", async () => {

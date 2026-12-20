@@ -134,6 +134,8 @@ type RawWindow = {
   hidden: number;
   errors: string[];
   chat?: ChatState;
+  mcpRows: string[];
+  settingsNotes: string[];
   stats: Record<string, number>;
 };
 
@@ -353,6 +355,14 @@ function collectWindow(windowNumber: number, limit: number): RawWindow {
     hidden: Math.max(0, items.length - kept.length),
     errors,
     chat,
+    mcpRows: Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-mcp-server-header"))
+      .map((el) => flat(el.innerText))
+      .filter(Boolean)
+      .slice(0, 20),
+    settingsNotes: Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-note"))
+      .map((el) => flat(el.innerText))
+      .filter(Boolean)
+      .slice(0, 20),
     stats: { ...stats, settingItems: document.querySelectorAll(".setting-item").length },
   };
 }
@@ -398,6 +408,8 @@ async function observe(
           disabled: element.disabled === true ? true : undefined,
         })),
         hidden: raw.hidden,
+        mcpRows: raw.mcpRows ?? [],
+        settingsNotes: raw.settingsNotes ?? [],
       });
       errors.push(...raw.errors.map((error) => `w${index} ${error}`));
       stats[`w${index}`] = raw.stats;
