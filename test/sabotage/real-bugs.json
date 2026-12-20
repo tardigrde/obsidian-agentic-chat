@@ -419,8 +419,8 @@
     "fix": "1.3.0 group D",
     "bug": "the invalid-base-URL error echoes the raw URL, writing its password into the stored session message",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,",
-    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,"
+    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,",
+    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,"
   },
   {
     "id": "RESPONSES-billed-cost-after-error-event",
@@ -1597,7 +1597,7 @@
     "claim": "NONE",
     "bug": "The MCP tool row does not say when a sibling's legacy Deny/Ask applies to the family (A11-M5).",
     "path": "src/settings-mcp-state.ts",
-    "old": "  return owner && owner !== localName ? `${base} \u00b7 legacy ${effective} from ${owner} applies to this family` : base;\n",
+    "old": "  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;\n",
     "new": "  return base;\n",
     "fix": "G8c follow-up review (A11-M5)"
   },
@@ -1759,7 +1759,7 @@
     "claim": "NONE",
     "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" \u00b7 see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
     "fix": "148c0553 (F1, #724)"
   },
@@ -1811,7 +1811,7 @@
   {
     "id": "APPROVAL-folder-delete-count",
     "claim": "NONE",
-    "bug": "A folder delete approval card shows +0 \u22120 with no item count or recursive flag (A02-M2).",
+    "bug": "A folder delete approval card shows +0 −0 with no item count or recursive flag (A02-M2).",
     "path": "src/ui/approval-card.ts",
     "old": "      if (deleteScope?.kind === \"folder\") {\n",
     "new": "      if (deleteScope?.kind === \"folder\" && false) {\n",
@@ -1823,7 +1823,7 @@
     "bug": "A non-preview approval card cuts its JSON arguments at 2,000 characters, hiding later arguments (A02-M8).",
     "path": "src/ui/approval-card.ts",
     "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
-    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n\u2026` : text;\n",
+    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
     "fix": "b3e59b52 (A02-M8)"
   },
   {
@@ -2923,5 +2923,104 @@
     "path": "src/settings-mcp-section.ts",
     "old": "              await this.host.save();\n            });\n          text.inputEl.addEventListener",
     "new": "              await this.host.save();\n              this.host.redraw();\n            });\n          text.inputEl.addEventListener"
+  },
+  {
+    "id": "P1-idle-stream-timeout",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "the stream attempt timer is one total timer, so a long answer with events is cut at 90 s (SON-1).",
+    "path": "src/agent/stream-attempt.ts",
+    "old": "export function createAttemptTimer(timeoutMs: number | undefined, signal?: AbortSignal) {\n  const controller = new AbortController();\n  let timer: number | undefined;\n  let generation = 0;\n  const onCallerAbort = (): void => controller.abort();\n  if (signal) {\n    if (signal.aborted) controller.abort();\n    signal.addEventListener(\"abort\", onCallerAbort, { once: true });\n  }\n  const clearTimer = (): void => {\n    if (timer !== undefined) {\n      window.clearTimeout(timer);\n      timer = undefined;\n    }\n  };\n  return {\n    signal: controller.signal,\n    bounded<T>(promise: PromiseLike<T>): Promise<T> {\n      if (timeoutMs === undefined) return Promise.resolve(promise);\n      const current = ++generation;\n      clearTimer();\n      let rejectTimeout: (error: StreamTimeoutError) => void = () => {};\n      const timeout = new Promise<never>((_, reject) => {\n        rejectTimeout = reject;\n        timer = window.setTimeout(() => {\n          if (current !== generation) return;\n          timer = undefined;\n          controller.abort();\n          rejectTimeout(new StreamTimeoutError(timeoutMs));\n        }, timeoutMs);\n      });\n      void timeout.catch(() => undefined);\n      return Promise.race([promise, timeout]).then(\n        (value) => {\n          if (current === generation) clearTimer();\n          return value;\n        },\n        (error: unknown) => {\n          if (current === generation) clearTimer();\n          throw error;\n        },\n      );\n    },\n    clear(): void {\n      generation += 1;\n      clearTimer();\n      signal?.removeEventListener(\"abort\", onCallerAbort);\n    },\n  };\n}\n",
+    "new": "export function createAttemptTimer(timeoutMs: number | undefined, signal?: AbortSignal) {\n  const controller = new AbortController();\n  let timer: number | undefined;\n  let timeout: Promise<never> | undefined;\n  const onCallerAbort = (): void => controller.abort();\n  if (signal) {\n    if (signal.aborted) controller.abort();\n    signal.addEventListener(\"abort\", onCallerAbort, { once: true });\n  }\n  if (timeoutMs !== undefined) {\n    timeout = new Promise<never>((_, reject) => {\n      timer = window.setTimeout(() => {\n        controller.abort();\n        reject(new StreamTimeoutError(timeoutMs));\n      }, timeoutMs);\n    });\n    void timeout.catch(() => undefined);\n  }\n  return {\n    signal: controller.signal,\n    bounded<T>(promise: PromiseLike<T>): Promise<T> {\n      return timeout ? Promise.race([promise, timeout]) : Promise.resolve(promise);\n    },\n    clear(): void {\n      if (timer !== undefined) window.clearTimeout(timer);\n      signal?.removeEventListener(\"abort\", onCallerAbort);\n    },\n  };\n}"
+  },
+  {
+    "id": "P1-rewind-zero-cost",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a rewind to zero messages drops the carried cost and unfreezes the spend cap (SON-2).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "  const nextHeader = carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)\n    ? withHeaderRewoundUsage(header, cleaned.length === 0 && hasUsage(carried) ? carried : undefined)\n    : header;",
+    "new": "  const nextHeader = carriedOnHeader ? withHeaderRewoundUsage(header, undefined) : header;"
+  },
+  {
+    "id": "P1-relink-parent-cycle",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a corrupt cycle of skipped pending entries returns a skipped parent id instead of null (SON-4).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "      if (visited.has(current)) return null;",
+    "new": "      if (visited.has(current)) return current;"
+  },
+  {
+    "id": "P1-write-preview-leftover",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a write preview left by a call that ended without executing stays in memory (SON-5).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    if (event.type === \"tool_execution_end\") this.toolCalls.discardCallPrecheck(event.toolName, event.toolCallId);",
+    "new": "    // sabotage: no preview cleanup on tool_execution_end"
+  },
+  {
+    "id": "P1-live-retry-id",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a live assistant bubble is not bound to its message id, so Retry on an old live error re-sends the last prompt (CH-140-1).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    bubble.bindRetryMessage(messageId);",
+    "new": "    bubble.bindRetryMessage(undefined);"
+  },
+  {
+    "id": "P1-compact-wrong-tab",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a /compact result renders in whichever tab is active after the await (OWN-3).",
+    "path": "src/ui/slash/session.ts",
+    "old": "  if (!ctx.isLiveActiveTab(tab)) return;",
+    "new": "  if (false && !ctx.isLiveActiveTab(tab)) return;"
+  },
+  {
+    "id": "P1-report-turn-usage",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "replay adds the dispatch turn usage to the report turn meta (A02-M20).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    // A report starts the next turn's meta: the dispatch turn's usage must not\n    // count again in it on replay (A02-M20).\n    this.turnUsage = null;",
+    "new": "    // sabotage: keep the dispatch turn usage"
+  },
+  {
+    "id": "P1-slash-replay-display",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a stored slash or # prompt replays as its full internal prompt (A02-M25).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);",
+    "new": "function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);\n  if (stripped.length >= 0) return stripped;"
+  },
+  {
+    "id": "P1-newer-session-row",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a newer-format session row looks normal instead of saying it needs a newer plugin (A03-M25).",
+    "path": "src/ui/session-list-state.ts",
+    "old": "    const newer = session.newerVersion !== undefined;",
+    "new": "    const newer = false;"
+  },
+  {
+    "id": "P1-clear-count-empty",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "/sessions clear counts hidden empty session files (A03-M33).",
+    "path": "src/agent/session-actions.ts",
+    "old": "        return sessions\n          .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n          .map((session) => session.path);",
+    "new": "        return sessions.map((session) => session.path);"
+  },
+  {
+    "id": "P1-empty-agent-picker",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "the empty /agent picker names retired settings (A07-M36).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "      [\"(none)\", \"No subagents are loaded yet. The built-in Explorer loads with the plugin; wait a moment and open /agent again.\"],",
+    "new": "      [\"(none)\", \"Enable built-in subagents or set a subagents folder in settings.\"],"
   }
 ]
