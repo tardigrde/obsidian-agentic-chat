@@ -51,6 +51,9 @@ export const modeAppliesEverywhereAndIsNotSaved: Scenario = {
       await plugins.enablePlugin("agentic-chat");
     });
     await openChat();
+    // The view restores its tabs after it opens; a send before that is stopped by the restore.
+    // The restored answer on screen is the user's sign that the chat is ready.
+    await waitForTranscript("Two written.", 30_000);
     await waitForMode("Safe");
     await submitComposer("write three");
     await waitForApproval(30_000);
