@@ -29,7 +29,7 @@ function assistantMessage(text: string): AgentMessage {
 }
 
 interface RetryHarness {
-  retryLast: () => Promise<void>;
+  retryLast: (messageId?: number) => Promise<void>;
   renderOutgoingUserMessage: ReturnType<typeof vi.fn>;
 }
 
