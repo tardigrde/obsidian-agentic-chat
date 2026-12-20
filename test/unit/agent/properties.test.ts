@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type ApprovalPolicy, type ApprovalSettings } from "../../../src/agent/approval";
 import { resolveToolPolicy } from "../../../src/agent/approval-policy";
