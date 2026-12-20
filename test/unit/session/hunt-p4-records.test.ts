@@ -7,6 +7,7 @@ import {
   type SessionEntry,
 } from "../../../src/session/jsonl";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
+import { preservedPrefix } from "../../../src/session/session-rewrite";
 import { sumSessionUsage } from "../../../src/agent/session-usage";
 import { agentSessionUsage } from "../../../src/agent/service-readouts";
 import { subagentReportMessage } from "../../../src/agent/subagent-reports";
@@ -50,6 +51,31 @@ describe("P4 session records", () => {
     expect(sumSessionUsage(sm.buildSessionContext().messages).cost?.total ?? 0).toBe(5);
     await sm.rewriteMessages([userMessage("first"), assistantMessage("answer one", 2)]);
     expect(sumSessionUsage(sm.buildSessionContext().messages).cost?.total ?? 0).toBe(5);
+  });
+
+  it("SON-4: a corrupt cycle of skipped pending entries does not loop forever", () => {
+    const header = createSessionHeader("sid", "vault");
+    const pending = (id: string, parentId: string | null, childId: string) => ({
+      type: "pending_report" as const,
+      id,
+      parentId,
+      timestamp: "t",
+      sessionId: "sid",
+      message: userMessage(`<subagent_report id="${childId}" agent="explorer" status="done" call="call-${childId}">\nwaiting\n</subagent_report>`),
+    });
+    const first = pending("a", "b", "sa-1");
+    const second = pending("b", "a", "sa-2");
+    const compaction = {
+      type: "compaction" as const,
+      id: "c",
+      parentId: "b",
+      timestamp: "t",
+      summary: userMessage("<conversation-summary>short</conversation-summary>"),
+      firstKeptEntryId: "c",
+    };
+    const preserved = preservedPrefix([header, first, second, compaction], "c", compaction);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]?.parentId).toBeNull();
   });
 
   it("A06-M3: keeps unknown keys on surviving message and metadata entries across a rewrite", async () => {

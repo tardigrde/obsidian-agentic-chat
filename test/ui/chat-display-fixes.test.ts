@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App, Component } from "obsidian";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { composeContext } from "../../src/agent/prompt-context";
-import { replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
+import { replayErrorTurn, replayMixedTurn, replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
 import { SubagentRegistry } from "../../src/tools/subagent-tool";
 import { stepRowParts } from "../../src/ui/activity-summary";
 import { formatCallBody } from "../../src/ui/format";
@@ -38,6 +38,69 @@ function view(streaming = false): { el: HTMLElement; transcript: TranscriptView 
   };
   return { el, transcript: new TranscriptView(el, host) };
 }
+
+describe("a live error's Retry", () => {
+  it("CH-140-1: Retry on an old live error does not resend the last prompt", async () => {
+    ui = await mountChatView({
+      turns: [replayErrorTurn("first failed"), replayTextTurn("second answer"), replayTextTurn("must not run")],
+    });
+    await ui.send("first prompt");
+    await ui.idle();
+    expect(ui.$$(".agentic-chat-error-retry")).toHaveLength(1);
+
+    await ui.send("second prompt");
+    await ui.idle();
+    expect(ui.calls()).toBe(2);
+
+    ui.$<HTMLButtonElement>(".agentic-chat-error-retry")?.click();
+    await settle(30);
+    expect(ui.calls()).toBe(2);
+  });
+});
+
+describe("Ask again on a text-after-tool bubble", () => {
+  it("keeps an older split answer inert instead of re-sending the latest prompt", async () => {
+    ui = await mountChatView({
+      turns: [
+        replayMixedTurn([
+          { text: "Reading:" },
+          { id: "r1", name: "read", args: { path: "Notes/a.md" } },
+          { text: "Split after call" },
+        ]),
+        replayTextTurn("Later answer"),
+        replayTextTurn("Second answer"),
+        replayTextTurn("must not be asked for"),
+      ],
+    });
+    await ui.send("first prompt");
+    await ui.idle();
+    await ui.send("second prompt");
+    await ui.idle();
+    await settle(30);
+    expect(ui.calls()).toBe(3);
+    const bubble = [...ui.root.querySelectorAll(".agentic-chat-assistant")].find((el) =>
+      (el.textContent ?? "").includes("Split after call"),
+    );
+    const button = bubble?.querySelector<HTMLButtonElement>('[aria-label="Ask again"]');
+    expect(button).not.toBeNull();
+    button?.click();
+    await settle(30);
+    expect(ui.calls()).toBe(3);
+  });
+});
+
+describe("Ask again on a successful live turn", () => {
+  it("re-runs the last prompt instead of silently doing nothing", async () => {
+    ui = await mountChatView({ turns: [replayTextTurn("first answer"), replayTextTurn("second answer")] });
+    await ui.send("hello");
+    await ui.idle();
+    expect(ui.calls()).toBe(1);
+
+    ui.$<HTMLButtonElement>('[aria-label="Ask again"]')?.click();
+    await settle(30);
+    expect(ui.calls()).toBe(2);
+  });
+});
 
 describe("opening the conversation that is already on screen", () => {
   it("keeps the running turn and its waiting approval", async () => {

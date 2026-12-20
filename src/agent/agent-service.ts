@@ -16,6 +16,7 @@ import { errorMessage } from "../utils/errors";
 import { type ObsidianSessionManager, type SessionInfo } from "../session/session-manager";
 import { type Subagent } from "./subagents";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
+import { discardPrecheckForCall } from "../tools/precheck";
 import {
   agentCompactionCount,
   agentContextOverheadTokens,
@@ -39,11 +40,7 @@ import { AgentActionAuditRecorder } from "./action-audit-log";
 import { AgentFileCheckpointRecorder } from "./file-checkpoints";
 import { AgentSessionActions } from "./session-actions";
 import {
-  type AgentCommandPlan,
-  resolveAgentCommand,
-  resolveInitCommand,
-  resolveInstructionCommand,
-  resolveSkillCommand,
+  type AgentCommandPlan, resolveAgentCommand, resolveInitCommand, resolveInstructionCommand, resolveSkillCommand,
 } from "./command-dispatcher";
 import { AgentCompactionRuntime } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
@@ -503,6 +500,7 @@ export class AgentService {
   getSessionUsage(): Usage {
     return agentSessionUsage({
       messages: this.getMessages(), subagentUsage: this.sessionState.subagentUsage,
+      carriedUsage: this.sessionManager.buildSessionContext().carriedUsage,
       problems: this.sessionManager.agentProblems(), pendingReports: this.reports.pendingMessages(),
       persistedSubagentUsage: this.sessionManager.subagentUsageEntries(),
       liveChildIds: this.sessionState.subagentChildIds(),
@@ -809,7 +807,7 @@ export class AgentService {
     return this.sessionActions.deleteSession(path);
   }
 
-  async clearSessions(): Promise<string[]> {
+  async clearSessions(): Promise<{ deleted: string[]; visible: string[] }> {
     return this.sessionActions.clearSessions();
   }
 
@@ -918,6 +916,8 @@ export class AgentService {
   private async handleAgentEvent(event: AgentEvent): Promise<void> {
     this.recentEvents.push(summarizeAgentEvent(event));
     if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
+    // A call that ended without executing must not leave its write preview (SON-5).
+    if (event.type === "tool_execution_end") discardPrecheckForCall(this.agent?.state.tools ?? [], event.toolName, event.toolCallId);
     if (event.type === "agent_start" || event.type === "agent_end") this.queuedTexts.length = 0;
     if (event.type === "agent_start") this.capStop.reset();
     if (event.type === "turn_start") this.capStop.noteTurnStart();

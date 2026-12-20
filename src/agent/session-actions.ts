@@ -4,6 +4,7 @@ import type { LoadSessionOptions, SessionInfo } from "../session/session-manager
 import type { ActivateSessionOptions, ActiveSessionSnapshot } from "./conversation";
 import { conversationMessages } from "./conversation-messages";
 import { AgentSessionSwapQueue, type AgentSessionSwapState } from "./session-swap-queue";
+import { errorMessage } from "../utils/errors";
 
 export interface AgentSessionActionsRuntime {
   readonly activePath: string | null;
@@ -191,7 +192,7 @@ export class AgentSessionActions {
         skippedLines = loaded.skippedLines;
       } catch (error) {
         if (await this.restorePreviousSession(previousPath, setPhase)) {
-          throw new Error(`Could not load ${path}; the previous session is still open.`, { cause: error });
+          throw new Error(`Could not load ${path}: ${errorMessage(error)}; the previous session is still open.`, { cause: error });
         }
         throw error;
       }
@@ -237,13 +238,13 @@ export class AgentSessionActions {
     });
   }
 
-  /** Delete every session file. Resolves with the deleted paths. */
-  async clearSessions(): Promise<string[]> {
+  /** Delete every session file. Resolves with the deleted paths and the visible ones. */
+  async clearSessions(): Promise<{ deleted: string[]; visible: string[] }> {
     return this.sessionSwaps.enqueue(async (setPhase) => {
       const sessions = await this.options.sessions.list();
       if (sessions.length === 0) {
         this.options.notifyChange();
-        return [];
+        return { deleted: [], visible: [] };
       }
       const previousPath = this.options.sessions.activePath;
       await this.options.activation.prepareResources();
@@ -256,7 +257,14 @@ export class AgentSessionActions {
         const { messages } = await this.options.sessions.create();
         setPhase("activating");
         await this.activateSession(messages);
-        return sessions.map((session) => session.path);
+        // The history list hides empty files; the count names only visible conversations (A03-M33).
+        // Background tabs still release every deleted file, empty ones included.
+        return {
+          deleted: sessions.map((session) => session.path),
+          visible: sessions
+            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)
+            .map((session) => session.path),
+        };
       } catch (error) {
         if (await this.recoverLiveSession(previousPath, setPhase)) {
           throw new Error("Could not clear sessions; a session is still open.", { cause: error });

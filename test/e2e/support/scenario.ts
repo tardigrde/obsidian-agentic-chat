@@ -81,7 +81,7 @@ export async function configureWire(baseUrl: string, options: { ignoredGlobs: st
   await browser.executeObsidian(
     async ({ app }, args) => {
       const plugin = (app as unknown as {
-        plugins: { plugins: Record<string, { settings: Record<string, unknown> & { approval: Record<string, unknown> }; saveSettings: () => Promise<void> }> };
+        plugins: { plugins: Record<string, { settings: Record<string, unknown> & { approval: Record<string, unknown> }; saveSettings: () => Promise<void>; pluginService: { invalidate: () => void } }> };
       }).plugins.plugins["agentic-chat"];
       plugin.settings.provider = "openai-compatible";
       plugin.settings.openaiCompatibleBaseUrl = args.baseUrl;
@@ -99,6 +99,8 @@ export async function configureWire(baseUrl: string, options: { ignoredGlobs: st
         return out;
       };
       Object.assign(plugin.settings, merge(plugin.settings, args.settings ?? {}));
+      // The plugin catalog cache holds each package's on/off flag, and a direct settings edit does not drop it (CMD-11).
+      plugin.pluginService.invalidate();
       await plugin.saveSettings();
     },
     { baseUrl, ...options },
@@ -120,11 +122,12 @@ export async function restoreSettings(saved: Record<string, unknown>): Promise<v
   await browser.executeObsidian(
     async ({ app }, snapshot) => {
       const plugin = (app as unknown as {
-        plugins: { plugins: Record<string, { settings: Record<string, unknown>; saveSettings: () => Promise<void> }> };
+        plugins: { plugins: Record<string, { settings: Record<string, unknown>; saveSettings: () => Promise<void>; pluginService: { invalidate: () => void } }> };
       }).plugins.plugins["agentic-chat"];
       const fresh = JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>;
       for (const key of Object.keys(plugin.settings)) delete plugin.settings[key];
       Object.assign(plugin.settings, fresh);
+      plugin.pluginService.invalidate();
       await plugin.saveSettings();
     },
     saved,

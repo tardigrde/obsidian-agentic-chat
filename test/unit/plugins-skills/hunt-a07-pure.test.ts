@@ -117,7 +117,7 @@ describe("M33: /doctor reports a plugin with skipped skills as a problem", () =>
 });
 
 describe("M36: empty /agent picker does not point at retired settings", () => {
-  it.fails("A07-M36: shows no retired control when no subagents are loaded", () => {
+  it("A07-M36: shows no retired control when no subagents are loaded", () => {
     const rows: string[][] = [];
     const ctx = {
       service: { getSubagents: () => [] },

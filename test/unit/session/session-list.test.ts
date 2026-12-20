@@ -80,6 +80,13 @@ describe("sessionRows", () => {
     expect(rows[1].meta).toBe("3 messages · ");
   });
 
+  it("A03-M25: names a newer-format row and says why it cannot open", () => {
+    const rows = sessionRows([session({ path: "sessions/future.jsonl", newerVersion: 2 })], "", null);
+    expect(rows[0]?.title).toBe("Newer-format conversation (future.jsonl)");
+    expect(rows[0]?.meta).toContain("newer version (format 2)");
+    expect(rows[0]?.meta).toContain("Update Agentic Chat");
+  });
+
   it("returns the correct empty-state copy", () => {
     expect(emptySessionMessage(0)).toBe("No saved conversations yet.");
     expect(emptySessionMessage(2)).toBe("No conversations match your search.");

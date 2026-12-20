@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { failedLastTurnIndex, isRetryTarget, lastUserTurn } from "../agent/message-content";
-import { stripContextPreamble } from "../agent/prompt-context";
+import { promptDisplayText } from "./prompt-display";
 import { errorMessage } from "../utils/errors";
 import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
@@ -42,7 +42,7 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   const prompt = state.lastSentPrompt ?? lastTurn?.text;
   if (!prompt) return;
   const images = lastTurn?.text === prompt ? lastTurn.images : [];
-  const display = state.lastSentDisplay ?? stripContextPreamble(prompt);
+  const display = state.lastSentDisplay ?? promptDisplayText(prompt);
   if (failedIndex !== undefined && lastTurn?.text === prompt) {
     await retryFailedTurn(deps, tab, service, messages, failedIndex, sessionToken);
     return;

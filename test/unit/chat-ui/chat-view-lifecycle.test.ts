@@ -191,7 +191,7 @@ describe("ChatView async lifecycle", () => {
   });
 
   it("clears a queued prompt before clearing all sessions", async () => {
-    const clearSessions = vi.fn(async () => ["sessions/active.jsonl"]);
+    const clearSessions = vi.fn(async () => ({ deleted: ["sessions/active.jsonl"], visible: ["sessions/active.jsonl"] }));
     const view = chatViewHarness({
       state: { queuedPromptArmed: true },
       statusEl: { setText: vi.fn() },

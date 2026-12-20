@@ -36,6 +36,11 @@ export function discardPrecheckFor(tools: readonly AgentTool[], name: string, ar
   (tools.find((tool) => tool.name === name) as PrecheckableTool | undefined)?.discardPrecheck?.(args, callId);
 }
 
+/** Drop any preview recorded for `callId`, when the call ended without consuming it (SON-5). */
+export function discardPrecheckForCall(tools: readonly AgentTool[], name: string, callId: string): void {
+  (tools.find((tool) => tool.name === name) as PrecheckableTool | undefined)?.discardPrecheck?.(undefined, callId);
+}
+
 /** A precheck from a throwing check (the one `execute` runs too): the message when it throws, else null. */
 export async function refusal(check: () => unknown): Promise<string | null> {
   try {

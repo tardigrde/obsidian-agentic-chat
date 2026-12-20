@@ -201,6 +201,30 @@ describe("AgentStreamRuntime", () => {
     expect(calls).toBe(3);
   });
 
+  // The SDK reports its own timeout as an abort. Nobody pressed Stop, so it is retried (#575 L3).
+  it("retries an abort that the SDK reports for its own timeout", async () => {
+    let calls = 0;
+    const streamSimpleFn: StreamSimpleFn = () => {
+      calls += 1;
+      const inner = stream();
+      queueMicrotask(() => {
+        if (calls === 1) {
+          inner.end({ role: "assistant", content: [], stopReason: "error", errorMessage: "Request timed out: request was aborted." } as never);
+          return;
+        }
+        inner.push({ type: "text_delta", contentIndex: 0, delta: "ok" } as never);
+        inner.end({ role: "assistant", content: [], stopReason: "stop" } as never);
+      });
+      return inner;
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    await withFakeClock(async () => {
+      const outer = await runtime.buildStreamFn()(openRouterModel(), normalizeContext({ messages: [] }), { apiKey: "k" });
+      for await (const event of outer) void event;
+    });
+    expect(calls).toBe(2);
+  });
+
   // pi's error event carries the very message `result()` returns, so cutting it early cuts what is classified.
   it("finds a refused field late in a long error body that arrives as an error event", async () => {
     const sent: unknown[] = [];

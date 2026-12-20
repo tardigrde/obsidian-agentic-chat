@@ -33,6 +33,8 @@ type AgentContextReadoutInput = Pick<
   "messages" | "model" | "settings" | "systemPrompt" | "tools"
 > & { parts?: ContextLoadParts };
 type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" | "subagentUsage"> & {
+  /** Usage a rewind to zero kept on the session header (SON-2). */
+  carriedUsage?: Usage;
   problems?: readonly AgentProblem[];
   /** Reports waiting in the session queue: their spend counts before they enter the transcript (G7). */
   pendingReports?: readonly AgentMessage[];
@@ -88,6 +90,7 @@ export function hasUnknownCostForModel(messages: readonly AgentMessage[], model:
 
 export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
   const total = sumSessionUsage(input.messages, input.subagentUsage);
+  if (input.carriedUsage) addUsage(total, input.carriedUsage);
   const pending = input.pendingReports ?? [];
   addUsage(total, sumSubagentResultUsage(pending).usage);
   const allMessages = [...input.messages, ...pending];

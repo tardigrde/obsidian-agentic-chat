@@ -58,9 +58,11 @@ export class SessionWorkflowController {
     } finally {
       this.openingList = false;
     }
-    // Empty sessions stay hidden; an unreadable file is shown so it is not lost
-    // without a notice.
-    const sessions = listed.filter((session) => session.messageCount > 0 || session.unreadable);
+    // Empty sessions stay hidden; an unreadable file or one from a newer format
+    // is shown so it is not lost without a notice.
+    const sessions = listed.filter(
+      (session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined,
+    );
     this.options.openList(sessions, this.options.activeSessionPath(), {
       load: (session) => this.options.loadSession(session.path),
       delete: (session) => this.options.deleteSession(session.path),

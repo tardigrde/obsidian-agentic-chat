@@ -96,9 +96,9 @@ export class SessionListModal extends Modal {
       const main = row.createDiv({ cls: "agentic-chat-session-main" });
       const titleEl = main.createDiv({ cls: "agentic-chat-session-title", text: rowState.title });
       main.createDiv({ cls: "agentic-chat-session-meta", text: rowState.meta });
-      // An unreadable file can only be deleted: it cannot load, and a rename
-      // appends to a file that has no session header.
-      if (session.unreadable) {
+      // An unreadable file or one from a newer format can only be deleted: it
+      // cannot load here, and a rename appends to a file this build cannot read.
+      if (session.unreadable || session.newerVersion !== undefined) {
         row.addClass("is-unreadable");
       } else {
         const load = (): void => {
