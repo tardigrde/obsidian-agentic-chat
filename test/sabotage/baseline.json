@@ -1,5 +1,6 @@
 {
   "caught": [
+    "AGENT-stop-auto-compaction-notice",
     "ALLOWLIST-trailing-dot-bypass",
     "APPR-chat-grant-recursive",
     "APPR-denied-subagent-precheck",
@@ -306,6 +307,7 @@
     "SEARCH-send-timeout-missing",
     "SEARCH-zero-cap-no-matches",
     "SEARCH-zero-cap-returns-one",
+    "SESS-heal-compaction-cut",
     "SESSION-append-after-torn-tail",
     "SESSION-checkpoint-slims-against-other-session",
     "SESSION-checkpoint-slims-first",
@@ -338,6 +340,7 @@
     "SESSION-swap-back-forks",
     "SESSION-torn-file-accepted",
     "SESSION-unreadable-tail-glues-line",
+    "SET-url-credentials-follow-server",
     "SETTINGS-allowlist-load-fails-open",
     "SETTINGS-apikey-wrong-provider",
     "SETTINGS-base-url-format-mid-typing",
@@ -395,6 +398,7 @@
     "SUBAGENT-unknown-agent-blocked-by-settings",
     "TRASH-permanent-label",
     "TURN-agent-keeps-slot",
+    "TURN-ask-again-success",
     "TURN-block-reason-key-only",
     "TURN-blocked-send-draft",
     "TURN-edit-render-fails-loses-text",
@@ -459,6 +463,7 @@
     "UI-headline-green-while-child-runs-n5",
     "UI-headline-leading-dot-n4",
     "UI-history-list-outlives-view",
+    "UI-live-retry-unbound",
     "UI-midturn-report-above-later-steps",
     "UI-not-run-turn-plain-green",
     "UI-open-current-reloads-c1",

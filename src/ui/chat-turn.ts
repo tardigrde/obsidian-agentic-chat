@@ -413,7 +413,10 @@ export class ChatTurn {
         break;
       case "message_end":
         if (event.message.role === "user") transcript.endUserMessage(event.message);
-        if (event.message.role === "assistant") transcript.finalizeBubble(event.message);
+        if (event.message.role === "assistant") {
+          const index = this.deps.service().getMessages().lastIndexOf(event.message);
+          transcript.finalizeBubble(event.message, index >= 0 ? index : undefined);
+        }
         break;
       case "tool_execution_start":
         transcript.startStep(event.toolCallId, event.toolName, safeJson(event.args));

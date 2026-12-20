@@ -235,12 +235,24 @@ describe("failedLastTurnIndex", () => {
     expect(failedLastTurnIndex([user("a")])).toBeUndefined();
     expect(failedLastTurnIndex([reply("error")])).toBeUndefined();
     expect(failedLastTurnIndex([])).toBeUndefined();
-    expect(isRetryTarget([user("a"), reply("error")], 1, 1)).toBe(true);
-    expect(isRetryTarget([user("a"), reply("error")], 0, 1)).toBe(false);
+    expect(isRetryTarget([user("a"), reply("error")], 1)).toBe(true);
+    expect(isRetryTarget([user("a"), reply("error")], 0)).toBe(false);
     // A stopped tool batch binds Ask again to its owning assistant toolUse call.
     const stoppedBatch = [user("a"), reply("toolUse"), toolResult];
     expect(failedLastTurnIndex(stoppedBatch)).toBe(3);
-    expect(isRetryTarget(stoppedBatch, 1, 3)).toBe(true);
-    expect(isRetryTarget(stoppedBatch, 0, 3)).toBe(false);
+    expect(isRetryTarget(stoppedBatch, 1)).toBe(true);
+    expect(isRetryTarget(stoppedBatch, 0)).toBe(false);
+  });
+
+  it("RW-11 / CH-140-1: a successful last answer is a target; an older answer never is", () => {
+    const done = [user("a"), reply("stop")];
+    expect(isRetryTarget(done, 1)).toBe(true);
+    // A failed turn followed by a good one: the old error panel must not re-run the newest prompt.
+    const later = [user("a"), reply("error"), user("b"), reply("stop")];
+    expect(isRetryTarget(later, 1)).toBe(false);
+    expect(isRetryTarget(later, 3)).toBe(true);
+    // The lead tool-call segment of a failed turn re-runs that turn (review note).
+    const failedAfterTool = [user("a"), reply("toolUse"), toolResult, reply("error")];
+    expect(isRetryTarget(failedAfterTool, 1)).toBe(true);
   });
 });

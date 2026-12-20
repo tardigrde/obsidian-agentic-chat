@@ -37,7 +37,6 @@ import {
   createEntryId,
   createSessionHeader,
   createSessionId,
-  getContextMessageEntryIds,
   getLastCompactionEntry,
   getLastLeafId,
   getSessionPath,
@@ -56,6 +55,7 @@ import {
   type TabLabelSessionEntry,
   type ThinkingLevelChangeSessionEntry,
 } from "./jsonl";
+import { liveEntryIdAt } from "./live-context";
 
 import { SessionWriteRegistry, type SessionWriteOwnership } from "./session-write-registry";
 export { SessionWriteRegistry, type SessionWriteOwnership };
@@ -553,7 +553,7 @@ export class ObsidianSessionManager {
     const header = this.entries[0];
     if (!header || header.type !== "session") throw new Error("Session file is missing a session header.");
     assertSessionVersion(header);
-    const firstKeptEntryId = getContextMessageEntryIds(this.entries, this.leafId)[firstKeptIndex];
+    const firstKeptEntryId = liveEntryIdAt(this.entries, this.leafId, firstKeptIndex);
     if (!firstKeptEntryId) {
       throw new Error("Compaction did not name a message entry to keep.");
     }
@@ -873,4 +873,3 @@ export class ObsidianSessionManager {
 
 
 export { getPluginSessionDir } from "./session-paths";
-

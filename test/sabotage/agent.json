@@ -6,5 +6,14 @@
     "path": "src/agent/loop-guard.ts",
     "old": "          context.toolResults.length > 0 && context.toolResults.every((result) => result.isError === true);",
     "new": "          context.toolResults.length > 0 && context.toolResults.some((result) => result.isError === true);"
+  },
+  {
+    "id": "AGENT-stop-auto-compaction-notice",
+    "claim": "NONE",
+    "fix": "ab1c172b (post-1.4.0 review fixes)",
+    "bug": "A Stop during automatic compaction is treated as a failure: the user sees \"Auto-compaction failed\" and the next pass is backed off (RW-2).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (kind && !signal?.aborted) this.backOff(",
+    "new": "    if (kind) this.backOff("
   }
 ]
