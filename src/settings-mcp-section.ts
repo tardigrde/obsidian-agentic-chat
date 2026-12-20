@@ -588,16 +588,13 @@ export class McpSettingsSection {
   private mcpOAuthDefinitions(server: McpServerSettings): SettingDefinitionItem[] {
     const authenticated = hasMcpOAuthAccess(server); const refreshable = Boolean(server.oauth.accessToken && server.oauth.refreshToken);
     const scopePart = server.oauth.scope ? ` with scopes: ${server.oauth.scope}` : "";
+    let statusDesc = "Not authenticated. Use the Authenticate & test button in this server's header.";
+    if (refreshable) statusDesc = `Token expired${scopePart}; it refreshes before the next request.`;
+    if (authenticated) statusDesc = `Authenticated${scopePart}.`;
     return [
       row("OAuth status", (setting) => {
         setting
-          .setDesc(
-            authenticated
-              ? `Authenticated${scopePart}.`
-              : refreshable
-                ? `Token expired${scopePart}; it refreshes before the next request.`
-                : "Not authenticated. Use the Authenticate & test button in this server's header.",
-          )
+          .setDesc(statusDesc)
           .addButton((button) =>
             button
               .setButtonText("Forget token")

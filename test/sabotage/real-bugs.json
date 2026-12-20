@@ -491,8 +491,8 @@
     "fix": "hunt-fix-mcp (1.3.0)",
     "bug": "a 200 HTML answer from the path well-known URL stops protected-resource discovery instead of trying the root well-known URL",
     "path": "src/mcp/oauth/discovery.ts",
-    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
-    "new": "        throw error;\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
+    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
+    "new": "        throw error;\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
   },
   {
     "id": "MCP-discovery-html-auth-server",
@@ -2741,7 +2741,7 @@
     "fix": "A11-M38 (batch 5)",
     "bug": "The OAuth callback page says authentication is complete when the callback carries an error (A11-M38).",
     "path": "src/mcp/oauth/callback-receivers.ts",
-    "old": "    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;\n    else if (callback.code)",
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: sign-in did not complete (${escapeHtml(callback.error)}${detail}). You can close this window.`;\n    else if (callback.code)",
     "new": "    if (callback.error) message = \"Agentic Chat authentication is complete. You can close this window.\";\n    else if (callback.code)"
   },
   {
@@ -2921,8 +2921,8 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "typing in an MCP auth field redraws the tab on each keystroke and drops focus (A11-M17).",
     "path": "src/settings-mcp-section.ts",
-    "old": "              await this.host.save();\n            });\n          text.inputEl.addEventListener",
-    "new": "              await this.host.save();\n              this.host.redraw();\n            });\n          text.inputEl.addEventListener"
+    "old": "            save: async (value) => { server.authHeaderName = value.trim(); this.syncMcpServerToState(server); await this.host.save(); },",
+    "new": "            save: async (value) => { server.authHeaderName = value.trim(); this.syncMcpServerToState(server); await this.host.save(); this.host.redraw(); },"
   },
   {
     "id": "P2-own7-token-problem",
