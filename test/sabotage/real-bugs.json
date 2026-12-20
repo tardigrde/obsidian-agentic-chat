@@ -2083,7 +2083,7 @@
     "claim": "NONE",
     "bug": "A crash during a tool leaves an unanswered tool call in the reloaded transcript, so every later model request fails (A04-M7).",
     "path": "src/session/jsonl.ts",
-    "old": "  return { messages: healDanglingToolCalls(messages), model, thinkingLevel };\n",
+    "old": "  const header = entries[0];\n  return {\n    messages: healDanglingToolCalls(messages),\n    model,\n    thinkingLevel,\n    ...(header?.type === \"session\" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),\n  };\n",
     "new": "  return { messages, model, thinkingLevel };\n",
     "fix": "5e3cda0e (P4)"
   },
@@ -2939,7 +2939,7 @@
     "fix": "e0d3ae9b (#750)",
     "bug": "a rewind to zero messages drops the carried cost and unfreezes the spend cap (SON-2).",
     "path": "src/session/session-rewrite.ts",
-    "old": "  const nextHeader = carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)\n    ? withHeaderRewoundUsage(header, cleaned.length === 0 && hasUsage(carried) ? carried : undefined)\n    : header;",
+    "old": "  let nextHeader = header;\n  if (carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)) {\n    nextHeader = withHeaderRewoundUsage(header, cleaned.length === 0 && hasUsage(carried) ? carried : undefined);\n  }",
     "new": "  const nextHeader = carriedOnHeader ? withHeaderRewoundUsage(header, undefined) : header;"
   },
   {
@@ -3002,8 +3002,8 @@
     "fix": "e0d3ae9b (#750)",
     "bug": "a newer-format session row looks normal instead of saying it needs a newer plugin (A03-M25).",
     "path": "src/ui/session-list-state.ts",
-    "old": "    const newer = session.newerVersion !== undefined;",
-    "new": "    const newer = false;"
+    "old": "    if (session.newerVersion !== undefined) {",
+    "new": "    if (false && session.newerVersion !== undefined) {"
   },
   {
     "id": "P1-clear-count-empty",

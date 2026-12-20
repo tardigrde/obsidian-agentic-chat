@@ -24,21 +24,17 @@ export function filterSessions(sessions: SessionInfo[], query: string): SessionI
 
 export function sessionRows(sessions: SessionInfo[], query: string, activePath: string | null): SessionRowState[] {
   return filterSessions(sessions, query).map((session) => {
-    const newer = session.newerVersion !== undefined;
-    return {
-      session,
-      title: newer
-        ? `Newer-format conversation (${fileName(session.path)})`
-        : session.unreadable
-          ? `Unreadable conversation (${fileName(session.path)})`
-          : sessionTitle(session),
-      meta: newer
-        ? `Saved by a newer version (format ${session.newerVersion}). Update Agentic Chat to open it. · ${formatWhen(session.updatedAt)}`
-        : session.unreadable
-          ? `This file cannot be opened. Delete it, or repair it by hand. · ${formatWhen(session.updatedAt)}`
-          : `${session.messageCount} ${plural(session.messageCount, "message")} · ${formatWhen(session.updatedAt)}`,
-      active: session.path === activePath,
-    };
+    let title = sessionTitle(session);
+    let meta = `${session.messageCount} ${plural(session.messageCount, "message")} · ${formatWhen(session.updatedAt)}`;
+    if (session.unreadable) {
+      title = `Unreadable conversation (${fileName(session.path)})`;
+      meta = `This file cannot be opened. Delete it, or repair it by hand. · ${formatWhen(session.updatedAt)}`;
+    }
+    if (session.newerVersion !== undefined) {
+      title = `Newer-format conversation (${fileName(session.path)})`;
+      meta = `Saved by a newer version (format ${session.newerVersion}). Update Agentic Chat to open it. · ${formatWhen(session.updatedAt)}`;
+    }
+    return { session, title, meta, active: session.path === activePath };
   });
 }
 

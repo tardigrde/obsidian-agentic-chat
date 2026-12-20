@@ -6,7 +6,8 @@ export function promptDisplayText(text: string): string {
   const skill = /^<skill name="([^"]+)"[\s\S]*?(?:\n<\/skill>|$)([\s\S]*)$/.exec(stripped);
   if (skill) {
     const tail = skill[2].trim();
-    return `/skill ${skill[1]}${tail ? ` ${tail}` : ""}`;
+    const tailPart = tail ? ` ${tail}` : "";
+    return `/skill ${skill[1]}${tailPart}`;
   }
   const agent = /^Use the subagent tool to delegate this task to the "([^"]+)" subagent: ([\s\S]*)$/.exec(stripped);
   if (agent) return `/agent ${agent[1]} ${agent[2].trim()}`;

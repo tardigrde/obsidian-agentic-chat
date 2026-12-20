@@ -84,9 +84,10 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
   const cleaned = input.messages.map(stripRewoundUsage);
   const carried = remainingUsage(previousUsage, sumSessionUsage(cleaned));
   if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);
-  const nextHeader = carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)
-    ? withHeaderRewoundUsage(header, cleaned.length === 0 && hasUsage(carried) ? carried : undefined)
-    : header;
+  let nextHeader = header;
+  if (carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)) {
+    nextHeader = withHeaderRewoundUsage(header, cleaned.length === 0 && hasUsage(carried) ? carried : undefined);
+  }
   const pendingToKeep = input.pendingToKeep(cleaned, preservedMessages);
   const rebuilt: SessionEntry[] = [nextHeader];
   let parentId: string | null = null;
