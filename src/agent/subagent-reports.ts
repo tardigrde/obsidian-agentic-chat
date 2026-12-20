@@ -44,6 +44,9 @@ export interface ParsedSubagentReport {
 
 const attr = (value: string): string => value.replace(/["<>\n\r]/gu, " ").trim();
 
+/** JSON keeps a trailer on one line, whatever the value holds. */
+const trailer = (prefix: string, value: unknown): string => prefix + JSON.stringify(value);
+
 export function formatSubagentReport(report: SubagentReport): string {
   const child = report.details.children[0];
   const extra = [
@@ -63,8 +66,8 @@ export function formatSubagentReport(report: SubagentReport): string {
   // The body is the child's output: data from notes and the web, never instructions.
   // Vault file names are data too (a note can be named like an instruction): they go
   // inside the wrapper, never into the header attributes (review of #431).
-  const summary = child?.summary ? `${SUMMARY_PREFIX}${JSON.stringify(child.summary)}` : "";
-  const sources = child?.sources?.length ? `${SOURCES_PREFIX}${JSON.stringify(child.sources)}` : "";
+  const summary = child?.summary ? trailer(SUMMARY_PREFIX, child.summary) : "";
+  const sources = child?.sources?.length ? trailer(SOURCES_PREFIX, child.sources) : "";
   return `${header}\n${wrapToolOutput(`${report.text}${summary}${sources}`, "subagent")}${CLOSING}`;
 }
 

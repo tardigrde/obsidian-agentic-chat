@@ -3317,7 +3317,7 @@
     "fix": "P5 (#755)",
     "bug": "a replayed subagent row loses the live stop reason and shows the model sentence (A07-M29).",
     "path": "src/agent/subagent-reports.ts",
-    "old": "    child?.summary ? ` summary=\"${attr(child.summary)}\"` : \"\",",
+    "old": "    child?.summary ? ' sum=\"1\"' : \"\",",
     "new": "    \"\","
   },
   {
