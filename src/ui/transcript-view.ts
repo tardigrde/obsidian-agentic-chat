@@ -6,7 +6,6 @@ import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
 import { FOLDER_PREFIX } from "./autocomplete";
-import { stripContextPreamble } from "./composer-input";
 import type { ContextAttachment } from "./context-attachments";
 import { addCompactionResult, renderCompactionPanel } from "./info-panel-renderer";
 import {
@@ -35,28 +34,7 @@ import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
-
-/** What the user sees for a sent prompt on replay: slash commands keep their short command line (A02-M25). */
-function promptDisplayText(text: string): string {
-  const stripped = stripContextPreamble(text);
-  const skill = /^<skill name="([^"]+)"[\s\S]*?(?:\n<\/skill>|$)([\s\S]*)$/.exec(stripped);
-  if (skill) {
-    const tail = skill[2].trim();
-    return `/skill ${skill[1]}${tail ? ` ${tail}` : ""}`;
-  }
-  const agent = /^Use the subagent tool to delegate this task to the "([^"]+)" subagent: ([\s\S]*)$/.exec(stripped);
-  if (agent) return `/agent ${agent[1]} ${agent[2].trim()}`;
-  if (stripped.startsWith("Curate this vault's standing-instructions file for the agentic-chat agent.")) {
-    const extra = /<instructions>\n([\s\S]*?)\n<\/instructions>/.exec(stripped)?.[1]?.trim();
-    return extra ? `/init ${extra}` : "/init";
-  }
-  if (stripped.startsWith("Persist this user-provided standing instruction for future agentic-chat turns.")) {
-    const instruction = /<instruction>\n([\s\S]*?)\n<\/instruction>/.exec(stripped)?.[1]?.trim();
-    if (instruction) return `# ${instruction}`;
-  }
-  return stripped;
-}
-
+import { promptDisplayText } from "./prompt-display";
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
 
@@ -286,10 +264,7 @@ export class TranscriptView {
   private renderSubagentReport(text: string, settleRow: boolean): boolean {
     const report = parseSubagentReport(text);
     if (!report) return false;
-    this.finishTurn();
-    // A report starts the next turn's meta: the dispatch turn's usage must not
-    // count again in it on replay (A02-M20).
-    this.turnUsage = null;
+    this.finishTurn(); this.turnUsage = null; // a report starts the next turn's meta (A02-M20)
     const body = unwrapToolOutput(report.body);
     for (const path of report.sources ?? []) this.reportSources.add(path);
     if (settleRow) this.updateSubagent(report.toolCallId, reportChildDetails(report, body));
@@ -616,9 +591,7 @@ export class TranscriptView {
     const bubble = this.bubble;
     if (!bubble) return;
     this.waitingBubble = null; // this message is over: the next one gets its own bubble
-    // Bind the live bubble to its transcript index so Retry on an old error
-    // cannot fall back to the last prompt and send it again (CH-140-1).
-    bubble.bindRetryMessage(messageId);
+    bubble.bindRetryMessage(messageId); // Retry stays on this message, not the last prompt (CH-140-1)
     this.applyAssistantMessage(bubble, message, { canRetry: true, live: true });
   }
 

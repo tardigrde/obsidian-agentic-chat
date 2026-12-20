@@ -2957,7 +2957,7 @@
     "fix": "e0d3ae9b (#750)",
     "bug": "a write preview left by a call that ended without executing stays in memory (SON-5).",
     "path": "src/agent/agent-service.ts",
-    "old": "    if (event.type === \"tool_execution_end\") this.toolCalls.discardCallPrecheck(event.toolName, event.toolCallId);",
+    "old": "    if (event.type === \"tool_execution_end\") discardPrecheckForCall(this.agent?.state.tools ?? [], event.toolName, event.toolCallId);",
     "new": "    // sabotage: no preview cleanup on tool_execution_end"
   },
   {
@@ -2975,8 +2975,8 @@
     "fix": "e0d3ae9b (#750)",
     "bug": "a /compact result renders in whichever tab is active after the await (OWN-3).",
     "path": "src/ui/slash/session.ts",
-    "old": "  if (!ctx.isLiveActiveTab(tab)) return;",
-    "new": "  if (false && !ctx.isLiveActiveTab(tab)) return;"
+    "old": "  if (ctx.service !== service || service.getSessionToken() !== sessionToken) return;",
+    "new": "  if (false && (ctx.service !== service || service.getSessionToken() !== sessionToken)) return;"
   },
   {
     "id": "P1-report-turn-usage",
@@ -2984,17 +2984,17 @@
     "fix": "e0d3ae9b (#750)",
     "bug": "replay adds the dispatch turn usage to the report turn meta (A02-M20).",
     "path": "src/ui/transcript-view.ts",
-    "old": "    // A report starts the next turn's meta: the dispatch turn's usage must not\n    // count again in it on replay (A02-M20).\n    this.turnUsage = null;",
-    "new": "    // sabotage: keep the dispatch turn usage"
+    "old": "    this.finishTurn(); this.turnUsage = null; // a report starts the next turn's meta (A02-M20)",
+    "new": "    this.finishTurn();"
   },
   {
     "id": "P1-slash-replay-display",
     "claim": "NONE",
     "fix": "e0d3ae9b (#750)",
     "bug": "a stored slash or # prompt replays as its full internal prompt (A02-M25).",
-    "path": "src/ui/transcript-view.ts",
-    "old": "function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);",
-    "new": "function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);\n  if (stripped.length >= 0) return stripped;"
+    "path": "src/ui/prompt-display.ts",
+    "old": "export function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);",
+    "new": "export function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);\n  if (stripped.length >= 0) return stripped;"
   },
   {
     "id": "P1-newer-session-row",

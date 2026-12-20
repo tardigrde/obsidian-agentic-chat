@@ -18,7 +18,7 @@ import {
   type SubagentRegistry,
 } from "../tools/subagent-tool";
 import { UNDOABLE_TOOLS, captureUndo } from "./undo";
-import { discardPrecheckFor, discardPrecheckForCall, precheckFor } from "../tools/precheck";
+import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { normalizedPathArgs } from "../vault/path";
 import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
 
@@ -165,11 +165,6 @@ export class AgentToolCallController {
 
   canUndo(): boolean {
     return this.undoStack.length > 0;
-  }
-
-  /** Drop a call's recorded precheck state when the call ends without running (SON-5). */
-  discardCallPrecheck(toolName: string, callId: string): void {
-    discardPrecheckForCall(this.getTools(), toolName, callId);
   }
 
   /** Start a new turn: a stop latched by an earlier turn no longer blocks calls. */

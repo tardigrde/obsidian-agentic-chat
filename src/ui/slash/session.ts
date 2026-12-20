@@ -44,8 +44,8 @@ export async function runCompact(ctx: SlashContext, instructions = ""): Promise<
   ctx.clearEmptyState();
   const compactPart = instructions.trim() ? ` ${instructions.trim()}` : "";
   const display = `/compact${compactPart}`;
-  const tab = ctx.activeTab();
   const service = ctx.service;
+  const sessionToken = service.getSessionToken();
   // A slash command never sends a user message, so neither bubble should leave
   // a pending local-render slot that would swallow the next user message_end.
   ctx.renderOutgoingUserMessage(display, [], undefined, false);
@@ -58,7 +58,7 @@ export async function runCompact(ctx: SlashContext, instructions = ""): Promise<
   }
   // The tab can close or another tab can become active while compaction runs:
   // its result belongs only to its own live, active tab (OWN-3).
-  if (!ctx.isLiveActiveTab(tab)) return;
+  if (ctx.service !== service || service.getSessionToken() !== sessionToken) return;
   if (result.compacted) {
     ctx.renderTranscript(service.getMessages());
     // renderTranscript rebuilds the pane and drops the command bubble rendered
