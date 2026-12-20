@@ -96,6 +96,7 @@ function lastHeldPointer(sentText: string | undefined): string | null {
 /** Break wrapper tokens in attached text so it cannot close the context block. */
 function escapeContextSection(text: string): string {
   return text
+    .replaceAll("\\", "\\\\")
     .replaceAll("</context>", "<\\/context>")
     .replaceAll("<context>", "<\\context>")
     .replaceAll("Focus:", "F\\ocus:")

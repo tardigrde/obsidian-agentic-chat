@@ -39,7 +39,7 @@ const SYNTHETIC_PROMPT = /^(?:<skill\b|Curate this vault's standing-instructions
 /** User words after a synthetic `<skill>` invocation block; "" when the block has no tail. */
 function skillInvocationTail(text: string): string | undefined {
   if (!SKILL_OPENING.test(text)) return undefined;
-  const end = text.indexOf(SKILL_CLOSE);
+  const end = text.lastIndexOf(SKILL_CLOSE);
   return end < 0 ? "" : text.slice(end + SKILL_CLOSE.length).trim();
 }
 

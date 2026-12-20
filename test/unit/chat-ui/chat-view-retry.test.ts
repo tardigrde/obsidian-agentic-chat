@@ -29,7 +29,7 @@ function assistantMessage(text: string): AgentMessage {
 }
 
 interface RetryHarness {
-  retryLast: () => Promise<void>;
+  retryLast: (messageId?: number) => Promise<void>;
   renderOutgoingUserMessage: ReturnType<typeof vi.fn>;
 }
 
@@ -421,6 +421,18 @@ describe("ChatView retry", () => {
     expect(continueTurn).toHaveBeenCalledWith("session-a");
     expect(truncateMessages).not.toHaveBeenCalled();
     expect(sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("RW-11: Ask again on a replayed successful answer (bound id) re-runs the turn", async () => {
+    const { streamFn, contexts } = capturingStreamFn();
+    const service = realService(streamFn);
+    await service.sendPrompt("hello");
+    // After a reload or tab switch the bubble passes its own message id.
+    const answerId = service.getMessages().length - 1;
+
+    await retryView(service).retryLast(answerId);
+
+    expect(userTexts(contexts[1])).toEqual(["hello", "hello"]);
   });
 
   it("keeps a successful turn when Ask again re-runs it", async () => {

@@ -42,21 +42,25 @@ export class ComposerHistory {
       return;
     }
     const current = this.history;
-    const inCurrent = new Set(current);
     const merged: string[] = [];
     let si = 0;
     for (const entry of current) {
-      while (si < seeded.length && !inCurrent.has(seeded[si] ?? "")) {
+      let match = si;
+      while (match < seeded.length && seeded[match] !== entry) match += 1;
+      if (match === seeded.length) {
+        merged.push(entry);
+        continue;
+      }
+      while (si < match) {
         merged.push(seeded[si] ?? "");
         si += 1;
       }
-      if (si < seeded.length && seeded[si] === entry) si += 1;
       merged.push(entry);
+      si = match + 1;
     }
     while (si < seeded.length) {
-      const next = seeded[si];
+      merged.push(seeded[si] ?? "");
       si += 1;
-      if (!inCurrent.has(next)) merged.push(next);
     }
     const trimmed = trimHistory(merged, this.maxEntries);
     if (trimmed.length !== current.length || trimmed.some((entry, index) => entry !== current[index])) this.load(trimmed);

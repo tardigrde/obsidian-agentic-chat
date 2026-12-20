@@ -14,7 +14,8 @@ function unescapeSection(text: string): string {
     .replaceAll("\n\n\\---\n\n", SECTION_SEPARATOR)
     .replaceAll("<\\/context>", "</context>")
     .replaceAll("<\\context>", "<context>")
-    .replaceAll("F\\ocus:", "Focus:");
+    .replaceAll("F\\ocus:", "Focus:")
+    .replaceAll("\\\\", "\\");
 }
 
 function selectionLines(from: string | undefined, to: string | undefined): LineRange | undefined {

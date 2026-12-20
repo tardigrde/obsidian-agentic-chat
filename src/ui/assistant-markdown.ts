@@ -169,7 +169,8 @@ export function sanitizeRemoteImages(markdown: string): string {
     )
     .replace(/!\[\[((?:https?:|data:|\/\/)[^\]]+)\]\]/gi, placeholder)
     .replace(/<img\b[^>]*>/gi, placeholder)
-    .replace(/^[ \t]*\[([^\]]+)\]:[ \t]*<?(?:https?:|data:|\/\/|blob:)[^\n]*$/gim, "");
+    .replace(/^[ \t]*\[([^\]]+)\]:[ \t]*<?(?:https?:|data:|\/\/|blob:)[^\n]*$/gim, "")
+    .replace(/^[ \t]*\[([^\]]+)\]:[ \t]*\n[ \t]*<?(?:https?:|data:|\/\/|blob:)[^\n]*$/gim, "");
 }
 
 /** Rewrite vault-local image references in assistant markdown to resource URLs. */

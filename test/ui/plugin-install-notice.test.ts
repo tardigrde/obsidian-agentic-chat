@@ -33,6 +33,21 @@ describe("plugin install notice", () => {
     expect(shownNotices[0]).toContain("stdio");
   });
 
+  it("shows all warnings when one is important and catches skipping/not-imported markers", () => {
+    noticeInstallResult({
+      rootPath: ".agentic-plugins/mixed",
+      name: "mixed",
+      updated: false,
+      skills: 0,
+      mcpServers: 0,
+      files: 2,
+      warnings: ["Skipping skills/foo: no SKILL.md at its root.", "mcp.json is not valid JSON; the file was not imported."],
+    });
+    expect(shownNotices).toHaveLength(1);
+    expect(shownNotices[0]).toContain("Skipping skills/foo");
+    expect(shownNotices[0]).toContain("not imported");
+  });
+
   it("shows benign warnings on the success notice and points to the plugin reports", () => {
     noticeInstallResult({
       rootPath: ".agentic-plugins/two",

@@ -63,7 +63,7 @@ export const DEPRECATIONS = {
   "model-next-only-removed": {
     what: "Shift-click or Shift+Enter in the model picker used to switch only the next prompt; it now saves the chosen model like a normal pick",
     kind: "hint",
-    since: "1.3.0",
+    since: "1.4.0",
     replacement: "choose the model normally; /model switches it again, and /effort sets reasoning effort",
     removeIn: "2.0.0",
   },

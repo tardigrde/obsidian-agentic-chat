@@ -121,7 +121,7 @@ describe("A06-M6: incomplete summary chunks", () => {
 });
 
 describe("A06-M8: automatic compaction backs off", () => {
-  function harness(reason: "summary_failed" | "no_gain" | "throws") {
+  function harness(reason: "summary_failed" | "no_gain" | "throws", during?: () => void) {
     const notices: string[] = [];
     let calls = 0;
     const messages = [user("first ".repeat(3000)), assistant("ok")];
@@ -134,6 +134,7 @@ describe("A06-M8: automatic compaction backs off", () => {
         compactWithResult: async () => ({ status: "skipped", reason: "no_plan", message: "" }) as never,
         compactFor: async () => {
           calls += 1;
+          during?.();
           if (reason === "throws") throw new Error("Session write failed.");
           return { status: "skipped", reason, message: "Nothing compacted. The summary request failed." } as never;
         },
@@ -193,6 +194,18 @@ describe("A06-M8: automatic compaction backs off", () => {
     expect(thinkingLevel).toBe("high");
   });
 
+  it("RW-2: a Stop during automatic compaction is not a failure: no notice, no backoff", async () => {
+    const stop = new AbortController();
+    const h = harness("summary_failed", () => stop.abort());
+
+    await h.compaction.runAutomatic(stop.signal);
+    expect(h.notices).toEqual([]);
+
+    // No backoff: the next send tries again at once.
+    await h.compaction.runAutomatic();
+    expect(h.calls()).toBe(2);
+  });
+
   it("backs off after a thrown compaction error too", async () => {
     const h = harness("throws");
 
@@ -202,6 +215,35 @@ describe("A06-M8: automatic compaction backs off", () => {
     expect(h.calls()).toBe(1);
     expect(h.notices).toHaveLength(1);
     expect(h.notices[0]).toMatch(/Auto-compaction failed/);
+  });
+
+  it("does not back off or notify when the session changed during the commit", async () => {
+    let calls = 0;
+    const notices: string[] = [];
+    const messages = [user("first ".repeat(3000)), assistant("ok")];
+    const compaction = new AgentConversationCompaction({
+      getAgent: () => ({ state: { messages, model: { contextWindow: 10_000 }, thinkingLevel: "off" } }) as never,
+      getSettings: settings,
+      session: { getSessionToken: () => 7, getBinding: () => ({}) as never },
+      runtime: {
+        compact: async () => null,
+        compactWithResult: async () => ({ status: "skipped", reason: "no_plan", message: "" }) as never,
+        compactFor: async () => {
+          calls += 1;
+          throw new Error("Session changed before the compaction could start.");
+        },
+      },
+      audit: { record: async () => undefined },
+      getOverheadTokens: () => 0,
+      setError: () => undefined,
+      notify: (message) => notices.push(message),
+    });
+
+    await compaction.runAutomatic();
+    await compaction.runAutomatic();
+
+    expect(calls).toBe(2);
+    expect(notices).toEqual([]);
   });
 });
 

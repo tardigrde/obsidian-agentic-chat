@@ -69,6 +69,31 @@ describe("activity line path reveal", () => {
     expect(reveal?.textContent).toBe(full);
   });
 
+  it("opens a linked path on a mouse click instead of revealing it", () => {
+    const opened: string[] = [];
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const line = new ActivityLine(parent, { live: false, onOpenNote: (path) => opened.push(path) });
+    line.startStep("1", "read", '{"path":"Notes/Plan.md"}');
+    const arg = parent.querySelector<HTMLElement>(".agentic-chat-step-arg");
+    const down = new MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(down, "pointerType", { value: "mouse" });
+    arg?.dispatchEvent(down);
+    arg?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(opened).toEqual(["Notes/Plan.md"]);
+  });
+
+  it("lets a tap on a plain argument expand the row too", () => {
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const line = new ActivityLine(parent, { live: false });
+    line.startStep("1", "web_search", '{"query":"long search argument that needs revealing"}');
+    const arg = parent.querySelector<HTMLElement>(".agentic-chat-step-arg");
+    const head = parent.querySelector<HTMLElement>(".agentic-chat-step-head");
+    arg?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(head?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("reveals a plain argument on tap when it has no link action", () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);

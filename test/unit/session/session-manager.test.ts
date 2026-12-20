@@ -86,7 +86,8 @@ describe("ObsidianSessionManager.rewriteMessages", () => {
     const first = await sm.createSession(DEFAULTS);
     await sm.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: {} }], timestamp: 1 } as never);
     await sm.appendMessage(userMessage("second"));
-    await sm.appendCompaction(userMessage("summary"), 1);
+    // The live context is [call, healed result, second]: keep from "second" (RW-1).
+    await sm.appendCompaction(userMessage("summary"), 2);
     expect(JSON.stringify(sm.buildSessionContext().messages)).not.toContain("call-1");
     await sm.createSession(DEFAULTS);
 

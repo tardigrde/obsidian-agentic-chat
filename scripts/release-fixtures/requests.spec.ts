@@ -5,7 +5,7 @@
  * release's own dependencies, so the saved requests are what the release sent.
  * Use only APIs that every release has; keep a per-tag adapter small and named.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import * as models from "../src/llm/models";
@@ -22,6 +22,11 @@ vi.mock("obsidian", async (importOriginal) => ({
 }));
 
 const OUT = process.env.RELEASE_FIXTURE_OUT ?? "";
+// The checkout's own version picks the adapter: 1.2+ clamps the stored choice
+// to what the model offers, as the plugin does on load.
+const VERSION = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
+const [MAJOR, MINOR] = VERSION.split(".").map(Number);
+const CLAMPS_CHOICE = (MAJOR ?? 0) > 1 || ((MAJOR ?? 0) === 1 && (MINOR ?? 0) >= 2);
 
 it("captures the requests of every case", async () => {
   if (!OUT) throw new Error("RELEASE_FIXTURE_OUT is not set");
@@ -30,7 +35,14 @@ it("captures the requests of every case", async () => {
   for (const testCase of REQUEST_CASES) {
     captured[testCase.id] = await runRequestCase(testCase, {
       // 1.1: the model comes from the config alone; the stored level is the agent's level.
-      prepare: (config, stored) => ({ model: (models.buildModel as (config: unknown) => Record<string, unknown>)(config), level: stored }),
+      // 1.2+: load the stored settings and clamp the choice to what the model offers.
+      prepare: CLAMPS_CHOICE
+        ? (config, stored) => {
+            const loaded = schema.mergeSettings({ provider: config.provider, thinkingLevel: stored } as never);
+            const turn = models.resolveTurnModel(config as never, loaded.thinkingLevel);
+            return { model: turn.model as unknown as Record<string, unknown>, level: models.agentThinkingLevel(turn.choice) };
+          }
+        : (config, stored) => ({ model: (models.buildModel as (config: unknown) => Record<string, unknown>)(config), level: stored }),
       AgentStreamRuntime: streamRuntime.AgentStreamRuntime as never,
       defaultSettings: schema.DEFAULT_SETTINGS,
       requests,

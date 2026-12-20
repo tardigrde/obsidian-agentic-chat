@@ -120,6 +120,11 @@ export class AssistantBubble {
     this.retryMessageId = messageId;
   }
 
+  /** The message Ask again re-runs, for a later bubble of the same message. */
+  get boundRetryMessage(): number | undefined {
+    return this.retryMessageId;
+  }
+
   /** Text and reasoning streamed so far, to restore after a mid-turn redraw (A02-M16). */
   liveSnapshot(): { text: string; reasoning: string } {
     return {

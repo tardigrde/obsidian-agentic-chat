@@ -219,9 +219,9 @@ export function noticeInstallResult(result: InstallResult): void {
     `${result.files} files`,
   ];
   const summary = parts.join(" · ");
-  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));
+  const important = result.warnings.filter((warning) => /skipped|skipping|unsupported|dropped|cannot|not imported|not valid|no SKILL/i.test(warning));
   if (important.length > 0) {
-    showErrorNotice(`${summary}\n\n${important.join("\n")}`);
+    showErrorNotice(`${summary}\n\n${result.warnings.join("\n")}`);
     return;
   }
   showNotice(`${summary}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);

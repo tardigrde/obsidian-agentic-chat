@@ -152,6 +152,16 @@ describe("ChatTurn: a bare @ is never sent", () => {
     await h.turn.submit("enter");
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
   });
+
+  it("repeated bare @ tokens and a queued drain do not send", async () => {
+    const repeated = harness({ inputValue: "@ @" });
+    await repeated.turn.submit("enter");
+    expect(repeated.service.sendPrompt).not.toHaveBeenCalled();
+    const queued = harness({ inputValue: "@" });
+    queued.state.queuedPromptArmed = true;
+    await queued.turn.flushQueuedPromptIfReady();
+    expect(queued.service.sendPrompt).not.toHaveBeenCalled();
+  });
 });
 
 describe("ChatTurn: the retry snapshot and the preparing flag", () => {
