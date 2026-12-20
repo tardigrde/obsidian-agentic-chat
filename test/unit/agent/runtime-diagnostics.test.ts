@@ -92,6 +92,7 @@ describe("runtime diagnostics", () => {
         },
         status: "ok" as const,
         toolCount: 2,
+        remoteToolCount: 2,
         toolNames: ["query_company_knowledge", "search_docs"],
       },
     ];
@@ -105,6 +106,29 @@ describe("runtime diagnostics", () => {
         "type=oauth, approval=ask, checked=2026-06-24T12:00:00.000Z, access=yes, refresh=yes, expires=2026-06-24T13:00:00.000Z, scope=openid profile, issuer=https://auth.example.com",
       ],
       ["MCP tools: Team Docs", "query_company_knowledge, search_docs"],
+    ]);
+  });
+
+  it("distinguishes a tool-filtered server from one that exposes no tools", () => {
+    const base = {
+      serverId: "docs",
+      serverName: "Docs",
+      url: "https://mcp.example.com/mcp",
+      authType: "header" as const,
+      approval: "ask",
+      checkedAt: "2026-06-24T12:00:00.000Z",
+      status: "ok" as const,
+      toolCount: 0,
+      toolNames: [],
+    };
+
+    expect(formatMcpDiagnosticRows([{ ...base, remoteToolCount: 2 }])[0]).toEqual([
+      "MCP server: Docs",
+      "all 2 tools are hidden by your tool filter",
+    ]);
+    expect(formatMcpDiagnosticRows([{ ...base, remoteToolCount: 0 }])[0]).toEqual([
+      "MCP server: Docs",
+      "connected, exposes no tools",
     ]);
   });
 });

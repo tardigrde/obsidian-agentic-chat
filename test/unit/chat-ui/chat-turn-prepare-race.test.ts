@@ -59,6 +59,7 @@ describe("ChatTurn second send during preparation (M9)", () => {
       activeTab: () => tab,
       state: () => tab.state,
       isLiveTab: () => true,
+      isRestoring: () => false,
       inputEl: () => input as unknown as HTMLTextAreaElement,
       statusEl: () =>
         ({

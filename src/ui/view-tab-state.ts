@@ -43,6 +43,11 @@ export class SavedTabs {
     return this.restoring ?? this.open();
   }
 
+  /** True while the stored tabs load: a send now would reach a tab the restore replaces. */
+  isRestoring(): boolean {
+    return this.restoring !== undefined;
+  }
+
   async load(state: unknown): Promise<void> {
     const stored = this.loaded ? undefined : parseViewTabState(state, MAX_TABS);
     this.restoring = stored;

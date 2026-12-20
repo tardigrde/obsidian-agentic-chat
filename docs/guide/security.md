@@ -13,8 +13,9 @@ run without asking, as do `web_search` and `fetch_url` with **Web access** on.
 The Explorer subagent runs too, but it cannot ask, so a call that needs approval
 is denied.
 
-Set **allow**, **ask**, or **deny** per tool (the subagent has allow and deny
-only). A per-tool **deny** always wins, and an MCP tool's own setting replaces its
+Set **allow**, **ask**, or **deny** per tool; the subagent row offers all three
+too, and **ask** shows an approval card before it dispatches. A per-tool **deny**
+always wins, and an MCP tool's own setting replaces its
 server setting, so an allowed tool runs even when its server is set to deny.
 A denied tool is not sent to the model at all: the agent does not see it, and
 its system prompt names it as turned off by your settings, so it can tell you

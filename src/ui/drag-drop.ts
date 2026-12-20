@@ -8,9 +8,19 @@
  * the event fall through to Obsidian's default handling.
  */
 export function parseDroppedVaultPath(data: string, vaultName: string): string | null {
-  // A multi-file drag yields newline-separated entries; take the first one so a
-  // multi-line string doesn't make `new URL()` throw and fail the whole drop.
-  const trimmed = data.split(/[\r\n]+/)[0]?.trim() ?? "";
+  return parseDroppedLine(data.split(/[\r\n]+/)[0] ?? "", vaultName);
+}
+
+/** Every vault path of a drop: a multi-file drag yields one entry per line; lines that are not vault paths are skipped. */
+export function parseDroppedVaultPaths(data: string, vaultName: string): string[] {
+  return data
+    .split(/[\r\n]+/)
+    .map((line) => parseDroppedLine(line, vaultName))
+    .filter((path): path is string => path !== null);
+}
+
+function parseDroppedLine(line: string, vaultName: string): string | null {
+  const trimmed = line.trim();
   if (!trimmed) return null;
 
   // URL schemes are case-insensitive (RFC 3986), so accept OBSIDIAN:// too.

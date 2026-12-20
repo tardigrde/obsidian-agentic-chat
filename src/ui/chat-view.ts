@@ -250,7 +250,7 @@ export class ChatView extends ItemView {
       service: () => this.service,
       activeTab: () => this.activeTab,
       state: () => this.state,
-      isLiveTab: (tab) => this.isLiveTab(tab),
+      isLiveTab: (tab) => this.isLiveTab(tab), isRestoring: () => this.savedTabs.isRestoring(),
       inputEl: () => this.inputEl,
       statusEl: () => this.statusEl,
       transcript: () => this.transcript,

@@ -52,6 +52,7 @@ function harness(tabA: ReturnType<typeof makeTab>) {
     activeTab: () => current.tab,
     state: () => current.state,
     isLiveTab: () => true,
+    isRestoring: () => false,
     inputEl: () => input,
     statusEl: () => ({ setText: (t: string) => { statusTexts.push(t); } }) as unknown as HTMLElement,
     transcript: () => ({}),

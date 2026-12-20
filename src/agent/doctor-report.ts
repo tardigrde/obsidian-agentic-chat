@@ -114,11 +114,16 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   }
   // An enabled server that connects but exposes no tools is not "ok" (OWN-8).
   for (const server of d.resources.mcpServers.filter((entry) => entry.status === "ok" && entry.toolCount === 0)) {
+    const hidden = server.remoteToolCount > 0;
     problems.push({
       code: "mcp_no_tools",
       severity: "warn",
-      text: `MCP server "${server.serverName}" is connected but exposes no tools.`,
-      fix: "Settings → MCP: Test connection; check its auth and URL.",
+      text: hidden
+        ? `MCP server "${server.serverName}" is connected but all ${server.remoteToolCount} tools are hidden by your tool filter.`
+        : `MCP server "${server.serverName}" is connected but exposes no tools.`,
+      fix: hidden
+        ? "Settings → MCP: adjust the enabled or disabled tool filters."
+        : "Settings → MCP: Test connection; check its auth and URL.",
     });
   }
   if (d.state.lastError) {
@@ -188,7 +193,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
       }),
   ];
 
-  const okPlugins = input.plugins.length - failedPlugins.length;
+  const okPlugins = input.plugins.filter((plugin) => plugin.enabled !== false && plugin.auditStatus !== "failed").length;
   const mcp = d.resources.mcpServers;
   const mcpFailing = (server: (typeof mcp)[number]) =>
     server.status === "error" || (server.status === "ok" && server.toolCount === 0);

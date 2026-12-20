@@ -51,6 +51,7 @@ describe("M5 dedupe across the triggering auto-compaction", () => {
       activeTab: () => tab,
       state: () => tab.state,
       isLiveTab: () => true,
+      isRestoring: () => false,
       inputEl: () => ({ value: "" }) as unknown as HTMLTextAreaElement,
       statusEl: () => ({ setText: vi.fn() }) as unknown as HTMLElement,
       transcript: () => ({}),

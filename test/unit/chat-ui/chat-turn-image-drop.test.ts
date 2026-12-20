@@ -44,6 +44,7 @@ describe("ChatTurn image attachment the model cannot take (M12)", () => {
       activeTab: () => tab,
       state: () => tab.state,
       isLiveTab: () => true,
+      isRestoring: () => false,
       inputEl: () => input as unknown as HTMLTextAreaElement,
       statusEl: () =>
         ({
