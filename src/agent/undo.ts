@@ -392,3 +392,9 @@ async function scratchUndoPath(app: App, path: string): Promise<string> {
   }
   throw new Error(`Could not find a temporary name to undo ${path}.`);
 }
+
+/** How `/undo` names a change it cannot revert. */
+export function undoBarrierLabel(toolName: string, args: unknown): string {
+  const path = (args as { path?: unknown } | null)?.path;
+  return typeof path === "string" ? `${toolName} ${path}` : toolName;
+}

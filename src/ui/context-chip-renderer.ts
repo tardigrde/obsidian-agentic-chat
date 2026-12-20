@@ -19,6 +19,8 @@ export interface ContextChipCallbacks {
   removeAttachment: (entry: ContextAttachment) => void;
 }
 
+const ATTACHMENT_WARN_COUNT = 10;
+
 export function renderContextChips(
   parent: HTMLElement,
   state: ContextChipRenderState,
@@ -30,6 +32,10 @@ export function renderContextChips(
   }
   for (const entry of state.attachments) {
     renderAttachmentChip(parent, entry, () => callbacks.removeAttachment(entry));
+  }
+  // Each note is capped, the total is not (A01-M17): say so before the send.
+  if (state.attachments.length > ATTACHMENT_WARN_COUNT) {
+    parent.createDiv({ cls: "agentic-chat-chips-warning", text: `${state.attachments.length} attachments: this message can cost much more, or fail.` });
   }
 }
 

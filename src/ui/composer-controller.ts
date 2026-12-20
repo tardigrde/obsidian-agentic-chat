@@ -30,7 +30,7 @@ import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
 import { messageText } from "../agent/message-content";
-import { restoreTurnAttachments } from "./edit-attachments";
+import { EditChips } from "./edit-attachments";
 import { autoGrow } from "./chat-layout";
 import { showNotice } from "./notifications";
 
@@ -70,8 +70,7 @@ export class ChatComposer {
   private pendingChipPreviewValue: string | null = null;
   private editingEl: HTMLElement | null = null;
   private readonly promptEdit = new PromptEditState();
-  private editAttachmentKeys = new Set<string>();
-  private editAddedAttachments: ContextAttachment[] = [];
+  private editChips = new EditChips();
 
   constructor(private readonly deps: ChatComposerDeps) {}
 
@@ -173,7 +172,7 @@ export class ChatComposer {
 
   /** Attachments restored from the edited turn that are still staged. */
   get editAttachments(): ContextAttachment[] {
-    return this.deps.state().attachments.filter((entry) => this.editAttachmentKeys.has(contextAttachmentKey(entry)));
+    return this.deps.state().attachments.filter((entry) => this.editChips.keys.has(contextAttachmentKey(entry)));
   }
 
   private editCancelEl(): HTMLElement | null {
@@ -194,12 +193,8 @@ export class ChatComposer {
     if (!edit.started) return;
     const state = this.deps.state();
     // A second click on another bubble drops the chips added by the first edit.
-    if (this.editAddedAttachments.length > 0) {
-      const added = new Set(this.editAddedAttachments.map((entry) => contextAttachmentKey(entry)));
-      state.attachments = state.attachments.filter((entry) => !added.has(contextAttachmentKey(entry)));
-    }
-    this.editAttachmentKeys.clear();
-    this.editAddedAttachments = [];
+    state.attachments = this.editChips.without(state.attachments) ?? state.attachments;
+    this.editChips = new EditChips();
     this.clearEditingHighlight();
     this.editingEl = el;
     el.addClass("is-editing");
@@ -207,14 +202,7 @@ export class ChatComposer {
     // Editing a turn restores the attachments that went with it as chips.
     const message = service.getMessages()[index];
     if (message) {
-      for (const entry of restoreTurnAttachments(messageText(message))) {
-        const key = contextAttachmentKey(entry);
-        this.editAttachmentKeys.add(key);
-        if (!state.attachments.some((existing) => contextAttachmentKey(existing) === key)) {
-          state.attachments.push(entry);
-          this.editAddedAttachments.push(entry);
-        }
-      }
+      this.editChips.restore(state.attachments, messageText(message));
       this.deps.renderChips();
     }
     input.focus();
@@ -234,11 +222,10 @@ export class ChatComposer {
   snapshotEdit(): (() => void) | null {
     const { index, draft } = this.promptEdit;
     if (index === null) return null;
-    const el = this.editingEl, keys = [...this.editAttachmentKeys], added = [...this.editAddedAttachments];
+    const el = this.editingEl, chips = this.editChips;
     return () => {
       if (!this.promptEdit.begin(index, draft).started) return;
-      this.editAttachmentKeys = new Set(keys);
-      this.editAddedAttachments = added;
+      this.editChips = chips;
       this.editingEl = el;
       el?.addClass("is-editing");
       this.deps.statusEl().setText("Editing — Enter to resend, Esc to cancel");
@@ -250,14 +237,13 @@ export class ChatComposer {
   endEditing(restoreDraft: boolean): void {
     const edit = this.promptEdit.end(restoreDraft);
     if (!edit.ended) return;
-    if (restoreDraft && this.editAddedAttachments.length > 0) {
-      const added = new Set(this.editAddedAttachments.map((entry) => contextAttachmentKey(entry)));
-      const state = this.deps.state();
-      state.attachments = state.attachments.filter((entry) => !added.has(contextAttachmentKey(entry)));
+    const state = this.deps.state();
+    const kept = restoreDraft ? this.editChips.without(state.attachments) : null;
+    if (kept) {
+      state.attachments = kept;
       this.deps.renderChips();
     }
-    this.editAttachmentKeys.clear();
-    this.editAddedAttachments = [];
+    this.editChips = new EditChips();
     this.clearEditingHighlight();
     if (edit.draftToRestore !== null) this.setComposerValue(edit.draftToRestore);
     this.deps.statusEl().setText("");

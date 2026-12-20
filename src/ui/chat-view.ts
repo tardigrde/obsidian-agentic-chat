@@ -189,9 +189,9 @@ export class ChatView extends ItemView {
       prepareSwitch: () => {
         this.cancelAutocomplete();
         this.menu.hide();
-        this.endEditing(false);
+        this.endEditing(true);
       },
-      endEditing: () => this.endEditing(false),
+      endEditing: () => this.endEditing(true),
       renderChips: () => this.renderChips(),
       syncChrome: () => this.syncChrome(),
       flushQueuedPromptIfReady: () => this.flushQueuedPromptIfReady(),

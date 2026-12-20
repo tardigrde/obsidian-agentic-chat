@@ -16,6 +16,7 @@ import type { TranscriptView } from "./transcript-view";
 import { autoGrow } from "./chat-layout";
 import { retryLastTurn } from "./retry-turn";
 import { unsentImageChips } from "./unsent-image-chips";
+import { turnImages } from "./edit-attachments";
 
 /** True for empty text or only bare @ mention tokens (CH-140-2). */
 function isBareMention(text: string): boolean {
@@ -204,7 +205,7 @@ export class ChatTurn {
 
   /** Send the edit in place of the turn at `index` and everything after it. */
   async editAndResend(index: number, text: string, boundTab?: ChatTab, editAttachments?: ContextAttachment[], resumeEdit?: (() => void) | null): Promise<void> {
-    const tab = boundTab ?? this.deps.activeTab(), service = tab.service;
+    const tab = boundTab ?? this.deps.activeTab();
     const rewind = { index, done: false };
     // Chips staged for the next message are not part of the rewritten turn: they stay staged.
     await this.dispatchPrompt(text, "send", { withChips: false, tab, attachments: editAttachments, rewind });
@@ -276,9 +277,12 @@ export class ChatTurn {
     // Image attachments ride as multimodal content parts, not text context.
     // One reading of the model's support decides both what is loaded and what the user is told.
     const supportsImages = service.supportsImages();
-    const images = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
+    const added = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
     if (!stillBound()) return null;
-    return { prompt, images, sessionToken, unsent: supportsImages ? [] : unsentImageChips(app, staged.attachments) };
+    const original = keepMessages === undefined ? [] : turnImages(service.getMessages()[keepMessages]);
+    const images = supportsImages ? [...original, ...added.filter((image) => !original.some((kept) => kept.data === image.data))] : added;
+    const unsent = supportsImages ? [] : [...original.map(() => "an image of the edited message"), ...unsentImageChips(app, staged.attachments)];
+    return { prompt, images, sessionToken, unsent };
   }
 
   async sendPrompt(text: string): Promise<void> {

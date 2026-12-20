@@ -332,8 +332,8 @@
     "claim": "NONE",
     "bug": "The notice asks the model's image support again at acceptance, so it can disagree with what was prepared (A01-M12).",
     "path": "src/ui/chat-turn.ts",
-    "old": "unsent: supportsImages ? [] : unsentImageChips(app, staged.attachments)",
-    "new": "unsent: service.supportsImages() ? [] : unsentImageChips(app, staged.attachments)"
+    "old": "const unsent = supportsImages ? [] : ",
+    "new": "const unsent = service.supportsImages() ? [] : "
   },
   {
     "id": "TURN-notice-skips-real-folder-named-file",

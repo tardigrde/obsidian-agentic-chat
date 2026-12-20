@@ -1,5 +1,6 @@
 import { type Agent, type AgentEvent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { childEndedEarlyError } from "./subagent-cut-off";
+import { childEndedEarlyError, lastAssistantText } from "./subagent-cut-off";
+export { lastAssistantText };
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
@@ -700,23 +701,4 @@ async function keepFullReport(
 
 function snapshot(statuses: SubagentChildStatus[]): SubagentDetails {
   return { kind: "subagent", children: statuses.map((status) => ({ ...status })) };
-}
-
-/**
- * The text of the last assistant message that wrote any. A final message with
- * tool calls only (or an empty one) must not hide the report written before it.
- */
-export function lastAssistantText(messages: AgentMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message.role !== "assistant") continue;
-    const content = Array.isArray(message.content) ? message.content : [];
-    const text = content
-      .filter((block): block is { type: "text"; text: string } => block?.type === "text")
-      .map((block) => block.text)
-      .join("")
-      .trim();
-    if (text) return text;
-  }
-  return "";
 }

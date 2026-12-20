@@ -25,6 +25,7 @@ interface Opts {
   /** The active note the context preamble names, so the sent prompt differs from the typed text. */
   activeNote?: string | null;
   waitingReports?: number;
+  vision?: boolean;
 }
 
 function harness(opts: Opts = {}) {
@@ -48,7 +49,7 @@ function harness(opts: Opts = {}) {
     getMessages: () => opts.messages ?? [],
     queuedUserTexts: () => [],
     isPathIgnored: () => false,
-    supportsImages: () => false,
+    supportsImages: () => opts.vision ?? false,
     sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as ((n?: number) => void) | undefined)?.(opts.waitingReports); }),
     steerPrompt: vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
@@ -162,6 +163,15 @@ describe("ChatTurn: a blocked edit-resend", () => {
     expect(h.service.truncateMessages).not.toHaveBeenCalled();
     expect(h.renderErrorMessage).toHaveBeenCalledWith("Spend cap reached.");
     expect(h.input.value).toBe("edited");
+  });
+
+  // RW-12: an image of the turn is not in the context block, so the edit must carry it over.
+  it("resends the images of the edited turn", async () => {
+    const image = { type: "image", data: "aGk=", mimeType: "image/png" };
+    const turn = { role: "user", content: [{ type: "text", text: "look" }, image], timestamp: 1 } as AgentMessage;
+    const h = harness({ messages: [turn], vision: true });
+    await h.turn.editAndResend(0, "look again");
+    expect(h.service.sendPrompt.mock.calls[0][1]).toEqual([image]);
   });
 
   // A01-M6a: the returned text must still replace the turn, not add a new message.

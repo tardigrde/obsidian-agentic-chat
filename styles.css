@@ -2057,6 +2057,12 @@ body.is-mobile,
   padding: var(--ac-space-2h) var(--ac-space-2h) 0;
 }
 
+.agentic-chat-chips-warning {
+  flex-basis: 100%;
+  color: var(--ac-status-needs-you);
+  font-size: var(--ac-font-small);
+}
+
 .agentic-chat-chips:empty {
   display: none;
 }

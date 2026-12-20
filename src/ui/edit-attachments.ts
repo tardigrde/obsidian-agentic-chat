@@ -1,4 +1,6 @@
-import { createTextContextAttachment, type ContextAttachment, type LineRange } from "./context-attachments";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ImageContent } from "@earendil-works/pi-ai";
+import { contextAttachmentKey, createTextContextAttachment, type ContextAttachment, type LineRange } from "./context-attachments";
 import { CONTEXT_CLOSING, CONTEXT_OPENING, SECTION_SEPARATOR } from "../agent/prompt-context";
 
 const OPENING = `${CONTEXT_OPENING}\n\n`;
@@ -43,6 +45,35 @@ function restoreSection(section: string): ContextAttachment | null {
   if (split < 0) return null;
   const body = unescapeSection(section.slice(split + 3).replace(TRUNCATED, "")).trim();
   return createTextContextAttachment({ text: body, sourcePath, lines });
+}
+
+/** The image parts of a sent message: the context block cannot name them, so a resend carries them over (RW-12). */
+export function turnImages(message: AgentMessage | undefined): ImageContent[] {
+  if (message?.role !== "user" || !Array.isArray(message.content)) return [];
+  return message.content.filter((part): part is ImageContent => part.type === "image");
+}
+
+/** The chips an open edit brought back from its turn. A new edit starts a new one. */
+export class EditChips {
+  /** Every chip of the edited turn, also one the user had staged already. */
+  readonly keys = new Set<string>();
+  private readonly added = new Set<string>();
+
+  /** Stage the attachments of the sent message `text` in `staged`. */
+  restore(staged: ContextAttachment[], text: string): void {
+    for (const entry of restoreTurnAttachments(text)) {
+      const key = contextAttachmentKey(entry);
+      this.keys.add(key);
+      if (staged.some((existing) => contextAttachmentKey(existing) === key)) continue;
+      staged.push(entry);
+      this.added.add(key);
+    }
+  }
+
+  /** `staged` without the chips this edit added, or null when it added none. */
+  without(staged: ContextAttachment[]): ContextAttachment[] | null {
+    return this.added.size > 0 ? staged.filter((entry) => !this.added.has(contextAttachmentKey(entry))) : null;
+  }
 }
 
 /** Rebuild composer attachments from the context block of a sent user message (A06-M11). */

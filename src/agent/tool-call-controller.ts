@@ -18,7 +18,7 @@ import {
   type SubagentRegistry,
 } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
-import { UNDOABLE_TOOLS, captureUndo } from "./undo";
+import { UNDOABLE_TOOLS, captureUndo, undoBarrierLabel } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { normalizedPathArgs } from "../vault/path";
 import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
@@ -37,11 +37,6 @@ const VAULT_PATH_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** A pending tool call the user must approve. */
-function undoBarrierLabel(toolName: string, args: unknown): string {
-  const path = (args as { path?: unknown } | null)?.path;
-  return typeof path === "string" ? `${toolName} ${path}` : toolName;
-}
-
 export interface ToolApprovalRequest {
   toolName: string;
   label: string;

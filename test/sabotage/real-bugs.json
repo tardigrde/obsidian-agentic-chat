@@ -3733,5 +3733,32 @@
     "path": "src/tools/subagent-tool.ts",
     "old": "        else status.sourcesCut = true;\n",
     "new": ""
+  },
+  {
+    "id": "TURN-resend-drops-images",
+    "claim": "NONE",
+    "fix": "v4.1 (RW-12)",
+    "bug": "Editing a turn that had an image resends it without the image.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "const images = supportsImages ? [...original, ",
+    "new": "const images = supportsImages ? ["
+  },
+  {
+    "id": "TAB-switch-keeps-edit-chips",
+    "claim": "NONE",
+    "fix": "v4.1 (RW-12)",
+    "bug": "A tab switch during an edit leaves the chips of the old turn staged.",
+    "path": "src/ui/chat-view.ts",
+    "old": "      endEditing: () => this.endEditing(true),",
+    "new": "      endEditing: () => this.endEditing(false),"
+  },
+  {
+    "id": "CHIPS-many-attachments-silent",
+    "claim": "NONE",
+    "fix": "v4.1 (A01-M17)",
+    "bug": "Many attachments are sent with no warning.",
+    "path": "src/ui/context-chip-renderer.ts",
+    "old": "if (state.attachments.length > ATTACHMENT_WARN_COUNT) {",
+    "new": "if (false) {"
   }
 ]
