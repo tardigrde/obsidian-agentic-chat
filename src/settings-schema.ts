@@ -347,6 +347,7 @@ const RETIRED_SETTINGS: readonly RetiredSetting[] = [
   },
   {
     path: "mcp.servers",
+    deprecate: retiredKey,
     notice: (value) => {
       if (!Array.isArray(value)) return [];
       const notices: string[] = [];

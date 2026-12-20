@@ -111,7 +111,7 @@ async function fetchViaHttpProxyRaw(
   }
   const requireFn = optionalNodeRequire();
   if (!requireFn) {
-    throw new Error("MCP proxy support requires Obsidian desktop with Node networking available.");
+    throw new Error("Proxy support requires Obsidian desktop with Node networking available.");
   }
   let net: Partial<NodeNetModule>;
   let tls: Partial<NodeTlsModule> | undefined;
@@ -153,7 +153,7 @@ async function fetchViaHttpProxyText(
     const response = await fetchViaHttpProxyRaw(request, proxyUrl, signal);
     return { status: response.status, text: response.bytes.toString("utf8"), headers: response.headers };
   } catch (error) {
-    return { status: 0, text: `MCP proxy request failed: ${errorMessage(error)}`, headers: {} };
+    return { status: 0, text: `Proxy request failed: ${errorMessage(error)}`, headers: {} };
   }
 }
 
@@ -170,7 +170,7 @@ async function fetchViaHttpProxyBinary(
     ) as ArrayBuffer;
     return { status: response.status, bytes, headers: response.headers };
   } catch (error) {
-    return { status: 0, bytes: new ArrayBuffer(0), headers: {}, errorText: `MCP proxy request failed: ${errorMessage(error)}` };
+    return { status: 0, bytes: new ArrayBuffer(0), headers: {}, errorText: `Proxy request failed: ${errorMessage(error)}` };
   }
 }
 

@@ -37,13 +37,19 @@ export async function assertDeletableTree(
   const adapter = app.vault.adapter;
   if (typeof adapter?.stat !== "function" || (await adapter.stat(root))?.type !== "folder") return;
   const pending = [root];
+  const visited = new Set<string>([root]);
   while (pending.length > 0) {
     const folder = pending.pop() as string;
     const listing = await adapter.list(folder).catch((error: unknown) => {
       throw new Error(`Cannot delete ${root}: unable to inspect it (${errorMessage(error)}). Nothing was deleted.`, { cause: error });
     });
     for (const child of [...listing.files, ...listing.folders]) check(trim(child));
-    pending.push(...listing.folders.map(trim));
+    for (const child of listing.folders) {
+      const clean = trim(child);
+      if (!clean || visited.has(clean)) continue;
+      visited.add(clean);
+      pending.push(clean);
+    }
   }
 }
 
