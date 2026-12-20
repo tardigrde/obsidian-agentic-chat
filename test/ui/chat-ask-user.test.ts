@@ -101,6 +101,14 @@ describe("ask_user card", () => {
     expect(record).toBeLessThan(after);
   });
 
+  it("A02-M34: an empty answer tells the user to write one", async () => {
+    await askFolder();
+    ui.$<HTMLButtonElement>(".agentic-chat-ask-submit")?.click();
+    await settle();
+    expect(ui.$(".agentic-chat-ask-user")).not.toBeNull();
+    expect(ui.$(".agentic-chat-ask-state")?.textContent).toBe("Write an answer first.");
+  });
+
   it("Ctrl+Enter sends a typed answer; an empty answer is not sent", async () => {
     await askFolder();
     const input = ui.$<HTMLTextAreaElement>(".agentic-chat-ask-input")!;
