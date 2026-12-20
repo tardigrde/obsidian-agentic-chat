@@ -12,13 +12,15 @@ export interface UserBubble {
   attachments: ContextAttachment[];
   /** Set for a persisted turn: a click reloads the prompt to rewrite it. */
   editIndex?: number;
+  /** The stored prompt text to load for editing when the visible text is shortened. */
+  editText?: string;
   historyImages?: MessageImageLite[];
 }
 
 export function renderUserBubble(
   parent: HTMLElement,
   host: { readonly app: App; beginEdit(index: number, text: string, el: HTMLElement): void },
-  { text, attachments, editIndex, historyImages }: UserBubble,
+  { text, attachments, editIndex, editText, historyImages }: UserBubble,
 ): void {
   const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-user"] }), "user-message");
   if (attachments.length > 0) {
@@ -40,7 +42,7 @@ export function renderUserBubble(
       // copying); a selection elsewhere on the page shouldn't block editing.
       const selection = window.getSelection();
       if (selection?.toString() && selection.anchorNode && el.contains(selection.anchorNode)) return;
-      host.beginEdit(editIndex, stripContextPreamble(text), el);
+      host.beginEdit(editIndex, stripContextPreamble(editText ?? text), el);
     });
   }
 }

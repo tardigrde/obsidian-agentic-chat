@@ -3148,5 +3148,14 @@
     "path": "src/ui/install-plugin-modal.ts",
     "old": "  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));",
     "new": "  const important: string[] = [];"
+  },
+  {
+    "id": "P1-edit-slash-replay",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "editing a replayed slash turn loads the short display text and resends it literally instead of the stored expanded prompt.",
+    "path": "src/ui/user-message.ts",
+    "old": "      host.beginEdit(editIndex, stripContextPreamble(editText ?? text), el);",
+    "new": "      host.beginEdit(editIndex, stripContextPreamble(text), el);"
   }
 ]

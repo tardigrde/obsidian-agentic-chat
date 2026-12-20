@@ -35,6 +35,7 @@ import { ScrollPin } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
+import { stripContextPreamble } from "../agent/prompt-context";
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
 
@@ -403,9 +404,8 @@ export class TranscriptView {
         // live transcript (which renders the user's text, not the prompt).
         // Vision attachments persist as image blocks — render them as thumbnails.
         const attached = this.collectAttached(message);
-        this.renderUserMessage(promptDisplayText(messageText(message)), attached, index, {
-          historyImages: messageImages(message),
-        });
+        const rawPrompt = messageText(message);
+        this.renderUserMessage(promptDisplayText(rawPrompt), attached, index, { historyImages: messageImages(message), editText: stripContextPreamble(rawPrompt) });
         if (index === lastPrompt) this.resumeClock(message);
         rendered += 1;
       } else if (message.role === "assistant") {
@@ -542,16 +542,16 @@ export class TranscriptView {
     const next = this.placeTextAfter(id, bubble);
     if (next) this.bubble = next;
   }
-
   private renderUserMessage(
     text: string,
     attachments: ContextAttachment[],
     editIndex?: number,
-    options: { forceScroll?: boolean; historyImages?: MessageImageLite[] } = {},
+    options: { forceScroll?: boolean; historyImages?: MessageImageLite[]; editText?: string } = {},
   ): void {
     this.turnUsage = null;
-    renderUserBubble(this.messagesEl, this.host, { text, attachments, editIndex, historyImages: options.historyImages });
-    this.scrollToBottom({ force: options.forceScroll });
+    const { forceScroll, ...bubble } = options;
+    renderUserBubble(this.messagesEl, this.host, { text, attachments, editIndex, ...bubble });
+    this.scrollToBottom({ force: forceScroll });
   }
 
   /**

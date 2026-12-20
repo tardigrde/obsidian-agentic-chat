@@ -211,6 +211,26 @@ describe("TranscriptView replay parity", () => {
     expect(instruction).not.toContain("Persist this user-provided");
     expect(instruction).toContain("# always cite sources");
   });
+
+  it("editing a replayed slash turn loads the stored expanded prompt, not the short display", () => {
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const el = document.createElement("div");
+    const h = host();
+    const view = new TranscriptView(el, h);
+    const stored = '<skill name="demo" location="skills/demo/SKILL.md">\nReferences are relative to demo.\n\nSKILLBODY\n</skill>\n\nextra words';
+    view.renderTranscript([raw("user", [{ type: "text", text: stored }]), raw("assistant", [{ type: "text", text: "ok" }])]);
+    const bubble = el.querySelector<HTMLElement>(".agentic-chat-user");
+    expect(bubble?.textContent).toContain("/skill demo extra words");
+    expect(bubble?.textContent).not.toContain("SKILLBODY");
+    bubble?.click();
+    expect(h.beginEdit).toHaveBeenCalledWith(0, expect.stringContaining("SKILLBODY"), bubble);
+    view.dispose();
+  });
 });
 
 describe("TranscriptView user-bubble counter", () => {
