@@ -1,4 +1,5 @@
 import type { AgenticChatSettings } from "../settings-schema";
+import { sanitizeServerName } from "./tool-loading";
 import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
 import { mcpServerIdFromToolName } from "../mcp/tools";
 
@@ -8,7 +9,12 @@ import { mcpServerIdFromToolName } from "../mcp/tools";
  * the same way (#541). Say which tools do not exist and where the user turns
  * them back on. The main agent and every subagent child get this text.
  */
-export function unavailableToolsNotice(settings: AgenticChatSettings, deniedTools: readonly string[] = []): string {
+export function unavailableToolsNotice(
+  settings: AgenticChatSettings,
+  deniedTools: readonly string[] = [],
+  /** MCP servers whose tool discovery failed. */
+  failedServers: readonly string[] = [],
+): string {
   const lines: string[] = [];
   if (!settings.web.enabled) {
     lines.push(
@@ -29,6 +35,12 @@ export function unavailableToolsNotice(settings: AgenticChatSettings, deniedTool
     lines.push(
       `The user's MCP settings deny ${mcp.length} tool(s) of the server(s) ${servers.join(", ")}, so they are not in your tools. ` +
         "If a task needs one, say so and tell the user to change it under Settings > Advanced > MCP.",
+    );
+  }
+  if (failedServers.length > 0) {
+    lines.push(
+      `The MCP server(s) ${failedServers.map(sanitizeServerName).join(", ")} did not answer, so their tools do not exist now. ` +
+        "If a task needs them, say so and tell the user to check them under Settings > Advanced > MCP.",
     );
   }
   return lines.join("\n\n");

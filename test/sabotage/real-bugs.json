@@ -2993,8 +2993,8 @@
     "fix": "ba9322b3 (#751)",
     "bug": "a number setting typed then closed without blur is not saved (CH-140-4).",
     "path": "src/settings-definition-kit.ts",
-    "old": "      text.inputEl.addEventListener(\"input\", () => apply(false));",
-    "new": "      text.inputEl.addEventListener(\"input\", () => undefined);"
+    "old": "        if (options.emptyValue === undefined) return apply(false);",
+    "new": "        if (options.emptyValue === undefined) return;"
   },
   {
     "id": "P2-a09m29-stale-secret",
@@ -3760,5 +3760,113 @@
     "path": "src/ui/context-chip-renderer.ts",
     "old": "if (state.attachments.length > ATTACHMENT_WARN_COUNT) {",
     "new": "if (false) {"
+  },
+  {
+    "id": "MCP-stop-during-refresh",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "Stop during an OAuth refresh was reported as an authentication failure.",
+    "path": "src/mcp/oauth.ts",
+    "old": "    if (signal?.aborted) throw error;\n    return false;",
+    "new": "    return false;"
+  },
+  {
+    "id": "MCP-signin-unload",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "a waiting OAuth sign-in did not end on unload.",
+    "path": "src/mcp/oauth.ts",
+    "old": "withAbortSignal(receiver.waitForCallback(state, AUTH_TIMEOUT_MS), options.signal)",
+    "new": "withAbortSignal(receiver.waitForCallback(state, AUTH_TIMEOUT_MS))"
+  },
+  {
+    "id": "MCP-failed-discovery-silent",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "the model was not told that an MCP server failed to answer (A11-M39).",
+    "path": "src/agent/unavailable-tools.ts",
+    "old": "  if (failedServers.length > 0) {",
+    "new": "  if (failedServers.length < 0) {"
+  },
+  {
+    "id": "MCP-row-ignored-allow",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "the tool row showed a legacy Allow the gate ignores (RW-5).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "mcpLegacyApprovalForTool(settings.approval, server, tool) ?? \"default\")",
+    "new": "(settings.approval.perTool[localName] as ApprovalPolicy | undefined) ?? \"default\")"
+  },
+  {
+    "id": "COST-rewind-zero-double",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "a rewind to zero in a compacted chat counted the summary usage twice.",
+    "path": "src/session/session-rewrite.ts",
+    "old": "const carried = remainingUsage(previousUsage, sumSessionUsage(written));",
+    "new": "const carried = remainingUsage(previousUsage, sumSessionUsage(cleaned));"
+  },
+  {
+    "id": "PLUGIN-picker-detached",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "Archive file… did nothing on iPhone: the input was not in the document.",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "  activeDocument.body.appendChild(input);\n",
+    "new": ""
+  },
+  {
+    "id": "PLUGIN-pick-reads-before-cap",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "a huge pick was read into memory before the size cap.",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "      if (file.size > ARCHIVE_LIMITS.totalBytes) {",
+    "new": "      if (file.size < 0) {"
+  },
+  {
+    "id": "PLUGIN-backup-silent",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "a kept install backup was never named to the user.",
+    "path": "src/main.ts",
+    "old": "      if (kept.length > 0) showNotice",
+    "new": "      if (kept.length < 0) showNotice"
+  },
+  {
+    "id": "PLUGIN-open-folder-silent",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "Open folder did nothing and said nothing.",
+    "path": "src/settings-tab-plugins.ts",
+    "old": "  if (!vault.open) {\n    fail();\n",
+    "new": "  if (!vault.open) {\n"
+  },
+  {
+    "id": "SET-cap-saves-partial",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "a spend cap saved half-typed values.",
+    "path": "src/settings-definition-kit.ts",
+    "old": "        pending = window.setTimeout(() => apply(false), 1000);",
+    "new": "        apply(false);"
+  },
+  {
+    "id": "SET-external-change-stale-tab",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "an edit in the open settings tab was lost after Sync replaced data.json (RW-14).",
+    "path": "src/main.ts",
+    "old": "      this.settingTab?.update();\n",
+    "new": ""
+  },
+  {
+    "id": "SET-double-click-add",
+    "claim": "NONE",
+    "fix": "v4.1 PR-4",
+    "bug": "a second click on Add MCP server ran twice (A11-M24).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "  button.setDisabled(true);\n  try {\n    await work();",
+    "new": "  try {\n    await work();"
   }
 ]

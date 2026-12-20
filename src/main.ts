@@ -43,6 +43,7 @@ import { ChatView } from "./ui/chat-view";
 import { selectedLines, type LineRange } from "./ui/context-attachments";
 import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from "./secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
+import { retainedBackupNotice } from "./plugins/import-sweep";
 import { PluginService } from "./plugins/service";
 import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransition } from "./agent/modes";
 import { SettingsStore } from "./settings-store";
@@ -70,6 +71,9 @@ export default class AgenticChatPlugin extends Plugin {
   /** False when data.json belongs to a newer build; saves must not overwrite it. */
   private settingsWritable = true;
   private secretStore!: ObsidianSecretStore;
+  private settingTab?: AgenticChatSettingTab;
+  /** Aborted on unload: a waiting OAuth sign-in ends and frees its port. */
+  readonly unloading = new AbortController();
   private readonly sessionWriteRegistry = new SessionWriteRegistry();
   private readonly mcpOAuthCallbacks = new McpOAuthObsidianCallbackBridge();
   readonly settingsStore = new SettingsStore(DEFAULT_SETTINGS, (settings) => this.persistSettings(settings));
@@ -83,6 +87,10 @@ export default class AgenticChatPlugin extends Plugin {
       ),
   );
 
+  onunload(): void {
+    this.unloading.abort();
+  }
+
   async onload(): Promise<void> {
     this.secretStore = new ObsidianSecretStore(this.app);
     await this.loadSettings();
@@ -90,6 +98,8 @@ export default class AgenticChatPlugin extends Plugin {
     // a retained backup must own the settings readers use.
     try {
       await this.pluginService.sweepImportStages();
+      const kept = this.pluginService.retainedImportBackupNames();
+      if (kept.length > 0) showNotice(retainedBackupNotice(this.settings.plugins.folder, kept), 0);
     } catch (error: unknown) {
       console.warn("Agentic chat: could not sweep interrupted plugin imports", error);
     }
@@ -145,7 +155,8 @@ export default class AgenticChatPlugin extends Plugin {
     });
 
     this.registerContextMenus();
-    this.addSettingTab(new AgenticChatSettingTab(this.app, this));
+    this.settingTab = new AgenticChatSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
 
     // Vault edits touching the plugins folder invalidate the plugin cache so
     // the settings tab and /doctor re-scan on the next render instead of
@@ -379,6 +390,8 @@ export default class AgenticChatPlugin extends Plugin {
       this.settings = next;
       this.settingsStore.replace(next);
       hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
+      // The open tab holds rows built on the old object; an edit there would not be saved (RW-14).
+      this.settingTab?.update();
     } catch (error: unknown) {
       console.warn("Agentic chat: could not reload externally changed settings", error);
     }

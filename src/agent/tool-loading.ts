@@ -271,6 +271,6 @@ export function formatDeferredToolsOverlay(
   ].join("\n");
 }
 
-function sanitizeServerName(name: string): string {
+export function sanitizeServerName(name: string): string {
   return name.replace(/[\r\n"]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 }

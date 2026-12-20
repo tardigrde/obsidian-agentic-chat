@@ -214,7 +214,11 @@ export function composeAgentSystemPrompt(
     deniedTools.includes(SUBAGENT_TOOL_NAME) ? "" : formatSubagentsForSystemPrompt(resources.subagents),
     pluginSkillTrustBoundary(resources.plugins, settings.plugins.folder),
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
-    unavailableToolsNotice(settings, deniedTools),
+    unavailableToolsNotice(
+      settings,
+      deniedTools,
+      resources.mcpDiagnostics.filter((server) => server.status === "error").map((server) => server.serverName),
+    ),
   ];
   // A denied skill tool is hidden, so the skill list goes too (#498). The prompt points at
   // self-knowledge only when the model can load it: tool on and the skill loaded (#577 G2).

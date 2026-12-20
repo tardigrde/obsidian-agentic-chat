@@ -1,3 +1,4 @@
+import { withAbortSignal } from "../utils/async";
 import type { WebFetcher } from "../tools/web-fetch";
 import type { McpServerSettings } from "./settings";
 import { DEFAULT_MCP_HTTP_TIMEOUT_MS, fetchWithMcpTimeout } from "./http";
@@ -112,7 +113,7 @@ export async function authenticateMcpServer(
       message: `Waiting for ${server.name} OAuth browser callback.`,
       detail: receiver.redirectUri,
     });
-    const callback = await receiver.waitForCallback(state, AUTH_TIMEOUT_MS);
+    const callback = await withAbortSignal(receiver.waitForCallback(state, AUTH_TIMEOUT_MS), options.signal);
     if (callback.error) {
       throw new Error(
         `MCP OAuth authorization failed: ${callback.errorDescription || callback.error}.`,
@@ -391,4 +392,12 @@ function openAuthorizationUrl(url: string): Promise<void> {
     log: (message) => console.warn(`Agentic Chat MCP OAuth browser opener: ${message}`),
     failureMessage: "Could not open the MCP OAuth authorization URL in a browser.",
   });
+}
+
+/** A failed refresh means "sign in again", but a refresh that Stop cut short is a Stop. */
+export function refreshFailedUnlessStopped(signal: AbortSignal | undefined): (error: unknown) => boolean {
+  return (error) => {
+    if (signal?.aborted) throw error;
+    return false;
+  };
 }

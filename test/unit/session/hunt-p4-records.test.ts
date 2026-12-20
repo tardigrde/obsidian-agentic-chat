@@ -53,6 +53,25 @@ describe("P4 session records", () => {
     expect(sumSessionUsage(sm.buildSessionContext().messages).cost?.total ?? 0).toBe(5);
   });
 
+  it("a rewind to zero in a compacted chat counts the summary's usage once", async () => {
+    const adapter = new MemoryAdapter();
+    const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await sm.createSession(DEFAULTS);
+    for (const text of ["one", "two", "three"]) await sm.appendMessage(userMessage(text));
+    const summary = {
+      ...userMessage("<conversation-summary>short</conversation-summary>"),
+      compactedUsage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 4 } },
+    } as unknown as AgentMessage;
+    await sm.appendCompaction(summary, 1);
+    const billed = (): number => {
+      const context = sm.buildSessionContext();
+      return (sumSessionUsage(context.messages).cost?.total ?? 0) + (context.carriedUsage?.cost?.total ?? 0);
+    };
+    expect(billed()).toBe(4);
+    await sm.rewriteMessages([]);
+    expect(billed()).toBe(4);
+  });
+
   it("SON-4: a corrupt cycle of skipped pending entries does not loop forever", () => {
     const header = createSessionHeader("sid", "vault");
     const pending = (id: string, parentId: string | null, childId: string) => ({

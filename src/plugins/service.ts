@@ -168,6 +168,10 @@ export class PluginService {
   }
 
   /** True when the last sweep kept an import backup for manual recovery. */
+  retainedImportBackupNames(): string[] {
+    return [...this.retainedImportBackups];
+  }
+
   hasRetainedImportBackup(): boolean {
     return this.retainedImportBackups.size > 0;
   }

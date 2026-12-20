@@ -98,7 +98,9 @@ export function boundedNumberRow(options: {
       text.inputEl.max = String(max);
       text.inputEl.step = decimals ? "any" : "1";
       text.setValue(String(options.get()));
+      let pending: number | undefined;
       const apply = (rewrite: boolean): void => {
+        window.clearTimeout(pending);
         const raw = text.getValue().trim();
         const parsed = Number(raw);
         if (raw === "" && options.emptyValue !== undefined) {
@@ -121,7 +123,14 @@ export function boundedNumberRow(options: {
         void options.set(next);
       };
       // Input saves too, so closing the settings without a blur keeps the value (CH-140-4).
-      text.inputEl.addEventListener("input", () => apply(false));
+      // A field where empty turns a limit off waits for the typing to end: a half-typed
+      // number is a real, stricter limit that could stop a running turn. The timer still
+      // runs after the settings close.
+      text.inputEl.addEventListener("input", () => {
+        if (options.emptyValue === undefined) return apply(false);
+        window.clearTimeout(pending);
+        pending = window.setTimeout(() => apply(false), 1000);
+      });
       text.inputEl.addEventListener("change", () => apply(true));
     });
   });
@@ -448,5 +457,15 @@ export async function copyToClipboard(value: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** One click, one run: the button stays off until the work ends. */
+export async function whileDisabled(button: ButtonComponent, work: () => Promise<void>): Promise<void> {
+  button.setDisabled(true);
+  try {
+    await work();
+  } finally {
+    button.setDisabled(false);
   }
 }

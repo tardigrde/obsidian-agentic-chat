@@ -94,4 +94,6 @@ export interface McpOAuthAuthenticateOptions {
   now?: () => number;
   randomBytes?: (size: number) => Uint8Array;
   requestTimeoutMs?: number;
+  /** Ends the wait for the browser callback. */
+  signal?: AbortSignal;
 }
