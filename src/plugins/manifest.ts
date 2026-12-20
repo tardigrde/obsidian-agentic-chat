@@ -526,12 +526,10 @@ export function validatePluginName(name: string): boolean {
 /** Slugify a user-supplied server/plugin name into a valid plugin name. */
 export function slugifyPluginName(input: string): string {
   const slugged = trimNonAlnumEdges(
-    input
-      .toLowerCase()
-      .replace(/[^a-z0-9.]+/g, "-")
-      .replace(/--+/g, "-")
-      .replace(/\.\.+/g, "."),
-  ).slice(0, 64);
+    trimNonAlnumEdges(
+      input.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/--+/g, "-").replace(/\.\.+/g, "."),
+    ).slice(0, 64),
+  );
   if (validatePluginName(slugged)) return slugged;
   return "plugin";
 }

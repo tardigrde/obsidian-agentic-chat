@@ -2,6 +2,7 @@ import { splitFrontmatter } from "../../vault/frontmatter";
 import type { FileTree } from "./archive";
 import type { SniffedCandidate } from "./sniff";
 import { parseJson, skillNameFromDoc } from "./shared";
+import { validateMcpUrl } from "../manifest";
 
 /** Subdirectories of a foreign layout that never carry loadable content. */
 const FOREIGN_DIRS = new Set([
@@ -207,6 +208,11 @@ function allowedFrontmatterLines(
     }
     kept.push(`${key}: ${yamlScalar(value)}`);
   }
+  for (const key of Object.keys(frontmatter)) {
+    if (!ALLOWED_FRONTMATTER_KEYS.has(key)) {
+      warnings.push(`skills/${dirName}/SKILL.md frontmatter field "${key}" is not supported; dropped.`);
+    }
+  }
   return kept;
 }
 
@@ -260,11 +266,16 @@ function manifestMcpEntry(key: string, raw: unknown, warnings: string[]): Conver
     warnings.push(`MCP server "${key}": no URL; skipped.`);
     return null;
   }
+  const urlProblem = validateMcpUrl(url);
+  if (urlProblem) {
+    warnings.push(`MCP server "${key}": ${urlProblem}; skipped.`);
+    return null;
+  }
   warnUnsupportedMcpFields(key, entry, warnings);
   return {
     key,
     url: substitutePluginRoot(url),
-    headers: substituteHeaders(entry.headers),
+    headers: substituteHeaders(entry.headers, key, warnings),
     warnings: [],
   };
 }
@@ -279,14 +290,35 @@ function warnUnsupportedMcpFields(key: string, entry: Record<string, unknown>, w
   }
 }
 
-/** String-valued headers with plugin-root placeholders resolved. */
-function substituteHeaders(headers: unknown): Record<string, string> {
+/** Headers the client owns and a plugin may never declare (mirrors manifest validation). */
+const CLIENT_MANAGED_HEADERS = new Set([
+  "authorization",
+  "host",
+  "content-length",
+  "content-encoding",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "upgrade",
+  "trailer",
+  "te",
+  "proxy-authenticate",
+  "proxy-authorization",
+]);
+
+/** String-valued headers with plugin-root placeholders resolved; client-owned headers drop with a warning. */
+function substituteHeaders(headers: unknown, key: string, warnings: string[]): Record<string, string> {
   const source = headers !== null && typeof headers === "object" ? headers : {};
-  return Object.fromEntries(
-    Object.entries(source as Record<string, unknown>)
-      .filter(([, value]) => typeof value === "string")
-      .map(([name, value]) => [name, substitutePluginRoot(value as string)]),
-  );
+  const result: Record<string, string> = {};
+  for (const [name, value] of Object.entries(source as Record<string, unknown>)) {
+    if (typeof value !== "string") continue;
+    if (CLIENT_MANAGED_HEADERS.has(name.toLowerCase())) {
+      warnings.push(`MCP server "${key}": header "${name.toLowerCase()}" is managed by the client; dropped.`);
+      continue;
+    }
+    result[name] = substitutePluginRoot(value);
+  }
+  return result;
 }
 
 /** A top-level mcp.json that manifests don't reference (rare); parse it too. */
@@ -307,23 +339,9 @@ function convertMcpJson(tree: FileTree, prefix: string, warnings: string[]): Con
     .filter((entry): entry is ConvertedMcpEntry => entry !== null);
 }
 
-/** One `mcpServers` entry from mcp.json (headers pass through unchanged). */
+/** One `mcpServers` entry from mcp.json; same checks as a manifest entry (A11-M34). */
 function mcpJsonEntry(key: string, value: unknown, warnings: string[]): ConvertedMcpEntry | null {
-  const entry = value as Record<string, unknown>;
-  const url = typeof entry.url === "string" ? entry.url : "";
-  if (!url) {
-    warnings.push(`MCP server "${key}": no URL; skipped.`);
-    return null;
-  }
-  return {
-    key,
-    url: substitutePluginRoot(url),
-    headers:
-      entry.headers && typeof entry.headers === "object"
-        ? (entry.headers as Record<string, unknown> as Record<string, string>)
-        : undefined,
-    warnings: [],
-  };
+  return manifestMcpEntry(key, value, warnings);
 }
 
 /** The `mcpServers` object in any manifest shape (Claude/Copilot/VS Code all nest it). */

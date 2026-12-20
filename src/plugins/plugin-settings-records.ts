@@ -4,7 +4,7 @@ import { clearMcpPerToolApprovals } from "../agent/approval";
 import { createMcpServerState } from "../mcp/settings";
 import { pruneMcpState } from "../mcp/server-state";
 import { packageFolder, pluginMcpServerId, type LoadedPlugin } from "./loader";
-import type { McpServerSettings } from "../mcp/settings";
+import type { McpServerSettings, McpServerState } from "../mcp/settings";
 
 /**
  * The one writer for the plugin-owned parts of settings: `plugins.enabled`,
@@ -14,79 +14,117 @@ import type { McpServerSettings } from "../mcp/settings";
  */
 
 /** Drop settings whose package is gone from `plugins` (the fresh scan). */
-export function pruneOrphanPluginSettings(settings: AgenticChatSettings, plugins: LoadedPlugin[]): boolean {
-  const aliveIds = new Set<string>();
-  const presentOwners = new Set<string>();
-  const presentFolders = new Set<string>();
-  let brokenPresent = false;
-  let backfilled = false;
-  const markOwner = (id: string, owner: string, folder: string): void => {
+export function pruneOrphanPluginSettings(
+  settings: AgenticChatSettings,
+  plugins: LoadedPlugin[],
+  retainedBackups: ReadonlySet<string> = new Set(),
+): boolean {
+  const alive = collectAliveMcp(settings, plugins);
+  const keep = (id: string): boolean => {
     const state = settings.plugins.mcpState[id];
-    if (!state) return;
-    if (state.pluginName === undefined) {
-      state.pluginName = owner;
-      backfilled = true;
-    }
-    if (state.pluginFolder === undefined && folder) {
-      state.pluginFolder = folder;
-      backfilled = true;
-    }
+    return state ? keepSavedState(id, state, alive, retainedBackups) : false;
   };
+  const pruned = pruneMcpState(settings, alive.aliveIds, keep) || alive.backfilled;
+  return pruneDeadPluginNames(settings, aliveNames(plugins, retainedBackups)) || pruned;
+}
+
+interface AliveMcp {
+  aliveIds: Set<string>;
+  presentOwners: Set<string>;
+  presentFolders: Set<string>;
+  brokenPresent: boolean;
+  backfilled: boolean;
+}
+
+function markStateOwner(state: McpServerState, owner: string, folder: string): boolean {
+  let changed = false;
+  if (state.pluginName === undefined) {
+    state.pluginName = owner;
+    changed = true;
+  }
+  if (state.pluginFolder === undefined && folder) {
+    state.pluginFolder = folder;
+    changed = true;
+  }
+  return changed;
+}
+
+function collectAliveMcp(settings: AgenticChatSettings, plugins: LoadedPlugin[]): AliveMcp {
+  const alive: AliveMcp = {
+    aliveIds: new Set(),
+    presentOwners: new Set(),
+    presentFolders: new Set(),
+    brokenPresent: false,
+    backfilled: false,
+  };
+  for (const plugin of plugins) collectPluginAlive(settings, plugin, alive);
+  return alive;
+}
+
+function collectPluginAlive(settings: AgenticChatSettings, plugin: LoadedPlugin, alive: AliveMcp): void {
+  if (plugin.manifestMissing && !plugin.manifestName) return;
+  const folder = packageFolder(plugin.rootPath);
+  const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);
+  if (broken) collectBrokenPluginAlive(settings, plugin, folder, alive);
+  else collectHealthyPluginAlive(settings, plugin, folder, alive);
+}
+
+function collectBrokenPluginAlive(settings: AgenticChatSettings, plugin: LoadedPlugin, folder: string, alive: AliveMcp): void {
+  if (plugin.name) alive.presentOwners.add(plugin.name);
+  if (plugin.manifestName) alive.presentOwners.add(plugin.manifestName);
+  if (folder) alive.presentFolders.add(folder);
+  alive.brokenPresent = true;
+  const ownerName = plugin.manifestProblem && !plugin.manifestName ? undefined : plugin.manifestName ?? plugin.name;
+  for (const id of plugin.ownedMcpIds ?? []) {
+    alive.aliveIds.add(id);
+    if (ownerName) markOwner(settings, id, ownerName, folder, alive);
+  }
+}
+
+function collectHealthyPluginAlive(settings: AgenticChatSettings, plugin: LoadedPlugin, folder: string, alive: AliveMcp): void {
+  for (const server of plugin.mcpServers) {
+    alive.aliveIds.add(server.id);
+    markOwner(settings, server.id, plugin.name, folder, alive);
+  }
+  // A declared entry that failed validation still belongs to this package.
+  for (const entry of plugin.mcpValidation?.servers ?? []) {
+    const id = pluginMcpServerId(plugin.name, entry.key);
+    alive.aliveIds.add(id);
+    markOwner(settings, id, plugin.name, folder, alive);
+  }
+}
+
+function markOwner(settings: AgenticChatSettings, id: string, owner: string, folder: string, alive: AliveMcp): void {
+  const state = settings.plugins.mcpState[id];
+  if (state && markStateOwner(state, owner, folder)) alive.backfilled = true;
+}
+
+function keepSavedState(id: string, state: McpServerState, alive: AliveMcp, retainedBackups: ReadonlySet<string>): boolean {
+  if (alive.aliveIds.has(id)) return true;
+  if (state.pluginName && retainedBackups.has(state.pluginName)) return true;
+  if (state.pluginFolder && retainedBackups.has(state.pluginFolder)) return true;
+  // Legacy state without an owner cannot be attributed: keep it while a backup exists.
+  if (state.pluginName === undefined && state.pluginFolder === undefined) return retainedBackups.size > 0 || alive.brokenPresent;
+  if (state.pluginName === undefined) return alive.brokenPresent;
+  if (alive.presentOwners.has(state.pluginName)) return true;
+  return Boolean(state.pluginFolder && alive.presentFolders.has(state.pluginFolder));
+}
+
+function aliveNames(plugins: LoadedPlugin[], retainedBackups: ReadonlySet<string>): Set<string> {
+  const names = new Set<string>(retainedBackups);
   for (const plugin of plugins) {
-    const folder = packageFolder(plugin.rootPath);
-    const emptyManifestless = Boolean(plugin.manifestMissing && !plugin.manifestName);
-    if (emptyManifestless) continue;
-    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);
-    if (broken) {
-      // A broken package cannot prove which saved ids it owns; its name,
-      // folder, and listed ids are kept below, and legacy owner-less state
-      // stays while any broken package is present.
-      if (plugin.name) presentOwners.add(plugin.name);
-      if (plugin.manifestName) presentOwners.add(plugin.manifestName);
-      if (folder) presentFolders.add(folder);
-      brokenPresent = true;
-      const ownerName = plugin.manifestProblem && !plugin.manifestName ? undefined : plugin.manifestName ?? plugin.name;
-      if (plugin.ownedMcpIds) {
-        for (const id of plugin.ownedMcpIds) {
-          aliveIds.add(id);
-          if (ownerName) markOwner(id, ownerName, folder);
-        }
-      }
-      continue;
-    }
-    for (const server of plugin.mcpServers) {
-      aliveIds.add(server.id);
-      markOwner(server.id, plugin.name, folder);
-    }
-    // A declared entry that failed validation still belongs to this package.
-    for (const entry of plugin.mcpValidation?.servers ?? []) {
-      const id = pluginMcpServerId(plugin.name, entry.key);
-      aliveIds.add(id);
-      markOwner(id, plugin.name, folder);
-    }
+    names.add(plugin.name);
+    if (plugin.manifestName) names.add(plugin.manifestName);
   }
-  let mutated = pruneMcpState(settings, aliveIds, (id) => {
-    if (aliveIds.has(id)) return true;
-    const state = settings.plugins.mcpState[id];
-    if (!state) return false;
-    if (state.pluginName === undefined) return brokenPresent;
-    if (presentOwners.has(state.pluginName)) return true;
-    return Boolean(state.pluginFolder && presentFolders.has(state.pluginFolder));
-  }) || backfilled;
-  const aliveNames = new Set<string>();
-  for (const plugin of plugins) {
-    aliveNames.add(plugin.name);
-    if (plugin.manifestName) aliveNames.add(plugin.manifestName);
-  }
-  for (const name of Object.keys(settings.plugins.enabled)) {
-    if (!aliveNames.has(name)) {
-      delete settings.plugins.enabled[name];
-      mutated = true;
-    }
-  }
-  for (const name of Object.keys(settings.plugins.sources)) {
-    if (!aliveNames.has(name)) {
-      delete settings.plugins.sources[name];
+  return names;
+}
+
+function pruneDeadPluginNames(settings: AgenticChatSettings, alive: Set<string>): boolean {
+  let mutated = false;
+  for (const bucket of [settings.plugins.enabled, settings.plugins.sources]) {
+    for (const name of Object.keys(bucket)) {
+      if (alive.has(name)) continue;
+      delete bucket[name];
       mutated = true;
     }
   }

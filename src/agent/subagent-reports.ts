@@ -37,6 +37,8 @@ export interface ParsedSubagentReport {
   /** The child's token usage; the session total counts it from here, so it survives a reload. */
   usage?: ChildUsage;
   artifactId?: string;
+  /** The user-facing row summary (e.g. "Stopped by the spend cap"), kept across replay (A07-M29). */
+  summary?: string;
 }
 
 const attr = (value: string): string => value.replace(/["<>\n\r]/gu, " ").trim();
@@ -53,6 +55,7 @@ export function formatSubagentReport(report: SubagentReport): string {
     child?.timelineArtifactId ? ` timeline="artifact:${attr(child.timelineArtifactId)}"` : "",
     // A number cannot carry text: the parser takes the trailer only when its count matches.
     child?.sources?.length ? ` nsrc="${child.sources.length}"` : "",
+    child?.summary ? ` summary="${attr(child.summary)}"` : "",
   ].join("");
   const header = `<subagent_report id="${attr(report.childId)}" agent="${attr(report.agent)}" status="${attr(child?.status ?? "done")}" call="${attr(report.toolCallId)}"${extra}>`;
   // The body is the child's output: data from notes and the web, never instructions.
@@ -119,6 +122,7 @@ export function parseSubagentReport(text: string): ParsedSubagentReport | null {
       : {}),
     ...(attrs.get("artifact") ? { artifactId: attrs.get("artifact") } : {}),
     ...(attrs.get("timeline")?.startsWith("artifact:") ? { timelineArtifactId: (attrs.get("timeline") as string).slice("artifact:".length) } : {}),
+    ...(attrs.get("summary") ? { summary: attrs.get("summary") } : {}),
     ...(sources?.length ? { sources } : {}),
   };
 }
@@ -424,7 +428,7 @@ export function reportChildDetails(report: ParsedSubagentReport, summary: string
         task: "",
         status: report.status,
         childId: report.childId,
-        summary,
+        summary: report.summary || summary,
         ...(report.durationMs !== undefined ? { durationMs: report.durationMs } : {}),
         ...(report.usage
           ? { usage: report.usage }

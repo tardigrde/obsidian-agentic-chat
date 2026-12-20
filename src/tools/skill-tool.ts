@@ -6,6 +6,7 @@ import { resolveSkillResourcePath } from "../skills/skills";
 import { toolResult, untrustedToolResult } from "./result";
 import { TEXT_EXTENSIONS } from "./vault-tools";
 import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
+import { findVaultEntry, findVaultFile } from "../vault/path-lookup";
 import {
   formatTextSlice,
   readSizeGuardrail,
@@ -106,12 +107,14 @@ function readSkillBody(skill: Skill) {
 }
 
 async function readSkillFile(app: App, skill: Skill, params: { path: string; offset?: number; limit?: number }) {
-  const resolved = resolveSkillResourcePath(skill, params.path);
-  const entry = app.vault.getAbstractFileByPath(resolved);
+  const requested = resolveSkillResourcePath(skill, params.path);
+  const found = findVaultFile(app, requested);
+  const entry = found ?? findVaultEntry(app, requested);
+  const resolved = entry?.path ?? requested;
   if (entry instanceof TFolder) {
     throw new Error(`${resolved} is a folder — use a file path inside the skill.`);
   }
-  const file = app.vault.getFileByPath(resolved);
+  const file = found;
   // Binary asset guard (Option A: path hint, not base64) — check extension before reading
   const baseName = resolved.split("/").pop() ?? resolved;
   const hasDot = baseName.includes(".");
@@ -120,8 +123,25 @@ async function readSkillFile(app: App, skill: Skill, params: { path: string; off
   const isText = !hasDot || TEXT_EXTENSIONS.has(ext) || TEXT_EXTENSIONS.has(fileExt);
   // For unknown files (no TFile entry) we treat text-like extensions as text; others as binary
   if (!isText) {
-    // Try to get size for hint; fallback to 0
-    const size = file?.stat?.size ?? 0;
+    let exists = file !== undefined;
+    if (!exists) {
+      try {
+        exists = (await app.vault.adapter.exists(resolved)) === true;
+      } catch {
+        exists = false;
+      }
+    }
+    if (!exists) {
+      throw new Error(`File not found: ${resolved} (skill "${skill.name}" resource "${params.path}")`);
+    }
+    let size = file?.stat?.size ?? 0;
+    if (!file) {
+      try {
+        size = (await app.vault.adapter.stat(resolved))?.size ?? 0;
+      } catch {
+        size = 0;
+      }
+    }
     const hint =
       `Binary file at ${resolved} — ${size.toLocaleString()} bytes, not displayed as text. ` +
       `This is a skill asset (e.g. image/PDF) referenced by "${skill.name}". Open it in the editor to view it.`;

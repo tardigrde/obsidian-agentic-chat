@@ -39,18 +39,18 @@ describe("M12: a vault folder starting with ( is not built-in", () => {
 });
 
 describe("M18: an empty quoted argument keeps its position", () => {
-  it.fails("A07-M18: parses \"\" as an empty first argument", () => {
+  it("A07-M18: parses \"\" as an empty first argument", () => {
     expect(parseCommandArgs('"" five')).toEqual(["", "five"]);
   });
 
-  it.fails("A07-M18: buildSkillInvocation keeps $2 aligned after an empty $1", () => {
+  it("A07-M18: buildSkillInvocation keeps $2 aligned after an empty $1", () => {
     const skill: Skill = { name: "Demo", description: "d", content: "Title: $1 / Body: $2", filePath: "Skills/demo/SKILL.md" };
     expect(buildSkillInvocation(skill, '"" five')).toContain("Title:  / Body: five");
   });
 });
 
 describe("M24: slug cut at a separator is not a generic plugin name", () => {
-  it.fails("A07-M24: keeps the typed name prefix when slicing at 64", () => {
+  it("A07-M24: keeps the typed name prefix when slicing at 64", () => {
     const slug = slugifyPluginName(`${"a".repeat(63)} ${"b".repeat(10)}`);
     expect(slug).not.toBe("plugin");
     expect(validatePluginName(slug)).toBe(true);
@@ -59,13 +59,13 @@ describe("M24: slug cut at a separator is not a generic plugin name", () => {
 });
 
 describe("M30: status/stop subagent calls are not dispatches", () => {
-  it.fails("A07-M30: names the action and id on the row", () => {
+  it("A07-M30: names the action and id on the row", () => {
     const parts = stepRowParts("subagent", JSON.stringify({ action: "stop", id: "sa-3" }));
     expect(parts.arg).toContain("sa-3");
     expect(parts.arg).toMatch(/stop/i);
   });
 
-  it.fails("A07-M30: does not count a status call as running a subagent", () => {
+  it("A07-M30: does not count a status call as running a subagent", () => {
     const summary = summarizeSteps([
       { name: "subagent", rawArgs: JSON.stringify({ agent: "explorer", task: "map" }), status: "done" },
       { name: "subagent", rawArgs: JSON.stringify({ action: "status" }), status: "done" },

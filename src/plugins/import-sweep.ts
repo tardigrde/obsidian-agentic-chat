@@ -14,10 +14,10 @@ const BACKUP_PREFIX = ".importing-backup-";
  * One bad child must not hide every other package from the reload. The caller
  * runs this under the same lock as install transactions.
  *
- * Resolves true when a backup is still in place after the sweep: it then owns
- * the settings of its package, which must not be pruned yet.
+ * Resolves the package names whose backup is still in place after the sweep:
+ * each owns the settings of its package, which must not be pruned yet.
  */
-export async function sweepImportStages(vault: PluginVault): Promise<boolean> {
+export async function sweepImportStages(vault: PluginVault): Promise<string[]> {
   for (const childPath of await importStagePaths(vault)) {
     try {
       await sweepImportStage(vault, childPath);
@@ -25,10 +25,12 @@ export async function sweepImportStages(vault: PluginVault): Promise<boolean> {
       console.warn(`Agentic chat: could not clean import stage ${childPath}`, error);
     }
   }
+  const retained: string[] = [];
   for (const path of await importStagePaths(vault)) {
-    if (folderName(path).startsWith(BACKUP_PREFIX)) return true;
+    const name = folderName(path);
+    if (name.startsWith(BACKUP_PREFIX)) retained.push(name.slice(BACKUP_PREFIX.length));
   }
-  return false;
+  return retained;
 }
 
 async function sweepImportStage(vault: PluginVault, childPath: string): Promise<void> {

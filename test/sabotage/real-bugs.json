@@ -419,8 +419,8 @@
     "fix": "1.3.0 group D",
     "bug": "the invalid-base-URL error echoes the raw URL, writing its password into the stored session message",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,",
-    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,"
+    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,",
+    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,"
   },
   {
     "id": "RESPONSES-billed-cost-after-error-event",
@@ -905,8 +905,8 @@
     "fix": "tear trial triage 2026-12-13",
     "bug": "$10 in a skill with a real placeholder is replaced by nothing",
     "path": "src/skills/command-args.ts",
-    "old": "content.replace(/\\$([1-9])(?!\\d|[.,]\\d)/g,",
-    "new": "content.replace(/\\$(\\d+)/g,"
+    "old": "    /\\$ARGUMENTS|\\$@|\\$\\{@:(\\d+)(?::(\\d+))?\\}|\\$([1-9])(?!\\d|[.,]\\d)/g,",
+    "new": "    /\\$ARGUMENTS|\\$@|\\$\\{@:(\\d+)(?::(\\d+))?\\}|\\$(\\d+)/g,"
   },
   {
     "id": "STREAM-overlap-rejected-field",
@@ -1372,8 +1372,8 @@
     "claim": "NONE",
     "bug": "a present plugin package that failed to load loses its MCP state and per-tool approvals on reload (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n",
-    "new": "    const broken = false;\n",
+    "old": "  const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n",
+    "new": "  const broken = false;\n",
     "fix": "G8b broken plugin package (A05-M6)"
   },
   {
@@ -1381,8 +1381,8 @@
     "claim": "NONE",
     "bug": "A broken package keeps state of a gone package whose id shares its name prefix (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (presentOwners.has(state.pluginName)) return true;\n",
-    "new": "    if (state.pluginName) return true;\n",
+    "old": "  if (alive.presentOwners.has(state.pluginName)) return true;\n",
+    "new": "  if (state.pluginName) return true;\n",
     "fix": "G8b review (A05-M6)"
   },
   {
@@ -1390,8 +1390,8 @@
     "claim": "NONE",
     "bug": "A broken package present on disk prunes legacy MCP state that has no pluginName yet (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (state.pluginName === undefined) return brokenPresent;\n",
-    "new": "    if (state.pluginName === undefined) return false;\n",
+    "old": "  if (state.pluginName === undefined) return alive.brokenPresent;\n",
+    "new": "  if (state.pluginName === undefined) return false;\n",
     "fix": "G8b review (A05-M6)"
   },
   {
@@ -1399,8 +1399,8 @@
     "claim": "NONE",
     "bug": "An unreadable manifest treats the folder name as owner and prunes state saved under the real manifest name (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    return Boolean(state.pluginFolder && presentFolders.has(state.pluginFolder));\n",
-    "new": "    return false;\n",
+    "old": "  return Boolean(state.pluginFolder && alive.presentFolders.has(state.pluginFolder));\n",
+    "new": "  return false;\n",
     "fix": "G8b review (A05-M6)"
   },
   {
@@ -1543,8 +1543,8 @@
     "claim": "NONE",
     "bug": "A broken package whose folder differs from its manifest name loses enabled and sources keyed by the manifest name (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (plugin.manifestName) aliveNames.add(plugin.manifestName);\n",
-    "new": "    if (false && plugin.manifestName) aliveNames.add(plugin.manifestName);\n",
+    "old": "    if (plugin.manifestName) names.add(plugin.manifestName);\n",
+    "new": "    if (false && plugin.manifestName) names.add(plugin.manifestName);\n",
     "fix": "G8b follow-up review (A05-M6)"
   },
   {
@@ -1597,7 +1597,7 @@
     "claim": "NONE",
     "bug": "The MCP tool row does not say when a sibling's legacy Deny/Ask applies to the family (A11-M5).",
     "path": "src/settings-mcp-state.ts",
-    "old": "  return owner && owner !== localName ? `${base} \u00b7 legacy ${effective} from ${owner} applies to this family` : base;\n",
+    "old": "  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;\n",
     "new": "  return base;\n",
     "fix": "G8c follow-up review (A11-M5)"
   },
@@ -1759,7 +1759,7 @@
     "claim": "NONE",
     "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" \u00b7 see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
     "fix": "148c0553 (F1, #724)"
   },
@@ -1768,8 +1768,8 @@
     "claim": "NONE",
     "bug": "A server removed from a healthy plugin package's mcp.json keeps its saved state and approvals because package owner and folder retention apply to every present package (A05-M6 follow-up).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "    if (emptyManifestless) continue;\n    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n    if (broken) {\n",
-    "new": "    if (emptyManifestless) continue;\n    if (plugin.name) presentOwners.add(plugin.name);\n    if (plugin.manifestName) presentOwners.add(plugin.manifestName);\n    if (folder) presentFolders.add(folder);\n    const broken = Boolean((plugin.manifestProblem && !plugin.manifestMissing) || plugin.mcpValidation?.ok === false);\n    if (broken) {\n",
+    "old": "  for (const server of plugin.mcpServers) {\n    alive.aliveIds.add(server.id);\n    markOwner(settings, server.id, plugin.name, folder, alive);\n  }\n  // A declared entry that failed validation still belongs to this package.",
+    "new": "  alive.presentOwners.add(plugin.name);\n  alive.presentFolders.add(folder);\n  for (const server of plugin.mcpServers) {\n    alive.aliveIds.add(server.id);\n    markOwner(settings, server.id, plugin.name, folder, alive);\n  }\n  // A declared entry that failed validation still belongs to this package.",
     "fix": "148c0553 (F3, A05-M6)"
   },
   {
@@ -1811,7 +1811,7 @@
   {
     "id": "APPROVAL-folder-delete-count",
     "claim": "NONE",
-    "bug": "A folder delete approval card shows +0 \u22120 with no item count or recursive flag (A02-M2).",
+    "bug": "A folder delete approval card shows +0 −0 with no item count or recursive flag (A02-M2).",
     "path": "src/ui/approval-card.ts",
     "old": "      if (deleteScope?.kind === \"folder\") {\n",
     "new": "      if (deleteScope?.kind === \"folder\" && false) {\n",
@@ -1823,7 +1823,7 @@
     "bug": "A non-preview approval card cuts its JSON arguments at 2,000 characters, hiding later arguments (A02-M8).",
     "path": "src/ui/approval-card.ts",
     "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
-    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n\u2026` : text;\n",
+    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
     "fix": "b3e59b52 (A02-M8)"
   },
   {
@@ -1958,8 +1958,8 @@
     "fix": "281c83e7",
     "bug": "a case-mismatched /skill name resolves as unknown after the UI already showed the skill block (A01-M31)",
     "path": "src/agent/command-dispatcher.ts",
-    "old": "  const wanted = name.trim().toLowerCase();\n  const skill = resources.skills.find((item) => item.name.toLowerCase() === wanted);",
-    "new": "  const skill = resources.skills.find((item) => item.name === name);"
+    "old": "  const skill = resources.skills.find(\n    (item) =>\n      item.name.toLowerCase() === wanted &&\n      !(item.filePath && resources.ignoreMatcher?.(item.filePath)),\n  );",
+    "new": "  const skill = resources.skills.find(\n    (item) =>\n      item.name === name &&\n      !(item.filePath && resources.ignoreMatcher?.(item.filePath)),\n  );"
   },
   {
     "id": "P2-binary-attachment",
@@ -2923,5 +2923,176 @@
     "path": "src/settings-mcp-section.ts",
     "old": "              await this.host.save();\n            });\n          text.inputEl.addEventListener",
     "new": "              await this.host.save();\n              this.host.redraw();\n            });\n          text.inputEl.addEventListener"
+  },
+  {
+    "id": "P5-son9-child-stop-latch",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a parent approval Stop latches the shared controller and blocks a background child's next tool call, ending it early (SON-9/A07-M5).",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "    if (!isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn) {",
+    "new": "    if (this.stopTurn === this.currentTurn) {"
+  },
+  {
+    "id": "P5-a07-m11-skill-nfc",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a skill resource read does not heal an NFD lookup to the NFC file (A07-M11).",
+    "path": "src/tools/skill-tool.ts",
+    "old": "  const found = findVaultFile(app, requested);\n  const entry = found ?? findVaultEntry(app, requested);\n  const resolved = entry?.path ?? requested;",
+    "new": "  const found = app.vault.getFileByPath(requested);\n  const entry = app.vault.getAbstractFileByPath(requested);\n  const resolved = requested;"
+  },
+  {
+    "id": "P5-a07-m14-runtime-ignored-skill",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "an ignored-path skill is still loaded, listed and invocable (A07-M14/A04-M23).",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "    if (skill.filePath && ignoreMatcher(skill.filePath)) continue;\n",
+    "new": ""
+  },
+  {
+    "id": "P5-a04-m23-prompt-ignored-skill",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "the system prompt lists an ignored-path skill (A04-M23).",
+    "path": "src/agent/runtime-resources.ts",
+    "old": "  const visibleSkills = resources.skills.filter((skill) => !skill.filePath || !resources.ignoreMatcher(skill.filePath));\n  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : visibleSkills;",
+    "new": "  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;"
+  },
+  {
+    "id": "P5-a04-m23-slash-ignored-skill",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "/skill sends the body of an ignored-path skill (A04-M23).",
+    "path": "src/agent/command-dispatcher.ts",
+    "old": "      item.name.toLowerCase() === wanted &&\n      !(item.filePath && resources.ignoreMatcher?.(item.filePath)),",
+    "new": "      item.name.toLowerCase() === wanted,"
+  },
+  {
+    "id": "P5-a07-m18-empty-arg",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "an empty quoted /skill argument vanishes and later arguments shift (A07-M18).",
+    "path": "src/skills/command-args.ts",
+    "old": "    } else if (char === '\"' || char === \"'\") {\n      inQuote = char;\n      tokenStarted = true;",
+    "new": "    } else if (char === '\"' || char === \"'\") {\n      inQuote = char;"
+  },
+  {
+    "id": "P5-a07-m23-substitute-onepass",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "substituteArgs re-expands placeholders inside an argument (A07-M23).",
+    "path": "src/skills/command-args.ts",
+    "old": "      if (num !== undefined) return args[parseInt(num, 10) - 1] ?? \"\";",
+    "new": "      if (num !== undefined) return substituteArgs(args[parseInt(num, 10) - 1] ?? \"\", args);"
+  },
+  {
+    "id": "P5-a07-m24-slug-separator",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a 64-character slug ending at a separator becomes the generic name plugin (A07-M24).",
+    "path": "src/plugins/manifest.ts",
+    "old": "  const slugged = trimNonAlnumEdges(\n    trimNonAlnumEdges(\n      input.toLowerCase().replace(/[^a-z0-9.]+/g, \"-\").replace(/--+/g, \"-\").replace(/\\.\\.+/g, \".\"),\n    ).slice(0, 64),\n  );",
+    "new": "  const slugged = trimNonAlnumEdges(\n    input.toLowerCase().replace(/[^a-z0-9.]+/g, \"-\").replace(/--+/g, \"-\").replace(/\\.\\.+/g, \".\"),\n  ).slice(0, 64);"
+  },
+  {
+    "id": "P5-a07-m26-context-denied-skill",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "the context breakdown counts skills when the skill tool is denied (A07-M26).",
+    "path": "src/agent/runtime-resource-state.ts",
+    "old": "    const denied = isToolDenied(SKILL_TOOL_NAME, this.options.getMode?.() ?? DEFAULT_MODE, settings);",
+    "new": "    const denied = false;"
+  },
+  {
+    "id": "P5-a07-m29-summary-attr",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a replayed subagent row loses the live stop reason and shows the model sentence (A07-M29).",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "    child?.summary ? ` summary=\"${attr(child.summary)}\"` : \"\",",
+    "new": "    \"\","
+  },
+  {
+    "id": "P5-a07-m30-status-row",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "status and stop subagent calls count as running a subagent (A07-M30).",
+    "path": "src/ui/activity-summary.ts",
+    "old": "      if (action === \"status\" || action === \"stop\") return null;",
+    "new": "      if (action === \"status\" || action === \"stop\") return { key: \"subagent\", phrase: (n) => `ran ${plural(n, \"subagent\")}` };"
+  },
+  {
+    "id": "P5-a07-m31-binary-missing",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a missing binary skill asset reports a successful 0-byte read (A07-M31).",
+    "path": "src/tools/skill-tool.ts",
+    "old": "    if (!exists) {\n      throw new Error(`File not found: ${resolved} (skill \"${skill.name}\" resource \"${params.path}\")`);\n    }",
+    "new": "    if (!exists) {\n      exists = true;\n    }"
+  },
+  {
+    "id": "P5-a07-m34-no-artifact-full",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a 4001-8000 char report is cut in the row with no way to open the rest (A07-M34).",
+    "path": "src/ui/subagent-tree.ts",
+    "old": "      el.createEl(\"pre\", { text: artifactId ? truncateText(child.summary, 4_000) : child.summary });",
+    "new": "      el.createEl(\"pre\", { text: truncateText(child.summary, 4_000) });"
+  },
+  {
+    "id": "P5-a07-m35-frontmatter-warning",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "installing a skill drops unknown frontmatter keys without warning (A07-M35).",
+    "path": "src/plugins/import/convert.ts",
+    "old": "  for (const key of Object.keys(frontmatter)) {\n    if (!ALLOWED_FRONTMATTER_KEYS.has(key)) {\n      warnings.push(`skills/${dirName}/SKILL.md frontmatter field \"${key}\" is not supported; dropped.`);\n    }\n  }",
+    "new": "  for (const key of Object.keys(frontmatter)) {\n    if (!ALLOWED_FRONTMATTER_KEYS.has(key)) {\n      void key;\n    }\n  }"
+  },
+  {
+    "id": "P5-a11-m31-archive-query",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a signed archive URL loses its query string (A11-M31).",
+    "path": "src/plugins/import/url-source.ts",
+    "old": "  const trimmed = input.trim();",
+    "new": "  const trimmed = input.trim().replace(/[?#].*$/, \"\");"
+  },
+  {
+    "id": "P5-a11-m34-mcpjson-checks",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a standalone mcp.json skips the manifest entry checks and warnings (A11-M34).",
+    "path": "src/plugins/import/convert.ts",
+    "old": "function mcpJsonEntry(key: string, value: unknown, warnings: string[]): ConvertedMcpEntry | null {\n  return manifestMcpEntry(key, value, warnings);\n}",
+    "new": "function mcpJsonEntry(_key: string, _value: unknown, _warnings: string[]): ConvertedMcpEntry | null {\n  return null;\n}"
+  },
+  {
+    "id": "P5-a11-m26-retained-global",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a retained import backup silently disables prune and reconcile for every package (A11-M26).",
+    "path": "src/plugins/service.ts",
+    "old": "    const pruned = pruneOrphanPluginSettings(settings, plugins, this.retainedImportBackups);",
+    "new": "    const pruned = this.retainedImportBackups.size > 0 ? false : pruneOrphanPluginSettings(settings, plugins);"
+  },
+  {
+    "id": "P5-a11-m19-duplicate-name",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "two plugin folders with the same manifest name both load and share state (A11-M19).",
+    "path": "src/plugins/duplicate-packages.ts",
+    "old": "    const duplicateOf = firstByName.get(plugin.name);",
+    "new": "    const duplicateOf = undefined as string | undefined;"
+  },
+  {
+    "id": "P5-a11-m23-url-marketplace",
+    "claim": "NONE",
+    "fix": "P5 (#755)",
+    "bug": "a GitHub or archive URL whose root is a marketplace catalog fails instead of showing the pick list (A11-M23).",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "      const { tree, label } = await this.pluginService.resolveImportTree(url, undefined, controller.signal);\n      await this.installTree(tree, label);",
+    "new": "      const result = await this.pluginService.installFromSource(url, undefined, controller.signal);\n      this.onInstalled(result);\n      this.close();"
   }
 ]

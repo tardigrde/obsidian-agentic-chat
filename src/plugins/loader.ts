@@ -1,4 +1,5 @@
 import { DEFAULT_PLUGINS_FOLDER } from "../constants";
+import { resolveDuplicatePackages } from "./duplicate-packages";
 import { type App, TFolder, TFile } from "obsidian";
 import type { Skill } from "../skills/skill-prompt";
 import {
@@ -80,10 +81,8 @@ export async function loadPlugins(app: App, options: PluginLoadOptions = {}): Pr
   if (typeof app.vault.getAbstractFileByPath !== "function") return [];
   const dirs = await listPluginDirectories(app, folder);
   const plugins: LoadedPlugin[] = [];
-  for (const dirPath of dirs) {
-    plugins.push(await loadPluginDir(app, dirPath, options.enabledPlugins ?? {}));
-  }
-  return plugins;
+  for (const dirPath of dirs) plugins.push(await loadPluginDir(app, dirPath, options.enabledPlugins ?? {}));
+  return resolveDuplicatePackages(plugins);
 }
 
 /**

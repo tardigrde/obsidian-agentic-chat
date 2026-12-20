@@ -88,9 +88,8 @@ export class InstallPluginModal extends Modal {
     const controller = new AbortController();
     this.importAbort = controller;
     try {
-      const result = await this.pluginService.installFromSource(url, undefined, controller.signal);
-      this.onInstalled(result);
-      this.close();
+      const { tree, label } = await this.pluginService.resolveImportTree(url, undefined, controller.signal);
+      await this.installTree(tree, label);
     } catch (error) {
       // A deliberate abort (modal closed, or a newer install started) is not
       // an error to show; the newer install owns the status line.

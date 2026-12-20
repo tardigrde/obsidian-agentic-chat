@@ -92,7 +92,7 @@ describe("M2: continued child keeps web tools after Web is turned off", () => {
 });
 
 describe("M5: parent approval Stop ends a background child as done", () => {
-  it.fails("A07-M5: the child completes its work after a stopped parent approval (SUB-2)", async () => {
+  it("A07-M5: the child completes its work after a stopped parent approval (SUB-2)", async () => {
     const fake = new FakeApp();
     await fake.vault.create("Notes/A.md", "body A");
     const current = baseSettings();
@@ -173,7 +173,7 @@ describe("M8: interrupted legacy-skills migration is abandoned", () => {
 });
 
 describe("M11: skill resource read misses the other Unicode normalization", () => {
-  it.fails("A07-M11: reads an NFC-stored café.md when asked with the NFD spelling", async () => {
+  it("A07-M11: reads an NFC-stored café.md when asked with the NFD spelling", async () => {
     const fake = new FakeApp();
     const skillPath = ".agentic-plugins/notes/skills/notes";
     const nfc = "references/café.md";
@@ -189,7 +189,7 @@ describe("M11: skill resource read misses the other Unicode normalization", () =
 });
 
 describe("M14: ignored-path skill is still listed and runs", () => {
-  it.fails("A07-M14: a skill under an ignored path is not loaded, listed, or invocable", async () => {
+  it("A07-M14: a skill under an ignored path is not loaded, listed, or invocable", async () => {
     const fake = new FakeApp();
     await fake.vault.createFolder(".agentic-plugins");
     await fake.vault.createFolder(".agentic-plugins/tools");
@@ -215,7 +215,7 @@ describe("M14: ignored-path skill is still listed and runs", () => {
 });
 
 describe("M23: substituteArgs re-expands placeholders inside an argument", () => {
-  it.fails("A07-M23: inserts arguments verbatim in one pass", () => {
+  it("A07-M23: inserts arguments verbatim in one pass", () => {
     expect(substituteArgs("Summarize $1. Tags: $ARGUMENTS", ["$@", "SECOND"])).toBe("Summarize $@. Tags: $@ SECOND");
     expect(substituteArgs("Cost: $ARGUMENTS", ["$$5"])).toBe("Cost: $$5");
     expect(substituteArgs("Wrap $1", ["${@:2}"])).toBe("Wrap ${@:2}");
@@ -223,7 +223,7 @@ describe("M23: substituteArgs re-expands placeholders inside an argument", () =>
 });
 
 describe("M26: context breakdown counts denied skills", () => {
-  it.fails("A07-M26: contextParts reports no skills when the skill tool is denied", async () => {
+  it("A07-M26: contextParts reports no skills when the skill tool is denied", async () => {
     const denied = baseSettings({ approval: { ...DEFAULT_SETTINGS.approval, perTool: { skill: "deny" } } });
     const fake = new FakeApp();
     const state = new AgentRuntimeResourceState({
@@ -240,7 +240,7 @@ describe("M26: context breakdown counts denied skills", () => {
 });
 
 describe("M29: replayed stopped row loses its stop reason", () => {
-  it.fails("A07-M29: the replayed summary is the live stop reason, not the model-facing sentence", () => {
+  it("A07-M29: the replayed summary is the live stop reason, not the model-facing sentence", () => {
     const report: SubagentReport = {
       childId: "sa-1",
       agent: "explorer",
@@ -330,12 +330,12 @@ describe("M17: queued message bounces off a report-started turn", () => {
 });
 
 describe("M35: installing a skill silently drops unknown frontmatter keys", () => {
-  it.fails("A07-M35: warns about each dropped unsupported frontmatter key", () => {
+  it("A07-M35: warns about each dropped unsupported frontmatter key", () => {
     const warnings: string[] = [];
-    const out = sanitizeSkillDoc("---\nname: real-name\ndescription: A skill\nauthor: Ada\nlicense: MIT\n---\nBody\n", "real-name", warnings);
+    const out = sanitizeSkillDoc("---\nname: real-name\ndescription: A skill\nauthor: Ada\nmaintainer: Ada\n---\nBody\n", "real-name", warnings);
     expect(out).not.toContain("author");
-    expect(out).not.toContain("license");
+    expect(out).not.toContain("maintainer");
     expect(warnings.some((w) => w.includes("author"))).toBe(true);
-    expect(warnings.some((w) => w.includes("license"))).toBe(true);
+    expect(warnings.some((w) => w.includes("maintainer"))).toBe(true);
   });
 });

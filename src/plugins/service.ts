@@ -95,7 +95,7 @@ export class PluginService {
   private reloadInFlight: Promise<LoadedPlugin[]> | null = null;
   /** Serializes install transactions with the recovery sweep. */
   private maintenance: Promise<void> = Promise.resolve();
-  private retainedImportBackup = false;
+  private retainedImportBackups = new Set<string>();
   private readonly invalidationListeners = new Set<() => void>();
   /** Packages already named in the default-off notice; reloads must not repeat it. */
   private readonly notifiedDefaultOff = new Set<string>();
@@ -146,10 +146,10 @@ export class PluginService {
       return plugins;
     }
     this.cache = plugins;
-    // A retained backup still owns the state keys of its package. Pruning now
-    // would drop plugin/OAuth state before the backup can be restored.
-    const pruned = this.retainedImportBackup ? false : pruneOrphanPluginSettings(settings, plugins);
-    const moved = this.retainedImportBackup ? false : reconcileMovedMcpServers(settings, plugins.flatMap((plugin) => plugin.mcpServers));
+    // A retained backup still owns the state keys of its package only; other
+    // packages prune and reconcile normally (A11-M26).
+    const pruned = pruneOrphanPluginSettings(settings, plugins, this.retainedImportBackups);
+    const moved = reconcileMovedMcpServers(settings, plugins.flatMap((plugin) => plugin.mcpServers));
     if (pruned || moved) await this.saveSettings?.();
     this.notifyDefaultOff(plugins, settings.plugins.enabled);
     return plugins;
@@ -169,7 +169,7 @@ export class PluginService {
 
   /** True when the last sweep kept an import backup for manual recovery. */
   hasRetainedImportBackup(): boolean {
-    return this.retainedImportBackup;
+    return this.retainedImportBackups.size > 0;
   }
 
   getLoaded(): LoadedPlugin[] {
@@ -251,7 +251,7 @@ export class PluginService {
     return this.runExclusive(async () => {
       // Startup sweeps before the settings tab exists, so remember the outcome
       // here rather than only in reload().
-      this.retainedImportBackup = await sweepImportStages(this.vault);
+      this.retainedImportBackups = new Set(await sweepImportStages(this.vault));
     });
   }
 
@@ -286,15 +286,24 @@ export class PluginService {
    * Plugins, then write into the plugins folder. Throws with a user-readable
    * message on every failure shape.
    */
+  async resolveImportTree(
+    input: string,
+    fetcher: ImportBytesFetcher | undefined = this.defaultImportBytesFetcher?.(),
+    signal?: AbortSignal,
+  ): Promise<{ tree: FileTree; label: string }> {
+    if (!fetcher) throw new Error("No import bytes fetcher configured.");
+    const parsed = parseImportSource(input);
+    if ("error" in parsed) throw new Error(parsed.error);
+    const resolved = await resolveImportSource(parsed.parsed, fetcher, signal);
+    return { tree: resolved.tree, label: resolved.label };
+  }
+
   async installFromSource(
     input: string,
     fetcher: ImportBytesFetcher | undefined = this.defaultImportBytesFetcher?.(),
     signal?: AbortSignal,
   ): Promise<InstallResult> {
-    if (!fetcher) throw new Error("No import bytes fetcher configured.");
-    const parsed = parseImportSource(input);
-    if ("error" in parsed) throw new Error(parsed.error);
-    const resolved = await resolveImportSource(parsed.parsed, fetcher, signal);
+    const resolved = await this.resolveImportTree(input, fetcher, signal);
     return this.installFromTree(resolved.tree, resolved.label);
   }
 

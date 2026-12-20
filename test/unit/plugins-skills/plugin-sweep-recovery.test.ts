@@ -192,6 +192,29 @@ describe("post-216 plugin import sweep", () => {
     expect(current.plugins.mcpState[id]).toBeUndefined();
   });
 
+  it("A11-M26: a retained backup keeps only its own state and prunes another package's orphan state", async () => {
+    const app = await seed();
+    await seedBackup(app);
+    await app.vault.createFolder(".agentic-plugins/docs");
+    await app.vault.create(".agentic-plugins/docs/notes.md", "user data");
+    const current = settings();
+    const docsId = pluginMcpServerId("docs", "docs");
+    current.plugins.mcpState[docsId] = createMcpServerState(docsId, { enabled: true, lastUrl: "https://docs.example.com/mcp" });
+    const orphanId = pluginMcpServerId("gone", "gone");
+    current.plugins.mcpState[orphanId] = {
+      ...createMcpServerState(orphanId, { enabled: true, lastUrl: "https://gone.example.com/mcp" }),
+      pluginName: "gone",
+      pluginFolder: "gone",
+    };
+    current.plugins.enabled.gone = true;
+
+    await serviceFor(app, current).reload();
+
+    expect(current.plugins.mcpState[docsId]).toBeDefined();
+    expect(current.plugins.mcpState[orphanId]).toBeUndefined();
+    expect(current.plugins.enabled.gone).toBeUndefined();
+  });
+
   it("continues the sweep when one stage child fails", async () => {
     const app = await seed();
     await seedBackup(app);

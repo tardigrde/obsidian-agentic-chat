@@ -48,7 +48,7 @@ export function mcpServerName(name: string): string | null {
 }
 
 /** The verb a tool call adds to the summary. */
-export function stepVerb(name: string, rawArgs: string): Verb {
+export function stepVerb(name: string, rawArgs: string): Verb | null {
   const server = mcpServerName(name);
   if (server) return { key: `mcp:${server}`, phrase: (n) => (n === 1 ? `used ${server}` : `used ${server} ×${n}`) };
   switch (name) {
@@ -77,8 +77,11 @@ export function stepVerb(name: string, rawArgs: string): Verb {
       return { key: "skill", phrase: (n) => (n === 1 ? "loaded a skill" : `loaded ${n} skills`) };
     case "ask_user":
       return { key: "ask", phrase: () => "asked you" };
-    case "subagent":
+    case "subagent": {
+      const action = text(parseArgs(rawArgs).action);
+      if (action === "status" || action === "stop") return null;
       return { key: "subagent", phrase: (n) => `ran ${plural(n, "subagent")}` };
+    }
     case "current_time":
       return { key: "time", phrase: () => "checked the time" };
     case "vault_inspect": {
@@ -112,6 +115,7 @@ export function summarizeSteps(steps: readonly SummaryStep[]): string {
   for (const step of steps) {
     if (step.status !== "done") continue;
     const verb = step.childRunning ? RUNNING_SUBAGENT : stepVerb(step.name, step.rawArgs);
+    if (!verb) continue;
     const group = groups.get(verb.key);
     if (group) group.count += 1;
     else {
@@ -224,6 +228,8 @@ function stepRowPartsRaw(name: string, rawArgs: string): { verb: string; arg: st
     }
     case "subagent": {
       // One row per dispatch: "Subagent  explorer: critique the plan".
+      const action = text(args.action);
+      if (action) return { verb: "Subagent", arg: [action, text(args.id)].filter(Boolean).join(" "), path: "" };
       const agent = text(args.agent);
       const task = text(args.task).replace(/\s+/g, " ");
       return { verb: "Subagent", arg: agent && task ? `${agent}: ${task}` : agent || task, path: "" };
