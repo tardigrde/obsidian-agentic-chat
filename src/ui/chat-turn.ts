@@ -17,6 +17,12 @@ import { autoGrow } from "./chat-layout";
 import { retryLastTurn } from "./retry-turn";
 import { unsentImageChips } from "./unsent-image-chips";
 
+/** True for empty text or only bare @ mention tokens (CH-140-2). */
+function isBareMention(text: string): boolean {
+  const trimmed = text.trim();
+  return !trimmed || /^(?:@\s*)+$/.test(trimmed);
+}
+
 export interface ChatTurnComposerPort {
   queueComposerPrompt(): void;
   pushHistory(text: string): void;
@@ -91,7 +97,7 @@ export class ChatTurn {
     const service = this.deps.service();
     // (autocomplete handles its own hide; the view calls cancel before submit)
     const text = input.value.trim();
-    if (!text || text === "@") return;
+    if (isBareMention(text)) return;
 
     // One decision for Enter, the toolbar button, the queue action, and steering.
     // The toolbar button queues while a turn is still preparing, matching its chrome state.
@@ -138,6 +144,7 @@ export class ChatTurn {
    * slash command, or a prompt. A typed send and a queued send both end here.
    */
   private async deliver(text: string, editIndex: number | null, editAttachments?: ContextAttachment[]): Promise<void> {
+    if (isBareMention(text)) return;
     const input = this.deps.inputEl();
     input.value = "";
     autoGrow(input);

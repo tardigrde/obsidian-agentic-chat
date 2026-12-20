@@ -45,6 +45,22 @@ export function splitUrlUserinfo(url: string): { url: string; userinfo: string }
   return { url: parsed.toString(), userinfo };
 }
 
+/**
+ * Whether two URLs reach the same server (scheme, host, and port; userinfo and
+ * path do not count). Stored URL credentials belong to one server: a change
+ * of server must not carry them along (RW-13). Unparseable text compares as text.
+ */
+export function sameUrlOrigin(a: string, b: string): boolean {
+  const origin = (value: string) => {
+    try {
+      return new URL(value.trim()).origin.toLowerCase();
+    } catch {
+      return value.trim().toLowerCase();
+    }
+  };
+  return origin(a) === origin(b);
+}
+
 /** Put stored `user:pass` (percent-encoded as typed) back into a URL in memory only. */
 export function urlWithUserinfo(url: string, credentials: string | undefined): string {
   const text = url.trim();

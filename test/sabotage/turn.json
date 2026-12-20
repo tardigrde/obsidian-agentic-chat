@@ -44,8 +44,8 @@
     "claim": "NONE",
     "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
-    "new": "    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
+    "new": "    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-preparing-sticks",
@@ -156,8 +156,8 @@
     "claim": "NONE",
     "bug": "The edit state is cleared before the preparing-send check, so a submit refused while a send prepares loses the edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
-    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
+    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-block-reason-key-only",
@@ -374,5 +374,14 @@
     "path": "src/ui/chat-view.ts",
     "old": "      renderOutgoingUserMessage: (text, attachments, images, editIndex) =>\n        editIndex === undefined ? this.renderOutgoingUserMessage(text, attachments, images) : this.renderOutgoingUserMessage(text, attachments, images, true, editIndex),",
     "new": "      renderOutgoingUserMessage: (text, attachments, images, editIndex) => {\n        if (editIndex === undefined) this.renderOutgoingUserMessage(text, attachments, images);\n        else this.renderOutgoingUserMessage(text, attachments, images, true, editIndex);\n      },"
+  },
+  {
+    "id": "TURN-ask-again-success",
+    "claim": "NONE",
+    "fix": "ab1c172b (post-1.4.0 review fixes)",
+    "bug": "Ask again on a successful last answer is never a retry target once the bubble carries its message id, so the button does nothing after a reload or tab switch (RW-11).",
+    "path": "src/agent/message-content.ts",
+    "old": "  return messages[messageId]?.role === \"assistant\" && messageId > lastUserIndex(messages);",
+    "new": "  return messages[messageId]?.role === \"assistant\" && failedLastTurnIndex(messages) !== undefined && messageId > lastUserIndex(messages);"
   }
 ]

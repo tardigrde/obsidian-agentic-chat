@@ -229,6 +229,25 @@ describe("resolve", () => {
   });
 });
 
+describe("P7 mention fixes", () => {
+  const mention = (query: string) => ({ kind: "mention" as const, range: [0, query.length + 1] as [number, number], query });
+  it("does not literal-match a part-typed #-name for ordinary prose", () => {
+    const items = suggest(mention("n hello there"), context({ files: [{ path: "rg2/n#2.md", type: "file" }] }));
+    expect(items.map((item) => item.value)).not.toContain("rg2/n#2.md");
+    const notes = suggest(mention("notes quote it"), context({ files: [{ path: "notes#archive.md", type: "file" }, { path: "notes.md", type: "file" }] }));
+    expect(notes.map((item) => item.value)).not.toContain("notes#archive.md");
+  });
+  it("keeps a Greek final-sigma #-name and its block reference", () => {
+    const items = suggest(mention("ΟΣ#x.md^a1"), context({ files: [{ path: "ΟΣ#x.md", type: "file" }] }));
+    expect(items[0]?.value).toBe("ΟΣ#x.md^a1");
+  });
+  it("keeps Unicode block ids intact", () => {
+    const items = suggest(mention("notes.md^café, done"), context({ files: [{ path: "notes.md", type: "file" }] }));
+    expect(items[0]?.value).toBe("notes.md^café");
+    expect(items[0]?.rest).toBe(", done");
+  });
+});
+
 describe("PR746 mention fixes", () => {
   const files = { files: [{ path: "rg2/n#2.md", type: "file" as const }, { path: "rg2/notes.md", type: "file" as const }] };
 

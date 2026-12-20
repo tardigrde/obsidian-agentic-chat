@@ -33,12 +33,10 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   const sessionToken = service.getSessionToken();
   const messages = service.getMessages();
   const failedIndex = failedLastTurnIndex(messages);
-  if (messageId !== undefined && !isRetryTarget(messages, messageId, failedIndex)) {
-    // A successful turn's Ask again is bound to its last assistant message; a
-    // superseded message stays inert (CH-140-1).
-    let lastAssistant = messages.length - 1;
-    while (lastAssistant >= 0 && messages[lastAssistant].role !== "assistant") lastAssistant--;
-    if (failedIndex !== undefined || messageId !== lastAssistant) return;
+  if (messageId !== undefined && !isRetryTarget(messages, messageId)) {
+    // An older answer: re-sending the newest prompt from it would duplicate that turn (CH-140-1).
+    deps.statusEl().setText("This answer is not the last one. Edit its prompt to send it again.");
+    return;
   }
   const lastTurn = lastUserTurn(messages);
   const prompt = state.lastSentPrompt ?? lastTurn?.text;

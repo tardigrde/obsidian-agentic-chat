@@ -423,18 +423,37 @@ function indexOfCrlf(input: Buffer, start: number): number {
 function matchesNoProxy(url: URL, noProxy: string): boolean {
   const host = canonicalHost(url.hostname);
   const defaultPort = url.protocol === "https:" ? DEFAULT_HTTPS_PORT : DEFAULT_HTTP_PORT;
-  const hostPort = `${host}:${url.port || defaultPort}`;
+  const port = url.port || String(defaultPort);
   for (const raw of noProxy.split(/[,\s]+/)) {
     const pattern = trimTrailingChar(raw.trim().toLowerCase(), ".");
-    if (pattern && noProxyPatternMatches(pattern, host, hostPort)) return true;
+    if (pattern && noProxyPatternMatches(pattern, host, port)) return true;
   }
   return false;
 }
 
-function noProxyPatternMatches(pattern: string, host: string, hostPort: string): boolean {
-  if (pattern === "*" || pattern === host || pattern === hostPort) return true;
-  if (pattern.startsWith(".") && host.endsWith(pattern)) return true;
-  return pattern.startsWith("*.") && host.endsWith(pattern.slice(1));
+function noProxyPatternMatches(pattern: string, host: string, port: string): boolean {
+  const { hostPattern, portPattern } = splitNoProxyPattern(pattern);
+  if (portPattern && portPattern !== port) return false;
+  const normalized = canonicalHost(hostPattern);
+  if (normalized === "*" || normalized === host) return true;
+  if (normalized.startsWith(".") && host.endsWith(normalized)) return true;
+  return normalized.startsWith("*.") && host.endsWith(normalized.slice(1));
+}
+
+/** Split `host:port`, `[ipv6]:port`, or a bare host/IPv6 pattern. */
+function splitNoProxyPattern(pattern: string): { hostPattern: string; portPattern?: string } {
+  if (pattern.startsWith("[")) {
+    const close = pattern.indexOf("]");
+    if (close > 0) {
+      const rest = pattern.slice(close + 1);
+      return rest.startsWith(":") ? { hostPattern: pattern.slice(1, close), portPattern: rest.slice(1) } : { hostPattern: pattern.slice(1, close) };
+    }
+  }
+  const first = pattern.indexOf(":");
+  if (first > 0 && first === pattern.lastIndexOf(":")) {
+    return { hostPattern: pattern.slice(0, first), portPattern: pattern.slice(first + 1) };
+  }
+  return { hostPattern: pattern };
 }
 
 function proxyPort(proxy: URL): number {

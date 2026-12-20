@@ -68,12 +68,16 @@ describe("Ask again on a text-after-tool bubble", () => {
           { text: "Split after call" },
         ]),
         replayTextTurn("Later answer"),
+        replayTextTurn("Second answer"),
+        replayTextTurn("must not be asked for"),
       ],
     });
     await ui.send("first prompt");
     await ui.idle();
+    await ui.send("second prompt");
+    await ui.idle();
     await settle(30);
-    expect(ui.calls()).toBe(2);
+    expect(ui.calls()).toBe(3);
     const bubble = [...ui.root.querySelectorAll(".agentic-chat-assistant")].find((el) =>
       (el.textContent ?? "").includes("Split after call"),
     );
@@ -81,7 +85,7 @@ describe("Ask again on a text-after-tool bubble", () => {
     expect(button).not.toBeNull();
     button?.click();
     await settle(30);
-    expect(ui.calls()).toBe(2);
+    expect(ui.calls()).toBe(3);
   });
 });
 

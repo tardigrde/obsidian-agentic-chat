@@ -61,14 +61,14 @@ export function tabTooltip(index: number, sessionName: string | undefined): stri
 
 /**
  * Which tabs fit in `available` pixels, in order, always including the active
- * one. `reserve` is the width the overflow button needs when any tab is hidden.
- * Without measurements (all widths 0) every tab fits.
+ * one. The strip is flex:1 beside the overflow button, so `available` already
+ * excludes it. Without measurements (all widths 0) every tab fits.
  */
-export function fitTabs(widths: readonly number[], available: number, activeIndex: number, reserve: number, gap = 0): Set<number> {
+export function fitTabs(widths: readonly number[], available: number, activeIndex: number, gap = 0): Set<number> {
   const all = new Set(widths.map((_, index) => index));
   const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
   if (total <= available) return all;
-  const budget = available - reserve;
+  const budget = available;
   const visible = new Set<number>();
   let used = activeIndex >= 0 && activeIndex < widths.length ? widths[activeIndex] : 0;
   if (activeIndex >= 0 && activeIndex < widths.length) visible.add(activeIndex);

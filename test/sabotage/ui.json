@@ -326,5 +326,23 @@
     "old": "this.el.add.setAttr(\"aria-label\", addLabel);",
     "new": "this.el.add.setAttr(\"aria-label\", \"New tab\");",
     "fix": "post-1.3.0 chaos run"
+  },
+  {
+    "id": "UI-live-retry-unbound",
+    "claim": "NONE",
+    "fix": "ab1c172b (post-1.4.0 review fixes)",
+    "bug": "A live answer bubble is not bound to its message, so Ask again on an old error panel re-sends the newest prompt and that turn shows twice (CH-140-1).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    bubble.bindRetryMessage(messageId);",
+    "new": "    bubble.bindRetryMessage(undefined);"
+  },
+  {
+    "id": "UI-text-after-tool-retry-unbound",
+    "claim": "NONE",
+    "fix": "pending (review notes)",
+    "bug": "Text a message writes after its tool call gets a later bubble that is not bound to the message, so its Ask again re-sends the newest prompt (CH-140-1, review note).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    bubble.bindRetryMessage(pending.messageId);",
+    "new": "    bubble.bindRetryMessage(undefined);"
   }
 ]

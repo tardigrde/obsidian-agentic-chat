@@ -250,7 +250,11 @@ export class AgentConversationCompaction {
           "Compaction rewrote the saved session, but the live conversation could not be replaced. " + NOT_LIVE_HINT
         );
       }
+      // A session change cancels this pass; it is not a compaction failure.
+      if (/^The session changed|^Session changed/i.test(errorMessage(error))) return undefined;
       // Compaction is an optimization; never let it break the pending prompt.
+      // A Stop is the user's choice, not a failure: no notice, no backoff (RW-2).
+      if (signal?.aborted) return undefined;
       this.backOff(token, messages, overheadTokens, contextWindow, "failed");
       return undefined;
     }
@@ -258,14 +262,8 @@ export class AgentConversationCompaction {
       this.clearAutoBackoff();
       return undefined;
     }
-    if (
-      result.reason === "summary_failed" ||
-      result.reason === "summary_empty" ||
-      result.reason === "no_gain" ||
-      result.reason === "missing_api_key"
-    ) {
-      this.backOff(token, messages, overheadTokens, contextWindow, result.reason === "no_gain" ? "no_gain" : "failed");
-    }
+    const kind = backoffKind(result.reason);
+    if (kind && !signal?.aborted) this.backOff(token, messages, overheadTokens, contextWindow, kind);
     return undefined;
   }
 
@@ -314,4 +312,10 @@ export class AgentConversationCompaction {
     this.autoBackoff = undefined;
     this.noticedBackoffToken = undefined;
   }
+}
+
+/** The skip reasons that back automatic compaction off; a Stop never does (RW-2). */
+function backoffKind(reason: string): "failed" | "no_gain" | undefined {
+  if (reason === "no_gain") return "no_gain";
+  return reason === "summary_failed" || reason === "summary_empty" || reason === "missing_api_key" ? "failed" : undefined;
 }

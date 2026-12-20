@@ -168,8 +168,9 @@ export class ActivityLine {
       arg.setAttr("title", parts.arg);
       const folder = Boolean(parts.path && this.options.isFolder?.(parts.path));
       // Touch has no hover: tap or long-press shows the full path/argument; a
-      // tap reveal swallows the click so it does not also open the linked note.
-      wireFullTextReveal(arg, parts.arg, { tap: true });
+      // linked path swallows the click, a plain argument lets the row toggle run.
+      const linked = Boolean(!folder && parts.path && this.options.onOpenNote);
+      wireFullTextReveal(arg, parts.arg, { tap: true, swallowClick: linked });
       if (folder) {
         arg.addClass("is-folder");
         setIcon(arg.createSpan({ cls: "agentic-chat-step-arg-icon", attr: { "aria-hidden": "true" } }), "folder");
