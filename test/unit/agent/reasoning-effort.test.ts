@@ -1,3 +1,4 @@
+import { fnv1a32 } from "../../../src/utils/hash";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeContext } from "@earendil-works/pi-ai";
@@ -387,6 +388,8 @@ describe("capability cache file", () => {
         [`openai-compatible|${BASE}|reasoner`]: {
           fetchedAt: Date.now(),
           found: true,
+          // The fingerprint of "no key, no proxy": only the file version can reject this entry.
+          env: fnv1a32(" "),
           capabilities: { reasoning: "no", sources: { reasoning: "LM Studio /api/v1/models" } },
         },
       },

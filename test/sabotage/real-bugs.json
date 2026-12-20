@@ -6,7 +6,7 @@
     "bug": "a pasted https://host/chat/completions endpoint is kept whole, so the client appends /chat/completions again (404)",
     "path": "src/llm/model-urls.ts",
     "old": "    if (suffix.format) {\n      // Rewrite the pathname in place (never `url.origin`, which would drop\n      // any `user:password@` the pasted endpoint carried).\n      url.pathname = suffix.path || \"/\";\n      return trimTrailingSlashes(url.toString());\n    }",
-    "new": "    normalizeMutablePath(isIgnored, pluginsFolder, params.path);"
+    "new": ""
   },
   {
     "id": "WIRE-l2-no-usage-after-stream-options-400",
@@ -3102,7 +3102,7 @@
     "bug": "rename on an existing folder says File not found instead of saying folders are not supported (OWN-4).",
     "path": "src/tools/vault/write-tools.ts",
     "old": "    const source = normalizeMutablePath(isIgnored, pluginsFolder, params.path);\n    if (findVaultEntry(app, source) instanceof TFolder) {\n      throw new Error(`Folders are not supported by rename: rename moves files only (${source}).`);\n    }",
-    "new": ""
+    "new": "    normalizeMutablePath(isIgnored, pluginsFolder, params.path);"
   },
   {
     "id": "P4-hint-parenthesized-number",
