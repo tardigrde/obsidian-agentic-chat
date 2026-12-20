@@ -86,7 +86,7 @@ export class TranscriptView {
   // message), shown as the per-answer meta. A live run also times itself.
   private turnUsage: Usage | null = null;
   // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
-  private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string } | null = null;
+  private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string; messageId?: number } | null = null;
   private runStartedAt: number | null = null;
   /** Set while a redraw rebuilds the turn in flight: its activity keeps the turn's clock. */
   private turnClock: number | undefined;
@@ -499,7 +499,7 @@ export class TranscriptView {
     const { lead: text, after } = textAroundToolCalls(message);
     // Copy gives the whole message, in writing order, not only the last fragment's bubble.
     const copyText = [text, ...after.values()].filter((part) => part.trim().length > 0).join("\n\n");
-    this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false, copyText } : null;
+    this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false, copyText, messageId: bubble.boundRetryMessage } : null;
     if (text) {
       void bubble.finalizeText(text, this.host.app, this.host.component, { allowRemoteImages: this.host.isWebEnabled?.() === true });
       if (!this.textAfter) this.showTurnActions(bubble, {...options, copyText});
@@ -519,9 +519,8 @@ export class TranscriptView {
   }
 
   /**
-   * The call `id` started: the text its message wrote after it gets a bubble
-   * below the call's row, so the transcript reads in the order the model wrote.
-   * Returns that bubble, which takes the message's later steps.
+   * The call `id` started: the text its message wrote after it gets a bubble below
+   * the call's row (the order the model wrote), bound to the same message for Ask again.
    */
   private placeTextAfter(id: string, earlier: AssistantBubble | null = this.turnBubbles.at(-1) ?? null): AssistantBubble | null {
     const pending = this.textAfter;
@@ -530,6 +529,7 @@ export class TranscriptView {
     pending.texts.delete(id);
     if (pending.texts.size === 0) this.textAfter = null;
     const bubble = this.newBubble();
+    bubble.bindRetryMessage(pending.messageId);
     if (earlier) bubble.continues(earlier);
     void bubble.finalizeText(text, this.host.app, this.host.component, { allowRemoteImages: this.host.isWebEnabled?.() === true });
     if (!this.textAfter) this.showTurnActions(bubble, pending);
@@ -577,10 +577,7 @@ export class TranscriptView {
     else if (event.type === "thinking_delta" && event.delta) bubble.appendReasoning(event.delta);
   }
 
-  /**
-   * A subagent dispatch's children cost counts in this turn's footer (U4 #8).
-   * Called with the tool result's `details`, live and on replay.
-   */
+  /** A subagent dispatch's children cost counts in this turn's footer (U4 #8), live and on replay. */
   addToolResultUsage(details: unknown): void {
     const usage = subagentDetailsUsage(details);
     if (!usage) return;
@@ -588,9 +585,11 @@ export class TranscriptView {
     addUsage(this.turnUsage, usage);
   }
 
-  finalizeBubble(message: AgentMessage): void {
+  /** `messageId`: the conversation index, so Ask again stays bound to this message (CH-140-1). */
+  finalizeBubble(message: AgentMessage, messageId?: number): void {
     const bubble = this.bubble;
     if (!bubble) return;
+    bubble.bindRetryMessage(messageId);
     this.waitingBubble = null; // this message is over: the next one gets its own bubble
     this.applyAssistantMessage(bubble, message, { canRetry: true, live: true });
   }
