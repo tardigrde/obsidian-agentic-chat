@@ -3,6 +3,7 @@ import { keepsStoppedChildProblem, transcriptChildRuns, type AgentProblem } from
 import { messageText } from "../agent/message-content";
 import { parseSubagentReport, subagentRunKey } from "../agent/subagent-reports";
 import { collectCompactedChildRuns } from "../agent/compaction";
+import { addUsage } from "../agent/usage";
 import { hasUsage, remainingUsage, sumSessionUsage } from "../agent/session-usage";
 import { isCurrentPendingEntry, type PendingReportRecord } from "./pending-reports";
 export { isCurrentPendingEntry };
@@ -33,7 +34,13 @@ export function preservedPrefix(
   const skippedParents = new Map<string, string | null>();
   const relinkParent = (parent: string | null): string | null => {
     let current = parent;
-    while (current !== null && skippedParents.has(current)) current = skippedParents.get(current) ?? null;
+    const visited = new Set<string>();
+    while (current !== null && skippedParents.has(current)) {
+      // A damaged file can link skipped entries in a circle (SON-4).
+      if (visited.has(current)) return null;
+      visited.add(current);
+      current = skippedParents.get(current) ?? null;
+    }
     return current;
   };
   const kept: NonHeaderEntry[] = [];
@@ -71,9 +78,17 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
   const { header, entries, leafId, context, lastCompaction, preserved, sessionName, tabLabel } = input;
   const preservedMessages = preserved.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
   // A rewind must not lower the billed total: carry usage the kept messages no longer show (A03-M11).
-  const cleaned = carryRewoundUsage(input.messages, context.messages);
+  const previousUsage = sumSessionUsage(context.messages);
+  const carriedOnHeader = headerRewoundUsage(header);
+  if (carriedOnHeader) addUsage(previousUsage, carriedOnHeader);
+  const cleaned = input.messages.map(stripRewoundUsage);
+  const carried = remainingUsage(previousUsage, sumSessionUsage(cleaned));
+  if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);
+  const nextHeader = carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)
+    ? withHeaderRewoundUsage(header, cleaned.length === 0 && hasUsage(carried) ? carried : undefined)
+    : header;
   const pendingToKeep = input.pendingToKeep(cleaned, preservedMessages);
-  const rebuilt: SessionEntry[] = [header];
+  const rebuilt: SessionEntry[] = [nextHeader];
   let parentId: string | null = null;
   const push = (entry: NonHeaderEntry): void => {
     rebuilt.push(entry);
@@ -96,11 +111,16 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
   return { rebuilt, parentId };
 }
 
-function carryRewoundUsage(messages: AgentMessage[], previous: AgentMessage[]): AgentMessage[] {
-  const cleaned = messages.map(stripRewoundUsage);
-  const carried = remainingUsage(sumSessionUsage(previous), sumSessionUsage(cleaned));
-  if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);
-  return cleaned;
+function headerRewoundUsage(header: SessionHeaderEntry): ReturnType<typeof sumSessionUsage> | undefined {
+  const value = (header as { rewoundUsage?: unknown }).rewoundUsage;
+  return value && typeof value === "object" ? (value as ReturnType<typeof sumSessionUsage>) : undefined;
+}
+
+function withHeaderRewoundUsage(header: SessionHeaderEntry, usage: ReturnType<typeof sumSessionUsage> | undefined): SessionHeaderEntry {
+  const copy = { ...header } as Record<string, unknown>;
+  if (usage && hasUsage(usage)) copy.rewoundUsage = usage;
+  else delete copy.rewoundUsage;
+  return copy as unknown as SessionHeaderEntry;
 }
 
 interface EntrySources {

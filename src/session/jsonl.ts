@@ -66,6 +66,11 @@ export interface SessionHeaderEntry {
   cwd: string;
   /** Plugin release that created the file. Absent in older files. For bug reports only. */
   pluginVersion?: string;
+  /**
+   * Usage kept by a rewind to zero messages, where no message can carry it
+   * (SON-2). Kept on the header so it survives reload and later rewinds.
+   */
+  rewoundUsage?: import("@earendil-works/pi-ai").Usage;
 }
 
 export interface MessageSessionEntry {

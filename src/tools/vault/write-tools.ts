@@ -85,6 +85,11 @@ export function createWriteTool(
         if (typeof content === "string") previews.set(previewKey(callId, path, content), snapshot);
       }),
     discardPrecheck: (args, callId) => {
+      if (callId !== undefined && (!args || typeof args !== "object")) {
+        const prefix = `${callId}\u0000`;
+        for (const key of [...previews.keys()]) if (key.startsWith(prefix)) previews.delete(key);
+        return;
+      }
       const raw = (args as { path?: unknown; content?: unknown } | null)?.path;
       const content = (args as { path?: unknown; content?: unknown } | null)?.content;
       if (typeof raw !== "string" || typeof content !== "string") return;

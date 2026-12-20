@@ -869,6 +869,8 @@ export class ChatView extends ItemView {
       get app() { return view.app; },
       get inputEl() { return view.inputEl; },
       get activeNotePath() { return view.activeNotePath; },
+      activeTab: () => view.activeTab,
+      isLiveActiveTab: (tab) => view.isLiveTab(tab) && view.activeTab === tab,
       register: (cleanup) => view.register(cleanup),
       clearEmptyState: () => view.clearEmptyState(),
       renderInfoMessage: (title, entries) => view.renderInfoMessage(title, entries),

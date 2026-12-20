@@ -46,4 +46,33 @@ describe("createAttemptTimer", () => {
     expect(timer.signal.aborted).toBe(true);
     timer.clear();
   });
+
+  it("SON-1: resets the idle timeout on each event, so a 300 s answer with an event every 30 s passes", async () => {
+    vi.useFakeTimers();
+    const timer = createAttemptTimer(90_000);
+    for (let index = 0; index < 10; index += 1) {
+      let resolveEvent!: (value: number) => void;
+      const event = new Promise<number>((resolve) => {
+        resolveEvent = resolve;
+      });
+      const waiting = timer.bounded(event);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(timer.signal.aborted).toBe(false);
+      resolveEvent(index);
+      await expect(waiting).resolves.toBe(index);
+    }
+    expect(timer.signal.aborted).toBe(false);
+    timer.clear();
+  });
+
+  it("SON-1: still times out a silent stream after 90 s", async () => {
+    vi.useFakeTimers();
+    const timer = createAttemptTimer(90_000);
+    const waiting = timer.bounded(new Promise<never>(() => undefined));
+    const assertion = expect(waiting).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(90_000);
+    await assertion;
+    expect(timer.signal.aborted).toBe(true);
+    timer.clear();
+  });
 });

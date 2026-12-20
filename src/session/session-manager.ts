@@ -584,6 +584,14 @@ export class ObsidianSessionManager {
     return agentProblemsFromEntries(this.entries);
   }
 
+  /** Usage a rewind to zero messages kept on the session header (SON-2). */
+  carriedUsage(): import("@earendil-works/pi-ai").Usage | undefined {
+    const header = this.entries[0];
+    if (header?.type !== "session") return undefined;
+    const usage = header.rewoundUsage;
+    return usage && typeof usage === "object" ? usage : undefined;
+  }
+
   buildSessionContext(): SessionContext {
     return buildSessionContext(this.entries, this.leafId);
   }

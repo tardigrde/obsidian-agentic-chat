@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App, Component } from "obsidian";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { composeContext } from "../../src/agent/prompt-context";
-import { replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
+import { replayErrorTurn, replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
 import { SubagentRegistry } from "../../src/tools/subagent-tool";
 import { stepRowParts } from "../../src/ui/activity-summary";
 import { formatCallBody } from "../../src/ui/format";
@@ -38,6 +38,25 @@ function view(streaming = false): { el: HTMLElement; transcript: TranscriptView 
   };
   return { el, transcript: new TranscriptView(el, host) };
 }
+
+describe("a live error's Retry", () => {
+  it("CH-140-1: Retry on an old live error does not resend the last prompt", async () => {
+    ui = await mountChatView({
+      turns: [replayErrorTurn("first failed"), replayTextTurn("second answer"), replayTextTurn("must not run")],
+    });
+    await ui.send("first prompt");
+    await ui.idle();
+    expect(ui.$$(".agentic-chat-error-retry")).toHaveLength(1);
+
+    await ui.send("second prompt");
+    await ui.idle();
+    expect(ui.calls()).toBe(2);
+
+    ui.$<HTMLButtonElement>(".agentic-chat-error-retry")?.click();
+    await settle(30);
+    expect(ui.calls()).toBe(2);
+  });
+});
 
 describe("opening the conversation that is already on screen", () => {
   it("keeps the running turn and its waiting approval", async () => {

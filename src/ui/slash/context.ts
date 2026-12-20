@@ -45,4 +45,8 @@ export interface SlashContext {
   loadSession(path: string): Promise<void>;
   deleteSessionFromList(path: string): Promise<void>;
   activeNotePath: string | null;
+  /** The tab this slash command started in. */
+  activeTab(): import("../chat-tabs").ChatTab;
+  /** Whether that tab is still live and still the active tab of this view. */
+  isLiveActiveTab(tab: import("../chat-tabs").ChatTab): boolean;
 }

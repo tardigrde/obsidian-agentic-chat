@@ -318,7 +318,7 @@ describe("AgentSessionActions", () => {
     };
 
     await expect(actions.loadSession("sessions/target.jsonl")).rejects.toThrow(
-      "Could not load sessions/target.jsonl; the previous session is still open.",
+      "Could not load sessions/target.jsonl: target load failed; the previous session is still open.",
     );
 
     expect(sessions.activePath).toBe("sessions/previous.jsonl");
@@ -547,6 +547,16 @@ describe("AgentSessionActions", () => {
       "cleanup:sessions/old.jsonl",
       "cleanup:sessions/old.jsonl,sessions/active.jsonl",
     ]);
+  });
+
+  it("A03-M33: clearSessions deletes every file but returns only visible conversations", async () => {
+    const sessions = new FakeSessionRuntime();
+    sessions.seed("sessions/empty.jsonl", []);
+    sessions.seed("sessions/real.jsonl", [userMessage("hi")]);
+    const { actions } = makeActions({ sessions });
+
+    await expect(actions.clearSessions()).resolves.toEqual(["sessions/real.jsonl"]);
+    expect(sessions.deleted).toEqual(expect.arrayContaining(["sessions/empty.jsonl", "sessions/real.jsonl"]));
   });
 
   it("clears all listed sessions and activates one replacement session", async () => {

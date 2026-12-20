@@ -5,6 +5,7 @@ import type { Skill } from "../skills/skill-prompt";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
 import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
+import { addUsage } from "./usage";
 import { ledgerSpent, recordSpend as addToSpendLedger } from "./spend-ledger";
 import { activeModelId, apiKeyForProvider, type AgenticChatSettings } from "../settings-schema";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -501,12 +502,15 @@ export class AgentService {
 
   /** Sum token usage and cost across all assistant turns in the active session. */
   getSessionUsage(): Usage {
-    return agentSessionUsage({
+    const usage = agentSessionUsage({
       messages: this.getMessages(), subagentUsage: this.sessionState.subagentUsage,
       problems: this.sessionManager.agentProblems(), pendingReports: this.reports.pendingMessages(),
       persistedSubagentUsage: this.sessionManager.subagentUsageEntries(),
       liveChildIds: this.sessionState.subagentChildIds(),
     });
+    const carried = this.sessionManager.carriedUsage();
+    if (carried) addUsage(usage, carried);
+    return usage;
   }
 
   /** The problems this session recorded: a stopped child's row reads its spend and stop reason after a reload. */
@@ -918,6 +922,8 @@ export class AgentService {
   private async handleAgentEvent(event: AgentEvent): Promise<void> {
     this.recentEvents.push(summarizeAgentEvent(event));
     if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
+    // A call that ended without executing (aborted after its precheck passed) must not leave its write preview (SON-5).
+    if (event.type === "tool_execution_end") this.toolCalls.discardCallPrecheck(event.toolName, event.toolCallId);
     if (event.type === "agent_start" || event.type === "agent_end") this.queuedTexts.length = 0;
     if (event.type === "agent_start") this.capStop.reset();
     if (event.type === "turn_start") this.capStop.noteTurnStart();

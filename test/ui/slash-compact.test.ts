@@ -73,6 +73,30 @@ describe("/compact", () => {
     await settle();
     expect(ui.root.textContent).toContain("delivered outside the composer");
   });
+  it("OWN-3: a /compact result does not render in another tab after a tab switch", async () => {
+    ui = await mountChatView({ turns: [] });
+    const view = ui.view as unknown as {
+      service: { compactNow: (instructions?: string) => Promise<{ compacted: boolean; message: string }> };
+    };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    view.service.compactNow = async () => {
+      await gate;
+      return { compacted: false, message: "Nothing compacted." };
+    };
+
+    const run = ui.send("/compact");
+    await settle();
+    ui.$<HTMLButtonElement>('[data-ac="tab-add"]')?.click();
+    await settle();
+    release();
+    await run;
+    await settle(30);
+
+    expect(ui.root.textContent).not.toContain("Nothing compacted.");
+  });
 });
 
 describe("compaction card during a running turn", () => {
