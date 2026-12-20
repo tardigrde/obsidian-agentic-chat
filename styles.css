@@ -2616,6 +2616,20 @@ body.is-mobile,
   color: var(--ac-status-error);
 }
 
+/* Touch size: --ac-hit is 44 px on a phone (A03-M32). */
+.agentic-chat-session-rename,
+.agentic-chat-session-delete {
+  min-width: var(--ac-hit);
+  min-height: var(--ac-hit);
+}
+
+/* The report text wraps instead of running off a phone screen (A08-M35). */
+.agentic-chat-report-modal-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
 /* --- Diff lines of the approval card --- */
 
 .agentic-chat-approval-diff-line {

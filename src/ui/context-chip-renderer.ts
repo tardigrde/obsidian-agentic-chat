@@ -60,9 +60,17 @@ function renderAttachmentChip(
     cls: "agentic-chat-chip-label",
     text: isFolder ? path.slice(FOLDER_PREFIX.length) : contextAttachmentLabel(entry),
   });
-  const remove = chip.createSpan({ cls: "agentic-chat-chip-remove" });
+  const remove = chip.createSpan({
+    cls: "agentic-chat-chip-remove",
+    attr: { role: "button", tabindex: "0", "aria-label": "Remove from context" },
+  });
   setIcon(remove, "x");
   remove.addEventListener("click", onRemove);
+  remove.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    onRemove();
+  });
 }
 
 /** The focused note is private: the agent gets nothing from it. */
