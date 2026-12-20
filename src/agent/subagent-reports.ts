@@ -68,7 +68,8 @@ export function formatSubagentReport(report: SubagentReport): string {
   // inside the wrapper, never into the header attributes (review of #431).
   const summary = child?.summary ? trailer(SUMMARY_PREFIX, child.summary) : "";
   const sources = child?.sources?.length ? trailer(SOURCES_PREFIX, child.sources) : "";
-  return `${header}\n${wrapToolOutput(`${report.text}${summary}${sources}`, "subagent")}${CLOSING}`;
+  const payload = report.text + summary + sources;
+  return `${header}\n${wrapToolOutput(payload, "subagent")}${CLOSING}`;
 }
 
 /**
