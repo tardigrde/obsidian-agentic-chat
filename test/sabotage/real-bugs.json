@@ -1390,8 +1390,8 @@
     "claim": "NONE",
     "bug": "A broken package present on disk prunes legacy MCP state that has no pluginName yet (A05-M6).",
     "path": "src/plugins/plugin-settings-records.ts",
-    "old": "  if (state.pluginName === undefined) return alive.brokenPresent;\n",
-    "new": "  if (state.pluginName === undefined) return false;\n",
+    "old": "  if (state.pluginName === undefined && state.pluginFolder === undefined) return retainedBackups.size > 0 || alive.brokenPresent;\n",
+    "new": "  if (state.pluginName === undefined && state.pluginFolder === undefined) return retainedBackups.size > 0;\n",
     "fix": "G8b review (A05-M6)"
   },
   {

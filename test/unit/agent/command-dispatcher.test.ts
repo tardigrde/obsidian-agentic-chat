@@ -47,6 +47,15 @@ describe("agent command plans", () => {
     expect(prompt).toContain("Summarize Daily.md now.");
   });
 
+  it("A04-M23: does not send the body of a skill in an ignored path", () => {
+    const plan = resolveSkillCommand(
+      { skills: [skill("secret", "SECRET-BODY")], ignoreMatcher: (path) => path === "Skills/secret.md" },
+      "secret",
+    );
+
+    expect(expectError(plan)).toContain("No skill named");
+  });
+
   it("reports an unknown skill without prompting the agent", () => {
     expect(expectError(resolveSkillCommand({ skills: [] }, "missing"))).toBe('No skill named "missing".');
   });

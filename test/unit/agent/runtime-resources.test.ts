@@ -174,6 +174,18 @@ describe("agent runtime resources", () => {
     expect(resources.ignoreMatcher("caf\u00e9.md")).toBe(true);
   });
 
+  it("A04-M23: leaves a skill in an ignored path out of the system prompt", async () => {
+    const loaded = await loadAgentRuntimeResources(await seededApp(), settings());
+    const secret: Skill = { name: "secret-skill", description: "hidden", content: "body", filePath: "Private/secret-skill.md" };
+    const resources = { ...loaded, skills: [...loaded.skills, secret] };
+
+    const shown = composeAgentSystemPrompt(settings(), { ...resources, ignoreMatcher: () => false }, "");
+    const hidden = composeAgentSystemPrompt(settings(), { ...resources, ignoreMatcher: (path: string) => path.startsWith("Private/") }, "");
+
+    expect(shown).toContain("secret-skill");
+    expect(hidden).not.toContain("secret-skill");
+  });
+
   it("composes the system prompt from a loaded resource snapshot", async () => {
     const resources = await loadAgentRuntimeResources(
       await seededApp(),
