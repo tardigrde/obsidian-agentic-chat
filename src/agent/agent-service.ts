@@ -252,8 +252,7 @@ export class AgentService {
       settleSubagentUsage: (childId) => this.sessionState.settleSubagentUsage(childId),
       isDisposed: () => this.conversation.isDisposed,
       isTurnStarting: () => this.promptTurns.isInFlight(),
-      startTurn: () =>
-        this.runPrompt((agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : Promise.resolve())),
+      startTurn: () => this.runPrompt((agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : Promise.resolve())),
       trackWrite: (write) => this.trackStopRecord(write),
     });
     this.toolCalls = new AgentToolCallController({
@@ -264,6 +263,7 @@ export class AgentService {
       getTools: () => this.agent?.state.tools ?? [],
       onUndoApplied: () => this.notifyChange(),
       onStopRequested: () => this.abort(),
+      onRecordFailed: () => this.streamNotices.journalNotSaved(),
       recordApproval: (input) => {
         this.observability.recordApproval(input);
         return this.actionAudit.recordApproval(input);

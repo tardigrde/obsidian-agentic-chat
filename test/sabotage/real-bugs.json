@@ -3677,8 +3677,8 @@
     "fix": "v4.1 (A05-M20)",
     "bug": "A failed approval record stops an allowed tool or replaces the Deny reason.",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "      console.warn(\"Agentic Chat: could not record an approval decision.\", error);\n",
-    "new": "      if (!stopped) throw error;\n"
+    "old": "      console.warn(\"Agentic Chat: could not record an approval decision.\", error);\n      this.onRecordFailed?.();\n",
+    "new": "      throw error;\n"
   },
   {
     "id": "UNDO-download-no-barrier",

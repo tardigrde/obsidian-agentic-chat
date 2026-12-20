@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TFile, type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { buildApprovalAuditEvent, type ApprovalAuditInput, type CheckpointAuditInput } from "../../../src/agent/action-audit-log";
@@ -27,6 +27,7 @@ function makeController(
     subagents?: Subagent[];
     app?: App;
     recordApproval?: (input: ApprovalAuditInput) => Promise<void> | void;
+    onRecordFailed?: () => void;
     recordCheckpoint?: (input: CheckpointAuditInput) => Promise<void> | void;
     recordFileCheckpoint?: (checkpoint: FileCheckpoint) => Promise<void> | void;
     getMode?: () => AgentMode;
@@ -44,6 +45,7 @@ function makeController(
   const controller = new AgentToolCallController({
     app: options.app ?? vaultBackedApp().app,
     getSettings: () => settings,
+    onRecordFailed: options.onRecordFailed,
     getMode: options.getMode ?? (() => mode),
     confirmToolCall: async (request, signal) => {
       requests.push(request);
@@ -943,6 +945,25 @@ describe("the user's choice stands when the record of it fails (A05-M20)", () =>
     });
     const decision = await controller.beforeToolCall(call);
     expect(decision?.reason).toContain("wrong note");
+  });
+});
+
+describe("a failing journal never blocks a call (owner 2026-12-20)", () => {
+  const failsAlways = (): void => {
+    throw new Error("journal write failed");
+  };
+
+  it("a call allowed by a chat grant runs, and the host is told once per failure", async () => {
+    const failed = vi.fn();
+    const { controller } = makeController({ settings: { approval: { perTool: { write: "allow" } } }, recordApproval: failsAlways, onRecordFailed: failed });
+    await expect(controller.beforeToolCall({ toolCall: { id: "c1", name: "write" }, args: { path: "A.md", content: "a" } })).resolves.toBeUndefined();
+    expect(failed).toHaveBeenCalled();
+  });
+
+  it("a denied call keeps its policy reason", async () => {
+    const { controller } = makeController({ settings: { approval: { perTool: { write: "deny" } } }, recordApproval: failsAlways });
+    const decision = await controller.beforeToolCall({ toolCall: { id: "c1", name: "write" }, args: { path: "A.md", content: "a" } });
+    expect(decision?.block).toBe(true);
   });
 });
 
