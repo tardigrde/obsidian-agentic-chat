@@ -122,6 +122,41 @@ export const deleteOpenElsewhere: Scenario = {
   },
 };
 
+export const keyboardMovesTabs: Scenario = {
+  id: "SESS-tab-keyboard-moves",
+  claims: ["SESS-9"],
+  vault: {},
+  turns: [],
+  act: async () => {
+    const tabCount = async (): Promise<number> => await browser.execute(() => document.querySelectorAll('[data-ac="tab"]').length);
+    const activeIndex = async (): Promise<number> => await browser.execute(() => Array.from(document.querySelectorAll<HTMLElement>('[data-ac="tab"]')).findIndex((el) => el.classList.contains("is-active")));
+    const focusedIndex = async (): Promise<number> => await browser.execute(() => Array.from(document.querySelectorAll<HTMLElement>('[data-ac="tab"]')).indexOf(document.activeElement as HTMLElement));
+    // Three tabs: add two.
+    for (let count = 1; count < 3; count += 1) {
+      await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="tab-add"]')?.click());
+      await browser.waitUntil(async () => (await tabCount()) === count + 1, { timeout: 5_000, timeoutMsg: "a new tab did not appear" });
+    }
+    // Start on the last tab, focused, then walk with the arrow keys, Home, and End (wrapping at the ends).
+    const press = async (key: string, expected: number): Promise<void> => {
+      await browser.keys([key]);
+      await browser.waitUntil(
+        async () => (await activeIndex()) === expected && (await focusedIndex()) === expected,
+        { timeout: 5_000, timeoutMsg: `${key} did not move to and focus tab ${expected}` },
+      );
+    };
+    await browser.execute(() => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[2]?.focus());
+    await press("ArrowRight", 0);
+    await press("ArrowRight", 1);
+    await press("End", 2);
+    await press("Home", 0);
+    await press("ArrowLeft", 2);
+  },
+  expect: {
+    vault: {},
+    wire: { requests: 0 },
+  },
+};
+
 export const backgroundApproval: Scenario = {
   id: "APPR-background-tab-approval",
   claims: ["APPR-8"],
