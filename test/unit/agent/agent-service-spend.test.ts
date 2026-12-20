@@ -31,6 +31,27 @@ describe("AgentService", () => {
     expect(wireUserTexts(gateway.chatRequests[1]?.body)).toEqual(["initial request", "fresh request"]);
   });
 
+  it("SON-2: a rewind to zero keeps the conversation cost and the spend cap, across a reload", async () => {
+    const tab = await makeGatewayService({ turns: [text("ok", { usage: USAGE }), text("must not run")] });
+    tab.settings.notifications.costCapUsd = 0.01;
+    await tab.service.sendPrompt("one");
+    expect(tab.service.getSessionUsage().cost?.total).toBeCloseTo(SPENT, 6);
+
+    await tab.service.truncateMessages(0);
+    expect(tab.service.getMessages()).toHaveLength(0);
+    expect(tab.service.getSessionUsage().cost?.total).toBeCloseTo(SPENT, 6);
+
+    const path = tab.service.getSessionInfo()?.path as string;
+    const reloaded = await makeGatewayService({ turns: [], sharedGateway: tab.gateway, adapter: tab.adapter, settings: tab.settings });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().cost?.total).toBeCloseTo(SPENT, 6);
+    await reloaded.service.sendPrompt("two");
+    expect(reloaded.service.getError()).toMatch(/spend cap/i);
+    expect(tab.gateway.chatRequests).toHaveLength(1);
+    await tab.service.dispose();
+    await reloaded.service.dispose();
+  });
+
   it("blocks new turns once the spend cap per conversation is reached", async () => {
     const { service, settings, gateway } = await makeGatewayService({ turns: [text("ok", { usage: USAGE }), text("must not run")] });
     settings.notifications.costCapUsd = 0.01;

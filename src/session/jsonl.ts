@@ -66,6 +66,8 @@ export interface SessionHeaderEntry {
   cwd: string;
   /** Plugin release that created the file. Absent in older files. For bug reports only. */
   pluginVersion?: string;
+  /** Usage a rewind to zero messages kept on the header (SON-2). */
+  rewoundUsage?: import("@earendil-works/pi-ai").Usage;
 }
 
 export interface MessageSessionEntry {
@@ -249,6 +251,8 @@ export interface SessionContext {
   messages: AgentMessage[];
   model: { provider: string; modelId: string } | null;
   thinkingLevel: ThinkingChoice;
+  /** Usage a rewind to zero kept on the session header (SON-2). */
+  carriedUsage?: import("@earendil-works/pi-ai").Usage;
 }
 
 export function createSessionHeader(
@@ -425,7 +429,13 @@ export function buildSessionContext(entries: SessionEntry[], leafId?: string | n
     const entry = byId.get(id);
     if (entry?.type === "message") messages.push(entry.message);
   }
-  return { messages: healDanglingToolCalls(messages), model, thinkingLevel };
+  const header = entries[0];
+  return {
+    messages: healDanglingToolCalls(messages),
+    model,
+    thinkingLevel,
+    ...(header?.type === "session" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),
+  };
 }
 
 export function getLastLeafId(entries: SessionEntry[]): string | null {

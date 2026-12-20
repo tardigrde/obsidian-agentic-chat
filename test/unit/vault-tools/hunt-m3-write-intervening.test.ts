@@ -126,6 +126,19 @@ describe("M3: write after an intervening edit", () => {
     expect(vault.contentOf("Notes/Note.md")).toBe("user intervening edit");
   });
 
+  it("SON-5: a call-id-only discard drops a preview left when the call never ran", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    await vault.create("Notes/Note.md", "v1 snapshot text");
+    const app = { vault } as unknown as App;
+    const previews = new Map<string, string | null>();
+    const tool = createWriteTool(app, () => false, undefined, undefined, previews);
+    await tool.precheck?.({ path: "Notes/Note.md", content: "agent replacement" }, "call-1");
+    expect(previews.size).toBe(1);
+    tool.discardPrecheck?.(undefined, "call-1");
+    expect(previews.size).toBe(0);
+  });
+
   it("A02-M3: a discarded preview (denied card) does not poison the next identical write", async () => {
     const vault = new FakeVault();
     await vault.createFolder("Notes");

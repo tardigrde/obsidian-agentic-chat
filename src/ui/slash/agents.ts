@@ -71,7 +71,7 @@ export function showAgentList(ctx: SlashContext): void {
   ctx.clearEmptyState();
   if (subagents.length === 0) {
     ctx.renderInfoMessage("Subagents", [
-      ["(none)", "Enable built-in subagents or set a subagents folder in settings."],
+      ["(none)", "No subagents are loaded yet. The built-in Explorer loads with the plugin; wait a moment and open /agent again."],
     ]);
     return;
   }

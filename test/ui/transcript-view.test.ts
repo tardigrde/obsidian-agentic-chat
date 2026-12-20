@@ -130,6 +130,109 @@ describe("TranscriptView pending text-after", () => {
   });
 });
 
+import { subagentReportMessage } from "../../src/agent/subagent-reports";
+
+function subagentUsage(totalTokens: number): Record<string, unknown> {
+  return {
+    input: totalTokens / 2,
+    output: totalTokens / 2,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+}
+
+describe("TranscriptView replay parity", () => {
+  const raw = (role: string, content: unknown, extra: Record<string, unknown> = {}): AgentMessage =>
+    ({ role, content, timestamp: 1, ...extra }) as unknown as AgentMessage;
+
+  it("A02-M20: replay does not add the dispatch turn's usage to the report turn", async () => {
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const dispatch = raw("assistant", [
+      { type: "text", text: "dispatching" },
+      { type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "map" } },
+    ], { usage: subagentUsage(20), timestamp: 2 });
+    const toolResult = raw("toolResult", [{ type: "text", text: "Started" }], {
+      toolCallId: "call-1",
+      toolName: "subagent",
+      isError: false,
+      details: { kind: "subagent", children: [{ agent: "explorer", task: "map", status: "running", childId: "sa-1" }] },
+      timestamp: 3,
+    });
+    const report = subagentReportMessage({
+      childId: "sa-1",
+      agent: "explorer",
+      task: "map",
+      toolCallId: "call-1",
+      text: "child findings",
+      details: { kind: "subagent", children: [{ agent: "explorer", task: "map", status: "done", childId: "sa-1", summary: "child findings" }] },
+    }) as unknown as AgentMessage;
+    const answer = raw("assistant", [{ type: "text", text: "done" }], { usage: subagentUsage(100), timestamp: 5 });
+    const el = document.createElement("div");
+    const view = new TranscriptView(el, host());
+    view.renderTranscript([raw("user", [{ type: "text", text: "delegate" }], { timestamp: 1 }), dispatch, toolResult, report, answer]);
+    await Promise.resolve();
+    const meta = [...el.querySelectorAll(".agentic-chat-turn-meta")].map((node) => node.textContent ?? "").at(-1) ?? "";
+    expect(meta).toContain("100 tokens");
+    expect(meta).not.toContain("120 tokens");
+    view.dispose();
+  });
+
+  it("A02-M25: slash and # turns replay as the short command line", () => {
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const show = (text: string): string => {
+      const el = document.createElement("div");
+      const view = new TranscriptView(el, host());
+      view.renderTranscript([raw("user", [{ type: "text", text }])]);
+      const shown = el.querySelector(".agentic-chat-user")?.textContent ?? el.textContent ?? "";
+      view.dispose();
+      return shown;
+    };
+    const skill = show('<skill name="demo" location="skills/demo/SKILL.md">\nReferences are relative to demo.\n\nBODY\n</skill>\n\nextra words');
+    expect(skill).not.toContain("BODY");
+    expect(skill).toContain("/skill demo extra words");
+    const agent = show('Use the subagent tool to delegate this task to the "explorer" subagent: scout the vault');
+    expect(agent).not.toContain("Use the subagent tool");
+    expect(agent).toContain("/agent explorer scout the vault");
+    const init = show("Curate this vault's standing-instructions file for the agentic-chat agent. Target the first of AGENTS.md. Additional user instructions for this initialization: <instructions>\nbe brief\n</instructions>");
+    expect(init).toContain("/init be brief");
+    const instruction = show("Persist this user-provided standing instruction for future agentic-chat turns. Instruction to persist:\n<instruction>\nalways cite sources\n</instruction>");
+    expect(instruction).not.toContain("Persist this user-provided");
+    expect(instruction).toContain("# always cite sources");
+  });
+
+  it("editing a replayed slash turn loads the stored expanded prompt, not the short display", () => {
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const el = document.createElement("div");
+    const h = host();
+    const view = new TranscriptView(el, h);
+    const stored = '<skill name="demo" location="skills/demo/SKILL.md">\nReferences are relative to demo.\n\nSKILLBODY\n</skill>\n\nextra words';
+    view.renderTranscript([raw("user", [{ type: "text", text: stored }]), raw("assistant", [{ type: "text", text: "ok" }])]);
+    const bubble = el.querySelector<HTMLElement>(".agentic-chat-user");
+    expect(bubble?.textContent).toContain("/skill demo extra words");
+    expect(bubble?.textContent).not.toContain("SKILLBODY");
+    bubble?.click();
+    expect(h.beginEdit).toHaveBeenCalledWith(0, expect.stringContaining("SKILLBODY"), bubble);
+    view.dispose();
+  });
+});
+
 describe("TranscriptView user-bubble counter", () => {
   it("a render failure leaves no pending slot to swallow the next user message", () => {
     vi.stubGlobal("ResizeObserver", NoopResizeObserver);

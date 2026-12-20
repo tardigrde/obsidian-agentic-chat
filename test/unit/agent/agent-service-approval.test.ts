@@ -70,6 +70,29 @@ describe("AgentService", () => {
     expect(service.getMessages().filter((message) => message.role === "assistant")).toHaveLength(1);
   });
 
+  it("SON-5: drops a preview left behind when the approval gate throws", async () => {
+    const streamFn = scriptedStreamFn([
+      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "a.md", content: "one" } }], stopReason: "toolUse" },
+      { content: [{ type: "text", text: "Could not write." }], stopReason: "stop" },
+    ]);
+    const { app, vault } = vaultBackedApp();
+    await vault.create("a.md", "old a");
+    const { service, settings, setMode } = makeService(
+      streamFn,
+      async () => {
+        throw new Error("approval audit failed");
+      },
+      app,
+    );
+    setMode("safe");
+    settings.approval = { perTool: { write: "ask" } };
+    const previews = (service as unknown as { sessionState: { writePreviews: Map<string, string | null> } }).sessionState.writePreviews;
+
+    await service.sendPrompt("write a file");
+
+    expect(previews.size).toBe(0);
+  });
+
   it("loop guard soft-stops after 4 identical scripted tool batches and appends a plain-text message", async () => {
     const toolTurn: { content: AssistantMessage["content"]; stopReason: "stop" | "toolUse" } = {
       content: [{ type: "toolCall", id: "call-loop", name: "write", arguments: { path: "loop.md", content: "x" } }],

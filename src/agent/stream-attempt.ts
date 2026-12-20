@@ -8,32 +8,57 @@ export class StreamTimeoutError extends Error {
   }
 }
 
-/** One attempt's request timeout, aborting its own signal but keeping the caller's signal identity. */
+/**
+ * One attempt's idle timeout, aborting its own signal but keeping the caller's
+ * signal identity. Each `bounded` wait (one stream event) gets the full
+ * timeout, so an answer that keeps streaming is never cut (SON-1).
+ */
 export function createAttemptTimer(timeoutMs: number | undefined, signal?: AbortSignal) {
   const controller = new AbortController();
   let timer: number | undefined;
-  let timeout: Promise<never> | undefined;
+  let generation = 0;
   const onCallerAbort = (): void => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();
     signal.addEventListener("abort", onCallerAbort, { once: true });
   }
-  if (timeoutMs !== undefined) {
-    timeout = new Promise<never>((_, reject) => {
-      timer = window.setTimeout(() => {
-        controller.abort();
-        reject(new StreamTimeoutError(timeoutMs));
-      }, timeoutMs);
-    });
-    void timeout.catch(() => undefined);
-  }
+  const clearTimer = (): void => {
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timer = undefined;
+    }
+  };
   return {
     signal: controller.signal,
     bounded<T>(promise: PromiseLike<T>): Promise<T> {
-      return timeout ? Promise.race([promise, timeout]) : Promise.resolve(promise);
+      if (timeoutMs === undefined) return Promise.resolve(promise);
+      const current = ++generation;
+      clearTimer();
+      let rejectTimeout: (error: StreamTimeoutError) => void = () => {};
+      const timeout = new Promise<never>((_, reject) => {
+        rejectTimeout = reject;
+        timer = window.setTimeout(() => {
+          if (current !== generation) return;
+          timer = undefined;
+          controller.abort();
+          rejectTimeout(new StreamTimeoutError(timeoutMs));
+        }, timeoutMs);
+      });
+      void timeout.catch(() => undefined);
+      return Promise.race([promise, timeout]).then(
+        (value) => {
+          if (current === generation) clearTimer();
+          return value;
+        },
+        (error: unknown) => {
+          if (current === generation) clearTimer();
+          throw error;
+        },
+      );
     },
     clear(): void {
-      if (timer !== undefined) window.clearTimeout(timer);
+      generation += 1;
+      clearTimer();
       signal?.removeEventListener("abort", onCallerAbort);
     },
   };

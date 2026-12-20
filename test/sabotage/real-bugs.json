@@ -924,7 +924,7 @@
     "bug": "a session file with a parent cycle hangs the context build",
     "path": "src/session/jsonl.ts",
     "old": "  while (current && !path.includes(current)) {",
-    "new": "  while (current) {"
+    "new": "  while (current && path.length < 10000) {"
   },
   {
     "id": "SESSION-skipped-cycle-hangs",
@@ -2083,7 +2083,7 @@
     "claim": "NONE",
     "bug": "A crash during a tool leaves an unanswered tool call in the reloaded transcript, so every later model request fails (A04-M7).",
     "path": "src/session/jsonl.ts",
-    "old": "  return { messages: healDanglingToolCalls(messages), model, thinkingLevel };\n",
+    "old": "  const header = entries[0];\n  return {\n    messages: healDanglingToolCalls(messages),\n    model,\n    thinkingLevel,\n    ...(header?.type === \"session\" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),\n  };\n",
     "new": "  return { messages, model, thinkingLevel };\n",
     "fix": "5e3cda0e (P4)"
   },
@@ -3517,5 +3517,140 @@
     "path": "src/ui/chat-turn.ts",
     "old": "    if (isBareMention(text)) return;\n    const input = this.deps.inputEl();",
     "new": "    const input = this.deps.inputEl();"
+  },
+  {
+    "id": "P1-idle-stream-timeout",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "the stream attempt timer is one total timer, so a long answer with events is cut at 90 s (SON-1).",
+    "path": "src/agent/stream-attempt.ts",
+    "old": "export function createAttemptTimer(timeoutMs: number | undefined, signal?: AbortSignal) {\n  const controller = new AbortController();\n  let timer: number | undefined;\n  let generation = 0;\n  const onCallerAbort = (): void => controller.abort();\n  if (signal) {\n    if (signal.aborted) controller.abort();\n    signal.addEventListener(\"abort\", onCallerAbort, { once: true });\n  }\n  const clearTimer = (): void => {\n    if (timer !== undefined) {\n      window.clearTimeout(timer);\n      timer = undefined;\n    }\n  };\n  return {\n    signal: controller.signal,\n    bounded<T>(promise: PromiseLike<T>): Promise<T> {\n      if (timeoutMs === undefined) return Promise.resolve(promise);\n      const current = ++generation;\n      clearTimer();\n      let rejectTimeout: (error: StreamTimeoutError) => void = () => {};\n      const timeout = new Promise<never>((_, reject) => {\n        rejectTimeout = reject;\n        timer = window.setTimeout(() => {\n          if (current !== generation) return;\n          timer = undefined;\n          controller.abort();\n          rejectTimeout(new StreamTimeoutError(timeoutMs));\n        }, timeoutMs);\n      });\n      void timeout.catch(() => undefined);\n      return Promise.race([promise, timeout]).then(\n        (value) => {\n          if (current === generation) clearTimer();\n          return value;\n        },\n        (error: unknown) => {\n          if (current === generation) clearTimer();\n          throw error;\n        },\n      );\n    },\n    clear(): void {\n      generation += 1;\n      clearTimer();\n      signal?.removeEventListener(\"abort\", onCallerAbort);\n    },\n  };\n}\n",
+    "new": "export function createAttemptTimer(timeoutMs: number | undefined, signal?: AbortSignal) {\n  const controller = new AbortController();\n  let timer: number | undefined;\n  let timeout: Promise<never> | undefined;\n  const onCallerAbort = (): void => controller.abort();\n  if (signal) {\n    if (signal.aborted) controller.abort();\n    signal.addEventListener(\"abort\", onCallerAbort, { once: true });\n  }\n  if (timeoutMs !== undefined) {\n    timeout = new Promise<never>((_, reject) => {\n      timer = window.setTimeout(() => {\n        controller.abort();\n        reject(new StreamTimeoutError(timeoutMs));\n      }, timeoutMs);\n    });\n    void timeout.catch(() => undefined);\n  }\n  return {\n    signal: controller.signal,\n    bounded<T>(promise: PromiseLike<T>): Promise<T> {\n      return timeout ? Promise.race([promise, timeout]) : Promise.resolve(promise);\n    },\n    clear(): void {\n      if (timer !== undefined) window.clearTimeout(timer);\n      signal?.removeEventListener(\"abort\", onCallerAbort);\n    },\n  };\n}"
+  },
+  {
+    "id": "P1-rewind-zero-cost",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a rewind to zero messages drops the carried cost and unfreezes the spend cap (SON-2).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "  let nextHeader = header;\n  if (carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)) {\n    nextHeader = withHeaderRewoundUsage(header, cleaned.length === 0 && hasUsage(carried) ? carried : undefined);\n  }",
+    "new": "  const nextHeader = carriedOnHeader ? withHeaderRewoundUsage(header, undefined) : header;"
+  },
+  {
+    "id": "P1-relink-parent-cycle",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a corrupt cycle of skipped pending entries returns a skipped parent id instead of null (SON-4).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "      if (visited.has(current)) return null;",
+    "new": "      if (visited.has(current)) return current;"
+  },
+  {
+    "id": "P1-write-preview-leftover",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a write preview left by a call that ended without executing stays in memory (SON-5).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    if (event.type === \"tool_execution_end\") discardPrecheckForCall(this.agent?.state.tools ?? [], event.toolName, event.toolCallId);",
+    "new": "    // sabotage: no preview cleanup on tool_execution_end"
+  },
+  {
+    "id": "P1-live-retry-id",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a live assistant bubble is not bound to its message id, so Retry on an old live error re-sends the last prompt (CH-140-1).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    bubble.bindRetryMessage(messageId);",
+    "new": "    bubble.bindRetryMessage(undefined);"
+  },
+  {
+    "id": "P1-successful-ask-again",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "Ask again on a successful live turn is bound to its message id and silently does nothing.",
+    "path": "src/ui/retry-turn.ts",
+    "old": "  if (messageId !== undefined && !isRetryTarget(messages, messageId)) {",
+    "new": "  if (messageId !== undefined) {"
+  },
+  {
+    "id": "P1-compact-wrong-tab",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a /compact result renders in whichever tab is active after the await (OWN-3).",
+    "path": "src/ui/slash/session.ts",
+    "old": "  if (ctx.service !== service || service.getSessionToken() !== sessionToken) return;",
+    "new": "  if (false && (ctx.service !== service || service.getSessionToken() !== sessionToken)) return;"
+  },
+  {
+    "id": "P1-report-turn-usage",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "replay adds the dispatch turn usage to the report turn meta (A02-M20).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.finishTurn(); this.turnUsage = null; // a report starts the next turn's meta (A02-M20)",
+    "new": "    this.finishTurn();"
+  },
+  {
+    "id": "P1-slash-replay-display",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a stored slash or # prompt replays as its full internal prompt (A02-M25).",
+    "path": "src/ui/prompt-display.ts",
+    "old": "export function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);",
+    "new": "export function promptDisplayText(text: string): string {\n  const stripped = stripContextPreamble(text);\n  if (stripped.length >= 0) return stripped;"
+  },
+  {
+    "id": "P1-newer-session-row",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "a newer-format session row looks normal instead of saying it needs a newer plugin (A03-M25).",
+    "path": "src/ui/session-list-state.ts",
+    "old": "    if (session.newerVersion !== undefined) {",
+    "new": "    if (false && session.newerVersion !== undefined) {"
+  },
+  {
+    "id": "P1-clear-count-empty",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "/sessions clear counts hidden empty session files (A03-M33).",
+    "path": "src/agent/session-actions.ts",
+    "old": "        return {\n          deleted: sessions.map((session) => session.path),\n          visible: sessions\n            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n            .map((session) => session.path),\n        };",
+    "new": "        return {\n          deleted: sessions\n            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n            .map((session) => session.path),\n          visible: sessions\n            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n            .map((session) => session.path),\n        };"
+  },
+  {
+    "id": "P1-empty-agent-picker",
+    "claim": "NONE",
+    "fix": "e0d3ae9b (#750)",
+    "bug": "the empty /agent picker names retired settings (A07-M36).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "      [\"(none)\", \"No subagents are loaded yet. The built-in Explorer loads with the plugin; wait a moment and open /agent again.\"],",
+    "new": "      [\"(none)\", \"Enable built-in subagents or set a subagents folder in settings.\"],"
+  },
+  {
+    "id": "P1-clear-releases-empty-tabs",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "clearSessions returns only visible paths, so a background tab on a deleted empty session is not released.",
+    "path": "src/agent/session-actions.ts",
+    "old": "          deleted: sessions.map((session) => session.path),\n          visible: sessions",
+    "new": "          deleted: sessions.filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined).map((session) => session.path),\n          visible: sessions"
+  },
+  {
+    "id": "P1-edit-slash-replay",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "editing a replayed slash turn loads the short display text and resends it literally instead of the stored expanded prompt.",
+    "path": "src/ui/user-message.ts",
+    "old": "      host.beginEdit(editIndex, stripContextPreamble(editText ?? text), el);",
+    "new": "      host.beginEdit(editIndex, stripContextPreamble(text), el);"
+  },
+  {
+    "id": "P1-retry-display-short",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "replayed Ask again shows the full stored slash prompt in the outgoing bubble instead of the short command.",
+    "path": "src/ui/retry-turn.ts",
+    "old": "  const display = state.lastSentDisplay ?? promptDisplayText(prompt);",
+    "new": "  const display = state.lastSentDisplay ?? prompt;"
   }
 ]

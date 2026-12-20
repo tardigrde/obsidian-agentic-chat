@@ -6,7 +6,6 @@ import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
 import { FOLDER_PREFIX } from "./autocomplete";
-import { stripContextPreamble } from "./composer-input";
 import type { ContextAttachment } from "./context-attachments";
 import { addCompactionResult, renderCompactionPanel } from "./info-panel-renderer";
 import {
@@ -35,7 +34,8 @@ import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
-
+import { promptDisplayText } from "./prompt-display";
+import { stripContextPreamble } from "../agent/prompt-context";
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
 
@@ -265,7 +265,7 @@ export class TranscriptView {
   private renderSubagentReport(text: string, settleRow: boolean): boolean {
     const report = parseSubagentReport(text);
     if (!report) return false;
-    this.finishTurn();
+    this.finishTurn(); this.turnUsage = null; // a report starts the next turn's meta (A02-M20)
     const body = unwrapToolOutput(report.body);
     for (const path of report.sources ?? []) this.reportSources.add(path);
     if (settleRow) this.updateSubagent(report.toolCallId, reportChildDetails(report, body));
@@ -282,7 +282,7 @@ export class TranscriptView {
     if (this.renderSubagentReport(messageText(message), false)) return;
     const attached = this.collectAttached(message);
     if (!this.pendingUserSlots.take())
-      this.renderUserMessage(stripContextPreamble(messageText(message)), attached, undefined, {
+      this.renderUserMessage(promptDisplayText(messageText(message)), attached, undefined, {
         historyImages: messageImages(message),
       });
   }
@@ -404,9 +404,8 @@ export class TranscriptView {
         // live transcript (which renders the user's text, not the prompt).
         // Vision attachments persist as image blocks — render them as thumbnails.
         const attached = this.collectAttached(message);
-        this.renderUserMessage(stripContextPreamble(messageText(message)), attached, index, {
-          historyImages: messageImages(message),
-        });
+        const rawPrompt = messageText(message);
+        this.renderUserMessage(promptDisplayText(rawPrompt), attached, index, { historyImages: messageImages(message), editText: stripContextPreamble(rawPrompt) });
         if (index === lastPrompt) this.resumeClock(message);
         rendered += 1;
       } else if (message.role === "assistant") {
@@ -462,7 +461,7 @@ export class TranscriptView {
     if (reasoning) bubble.appendReasoning(reasoning);
     // The live order: the message's text, then its tool calls. A call after
     // text opens the next segment, below that text (U4 #1).
-    this.applyAssistantMessage(bubble, message, { canRetry: isLast });
+    this.applyAssistantMessage(bubble, message, { canRetry: isLast, messageId: isLast ? retryMessageId : undefined });
     let current = bubble;
     for (const call of toolCalls(message)) {
       current.startStep(call.id, call.name, JSON.stringify(call.arguments ?? {}));
@@ -488,7 +487,7 @@ export class TranscriptView {
   private applyAssistantMessage(
     bubble: AssistantBubble,
     message: AgentMessage,
-    options: { canRetry: boolean; live?: boolean },
+    options: { canRetry: boolean; live?: boolean; messageId?: number },
   ): void {
     const usage = assistantUsage(message);
     if (usage) {
@@ -512,7 +511,6 @@ export class TranscriptView {
       bubble.showError(errorMessage, { canRetry: options.canRetry });
     }
   }
-
   private showTurnActions(bubble: AssistantBubble, options: { canRetry: boolean; live?: boolean; copyText?: string }): void {
     const elapsedMs = options.live && this.runStartedAt !== null ? performance.now() - this.runStartedAt : undefined;
     bubble.showActions({ canRetry: options.canRetry, meta: formatTurnMeta({ usage: this.turnUsage, elapsedMs }), copyText: options.copyText });
@@ -543,16 +541,16 @@ export class TranscriptView {
     const next = this.placeTextAfter(id, bubble);
     if (next) this.bubble = next;
   }
-
   private renderUserMessage(
     text: string,
     attachments: ContextAttachment[],
     editIndex?: number,
-    options: { forceScroll?: boolean; historyImages?: MessageImageLite[] } = {},
+    options: { forceScroll?: boolean; historyImages?: MessageImageLite[]; editText?: string } = {},
   ): void {
     this.turnUsage = null;
-    renderUserBubble(this.messagesEl, this.host, { text, attachments, editIndex, historyImages: options.historyImages });
-    this.scrollToBottom({ force: options.forceScroll });
+    const { forceScroll, ...bubble } = options;
+    renderUserBubble(this.messagesEl, this.host, { text, attachments, editIndex, ...bubble });
+    this.scrollToBottom({ force: forceScroll });
   }
 
   /**
