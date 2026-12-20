@@ -12,8 +12,8 @@
     "claim": "NONE",
     "bug": "An edit-resend that cannot start (no key, spend cap) still rewinds the conversation first (A01-M6).",
     "path": "src/ui/chat-turn.ts",
-    "old": "      blocked = service.promptBlockReason();",
-    "new": "      blocked = undefined;"
+    "old": "    const blocked = service.promptBlockReason();\n",
+    "new": "    const blocked = undefined as string | undefined;\n"
   },
   {
     "id": "TURN-second-send-while-preparing",
@@ -44,8 +44,8 @@
     "claim": "NONE",
     "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
-    "new": "    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    const resumeEdit = editIndex !== null ? composer.snapshotEdit?.() ?? null : null;\n    composer.endEditing(false);\n",
+    "new": "    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    const resumeEdit = editIndex !== null ? composer.snapshotEdit?.() ?? null : null;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-preparing-sticks",
@@ -54,14 +54,6 @@
     "path": "src/ui/chat-turn.ts",
     "old": "        if (owner && prep.owner === owner) prep.owner = null;\n        // The bubble renders",
     "new": "        // The bubble renders"
-  },
-  {
-    "id": "TURN-edit-truncate-fails-loses-text",
-    "claim": "NONE",
-    "bug": "An edit-resend whose rewind fails drops the edited text from the composer.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        this.deps.renderErrorMessage(errorMessage(error));\n        this.restoreUnsentText(tab, text);\n        return;",
-    "new": "        this.deps.renderErrorMessage(errorMessage(error));\n        return;"
   },
   {
     "id": "TURN-steer-clears-send-guard",
@@ -120,14 +112,6 @@
     "new": "  if (service.isStreaming()) return;"
   },
   {
-    "id": "TURN-edit-rewind-unguarded",
-    "claim": "NONE",
-    "bug": "A second submit during an edit-resend's rewind passes the guard and reaches the service first.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    prep.owner = hold;\n",
-    "new": ""
-  },
-  {
     "id": "TURN-snapshot-before-render",
     "claim": "NONE",
     "bug": "A send whose render fails restores its text but leaves a snapshot, so Ask again re-runs a send that never ran.",
@@ -136,28 +120,20 @@
     "new": "        tab.state.lastSentPrompt = prepared.prompt;\n        tab.state.lastSentDisplay = text;\n        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);\n"
   },
   {
-    "id": "TURN-edit-render-fails-loses-text",
-    "claim": "NONE",
-    "bug": "An edit-resend whose transcript re-render throws after the rewind drops the edited text.",
-    "path": "src/ui/chat-turn.ts",
-    "old": "        if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());\n      } catch",
-    "new": "      } catch"
-  },
-  {
     "id": "TURN-edit-skips-transcript-render",
     "claim": "NONE",
     "bug": "After an edit-resend's rewind the transcript still shows the dropped turns.",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());",
-    "new": "        if (false && this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());"
+    "old": "    if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());\n    this.deps.clearEmptyState();",
+    "new": "    this.deps.clearEmptyState();"
   },
   {
     "id": "TURN-guard-split-clears-edit",
     "claim": "NONE",
     "bug": "The edit state is cleared before the preparing-send check, so a submit refused while a send prepares loses the edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
-    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    const resumeEdit = editIndex !== null ? composer.snapshotEdit?.() ?? null : null;\n    composer.endEditing(false);\n",
+    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    const resumeEdit = editIndex !== null ? composer.snapshotEdit?.() ?? null : null;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-block-reason-key-only",
@@ -220,7 +196,7 @@
     "claim": "NONE",
     "bug": "An edit-resend whose text starts with / runs as a command instead of rewinding and resending (A01-M21).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (editIndex !== null) { await this.editAndResend(editIndex, text, this.deps.activeTab(), editAttachments); return; }\n    if (text === \"#\") {",
+    "old": "    if (editIndex !== null) { await this.editAndResend(editIndex, text, this.deps.activeTab(), editAttachments, resumeEdit); return; }\n    if (text === \"#\") {",
     "new": "    if (text === \"#\") {"
   },
   {
@@ -228,8 +204,8 @@
     "claim": "NONE",
     "bug": "An edit-resend consumes the chips staged for the next message (A01-M11).",
     "path": "src/ui/chat-turn.ts",
-    "old": "await this.dispatchPrompt(text, \"send\", { withChips: false, tab, attachments: editAttachments });",
-    "new": "await this.dispatchPrompt(text, \"send\");"
+    "old": "await this.dispatchPrompt(text, \"send\", { withChips: false, tab, attachments: editAttachments, rewind });",
+    "new": "await this.dispatchPrompt(text, \"send\", { rewind });"
   },
   {
     "id": "TURN-prep-error-rethrown",

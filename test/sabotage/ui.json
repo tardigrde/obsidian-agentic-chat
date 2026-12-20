@@ -117,8 +117,8 @@
     "fix": "40e3da0a (#579)",
     "bug": "The user bubble renders before the service accepts the send, so a blocked send (spend cap, no key, session changed) leaves a stale bubble and a pending transcript slot, and the next user message is skipped (#579).",
     "path": "src/ui/chat-turn.ts",
-    "old": "        this.deps.scrollToBottom({ force: true });\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);",
-    "new": "        this.deps.scrollToBottom({ force: true });\n        this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);"
+    "old": "        this.deps.scrollToBottom({ force: true });\n        await service.sendPrompt(prepared.prompt, prepared.images, sessionToken, sent);",
+    "new": "        this.deps.scrollToBottom({ force: true });\n        this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images);\n        await service.sendPrompt(prepared.prompt, prepared.images, sessionToken, sent);"
   },
   {
     "id": "UI-midturn-report-above-later-steps",

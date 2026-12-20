@@ -2021,8 +2021,8 @@
     "fix": "281c83e7",
     "bug": "a tab switch during the edit rewind sends the edit into the other tab's conversation (A01-M6c)",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {",
-    "new": "        if (false) {"
+    "old": "    if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {",
+    "new": "    if (false) {"
   },
   {
     "id": "P2-compaction-dedupe",
@@ -2030,8 +2030,8 @@
     "fix": "281c83e7",
     "bug": "a re-attached note is sent as an unchanged stub on the turn whose auto-compaction folds the old copy (A06-M5)",
     "path": "src/ui/chat-turn.ts",
-    "old": "      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages(), service.queuedUserTexts()),",
-    "new": "      sentText: sentUserText(service.getMessages(), service.queuedUserTexts()),"
+    "old": "      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages().slice(0, keepMessages), service.queuedUserTexts()),",
+    "new": "      sentText: sentUserText(service.getMessages().slice(0, keepMessages), service.queuedUserTexts()),"
   },
   {
     "id": "P2-report-resume",
@@ -3652,5 +3652,23 @@
     "path": "src/ui/retry-turn.ts",
     "old": "  const display = state.lastSentDisplay ?? promptDisplayText(prompt);",
     "new": "  const display = state.lastSentDisplay ?? prompt;"
+  },
+  {
+    "id": "TURN-resend-rewinds-first",
+    "claim": "NONE",
+    "fix": "v4.1 (A01-M6b)",
+    "bug": "An edit-resend rewinds before the send is prepared, so a Stop or a failed prepare drops the later turns.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    const rewind = { index, done: false };\n",
+    "new": "    const rewind = { index, done: false };\n    await service.truncateMessages(index);\n"
+  },
+  {
+    "id": "TURN-blocked-resend-leaves-edit",
+    "claim": "NONE",
+    "fix": "v4.1 (A01-M6a)",
+    "bug": "A resend that did not start leaves edit mode, so the returned text goes out as a new message.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (!rewind.done && this.deps.isLiveTab(tab)) resumeEdit?.();",
+    "new": ""
   }
 ]

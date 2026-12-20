@@ -230,6 +230,22 @@ export class ChatComposer {
     this.endEditing(true);
   }
 
+  /** The open edit as a function that reopens it, for a resend that did not start (A01-M6a). */
+  snapshotEdit(): (() => void) | null {
+    const { index, draft } = this.promptEdit;
+    if (index === null) return null;
+    const el = this.editingEl, keys = [...this.editAttachmentKeys], added = [...this.editAddedAttachments];
+    return () => {
+      if (!this.promptEdit.begin(index, draft).started) return;
+      this.editAttachmentKeys = new Set(keys);
+      this.editAddedAttachments = added;
+      this.editingEl = el;
+      el?.addClass("is-editing");
+      this.deps.statusEl().setText("Editing — Enter to resend, Esc to cancel");
+      this.editCancelEl()?.show();
+    };
+  }
+
   /** Clear editing state. `restoreDraft` puts back the pre-edit composer draft. */
   endEditing(restoreDraft: boolean): void {
     const edit = this.promptEdit.end(restoreDraft);
