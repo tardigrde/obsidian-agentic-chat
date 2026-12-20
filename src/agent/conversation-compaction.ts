@@ -250,6 +250,8 @@ export class AgentConversationCompaction {
           "Compaction rewrote the saved session, but the live conversation could not be replaced. " + NOT_LIVE_HINT
         );
       }
+      // A session change cancels this pass; it is not a compaction failure.
+      if (/^The session changed|^Session changed/i.test(errorMessage(error))) return undefined;
       // Compaction is an optimization; never let it break the pending prompt.
       this.backOff(token, messages, overheadTokens, contextWindow, "failed");
       return undefined;
