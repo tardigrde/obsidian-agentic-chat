@@ -58,6 +58,19 @@ describe("a live error's Retry", () => {
   });
 });
 
+describe("Ask again on a successful live turn", () => {
+  it("re-runs the last prompt instead of silently doing nothing", async () => {
+    ui = await mountChatView({ turns: [replayTextTurn("first answer"), replayTextTurn("second answer")] });
+    await ui.send("hello");
+    await ui.idle();
+    expect(ui.calls()).toBe(1);
+
+    ui.$<HTMLButtonElement>('[aria-label="Ask again"]')?.click();
+    await settle(30);
+    expect(ui.calls()).toBe(2);
+  });
+});
+
 describe("opening the conversation that is already on screen", () => {
   it("keeps the running turn and its waiting approval", async () => {
     ui = await mountChatView({ turns: [replayToolCallTurn("c1", "write", { path: "Notes/a.md", content: "x" }), replayTextTurn("ok")], approve: undefined });

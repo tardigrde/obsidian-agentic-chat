@@ -33,7 +33,13 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   const sessionToken = service.getSessionToken();
   const messages = service.getMessages();
   const failedIndex = failedLastTurnIndex(messages);
-  if (messageId !== undefined && !isRetryTarget(messages, messageId, failedIndex)) return;
+  if (messageId !== undefined && !isRetryTarget(messages, messageId, failedIndex)) {
+    // A successful turn's Ask again is bound to its last assistant message; a
+    // superseded message stays inert (CH-140-1).
+    let lastAssistant = messages.length - 1;
+    while (lastAssistant >= 0 && messages[lastAssistant].role !== "assistant") lastAssistant--;
+    if (failedIndex !== undefined || messageId !== lastAssistant) return;
+  }
   const lastTurn = lastUserTurn(messages);
   const prompt = state.lastSentPrompt ?? lastTurn?.text;
   if (!prompt) return;

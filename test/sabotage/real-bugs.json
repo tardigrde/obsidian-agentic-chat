@@ -2970,6 +2970,15 @@
     "new": "    bubble.bindRetryMessage(undefined);"
   },
   {
+    "id": "P1-successful-ask-again",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "Ask again on a successful live turn is bound to its message id and silently does nothing.",
+    "path": "src/ui/retry-turn.ts",
+    "old": "    if (failedIndex !== undefined || messageId !== lastAssistant) return;",
+    "new": "    return;"
+  },
+  {
     "id": "P1-compact-wrong-tab",
     "claim": "NONE",
     "fix": "e0d3ae9b (#750)",
