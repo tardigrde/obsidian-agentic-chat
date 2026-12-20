@@ -1759,7 +1759,7 @@
     "claim": "NONE",
     "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "old": "  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));\n  if (important.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${important.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
     "fix": "148c0553 (F1, #724)"
   },
@@ -2858,8 +2858,8 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "a part-typed #-named note mention attaches a wrong heading path (PR745-N6).",
     "path": "src/ui/autocomplete.ts",
-    "old": "    if (name.startsWith(lowered)) return { suffix: \"\", rest: \"\" };",
-    "new": "    if (false && name.startsWith(lowered)) return { suffix: \"\", rest: \"\" };"
+    "old": "    if (loweredName.startsWith(lowered)) return { suffix: \"\", rest: \"\" };",
+    "new": "    if (false && loweredName.startsWith(lowered)) return { suffix: \"\", rest: \"\" };"
   },
   {
     "id": "MENTION-block-ref-prose",
@@ -2876,8 +2876,8 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "an NFD-typed #-named note misses the literal name match (PR745-N2).",
     "path": "src/ui/autocomplete.ts",
-    "old": "    const after = typed.slice(name.length);",
-    "new": "    const after = query.slice(name.length);"
+    "old": "      const after = sliceAfterLowerPrefix(typed, loweredName);",
+    "new": "      const after = query.slice(loweredName.length);"
   },
   {
     "id": "DOCTOR-disabled-partial",
@@ -3085,5 +3085,104 @@
     "path": "src/settings-tab-plugins.ts",
     "old": "    const exists = await host.app.vault.adapter.exists(path).catch(() => false);",
     "new": "    const exists = false;"
+  },
+  {
+    "id": "P3-bare-at-sent",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a bare @ left by the attach button is sent as a user message (CH-140-2).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (!text || text === \"@\") return;",
+    "new": "    if (!text) return;"
+  },
+  {
+    "id": "P3-plain-block-prose",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a block reference on a plain note takes the prose into the subpath (PR746-N1).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    let rest = file.type === \"file\" ? parsed.rest : \"\";",
+    "new": "    let rest = \"\";"
+  },
+  {
+    "id": "P3-partial-hash-prose",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a part-typed #-named note followed by prose takes the prose into a heading (PR746-N5).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "      if (loweredName.startsWith(head)) return { suffix: \"\", rest: typed.slice(space) };",
+    "new": "      if (false && loweredName.startsWith(head)) return { suffix: \"\", rest: typed.slice(space) };"
+  },
+  {
+    "id": "P3-unicode-slice",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a literal name whose lower case changes length slices the wrong suffix (PR746-N6).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "      const after = sliceAfterLowerPrefix(typed, loweredName);",
+    "new": "      const after = typed.slice(loweredName.length);"
+  },
+  {
+    "id": "P3-block-punct",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a block reference takes trailing punctuation into the attachment (PR746-N9).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "  const match = /^\\^[A-Za-z0-9_-]*/.exec(after);",
+    "new": "  const match = /^\\^[^\\s]*/.exec(after);"
+  },
+  {
+    "id": "P3-attach-ref-hash",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a heading reference on a #-named note parses the path at the name # and cannot be read (PR746-N8).",
+    "path": "src/ui/context-builder.ts",
+    "old": "    const prefix = entry.slice(0, index);\n    if (!findVaultFile(options.app, prefix)) continue;\n    return { path: prefix, fragment: parseAttachmentFragment(entry.slice(index)) };",
+    "new": "    const prefix = entry.slice(0, index);\n    if (!findVaultFile(options.app, prefix)) continue;\n    return parseVaultAttachmentRef(entry);"
+  },
+  {
+    "id": "P3-phone-edit-hint",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "the phone edit hint names Enter and Esc, which the phone does not use (RW-7).",
+    "path": "src/ui/composer-controller.ts",
+    "old": "      Platform.isMobile ? \"Editing — Send to resend, Cancel to stop\" : \"Editing — Enter to resend, Esc to cancel\",",
+    "new": "      \"Editing — Enter to resend, Esc to cancel\","
+  },
+  {
+    "id": "P3-tab-delete-repeat",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "holding Delete closes tab after tab (A03-M30).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "    if (this.editingIndex === index || event.repeat) return;",
+    "new": "    if (this.editingIndex === index) return;"
+  },
+  {
+    "id": "P3-tab-overflow-reserve",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "the tab strip subtracts the overflow reserve twice (A03-M31).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, 0, gap);",
+    "new": "    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, 52, gap);"
+  },
+  {
+    "id": "P3-empty-answer",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "an empty ask_user Send answer is silent (A02-M34).",
+    "path": "src/ui/ask-user-prompt.ts",
+    "old": "        if (!settled) answerState.setText(\"Write an answer first.\");",
+    "new": "        // no validation text"
+  },
+  {
+    "id": "P3-install-warnings",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "unsupported install warnings are dropped from the notice (A11-M36).",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));",
+    "new": "  const important: string[] = [];"
   }
 ]

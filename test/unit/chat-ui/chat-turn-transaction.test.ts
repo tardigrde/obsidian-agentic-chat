@@ -146,6 +146,14 @@ describe("ChatTurn: a blocked edit-resend", () => {
   });
 });
 
+describe("ChatTurn: a bare @ is never sent", () => {
+  it("CH-140-2: submitting only @ sends nothing", async () => {
+    const h = harness({ inputValue: "@" });
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+  });
+});
+
 describe("ChatTurn: the retry snapshot and the preparing flag", () => {
   it("records the assembled prompt and the typed text when a send is accepted", async () => {
     const h = harness({ activeNote: "Notes/Plan.md" });

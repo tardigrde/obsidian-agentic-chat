@@ -1276,6 +1276,7 @@ body.is-mobile,
   background-color: var(--ac-surface);
   font-size: var(--ac-font-small);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .agentic-chat-diff-window {
@@ -1574,6 +1575,7 @@ body.is-mobile,
   background-color: var(--ac-surface-raised);
   border-radius: var(--ac-radius-s);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   max-height: var(--ac-scroll-m);
   overflow-y: auto;
   font-size: var(--ac-font-tiny);
