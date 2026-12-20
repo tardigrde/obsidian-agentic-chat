@@ -44,8 +44,8 @@
     "claim": "NONE",
     "bug": "A submit refused by the in-flight guard has already cleared the edit state, so the next send is no longer an edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
-    "new": "    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
+    "new": "    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-preparing-sticks",
@@ -156,8 +156,8 @@
     "claim": "NONE",
     "bug": "The edit state is cleared before the preparing-send check, so a submit refused while a send prepares loses the edit (A01-M26).",
     "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
-    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting \u2014 wait for it to finish, then send again.\");\n      return;\n    }\n"
+    "old": "    if (service.isTurnInFlight() || this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n",
+    "new": "    if (service.isTurnInFlight()) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n\n    const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;\n    composer.endEditing(false);\n\n    if (this.prepOf(this.deps.state()).owner !== null) {\n      this.deps.statusEl().setText(\"A turn is already starting — wait for it to finish, then send again.\");\n      return;\n    }\n"
   },
   {
     "id": "TURN-block-reason-key-only",
@@ -180,8 +180,8 @@
     "claim": "NONE",
     "bug": "A real file whose name contains # is parsed as a heading ref and attached as a missing note (A01-M30).",
     "path": "src/ui/context-builder.ts",
-    "old": "named ? { path: named.path, fragment: null } : parseVaultAttachmentRef(entry)",
-    "new": "parseVaultAttachmentRef(entry)"
+    "old": "  const ref: VaultAttachmentRef = named ? { path: named.path, fragment: null } : resolveAttachmentRef(options, entry);",
+    "new": "  const ref: VaultAttachmentRef = parseVaultAttachmentRef(entry);"
   },
   {
     "id": "TURN-refresh-throw-rejects",

@@ -42,6 +42,7 @@ export function createAskUserPrompt(
     const settle = (value: string) => {
       const trimmed = value.trim();
       if (!trimmed || settled) {
+        if (!settled) answerState.setText("Write an answer first.");
         textarea.focus();
         return;
       }
