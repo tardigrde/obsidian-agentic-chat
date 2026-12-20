@@ -1084,7 +1084,7 @@
     "claim": "NONE",
     "bug": "A write overwrites edits that landed while its approval card waited (A02-M3, A04-M1, A08-M3).",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "          if (preview.found && preview.snapshot !== content) throw changedSincePreview(existing.path);\n",
+    "old": "          if (preview.found && preview.snapshot !== content && !isRepeat(content)) throw changedSincePreview(existing.path);\n",
     "new": "",
     "fix": "G6a write after an edit (A02-M3)"
   },
@@ -3669,6 +3669,69 @@
     "bug": "A resend that did not start leaves edit mode, so the returned text goes out as a new message.",
     "path": "src/ui/chat-turn.ts",
     "old": "    if (!rewind.done && this.deps.isLiveTab(tab)) resumeEdit?.();",
+    "new": ""
+  },
+  {
+    "id": "APPROVE-journal-failure-wins",
+    "claim": "NONE",
+    "fix": "v4.1 (A05-M20)",
+    "bug": "A failed approval record stops an allowed tool or replaces the Deny reason.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "      console.warn(\"Agentic Chat: could not record an approval decision.\", error);\n",
+    "new": "      if (!stopped) throw error;\n"
+  },
+  {
+    "id": "UNDO-download-no-barrier",
+    "claim": "NONE",
+    "fix": "v4.1 (A03-M24)",
+    "bug": "/undo after a download reverts the edit before it.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "    } else if (MUTATING_TOOLS.has(context.toolCall.name)) {",
+    "new": "    } else if (MUTATING_TOOLS.has(\"none\")) {"
+  },
+  {
+    "id": "WRITE-identical-pair-refused",
+    "claim": "NONE",
+    "fix": "v4.1 (RW-4)",
+    "bug": "The second of two identical writes fails as changed since the preview.",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": " && !isRepeat(content)) throw",
+    "new": ") throw"
+  },
+  {
+    "id": "SKILL-body-unbounded",
+    "claim": "NONE",
+    "fix": "v4.1 (A07-M15)",
+    "bug": "A huge SKILL.md goes whole into the prompt.",
+    "path": "src/skills/skill-prompt.ts",
+    "old": "truncateToolOutput(skill.content)",
+    "new": "skill.content"
+  },
+  {
+    "id": "SUB-stopped-loses-duration",
+    "claim": "NONE",
+    "fix": "v4.1 (A07-M19)",
+    "bug": "A stopped child loses its elapsed time after a reload.",
+    "path": "src/agent/agent-problems.ts",
+    "old": "    ...(child.durationMs !== undefined ? { durationMs: child.durationMs } : {}),\n",
+    "new": ""
+  },
+  {
+    "id": "SUB-failed-drops-partial",
+    "claim": "NONE",
+    "fix": "v4.1 (A07-M20)",
+    "bug": "A failed child passes up only the error.",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "const failure = partial ? ",
+    "new": "const failure = !partial ? "
+  },
+  {
+    "id": "SUB-sources-cut-silently",
+    "claim": "NONE",
+    "fix": "v4.1 (R-1)",
+    "bug": "A cut source list is not marked for the parent.",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "        else status.sourcesCut = true;\n",
     "new": ""
   }
 ]

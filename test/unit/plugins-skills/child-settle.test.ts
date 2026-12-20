@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/setting
 import type { SubagentReport } from "../../../src/tools/subagent-tool";
 import type { WebFetcher } from "../../../src/tools/web-fetch";
 import type { AgentToolCallController } from "../../../src/agent/tool-call-controller";
+import { vaultBackedApp } from "../../support/agent-service-harness";
 /** How a child settles when its run ends early: the loop guard fired, or its reply was cut at the output limit (A07-M9, A07-M21). */
 function assistant(model: Model<"openai-completions">, content: unknown[], stopReason: string) {
   return {
@@ -32,7 +33,7 @@ const toolTurn = (model: Model<"openai-completions">, id: string, stopReason = "
 const textTurn = (model: Model<"openai-completions">, text: string, stopReason = "stop") =>
   assistant(model, [{ type: "text" as const, text }], stopReason);
 
-function setup(script: Script) {
+function setup(script: Script, backed?: App) {
   let calls = 0;
   const perChild = new Map<string, number>();
   const streamFn: StreamFn = ((model: Model<"openai-completions">, context: { messages: unknown }) => {
@@ -67,7 +68,7 @@ function setup(script: Script) {
   };
   const reports: SubagentReport[] = [];
   const runtime = new AgentSubagentRuntime({
-    app: { vault: {}, workspace: {} } as unknown as App,
+    app: backed ?? ({ vault: {}, workspace: {} } as unknown as App),
     getSettings: () => settings,
     getResources: () => resources,
     buildStreamFn: () => streamFn,
@@ -154,5 +155,27 @@ describe("a child that ends early does not settle as done", () => {
     expect(first.status).toBe("error");
     const second = await run({ action: "continue", id: first.childId, task: "go on" }, 2);
     expect(second.status).toBe("done");
+  });
+});
+
+describe("what the parent learns from a child", () => {
+  it("A07-M20: a failed child passes up the text it had written", async () => {
+    const { run, reports } = setup((_n, model) => ({ ...textTurn(model, "found two of the notes", "error"), errorMessage: "provider failed" }));
+    await run({ agent: "editor", task: "find X" }, 1);
+    expect(reports[0].text).toContain("provider failed");
+    expect(reports[0].text).toContain("found two of the notes");
+  });
+
+  it("R-1: a child that read more files than are cited says the list is cut", async () => {
+    const reads = (model: Model<"openai-completions">, count: number) =>
+      assistant(model, Array.from({ length: count }, (_, i) => ({ type: "toolCall" as const, id: `r${i}`, name: "read", arguments: { path: `Notes/${i}.md` } })), "toolUse");
+    for (const [count, cut] of [[21, true], [20, false]] as const) {
+      const { app, vault } = vaultBackedApp();
+      await vault.createFolder("Notes");
+      for (let i = 0; i < count; i += 1) await vault.create(`Notes/${i}.md`, "x");
+      const { run, reports } = setup((n, model) => (n === 1 ? reads(model, count) : textTurn(model, "done")), app);
+      await run({ agent: "editor", task: "read them all" }, 1);
+      expect(reports[0].text.includes("only the first 20 are cited")).toBe(cut);
+    }
   });
 });

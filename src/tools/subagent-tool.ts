@@ -45,6 +45,8 @@ export interface SubagentChildStatus {
   artifactId?: string;
   /** Vault files the child read (U5 #14): the parent's answer cites them. */
   sources?: string[];
+  /** The child read more files than `sources` holds. */
+  sourcesCut?: boolean;
   /** The child's compact timeline, kept as an artifact so the row shows it after a reload (U5 #12). */
   timelineArtifactId?: string;
   /** Live transcript accumulated while the child runs. */
@@ -489,7 +491,7 @@ async function runInBackground(deps: SubagentToolDeps, registry: SubagentRegistr
   const followUp =
     status.status === "aborted"
       ? ""
-      : `\n\n[To follow up with this subagent, call subagent with {action: "continue", id: "${run.childId}", task}.]`;
+      : `${status.sourcesCut ? `\n\n[This subagent read more files than are listed: only the first ${MAX_CHILD_SOURCES} are cited as sources.]` : ""}\n\n[To follow up with this subagent, call subagent with {action: "continue", id: "${run.childId}", task}.]`;
   const report: SubagentReport = {
     childId: run.childId,
     agent: run.agent,
@@ -576,7 +578,11 @@ async function runSingleChild(
       const path = (event.args as { path?: unknown } | undefined)?.path;
       if (typeof path === "string" && path.trim()) readPaths.set(event.toolCallId, path.trim());
     } else if (event.type === "tool_execution_end" && readPaths.has(event.toolCallId)) {
-      if (!event.isError && sources.size < MAX_CHILD_SOURCES) sources.add(readPaths.get(event.toolCallId) as string);
+      const path = readPaths.get(event.toolCallId) as string;
+      if (!event.isError && !sources.has(path)) {
+        if (sources.size < MAX_CHILD_SOURCES) sources.add(path);
+        else status.sourcesCut = true;
+      }
       readPaths.delete(event.toolCallId);
       status.sources = [...sources];
     }
@@ -637,7 +643,10 @@ async function runSingleChild(
     status.summary = registry.takeStopReason(stopId);
   } else if (error) {
     status.status = "error";
-    status.summary = redactText(truncateToolOutput(error, PER_CHILD_SUMMARY_CHARS), {
+    // What it had written before the failure still helps the parent (A07-M20).
+    const partial = lastAssistantText(child.state.messages.slice(firstMessage));
+    const failure = partial ? `${error}\n\nWritten before the failure:\n${partial}` : error;
+    status.summary = redactText(truncateToolOutput(failure, PER_CHILD_SUMMARY_CHARS), {
       redactHighEntropy: true,
       maxLength: 9000,
     });

@@ -27,6 +27,8 @@ export interface StoppedChildProblem {
   agent: string;
   usage?: ChildUsage;
   summary?: string;
+  durationMs?: number;
+  timelineArtifactId?: string;
 }
 
 /** The problem a settled child's report records, or undefined when it finished or failed. */
@@ -40,6 +42,8 @@ export function stoppedChildProblem(report: SubagentReport): StoppedChildProblem
     agent: report.agent,
     ...(child.usage ? { usage: child.usage } : {}),
     ...(child.summary ? { summary: child.summary } : {}),
+    ...(child.durationMs !== undefined ? { durationMs: child.durationMs } : {}),
+    ...(child.timelineArtifactId ? { timelineArtifactId: child.timelineArtifactId } : {}),
   };
 }
 
@@ -155,6 +159,8 @@ export function stoppedChildDetails(problem: StoppedChildProblem): SubagentDetai
         summary: problem.summary ?? "Stopped before it finished.",
         // Stored JSONL is not validated: a malformed number reaches the row as 0, never as text or Infinity.
         ...(problem.usage ? { usage: toChildUsage(fromChildUsage(problem.usage)) } : {}),
+        ...(Number.isFinite(problem.durationMs) ? { durationMs: problem.durationMs } : {}),
+        ...(typeof problem.timelineArtifactId === "string" ? { timelineArtifactId: problem.timelineArtifactId } : {}),
       },
     ],
   };

@@ -17,6 +17,7 @@ import {
   type SubagentChildStatus,
   type SubagentRegistry,
 } from "../tools/subagent-tool";
+import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { UNDOABLE_TOOLS, captureUndo } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { normalizedPathArgs } from "../vault/path";
@@ -269,6 +270,9 @@ export class AgentToolCallController {
           undo: entry,
         });
       }
+    } else if (MUTATING_TOOLS.has(context.toolCall.name)) {
+      // A change /undo cannot revert (a download) must stop it from reverting the one before (A03-M24).
+      this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial: false });
     }
     return decision;
   }
@@ -462,7 +466,8 @@ export class AgentToolCallController {
         ...(choice.approved ? { remember: choice.remember === true } : {}),
       });
     } catch (error) {
-      if (!stopped) throw error;
+      // The user already chose: a record that failed to save must not undo an Allow or replace a Deny reason (A05-M20).
+      console.warn("Agentic Chat: could not record an approval decision.", error);
     }
     return choice;
   }
