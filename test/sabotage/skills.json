@@ -20,7 +20,7 @@
     "claim": "CMD-12",
     "bug": "When the skill tool is set to Deny, the prompt still lists every skill, so the model is told about skills it cannot load.",
     "path": "src/agent/runtime-resources.ts",
-    "old": "  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;",
+    "old": "  const visibleSkills = resources.skills.filter((skill) => !skill.filePath || !resources.ignoreMatcher(skill.filePath));\n  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : visibleSkills;",
     "new": "  const skills = resources.skills;"
   },
   {

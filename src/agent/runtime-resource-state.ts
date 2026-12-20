@@ -22,6 +22,8 @@ import {
 } from "./runtime-resources";
 import { LoadedToolSet, isDeferredToolName, partitionTools } from "./tool-loading";
 import { DEFAULT_MODE, type AgentMode } from "./modes";
+import { isToolDenied } from "./approval-policy";
+import { SKILL_TOOL_NAME } from "../tools/skill-tool";
 
 export interface AgentRuntimeResourceStateOptions {
   app: App;
@@ -147,9 +149,10 @@ export class AgentRuntimeResourceState {
     const active = new Set(activeTools.map((tool) => tool.name));
     // Only MCP tools count here; the tooltip labels them "MCP deferred".
     const deferred = this.build(settings, this.lastSubagentTool).all.filter((tool) => isDeferredToolName(tool.name) && tool.name.startsWith("mcp__"));
+    const denied = isToolDenied(SKILL_TOOL_NAME, this.options.getMode?.() ?? DEFAULT_MODE, settings);
     return {
       instructions: this.resources.instructionsOverlay,
-      skills: this.resources.skills.length > 0 ? formatSkillsForSystemPrompt(this.resources.skills) : "",
+      skills: !denied && this.resources.skills.length > 0 ? formatSkillsForSystemPrompt(this.resources.skills) : "",
       deferredNotLoaded: deferred.filter((tool) => !active.has(tool.name)).length,
     };
   }

@@ -19,12 +19,16 @@ export type AgentCommandPlan =
   | { type: "error"; message: string };
 
 export function resolveSkillCommand(
-  resources: Pick<AgentCommandResources, "skills">,
+  resources: Pick<AgentCommandResources, "skills"> & { ignoreMatcher?: (path: string) => boolean },
   name: string,
   args?: string,
 ): AgentCommandPlan {
   const wanted = name.trim().toLowerCase();
-  const skill = resources.skills.find((item) => item.name.toLowerCase() === wanted);
+  const skill = resources.skills.find(
+    (item) =>
+      item.name.toLowerCase() === wanted &&
+      !(item.filePath && resources.ignoreMatcher?.(item.filePath)),
+  );
   if (!skill) return { type: "error", message: `No skill named "${name}".` };
   return { type: "prompt", prompt: buildSkillInvocation(skill, args) };
 }

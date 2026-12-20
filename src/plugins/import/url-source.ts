@@ -41,10 +41,11 @@ export type ParsedImportSource =
 type ParseResult = { parsed: ParsedImportSource } | { error: string };
 
 export function parseImportSource(input: string): ParseResult {
-  const trimmed = input.trim().replace(/[?#].*$/, "");
+  const trimmed = input.trim();
   if (!trimmed) return { error: "Enter a GitHub URL or repository shorthand (owner/repo)." };
 
-  const shorthand = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(trimmed);
+  const queryAt = trimmed.search(/[?#]/);
+  const shorthand = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/.exec(queryAt === -1 ? trimmed : trimmed.slice(0, queryAt));
   if (shorthand) {
     return {
       parsed: { kind: "github", owner: shorthand[1], repo: shorthand[2] },

@@ -210,7 +210,7 @@ export class AgentToolCallController {
   async beforeToolCall(context: BeforeToolCallContext, signal?: AbortSignal): Promise<ToolGateDecision> {
     // A stop latched by a sibling call in this batch must terminate every
     // remaining call before approval or execution.
-    if (this.stopTurn === this.currentTurn) {
+    if (!isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn) {
       return { block: true, reason: STOPPED_APPROVAL_REASON, terminate: true };
     }
     // A path the file tools refuse (`..`, absolute, empty) fails here, before

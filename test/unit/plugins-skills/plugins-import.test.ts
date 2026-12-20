@@ -180,6 +180,11 @@ describe("parseImportSource", () => {
     });
   });
 
+  it("A11-M31: preserves the query string of a direct signed archive URL", () => {
+    const signed = "https://storage.example.com/pkg.zip?X-Amz-Signature=abc123&X-Amz-Expires=600";
+    expect(parseImportSource(signed)).toEqual({ parsed: { kind: "archive-url", url: signed, kindHint: "zip" } });
+  });
+
   it("accepts GitHub release-asset archive URLs", () => {
     expect(parseImportSource("https://github.com/a/b/releases/download/v1.0/pkg.zip")).toMatchObject({
       parsed: { kind: "archive-url", kindHint: "zip" },

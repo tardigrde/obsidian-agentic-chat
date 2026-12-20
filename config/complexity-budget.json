@@ -3,7 +3,7 @@
   "fileLines": {
     "src/agent/agent-service.ts": 1089,
     "src/mcp/client.ts": 613,
-    "src/plugins/manifest.ts": 567,
+    "src/plugins/manifest.ts": 565,
     "src/retrieval/document-ingest.ts": 536,
     "src/session/session-manager.ts": 875,
     "src/settings-mcp-section.ts": 909,

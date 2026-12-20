@@ -272,7 +272,7 @@ export class TranscriptView {
     const el = acHook(this.messagesEl.createEl("details", { cls: ["agentic-chat-subagent-event", `is-${report.status}`] }), "subagent-event");
     const label = report.status === "done" ? "reported back" : report.status === "aborted" ? "was stopped" : "failed";
     el.createEl("summary", { text: `Subagent ${report.agent} (${report.childId}) ${label}` });
-    el.createEl("pre", { text: truncateText(body, 4_000) });
+    el.createEl("pre", { text: report.artifactId ? truncateText(body, 4_000) : body });
     this.scrollToBottom();
     return true;
   }

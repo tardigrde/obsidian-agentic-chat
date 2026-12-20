@@ -73,6 +73,8 @@ describe("skill tool: action read_file", () => {
     const app = new FakeApp();
     await app.vault.createFolder(`${skillPath}/references`);
     await app.vault.create(`${skillPath}/references/api.md`, "line one\nline two\nline three");
+    await app.vault.createFolder(`${skillPath}/assets`);
+    await app.vault.createBinary(`${skillPath}/assets/logo.png`, new Uint8Array([1, 2, 3]).buffer);
     return app as unknown as App;
   }
 
@@ -109,6 +111,11 @@ describe("skill tool: action read_file", () => {
     const result = await tool.execute("call-4", { action: "read_file", name: "notes", path: "assets/logo.png" });
     expect(textOf(result)).toContain("Binary file at");
     expect(result.details).toMatchObject({ binary: true, skill: "notes" });
+  });
+
+  it("A07-M31: a missing binary asset fails as not found, not a 0-byte success", async () => {
+    const tool = createSkillTool(await appWithFiles(), [skill]);
+    await expect(tool.execute("call-5", { action: "read_file", name: "notes", path: "assets/missing.png" })).rejects.toThrow(/not found/i);
   });
 });
 

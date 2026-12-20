@@ -200,8 +200,8 @@ export class SubagentChildView {
     if (!this.isRunning && child.summary) {
       const el = acHook(log.createDiv({ cls: "agentic-chat-subagent-report" }), "subagent-report");
       el.createDiv({ cls: "agentic-chat-step-section-label", text: child.status === "done" ? "Report" : "Result" });
-      el.createEl("pre", { text: truncateText(child.summary, 4_000) });
       const artifactId = child.artifactId;
+      el.createEl("pre", { text: artifactId ? truncateText(child.summary, 4_000) : child.summary });
       if (artifactId && this.options.onOpenReport) {
         const open = acHook(
           el.createEl("button", { cls: "agentic-chat-subagent-open-report", text: "Open full report", attr: { type: "button" } }),

@@ -71,6 +71,27 @@ describe("loadPlugins", () => {
     expect(plugins.map((plugin) => plugin.name)).toEqual(["real"]);
   });
 
+  it("A11-M19: loads the first package by folder order and marks a duplicate name not loaded", async () => {
+    const app = await seed();
+    await addPlugin(app, "a-pack", {
+      "plugin.json": manifest("dup"),
+      "skills/a/SKILL.md": "---\nname: a\ndescription: A\n---\nBody A",
+    });
+    await addPlugin(app, "b-pack", {
+      "plugin.json": manifest("dup"),
+      "skills/b/SKILL.md": "---\nname: b\ndescription: B\n---\nBody B",
+    });
+    const plugins = await loadPlugins(app);
+    const first = plugins.find((plugin) => plugin.rootPath.endsWith("/a-pack"));
+    const second = plugins.find((plugin) => plugin.rootPath.endsWith("/b-pack"));
+    expect(first?.auditStatus).not.toBe("failed");
+    expect(first?.skills.map((skill) => skill.name)).toEqual(["a"]);
+    expect(second?.auditStatus).toBe("failed");
+    expect(second?.manifestProblem).toMatch(/Duplicate package name "dup".*a-pack/);
+    expect(second?.skills).toEqual([]);
+    expect(second?.mcpServers).toEqual([]);
+  });
+
   it("rejects a plugin with a fatal manifest violation and keeps others", async () => {
     const app = await seed();
     await addPlugin(app, "bad", { "plugin.json": JSON.stringify({ name: "Bad-Name" }) });

@@ -123,7 +123,7 @@ export async function loadAgentRuntimeResources(
       }),
       settings.plugins.enabled,
     );
-  const skills = await loadRuntimeSkills(app, settings, plugins);
+  const skills = await loadRuntimeSkills(app, settings, plugins, ignoreMatcher);
   const subagents = loadSubagents();
   // Standing instructions (AGENTS.md -> CLAUDE.md -> GEMINI.md at the vault root):
   // re-read every turn so agent/user edits land in the next system prompt. The
@@ -218,7 +218,8 @@ export function composeAgentSystemPrompt(
   ];
   // A denied skill tool is hidden, so the skill list goes too (#498). The prompt points at
   // self-knowledge only when the model can load it: tool on and the skill loaded (#577 G2).
-  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : resources.skills;
+  const visibleSkills = resources.skills.filter((skill) => !skill.filePath || !resources.ignoreMatcher(skill.filePath));
+  const skills = deniedTools.includes(SKILL_TOOL_NAME) ? [] : visibleSkills;
   const base = skills.some((skill) => skill.name === SELF_KNOWLEDGE_SKILL.name) ? DEFAULT_SYSTEM_PROMPT : DEFAULT_SYSTEM_PROMPT_WITHOUT_SKILLS;
   return buildSystemPrompt(base, skills, overlays);
 }
@@ -337,6 +338,7 @@ async function loadRuntimeSkills(
   app: App,
   settings: AgenticChatSettings,
   plugins: LoadedPlugin[],
+  ignoreMatcher: IgnoreMatcher,
 ): Promise<Skill[]> {
   // One skill concept, one parser: plugin skills plus built-ins, merged by
   // name with vault-loaded plugin skills first (kept-first map), so plugins
@@ -347,6 +349,7 @@ async function loadRuntimeSkills(
   const builtins = enabled.some((plugin) => plugin.builtin) ? builtinSkills(settings.web.enabled) : [];
   const byName = new Map<string, Skill>();
   for (const skill of [...pluginSkills, ...builtins]) {
+    if (skill.filePath && ignoreMatcher(skill.filePath)) continue;
     if (!byName.has(skill.name)) byName.set(skill.name, skill);
   }
   return [...byName.values()];

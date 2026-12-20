@@ -1,4 +1,5 @@
 import { DEFAULT_PLUGINS_FOLDER } from "../constants";
+import { folderEntry, listPluginDirectories } from "./plugin-directories";
 import { type App, TFolder, TFile } from "obsidian";
 import type { Skill } from "../skills/skill-prompt";
 import {
@@ -80,44 +81,8 @@ export async function loadPlugins(app: App, options: PluginLoadOptions = {}): Pr
   if (typeof app.vault.getAbstractFileByPath !== "function") return [];
   const dirs = await listPluginDirectories(app, folder);
   const plugins: LoadedPlugin[] = [];
-  for (const dirPath of dirs) {
-    plugins.push(await loadPluginDir(app, dirPath, options.enabledPlugins ?? {}));
-  }
-  return plugins;
-}
-
-/**
- * Immediate subdirectories of the plugins folder. The vault file tree is the
- * fast path, but its `children` can be stale (brand-new dot folders, external
- * sync the watcher has not indexed yet), so adapter-discovered directories
- * are merged in deterministically. Missing folder is valid absence (§6.2).
- * `.importing-*` stage folders from in-flight or crashed installs are never
- * treated as real packages.
- */
-async function listPluginDirectories(app: App, folder: string): Promise<string[]> {
-  const root = folderEntry(app, folder);
-  const dirs = new Set<string>();
-  if (root) {
-    for (const child of root.children ?? []) {
-      if (child instanceof TFolder && !isImportStageDir(child.name)) dirs.add(child.path);
-    }
-  }
-  try {
-    const listing = await app.vault.adapter.list(folder);
-    for (const entry of listing?.folders ?? []) {
-      const normalized = trimEdges(entry, (char) => char !== "/");
-      const dirName = normalized.split("/").pop() ?? normalized;
-      if (normalized && !isImportStageDir(dirName)) dirs.add(normalized);
-    }
-  } catch {
-    // Adapter unavailable or folder absent; tree results (if any) still stand.
-  }
-  return [...dirs].sort((a, b) => a.localeCompare(b));
-}
-
-/** True for `.importing-*` install stage/backup folders. */
-function isImportStageDir(dirName: string): boolean {
-  return dirName.startsWith(".importing-");
+  for (const dirPath of dirs) plugins.push(await loadPluginDir(app, dirPath, options.enabledPlugins ?? {}));
+  return resolveDuplicatePackages(plugins);
 }
 
 async function loadPluginDir(
@@ -435,11 +400,6 @@ export function resolveMcpServers(
   });
 }
 
-function folderEntry(app: App, path: string): TFolder | null {
-  const entry = app.vault.getAbstractFileByPath(path);
-  return entry instanceof TFolder ? entry : null;
-}
-
 function fileEntry(app: App, path: string): TFile | null {
   const entry = app.vault.getAbstractFileByPath(path);
   return entry instanceof TFile ? entry : null;
@@ -497,3 +457,30 @@ async function readVaultFile(app: App, path: string): Promise<string | null> {
   }
 }
 
+
+/**
+ * Keep the first package by sorted folder order for each manifest name and
+ * turn later folders with the same name into "not loaded" failed rows (A11-M19).
+ */
+function resolveDuplicatePackages(plugins: LoadedPlugin[]): LoadedPlugin[] {
+  const firstByName = new Map<string, string>();
+  return plugins.map((plugin) => {
+    if (plugin.manifestProblem) return plugin;
+    const duplicateOf = firstByName.get(plugin.name);
+    if (!duplicateOf) {
+      firstByName.set(plugin.name, plugin.rootPath);
+      return plugin;
+    }
+    const message = `Duplicate package name "${plugin.name}" (already loaded from ${duplicateOf}); not loaded.`;
+    return {
+      ...plugin,
+      manifestProblem: message,
+      skills: [],
+      skillReports: [],
+      mcpValidation: null,
+      mcpServers: [],
+      reports: [...plugin.reports, { severity: "error", message }],
+      auditStatus: "failed",
+    };
+  });
+}

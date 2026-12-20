@@ -37,7 +37,7 @@ line-level diff where one applies (red removed, green added): **Allow**,
 shows how many items it removes and marks a recursive delete. Enter allows; Esc
 starts the deny; **Cancel** in the reason box closes it and keeps the card
 open. If the approval is in another tab, the card waits there. If the path is
-not allowed, the card says why and only **Deny** works.
+not allowed, the call fails before any approval card and says why.
 
 ## Switch models
 

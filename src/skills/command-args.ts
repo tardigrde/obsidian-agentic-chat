@@ -15,6 +15,7 @@
 export function parseCommandArgs(argsString: string): string[] {
   const args: string[] = [];
   let current = "";
+  let tokenStarted = false;
   let inQuote: '"' | "'" | null = null;
   for (let i = 0; i < argsString.length; i++) {
     const char = argsString[i];
@@ -23,16 +24,19 @@ export function parseCommandArgs(argsString: string): string[] {
       else current += char;
     } else if (char === '"' || char === "'") {
       inQuote = char;
+      tokenStarted = true;
     } else if (char === " " || char === "\t") {
-      if (current) {
+      if (tokenStarted) {
         args.push(current);
         current = "";
+        tokenStarted = false;
       }
     } else {
       current += char;
+      tokenStarted = true;
     }
   }
-  if (current) args.push(current);
+  if (tokenStarted) args.push(current);
   return args;
 }
 
@@ -47,13 +51,18 @@ export function parseCommandArgs(argsString: string): string[] {
  * throwing, so a partially-filled template still renders.
  */
 export function substituteArgs(content: string, args: readonly string[]): string {
-  let result = content.replace(/\$([1-9])(?!\d|[.,]\d)/g, (_, num: string) => args[parseInt(num, 10) - 1] ?? "");
-  result = result.replace(/\$\{@:(\d+)(?::(\d+))?\}/g, (_, startStr: string, lengthStr: string | undefined) => {
-    const start = Math.max(0, parseInt(startStr, 10) - 1);
-    if (lengthStr) return args.slice(start, start + parseInt(lengthStr, 10)).join(" ");
-    return args.slice(start).join(" ");
-  });
   const allArgs = args.join(" ");
-  result = result.replace(/\$ARGUMENTS/g, allArgs).replace(/\$@/g, allArgs);
-  return result;
+  // One pass: text inserted for one placeholder is never scanned again (A07-M23).
+  return content.replace(
+    /\$ARGUMENTS|\$@|\$\{@:(\d+)(?::(\d+))?\}|\$([1-9])(?!\d|[.,]\d)/g,
+    (_, startStr: string | undefined, lengthStr: string | undefined, num: string | undefined) => {
+      if (num !== undefined) return args[parseInt(num, 10) - 1] ?? "";
+      if (startStr !== undefined) {
+        const start = Math.max(0, parseInt(startStr, 10) - 1);
+        if (lengthStr) return args.slice(start, start + parseInt(lengthStr, 10)).join(" ");
+        return args.slice(start).join(" ");
+      }
+      return allArgs;
+    },
+  );
 }
