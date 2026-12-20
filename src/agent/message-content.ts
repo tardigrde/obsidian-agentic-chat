@@ -187,13 +187,23 @@ function trailingToolBatchOwner(messages: AgentMessage[]): number | undefined {
   return index;
 }
 
-/** Whether `messageId` still names a message of the trailing failed turn. */
+/**
+ * Whether `messageId` still names a message of the last turn: of the trailing
+ * failed turn, or, when the last turn succeeded, any of its replies (RW-11).
+ * An answer of an older turn is never a target (CH-140-1).
+ */
 export function isRetryTarget(messages: AgentMessage[], messageId: number, failedIndex: number | undefined): boolean {
-  if (failedIndex === undefined || messages[messageId]?.role !== "assistant") return false;
+  if (messages[messageId]?.role !== "assistant") return false;
+  if (failedIndex === undefined) return messageId > lastUserIndex(messages);
   if (messageId >= failedIndex) return true;
   // A stopped tool batch has no trailing assistant message: its owner is the
   // assistant call just before the tool results, and its Ask again button is bound there.
   return failedIndex === messages.length && trailingToolBatchOwner(messages) === messageId;
+}
+
+function lastUserIndex(messages: AgentMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index--) if (messages[index].role === "user") return index;
+  return -1;
 }
 
 export function failedLastTurnIndex(messages: AgentMessage[]): number | undefined {

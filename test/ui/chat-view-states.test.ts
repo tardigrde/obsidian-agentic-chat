@@ -271,6 +271,24 @@ describe("chat view state machine", () => {
     expect(ui.$(".agentic-chat-assistant:last-child .agentic-chat-text")?.textContent).toContain("recovered");
   });
 
+  it("CH-140-1: Ask again on an old live error does not re-send the newer prompt", async () => {
+    await mount([replayErrorTurn("provider exploded"), replayTextTurn("second answer")]);
+    await ui.send("first prompt");
+    await ui.idle();
+    const oldRetry = ui.$<HTMLButtonElement>(".agentic-chat-error-retry") ?? ui.$<HTMLButtonElement>('[aria-label="Ask again"]');
+    expect(oldRetry).not.toBeNull();
+    await ui.send("second prompt");
+    await ui.idle();
+    expect(ui.calls()).toBe(2);
+
+    // The old panel is still in the transcript; its button must not run the newer turn again.
+    expect(oldRetry?.isConnected).toBe(true);
+    oldRetry?.click();
+    await ui.idle();
+    expect(ui.calls()).toBe(2);
+    expect(ui.$$(".agentic-chat-user").filter((el) => el.textContent?.includes("second prompt"))).toHaveLength(1);
+  });
+
   it("#426 item 8: a later error with the same text as the turn's error still shows", async () => {
     // Two different events: the turn failed, then a command failed with the same words.
     await mount([replayErrorTurn('No skill named "nope".')]);

@@ -577,10 +577,7 @@ export class TranscriptView {
     else if (event.type === "thinking_delta" && event.delta) bubble.appendReasoning(event.delta);
   }
 
-  /**
-   * A subagent dispatch's children cost counts in this turn's footer (U4 #8).
-   * Called with the tool result's `details`, live and on replay.
-   */
+  /** A subagent dispatch's children cost counts in this turn's footer (U4 #8), live and on replay. */
   addToolResultUsage(details: unknown): void {
     const usage = subagentDetailsUsage(details);
     if (!usage) return;
@@ -588,9 +585,11 @@ export class TranscriptView {
     addUsage(this.turnUsage, usage);
   }
 
-  finalizeBubble(message: AgentMessage): void {
+  /** `messageId`: the conversation index, so Ask again stays bound to this message (CH-140-1). */
+  finalizeBubble(message: AgentMessage, messageId?: number): void {
     const bubble = this.bubble;
     if (!bubble) return;
+    bubble.bindRetryMessage(messageId);
     this.waitingBubble = null; // this message is over: the next one gets its own bubble
     this.applyAssistantMessage(bubble, message, { canRetry: true, live: true });
   }

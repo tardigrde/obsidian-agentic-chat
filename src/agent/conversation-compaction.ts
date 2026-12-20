@@ -251,6 +251,8 @@ export class AgentConversationCompaction {
         );
       }
       // Compaction is an optimization; never let it break the pending prompt.
+      // A Stop is the user's choice, not a failure: no notice, no backoff (RW-2).
+      if (signal?.aborted) return undefined;
       this.backOff(token, messages, overheadTokens, contextWindow, "failed");
       return undefined;
     }
@@ -258,6 +260,7 @@ export class AgentConversationCompaction {
       this.clearAutoBackoff();
       return undefined;
     }
+    if (signal?.aborted) return undefined;
     if (
       result.reason === "summary_failed" ||
       result.reason === "summary_empty" ||
