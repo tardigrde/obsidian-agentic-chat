@@ -284,8 +284,8 @@
     "fix": "#577",
     "bug": "an approved write over a file that Obsidian has not indexed fails with the raw \"File already exists\" error, not a clear reason",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "        await refuseUnindexedFile(app, path);\n        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n",
-    "new": "        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n"
+    "old": "        await refuseUnindexedFile(app, target);\n        if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);\n",
+    "new": "        if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);\n"
   },
   {
     "id": "EDIT-mixed-batch-execute-partial-write",
@@ -949,8 +949,8 @@
     "claim": "NONE",
     "bug": "A rename starts after Stop (A08-M1).",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = check(params);",
-    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = check(params);",
+    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = await check(params);",
+    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = await check(params);",
     "fix": "G6 stop fixes (#700)"
   },
   {
@@ -2804,8 +2804,8 @@
     "fix": "A08-M29 (batch 5)",
     "bug": "caseSensitive:true is ignored for file-name search, so wrong-case names match (A08-M29).",
     "path": "src/vault/search.ts",
-    "old": "  if (options.caseSensitive) return path.includes(normalizedPattern);",
-    "new": "  if (false && options.caseSensitive) return path.includes(normalizedPattern);"
+    "old": "  if (options.caseSensitive) return target.includes(normalizedPattern);",
+    "new": "  if (false && options.caseSensitive) return target.includes(normalizedPattern);"
   },
   {
     "id": "A09-m28-web-search-broken-answer",
@@ -2894,8 +2894,8 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "the provider error hint misses (401) without a colon, status 429 and HTTP 503 (PR745-N9).",
     "path": "src/agent/provider-error-text.ts",
-    "old": "|\\bstatus(?: code)?:?\\s*|\\bHTTP(?:\\/[\\d.]+)?\\s+)",
-    "new": ")"
+    "old": "    /\\bstatus(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n",
+    "new": ""
   },
   {
     "id": "MANIFEST-author-nesting",
@@ -3085,6 +3085,141 @@
     "path": "src/settings-tab-plugins.ts",
     "old": "    const exists = await host.app.vault.adapter.exists(path).catch(() => false);",
     "new": "    const exists = false;"
+  },
+  {
+    "id": "P4-son3-delete-cycle",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "a folder cycle in adapter.list makes a recursive delete loop forever (SON-3).",
+    "path": "src/vault/delete-guard.ts",
+    "old": "      const clean = trim(child);\n      if (!clean || visited.has(clean)) continue;\n      visited.add(clean);\n      pending.push(clean);",
+    "new": "      const clean = trim(child);\n      if (!clean) continue;\n      if (visited.has(clean)) throw new Error(\"folder cycle\");\n      visited.add(clean);\n      pending.push(clean);"
+  },
+  {
+    "id": "P4-own4-rename-folder",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "rename on an existing folder says File not found instead of saying folders are not supported (OWN-4).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    if (findVaultEntry(app, params.path) instanceof TFolder) {\n      throw new Error(`Folders are not supported by rename: rename moves files only (${params.path}).`);\n    }\n",
+    "new": ""
+  },
+  {
+    "id": "P4-hint-parenthesized-number",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "the provider error hint reads a number in parentheses that is not a status (PR746-N2).",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "  const patterns = [\n    /^\\s*(?:error\\s+)?([45]\\d{2})\\b/i,\n    /\\(([45]\\d{2})\\)/,\n    /\\bstatus(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n    /\\bHTTP(?:\\/[\\d.]+)?\\s+([45]\\d{2})\\b/i,\n    /\\berror(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n  ];",
+    "new": "  const patterns = [/\\(([45]\\d{2})\\)/];"
+  },
+  {
+    "id": "P4-a08-m24-stale-index",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an artifact written by a peer store is missing from list and dedupe after this store loaded its index (A08-M24).",
+    "path": "src/artifacts/tool-artifact-store.ts",
+    "old": "  private async readAllMetadata(): Promise<ToolArtifactMetadata[]> {\n    const index = await this.refreshIndex();",
+    "new": "  private async readAllMetadata(): Promise<ToolArtifactMetadata[]> {\n    const index = await this.ensureIndex();"
+  },
+  {
+    "id": "P4-a08-m26-artifact-write-fails-fetch",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "fetch_url throws away the page when the sidecar artifact write fails (A08-M26).",
+    "path": "src/tools/web-fetch.ts",
+    "old": "        } catch {\n          // The page is the primary result; a failed sidecar artifact must not discard it (A08-M26).\n          artifact = null;\n        }",
+    "new": "        } catch (error) {\n          throw error;\n        }"
+  },
+  {
+    "id": "P4-a08-m28-search-nfc",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "vault search misses accented text when the query and text use different Unicode normalization forms (A08-M28).",
+    "path": "src/vault/search.ts",
+    "old": "  const needle = (options.caseSensitive ? pattern : pattern.toLowerCase()).normalize(\"NFC\");\n  return (line) => {\n    const normalized = line.normalize(\"NFC\");\n    const haystack = options.caseSensitive ? normalized : normalized.toLowerCase();",
+    "new": "  const needle = options.caseSensitive ? pattern : pattern.toLowerCase();\n  return (line) => {\n    const haystack = options.caseSensitive ? line : line.toLowerCase();"
+  },
+  {
+    "id": "P4-a08-m30-artifact-offsets",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "artifact search reports offsets in the lower-cased text, which drift after characters like İ (A08-M30).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "  const pattern = new RegExp(escaped, \"giu\");\n  const matches: ArtifactMatch[] = [];\n  let match: RegExpExecArray | null;\n  while ((match = pattern.exec(text)) !== null && matches.length < maxMatches) {\n    const index = match.index;\n    matches.push({\n      offset: index,\n      line: lineNumberAt(text, index),\n      snippet: snippetAt(text, index, needle.length),\n    });\n    pattern.lastIndex = index + Math.max(match[0].length, 1);\n  }",
+    "new": "  const needleLower = needle.toLowerCase();\n  const haystack = text.toLowerCase();\n  const matches: ArtifactMatch[] = [];\n  let index = haystack.indexOf(needleLower);\n  while (index !== -1 && matches.length < maxMatches) {\n    matches.push({\n      offset: index,\n      line: lineNumberAt(text, index),\n      snippet: snippetAt(text, index, needle.length),\n    });\n    index = haystack.indexOf(needleLower, index + Math.max(needleLower.length, 1));\n  }"
+  },
+  {
+    "id": "P4-a08-m31-folded-suggestion",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "a unique case-only or accent-only near miss gets no Did you mean suggestion (A08-M31).",
+    "path": "src/vault/path-lookup.ts",
+    "old": "    if (!candidate || entry.path === path) continue;",
+    "new": "    if (!candidate || candidate === target) continue;"
+  },
+  {
+    "id": "P4-a08-m32-folder-nfd",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "writing a new note into an existing NFC folder by its NFD spelling creates a second look-alike folder (A08-M32).",
+    "path": "src/vault/storage.ts",
+    "old": "    const existing = findVaultEntry(app, current);\n    if (existing instanceof TFile) throw new Error(fileNotFolder(folderPath, current));\n    if (existing) {\n      canonical = existing.path;\n      continue;\n    }",
+    "new": "    if (app.vault.getAbstractFileByPath(current) instanceof TFile) throw new Error(fileNotFolder(folderPath, current));\n    if (app.vault.getAbstractFileByPath(current)) {\n      canonical = current;\n      continue;\n    }"
+  },
+  {
+    "id": "P4-a08-m33-export-cut",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an artifact export over the wrapper budget is cut mid-JSON while its count says it is complete (A08-M33).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "    ARTIFACT_TOOL_NAME,\n    MAX_EXPORT_LIMIT + 2_000,\n  );",
+    "new": "    ARTIFACT_TOOL_NAME,\n  );"
+  },
+  {
+    "id": "P4-a08-m36-rename-ondisk",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "rename precheck misses a destination that exists only on disk (A08-M36).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    if (typeof app.vault.adapter?.exists === \"function\" && (await app.vault.adapter.exists(newPath))) {\n      throw new Error(`Something already exists at ${newPath}.`);\n    }\n",
+    "new": ""
+  },
+  {
+    "id": "P4-a08-m37-content-extensions",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "content search silently skips non-listed extensions and says No matches without naming the extensions it covers (A08-M37).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "\\n\\n[Content search covers only: ${CONTENT_SEARCH_EXTENSIONS}]",
+    "new": ""
+  },
+  {
+    "id": "P4-a08-m38-search-cap",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "artifact search stops at the match cap without saying that more matches exist (A08-M38).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "  const matches = findMatches(read.text, query, maxMatches + 1);\n  const truncated = matches.length > maxMatches;\n  const shown = matches.slice(0, maxMatches);",
+    "new": "  const matches = findMatches(read.text, query, maxMatches);\n  const truncated = false;\n  const shown = matches;"
+  },
+  {
+    "id": "P4-a05-m21-bad-path-card",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an Ask-gated read or import_document call with a path outside the vault shows an approval card before failing (A05-M21).",
+    "path": "src/vault/path.ts",
+    "old": "  read: [\"path\"],\n  write: [\"path\"],\n  edit: [\"path\"],\n  delete: [\"path\"],\n  rename: [\"path\", \"newPath\"],\n  set_properties: [\"path\"],\n  vault_inspect: [\"path\"],\n  import_document: [\"path\"],\n  download_file: [\"path\"],",
+    "new": "  write: [\"path\"],\n  edit: [\"path\"],\n  delete: [\"path\"],\n  rename: [\"path\", \"newPath\"],\n  set_properties: [\"path\"],\n  download_file: [\"path\"],"
+  },
+  {
+    "id": "P4-a08-m12-concurrent-prune",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "two concurrent prunes that remove the same stale artifact fail a completed write (A08-M12).",
+    "path": "src/artifacts/tool-artifact-store.ts",
+    "old": "    try {\n      await this.adapter.remove(path);\n    } catch (error) {\n      // A peer store's prune can remove the same file between the check and\n      // the remove (A08-M12). Rethrow only when the file is still there.\n      if (await this.adapter.exists(path)) throw error;\n    }",
+    "new": "    await this.adapter.remove(path);"
   },
   {
     "id": "P3-bare-at-sent",
