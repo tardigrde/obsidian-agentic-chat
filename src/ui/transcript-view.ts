@@ -85,7 +85,7 @@ export class TranscriptView {
   // message), shown as the per-answer meta. A live run also times itself.
   private turnUsage: Usage | null = null;
   // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
-  private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string } | null = null;
+  private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string; messageId?: number } | null = null;
   private runStartedAt: number | null = null;
   /** Set while a redraw rebuilds the turn in flight: its activity keeps the turn's clock. */
   private turnClock: number | undefined;
@@ -461,7 +461,7 @@ export class TranscriptView {
     if (reasoning) bubble.appendReasoning(reasoning);
     // The live order: the message's text, then its tool calls. A call after
     // text opens the next segment, below that text (U4 #1).
-    this.applyAssistantMessage(bubble, message, { canRetry: isLast });
+    this.applyAssistantMessage(bubble, message, { canRetry: isLast, messageId: isLast ? retryMessageId : undefined });
     let current = bubble;
     for (const call of toolCalls(message)) {
       current.startStep(call.id, call.name, JSON.stringify(call.arguments ?? {}));
@@ -487,7 +487,7 @@ export class TranscriptView {
   private applyAssistantMessage(
     bubble: AssistantBubble,
     message: AgentMessage,
-    options: { canRetry: boolean; live?: boolean },
+    options: { canRetry: boolean; live?: boolean; messageId?: number },
   ): void {
     const usage = assistantUsage(message);
     if (usage) {
@@ -498,7 +498,7 @@ export class TranscriptView {
     const { lead: text, after } = textAroundToolCalls(message);
     // Copy gives the whole message, in writing order, not only the last fragment's bubble.
     const copyText = [text, ...after.values()].filter((part) => part.trim().length > 0).join("\n\n");
-    this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false, copyText } : null;
+    this.textAfter = after.size > 0 ? { texts: after, canRetry: options.canRetry, live: options.live ?? false, copyText, messageId: options.messageId } : null;
     if (text) {
       void bubble.finalizeText(text, this.host.app, this.host.component, { allowRemoteImages: this.host.isWebEnabled?.() === true });
       if (!this.textAfter) this.showTurnActions(bubble, {...options, copyText});
@@ -511,7 +511,6 @@ export class TranscriptView {
       bubble.showError(errorMessage, { canRetry: options.canRetry });
     }
   }
-
   private showTurnActions(bubble: AssistantBubble, options: { canRetry: boolean; live?: boolean; copyText?: string }): void {
     const elapsedMs = options.live && this.runStartedAt !== null ? performance.now() - this.runStartedAt : undefined;
     bubble.showActions({ canRetry: options.canRetry, meta: formatTurnMeta({ usage: this.turnUsage, elapsedMs }), copyText: options.copyText });
@@ -530,6 +529,7 @@ export class TranscriptView {
     if (pending.texts.size === 0) this.textAfter = null;
     const bubble = this.newBubble();
     if (earlier) bubble.continues(earlier);
+    bubble.bindRetryMessage(pending.messageId);
     void bubble.finalizeText(text, this.host.app, this.host.component, { allowRemoteImages: this.host.isWebEnabled?.() === true });
     if (!this.textAfter) this.showTurnActions(bubble, pending);
     return bubble;
@@ -592,7 +592,7 @@ export class TranscriptView {
     if (!bubble) return;
     this.waitingBubble = null; // this message is over: the next one gets its own bubble
     bubble.bindRetryMessage(messageId); // Retry stays on this message, not the last prompt (CH-140-1)
-    this.applyAssistantMessage(bubble, message, { canRetry: true, live: true });
+    this.applyAssistantMessage(bubble, message, { canRetry: true, live: true, messageId });
   }
 
   private newBubble(): AssistantBubble {

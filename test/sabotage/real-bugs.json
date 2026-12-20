@@ -3020,8 +3020,8 @@
     "fix": "e0d3ae9b (#750)",
     "bug": "/sessions clear counts hidden empty session files (A03-M33).",
     "path": "src/agent/session-actions.ts",
-    "old": "        return sessions\n          .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n          .map((session) => session.path);",
-    "new": "        return sessions.map((session) => session.path);"
+    "old": "        return {\n          deleted: sessions.map((session) => session.path),\n          visible: sessions\n            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n            .map((session) => session.path),\n        };",
+    "new": "        return {\n          deleted: sessions\n            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n            .map((session) => session.path),\n          visible: sessions\n            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)\n            .map((session) => session.path),\n        };"
   },
   {
     "id": "P1-empty-agent-picker",
@@ -3031,5 +3031,23 @@
     "path": "src/ui/slash/agents.ts",
     "old": "      [\"(none)\", \"No subagents are loaded yet. The built-in Explorer loads with the plugin; wait a moment and open /agent again.\"],",
     "new": "      [\"(none)\", \"Enable built-in subagents or set a subagents folder in settings.\"],"
+  },
+  {
+    "id": "P1-textafter-retry-binding",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "a live text-after-tool bubble is not bound to its message id, so Ask again on an older split answer re-sends the latest prompt.",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    bubble.bindRetryMessage(pending.messageId);\n    void bubble.finalizeText(text, this.host.app, this.host.component",
+    "new": "    void bubble.finalizeText(text, this.host.app, this.host.component"
+  },
+  {
+    "id": "P1-clear-releases-empty-tabs",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "clearSessions returns only visible paths, so a background tab on a deleted empty session is not released.",
+    "path": "src/agent/session-actions.ts",
+    "old": "          deleted: sessions.map((session) => session.path),\n          visible: sessions",
+    "new": "          deleted: sessions.filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined).map((session) => session.path),\n          visible: sessions"
   }
 ]

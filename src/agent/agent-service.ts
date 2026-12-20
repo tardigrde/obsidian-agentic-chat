@@ -807,7 +807,7 @@ export class AgentService {
     return this.sessionActions.deleteSession(path);
   }
 
-  async clearSessions(): Promise<string[]> {
+  async clearSessions(): Promise<{ deleted: string[]; visible: string[] }> {
     return this.sessionActions.clearSessions();
   }
 

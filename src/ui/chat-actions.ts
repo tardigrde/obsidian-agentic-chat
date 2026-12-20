@@ -144,17 +144,17 @@ export class ChatActions {
    */
   async clearAllSessions(): Promise<number> {
     this.deps.clearQueuedPrompt();
-    let deleted: string[];
+    let cleared: { deleted: string[]; visible: string[] };
     try {
-      deleted = await this.deps.service().clearSessions();
+      cleared = await this.deps.service().clearSessions();
     } catch (error) {
       this.deps.renderErrorMessage(errorMessage(error));
       return -1;
     }
     // The clear deleted files that background tabs may have open, or were
     // loading while it ran. Each of those tabs starts a fresh session.
-    await this.releaseInBackgroundTabs(new Set(deleted));
-    return deleted.length;
+    await this.releaseInBackgroundTabs(new Set(cleared.deleted));
+    return cleared.visible.length;
   }
 
   /**

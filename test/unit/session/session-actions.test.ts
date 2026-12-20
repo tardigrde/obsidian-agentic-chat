@@ -555,7 +555,7 @@ describe("AgentSessionActions", () => {
     sessions.seed("sessions/real.jsonl", [userMessage("hi")]);
     const { actions } = makeActions({ sessions });
 
-    await expect(actions.clearSessions()).resolves.toEqual(["sessions/real.jsonl"]);
+    await expect(actions.clearSessions()).resolves.toEqual({ deleted: ["sessions/empty.jsonl", "sessions/real.jsonl"], visible: ["sessions/real.jsonl"] });
     expect(sessions.deleted).toEqual(expect.arrayContaining(["sessions/empty.jsonl", "sessions/real.jsonl"]));
   });
 
@@ -566,7 +566,7 @@ describe("AgentSessionActions", () => {
     await sessions.load("sessions/active.jsonl");
     const { actions, events } = makeActions({ sessions });
 
-    await expect(actions.clearSessions()).resolves.toEqual(["sessions/active.jsonl", "sessions/old.jsonl"]);
+    await expect(actions.clearSessions()).resolves.toEqual({ deleted: ["sessions/active.jsonl", "sessions/old.jsonl"], visible: ["sessions/active.jsonl", "sessions/old.jsonl"] });
 
     expect(sessions.deleted).toEqual(["sessions/active.jsonl", "sessions/old.jsonl"]);
     expect(sessions.created).toBe(1);
@@ -576,7 +576,7 @@ describe("AgentSessionActions", () => {
   it("notifies without creating a replacement when there are no sessions to clear", async () => {
     const { actions, sessions, events } = makeActions();
 
-    await expect(actions.clearSessions()).resolves.toEqual([]);
+    await expect(actions.clearSessions()).resolves.toEqual({ deleted: [], visible: [] });
 
     expect(sessions.created).toBe(0);
     expect(events).toEqual(["notify"]);
@@ -760,7 +760,7 @@ function backgroundTab(sessions: GatedSessionRuntime) {
 }
 
 function chatActionsWith(options: {
-  activeClear: () => Promise<unknown>;
+  activeClear: () => Promise<{ deleted: string[]; visible: string[] }>;
   background: ReturnType<typeof backgroundTab>["tab"];
   errors: string[];
 }): ChatActions {
@@ -794,7 +794,10 @@ describe("clear all sessions with a background tab", () => {
       activeClear: async () => {
         open();
         await loading;
-        return ["sessions/active.jsonl", "sessions/y.jsonl", "sessions/x.jsonl"];
+        return {
+          deleted: ["sessions/active.jsonl", "sessions/y.jsonl", "sessions/x.jsonl"],
+          visible: ["sessions/active.jsonl", "sessions/y.jsonl", "sessions/x.jsonl"],
+        };
       },
       background: tab,
       errors,
@@ -804,6 +807,27 @@ describe("clear all sessions with a background tab", () => {
 
     expect(errors).toEqual([]);
     expect(sessions.activePath).toMatch(/^sessions\/new-/);
+  });
+
+  it("releases a background tab on an empty deleted session (review of #750)", async () => {
+    const sessions = new GatedSessionRuntime();
+    sessions.seed("sessions/active.jsonl", [userMessage("active")]);
+    sessions.seed("sessions/empty.jsonl", []);
+    await sessions.load("sessions/active.jsonl");
+    const { tab } = backgroundTab(sessions);
+    await tab.service.loadSession("sessions/empty.jsonl");
+    expect(tab.service.getSessionInfo()?.path).toBe("sessions/empty.jsonl");
+    const errors: string[] = [];
+    const actions = chatActionsWith({
+      activeClear: async () => ({ deleted: ["sessions/active.jsonl", "sessions/empty.jsonl"], visible: ["sessions/active.jsonl"] }),
+      background: tab,
+      errors,
+    });
+
+    await actions.clearAllSessions();
+
+    expect(errors).toEqual([]);
+    expect(tab.service.getSessionInfo()?.path).not.toBe("sessions/empty.jsonl");
   });
 
   it("never recovers a background tab onto the recent session, which another tab may have open", async () => {
@@ -816,7 +840,7 @@ describe("clear all sessions with a background tab", () => {
     const { actions: bgActions, tab } = backgroundTab(sessions);
     const errors: string[] = [];
     const actions = chatActionsWith({
-      activeClear: async () => ["sessions/active.jsonl", "sessions/x.jsonl"],
+      activeClear: async () => ({ deleted: ["sessions/active.jsonl", "sessions/x.jsonl"], visible: ["sessions/active.jsonl", "sessions/x.jsonl"] }),
       background: tab,
       errors,
     });

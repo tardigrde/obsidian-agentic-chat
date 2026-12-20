@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App, Component } from "obsidian";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { composeContext } from "../../src/agent/prompt-context";
-import { replayErrorTurn, replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
+import { replayErrorTurn, replayMixedTurn, replayTextTurn, replayToolCallTurn } from "../../src/agent/replay-stream";
 import { SubagentRegistry } from "../../src/tools/subagent-tool";
 import { stepRowParts } from "../../src/ui/activity-summary";
 import { formatCallBody } from "../../src/ui/format";
@@ -53,6 +53,33 @@ describe("a live error's Retry", () => {
     expect(ui.calls()).toBe(2);
 
     ui.$<HTMLButtonElement>(".agentic-chat-error-retry")?.click();
+    await settle(30);
+    expect(ui.calls()).toBe(2);
+  });
+});
+
+describe("Ask again on a text-after-tool bubble", () => {
+  it("keeps an older split answer inert instead of re-sending the latest prompt", async () => {
+    ui = await mountChatView({
+      turns: [
+        replayMixedTurn([
+          { text: "Reading:" },
+          { id: "r1", name: "read", args: { path: "Notes/a.md" } },
+          { text: "Split after call" },
+        ]),
+        replayTextTurn("Later answer"),
+      ],
+    });
+    await ui.send("first prompt");
+    await ui.idle();
+    await settle(30);
+    expect(ui.calls()).toBe(2);
+    const bubble = [...ui.root.querySelectorAll(".agentic-chat-assistant")].find((el) =>
+      (el.textContent ?? "").includes("Split after call"),
+    );
+    const button = bubble?.querySelector<HTMLButtonElement>('[aria-label="Ask again"]');
+    expect(button).not.toBeNull();
+    button?.click();
     await settle(30);
     expect(ui.calls()).toBe(2);
   });

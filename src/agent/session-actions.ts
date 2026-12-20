@@ -238,13 +238,13 @@ export class AgentSessionActions {
     });
   }
 
-  /** Delete every session file. Resolves with the deleted paths. */
-  async clearSessions(): Promise<string[]> {
+  /** Delete every session file. Resolves with the deleted paths and the visible ones. */
+  async clearSessions(): Promise<{ deleted: string[]; visible: string[] }> {
     return this.sessionSwaps.enqueue(async (setPhase) => {
       const sessions = await this.options.sessions.list();
       if (sessions.length === 0) {
         this.options.notifyChange();
-        return [];
+        return { deleted: [], visible: [] };
       }
       const previousPath = this.options.sessions.activePath;
       await this.options.activation.prepareResources();
@@ -258,9 +258,13 @@ export class AgentSessionActions {
         setPhase("activating");
         await this.activateSession(messages);
         // The history list hides empty files; the count names only visible conversations (A03-M33).
-        return sessions
-          .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)
-          .map((session) => session.path);
+        // Background tabs still release every deleted file, empty ones included.
+        return {
+          deleted: sessions.map((session) => session.path),
+          visible: sessions
+            .filter((session) => session.messageCount > 0 || session.unreadable || session.newerVersion !== undefined)
+            .map((session) => session.path),
+        };
       } catch (error) {
         if (await this.recoverLiveSession(previousPath, setPhase)) {
           throw new Error("Could not clear sessions; a session is still open.", { cause: error });
