@@ -56,6 +56,16 @@ describe("MCP proxy fetcher", () => {
     expect(shouldProxyMcpRequest("https://keep.example.com/mcp", proxy, "  , other.test ")).toBe(true);
   });
 
+  it("matches no_proxy wildcard/domain patterns with a port and IPv6 bracket forms", () => {
+    const proxy = "http://192.0.2.10:3128/";
+    expect(shouldProxyMcpRequest("https://api.example.com/mcp", proxy, "*.example.com:443")).toBe(false);
+    expect(shouldProxyMcpRequest("https://api.example.com/mcp", proxy, "*.example.com:8443")).toBe(true);
+    expect(shouldProxyMcpRequest("https://api.example.com/mcp", proxy, ".example.com:443")).toBe(false);
+    expect(shouldProxyMcpRequest("https://[::1]:8443/mcp", proxy, "[::1]:8443")).toBe(false);
+    expect(shouldProxyMcpRequest("https://[::1]:8443/mcp", proxy, "::1")).toBe(false);
+    expect(shouldProxyMcpRequest("https://[::1]/mcp", proxy, "[::1]:8443")).toBe(true);
+  });
+
   it("decodes chunked proxy responses by byte length before UTF-8 text decoding", () => {
     const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { text: "árvíztűrő tükörfúrógép" } }));
     const raw = Buffer.concat([
