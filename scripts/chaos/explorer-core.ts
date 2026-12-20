@@ -44,6 +44,10 @@ export type WindowObservation = {
   elements: UiElement[];
   /** Elements that matched but did not fit the per-window limit. */
   hidden: number;
+  /** MCP server row status text (summary and last test result). */
+  mcpRows?: string[];
+  /** Inline settings notes and validation hints. */
+  settingsNotes?: string[];
 };
 
 export type ChatState = {
@@ -430,6 +434,8 @@ export function formatObservation(observation: Observation): string {
         .join(" ");
       lines.push(`  ${element.ref} ${element.role} "${clip(element.label, 90)}"${flags ? ` ${flags}` : ""}`);
     }
+    if (window.mcpRows && window.mcpRows.length > 0) lines.push(`  mcp rows: ${window.mcpRows.map((row) => `"${clip(row, 160)}"`).join(", ")}`);
+    if (window.settingsNotes && window.settingsNotes.length > 0) lines.push(`  settings notes: ${window.settingsNotes.map((note) => `"${clip(note, 160)}"`).join(", ")}`);
     if (window.hidden > 0) lines.push(`  (+${window.hidden} more elements not shown; scroll or close overlays)`);
   }
   return lines.join("\n");

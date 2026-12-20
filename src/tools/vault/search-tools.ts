@@ -66,6 +66,7 @@ export async function searchVault(
 }
 
 const MAX_SEARCH_CAP = 1000;
+const CONTENT_SEARCH_EXTENSIONS = [...TEXT_EXTENSIONS].sort((left, right) => left.localeCompare(right)).map((extension) => `.${extension}`).join(", ");
 
 /** One cap rule for both search kinds: undefined is 100, NaN is 0, else clamped to [0, 1000]. */
 function normalizeSearchCap(value: number | undefined): number {
@@ -208,7 +209,7 @@ function formatSearchResults(options: {
           : `Content matches (${options.contentResults.matches.length}, all shown):`,
         `${formatGrepMatches(options.contentResults.matches, options.contentResults.truncated)}${
           options.contentResults.skipped > 0 ? `\n\n[Skipped ${options.contentResults.skipped} unreadable file(s).]` : ""
-        }`,
+        }\n\n[Content search covers only: ${CONTENT_SEARCH_EXTENSIONS}]`,
       ].join("\n"),
     );
   }

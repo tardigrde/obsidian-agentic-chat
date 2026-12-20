@@ -24,14 +24,15 @@ const REGEX_SPECIAL_CHARS = /[.*+?^${}()|[\]\\]/g;
  * files because the flag was ignored for file names).
  */
 export function matchesFindPattern(path: string, pattern: string, options: Pick<GrepOptions, "regex" | "caseSensitive"> = {}): boolean {
-  const normalizedPattern = pattern.trim();
+  const normalizedPattern = pattern.trim().normalize("NFC");
   if (!normalizedPattern) return true;
-  if (options.regex) return createLineMatcher(normalizedPattern, options)(path);
+  const target = path.normalize("NFC");
+  if (options.regex) return createLineMatcher(normalizedPattern, options)(target);
   if (hasGlobCharacters(normalizedPattern)) {
-    return globToRegExp(normalizedPattern, options.caseSensitive === true).test(path);
+    return globToRegExp(normalizedPattern, options.caseSensitive === true).test(target);
   }
-  if (options.caseSensitive) return path.includes(normalizedPattern);
-  return path.toLowerCase().includes(normalizedPattern.toLowerCase());
+  if (options.caseSensitive) return target.includes(normalizedPattern);
+  return target.toLowerCase().includes(normalizedPattern.toLowerCase());
 }
 
 /** Compile the pattern once, so an invalid regex fails even when no file is searched. */
@@ -202,9 +203,10 @@ function createLineMatcher(pattern: string, options: GrepOptions): (line: string
     if (unsafeRegexPattern(pattern)) return () => false;
     return (line) => regex.test(line);
   }
-  const needle = options.caseSensitive ? pattern : pattern.toLowerCase();
+  const needle = (options.caseSensitive ? pattern : pattern.toLowerCase()).normalize("NFC");
   return (line) => {
-    const haystack = options.caseSensitive ? line : line.toLowerCase();
+    const normalized = line.normalize("NFC");
+    const haystack = options.caseSensitive ? normalized : normalized.toLowerCase();
     return haystack.includes(needle);
   };
 }

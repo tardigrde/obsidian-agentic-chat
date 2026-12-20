@@ -54,11 +54,26 @@ export function shortProviderError(message: string): string {
  */
 export function providerErrorHint(message: string): string | undefined {
   const head = message.slice(0, 160);
-  const status = Number(/(?:^|\(|\bstatus(?: code)?:?\s*|\bHTTP(?:\/[\d.]+)?\s+)([45]\d{2})\b/i.exec(head)?.[1]);
+  // A status counts only where providers put one: start, a parenthesised status, "status 401", "HTTP 503", or "Error 401" (PR745-N9, PR746-N2).
+  const patterns = [
+    /^\s*(?:error\s+)?([45]\d{2})\b/i,
+    /\(([45]\d{2})\)/,
+    /\bstatus(?:\s+code)?:?\s*([45]\d{2})\b/i,
+    /\bHTTP(?:\/[\d.]+)?\s+([45]\d{2})\b/i,
+    /\berror(?:\s+code)?:?\s*([45]\d{2})\b/i,
+  ];
+  let status: number | undefined;
+  for (const pattern of patterns) {
+    const match = pattern.exec(head);
+    if (match) {
+      status = Number(match[1]);
+      break;
+    }
+  }
   if (status === 401 || status === 403) return "Check the API key and the model access in Settings → Models.";
   if (status === 404) return "Check the model name and the base URL in Settings → Models.";
   if (status === 429) return "The provider limits requests or credit. Wait a moment, then retry.";
-  if (status >= 500) return "The provider has a problem. Retry, or try again later.";
+  if (status !== undefined && status >= 500) return "The provider has a problem. Retry, or try again later.";
   if (/(?:^connection error)|network request failed|ENOTFOUND|ECONNREFUSED/i.test(message)) {
     return "Check the network connection and the base URL in Settings → Models.";
   }

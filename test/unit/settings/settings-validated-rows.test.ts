@@ -19,12 +19,13 @@ function mount(items: unknown[], name: string) {
   const note = { text: "", setText(value: string) { this.text = value; } };
   const listeners: Record<string, () => void> = {};
   let onChange: ((value: string) => unknown) | undefined;
+  const attrs: Record<string, string> = {};
   const input = {
     value: "",
     rows: 0,
     addEventListener: (event: string, fn: () => void) => { listeners[event] = fn; },
     addClass: () => undefined,
-    setAttribute: () => undefined,
+    setAttribute: (name: string, value: string) => { attrs[name] = value; },
     removeAttribute: () => undefined,
   };
   const text = {
@@ -46,6 +47,7 @@ function mount(items: unknown[], name: string) {
   return {
     note,
     input,
+    attrs,
     type: (value: string) => {
       input.value = value;
       listeners.input?.();
@@ -134,6 +136,13 @@ describe("typed values that cannot be used are rejected with a note (not healed 
     row.type(`${"a".repeat(201)}/`);
     expect(row.note.text).toContain("the limit is 200");
     expect(settings.ignoredGlobs).toBe("Private/");
+  });
+
+  it("A12-M26: code-like fields turn off phone autocapitalize, autocorrect and spellcheck", () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    const { host } = hostFor(settings);
+    const row = mount(ignoredFileDefinitions(settings, host), "Ignored paths");
+    expect(row.attrs).toMatchObject({ autocapitalize: "off", autocorrect: "off", spellcheck: "false" });
   });
 
   it("Ignored paths keeps its 6-line field (1.0.2 had it; a 2-line box is hard to edit on a phone)", () => {

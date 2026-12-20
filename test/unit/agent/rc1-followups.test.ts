@@ -86,6 +86,11 @@ describe("/doctor partial plugins", () => {
 });
 
 describe("provider error hint spellings", () => {
+  it("PR746-N2: ignores a non-status number in parentheses and reads Error 401", () => {
+    expect(providerErrorHint("Read (404 lines) from the note")).toBeUndefined();
+    expect(providerErrorHint("Error 401: Unauthorized")).toMatch(/API key/);
+  });
+
   it("PR745-N9: reads the status in the common spellings", () => {
     expect(providerErrorHint("openai-compatible API error (401) Unauthorized")).toMatch(/API key/);
     expect(providerErrorHint("Request failed with status 429")).toMatch(/Wait/);

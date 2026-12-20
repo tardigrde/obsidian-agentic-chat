@@ -276,3 +276,42 @@ describe("two stores over one folder (one per chat tab)", () => {
     expect((await tabB.listArtifacts()).map((artifact) => artifact.label).sort()).toEqual(["a1", "b1", "b2"]);
   });
 });
+
+describe("artifact prune races and byte-limit protection", () => {
+  it("A09-M5: keeps the artifact it just returned when referenced artifacts fill the byte limit", async () => {
+    const adapter = new MemoryAdapter();
+    const dir = ".obsidian/plugins/agentic-chat/artifacts";
+    let now = Date.UTC(2026, 0, 1);
+    const referencedIds = new Set<string>();
+    const store = new ToolArtifactStore(adapter.asDataAdapter(), dir, {
+      maxArtifactAgeMs: 60_000,
+      maxArtifactCount: 10,
+      maxTotalArtifactBytes: 10,
+      referencedArtifactIds: async () => referencedIds,
+      now: () => now,
+    });
+
+    const referenced = await store.writeArtifact({ label: "ref", sourceToolName: "t", text: "0123456789" });
+    referencedIds.add(referenced.id);
+    now += 1_000;
+    const fresh = await store.writeArtifact({ label: "fresh", sourceToolName: "t", text: "new!" });
+
+    await expect(store.readArtifact(fresh.id)).resolves.toMatchObject({ text: "new!" });
+    await expect(store.readArtifact(referenced.id)).resolves.toMatchObject({ text: "0123456789" });
+  });
+
+  it("A08-M12: two concurrent prunes of the same stale artifact both resolve", async () => {
+    const adapter = new MemoryAdapter();
+    const dir = ".obsidian/plugins/agentic-chat/artifacts";
+    let now = Date.UTC(2026, 0, 1);
+    const writer = new ToolArtifactStore(adapter.asDataAdapter(), dir, { now: () => now });
+    const old = await writer.writeArtifact({ label: "old", sourceToolName: "t", text: "old" });
+    now += 1_000;
+    const options = { maxArtifactAgeMs: 1, maxArtifactCount: 0, now: () => now };
+    const first = new ToolArtifactStore(adapter.asDataAdapter(), dir, options);
+    const second = new ToolArtifactStore(adapter.asDataAdapter(), dir, options);
+
+    await expect(Promise.all([first.pruneArtifacts(), second.pruneArtifacts()])).resolves.toBeDefined();
+    await expect(writer.readArtifact(old.id)).rejects.toThrow(/Not found/);
+  });
+});

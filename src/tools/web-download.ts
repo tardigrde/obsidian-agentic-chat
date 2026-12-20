@@ -2,7 +2,7 @@ import { pluginsFolderHit } from "../vault/path";
 import type { App } from "obsidian";
 import { Type } from "typebox";
 import { findVaultEntry } from "../vault/path-lookup";
-import { ensureVaultParentFolder, parentFileInTheWay } from "../vault/storage";
+import { ensureVaultParentFolder, parentFileInTheWay, pathUnderParent } from "../vault/storage";
 import { refusal, type PrecheckableTool } from "./precheck";
 import type { IgnoreMatcher } from "../vault/ignore";
 import { normalizeVisibleVaultPath } from "./vault/shared";
@@ -108,9 +108,10 @@ export function createWebDownloadTool(config: WebDownloadConfig): PrecheckableTo
       // Checked again: the request took time, and a sync client may have created it meanwhile.
       await assertFree(config.app, path);
       throwIfAborted(signal);
-      await ensureVaultParentFolder(config.app, path);
+      const parent = await ensureVaultParentFolder(config.app, path);
+      const targetPath = pathUnderParent(parent, path);
       throwIfAborted(signal);
-      await config.app.vault.createBinary(path, response.bytes);
+      await config.app.vault.createBinary(targetPath, response.bytes);
       const hint = /\.(pdf|epub|docx|pptx|xlsx)$/i.test(path) ? ` Use import_document on "${path}" to read it.` : "";
       // The server controls the Content-Type text; echo only a plain media type.
       const shownType = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(contentType) ? contentType : "unknown type";
