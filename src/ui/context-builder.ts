@@ -117,14 +117,18 @@ async function loadAttachmentSection(options: PromptContextOptions, entry: strin
 
 /** Resolve a note path that may itself contain # or ^ plus a trailing heading/block ref (PR746-N8). */
 function resolveAttachmentRef(options: PromptContextOptions, entry: string): VaultAttachmentRef {
-  for (let index = 1; index < entry.length; index += 1) {
+  for (let index = entry.length - 1; index >= 1; index -= 1) {
     const delimiter = entry[index];
     if (delimiter !== "#" && delimiter !== "^") continue;
     const prefix = entry.slice(0, index);
-    if (!findVaultFile(options.app, prefix)) continue;
-    return { path: prefix, fragment: parseAttachmentFragment(entry.slice(index)) };
+    const file = findVaultFile(options.app, prefix);
+    if (!file) continue;
+    const fragment = parseAttachmentFragment(entry.slice(index));
+    if (fragment) return { path: file.path, fragment };
   }
-  return parseVaultAttachmentRef(entry);
+  const ref = parseVaultAttachmentRef(entry);
+  const file = findVaultFile(options.app, ref.path);
+  return file ? { ...ref, path: file.path } : ref;
 }
 
 /** The pointer for the active note: its path, the selection, and the other open notes. */

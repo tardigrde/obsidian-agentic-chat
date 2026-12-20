@@ -216,6 +216,35 @@ describe("A06-M8: automatic compaction backs off", () => {
     expect(h.notices).toHaveLength(1);
     expect(h.notices[0]).toMatch(/Auto-compaction failed/);
   });
+
+  it("does not back off or notify when the session changed during the commit", async () => {
+    let calls = 0;
+    const notices: string[] = [];
+    const messages = [user("first ".repeat(3000)), assistant("ok")];
+    const compaction = new AgentConversationCompaction({
+      getAgent: () => ({ state: { messages, model: { contextWindow: 10_000 }, thinkingLevel: "off" } }) as never,
+      getSettings: settings,
+      session: { getSessionToken: () => 7, getBinding: () => ({}) as never },
+      runtime: {
+        compact: async () => null,
+        compactWithResult: async () => ({ status: "skipped", reason: "no_plan", message: "" }) as never,
+        compactFor: async () => {
+          calls += 1;
+          throw new Error("Session changed before the compaction could start.");
+        },
+      },
+      audit: { record: async () => undefined },
+      getOverheadTokens: () => 0,
+      setError: () => undefined,
+      notify: (message) => notices.push(message),
+    });
+
+    await compaction.runAutomatic();
+    await compaction.runAutomatic();
+
+    expect(calls).toBe(2);
+    expect(notices).toEqual([]);
+  });
 });
 
 describe("A06-M15: compaction timeout keeps retries", () => {

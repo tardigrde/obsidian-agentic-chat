@@ -36,11 +36,11 @@ describe("tab header rules", () => {
     expect(mostUrgentStatus([null, null])).toBeNull();
   });
 
-  it("fits tabs in order, always keeps the active one, and reserves the overflow button", () => {
-    expect(fitTabs([40, 40, 40], 200, 0, 50)).toEqual(new Set([0, 1, 2]));
-    expect(fitTabs([0, 0, 0, 0, 0], 0, 3, 50)).toEqual(new Set([0, 1, 2, 3, 4]));
-    // 5 tabs of 60px in 200px with a 50px reserve: 150px holds two tabs, the active one first.
-    expect(fitTabs([60, 60, 60, 60, 60], 200, 4, 50)).toEqual(new Set([4, 0]));
-    expect(fitTabs([60, 60, 60, 60, 60], 200, 0, 50)).toEqual(new Set([0, 1]));
+  it("fits tabs in order, always keeps the active one, and uses the strip width as is", () => {
+    expect(fitTabs([40, 40, 40], 200, 0)).toEqual(new Set([0, 1, 2]));
+    expect(fitTabs([0, 0, 0, 0, 0], 0, 3)).toEqual(new Set([0, 1, 2, 3, 4]));
+    // 5 tabs of 60px in 200px: the active tab first, then the first tabs that fit.
+    expect(fitTabs([60, 60, 60, 60, 60], 200, 4)).toEqual(new Set([4, 0, 1]));
+    expect(fitTabs([60, 60, 60, 60, 60], 200, 0)).toEqual(new Set([0, 1, 2]));
   });
 });

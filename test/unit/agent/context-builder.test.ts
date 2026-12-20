@@ -47,6 +47,35 @@ describe("buildPromptContext", () => {
     expect(context).not.toContain("could not be read");
   });
 
+  it("resolves a longer #-named file before a shorter prefix", async () => {
+    const fake = app();
+    await fake.vault.createFolder("rg2");
+    await fake.vault.create("rg2/n", "plain file");
+    await fake.vault.create("rg2/n#2.md", "# Top\n\nlonger body");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: ["rg2/n#2.md#Top"],
+      isPathIgnored: () => false,
+    });
+    expect(context).toContain("longer body");
+    expect(context).not.toContain("the heading was not found");
+  });
+
+  it("heals an NFD attachment path to the NFC file", async () => {
+    const fake = app();
+    await fake.vault.create("Café#x.md", "# Top\n\nnfd body");
+    const nfd = "Café#x.md#Top".normalize("NFD");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: [nfd],
+      isPathIgnored: () => false,
+    });
+    expect(context).toContain("nfd body");
+    expect(context).not.toContain("could not be read");
+  });
+
   it("A01-M28: a binary attachment is named by reference, never inlined as text", async () => {
     const fake = app();
     await fake.vault.create("Doc.pdf", "%PDF-1.4 binary garbage");

@@ -86,6 +86,7 @@ export class TabStrip {
     if (typeof ResizeObserver !== "undefined") {
       this.observer = new ResizeObserver(() => this.layout());
       this.observer.observe(el.header);
+      this.observer.observe(el.strip);
     }
   }
 
@@ -186,7 +187,7 @@ export class TabStrip {
 
   /** Roving focus: Left/Right/Home/End move and activate; Enter or Space activates. */
   private onTabKey(event: KeyboardEvent, index: number): void {
-    if (this.editingIndex === index || event.repeat) return;
+    if (this.editingIndex === index || (event.repeat && event.key === "Delete")) return;
     const last = this.tabs.length - 1;
     let next: number | null = null;
     if (event.key === "ArrowRight") next = index >= last ? 0 : index + 1;
@@ -314,7 +315,7 @@ export class TabStrip {
     const widths = tabEls.map((tabEl) => tabEl.getBoundingClientRect().width);
     const gap = Number.parseFloat(getComputedStyle(this.el.strip).columnGap) || 0;
     // The strip is flex:1 beside the sibling overflow button, so clientWidth already excludes it (A03-M31).
-    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, 0, gap);
+    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, gap);
     tabEls.forEach((tabEl, index) => tabEl.toggleClass("is-overflow", !visible.has(index)));
     const hidden = this.tabs.map((_, index) => index).filter((index) => !visible.has(index));
     this.renderOverflowButton(hidden);
