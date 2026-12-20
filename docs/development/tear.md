@@ -21,7 +21,7 @@ You need Bun 1.4.5 on PATH (`mise use bun@1.4.5`, or see bun.sh).
 | `approval` | no call runs without its policy, answer or grant; Stop ends the turn; `/undo` reverts only the latest change |
 | `session` | appends, rewrites, compaction, crash and a second instance keep side entries and the transcript |
 | `session-concurrent` | overlapping appends keep one chain |
-| `settings-store` | listeners see saves in order (one known gap is masked: notify before persist) |
+| `settings-store` | listeners see saves in order (one known gap is masked: notify before persist); at rest the last write holds what memory holds, also after an outside edit |
 | `steering` | every sent or steered text ends in exactly one place |
 
 ## Write a model

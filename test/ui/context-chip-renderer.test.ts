@@ -45,6 +45,22 @@ describe("context chip renderer", () => {
     expect(chips.some((chip) => chip.className.includes("is-scope"))).toBe(false);
   });
 
+  it("removes a chip from the keyboard: Enter and Space, with a label (A01-M35)", () => {
+    const parent = root();
+    const events: string[] = [];
+    renderContextChips(parent, { attachments: [`${FOLDER_PREFIX}Projects`] }, { removeAttachment: (entry) => events.push(typeof entry === "string" ? entry : entry.id) });
+
+    const [remove] = all(parent, "agentic-chat-chip-remove");
+    expect(remove.getAttribute("role")).toBe("button");
+    expect(remove.getAttribute("tabindex")).toBe("0");
+    expect(remove.getAttribute("aria-label")).toBe("Remove from context");
+    keydown(remove, "Tab");
+    expect(events).toEqual([]);
+    keydown(remove, "Enter");
+    keydown(remove, " ");
+    expect(events).toHaveLength(2);
+  });
+
   it("wires remove callbacks to the matching chip", () => {
     const parent = root();
     const events: string[] = [];

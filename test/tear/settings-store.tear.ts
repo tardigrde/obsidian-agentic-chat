@@ -16,13 +16,16 @@ import { SettingsStore } from "../../src/settings-store";
  * Run: npm run test:tear -- settings-store.
  */
 
-type Act = { op: "save"; value: string } | { op: "release" } | { op: "fail-next" };
+type Act = { op: "save"; value: string } | { op: "external"; value: string } | { op: "release" } | { op: "fail-next" };
 interface Reply {
   ok: boolean;
 }
 interface Snap {
   persisted: string[];
   observed: string[];
+  current: string;
+  /** The last step released every gate. */
+  atRest: boolean;
 }
 
 interface App {
@@ -32,6 +35,7 @@ interface App {
   releases: Array<() => void>;
   pending: Array<Promise<unknown>>;
   failNext: boolean;
+  atRest: boolean;
 }
 
 const markerOf = (settings: AgenticChatSettings): string =>
@@ -62,6 +66,7 @@ const settingsHost = host<App, Act, Reply, Snap>({
       releases: [],
       pending: [],
       failNext: false,
+      atRest: false,
     };
     const initial = structuredClone(DEFAULT_SETTINGS) as AgenticChatSettings;
     (initial as { marker?: string }).marker = "v0";
@@ -82,6 +87,7 @@ const settingsHost = host<App, Act, Reply, Snap>({
   },
 
   act(app, a) {
+    app.atRest = a.op === "release";
     if (a.op === "save") {
       const pending = app.store.update((settings) => {
         (settings as { marker?: string }).marker = a.value;
@@ -89,6 +95,13 @@ const settingsHost = host<App, Act, Reply, Snap>({
       });
       pending.catch(() => undefined);
       app.pending.push(pending);
+      return { ok: true };
+    }
+    if (a.op === "external") {
+      // Sync or a hand edit: data.json changed outside, the plugin swaps its live object without saving.
+      const next = structuredClone(DEFAULT_SETTINGS) as AgenticChatSettings;
+      (next as { marker?: string }).marker = a.value;
+      app.store.replace(next);
       return { ok: true };
     }
     if (a.op === "fail-next") {
@@ -99,7 +112,7 @@ const settingsHost = host<App, Act, Reply, Snap>({
   },
 
   observe(app) {
-    return { persisted: [...app.persisted], observed: [...app.observed] };
+    return { persisted: [...app.persisted], observed: [...app.observed], current: markerOf(app.store.settings), atRest: app.atRest };
   },
 
   close(app) {
@@ -109,6 +122,9 @@ const settingsHost = host<App, Act, Reply, Snap>({
 
 interface State {
   saves: number;
+  /** The newest change was a save (not an outside edit), and no write has failed. */
+  settledBySave: boolean;
+  failed: boolean;
 }
 
 export default test<Act, State, { settings: typeof settingsHost }>({
@@ -117,18 +133,24 @@ export default test<Act, State, { settings: typeof settingsHost }>({
   maxSteps: 10,
   hosts: { settings: settingsHost },
 
-  state: () => ({ saves: 0 }),
+  state: () => ({ saves: 0, settledBySave: false, failed: false }),
 
   choices(): Choice<Act>[] {
     return [
       generated("save", g.object({ op: "save", value: g.alphanumeric() }), 3),
       choice<Act>({ op: "release" }, 2),
+      generated("external", g.object({ op: "external", value: g.alphanumeric() }), 1),
       choice<Act>({ op: "fail-next" }),
     ];
   },
 
   act(w, a) {
-    if (a.op === "save") w.state.saves += 1;
+    if (a.op === "save") {
+      w.state.saves += 1;
+      w.state.settledBySave = true;
+    }
+    if (a.op === "external") w.state.settledBySave = false;
+    if (a.op === "fail-next") w.state.failed = true;
     w.hosts.settings.send(a);
   },
 
@@ -140,5 +162,9 @@ export default test<Act, State, { settings: typeof settingsHost }>({
       knownBug("settings-notify-ahead-of-persist");
     }
     expect(observed, "notify-matches-persisted").toEqual(persisted.slice(0, observed.length));
+    // At rest (every gate released), the last write holds what memory holds, unless an outside edit came last or a write failed.
+    if (w.state.settledBySave && !w.state.failed && w.snapshots.settings.atRest) {
+      expect(persisted.at(-1), "disk-matches-memory-at-rest").toEqual(w.snapshots.settings.current);
+    }
   },
 });
