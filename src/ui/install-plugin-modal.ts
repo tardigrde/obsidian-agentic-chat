@@ -220,8 +220,9 @@ export function noticeInstallResult(result: InstallResult): void {
     `${result.files} files`,
   ];
   const summary = parts.join(" · ");
-  if (result.warnings.some((warning) => warning.endsWith("Skill skipped."))) {
-    showErrorNotice(`${summary}\n\n${result.warnings.join("\n")}`);
+  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));
+  if (important.length > 0) {
+    showErrorNotice(`${summary}\n\n${important.join("\n")}`);
     return;
   }
   showNotice(`${summary}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
