@@ -296,6 +296,7 @@ describe("M17: queued message bounces off a report-started turn", () => {
       activeTab: () => tab,
       state: () => state,
       isLiveTab: () => true,
+      isRestoring: () => false,
       inputEl: () => input as unknown as HTMLTextAreaElement,
       statusEl: () => ({ setText: vi.fn() }) as unknown as HTMLElement,
       transcript: () => ({}),

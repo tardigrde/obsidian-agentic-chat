@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDroppedVaultPath } from "../../../src/ui/drag-drop";
+import { parseDroppedVaultPath, parseDroppedVaultPaths } from "../../../src/ui/drag-drop";
 
 describe("parseDroppedVaultPath", () => {
   it("extracts the file path from an obsidian://open URL for the same vault", () => {
@@ -43,5 +43,23 @@ describe("parseDroppedVaultPath", () => {
   it("uses the first entry when several files are dropped at once", () => {
     const multi = "obsidian://open?vault=MyVault&file=a.md\nobsidian://open?vault=MyVault&file=b.md";
     expect(parseDroppedVaultPath(multi, "MyVault")).toBe("a.md");
+  });
+});
+
+describe("parseDroppedVaultPaths", () => {
+  it("returns every path of a multi-file drag and skips lines that are not vault paths", () => {
+    const data = [
+      "obsidian://open?vault=MyVault&file=A.md",
+      "https://example.com/x",
+      "obsidian://open?vault=Other&file=B.md",
+      "Folder/C.md",
+      "",
+    ].join("\n");
+    expect(parseDroppedVaultPaths(data, "MyVault")).toEqual(["A.md", "Folder/C.md"]);
+  });
+
+  it("keeps the first-path result for a single-line drop", () => {
+    expect(parseDroppedVaultPaths("Folder/Note.md", "MyVault")).toEqual(["Folder/Note.md"]);
+    expect(parseDroppedVaultPaths("", "MyVault")).toEqual([]);
   });
 });

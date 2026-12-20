@@ -70,7 +70,10 @@ export interface McpServerDiagnostic {
     authorizationServer: string;
   };
   status: "ok" | "error" | "disabled";
+  /** Tools registered after the enabled/disabled filters. */
   toolCount: number;
+  /** Tools the server listed before the filters; 0 when disabled or failed. */
+  remoteToolCount: number;
   toolNames: string[];
   errorCategory?: McpDiagnosticErrorCategory;
   error?: string;
@@ -147,7 +150,7 @@ export async function createMcpToolsWithDiagnostics(
       if (!server.enabled) {
         return {
           tools: [],
-          diagnostic: { ...baseDiagnostic(server), status: "disabled", toolCount: 0, toolNames: [] },
+          diagnostic: { ...baseDiagnostic(server), status: "disabled", toolCount: 0, remoteToolCount: 0, toolNames: [] },
         };
       }
       return discoverServerTools(server, clients, options, signal);
@@ -206,6 +209,7 @@ async function discoverServerTools(
         ...baseDiagnostic(server),
         status: "ok",
         toolCount: tools.length,
+        remoteToolCount: remoteTools.length,
         toolNames: filtered.map((tool) => tool.name),
       },
     };
@@ -221,6 +225,7 @@ async function discoverServerTools(
         ...baseDiagnostic(server),
         status: "error",
         toolCount: 0,
+        remoteToolCount: 0,
         toolNames: [],
         errorCategory: categorizeMcpDiagnosticError(message, error),
         error: message,
@@ -231,7 +236,7 @@ async function discoverServerTools(
 
 function baseDiagnostic(
   server: McpServerSettings,
-): Omit<McpServerDiagnostic, "status" | "toolCount" | "toolNames" | "errorCategory" | "error"> {
+): Omit<McpServerDiagnostic, "status" | "toolCount" | "remoteToolCount" | "toolNames" | "errorCategory" | "error"> {
   return {
     serverId: server.id,
     serverName: server.name,

@@ -37,7 +37,10 @@ export function renderUserBubble(
   if (editIndex !== undefined) {
     el.addClass("is-editable");
     el.setAttribute("aria-label", "Click to edit and resend");
-    el.addEventListener("click", () => {
+    el.addEventListener("click", (event) => {
+      // A thumbnail without a vault path has no handler of its own; its click
+      // must not fall through to editing.
+      if ((event.target as Element | null)?.closest?.(".agentic-chat-user-images")) return;
       // Don't hijack a text selection inside this bubble (it's selectable for
       // copying); a selection elsewhere on the page shouldn't block editing.
       const selection = window.getSelection();

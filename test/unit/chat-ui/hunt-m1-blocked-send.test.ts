@@ -36,6 +36,7 @@ describe("M1 blocked send loses text typed during preparation", () => {
       activeTab: () => tab,
       state: () => tab.state,
       isLiveTab: () => true,
+      isRestoring: () => false,
       inputEl: () => input as unknown as HTMLTextAreaElement,
       statusEl: () => ({ setText: vi.fn() }) as unknown as HTMLElement,
       transcript: () => ({}),

@@ -175,6 +175,34 @@ describe("buildDoctorReport", () => {
     expect(report.sections.find((section) => section.title === "MCP")?.summary).toBe("0 ok, 1 failing");
   });
 
+  it("names the tool filter when an MCP server's tools are all hidden", () => {
+    const report = buildDoctorReport(
+      input({
+        diagnostics: diagnostics({
+          resources: {
+            ...diagnostics().resources,
+            mcpServers: [
+              {
+                serverId: "gh",
+                serverName: "gh",
+                url: "https://api.githubcopilot.com/mcp/",
+                status: "ok",
+                authType: "header",
+                approval: "ask",
+                checkedAt: "2026-11-21T11:00:00Z",
+                toolCount: 0,
+                remoteToolCount: 2,
+                toolNames: [],
+              } as never,
+            ],
+          },
+        }),
+      }),
+    );
+    const problem = report.problems.find((entry) => entry.code === "mcp_no_tools");
+    expect(problem?.text).toBe('MCP server "gh" is connected but all 2 tools are hidden by your tool filter.');
+  });
+
   it("OWN-9: a leftover builtins folder shows one info line, not two", () => {
     const leftover = plugin("builtins", "ok", ["self-knowledge"]);
     const report = buildDoctorReport(
@@ -200,6 +228,14 @@ describe("buildDoctorReport", () => {
     expect(report.problems.filter((problem) => problem.code === "plugin_failed").map((problem) => problem.text)).toEqual([
       'Agent plugin "broken" did not load.',
     ]);
+  });
+
+  it("does not count a disabled failed plugin as loaded", () => {
+    const report = buildDoctorReport(
+      input({ plugins: [plugin("broken", "failed", []), { ...plugin("off", "failed", []), enabled: false }] }),
+    );
+    const plugins = report.sections.find((section) => section.title === "Plugins");
+    expect(plugins?.summary).toBe("0 loaded, 1 failed · 3 skills");
   });
 
   it("notes a vault skill that overrides a built-in, and folds names into sections with counts on top", () => {

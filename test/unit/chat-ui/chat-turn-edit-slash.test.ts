@@ -46,6 +46,7 @@ describe("ChatTurn edit-resend of a slash-led turn (M21)", () => {
       activeTab: () => tab,
       state: () => tab.state,
       isLiveTab: () => true,
+      isRestoring: () => false,
       inputEl: () => input as unknown as HTMLTextAreaElement,
       statusEl: () => ({ setText: vi.fn() }) as unknown as HTMLElement,
       transcript: () => ({}),

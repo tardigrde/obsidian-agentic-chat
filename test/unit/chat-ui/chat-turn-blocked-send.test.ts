@@ -38,6 +38,7 @@ describe("ChatTurn blocked send", () => {
       activeTab: () => tab,
       state: () => tab.state,
       isLiveTab: () => live,
+      isRestoring: () => false,
       inputEl: () => input as unknown as HTMLTextAreaElement,
       statusEl: () => ({ setText: vi.fn() }) as unknown as HTMLElement,
       transcript: () => ({}),

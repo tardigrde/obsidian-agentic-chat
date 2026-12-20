@@ -173,7 +173,11 @@ export function formatMcpDiagnosticSummary(servers: readonly McpServerDiagnostic
 }
 
 function formatMcpServerDiagnostic(server: McpServerDiagnostic): string {
-  if (server.status === "ok") return `ok (${server.toolCount} tools)`;
+  if (server.status === "ok") {
+    if (server.toolCount > 0) return `ok (${server.toolCount} tools)`;
+    if (server.remoteToolCount > 0) return `all ${server.remoteToolCount} tools are hidden by your tool filter`;
+    return "connected, exposes no tools";
+  }
   if (server.status === "disabled") return "disabled";
   const category = server.errorCategory ? `${server.errorCategory}: ` : "";
   return `error: ${category}${server.error ?? "unknown error"}`;

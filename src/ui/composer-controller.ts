@@ -25,7 +25,7 @@ import {
   type ContextAttachment,
 } from "./context-attachments";
 import { renderContextChips, renderPendingQueueChip } from "./context-chip-renderer";
-import { parseDroppedVaultPath } from "./drag-drop";
+import { parseDroppedVaultPaths } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
 import { PromptEditState } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
@@ -466,10 +466,8 @@ export class ChatComposer {
 
     const data =
       event.dataTransfer?.getData("text/plain") || event.dataTransfer?.getData("text/uri-list") || "";
-    const path = parseDroppedVaultPath(data, this.deps.app.vault.getName());
-    if (!path) return [];
-    const file = this.deps.app.vault.getAbstractFileByPath(path);
-    return file instanceof TFile || file instanceof TFolder ? [file] : [];
+    const found = parseDroppedVaultPaths(data, this.deps.app.vault.getName()).map((path) => this.deps.app.vault.getAbstractFileByPath(path));
+    return found.filter((entry): entry is TFile | TFolder => entry instanceof TFile || entry instanceof TFolder);
   }
 
   queueComposerPrompt(): void {

@@ -72,6 +72,7 @@ function harness(opts: HarnessOpts = {}) {
     activeTab: () => tab,
     state: () => state,
     isLiveTab: () => opts.isLive?.() ?? true,
+    isRestoring: () => false,
     inputEl: () => input,
     statusEl: () => ({ setText: (t: string) => { statusTexts.push(t); } }) as unknown as HTMLElement,
     transcript: () => ({}),

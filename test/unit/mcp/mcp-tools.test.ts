@@ -299,6 +299,29 @@ describe("MCP tools", () => {
     expect(tools.map((tool) => tool.name)).not.toContain("mcp__docs__list_danger");
   });
 
+  it("keeps the remote tool count when the tool filter hides every tool", async () => {
+    const result = await createMcpToolsWithDiagnostics(
+      mcpSettings({
+        servers: [
+          createMcpServerSettings({
+            id: "docs",
+            name: "Docs MCP",
+            url: "https://mcp.example.com/mcp",
+            disabledTools: ["*"],
+          }),
+        ],
+      }),
+      queuedFetcher([
+        rpc(1, { protocolVersion: "2025-11-25" }),
+        { status: 202, text: "", headers: {} },
+        rpc(2, { tools: [{ name: "read_file" }, { name: "write_file" }] }),
+      ]),
+    );
+
+    expect(result.tools).toEqual([]);
+    expect(result.diagnostics[0]).toMatchObject({ status: "ok", toolCount: 0, remoteToolCount: 2 });
+  });
+
   it("probe respects deny-wins and allowlist filtering with diagnostics names", async () => {
     const result = await probeMcpServer(
       createMcpServerSettings({

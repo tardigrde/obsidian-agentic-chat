@@ -47,6 +47,8 @@ export interface ChatTurnDeps {
   activeTab: () => ChatTab;
   state: () => ChatTabWorkingState;
   isLiveTab: (tab: ChatTab) => boolean;
+  /** True while the saved tabs restore after a reload; a send waits. */
+  isRestoring: () => boolean;
   inputEl: () => HTMLTextAreaElement;
   statusEl: () => HTMLElement;
   transcript: () => TranscriptView;
@@ -100,6 +102,11 @@ export class ChatTurn {
     // (autocomplete handles its own hide; the view calls cancel before submit)
     const text = input.value.trim();
     if (isBareMention(text)) return;
+    // Right after a reload the saved tabs still restore; a send now would hit a tab they replace. Keep the draft.
+    if (this.deps.isRestoring()) {
+      this.deps.statusEl().setText("Restoring your conversations — send again in a moment.");
+      return;
+    }
 
     // One decision for Enter, the toolbar button, the queue action, and steering.
     // The toolbar button queues while a turn is still preparing, matching its chrome state.

@@ -4048,5 +4048,50 @@
     "path": "src/ui/context-chip-renderer.ts",
     "old": "  remove.addEventListener(\"keydown\", (event) => {\n    if (event.key !== \"Enter\" && event.key !== \" \") return;\n    event.preventDefault();\n    onRemove();\n  });\n",
     "new": ""
+  },
+  {
+    "id": "DOC-plugins-disabled-counted-loaded",
+    "claim": "NONE",
+    "fix": "v1.4.2 (doctor plugin summary)",
+    "bug": "The doctor summary counts a disabled plugin that failed to load as loaded.",
+    "path": "src/agent/doctor-report.ts",
+    "old": "input.plugins.filter((plugin) => plugin.enabled !== false && plugin.auditStatus !== \"failed\").length",
+    "new": "input.plugins.length - failedPlugins.length"
+  },
+  {
+    "id": "DOC-mcp-filtered-tools-reads-empty",
+    "claim": "NONE",
+    "fix": "v1.4.2 (doctor MCP row)",
+    "bug": "The doctor says a server exposes no tools when the user's tool filter hides all of them.",
+    "path": "src/agent/diagnostics.ts",
+    "old": "if (server.remoteToolCount > 0) return `all ${server.remoteToolCount} tools are hidden by your tool filter`;\n",
+    "new": ""
+  },
+  {
+    "id": "UI-thumb-click-starts-edit",
+    "claim": "NONE",
+    "fix": "v1.4.2 (replayed image click)",
+    "bug": "A click on a replayed image thumbnail starts editing the message.",
+    "path": "src/ui/user-message.ts",
+    "old": "if ((event.target as Element | null)?.closest?.(\".agentic-chat-user-images\")) return;",
+    "new": ""
+  },
+  {
+    "id": "UI-send-while-tabs-restore",
+    "claim": "NONE",
+    "fix": "v1.4.2 (reload send)",
+    "bug": "A message sent right after a reload, before the tabs restore, is dropped.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "if (this.deps.isRestoring()) {",
+    "new": "if (false as boolean) {"
+  },
+  {
+    "id": "UI-multi-file-drop-first-only",
+    "claim": "NONE",
+    "fix": "v1.4.2 (drop handling)",
+    "bug": "A multi-file drag with no drag-manager data attaches only the first file.",
+    "path": "src/ui/drag-drop.ts",
+    "old": "  return data\n    .split(/[\\r\\n]+/)\n    .map((line) => parseDroppedLine(line, vaultName))\n    .filter((path): path is string => path !== null);",
+    "new": "  const first = parseDroppedVaultPath(data, vaultName);\n  return first ? [first] : [];"
   }
 ]

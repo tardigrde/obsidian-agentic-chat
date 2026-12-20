@@ -78,6 +78,7 @@ function harness(opts: Opts = {}) {
     activeTab: () => currentTab,
     state: () => state,
     isLiveTab: (candidate: ChatTab) => candidate === currentTab && live,
+    isRestoring: () => false,
     inputEl: () => input,
     statusEl: () => ({ setText: (t: string) => { statusTexts.push(t); } }) as unknown as HTMLElement,
     transcript: () => ({}),
