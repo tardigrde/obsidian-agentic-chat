@@ -130,6 +130,8 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
     for (const group of triggered) {
       if (group.id === "app-specs" || group.id === "app-smoke") {
         if (!file.startsWith("test/e2e/specs/")) appFull = true;
+      } else if (group.id === "tear-models") {
+        add(command("tear", group.command, { budgetSeconds: group.budgetSeconds, why: "the tear models (needs Bun)", needs: group.needs }));
       } else if (group.id === "app-mobile") {
         add(command("app-mobile", "npm run verify -- app --mobile", {
           budgetSeconds: group.budgetSeconds, why: "the chat at a 390 px viewport", needs: group.needs,
@@ -177,7 +179,7 @@ export function planFor(files, manifest, testFiles, exists = () => true) {
     }
   }
 
-  const order = ["change:", "docs-build", "check", "app", "app:", "app-mobile", "app-dogfood", "live-", "eval-canary"];
+  const order = ["change:", "tear", "docs-build", "check", "app", "app:", "app-mobile", "app-dogfood", "live-", "eval-canary"];
   const rank = (id) => order.findIndex((prefix) => id === prefix || id.startsWith(prefix));
   const ordered = [...steps.values()].sort((a, b) => rank(a.id) - rank(b.id));
 

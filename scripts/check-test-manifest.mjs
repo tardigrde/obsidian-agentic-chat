@@ -14,7 +14,7 @@ import { listFiles, matchesAny } from "./lib/glob.mjs";
 
 export const MANIFEST_PATH = "test/manifest.json";
 const TIERS = new Set(["T1", "T2", "T3", "T4"]);
-const RUNNERS = new Set(["vitest", "wdio", "eval"]);
+const RUNNERS = new Set(["vitest", "wdio", "eval", "tear"]);
 const REQUIRED = ["id", "tier", "runner", "globs", "triggers", "needs", "budgetSeconds", "command", "why"];
 
 export function loadManifest(root = process.cwd()) {

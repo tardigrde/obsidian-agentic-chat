@@ -6,9 +6,33 @@
     "test/e2e/**/*.e2e.ts",
     "test/e2e/**/*.dogfood.ts",
     "test/e2e/**/*.eval.ts",
-    "test/evals/**/*.eval.json"
+    "test/evals/**/*.eval.json",
+    "test/tear/**/*.tear.ts"
   ],
   "groups": [
+    {
+      "id": "tear-models",
+      "tier": "T1",
+      "runner": "tear",
+      "globs": [
+        "test/tear/**/*.tear.ts"
+      ],
+      "triggers": [
+        "src/agent/**",
+        "src/session/**",
+        "src/settings*.ts",
+        "test/tear/**",
+        "scripts/tear.mjs"
+      ],
+      "needs": {
+        "display": false,
+        "key": false,
+        "network": false
+      },
+      "budgetSeconds": 70,
+      "command": "npm run test:tear",
+      "why": "Seeded action sequences against sessions, settings and steering; needs Bun. A required CI job."
+    },
     {
       "id": "unit-agent",
       "tier": "T1",

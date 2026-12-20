@@ -8,6 +8,7 @@ import {
   loadCorpus,
   selectFixes,
   selectForPaths,
+  selectShard,
   suiteArgs,
   summaryLine,
   validateCorpus,
@@ -126,5 +127,19 @@ describe("sabotage outcome", () => {
     expect(validateCorpus([{ file: "x.json", id: "A-a", claim: "NONE", bug: "b", path: "src/a.ts", old: "x", new: "y", fix: 7 as unknown as string }], () => "x")).toEqual([
       'x.json: A-a: "fix" must be a string like "<sha> (#<PR>)"',
     ]);
+  });
+});
+
+describe("sabotage shards", () => {
+  const entries = Array.from({ length: 14 }, (_, index) => index);
+
+  it("splits the entries into slices that cover each one exactly once", () => {
+    const slices = [1, 2, 3, 4, 5, 6].map((index) => selectShard(entries, `${index}/6`));
+    expect(slices.flat().sort((a, b) => a - b)).toEqual(entries);
+    expect(Math.max(...slices.map((slice) => slice.length)) - Math.min(...slices.map((slice) => slice.length))).toBeLessThanOrEqual(1);
+  });
+
+  it("rejects a shard that would silently run nothing", () => {
+    for (const bad of [undefined, "", "0/6", "7/6", "1", "a/b"]) expect(() => selectShard(entries, bad)).toThrow(/--shard/);
   });
 });

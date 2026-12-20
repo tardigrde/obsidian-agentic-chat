@@ -3,7 +3,7 @@
 /**
  * Sabotage: the measure of test trust (owner decision 2026-12-07).
  *
- *   npm run verify -- sabotage [--only id,id] [--diff <base>] [--fixes] [--update-baseline]
+ *   npm run verify -- sabotage [--only id,id] [--diff <base>] [--fixes] [--shard 1/6] [--update-baseline]
  *
  * The corpus in `test/sabotage/*.json` lists realistic bugs: one exact text
  * replacement in one `src/` file each. For every entry the runner applies the
@@ -135,6 +135,15 @@ export function summaryLine(results) {
   const real = results.filter((result) => result.fix);
   const invented = results.filter((result) => !result.fix);
   return `sabotage: ${caught} caught, ${count("survived")} survived, ${count("broken")} broken; catch rate ${rate}%; real bugs: ${rateOf(real)}; invented: ${rateOf(invented)}`;
+}
+
+/** One of `total` slices of the entries, as "index/total" (from 1), so parallel jobs share the corpus. */
+export function selectShard(entries, shard) {
+  const match = /^(\d+)\/(\d+)$/.exec(shard ?? "");
+  const index = Number(match?.[1]);
+  const total = Number(match?.[2]);
+  if (!match || index < 1 || index > total) throw new Error(`--shard must look like 2/6, got: ${shard}`);
+  return entries.filter((_, position) => position % total === index - 1);
 }
 
 /** Only the real-bug entries (those with a `fix` field). */
@@ -320,6 +329,7 @@ function selectEntries(args, entries, root) {
   if (args.includes("--fixes")) selected = selectFixes(selected);
   const base = readArg(args, "--diff");
   if (base) selected = selectForPaths(selected, git(["diff", "--name-only", `${base}...HEAD`], root).split("\n").filter(Boolean));
+  if (args.includes("--shard")) selected = selectShard(selected, readArg(args, "--shard"));
   return selected;
 }
 

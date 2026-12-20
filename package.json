@@ -32,6 +32,7 @@
     "knip": "knip --no-progress --config config/knip.json",
     "lint:obsidian": "eslint -c config/eslint.obsidian.mjs --max-warnings 0 src",
     "test": "vitest run --config config/vitest.config.ts",
+    "test:tear": "node scripts/tear.mjs",
     "test:watch": "vitest --config config/vitest.config.ts",
     "test:live": "vitest run --config config/vitest.live.config.ts",
     "eval:provider-cache-live": "node scripts/eval-provider-cache-live.mjs",
@@ -119,6 +120,7 @@
     "npm": ">=11"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.4.0",
     "@eslint/js": "^10.0.1",
     "@types/mocha": "^10.0.10",
     "@types/node": "^24.19.5",

@@ -83,6 +83,31 @@ jobs:
             echo "No coverage summary generated." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # Tear model tests: seeded action sequences against real code (test/tear/).
+  # Their own job, so the `ci` job stays as fast as before. A required check.
+  tear:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Tear models
+        run: npm run test:tear # NOSONAR:S6505 -- runs the project script, not a package install.
+
   # T2 in the shared CI image (ghcr.io/tardigrde/ci-image: Node, Electron
   # libraries, Xvfb; built in tardigrde/images, updated by Renovate). Headless
   # ozone lacks the accessibility tree `toHaveText` needs, so the jobs use Xvfb.
@@ -255,7 +280,7 @@ jobs:
   # The issue closes when the next push to `main` is green.
   main-red:
     if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [ci, e2e, dogfood-scripted]
+    needs: [ci, tear, e2e, dogfood-scripted]
     runs-on: ubuntu-latest
     permissions:
       contents: read
