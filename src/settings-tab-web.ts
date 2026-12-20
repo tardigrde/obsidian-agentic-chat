@@ -45,11 +45,14 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
 
   if (settings.web.searchProvider === "searxng") {
     items.push(
-      controlDef(
-        "SearXNG instance URL",
-        fieldControl("web.searxngUrl", { placeholder: "https://searx.example.com" }),
-        `Base URL of your SearXNG instance, e.g. https://searx.example.com. The JSON API must be enabled.${urlCredentialsNote(settings.web.searxngUrlCredentials)}`,
-      ),
+      validatedControlRow(host, {
+        name: "SearXNG instance URL",
+        key: "web.searxngUrl",
+        // Save on blur or Enter: typing through other hosts must not forget stored credentials (RW-13).
+        commitOn: "change",
+        placeholder: "https://searx.example.com",
+        desc: `Base URL of your SearXNG instance, e.g. https://searx.example.com. The JSON API must be enabled.${urlCredentialsNote(settings.web.searxngUrlCredentials)}`,
+      }),
     );
   } else {
     items.push(
@@ -116,6 +119,7 @@ export function observabilityDefinitions(
     validatedControlRow(host, {
       name: settings.observability.backend === "langfuse" ? "Langfuse base URL" : "OTLP traces endpoint",
       key: "observability.endpoint",
+      commitOn: "change",
       placeholder:
         settings.observability.backend === "langfuse" ? "https://langfuse.example.com" : "https://otel.example.com/v1/traces",
       desc:

@@ -33,7 +33,7 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   const sessionToken = service.getSessionToken();
   const messages = service.getMessages();
   const failedIndex = failedLastTurnIndex(messages);
-  if (messageId !== undefined && !isRetryTarget(messages, messageId, failedIndex)) {
+  if (messageId !== undefined && !isRetryTarget(messages, messageId)) {
     // An older answer: re-sending the newest prompt from it would duplicate that turn (CH-140-1).
     deps.statusEl().setText("This answer is not the last one. Edit its prompt to send it again.");
     return;

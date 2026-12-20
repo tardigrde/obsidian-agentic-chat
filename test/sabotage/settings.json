@@ -63,8 +63,8 @@
     "fix": "1.3.0 group E (uncommitted)",
     "bug": "The Base URL row saves on every keystroke, so typing through .../responses flips the API format mid-edit and the wrong format/URL pair is kept.",
     "path": "src/settings-tab-models.ts",
-    "old": "      commitOn: \"change\",\n",
-    "new": ""
+    "old": "      // only: typing through \".../responses\" must not flip it mid-edit.\n      commitOn: \"change\",\n",
+    "new": "      // only: typing through \".../responses\" must not flip it mid-edit.\n"
   },
   {
     "id": "SETTINGS-mcp-nested-unknown-dropped",
@@ -92,5 +92,14 @@
     "path": "src/settings.ts",
     "old": "      if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next)) {",
     "new": "      if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next) && !next) {"
+  },
+  {
+    "id": "SET-url-row-saves-per-keystroke",
+    "claim": "NONE",
+    "fix": "pending (review notes)",
+    "bug": "The Ollama URL row saves each keystroke, so typing a URL passes through other hosts and forgets the stored credentials of the server the user keeps (RW-13, review note).",
+    "path": "src/settings-tab-models.ts",
+    "old": "      commitOn: \"change\",\n      placeholder: DEFAULT_OLLAMA_BASE_URL,",
+    "new": "      placeholder: DEFAULT_OLLAMA_BASE_URL,"
   }
 ]

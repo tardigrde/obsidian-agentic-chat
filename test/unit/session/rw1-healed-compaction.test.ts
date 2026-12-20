@@ -52,4 +52,28 @@ describe("RW-1: a healed dangling tool call keeps the compaction cut aligned", (
       "assistant:a3",
     ]);
   });
+
+  it("a compaction whose summary cannot be read does not break the next compaction (review note)", async () => {
+    const adapter = new MemoryAdapter();
+    const sm = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await sm.createSession(DEFAULTS);
+    for (const text of ["one", "two", "three"]) {
+      await sm.appendMessage(user(text));
+      await sm.appendMessage(assistant([{ type: "text", text: `a-${text}` }]));
+    }
+    // A summary that is not a message (hand-edited or from a broken write).
+    await sm.appendCompaction(null as unknown as AgentMessage, 4);
+    await sm.appendMessage(user("four"));
+    await sm.appendMessage(assistant([{ type: "text", text: "a-four" }]));
+    const live = sm.buildSessionContext().messages;
+    expect(live.map(label)).toEqual(["user:three", "assistant:a-three", "user:four", "assistant:a-four"]);
+
+    await sm.appendCompaction(user("<conversation-summary>s2</conversation-summary>"), 2);
+
+    expect(sm.buildSessionContext().messages.map(label)).toEqual([
+      "user:<conversation-summary>s2</conversation-summary>",
+      "user:four",
+      "assistant:a-four",
+    ]);
+  });
 });

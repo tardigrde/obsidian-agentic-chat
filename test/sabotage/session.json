@@ -224,7 +224,7 @@
     "fix": "ab1c172b (post-1.4.0 review fixes)",
     "bug": "A compaction after a healed dangling tool call maps the live keep index straight onto raw entry ids, so the cut is off by one and a user message is in neither the summary nor the kept tail (RW-1).",
     "path": "src/session/live-context.ts",
-    "old": "    if (message === null || message === live[at]) source++;",
-    "new": "    source++;"
+    "old": "    while (aligned.length < live.length && live[aligned.length] !== message) aligned.push(undefined);",
+    "new": "    // no skip"
   }
 ]

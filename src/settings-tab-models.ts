@@ -232,6 +232,8 @@ export function ollamaDefinitions(host: SettingsTabHost): SettingDefinitionItem[
     validatedControlRow(host, {
       name: "Ollama server URL",
       key: "ollamaBaseUrl",
+      // Save on blur or Enter: typing through other hosts must not forget stored credentials (RW-13).
+      commitOn: "change",
       placeholder: DEFAULT_OLLAMA_BASE_URL,
       desc: `Base URL of your local Ollama server. The OpenAI-compatible endpoint is derived as <url>/v1.${urlCredentialsNote(storedText(host, "ollamaBaseUrlCredentials"))}`,
     }),

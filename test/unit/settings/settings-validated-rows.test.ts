@@ -6,8 +6,8 @@ import { DEFAULT_SETTINGS, settingsField } from "../../../src/settings-schema";
 import { ignoredFileDefinitions } from "../../../src/settings-tab-ignored-files";
 import { McpSettingsSection } from "../../../src/settings-mcp-section";
 import { notificationDefinitions } from "../../../src/settings-tab-agent";
-import { modelsDefinitions } from "../../../src/settings-tab-models";
-import { webDefinitions } from "../../../src/settings-tab-web";
+import { modelsDefinitions, ollamaDefinitions } from "../../../src/settings-tab-models";
+import { observabilityDefinitions, webDefinitions } from "../../../src/settings-tab-web";
 
 type Item = { name?: string; render?: (setting: unknown) => void };
 
@@ -85,6 +85,34 @@ function hostFor(settings: typeof DEFAULT_SETTINGS) {
   };
   return { host: host as never, saves };
 }
+
+describe("URL rows with stored credentials save on blur, not per keystroke (RW-13 review note)", () => {
+  const rows: Array<[name: string, key: string, render: (settings: typeof DEFAULT_SETTINGS, host: never) => unknown[]]> = [
+    ["Ollama server URL", "ollamaBaseUrl", (_settings, host) => ollamaDefinitions(host)],
+    ["SearXNG instance URL", "web.searxngUrl", (settings, host) => webDefinitions(settings, host)],
+    ["OTLP traces endpoint", "observability.endpoint", (settings, host) => observabilityDefinitions(settings, host)],
+  ];
+  for (const [name, key, render] of rows) {
+    it(`${name}: a half-typed URL is not written, so it cannot forget the stored credentials`, async () => {
+      const settings = structuredClone(DEFAULT_SETTINGS);
+      settings.web.enabled = true;
+      settings.web.searchProvider = "searxng";
+      settings.observability.enabled = true;
+      settings.observability.backend = "otlp" as never;
+      const before = read(settings, key);
+      const { host } = hostFor(settings);
+      const row = mount(render(settings, host), name);
+
+      row.type("http://o");
+      await Promise.resolve();
+      expect(read(settings, key)).toBe(before);
+
+      row.commit("http://old.example:8080");
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      expect(read(settings, key)).toBe("http://old.example:8080");
+    });
+  }
+});
 
 describe("typed values that cannot be used are rejected with a note (not healed later)", () => {
   it("Allowed hosts: a bad host never turns the allowlist into 'allow any host'", () => {

@@ -335,5 +335,14 @@
     "path": "src/ui/transcript-view.ts",
     "old": "    bubble.bindRetryMessage(messageId);",
     "new": "    bubble.bindRetryMessage(undefined);"
+  },
+  {
+    "id": "UI-text-after-tool-retry-unbound",
+    "claim": "NONE",
+    "fix": "pending (review notes)",
+    "bug": "Text a message writes after its tool call gets a later bubble that is not bound to the message, so its Ask again re-sends the newest prompt (CH-140-1, review note).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    bubble.bindRetryMessage(pending.messageId);",
+    "new": "    bubble.bindRetryMessage(undefined);"
   }
 ]

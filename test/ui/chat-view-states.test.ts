@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { replayErrorTurn, replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
+import { replayErrorTurn, replayMixedTurn, replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
 import { mountChatView, seedFile, settle, type MountedChatView } from "./support/mount-chat-view";
 import { seedOpenRouterWindow } from "../support/agent-service-harness";
 import { DEFAULT_SETTINGS } from "../../src/settings-schema";
@@ -287,6 +287,29 @@ describe("chat view state machine", () => {
     await ui.idle();
     expect(ui.calls()).toBe(2);
     expect(ui.$$(".agentic-chat-user").filter((el) => el.textContent?.includes("second prompt"))).toHaveLength(1);
+  });
+
+  it("CH-140-1: Ask again on an old answer after a tool call does not re-send the newer prompt", async () => {
+    // One message: a tool call, then text after it (drawn in a later bubble).
+    await mount([
+      replayMixedTurn([{ id: "call-1", name: "read", args: { path: "Notes/A.md" } }, { text: "after the tool" }]),
+      replayTextTurn("done"),
+      replayTextTurn("second answer"),
+    ]);
+    await seedFile(ui.app, "Notes/A.md", "a");
+    await ui.send("first prompt");
+    await ui.idle();
+    await ui.send("second prompt");
+    await ui.idle();
+    expect(ui.calls()).toBe(3);
+    expect(ui.$$(".agentic-chat-text").some((el) => el.textContent?.includes("after the tool"))).toBe(true);
+
+    const buttons = ui.$$<HTMLButtonElement>('[aria-label="Ask again"]');
+    expect(buttons.length).toBeGreaterThan(1);
+    // Every Ask again button but the last one belongs to the older turn.
+    for (const button of buttons.slice(0, -1)) button.click();
+    await ui.idle();
+    expect(ui.calls()).toBe(3);
   });
 
   it("#426 item 8: a later error with the same text as the turn's error still shows", async () => {
