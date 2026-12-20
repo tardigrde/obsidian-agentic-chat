@@ -182,6 +182,21 @@ describe("vault path lookup", function () {
     expect(pathSuggestion(app, "Completely/Unrelated.md", () => false)).toBeUndefined();
   });
 
+  it("A08-M31: suggests a unique case-only or accent-only near miss", () => {
+    const { app } = makeApp(["Inbox/Todo.md"]);
+    expect(pathSuggestion(app, "inbox/todo.md", () => false)).toBe("Inbox/Todo.md");
+    const accent = makeApp(["Notes/café.md"]);
+    expect(pathSuggestion(accent.app, "Notes/cafe.md", () => false)).toBe("Notes/café.md");
+  });
+
+  it("A08-M36: rename precheck refuses an on-disk destination the index misses", async () => {
+    const { app, renamed } = makeApp(["Notes/A.md"]);
+    (app.vault.adapter as unknown as { exists: (path: string) => Promise<boolean> }).exists = async (path) => path === "OnDisk.md";
+    const tool = createRenameTool(app, () => false);
+    await expect(tool.execute("rename-disk", { path: "Notes/A.md", newPath: "OnDisk.md" })).rejects.toThrow(/already exists/i);
+    expect(renamed).toEqual([]);
+  });
+
   it("never returns an ignored path as the suggestion", function () {
     const { app } = makeApp([REAL_PATH]);
     const isIgnored: IgnoreMatcher = createIgnoreMatcher(["000 Inbox/dani-legenbucsu"]);

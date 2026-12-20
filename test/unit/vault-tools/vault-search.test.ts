@@ -21,6 +21,17 @@ describe("matchesFindPattern", () => {
   });
 });
 
+describe("A08-M28 NFC/NFD search", () => {
+  it("matches accented names and content across normalization forms", () => {
+    const nfc = "café";
+    const nfd = nfc.normalize("NFD");
+    expect(grepContent("note.md", `le ${nfc} est ouvert`, nfd)).toHaveLength(1);
+    expect(grepContent("note.md", `le ${nfd} est ouvert`, nfc)).toHaveLength(1);
+    expect(matchesFindPattern(`Notes/${nfc}.md`, nfd)).toBe(true);
+    expect(matchesFindPattern(`Notes/${nfd}.md`, nfc)).toBe(true);
+  });
+});
+
 describe("grepContent", () => {
   const content = "alpha\nBeta line\ngamma\nbeta again";
 

@@ -153,7 +153,10 @@ describe("A08-M1 Stop reaches every delete and rename step", () => {
         getFiles: () => [first, second],
         getConfig: () => true,
         setConfig: () => undefined,
-        adapter: { exists: async () => true, list: async () => ({ files: [], folders: [] }) },
+        adapter: {
+          exists: async (path: string) => [first, second].some((file) => file.path === path),
+          list: async () => ({ files: [], folders: [] }),
+        },
       },
       fileManager: {
         renameFile: async (file: TFile, newPath: string) => {
