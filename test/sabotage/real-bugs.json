@@ -3249,6 +3249,15 @@
     "new": ""
   },
   {
+    "id": "P5-summary-outside-wrapper",
+    "claim": "NONE",
+    "fix": "review fix (#755)",
+    "bug": "a child's summary is written into the report header, outside the untrusted wrapper.",
+    "path": "src/agent/subagent-reports.ts",
+    "old": "    child?.summary ? ' sum=\"1\"' : \"\",",
+    "new": "    child?.summary ? ` sum=\"1\" summary=\"${attr(child.summary)}\"` : \"\","
+  },
+  {
     "id": "P5-a04-m23-prompt-ignored-skill",
     "claim": "NONE",
     "fix": "P5 (#755)",

@@ -14,6 +14,7 @@ const OPENING = /^<subagent_report((?: [a-z]+="[^"]*")+)>\n/u;
 const ATTRIBUTE = / ([a-z]+)="([^"]*)"/gu;
 const CLOSING = "\n</subagent_report>";
 const SOURCES_PREFIX = "\n\nVault files read: ";
+const SUMMARY_PREFIX = "\n\nRow summary: ";
 
 /** One stopped run's identity: the dispatch call and the child it started. */
 export function subagentRunKey(toolCallId: string, childId: string): string {
@@ -55,14 +56,16 @@ export function formatSubagentReport(report: SubagentReport): string {
     child?.timelineArtifactId ? ` timeline="artifact:${attr(child.timelineArtifactId)}"` : "",
     // A number cannot carry text: the parser takes the trailer only when its count matches.
     child?.sources?.length ? ` nsrc="${child.sources.length}"` : "",
-    child?.summary ? ` summary="${attr(child.summary)}"` : "",
+    // The row summary can be the child's own words, so the header only says that one follows.
+    child?.summary ? ' sum="1"' : "",
   ].join("");
   const header = `<subagent_report id="${attr(report.childId)}" agent="${attr(report.agent)}" status="${attr(child?.status ?? "done")}" call="${attr(report.toolCallId)}"${extra}>`;
   // The body is the child's output: data from notes and the web, never instructions.
   // Vault file names are data too (a note can be named like an instruction): they go
   // inside the wrapper, never into the header attributes (review of #431).
+  const summary = child?.summary ? `${SUMMARY_PREFIX}${JSON.stringify(child.summary)}` : "";
   const sources = child?.sources?.length ? `${SOURCES_PREFIX}${JSON.stringify(child.sources)}` : "";
-  return `${header}\n${wrapToolOutput(`${report.text}${sources}`, "subagent")}${CLOSING}`;
+  return `${header}\n${wrapToolOutput(`${report.text}${summary}${sources}`, "subagent")}${CLOSING}`;
 }
 
 /**
@@ -85,6 +88,21 @@ function splitSources(wrappedBody: string, expected: number): { body: string; so
   }
 }
 
+/** Split the row summary off the end of the wrapped payload, when the header says one is there. */
+function splitSummary(wrappedBody: string, expected: boolean): { body: string; summary?: string } {
+  if (!expected) return { body: wrappedBody };
+  const inner = unwrapToolOutput(wrappedBody);
+  const at = inner.lastIndexOf(SUMMARY_PREFIX);
+  if (at === -1 || inner.includes("\n", at + SUMMARY_PREFIX.length)) return { body: wrappedBody };
+  try {
+    const parsed: unknown = JSON.parse(inner.slice(at + SUMMARY_PREFIX.length));
+    if (typeof parsed !== "string") return { body: wrappedBody };
+    return { body: wrapToolOutput(inner.slice(0, at), "subagent"), summary: parsed };
+  } catch {
+    return { body: wrappedBody };
+  }
+}
+
 export function parseSubagentReport(text: string): ParsedSubagentReport | null {
   const match = OPENING.exec(text);
   if (!match || !text.endsWith(CLOSING)) return null;
@@ -100,7 +118,9 @@ export function parseSubagentReport(text: string): ParsedSubagentReport | null {
     const value = Number(attrs.get(name));
     return Number.isFinite(value) ? value : 0;
   };
-  const { body, sources } = splitSources(text.slice(match[0].length, text.length - CLOSING.length), count("nsrc"));
+  const rest = splitSources(text.slice(match[0].length, text.length - CLOSING.length), count("nsrc"));
+  const { sources } = rest;
+  const { body, summary } = splitSummary(rest.body, attrs.get("sum") === "1");
   return {
     childId: id,
     agent,
@@ -122,7 +142,7 @@ export function parseSubagentReport(text: string): ParsedSubagentReport | null {
       : {}),
     ...(attrs.get("artifact") ? { artifactId: attrs.get("artifact") } : {}),
     ...(attrs.get("timeline")?.startsWith("artifact:") ? { timelineArtifactId: (attrs.get("timeline") as string).slice("artifact:".length) } : {}),
-    ...(attrs.get("summary") ? { summary: attrs.get("summary") } : {}),
+    ...(summary ? { summary } : {}),
     ...(sources?.length ? { sources } : {}),
   };
 }
