@@ -26,8 +26,8 @@ const resolveModePolicy = (selected: AgentMode, settings: ApprovalSettings, tool
   resolveToolPolicy({ family: "vault", mode: selected, approval: settings, toolName: tool, args: {} });
 
 describe("approval: the order of the rules holds for every setting", () => {
-  it("YOLO never turns a Deny row into allow", () => {
-    fc.assert(
+  it("YOLO never turns a Deny row into allow", async () => {
+    await fc.assert(
       fc.property(approval, toolName, (settings, tool) => {
         const withDeny = { perTool: { ...settings.perTool, [tool]: "deny" as const } };
         expect(resolveModePolicy("yolo", withDeny, tool).policy).toBe("deny");
@@ -36,8 +36,8 @@ describe("approval: the order of the rules holds for every setting", () => {
     );
   });
 
-  it("a per-tool setting always wins, in both modes", () => {
-    fc.assert(
+  it("a per-tool setting always wins, in both modes", async () => {
+    await fc.assert(
       fc.property(approval, toolName, policy, mode, (settings, tool, chosen, selected) => {
         const set = { ...settings, perTool: { ...settings.perTool, [tool]: chosen } };
         expect(resolveModePolicy(selected, set, tool).policy).toBe(chosen);
@@ -46,8 +46,8 @@ describe("approval: the order of the rules holds for every setting", () => {
     );
   });
 
-  it("YOLO only changes a mutating ask, and only to allow", () => {
-    fc.assert(
+  it("YOLO only changes a mutating ask, and only to allow", async () => {
+    await fc.assert(
       fc.property(approval, toolName, (settings, tool) => {
         const safe = resolveModePolicy("safe", settings, tool).policy;
         const yolo = resolveModePolicy("yolo", settings, tool).policy;
@@ -60,8 +60,8 @@ describe("approval: the order of the rules holds for every setting", () => {
     );
   });
 
-  it("a tool that does not change the vault is never asked or denied without a per-tool setting", () => {
-    fc.assert(
+  it("a tool that does not change the vault is never asked or denied without a per-tool setting", async () => {
+    await fc.assert(
       fc.property(approval, mode, (settings, selected) => {
         const bare = { ...settings, perTool: {} };
         expect(resolveModePolicy(selected, bare, "read").policy).toBe("allow");
@@ -78,8 +78,8 @@ describe("spend ledger: the total is the sum of its parts", () => {
   );
   const day = fc.date({ min: new Date("2026-01-01"), max: new Date("2027-12-31"), noInvalidDate: true });
 
-  it("the total never goes down, and is never NaN or infinite, whatever is recorded", () => {
-    fc.assert(
+  it("the total never goes down, and is never NaN or infinite, whatever is recorded", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.tuple(amount, day), { maxLength: 40 }), (calls) => {
         const ledger = emptySpendLedger();
         let last = 0;
@@ -95,8 +95,8 @@ describe("spend ledger: the total is the sum of its parts", () => {
     );
   });
 
-  it("the total equals the sum of the valid amounts, however they fall across days", () => {
-    fc.assert(
+  it("the total equals the sum of the valid amounts, however they fall across days", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.tuple(amount, day), { maxLength: 40 }), (calls) => {
         const ledger = emptySpendLedger();
         for (const [usd, when] of calls) recordSpend(ledger, usd, when);
@@ -108,8 +108,8 @@ describe("spend ledger: the total is the sum of its parts", () => {
     );
   });
 
-  it("a stored ledger with junk heals to finite, non-negative buckets and keeps the good ones", () => {
-    fc.assert(
+  it("a stored ledger with junk heals to finite, non-negative buckets and keeps the good ones", async () => {
+    await fc.assert(
       fc.property(fc.dictionary(fc.string({ maxLength: 12 }), fc.anything()), (days) => {
         const healed = healSpendLedger({ days });
         for (const [key, value] of Object.entries(healed.days)) {
@@ -122,9 +122,9 @@ describe("spend ledger: the total is the sum of its parts", () => {
     );
   });
 
-  it("a stored ledger keeps every good bucket exactly, whatever junk sits beside it", () => {
+  it("a stored ledger keeps every good bucket exactly, whatever junk sits beside it", async () => {
     const goodDay = fc.date({ min: new Date("2026-01-01"), max: new Date("2027-12-31"), noInvalidDate: true }).map((date) => date.toISOString().slice(0, 10));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.dictionary(goodDay, fc.double({ min: 0, max: 100, noNaN: true })), fc.dictionary(fc.string({ maxLength: 12 }), fc.anything()), (good, junk) => {
         const healed = healSpendLedger({ days: { ...junk, ...good } });
         for (const [key, value] of Object.entries(good)) expect(healed.days[key]).toBe(value);
