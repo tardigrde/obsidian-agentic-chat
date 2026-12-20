@@ -217,7 +217,7 @@ function literalNameMatch(query: string, names: string[]): { suffix: string; res
     const canonical = candidate.normalize("NFC");
     const loweredName = canonical.toLowerCase();
     // A part-typed name ("n#2" of "n#2.md") is the note itself, not a heading of "n".
-    if (loweredName.startsWith(lowered)) return { suffix: "", rest: "" };
+    if (/[#^]/.test(typed) && loweredName.startsWith(lowered)) return { suffix: "", rest: "" };
     if (lowered.startsWith(loweredName)) {
       const after = sliceAfterLowerPrefix(typed, loweredName);
       if (after === undefined) continue;
@@ -230,8 +230,8 @@ function literalNameMatch(query: string, names: string[]): { suffix: string; res
     // A part-typed name followed by prose ("rg2/n#2 quote it") is the note plus the prose (PR746-N5).
     const space = typed.search(/\s/);
     if (space > 0) {
-      const head = typed.slice(0, space).toLowerCase();
-      if (loweredName.startsWith(head)) return { suffix: "", rest: typed.slice(space) };
+      const head = typed.slice(0, space);
+      if (/[#^]/.test(head) && loweredName.startsWith(head.toLowerCase())) return { suffix: "", rest: typed.slice(space) };
     }
   }
   return undefined;
@@ -240,19 +240,18 @@ function literalNameMatch(query: string, names: string[]): { suffix: string; res
 /** Slice `typed` after the prefix whose lower-case form is `loweredPrefix` (lengths can differ, e.g. İ). */
 function sliceAfterLowerPrefix(typed: string, loweredPrefix: string): string | undefined {
   let consumed = 0;
-  let lowered = "";
   for (const char of typed) {
-    lowered += char.toLowerCase();
     consumed += char.length;
+    const lowered = typed.slice(0, consumed).toLowerCase();
     if (lowered.length > loweredPrefix.length) return undefined;
-    if (lowered.length === loweredPrefix.length) return lowered === loweredPrefix ? typed.slice(consumed) : undefined;
+    if (lowered === loweredPrefix) return typed.slice(consumed);
   }
-  return lowered === loweredPrefix ? "" : undefined;
+  return loweredPrefix === "" ? typed : undefined;
 }
 
 /** A block id has no spaces or punctuation: the reference ends there, and the rest stays in the composer. */
 function splitBlockReference(after: string): { suffix: string; rest: string } {
-  const match = /^\^[A-Za-z0-9_-]*/.exec(after);
+  const match = /^\^[\p{L}\p{N}_-]*/u.exec(after);
   const suffix = match?.[0] ?? "^";
   return { suffix, rest: after.slice(suffix.length) };
 }

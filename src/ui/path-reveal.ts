@@ -61,6 +61,8 @@ export function showFullText(target: HTMLElement, text: string): void {
 export interface FullTextRevealOptions {
   /** Also show on a plain click, for elements whose click has no conflicting action. */
   tap?: boolean;
+  /** Stop the click after a tap reveal; false lets the click reach the row toggle. */
+  swallowClick?: boolean;
 }
 
 /**
@@ -78,6 +80,7 @@ export function wireFullTextReveal(
   let timer: number | null = null;
   let start: { x: number; y: number } | null = null;
   let suppressClick = false;
+  let lastPointerType: string | undefined;
 
   const cancel = (): void => {
     if (timer !== null) win?.clearTimeout(timer);
@@ -91,6 +94,7 @@ export function wireFullTextReveal(
 
   target.addEventListener("pointerdown", (event) => {
     suppressClick = false;
+    lastPointerType = event.pointerType;
     if (event.pointerType !== "touch") return;
     cancel();
     start = { x: event.clientX, y: event.clientY };
@@ -120,10 +124,12 @@ export function wireFullTextReveal(
       event.stopImmediatePropagation();
       return;
     }
-    if (!options.tap) return;
+    if (!options.tap || lastPointerType === "mouse") return;
     showFullText(target, text);
     // Tap-only reveal replaces the element's click action (e.g. opening a linked note).
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    if (options.swallowClick !== false) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
   });
 }

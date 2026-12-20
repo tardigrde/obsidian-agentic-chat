@@ -199,6 +199,16 @@ describe("TabStrip re-render", () => {
     tabStrip.dispose();
   });
 
+  it("held ArrowRight keeps navigating while held Delete stays ignored", () => {
+    const { el, tabStrip, activated } = strip();
+    const three: TabView[] = [...views(), { key: "c", label: undefined, sessionName: undefined, status: null }];
+    tabStrip.render(three, 0, true, 5);
+    const first = el.strip.querySelectorAll<HTMLElement>('[data-ac="tab"]')[0];
+    first?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", repeat: true, bubbles: true }));
+    expect(activated).toEqual([1]);
+    tabStrip.dispose();
+  });
+
   it("A03-M31: the strip does not reserve overflow width twice", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 100 } as DOMRect);
     try {

@@ -186,7 +186,7 @@ export class TabStrip {
 
   /** Roving focus: Left/Right/Home/End move and activate; Enter or Space activates. */
   private onTabKey(event: KeyboardEvent, index: number): void {
-    if (this.editingIndex === index || event.repeat) return;
+    if (this.editingIndex === index || (event.repeat && event.key === "Delete")) return;
     const last = this.tabs.length - 1;
     let next: number | null = null;
     if (event.key === "ArrowRight") next = index >= last ? 0 : index + 1;
