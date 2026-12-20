@@ -326,5 +326,14 @@
     "old": "this.el.add.setAttr(\"aria-label\", addLabel);",
     "new": "this.el.add.setAttr(\"aria-label\", \"New tab\");",
     "fix": "post-1.3.0 chaos run"
+  },
+  {
+    "id": "UI-live-retry-unbound",
+    "claim": "NONE",
+    "fix": "74e7e5f9 (post-1.4.0 review fixes)",
+    "bug": "A live answer bubble is not bound to its message, so Ask again on an old error panel re-sends the newest prompt and that turn shows twice (CH-140-1).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    bubble.bindRetryMessage(messageId);",
+    "new": "    bubble.bindRetryMessage(undefined);"
   }
 ]
