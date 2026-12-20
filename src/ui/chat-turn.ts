@@ -91,7 +91,7 @@ export class ChatTurn {
     const service = this.deps.service();
     // (autocomplete handles its own hide; the view calls cancel before submit)
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || text === "@") return;
 
     // One decision for Enter, the toolbar button, the queue action, and steering.
     // The toolbar button queues while a turn is still preparing, matching its chrome state.

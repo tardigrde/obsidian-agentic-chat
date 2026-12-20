@@ -33,6 +33,20 @@ describe("buildPromptContext", () => {
     expect(context).not.toContain("PNG bytes should not be text context");
   });
 
+  it("PR746-N8: a heading reference on a #-named note resolves the real file", async () => {
+    const fake = app();
+    await fake.vault.createFolder("rg2");
+    await fake.vault.create("rg2/n#2.md", "# Top\n\nbody text");
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: ["rg2/n#2.md#Top"],
+      isPathIgnored: () => false,
+    });
+    expect(context).toContain("body text");
+    expect(context).not.toContain("could not be read");
+  });
+
   it("A01-M28: a binary attachment is named by reference, never inlined as text", async () => {
     const fake = app();
     await fake.vault.create("Doc.pdf", "%PDF-1.4 binary garbage");
