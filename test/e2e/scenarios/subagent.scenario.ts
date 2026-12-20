@@ -1,5 +1,5 @@
 import { sendPrompt, waitForTranscript } from "../support/chat";
-import type { Scenario } from "../support/scenario";
+import { attachNote, type Scenario } from "../support/scenario";
 import { browser } from "@wdio/globals";
 import { onlyWhen, held, text, tool } from "../../support/fake-gateway";
 
@@ -106,6 +106,99 @@ export const childCannotReadPrivate: Scenario = {
     vault: {},
     wire: { requests: 5, bodyAbsent: ["SUB-PRIVATE-9921"] },
     session: { absent: ["SUB-PRIVATE-9921"] },
+  },
+};
+
+const PROMPT_D = "ask the explorer to read the plan file";
+export const childNeverAsks: Scenario = {
+  id: "SUB-child-ask-denied",
+  claims: ["SUB-3"],
+  // A read that would ask the user: a child cannot ask, so it must be denied.
+  settings: { approval: { perTool: { read: "ask" } } },
+  vault: { "Scenario/Plan.md": "CHILD-READ-4471 plan text" },
+  turns: subagentTurns({
+    prompt: PROMPT_D,
+    task: "Read Scenario/Plan.md",
+    childTool: { path: "Scenario/Plan.md" },
+    childReport: "CHILD-REPORT-3312: the read was denied.",
+    final: "The explorer could not read it.",
+    ids: ["call_sub3", "call_child3"],
+  }),
+  act: async () => {
+    await sendPrompt(PROMPT_D);
+    await waitForTranscript("The explorer could not read it.", 40_000);
+    const approvals = await browser.execute(() => document.querySelectorAll('[data-ac="approval"]').length);
+    if (approvals > 0) throw new Error(`a subagent call showed ${approvals} approval card(s)`);
+  },
+  expect: {
+    sees: ["The explorer could not read it."],
+    notSees: ["CHILD-READ-4471"],
+    vault: {},
+    // The read never ran: its text never reaches any model request, and the child is told why.
+    wire: {
+      requests: 5,
+      bodyAbsent: ["CHILD-READ-4471"],
+      custom: (requests) => {
+        const withResult = requests.map((request) => JSON.stringify(request.body ?? {})).filter((body) => body.includes('"tool_call_id":"call_child3"'));
+        if (withResult.length === 0) return ["wire: the child's read result never reached a model"];
+        if (!withResult.some((body) => body.includes("subagent cannot ask"))) return ["wire: the denied read result does not say a subagent cannot ask"];
+        return [];
+      },
+    },
+    session: { absent: ["CHILD-READ-4471"] },
+  },
+};
+
+const PROMPT_E = "list the sources of the answer";
+const READ_PATHS = Array.from({ length: 8 }, (_, index) => `Sources/Read${index + 1}.md`);
+const ATTACHED_PATH = "Sources/Attached.md";
+
+export const answerListsSources: Scenario = {
+  id: "SUB-answer-source-chips",
+  claims: ["SUB-9"],
+  vault: Object.fromEntries([...READ_PATHS.map((path) => [path, `body of ${path}`]), [ATTACHED_PATH, "body of the attached note"]]),
+  turns: [
+    // Read 1..8, then read 1 again: the chip row must not repeat it.
+    ...[...READ_PATHS, READ_PATHS[0]].map((path, index) => tool("read", { path }, { id: `call_s${index + 1}` })),
+    text("Sources listed."),
+  ],
+  act: async () => {
+    await attachNote(ATTACHED_PATH);
+    await sendPrompt(PROMPT_E);
+    await waitForTranscript("Sources listed.", 60_000);
+    // A redraw (switch away and back) is the user's path to the answer drawn from its session.
+    const selectTab = async (index: number): Promise<void> => {
+      await browser.execute((target) => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[target]?.click(), index);
+      await browser.waitUntil(async () => await browser.execute((target) => document.querySelectorAll<HTMLElement>('[data-ac="tab"]')[target]?.classList.contains("is-active"), index), { timeout: 5_000 });
+    };
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="tab-add"]')?.click());
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelectorAll('[data-ac="tab"]').length)) >= 2, { timeout: 5_000 });
+    await selectTab(1);
+    await selectTab(0);
+    const row = await browser.execute(() => {
+      const answer = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-assistant")).at(-1);
+      return {
+        titles: Array.from(answer?.querySelectorAll<HTMLElement>(".agentic-chat-source-chip") ?? []).map((el) => el.getAttribute("title")),
+        more: answer?.querySelector<HTMLElement>(".agentic-chat-sources-more")?.innerText.trim() ?? "",
+      };
+    });
+    const expected = [ATTACHED_PATH, ...READ_PATHS.slice(0, 7)];
+    if (JSON.stringify(row.titles) !== JSON.stringify(expected)) throw new Error(`the chip row is ${JSON.stringify(row.titles)}, expected ${JSON.stringify(expected)}`);
+    if (row.more !== "+1") throw new Error(`the overflow counter says ${JSON.stringify(row.more)}, expected "+1"`);
+    // Clickable: the first chip opens its note.
+    await browser.execute(() => {
+      const answer = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-assistant")).at(-1);
+      answer?.querySelector<HTMLElement>(".agentic-chat-source-chip")?.click();
+    });
+    await browser.waitUntil(
+      async () => await browser.executeObsidian(({ app }, path) => (app.workspace.getMostRecentLeaf()?.view as { file?: { path: string } } | undefined)?.file?.path === path, ATTACHED_PATH),
+      { timeout: 10_000, timeoutMsg: "clicking a source chip did not open its note" },
+    );
+  },
+  expect: {
+    sees: ["Sources listed."],
+    vault: {},
+    wire: { requests: 10 },
   },
 };
 
