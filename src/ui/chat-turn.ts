@@ -295,6 +295,13 @@ export class ChatTurn {
     await this.dispatchPrompt(text, "steer");
   }
 
+  /** The context of one send: the tab's chips, or the ones an edit brought, or none. */
+  private stageFor(tab: ChatTab, options: { withChips?: boolean; attachments?: ContextAttachment[] }): StagedPromptContext {
+    const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
+    if (options.attachments !== undefined) staged.attachments = [...options.attachments]; else if (options.withChips === false) staged.attachments = [];
+    return staged;
+  }
+
   /**
    * One pipeline for a new turn ("send") and for text queued into the running
    * turn ("steer"): stage context from the active tab, build the prompt (the
@@ -303,8 +310,7 @@ export class ChatTurn {
   private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean; tab?: ChatTab; attachments?: ContextAttachment[]; rewind?: { index: number; done: boolean } } = {}): Promise<void> {
     const tab = options.tab ?? this.deps.activeTab();
     const service = tab.service;
-    const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
-    if (options.attachments !== undefined) staged.attachments = [...options.attachments]; else if (options.withChips === false) staged.attachments = [];
+    const staged = this.stageFor(tab, options);
     this.deps.clearEmptyState();
     let accepted = false;
     const prep = this.prepOf(tab.state);
