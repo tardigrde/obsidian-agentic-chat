@@ -10,6 +10,7 @@ import {
   isGeneratedFile,
   isRenovatePr,
   parseVerdict,
+  verdictProblem,
   pullAuthorIsBot,
   readPatchId,
   recordLine,
@@ -510,5 +511,14 @@ describe("check-review-gate", () => {
     expect(isGeneratedFile("src/main.ts")).toBe(false);
     // A real name that contains " => " is one path, not a rename pair.
     expect(isGeneratedFile("src/a => logs/b.ts")).toBe(false);
+  });
+});
+
+describe("verdictProblem", () => {
+  it("names the line that failed to parse, and is null for a good verdict", () => {
+    expect(verdictProblem(verdictBody())).toBeNull();
+    expect(verdictProblem("hello")).toBe("no Verdict: line");
+    expect(verdictProblem(verdictBody().replace(/Verdict: .*/, "Verdict: MAYBE"))).toBe('bad Verdict line: "Verdict: MAYBE"');
+    expect(verdictProblem(verdictBody().replace(/Head: .*/, "Head: nope"))).toBe('bad Head line: "Head: nope"');
   });
 });

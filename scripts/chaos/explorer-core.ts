@@ -302,6 +302,16 @@ export function matchSelectOption(
   return options.findIndex((option) => !option.disabled && option.value === wanted);
 }
 
+/** The keys to type for a text: one per character, so an emoji stays whole (not two lone surrogates). */
+export function textKeys(text: string): string[] {
+  return text ? Array.from(text) : ["Backspace"];
+}
+
+/** The option list the explorer sees: the first `cap` options, and how many were left out. */
+export function capOptions(options: readonly string[], cap = 12): string[] {
+  return options.length > cap ? [...options.slice(0, cap), `(+${options.length - cap} more)`] : [...options];
+}
+
 /**
  * A WebDriver click that fails because a modal covers the target must not fall
  * back to a JS click: `el.click()` ignores the backdrop and clicks a control a
@@ -428,7 +438,7 @@ export function formatObservation(observation: Observation): string {
         element.disabled ? "disabled" : "",
         element.checked === undefined ? "" : element.checked ? "on" : "off",
         element.value ? `value="${clip(element.value, 80)}"` : "",
-        element.options && element.options.length > 0 ? `options=[${element.options.map((option) => clip(option, 40)).join("|")}]` : "",
+        element.options && element.options.length > 0 ? `options=[${capOptions(element.options.map((option) => clip(option, 40))).join("|")}]` : "",
       ]
         .filter(Boolean)
         .join(" ");

@@ -107,6 +107,15 @@ export function runVerdict(result: { failure?: string; code: number }, driver: s
   return driver ?? "INCONCLUSIVE";
 }
 
+/** A run that executed fewer steps than this proved nothing: it is INCONCLUSIVE, not PASS. */
+export const MIN_PASS_STEPS = 3;
+
+export function monkeyVerdict(steps: ReadonlyArray<{ status: string }>, findings: number): "INCONCLUSIVE" | "FINDINGS" | "PASS" {
+  const executed = steps.filter((step) => step.status !== "skipped").length;
+  if (executed < MIN_PASS_STEPS && findings === 0) return "INCONCLUSIVE";
+  return findings > 0 ? "FINDINGS" : "PASS";
+}
+
 export const TEMP_PREFIX = "chaos-monkey-";
 export const SEED_MARKER = ".chaos-monkey-seed";
 

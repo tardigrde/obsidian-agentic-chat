@@ -98,6 +98,7 @@ const READ_SHELL = [
   "git diff *",
   "git log *",
   "git show *",
+  "git grep *",
   "git rev-parse *",
   "npx vitest *",
   "npm run verify *",
@@ -117,7 +118,7 @@ const READ_SHELL = [
  * `git diff --no-index` (prints any file on disk), `--output` (writes a file),
  * and `--fix` / `-u` (rewrite files).
  */
-const SHELL_DENY = ["*>*", "*--no-index*", "*--output*", "*--outFile*", "*--outDir*", "* -o *", "* -o", "*--fix*", "* -u*", "*--update*"];
+const SHELL_DENY = ["*>*", "*--no-index*", "*--open-files-in-pager*", "* -O*", "*--untracked*", "* -f*", "*--output*", "*--outFile*", "*--outDir*", "* -o *", "* -o", "*--fix*", "* -u*", "*--update*"];
 
 /**
  * No second command inside an allowed one: separators, pipes, background,

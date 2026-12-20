@@ -41,6 +41,9 @@ export interface ReviewGateResult {
 }
 
 export function isGeneratedFile(file: string): boolean;
+/** Why a comment is not a verdict (the failing line), or null when it parses. */
+export function verdictProblem(body: string | null | undefined): string | null;
+
 export function parseVerdict(
   body: string | null | undefined,
 ): { verdict: string; head: string; reviewer: string; citesCi: boolean } | null;

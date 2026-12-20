@@ -85,7 +85,7 @@ The PR template walks through each step.
 A PR that changes `src/` gets a review verdict from an agent reviewer. The
 review finds real defects, so expect comments. Blocking findings appear as inline
 threads; non-blocking notes appear in one summary comment and go into the
-collected-notes list for a follow-up PR. Answer each inline thread with one of:
+notes list; fix them in this PR or a follow-up PR. Answer each inline thread with one of:
 `Fixed in <sha>: <what changed>`, `Not a bug: <why>`, or
 `Partly fixed in <sha>: <what>; the rest is not worth it: <why>`, then resolve
 the thread. A PR with an open thread cannot merge. The CI reviewer starts after a green `CI` (AGENTS.md rule 8); a first-time

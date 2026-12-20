@@ -53,6 +53,21 @@ export function isGeneratedFile(file) {
   return GENERATED.some((pattern) => pattern.test(path));
 }
 
+/** Why a comment is not a verdict: the first field that failed, with the line it read. Null when it parses. */
+export function verdictProblem(body) {
+  if (parseVerdict(body)) return null;
+  const lines = String(body ?? "").split(/\r?\n/).map((line) => line.trim().replace(/^\*+/, "").replace(/\*+$/, "").trim());
+  const find = (name) => lines.find((line) => line.toLowerCase().startsWith(`${name.toLowerCase()}:`));
+  const verdict = find("Verdict");
+  if (!verdict) return "no Verdict: line";
+  if (!/^Verdict:\s*(?:PASS(?:\+NOTES)?|FAIL)$/i.test(verdict) || !/^(?:PASS(?:\+NOTES)?|FAIL)$/.test(verdict.slice(8).trim())) return `bad Verdict line: "${verdict.slice(0, 80)}"`;
+  const head = find("Head");
+  if (!head) return "no Head: line";
+  if (!/^[0-9a-f]{7,40}$/.test(head.slice(5).replaceAll("`", "").trim())) return `bad Head line: "${head.slice(0, 80)}"`;
+  if (!find("Reviewer")) return "no Reviewer: line";
+  return `bad or missing Fast lane line: "${(find("Fast lane") ?? "none").slice(0, 80)}"`;
+}
+
 export function parseVerdict(body) {
   const text = String(body ?? "");
   const field = (name) => {
@@ -468,6 +483,12 @@ async function main() {
     apiAll(`/repos/${repository}/pulls/${number}/reviews`, token),
   ]);
   const comments = [...issueComments, ...reviews].map(normalizeComment);
+  // A comment that starts a verdict but does not parse is ignored; say which line failed.
+  for (const comment of comments) {
+    if (!/^\s*\**Verdict:/im.test(String(comment.body ?? ""))) continue;
+    const problem = verdictProblem(comment.body);
+    if (problem) console.log(`review gate: ignored a comment by ${comment.author ?? "unknown"}: ${problem}`);
+  }
   // A verdict may cite CI instead of a local fast lane; the gate checks CI itself.
   const checkRuns = await api(`/repos/${repository}/commits/${head}/check-runs?per_page=100`, token);
   const passed = new Set(

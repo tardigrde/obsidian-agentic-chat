@@ -75,7 +75,7 @@ same-repo PR (not Renovate, not a fork). The owner can start them by hand:
 | bug hunter | `.github/review/hunter.md` | shell, a throwaway copy it may edit | yes |
 | design | `.github/review/design.md` | read only | never |
 
-A blocker is an inline thread; non-blocking notes are posted in one summary comment. Answer every inline thread and resolve it; the ruleset needs no open thread. The answers: `Fixed in <sha>`, `Not a bug`, or `Partly fixed`. Non-blocking notes go into the batch collected-notes list, not this PR.
+A blocker is an inline thread; non-blocking notes are posted in one summary comment. Answer every inline thread and resolve it; the ruleset needs no open thread. The answers: `Fixed in <sha>`, `Not a bug`, or `Partly fixed`. A non-blocking note does not block the merge: write it down (an issue or the local notes) and fix it in this PR or a follow-up PR.
 
 The `verdict` job turns the hunter's findings file into one verdict per diff
 (BRAIN-44 P3):
@@ -85,7 +85,7 @@ The `verdict` job turns the hunter's findings file into one verdict per diff
    finding, or any proven finding that makes an approval, token, secret or vault
    write more permissive; `PASS+NOTES` for any other proven finding, otherwise
    `PASS`. Each listed finding is labelled `BLOCKS: fix in this PR` or
-   `NOTE: do not fix here; add to Collected notes`. The model never types the
+   `NOTE: not a blocker; write it down (issue or local notes), fix it here or in a follow-up PR`. The model never types the
    verdict.
 3. It posts the comment (`Reviewer: agent-review ...`, with `Patch:`) and the
    `review/verdict` status. The required `review` check fails until the first
