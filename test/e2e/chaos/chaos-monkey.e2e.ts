@@ -727,7 +727,7 @@ async function runApprovalPaths(action: ChaosAction): Promise<void> {
     result.tokens += estimateTokens("write the denied note");
     await sendPrompt(`Create the note ${DENIED_NOTE} with the content denied write.`);
     const denied = await approveIfPresent(30_000, false);
-    if (!denied) throw new Error("the write approval modal never appeared for the deny path");
+    if (!denied) throw new Error("the write approval card never appeared for the deny path");
     await waitForNewAnswer(before, 120_000);
     if (await noteExists(DENIED_NOTE)) throw new Error("the denied note exists");
 
@@ -736,7 +736,7 @@ async function runApprovalPaths(action: ChaosAction): Promise<void> {
     result.tokens += estimateTokens("write the allowed note");
     await sendPrompt(`Create the note ${ALLOWED_NOTE} with the content allowed write.`);
     const allowed = await approveIfPresent(30_000, true);
-    if (!allowed) throw new Error("the write approval modal never appeared for the allow path");
+    if (!allowed) throw new Error("the write approval card never appeared for the allow path");
     await waitForNewAnswer(beforeAllowed, 120_000);
     if (!(await noteExists(ALLOWED_NOTE))) throw new Error("the allowed note was not written");
     if (!(await readNote(ALLOWED_NOTE)).includes("allowed write")) {

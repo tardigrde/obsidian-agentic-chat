@@ -6,6 +6,25 @@ function windowContent(start: number, end: number): string {
   return Array.from({ length: end - start + 1 }, (_, i) => `line${start + i}`).join("\n");
 }
 
+describe("ReadMemo content cache", () => {
+  it("serves the stored slice only for the same range and the same mtime", () => {
+    const memo = new ReadMemo();
+    memo.cache({ path: "Note.md" }, 10, "body");
+    expect(memo.getCached({ path: "Note.md" }, 10)?.content).toBe("body");
+    // The file changed: a stale slice must never be served.
+    expect(memo.getCached({ path: "Note.md" }, 11)).toBeNull();
+    // Another range of the same file is a different read.
+    expect(memo.getCached({ path: "Note.md", offset: 1, limit: 5 }, 10)).toBeNull();
+  });
+
+  it("invalidate drops the stored slice of that path", () => {
+    const memo = new ReadMemo();
+    memo.cache({ path: "Note.md" }, 10, "body");
+    memo.invalidate("Note.md");
+    expect(memo.getCached({ path: "Note.md" }, 10)).toBeNull();
+  });
+});
+
 describe("ReadMemo", () => {
   it("reports a path/range as unseen before mark, seen after", () => {
     const memo = new ReadMemo();

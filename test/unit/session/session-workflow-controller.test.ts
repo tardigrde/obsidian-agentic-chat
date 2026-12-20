@@ -121,6 +121,16 @@ describe("SessionWorkflowController", () => {
     expect(ctx.opened[0]?.sessions).toEqual([broken]);
   });
 
+  it("lists a session file from a newer format with no messages instead of hiding it", async () => {
+    const future = session({ id: "future", path: "sessions/future.jsonl", messageCount: 0, newerVersion: 2 });
+    const empty = session({ id: "empty", path: "sessions/empty.jsonl", messageCount: 0 });
+    const ctx = makeController({ sessions: [future, empty] });
+
+    await ctx.controller.run("");
+
+    expect(ctx.opened[0]?.sessions).toEqual([future]);
+  });
+
   it("rejects unknown session subcommands without clearing", async () => {
     const ctx = makeController({ clearCount: 2 });
 

@@ -161,6 +161,13 @@ describe("validatePluginManifest", () => {
     expect(result.manifest?.author?.name).toBe("A");
   });
 
+  it("A11-M21: an author shape it cannot read is a warning, not a fatal error", () => {
+    const result = validatePluginManifest(JSON.stringify({ $schema: AGENT_PLUGINS_SCHEMA_ID, name: "x", author: 42 }));
+    expect(result.fatal).toBeNull();
+    expect(result.manifest?.name).toBe("x");
+    expect(result.reports).toContainEqual({ severity: "warning", message: 'plugin.json "author" is not understood; it was ignored.' });
+  });
+
   it("A11-M21: accepts a string author as the author name", () => {
     const result = validatePluginManifest(
       JSON.stringify({ $schema: AGENT_PLUGINS_SCHEMA_ID, name: "x", author: "A" }),

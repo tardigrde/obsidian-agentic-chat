@@ -188,7 +188,10 @@ describe("MCP OAuth", () => {
     const receiver = await createLoopbackOAuthCallbackReceiver({ http: fakeHttp as never });
     const respond = () => ({ statusCode: 0, setHeader: () => undefined, end: () => undefined });
     handler?.({ url: "/favicon.ico" }, respond());
-    handler?.({ url: "/oauth/callback?code=auth-code&state=state-1" }, respond());
+    const ok = respond();
+    handler?.({ url: "/oauth/callback?code=auth-code&state=state-1" }, ok);
+    // A code is a success page (200); an error or no code is a failure page (400).
+    expect(ok.statusCode).toBe(200);
 
     await expect(receiver.waitForCallback("state-1", 1_000)).resolves.toMatchObject({ code: "auth-code", state: "state-1" });
     await receiver.close();
@@ -219,6 +222,7 @@ describe("MCP OAuth", () => {
     };
     const description = encodeURIComponent("no <script>alert(1)</script>");
     handler?.({ url: `/oauth/callback?error=access_denied&error_description=${description}&state=state-1` }, response);
+    expect(response.statusCode).toBe(400);
     expect(body).toContain("failed");
     expect(body).toContain("access_denied");
     expect(body).toContain("no &lt;script&gt;alert(1)&lt;/script&gt;");

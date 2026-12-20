@@ -355,7 +355,11 @@ describe("observability settings and OTLP export", () => {
         hanging,
       );
       const timedOut = expect(pending).rejects.toThrow(/timed out/i);
+      let settled = false;
+      void pending.then(() => { settled = true; }, () => { settled = true; });
       await vi.advanceTimersByTimeAsync(OTLP_EXPORT_TIMEOUT_MS);
+      // An assertion, not a test timeout, says the export gave up.
+      expect(settled).toBe(true);
       await timedOut;
     } finally {
       vi.useRealTimers();
