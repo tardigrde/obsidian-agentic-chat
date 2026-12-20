@@ -3379,7 +3379,7 @@
     "claim": "NONE",
     "fix": "P5 (#755)",
     "bug": "two plugin folders with the same manifest name both load and share state (A11-M19).",
-    "path": "src/plugins/duplicate-packages.ts",
+    "path": "src/plugins/loader.ts",
     "old": "    const duplicateOf = firstByName.get(plugin.name);",
     "new": "    const duplicateOf = undefined as string | undefined;"
   },
