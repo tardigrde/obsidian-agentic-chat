@@ -69,6 +69,19 @@ describe("disallowedToolPath with prototype names", () => {
   });
 });
 
+describe("disallowedToolPath for read, vault_inspect and import_document", () => {
+  it("refuses a path outside the vault before any approval card (A05-M21)", () => {
+    expect(disallowedToolPath("read", { path: "../outside.md" })).toMatch(/not contain/);
+    expect(disallowedToolPath("import_document", { path: "/abs/doc.pdf" })).toMatch(/vault-relative/);
+    expect(disallowedToolPath("vault_inspect", { action: "search", path: "../outside" })).toMatch(/not contain/);
+  });
+
+  it("accepts a vault_inspect action that names no path", () => {
+    expect(disallowedToolPath("vault_inspect", { action: "active_note" })).toBeNull();
+    expect(disallowedToolPath("vault_inspect", { action: "search", path: "Notes" })).toBeNull();
+  });
+});
+
 describe("normalizedPathArgs", () => {
   it("returns path then newPath, normalized", () => {
     expect(normalizedPathArgs({ path: "@/A/b.md", newPath: "C\\d.md" })).toEqual(["A/b.md", "C/d.md"]);

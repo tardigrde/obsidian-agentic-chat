@@ -143,7 +143,9 @@ async function firstReachableProtectedResourceMetadata(
         // metadata, so try the next well-known URL.
         errors.push(`${url} -> ${errorMessage(error)}`);
       }
+      continue;
     }
+    errors.push(`${url} -> HTTP ${response.status}`);
   }
   const detail = errors.length > 0 ? ` (${errors.join("; ")})` : "";
   throw new Error(`MCP OAuth protected resource metadata was not advertised and no well-known metadata URL responded.${detail}`);

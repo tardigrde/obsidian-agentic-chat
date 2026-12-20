@@ -210,6 +210,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     const validArtifacts = [...index.values()];
     const now = this.now();
     const referenced = await this.currentReferencedArtifactIds();
+    const inFlight = ToolArtifactStore.inFlightSet(this.artifactDir);
     const byNewest = [...validArtifacts].sort((left, right) => timestampOf(right.createdAt) - timestampOf(left.createdAt));
     const keep = new Set<string>();
     for (const artifact of byNewest) {
@@ -226,7 +227,6 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     }
     enforceTotalByteLimit(keep, byNewest, this.maxTotalArtifactBytes, referenced);
     const knownIds = new Set(validArtifacts.map((artifact) => artifact.id));
-    const inFlight = ToolArtifactStore.inFlightSet(this.artifactDir);
     for (const artifact of validArtifacts) {
       if (!keep.has(artifact.id) && !inFlight.has(artifact.id)) {
         await this.removeArtifactFiles(artifact.id);
@@ -268,7 +268,14 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
   }
 
   private async removeIfExists(path: string): Promise<void> {
-    if (await this.adapter.exists(path)) await this.adapter.remove(path);
+    if (!(await this.adapter.exists(path))) return;
+    try {
+      await this.adapter.remove(path);
+    } catch (error) {
+      // A peer store's prune can remove the same file between the check and
+      // the remove (A08-M12). Rethrow only when the file is still there.
+      if (await this.adapter.exists(path)) throw error;
+    }
   }
 
   private async findNewestReadableArtifact(
@@ -296,8 +303,27 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
   }
 
   private async readAllMetadata(): Promise<ToolArtifactMetadata[]> {
-    const index = await this.ensureIndex();
+    const index = await this.refreshIndex();
     return [...index.values()].sort((left, right) => timestampOf(right.createdAt) - timestampOf(left.createdAt));
+  }
+
+  /** Merge peer stores' files into this store's index (A08-M24). */
+  private async refreshIndex(): Promise<Map<string, ToolArtifactMetadata>> {
+    const index = await this.ensureIndex();
+    if (!(await this.adapter.exists(this.artifactDir))) {
+      index.clear();
+      return index;
+    }
+    const listing = await this.adapter.list(this.artifactDir);
+    const metadataFiles = listing.files.filter((path) => path.endsWith(".json"));
+    const idOf = (path: string): string => path.split("/").pop()?.replace(/\.json$/, "") ?? "";
+    const present = new Set(metadataFiles.map(idOf));
+    for (const id of [...index.keys()]) if (!present.has(id)) index.delete(id);
+    const missing = metadataFiles.filter((path) => !index.has(idOf(path)));
+    for (const artifact of await Promise.all(missing.map((path) => this.readMetadataFile(path)))) {
+      if (artifact) index.set(artifact.id, artifact);
+    }
+    return index;
   }
 
   private async ensureIndex(): Promise<Map<string, ToolArtifactMetadata>> {

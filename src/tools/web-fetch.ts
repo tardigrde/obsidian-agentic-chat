@@ -143,19 +143,24 @@ export function createWebFetchTool(config: WebFetchConfig): AgentTool<typeof Fet
       if (wall) {
         throw new Error(`Could not read ${url}: the site returned a ${wall} instead of the page. Try another source.`);
       }
-      const artifact =
-        config.artifactStore && rendered.sourceText
-          ? await sourceArtifacts.write(config.artifactStore, {
-              url,
-              title: rendered.title || undefined,
-              text: rendered.sourceText,
-              contentType,
-              extractor: rendered.extractor,
-              sourceKind: rendered.sourceKind,
-              mediaUrl: rendered.mediaUrl,
-              transcriptFormat: rendered.transcriptFormat,
-            })
-          : null;
+      let artifact = null;
+      if (config.artifactStore && rendered.sourceText) {
+        try {
+          artifact = await sourceArtifacts.write(config.artifactStore, {
+            url,
+            title: rendered.title || undefined,
+            text: rendered.sourceText,
+            contentType,
+            extractor: rendered.extractor,
+            sourceKind: rendered.sourceKind,
+            mediaUrl: rendered.mediaUrl,
+            transcriptFormat: rendered.transcriptFormat,
+          });
+        } catch {
+          // The page is the primary result; a failed sidecar artifact must not discard it (A08-M26).
+          artifact = null;
+        }
+      }
       const duplicateHint = artifact?.duplicate ? " (already imported)" : "";
       const artifactText = artifact
         ? `${rendered.text}\n\nSource artifact: ${artifact.artifactCitation}${duplicateHint}`

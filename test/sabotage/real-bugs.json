@@ -284,8 +284,8 @@
     "fix": "#577",
     "bug": "an approved write over a file that Obsidian has not indexed fails with the raw \"File already exists\" error, not a clear reason",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "        await refuseUnindexedFile(app, path);\n        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n",
-    "new": "        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n"
+    "old": "        await refuseUnindexedFile(app, target);\n        if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);\n",
+    "new": "        if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);\n"
   },
   {
     "id": "EDIT-mixed-batch-execute-partial-write",
@@ -491,8 +491,8 @@
     "fix": "hunt-fix-mcp (1.3.0)",
     "bug": "a 200 HTML answer from the path well-known URL stops protected-resource discovery instead of trying the root well-known URL",
     "path": "src/mcp/oauth/discovery.ts",
-    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
-    "new": "        throw error;\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
+    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
+    "new": "        throw error;\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
   },
   {
     "id": "MCP-discovery-html-auth-server",
@@ -949,8 +949,8 @@
     "claim": "NONE",
     "bug": "A rename starts after Stop (A08-M1).",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = check(params);",
-    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = check(params);",
+    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = await check(params);",
+    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = await check(params);",
     "fix": "G6 stop fixes (#700)"
   },
   {
@@ -2741,7 +2741,7 @@
     "fix": "A11-M38 (batch 5)",
     "bug": "The OAuth callback page says authentication is complete when the callback carries an error (A11-M38).",
     "path": "src/mcp/oauth/callback-receivers.ts",
-    "old": "    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;\n    else if (callback.code)",
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: sign-in did not complete (${escapeHtml(callback.error)}${detail}). You can close this window.`;\n    else if (callback.code)",
     "new": "    if (callback.error) message = \"Agentic Chat authentication is complete. You can close this window.\";\n    else if (callback.code)"
   },
   {
@@ -2804,8 +2804,8 @@
     "fix": "A08-M29 (batch 5)",
     "bug": "caseSensitive:true is ignored for file-name search, so wrong-case names match (A08-M29).",
     "path": "src/vault/search.ts",
-    "old": "  if (options.caseSensitive) return path.includes(normalizedPattern);",
-    "new": "  if (false && options.caseSensitive) return path.includes(normalizedPattern);"
+    "old": "  if (options.caseSensitive) return target.includes(normalizedPattern);",
+    "new": "  if (false && options.caseSensitive) return target.includes(normalizedPattern);"
   },
   {
     "id": "A09-m28-web-search-broken-answer",
@@ -2894,8 +2894,8 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "the provider error hint misses (401) without a colon, status 429 and HTTP 503 (PR745-N9).",
     "path": "src/agent/provider-error-text.ts",
-    "old": "|\\bstatus(?: code)?:?\\s*|\\bHTTP(?:\\/[\\d.]+)?\\s+)",
-    "new": ")"
+    "old": "    /\\bstatus(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n",
+    "new": ""
   },
   {
     "id": "MANIFEST-author-nesting",
@@ -2921,8 +2921,305 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "typing in an MCP auth field redraws the tab on each keystroke and drops focus (A11-M17).",
     "path": "src/settings-mcp-section.ts",
-    "old": "              await this.host.save();\n            });\n          text.inputEl.addEventListener",
-    "new": "              await this.host.save();\n              this.host.redraw();\n            });\n          text.inputEl.addEventListener"
+    "old": "            save: async (value) => { server.authHeaderName = value.trim(); this.syncMcpServerToState(server); await this.host.save(); },",
+    "new": "            save: async (value) => { server.authHeaderName = value.trim(); this.syncMcpServerToState(server); await this.host.save(); this.host.redraw(); },"
+  },
+  {
+    "id": "P2-own7-token-problem",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a header/bearer 401 with resource_metadata turns the Test button into an OAuth flow instead of reporting a token problem (OWN-7).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "    (server.authType === \"none\" && hasPendingOAuth);",
+    "new": "    hasPendingOAuth;"
+  },
+  {
+    "id": "P2-own7-clear-challenge",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "changing the MCP auth type keeps the old pending OAuth challenge (OWN-7).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  server.pendingOAuthChallenge = undefined;\n  server.pendingOAuthResourceUrl = undefined;\n}",
+    "new": "  if (authType === \"header\") server.pendingOAuthChallenge = undefined;\n  server.pendingOAuthResourceUrl = undefined;\n}"
+  },
+  {
+    "id": "P2-own8-no-tools",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor says All OK for an enabled MCP server with no tools (OWN-8).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  for (const server of d.resources.mcpServers.filter((entry) => entry.status === \"ok\" && entry.toolCount === 0)) {",
+    "new": "  for (const server of d.resources.mcpServers.filter((entry) => false && entry.status === \"ok\" && entry.toolCount === 0)) {"
+  },
+  {
+    "id": "P2-own9-duplicate-note",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor shows two info lines for the same leftover builtins folder (OWN-9).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "      .filter((entry) => !(leftoverNotes.length > 0 && entry.id === \"plugins-legacy-builtins-folder\"))",
+    "new": "      .filter(() => true)"
+  },
+  {
+    "id": "P2-pr746n4-disabled-failed",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor warns about a disabled failed plugin (PR746-N4).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === \"failed\" && plugin.enabled !== false);",
+    "new": "  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === \"failed\");"
+  },
+  {
+    "id": "P2-pr746n3-retype-commit",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a secret field redraws from an old save after the user retyped (PR746-N3).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "        void saving.then(() => {\n          if (version === committing && !set) options.onCommit?.();\n        }, () => undefined);",
+    "new": "        void saving.then(() => {\n          options.onCommit?.();\n        }, () => undefined);"
+  },
+  {
+    "id": "P2-pr746n7-auth-header-commit",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the MCP Auth header name field redraws on every blur even when unchanged (PR746-N7).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "          text.inputEl.addEventListener(\"change\", () => commit.onBlur()); // per keystroke it drops focus (A11-M17); blur commits once (PR746-N7)",
+    "new": "          text.inputEl.addEventListener(\"change\", () => this.host.redraw());"
+  },
+  {
+    "id": "P2-ch140-4-input-save",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a number setting typed then closed without blur is not saved (CH-140-4).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "      text.inputEl.addEventListener(\"input\", () => apply(false));",
+    "new": "      text.inputEl.addEventListener(\"input\", () => undefined);"
+  },
+  {
+    "id": "P2-a09m29-stale-secret",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a secret field stays stale after a successful set (A09-M29).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "          if (current === version) syncStoredState();",
+    "new": "          if (current === -1) syncStoredState();"
+  },
+  {
+    "id": "P2-a11m28-refresh-throw",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a thrown proactive OAuth refresh kills the request instead of using the still-valid token (A11-M28).",
+    "path": "src/mcp/client.ts",
+    "old": "        } catch {\n          // A failed proactive refresh keeps the still-valid token (A11-M28).\n        }",
+    "new": "        } catch (error) {\n          throw error;\n        }"
+  },
+  {
+    "id": "P2-a11m29-discovery-status",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "OAuth protected-resource discovery hides non-2xx HTTP statuses (A11-M29).",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";",
+    "new": "  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";"
+  },
+  {
+    "id": "P2-a11m38-callback-error",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "an OAuth error callback page says sign-in failed without saying it did not complete (A11-M38).",
+    "path": "src/mcp/oauth/callback-receivers.ts",
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: sign-in did not complete (${escapeHtml(callback.error)}${detail}). You can close this window.`;",
+    "new": "    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;"
+  },
+  {
+    "id": "P2-a09m27-proxy-label",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a shared proxy failure is labelled MCP on non-MCP paths (A09-M27).",
+    "path": "src/mcp/fetcher.ts",
+    "old": "    return { status: 0, text: `Proxy request failed: ${errorMessage(error)}`, headers: {} };",
+    "new": "    return { status: 0, text: `MCP proxy request failed: ${errorMessage(error)}`, headers: {} };"
+  },
+  {
+    "id": "P2-a12m17-header-validate",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the observability auth header name accepts invalid header names (A12-M17).",
+    "path": "src/settings-spec.ts",
+    "old": "    authHeaderName: { kind: \"text\", default: \"\", validate: validateHttpHeaderName, onInvalid: \"keep\", label: \"Auth header name\" },",
+    "new": "    authHeaderName: { kind: \"text\", default: \"\" },"
+  },
+  {
+    "id": "P2-a09m30-searxng-validate",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the SearXNG URL field accepts a scheme-less host (A09-M30).",
+    "path": "src/settings-spec.ts",
+    "old": "    searxngUrl: { kind: \"text\", default: \"\", validate: validateHttpEndpoint, onInvalid: \"keep\", label: \"SearXNG instance URL\" },",
+    "new": "    searxngUrl: { kind: \"text\", default: \"\" },"
+  },
+  {
+    "id": "P2-a12m29-expired-oauth",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "an expired OAuth token with a refresh token reads as not authenticated (A12-M29).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  return server.oauth.accessToken && server.oauth.refreshToken ? \"OAuth token expired, will refresh\" : \"OAuth not authenticated\";",
+    "new": "  return \"OAuth not authenticated\";"
+  },
+  {
+    "id": "P2-a12m31-deprecation",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the retired mcp.servers key never records its deprecation for /doctor (A12-M31).",
+    "path": "src/settings-schema.ts",
+    "old": "  {\n    path: \"mcp.servers\",\n    deprecate: retiredKey,",
+    "new": "  {\n    path: \"mcp.servers\","
+  },
+  {
+    "id": "P2-a11m37-open-folder",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "Open folder says a present dot-folder package no longer exists (A11-M37).",
+    "path": "src/settings-tab-plugins.ts",
+    "old": "    const exists = await host.app.vault.adapter.exists(path).catch(() => false);",
+    "new": "    const exists = false;"
+  },
+  {
+    "id": "P4-son3-delete-cycle",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "a folder cycle in adapter.list makes a recursive delete loop forever (SON-3).",
+    "path": "src/vault/delete-guard.ts",
+    "old": "      const clean = trim(child);\n      if (!clean || visited.has(clean)) continue;\n      visited.add(clean);\n      pending.push(clean);",
+    "new": "      const clean = trim(child);\n      if (!clean) continue;\n      if (visited.has(clean)) throw new Error(\"folder cycle\");\n      visited.add(clean);\n      pending.push(clean);"
+  },
+  {
+    "id": "P4-own4-rename-folder",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "rename on an existing folder says File not found instead of saying folders are not supported (OWN-4).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    if (findVaultEntry(app, params.path) instanceof TFolder) {\n      throw new Error(`Folders are not supported by rename: rename moves files only (${params.path}).`);\n    }\n",
+    "new": ""
+  },
+  {
+    "id": "P4-hint-parenthesized-number",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "the provider error hint reads a number in parentheses that is not a status (PR746-N2).",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "  const patterns = [\n    /^\\s*(?:error\\s+)?([45]\\d{2})\\b/i,\n    /\\(([45]\\d{2})\\)/,\n    /\\bstatus(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n    /\\bHTTP(?:\\/[\\d.]+)?\\s+([45]\\d{2})\\b/i,\n    /\\berror(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n  ];",
+    "new": "  const patterns = [/\\(([45]\\d{2})\\)/];"
+  },
+  {
+    "id": "P4-a08-m24-stale-index",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an artifact written by a peer store is missing from list and dedupe after this store loaded its index (A08-M24).",
+    "path": "src/artifacts/tool-artifact-store.ts",
+    "old": "  private async readAllMetadata(): Promise<ToolArtifactMetadata[]> {\n    const index = await this.refreshIndex();",
+    "new": "  private async readAllMetadata(): Promise<ToolArtifactMetadata[]> {\n    const index = await this.ensureIndex();"
+  },
+  {
+    "id": "P4-a08-m26-artifact-write-fails-fetch",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "fetch_url throws away the page when the sidecar artifact write fails (A08-M26).",
+    "path": "src/tools/web-fetch.ts",
+    "old": "        } catch {\n          // The page is the primary result; a failed sidecar artifact must not discard it (A08-M26).\n          artifact = null;\n        }",
+    "new": "        } catch (error) {\n          throw error;\n        }"
+  },
+  {
+    "id": "P4-a08-m28-search-nfc",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "vault search misses accented text when the query and text use different Unicode normalization forms (A08-M28).",
+    "path": "src/vault/search.ts",
+    "old": "  const needle = (options.caseSensitive ? pattern : pattern.toLowerCase()).normalize(\"NFC\");\n  return (line) => {\n    const normalized = line.normalize(\"NFC\");\n    const haystack = options.caseSensitive ? normalized : normalized.toLowerCase();",
+    "new": "  const needle = options.caseSensitive ? pattern : pattern.toLowerCase();\n  return (line) => {\n    const haystack = options.caseSensitive ? line : line.toLowerCase();"
+  },
+  {
+    "id": "P4-a08-m30-artifact-offsets",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "artifact search reports offsets in the lower-cased text, which drift after characters like İ (A08-M30).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "  const pattern = new RegExp(escaped, \"giu\");\n  const matches: ArtifactMatch[] = [];\n  let match: RegExpExecArray | null;\n  while ((match = pattern.exec(text)) !== null && matches.length < maxMatches) {\n    const index = match.index;\n    matches.push({\n      offset: index,\n      line: lineNumberAt(text, index),\n      snippet: snippetAt(text, index, needle.length),\n    });\n    pattern.lastIndex = index + Math.max(match[0].length, 1);\n  }",
+    "new": "  const needleLower = needle.toLowerCase();\n  const haystack = text.toLowerCase();\n  const matches: ArtifactMatch[] = [];\n  let index = haystack.indexOf(needleLower);\n  while (index !== -1 && matches.length < maxMatches) {\n    matches.push({\n      offset: index,\n      line: lineNumberAt(text, index),\n      snippet: snippetAt(text, index, needle.length),\n    });\n    index = haystack.indexOf(needleLower, index + Math.max(needleLower.length, 1));\n  }"
+  },
+  {
+    "id": "P4-a08-m31-folded-suggestion",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "a unique case-only or accent-only near miss gets no Did you mean suggestion (A08-M31).",
+    "path": "src/vault/path-lookup.ts",
+    "old": "    if (!candidate || entry.path === path) continue;",
+    "new": "    if (!candidate || candidate === target) continue;"
+  },
+  {
+    "id": "P4-a08-m32-folder-nfd",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "writing a new note into an existing NFC folder by its NFD spelling creates a second look-alike folder (A08-M32).",
+    "path": "src/vault/storage.ts",
+    "old": "    const existing = findVaultEntry(app, current);\n    if (existing instanceof TFile) throw new Error(fileNotFolder(folderPath, current));\n    if (existing) {\n      canonical = existing.path;\n      continue;\n    }",
+    "new": "    if (app.vault.getAbstractFileByPath(current) instanceof TFile) throw new Error(fileNotFolder(folderPath, current));\n    if (app.vault.getAbstractFileByPath(current)) {\n      canonical = current;\n      continue;\n    }"
+  },
+  {
+    "id": "P4-a08-m33-export-cut",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an artifact export over the wrapper budget is cut mid-JSON while its count says it is complete (A08-M33).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "    ARTIFACT_TOOL_NAME,\n    MAX_EXPORT_LIMIT + 2_000,\n  );",
+    "new": "    ARTIFACT_TOOL_NAME,\n  );"
+  },
+  {
+    "id": "P4-a08-m36-rename-ondisk",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "rename precheck misses a destination that exists only on disk (A08-M36).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    if (typeof app.vault.adapter?.exists === \"function\" && (await app.vault.adapter.exists(newPath))) {\n      throw new Error(`Something already exists at ${newPath}.`);\n    }\n",
+    "new": ""
+  },
+  {
+    "id": "P4-a08-m37-content-extensions",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "content search silently skips non-listed extensions and says No matches without naming the extensions it covers (A08-M37).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "\\n\\n[Content search covers only: ${CONTENT_SEARCH_EXTENSIONS}]",
+    "new": ""
+  },
+  {
+    "id": "P4-a08-m38-search-cap",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "artifact search stops at the match cap without saying that more matches exist (A08-M38).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "  const matches = findMatches(read.text, query, maxMatches + 1);\n  const truncated = matches.length > maxMatches;\n  const shown = matches.slice(0, maxMatches);",
+    "new": "  const matches = findMatches(read.text, query, maxMatches);\n  const truncated = false;\n  const shown = matches;"
+  },
+  {
+    "id": "P4-a05-m21-bad-path-card",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an Ask-gated read or import_document call with a path outside the vault shows an approval card before failing (A05-M21).",
+    "path": "src/vault/path.ts",
+    "old": "  read: [\"path\"],\n  write: [\"path\"],\n  edit: [\"path\"],\n  delete: [\"path\"],\n  rename: [\"path\", \"newPath\"],\n  set_properties: [\"path\"],\n  vault_inspect: [\"path\"],\n  import_document: [\"path\"],\n  download_file: [\"path\"],",
+    "new": "  write: [\"path\"],\n  edit: [\"path\"],\n  delete: [\"path\"],\n  rename: [\"path\", \"newPath\"],\n  set_properties: [\"path\"],\n  download_file: [\"path\"],"
+  },
+  {
+    "id": "P4-a08-m12-concurrent-prune",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "two concurrent prunes that remove the same stale artifact fail a completed write (A08-M12).",
+    "path": "src/artifacts/tool-artifact-store.ts",
+    "old": "    try {\n      await this.adapter.remove(path);\n    } catch (error) {\n      // A peer store's prune can remove the same file between the check and\n      // the remove (A08-M12). Rethrow only when the file is still there.\n      if (await this.adapter.exists(path)) throw error;\n    }",
+    "new": "    await this.adapter.remove(path);"
   },
   {
     "id": "P3-bare-at-sent",
@@ -3022,6 +3319,15 @@
     "path": "src/ui/install-plugin-modal.ts",
     "old": "  const important = result.warnings.filter((warning) => /skipped|skipping|unsupported|dropped|cannot|not imported|not valid|no SKILL/i.test(warning));",
     "new": "  const important: string[] = [];"
+  },
+  {
+    "id": "P2-401-banner-only-when-challenged",
+    "claim": "NONE",
+    "fix": "review fix (#751)",
+    "bug": "a header or bearer 401 with unusable resource_metadata promises an OAuth banner that was never recorded.",
+    "path": "src/mcp/client.ts",
+    "old": "      const next = challenged ? \", or switch to OAuth from the banner.\" : \". Check the token in Settings → MCP.\";",
+    "new": "      const next = \", or switch to OAuth from the banner.\";"
   },
   {
     "id": "P7-bare-at-queued-deliver",

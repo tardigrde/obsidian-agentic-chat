@@ -13,6 +13,8 @@ function fakeTextSetting() {
   input.type = "";
   input.value = "";
   let onChange: ((value: string) => unknown) | undefined;
+  let desc = "";
+  let disabled = true;
   const text = {
     inputEl: input,
     setPlaceholder() {
@@ -30,7 +32,8 @@ function fakeTextSetting() {
     setButtonText() {
       return button;
     },
-    setDisabled() {
+    setDisabled(value: boolean) {
+      disabled = value;
       return button;
     },
     onClick() {
@@ -38,7 +41,8 @@ function fakeTextSetting() {
     },
   };
   const setting = {
-    setDesc() {
+    setDesc(value: string) {
+      desc = value;
       return setting;
     },
     addText(callback: (component: typeof text) => void) {
@@ -52,6 +56,16 @@ function fakeTextSetting() {
   };
   return {
     setting,
+    get desc() {
+      return desc;
+    },
+    get disabled() {
+      return disabled;
+    },
+    fire(value: string) {
+      input.value = value;
+      return onChange?.(value);
+    },
     async type(value: string) {
       for (let end = 1; end <= value.length; end += 1) {
         input.value = value.slice(0, end);
@@ -120,6 +134,61 @@ describe("secret input after a failed save (PR #746 review)", () => {
     await settle();
     expect(onCommit).not.toHaveBeenCalled();
   });
+
+  it("PR746-N3: a retype before the first save ends does not redraw from the old commit", async () => {
+    let finishFirst: () => void = () => undefined;
+    let finishSecond: () => void = () => undefined;
+    let calls = 0;
+    const onSet = vi.fn(() => new Promise<void>((resolve) => {
+      calls += 1;
+      if (calls === 1) finishFirst = resolve;
+      else finishSecond = resolve;
+    }));
+    const onCommit = vi.fn();
+    const field = fakeTextSetting();
+    secretInputDef(
+      { name: "Auth value", desc: "", placeholder: "", hasValue: () => false, onSet, onForget: async () => undefined, onCommit },
+      vi.fn(),
+    ).render?.(field.setting as never, {} as never);
+    const first = field.fire("t");
+    field.commit();
+    await settle();
+    const second = field.fire("to");
+    finishFirst();
+    await first;
+    await settle();
+    expect(onCommit).not.toHaveBeenCalled();
+    finishSecond();
+    await second;
+    field.commit();
+    await settle();
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("A09-M29: a successful set updates the stored status and Forget without reopening the tab", async () => {
+    let stored = false;
+    const field = fakeTextSetting();
+    secretInputDef(
+      {
+        name: "Auth value",
+        desc: "Key.",
+        placeholder: "key",
+        hasValue: () => stored,
+        onSet: async () => {
+          stored = true;
+        },
+        onForget: async () => {
+          stored = false;
+        },
+      },
+      vi.fn(),
+    ).render?.(field.setting as never, {} as never);
+    expect(field.desc).toContain("No value is stored yet");
+    expect(field.disabled).toBe(true);
+    await field.type("tok");
+    expect(field.desc).toContain("A value is stored");
+    expect(field.disabled).toBe(false);
+  });
 });
 
 async function settle(): Promise<void> {
@@ -161,4 +230,32 @@ describe("MCP header auth fields (A11-M17)", () => {
       expect(host.redraw).toHaveBeenCalledTimes(1);
     });
   }
+
+  it("PR746-N7: an unchanged blur does not redraw, and a refused save does not redraw", async () => {
+    const { host, items } = section();
+    const item = items.find((entry) => entry.name === "Auth header");
+    expect(item).toBeDefined();
+    const field = fakeTextSetting();
+    item?.render?.(field.setting, {});
+    field.commit();
+    await settle();
+    expect(host.redraw).not.toHaveBeenCalled();
+    await field.type("X-API-Key");
+    field.commit();
+    await settle();
+    expect(host.redraw).toHaveBeenCalledTimes(1);
+    field.commit();
+    await settle();
+    expect(host.redraw).toHaveBeenCalledTimes(1);
+
+    const failed = section();
+    failed.host.save.mockRejectedValueOnce(new Error("disk full"));
+    const failedItem = failed.items.find((entry) => entry.name === "Auth header");
+    const failedField = fakeTextSetting();
+    failedItem?.render?.(failedField.setting, {});
+    await failedField.type("X").catch(() => undefined);
+    failedField.commit();
+    await settle();
+    expect(failed.host.redraw).not.toHaveBeenCalled();
+  });
 });
