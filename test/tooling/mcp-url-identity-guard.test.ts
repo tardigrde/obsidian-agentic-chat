@@ -16,16 +16,17 @@ const OWNER = "src/mcp/url.ts";
 
 const ALLOWED: Record<string, { rules: string[]; why: string }> = {
   "src/llm/capability-store.ts": { rules: ["compares the root path"], why: "model gateway path handling, not MCP endpoint identity" },
-  "src/llm/models.ts": { rules: ["compares the root path"], why: "model gateway API path handling, not MCP endpoint identity" },
+  "src/llm/model-urls.ts": { rules: ["compares the root path"], why: "model gateway API path handling, not MCP endpoint identity" },
+  "src/mcp/fetcher.ts": {
+    rules: ["canonicalizes a host", "builds an identity from the protocol"],
+    why: "proxy transport request line and host bypass matching, not MCP endpoint identity",
+  },
+  "src/tools/web-allowlist.ts": { rules: ["canonicalizes a host"], why: "web fetch host allowlist matching, not MCP endpoint identity" },
   "src/network/proxy.ts": { rules: ["clears a URL fragment"], why: "proxy URL parsing, not an MCP server move check" },
   "src/retrieval/source-artifacts.ts": { rules: ["clears a URL fragment"], why: "source provenance URL, not an MCP server move check" },
   "src/settings-validation.ts": { rules: ["builds an identity from the protocol"], why: "proxy validation error message only" },
   "src/utils/host-policy.ts": { rules: ["canonicalizes a host"], why: "shared host and transport policy used by src/mcp/url.ts" },
   "src/utils/url.ts": { rules: ["clears a URL fragment"], why: "notice-safe URL display, not identity" },
-  "src/mcp/oauth.ts": {
-    rules: ["clears a URL fragment", "rewrites a URL path", "compares the root path"],
-    why: "OAuth resource indicator built from one server URL",
-  },
   "src/mcp/oauth/discovery.ts": { rules: ["clears a URL fragment"], why: "OAuth metadata URLs built from one server URL" },
 };
 
@@ -34,6 +35,8 @@ const RULES: Array<{ name: string; pattern: RegExp }> = [
   { name: "rewrites a URL path", pattern: /\.pathname\s*=\s*["']{2}/ },
   { name: "compares the root path", pattern: /\.pathname\s*===\s*["']\/["']/ },
   { name: "compares a trailing slash path", pattern: /\.pathname\.endsWith\(\s*["']\/["']\s*\)/ },
+  { name: "normalizes or slices a URL path", pattern: /\.pathname\.(?:replace|replaceAll|slice|substring|trim|toLowerCase|toUpperCase)\s*\(/ },
+  { name: "compares a lowercase URL host", pattern: /\.host\s*\.toLowerCase\s*\(/ },
   { name: "canonicalizes a host", pattern: /\bcanonicalHost\s*\(/ },
   { name: "builds an identity from the protocol", pattern: /\$\{[^}]*\.protocol\}\/\// },
   { name: "reads the URL identity state", pattern: /\bmcpCredentialResourceState\s*\(/ },
@@ -108,5 +111,17 @@ describe("MCP URL identity guard", () => {
     expect(hits.length).toBeGreaterThanOrEqual(6);
     const stateCopy = "const s = mcpCredentialResourceState(url);";
     expect(RULES.some((rule) => rule.pattern.test(stateCopy))).toBe(true);
+  });
+
+  it("catches the path and host normalization variants planted in source", () => {
+    const variants = [
+      'const same = (a: URL, b: URL) => a.pathname.replace(/\\/$/, "") === b.pathname.replace(/\\/$/, "");',
+      'const root = (u: URL) => u.pathname.slice(-1) === "/";',
+      'const host = (a: string) => new URL(a).host.toLowerCase();',
+      'const clean = (u: URL) => u.pathname.replace(/\\/+$/, "");',
+    ];
+    for (const planted of variants) {
+      expect(RULES.some((rule) => rule.pattern.test(planted)), planted).toBe(true);
+    }
   });
 });

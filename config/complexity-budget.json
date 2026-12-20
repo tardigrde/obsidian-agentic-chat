@@ -1,15 +1,15 @@
 {
   "maxNewFileLines": 500,
   "fileLines": {
-    "src/agent/agent-service.ts": 1119,
-    "src/mcp/client.ts": 631,
-    "src/plugins/manifest.ts": 574,
+    "src/agent/agent-service.ts": 1089,
+    "src/mcp/client.ts": 613,
+    "src/plugins/manifest.ts": 567,
     "src/retrieval/document-ingest.ts": 536,
-    "src/session/session-manager.ts": 968,
-    "src/settings-mcp-section.ts": 916,
+    "src/session/session-manager.ts": 876,
+    "src/settings-mcp-section.ts": 909,
     "src/tools/subagent-tool.ts": 713,
-    "src/ui/chat-view.ts": 1055,
-    "src/ui/transcript-view.ts": 639
+    "src/ui/chat-view.ts": 1021,
+    "src/ui/transcript-view.ts": 637
   },
   "mutableState": {
     "src/deprecations.ts": 1,
@@ -85,7 +85,6 @@
     "retrieval -> vault",
     "secrets -> (root)",
     "secrets -> mcp",
-    "secrets -> network",
     "secrets -> observability",
     "secrets -> plugins",
     "secrets -> utils",

@@ -38,8 +38,6 @@ export interface TabStripActions {
 /** Long-press on touch: hold this long without moving to rename a tab. */
 export const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP_PX = 8;
-/** Width kept for the `+N` button when some tabs are hidden. */
-const OVERFLOW_RESERVE_PX = 52;
 
 /**
  * Renders the tab header: a `tablist` of number-or-label tabs with status dots,
@@ -188,7 +186,7 @@ export class TabStrip {
 
   /** Roving focus: Left/Right/Home/End move and activate; Enter or Space activates. */
   private onTabKey(event: KeyboardEvent, index: number): void {
-    if (this.editingIndex === index) return;
+    if (this.editingIndex === index || event.repeat) return;
     const last = this.tabs.length - 1;
     let next: number | null = null;
     if (event.key === "ArrowRight") next = index >= last ? 0 : index + 1;
@@ -294,6 +292,8 @@ export class TabStrip {
     this.finishEdit = finish;
     input.addEventListener("keydown", (event) => {
       event.stopPropagation();
+      // An IME uses Enter/Escape to confirm or cancel its candidate; the rename must wait.
+      if (event.isComposing) return;
       if (event.key === "Enter") {
         event.preventDefault();
         finish(true);
@@ -313,7 +313,8 @@ export class TabStrip {
     for (const tabEl of tabEls) tabEl.removeClass("is-overflow");
     const widths = tabEls.map((tabEl) => tabEl.getBoundingClientRect().width);
     const gap = Number.parseFloat(getComputedStyle(this.el.strip).columnGap) || 0;
-    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, OVERFLOW_RESERVE_PX, gap);
+    // The strip is flex:1 beside the sibling overflow button, so clientWidth already excludes it (A03-M31).
+    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, 0, gap);
     tabEls.forEach((tabEl, index) => tabEl.toggleClass("is-overflow", !visible.has(index)));
     const hidden = this.tabs.map((_, index) => index).filter((index) => !visible.has(index));
     this.renderOverflowButton(hidden);
@@ -386,7 +387,10 @@ export class TabStrip {
     // Next tick: the menu click must finish (and focus settle) before the input takes focus.
     this.iconItem(menu, "pencil", "Rename current tab", () => window.setTimeout(() => this.beginRename(this.activeIndex), 0));
     this.iconItem(menu, "history", "Open from history…", () => this.actions.openHistory());
-    this.iconItem(menu, "x", "Close current tab", () => this.actions.close(this.activeIndex));
+    // Closing the only tab is not a close: it resets the pane, so the menu item is hidden.
+    if (this.tabs.length > 1) {
+      this.iconItem(menu, "x", "Close current tab", () => this.actions.close(this.activeIndex));
+    }
   }
 
   private menuItem(menu: HTMLElement, onClick: () => void): HTMLButtonElement {

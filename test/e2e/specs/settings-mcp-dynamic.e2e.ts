@@ -198,6 +198,56 @@ describe("settings MCP dynamic rows", function () {
     expect("servers" in settingsAfter.mcp).toBe(false);
   });
 
+  it("names a disabled package that holds MCP servers instead of saying there are none (A12-M28)", async function () {
+    this.timeout(30_000);
+    await closeAgenticChatSettings();
+    const setPackage = async (add: boolean): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, shouldAdd) => {
+        const plugin = (app as unknown as {
+          plugins: {
+            plugins: Record<
+              string,
+              {
+                settings: { mcp: { enabled: boolean }; plugins: { enabled: Record<string, boolean>; mcpState: Record<string, unknown> } };
+                pluginService?: { generateMcpServerPackage: (input: { serverName: string; url: string }) => Promise<{ rootPath: string }> };
+                saveSettings: () => Promise<void>;
+              }
+            >;
+          };
+        }).plugins.plugins["agentic-chat"];
+        const folder = ".agentic-plugins/e2e-off-pkg";
+        const existing = app.vault.getAbstractFileByPath(folder);
+        if (existing) await app.vault.delete(existing, true);
+        for (const id of Object.keys(plugin.settings.plugins.mcpState)) if (id.includes("e2e_off_pkg")) delete plugin.settings.plugins.mcpState[id];
+        delete plugin.settings.plugins.enabled["e2e-off-pkg"];
+        if (shouldAdd) {
+          plugin.settings.mcp.enabled = true;
+          if (!plugin.pluginService) throw new Error("pluginService is unavailable");
+          await plugin.pluginService.generateMcpServerPackage({ serverName: "e2e-off-pkg", url: "https://mcp.example.com/mcp" });
+          plugin.settings.plugins.enabled["e2e-off-pkg"] = false;
+        }
+        await plugin.saveSettings();
+      }, add);
+    };
+    await setPackage(true);
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      await browser.waitUntil(async () => (await readSettingsBodyText()).includes('"e2e-off-pkg"'), {
+        timeout: 5_000,
+        timeoutMsg: "the MCP section does not name the disabled package",
+      });
+      const body = await readSettingsBodyText();
+      expect(body).toContain("MCP server in disabled plugin package");
+      expect(body).not.toContain("No MCP servers.");
+    } finally {
+      await closeAgenticChatSettings();
+      await setPackage(false);
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+    }
+  });
+
   it("says why an address is refused, and when a taken name was changed", async function () {
     const notices = async (): Promise<string> =>
       await browser.execute(() => Array.from(document.querySelectorAll(".notice")).map((el) => el.textContent ?? "").join("\n"));
@@ -330,6 +380,75 @@ describe("settings MCP dynamic rows", function () {
     } finally {
       await closeAgenticChatSettings();
       await setServer(false);
+    }
+  });
+
+  it("keeps the focus while the user types an MCP auth header name (A11-M17)", async function () {
+    this.timeout(30_000);
+    await closeAgenticChatSettings();
+    const setServer = async (add: boolean): Promise<void> => {
+      await browser.executeObsidian(async ({ app }, shouldAdd) => {
+        const plugin = (app as unknown as {
+          plugins: {
+            plugins: Record<
+              string,
+              {
+                settings: { mcp: { enabled: boolean }; plugins: { mcpState: Record<string, Record<string, unknown>> } };
+                pluginService?: { generateMcpServerPackage: (input: { serverName: string; url: string }) => Promise<{ rootPath: string }> };
+                saveSettings: () => Promise<void>;
+              }
+            >;
+          };
+        }).plugins.plugins["agentic-chat"];
+        const folder = ".agentic-plugins/e2e-header";
+        const existing = app.vault.getAbstractFileByPath(folder);
+        if (existing) await app.vault.delete(existing, true);
+        for (const id of Object.keys(plugin.settings.plugins.mcpState)) if (id.includes("e2e_header")) delete plugin.settings.plugins.mcpState[id];
+        if (shouldAdd) {
+          plugin.settings.mcp.enabled = true;
+          if (!plugin.pluginService) throw new Error("pluginService is unavailable");
+          const before = new Set(Object.keys(plugin.settings.plugins.mcpState));
+          await plugin.pluginService.generateMcpServerPackage({ serverName: "e2e-header", url: "https://mcp.example.com/mcp" });
+          const id = Object.keys(plugin.settings.plugins.mcpState).find((candidate) => !before.has(candidate));
+          if (!id) throw new Error("generated MCP package did not create state");
+          plugin.settings.plugins.mcpState[id].authType = "header";
+          plugin.settings.plugins.mcpState[id].authHeaderName = "";
+        }
+        await plugin.saveSettings();
+      }, add);
+    };
+    await setServer(true);
+    try {
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
+      // Packages load after the tab opens: a fold opened before the card exists stays closed.
+      await browser.waitUntil(
+        async () =>
+          await browser.execute(() =>
+            Array.from(document.querySelectorAll(".agentic-chat-mcp-server-header")).some((header) => header.textContent?.includes("e2e-header")),
+          ),
+        { timeout: 5_000, timeoutMsg: "no e2e-header MCP card" },
+      );
+      await openMcpAdvancedFolds();
+      await waitForSetting("Auth header");
+      await browser.execute(() => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find(
+          (item) => item.querySelector(".setting-item-name")?.textContent === "Auth header",
+        );
+        row?.querySelector<HTMLInputElement>("input")?.focus();
+      });
+      await browser.keys("X-Api-Key");
+      const focused = await browser.execute(() => {
+        const active = document.activeElement as HTMLInputElement | null;
+        const row = active?.closest(".setting-item");
+        return { name: row?.querySelector(".setting-item-name")?.textContent ?? "", value: active?.value ?? "" };
+      });
+      expect(focused).toEqual({ name: "Auth header", value: "X-Api-Key" });
+    } finally {
+      await closeAgenticChatSettings();
+      await setServer(false);
+      await openAgenticChatSettings();
+      await selectSettingsTab("Advanced");
     }
   });
 
@@ -475,6 +594,17 @@ describe("settings MCP dynamic rows", function () {
         ).length;
       }, id);
       expect(toolRows).toBe(2);
+      const markedRow = await browser.execute(() => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find(
+          (candidate) =>
+            candidate.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === "foo-bar" &&
+            candidate.querySelector("select") !== null,
+        );
+        row?.setAttribute("data-e2e-approval-row", "foo-bar");
+        return Boolean(row);
+      });
+      expect(markedRow).toBe(true);
+      await expectUserSees('[data-e2e-approval-row="foo-bar"]');
       const marked = await browser.execute((expectedHint) => {
         const row = Array.from(document.querySelectorAll<HTMLElement>(".setting-item")).find((candidate) =>
           candidate.querySelector<HTMLElement>(".setting-item-description")?.textContent?.includes(expectedHint),

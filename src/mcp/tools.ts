@@ -318,6 +318,7 @@ function createMcpTool(
       });
       return {
         content: rendered.content,
+        isError: result.isError === true,
         details: {
           serverId: server.id,
           serverName: server.name,

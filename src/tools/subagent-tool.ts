@@ -259,7 +259,7 @@ export interface SubagentToolDeps {
    * Report a child's token usage for session cost accounting, once per child
    * model call, so the spend cap sees a running fan-out (U4 #9).
    */
-  recordUsage?: (usage: Usage, dispatchId: string) => void;
+  recordUsage?: (usage: Usage, dispatchId: string, toolCallId?: string) => void;
   /** The active session file a starting child belongs to, or null when none is open. */
   getSessionPath?: () => string | null;
   /** Bill a call made after its session was cleared, for the spend ledger only (never the new session). */
@@ -453,7 +453,7 @@ async function runInBackground(deps: SubagentToolDeps, registry: SubagentRegistr
   let fullReport: string | undefined;
   let modelText: string | undefined;
   try {
-    fullReport = await runSingleChild(deps, registry, status, run.child, run.task, run.childId, undefined, scheduleEmit);
+    fullReport = await runSingleChild(deps, registry, status, run.child, run.task, run.childId, undefined, scheduleEmit, run.toolCallId);
   } catch (error) {
     status.status = "error";
     status.summary = redactText(truncateToolOutput(errorMessage(error), PER_CHILD_SUMMARY_CHARS), {
@@ -547,7 +547,7 @@ async function runSingleChild(
   task: string,
   stopId: string,
   signal: AbortSignal | undefined,
-  scheduleEmit: () => void,
+  scheduleEmit: () => void, toolCallId: string,
 ): Promise<string | undefined> {
   const startedAt = Date.now();
   // A continued child keeps its earlier messages: count only this run.
@@ -588,7 +588,7 @@ async function runSingleChild(
       if (isFinalAnswer(event.message)) registry.deleteActiveStop(stopId);
       const callUsage = sumAssistantUsage([event.message]);
       // A child of a cleared session must not charge the new one (review of #431); it still reaches the ledger.
-      if (callUsage && registry.generation === generation) deps.recordUsage?.(callUsage, stopId);
+      if (callUsage && registry.generation === generation) deps.recordUsage?.(callUsage, stopId, toolCallId);
       else if (callUsage) deps.recordLateUsage?.(callUsage);
     }
     if (!status.transcript) return;

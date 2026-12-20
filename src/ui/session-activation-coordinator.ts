@@ -32,9 +32,34 @@ const CLEAN_CONVERSATION_RESET: SessionUiResetOptions = {
 };
 
 export class SessionActivationCoordinator {
+  /** Bumped when a newer activation starts or the active tab changes. */
+  private generation = 0;
+
   constructor(private readonly options: SessionActivationCoordinatorOptions) {}
 
+  /** Start a new activation and return its token; older tokens become stale. */
+  capture(): number {
+    this.generation += 1;
+    return this.generation;
+  }
+
+  isCurrent(token: number): boolean {
+    return token === this.generation;
+  }
+
+  /** Run `fn` only while `token` is still the current activation. */
+  async runFor<T>(token: number, fn: () => T | Promise<T>): Promise<T | undefined> {
+    if (!this.isCurrent(token)) return undefined;
+    return await fn();
+  }
+
+  /** A tab switch or close makes every late completion of the old tab stale. */
+  invalidate(): void {
+    this.generation += 1;
+  }
+
   renderActiveTab(): void {
+    this.invalidate();
     this.options.resetUiState({ editing: true, bubble: true });
     this.options.setMuteNotifications(true);
     try {
@@ -50,28 +75,32 @@ export class SessionActivationCoordinator {
   }
 
   async initializeFreshTab(startSession: () => Promise<void>, onError: (error: unknown) => void): Promise<void> {
+    const token = this.capture();
     this.options.setMuteNotifications(true);
     try {
       await startSession();
-      this.options.resetUsageNotifications(false);
+      if (this.isCurrent(token)) this.options.resetUsageNotifications(false);
     } catch (error) {
       onError(error);
     } finally {
       this.options.setMuteNotifications(false);
     }
+    if (!this.isCurrent(token)) return;
     this.renderActiveTab();
   }
 
   async initializeActiveSession(initialize: () => Promise<void>, onError: (error: unknown) => void): Promise<void> {
+    const token = this.capture();
     this.options.setMuteNotifications(true);
     try {
       await initialize();
-      this.options.resetUsageNotifications(true);
+      if (this.isCurrent(token)) this.options.resetUsageNotifications(true);
     } catch (error) {
       onError(error);
     } finally {
       this.options.setMuteNotifications(false);
     }
+    if (!this.isCurrent(token)) return;
     this.options.syncActiveNote();
     this.options.renderTranscript(this.options.messages());
     this.options.seedHistory?.();
@@ -80,6 +109,7 @@ export class SessionActivationCoordinator {
   }
 
   async startNewConversation(startSession: () => Promise<void>): Promise<void> {
+    const token = this.capture();
     // Disarm before the swap starts so a swap-time change notification cannot
     // flush the old draft into the new session.
     this.options.resetUiState({ queuedPrompt: true });
@@ -87,13 +117,13 @@ export class SessionActivationCoordinator {
     let started = false;
     try {
       await startSession();
-      this.options.resetUsageNotifications(false);
+      if (this.isCurrent(token)) this.options.resetUsageNotifications(false);
       started = true;
     } finally {
       this.options.setMuteNotifications(false);
       // A failed start keeps the old transcript on screen for the caller to
-      // report; only a successful swap clears it.
-      if (started) {
+      // report; only a successful, still-current swap clears it.
+      if (started && this.isCurrent(token)) {
         this.options.resetUiState(CLEAN_CONVERSATION_RESET);
         this.options.syncActiveNote();
         this.options.renderTranscript([]);
@@ -104,8 +134,10 @@ export class SessionActivationCoordinator {
   }
 
   async loadConversation(loadSession: () => Promise<void>): Promise<void> {
+    const token = this.capture();
     this.options.resetUiState({ queuedPrompt: true });
-    await this.runMuted(loadSession, true);
+    await this.runMuted(loadSession, true, token);
+    if (!this.isCurrent(token)) return;
     this.options.resetUiState({
       lastSent: true,
       editing: true,
@@ -127,11 +159,11 @@ export class SessionActivationCoordinator {
     this.options.syncChrome();
   }
 
-  private async runMuted(operation: () => Promise<void>, muteExisting: boolean): Promise<void> {
+  private async runMuted(operation: () => Promise<void>, muteExisting: boolean, token: number): Promise<void> {
     this.options.setMuteNotifications(true);
     try {
       await operation();
-      this.options.resetUsageNotifications(muteExisting);
+      if (this.isCurrent(token)) this.options.resetUsageNotifications(muteExisting);
     } finally {
       this.options.setMuteNotifications(false);
     }

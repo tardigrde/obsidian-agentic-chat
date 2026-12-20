@@ -558,6 +558,45 @@ describe("search", () => {
     expect(text).not.toContain("Papers/notes.pdf.md");
   });
 
+  it("A08-M37: content search names the extensions it covers", async () => {
+    const app = makeApp({ files: { "Board.canvas": { content: "needle" }, "a.md": { content: "" } } });
+    const { text } = await run(getTool(app, "search"), { query: "needle", kind: "content" });
+    expect(text).toContain("No matches.");
+    expect(text).toContain("Content search covers only:");
+    expect(text).toContain(".md");
+  });
+
+  it("A08-M39: a search path that does not exist says Folder not found, not No matches", async () => {
+    const app = makeApp({ files: { "Projects/Note.md": { content: "needle" } } });
+    const tool = getTool(app, "search");
+
+    await expect(run(tool, { query: "needle", path: "Project" })).rejects.toThrow(
+      /Folder not found: Project\nDid you mean "Projects"\?/,
+    );
+    await expect(run(tool, { query: "needle", path: "Nowhere" })).rejects.toThrow(/Folder not found: Nowhere/);
+  });
+
+  it("searches one note when the path is a file, as before #745", async () => {
+    const app = makeApp({ files: { "Projects/Note.md": { content: "the needle line" }, "Projects/Other.md": { content: "needle too" } } });
+    const { text } = await run(getTool(app, "search"), { query: "needle", path: "Projects/Note.md" });
+    expect(unwrapToolOutput(text)).toContain("Projects/Note.md");
+    expect(unwrapToolOutput(text)).not.toContain("Projects/Other.md");
+  });
+
+  it("PR745-N1: a search path inside Ignored paths is blocked the same way whether it exists or not", async () => {
+    const app = makeApp({ files: { "Private/Passwords.md": { content: "needle" }, "Private/Sub/Deep.md": { content: "needle" } } });
+    const tool = getTool(app, "search", createIgnoreMatcher(["Private/**", "Private"]));
+    const answers: string[] = [];
+    for (const path of ["Private/Passwords.md", "Private/Sub", "Private/Missing"]) {
+      answers.push(await run(tool, { query: "needle", path }).then(
+        () => "resolved",
+        (error: unknown) => String(error instanceof Error ? error.message : error).replace(path, "<path>"),
+      ));
+    }
+    expect(answers[0]).toMatch(/Blocked: "<path>" is private/);
+    expect(new Set(answers).size).toBe(1);
+  });
+
 });
 
 
@@ -929,6 +968,10 @@ describe("delete", () => {
       rmdir: async (path: string) => {
         calls.push("rmdir");
         onDisk.delete(path);
+      },
+      list: async (path: string) => {
+        const children = [...onDisk].filter((entry) => entry.startsWith(`${path}/`) && !entry.slice(path.length + 1).includes("/"));
+        return { files: children.filter((entry) => !onDisk.has(`${entry}/`)), folders: [] };
       },
     };
     return calls;

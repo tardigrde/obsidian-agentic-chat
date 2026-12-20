@@ -40,6 +40,35 @@ describe("SubagentChildView: the stored timeline after a reload (U5 #12)", () =>
     expect(log.textContent).toContain("report");
   });
 
+  it("a finished or stopped child does not keep a Running tool label", () => {
+    const doneSlots = slots();
+    const done = new SubagentChildView(doneSlots, { live: false });
+    done.update({
+      agent: "explorer",
+      task: "t",
+      status: "running",
+      transcript: [
+        { type: "tool", name: "vault_inspect", status: "start", args: { action: "list", path: "Library" } },
+        { type: "tool", name: "vault_inspect", status: "end" },
+      ],
+    });
+    done.update({ agent: "explorer", task: "t", status: "done", summary: "report" });
+    expect(doneSlots.detail.textContent).not.toContain("Running vault_inspect");
+    expect(doneSlots.detail.querySelector(".agentic-chat-subagent-tool.is-running")).toBeNull();
+
+    const stoppedSlots = slots();
+    const stopped = new SubagentChildView(stoppedSlots, { live: false });
+    stopped.update({
+      agent: "explorer",
+      task: "t",
+      status: "running",
+      transcript: [{ type: "tool", name: "vault_inspect", status: "start", args: { action: "list", path: "Library" } }],
+    });
+    stopped.update({ agent: "explorer", task: "t", status: "aborted", summary: "stopped" });
+    expect(stoppedSlots.detail.textContent).not.toContain("Running vault_inspect");
+    expect(stoppedSlots.detail.querySelector(".agentic-chat-subagent-tool.is-running")).toBeNull();
+  });
+
   it("does not load it while the child runs or when the live timeline is there", async () => {
     let calls = 0;
     const view = new SubagentChildView(slots(), {

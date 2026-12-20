@@ -30,6 +30,7 @@ import {
   mcpAuthProblem,
   mcpTestButtonState,
 } from "../../../src/settings-mcp-state";
+import { promptRunBlockReason } from "../../../src/agent/turn-control";
 import { mcpCredentialResourceChanged } from "../../../src/mcp/url";
 import pastDefaultPrompts from "../../fixtures/past-default-prompts.json";
 
@@ -87,7 +88,7 @@ describe("mergeSettings — retired working directories", () => {
     const merged = mergeSettings({
       approval: { mutating: "ask", perTool: { write: "allow" }, workingDirs: ["Notes", "Work"] },
     } as unknown as Partial<AgenticChatSettings>);
-    expect(merged.approval).toEqual({ perTool: { write: "allow" }, perMcpTool: {} });
+    expect(merged.approval).toEqual({ perTool: { write: "allow" }, perMcpTool: {}, confirmYolo: true });
     expect("workingDirs" in merged.approval).toBe(false);
     expect(JSON.stringify(merged)).not.toContain("workingDirs");
   });
@@ -98,7 +99,7 @@ describe("mergeSettings — retired working directories", () => {
       const merged = mergeSettings({
         approval: { mutating: "ask", perTool: {}, workingDirs },
       } as unknown as Partial<AgenticChatSettings>);
-      expect(merged.approval).toEqual({ perTool: {}, perMcpTool: {} });
+      expect(merged.approval).toEqual({ perTool: {}, perMcpTool: {}, confirmYolo: true });
     }
   });
 
@@ -106,7 +107,7 @@ describe("mergeSettings — retired working directories", () => {
     const merged = mergeSettings({
       approval: { perTool: { write: "ask" }, workingDirs: ["Notes"] },
     } as unknown as Partial<AgenticChatSettings>);
-    expect(merged.approval).toEqual({ perTool: { write: "ask" }, perMcpTool: {} });
+    expect(merged.approval).toEqual({ perTool: { write: "ask" }, perMcpTool: {}, confirmYolo: true });
   });
 });
 
@@ -196,6 +197,36 @@ describe("settings — OpenAI-compatible provider", () => {
       openaiCompatibleBaseUrl: "http://openwebui.local/api",
     });
     expect(apiKeyForProvider(settings, "openai-compatible")).toBe("webui-key");
+  });
+
+  it("A10-M23: a vLLM preset with an empty API key is not blocked", () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      provider: "openai-compatible" as const,
+      openaiCompatibleBaseUrl: "http://localhost:8000/v1",
+      openaiCompatibleApiKey: "",
+      openaiCompatibleModel: "served-model-name",
+    };
+    // Same dummy-key rule as Ollama: a keyless local gateway resolves a key,
+    // so the send, /model and /doctor key checks do not block it.
+    expect(apiKeyForProvider(settings, "openai-compatible")).toBeTruthy();
+    expect(
+      promptRunBlockReason({
+        isStreaming: false,
+        hasApiKey: Boolean(apiKeyForProvider(settings, "openai-compatible")),
+        provider: "openai-compatible",
+        spendCapUsd: 0,
+        sessionCostUsd: 0,
+      }),
+    ).toBeUndefined();
+    // A hosted gateway with no key is still blocked.
+    const hosted = { ...settings, openaiCompatibleBaseUrl: "https://api.venice.ai/api/v1" };
+    expect(apiKeyForProvider(hosted, "openai-compatible")).toBeUndefined();
+    // Any port or LAN address counts, not only the preset URL.
+    const lan = { ...settings, openaiCompatibleBaseUrl: "http://192.168.1.20:9000/v1" };
+    expect(apiKeyForProvider(lan, "openai-compatible")).toBe("no-key");
+    // A typed key always wins.
+    expect(apiKeyForProvider({ ...settings, openaiCompatibleApiKey: " sk-x " }, "openai-compatible")).toBe("sk-x");
   });
 
   it("heals an unknown provider back to the default", () => {

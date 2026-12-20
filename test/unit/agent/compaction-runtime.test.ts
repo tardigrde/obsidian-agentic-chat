@@ -9,6 +9,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime, type SummarizeFn } from "../../../src/agent/compaction-runtime";
+import type { AgentModel } from "../../../src/llm/models";
 import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../../../src/agent/compaction";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
@@ -127,6 +128,31 @@ function scriptedSummaryStream(replies: Array<{ stopReason: "stop" | "error" | "
 const LEGACY_TURN_CAP_NOTICE = "Turn cap: stopped after 25 assistant turns. Send another message to continue.";
 
 describe("AgentCompactionRuntime", () => {
+  it("A06-M13: summarizer uses the planned model and thinking level for the pass", async () => {
+    const captured: Array<{ model: string; reasoning?: unknown }> = [];
+    const base = scriptedSummaryStream([{ stopReason: "stop", usage: usage(1) }]);
+    const streamFn = ((model: Model<"openai-completions">, context: TranscriptContext, options?: SimpleStreamOptions) => {
+      captured.push({ model: model.id, reasoning: (options as { reasoning?: unknown } | undefined)?.reasoning });
+      return base.streamFn(model, context, options);
+    }) as unknown as StreamFn;
+    const { runtime } = await setup({ summarize: null, buildStreamFn: () => streamFn });
+    const planned = {
+      id: "planned/model",
+      provider: "openrouter",
+      api: "openai-completions",
+      baseUrl: "https://openrouter.ai/api/v1",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128_000,
+      maxTokens: 4096,
+      name: "Planned",
+    } as unknown as AgentModel;
+    const result = await runtime.compactWithResult(largeTranscript(), 32_000, { force: true, model: planned, thinkingLevel: "high" });
+    expect(result.status).toBe("compacted");
+    expect(captured[0]).toEqual({ model: "planned/model", reasoning: "high" });
+  });
+
   it("summarizes, carries dropped usage, appends the compaction, and returns the compacted transcript", async () => {
     const { adapter, runtime, path } = await setup();
     const compacted = await runtime.compact(largeTranscript(), 1_000);

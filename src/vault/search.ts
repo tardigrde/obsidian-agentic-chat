@@ -24,18 +24,101 @@ const REGEX_SPECIAL_CHARS = /[.*+?^${}()|[\]\\]/g;
  * files because the flag was ignored for file names).
  */
 export function matchesFindPattern(path: string, pattern: string, options: Pick<GrepOptions, "regex" | "caseSensitive"> = {}): boolean {
-  const normalizedPattern = pattern.trim();
+  const normalizedPattern = pattern.trim().normalize("NFC");
   if (!normalizedPattern) return true;
-  if (options.regex) return createLineMatcher(normalizedPattern, options)(path);
+  const target = path.normalize("NFC");
+  if (options.regex) return createLineMatcher(normalizedPattern, options)(target);
   if (hasGlobCharacters(normalizedPattern)) {
-    return globToRegExp(normalizedPattern).test(path);
+    return globToRegExp(normalizedPattern, options.caseSensitive === true).test(target);
   }
-  return path.toLowerCase().includes(normalizedPattern.toLowerCase());
+  if (options.caseSensitive) return target.includes(normalizedPattern);
+  return target.toLowerCase().includes(normalizedPattern.toLowerCase());
 }
 
 /** Compile the pattern once, so an invalid regex fails even when no file is searched. */
 export function assertValidPattern(pattern: string, options: Pick<GrepOptions, "regex" | "caseSensitive"> = {}): void {
-  if (options.regex) createLineMatcher(pattern, options);
+  if (!options.regex) return;
+  createLineMatcher(pattern, options);
+  if (unsafeRegexPattern(pattern)) {
+    throw new Error(
+      "Invalid regular expression: nested quantifiers (like (a+)+) can freeze vault search. Simplify the pattern.",
+    );
+  }
+}
+
+/**
+ * A nested-quantifier regex (for example `(a+)+$`) can take exponential time
+ * on one long line, blocking the renderer with no Stop check in between. The
+ * tool refuses it at entry; direct callers get no matches instead of a hang.
+ */
+export function unsafeRegexPattern(pattern: string): boolean {
+  const state = { stack: [false], inClass: false, escaped: false };
+  let index = 0;
+  while (index < pattern.length) {
+    const next = scanRegexChar(pattern, index, state);
+    if (next < 0) return true;
+    index = next;
+  }
+  return false;
+}
+
+interface RegexScanState {
+  stack: boolean[];
+  inClass: boolean;
+  escaped: boolean;
+}
+
+function scanRegexChar(pattern: string, index: number, state: RegexScanState): number {
+  const char = pattern[index] ?? "";
+  if (state.escaped) {
+    state.escaped = false;
+    return index + 1;
+  }
+  if (char === "\\") {
+    state.escaped = true;
+    return index + 1;
+  }
+  if (state.inClass) {
+    if (char === "]") state.inClass = false;
+    return index + 1;
+  }
+  if (char === "[") {
+    state.inClass = true;
+    return index + 1;
+  }
+  if (char === "(") return openRegexGroup(pattern, index, state.stack);
+  if (char === ")") return closeRegexGroup(pattern, index, state.stack);
+  if (isRegexQuantifier(pattern, index) && state.stack.length > 0) state.stack[state.stack.length - 1] = true;
+  return index + 1;
+}
+
+function isRegexQuantifier(pattern: string, at: number): boolean {
+  const char = pattern[at];
+  if (char === "*" || char === "+" || char === "?") return true;
+  if (char !== "{") return false;
+  const match = /^\{\d+(?:,\d*)?\}/.exec(pattern.slice(at));
+  return match !== null;
+}
+
+function openRegexGroup(pattern: string, start: number, stack: boolean[]): number {
+  stack.push(false);
+  if (pattern[start + 1] !== "?") return start + 1;
+  const marker = pattern[start + 2];
+  const after = start + 3;
+  if (marker === "<" && pattern[start + 3] !== "=" && pattern[start + 3] !== "!") {
+    const end = pattern.indexOf(">", start + 3);
+    return end >= 0 ? end + 1 : start + 3;
+  }
+  return marker === "<" ? after + 1 : after;
+}
+
+function closeRegexGroup(pattern: string, index: number, stack: boolean[]): number {
+  const hadQuantifier = stack.pop() ?? false;
+  if (stack.length === 0) return index + 1;
+  const groupQuantified = isRegexQuantifier(pattern, index + 1);
+  if (hadQuantifier && groupQuantified) return -1;
+  if (hadQuantifier || groupQuantified) stack[stack.length - 1] = true;
+  return index + 1;
 }
 
 export function grepContent(
@@ -117,11 +200,13 @@ function createLineMatcher(pattern: string, options: GrepOptions): (line: string
       const reason = (error as Error).message.replace(/^Invalid regular expression:\s*/, "");
       throw new Error(`Invalid regular expression: ${reason}`, { cause: error });
     }
+    if (unsafeRegexPattern(pattern)) return () => false;
     return (line) => regex.test(line);
   }
-  const needle = options.caseSensitive ? pattern : pattern.toLowerCase();
+  const needle = (options.caseSensitive ? pattern : pattern.toLowerCase()).normalize("NFC");
   return (line) => {
-    const haystack = options.caseSensitive ? line : line.toLowerCase();
+    const normalized = line.normalize("NFC");
+    const haystack = options.caseSensitive ? normalized : normalized.toLowerCase();
     return haystack.includes(needle);
   };
 }
@@ -130,10 +215,10 @@ function hasGlobCharacters(pattern: string): boolean {
   return pattern.includes("*") || pattern.includes("?");
 }
 
-function globToRegExp(pattern: string): RegExp {
+function globToRegExp(pattern: string, caseSensitive = false): RegExp {
   const escaped = pattern
     .replace(REGEX_SPECIAL_CHARS, String.raw`\$&`)
     .replaceAll(String.raw`\*`, ".*")
     .replaceAll(String.raw`\?`, ".");
-  return new RegExp(`^${escaped}$`, "i");
+  return new RegExp(`^${escaped}$`, caseSensitive ? "" : "i");
 }

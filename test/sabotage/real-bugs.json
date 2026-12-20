@@ -4,7 +4,7 @@
     "claim": "NONE",
     "fix": "9b2a071f (#562)",
     "bug": "a pasted https://host/chat/completions endpoint is kept whole, so the client appends /chat/completions again (404)",
-    "path": "src/llm/models.ts",
+    "path": "src/llm/model-urls.ts",
     "old": "    if (suffix.format) {\n      // Rewrite the pathname in place (never `url.origin`, which would drop\n      // any `user:password@` the pasted endpoint carried).\n      url.pathname = suffix.path || \"/\";\n      return trimTrailingSlashes(url.toString());\n    }",
     "new": ""
   },
@@ -58,7 +58,7 @@
     "claim": "NONE",
     "fix": "4060f41e (#614)",
     "bug": "a request timeout stays classified as aborted, so the turn ends error with no retry (#575 L3)",
-    "path": "src/agent/stream-runtime.ts",
+    "path": "src/agent/stream-attempt.ts",
     "old": "  return { ...classified, class: \"transient\", retryable: true, message };",
     "new": "  return classified;"
   },
@@ -67,7 +67,7 @@
     "claim": "NONE",
     "fix": "71a498e3 (#563)",
     "bug": "a rewind or compaction drops file checkpoints, diagnostics and unknown entries",
-    "path": "src/session/session-manager.ts",
+    "path": "src/session/session-rewrite.ts",
     "old": "if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;",
     "new": "if (!REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;"
   },
@@ -158,8 +158,8 @@
     "fix": "3cd2d261 (#552)",
     "bug": "a 'Network request failed' error is not classed as a network error",
     "path": "src/agent/error-classifier.ts",
-    "old": "network error|network request failed|connection error",
-    "new": "network error|connection error"
+    "old": "network[_ ]error|network request failed|connection error",
+    "new": "network[_ ]error|connection error"
   },
   {
     "id": "APPR-mcp-yolo-global-deny",
@@ -284,8 +284,8 @@
     "fix": "#577",
     "bug": "an approved write over a file that Obsidian has not indexed fails with the raw \"File already exists\" error, not a clear reason",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "        await refuseUnindexedFile(app, path);\n        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n",
-    "new": "        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);\n"
+    "old": "        await refuseUnindexedFile(app, target);\n        if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);\n",
+    "new": "        if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);\n"
   },
   {
     "id": "EDIT-mixed-batch-execute-partial-write",
@@ -365,8 +365,8 @@
     "fix": "1.3.0 group B",
     "bug": "a historical billed turn on any model hides the unknown-price warning and the $? display for the active unpriced model",
     "path": "src/agent/service-readouts.ts",
-    "old": "m.provider === model.provider && m.model === model.id && m.api === model.api && ",
-    "new": ""
+    "old": "  return messages.some((m) => m.role === \"assistant\" && m.provider === model.provider && m.model === model.id && m.api === model.api && (m.usage?.cost?.totalFromProvider === true",
+    "new": "  return messages.some((m) => m.role === \"assistant\" && (m.usage?.cost?.totalFromProvider === true"
   },
   {
     "id": "RESPONSES-typeless-part-loses-text",
@@ -401,8 +401,8 @@
     "fix": "1.3.0 group D",
     "bug": "Chat Completions on a look-alike host trusts the reported $0 cost, so the spend cap sees nothing for that turn",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "forwardFinalMessages(model, inner, (message) => calculateCost(model, message.usage))",
-    "new": "inner"
+    "old": "    if (!onOpenRouter) calculateCost(model, message.usage);",
+    "new": "    if (false) calculateCost(model, message.usage);"
   },
   {
     "id": "RESPONSES-server-root-drops-userinfo",
@@ -419,8 +419,8 @@
     "fix": "1.3.0 group D",
     "bug": "the invalid-base-URL error echoes the raw URL, writing its password into the stored session message",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,",
-    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,"
+    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,",
+    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,"
   },
   {
     "id": "RESPONSES-billed-cost-after-error-event",
@@ -491,8 +491,8 @@
     "fix": "hunt-fix-mcp (1.3.0)",
     "bug": "a 200 HTML answer from the path well-known URL stops protected-resource discovery instead of trying the root well-known URL",
     "path": "src/mcp/oauth/discovery.ts",
-    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
-    "new": "        throw error;\n      }\n    }\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
+    "old": "        errors.push(`${url} -> ${errorMessage(error)}`);\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata",
+    "new": "        throw error;\n      }\n      continue;\n    }\n    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";\n  throw new Error(`MCP OAuth protected resource metadata"
   },
   {
     "id": "MCP-discovery-html-auth-server",
@@ -617,8 +617,8 @@
     "fix": "H-vault hunt (1.3.0)",
     "bug": "one file vanishing between listing and reading fails the whole content search instead of being skipped",
     "path": "src/tools/vault/search-tools.ts",
-    "old": "    let content: string;\n    try {\n      content = await app.vault.cachedRead(file);\n    } catch {\n      // A file can vanish (sync/external delete) between listing and reading:\n      // skip it instead of failing the whole scan.\n      skipped += 1;\n      continue;\n    }",
-    "new": "    const content = await app.vault.cachedRead(file);"
+    "old": "      content = bounded.value;\n    } catch {\n      // A file can vanish (sync/external delete) between listing and reading:\n      // skip it instead of failing the whole scan.\n      skipped += 1;\n      continue;\n    }",
+    "new": "      content = bounded.value;\n    } catch (error) {\n      throw error;\n    }"
   },
   {
     "id": "VAULT-search-ignores-abort",
@@ -949,8 +949,8 @@
     "claim": "NONE",
     "bug": "A rename starts after Stop (A08-M1).",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = check(params);",
-    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = check(params);",
+    "old": "    execute: async (_id, params, signal) => {\n      throwIfAborted(signal);\n      const { path, file, newPath } = await check(params);",
+    "new": "    execute: async (_id, params, signal) => {\n      const { path, file, newPath } = await check(params);",
     "fix": "G6 stop fixes (#700)"
   },
   {
@@ -1597,7 +1597,7 @@
     "claim": "NONE",
     "bug": "The MCP tool row does not say when a sibling's legacy Deny/Ask applies to the family (A11-M5).",
     "path": "src/settings-mcp-state.ts",
-    "old": "  return owner && owner !== localName ? `${base} \u00b7 legacy ${effective} from ${owner} applies to this family` : base;\n",
+    "old": "  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;\n",
     "new": "  return base;\n",
     "fix": "G8c follow-up review (A11-M5)"
   },
@@ -1759,7 +1759,7 @@
     "claim": "NONE",
     "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" \u00b7 see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "old": "  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));\n  if (important.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${important.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
     "fix": "148c0553 (F1, #724)"
   },
@@ -1776,9 +1776,9 @@
     "id": "PENDING-unknown-entry-dropped-on-rewrite",
     "claim": "NONE",
     "bug": "A transcript rewrite drops pending_report/pending_report_done entries it cannot parse or with unknown fields instead of keeping them verbatim (1.x contract).",
-    "path": "src/session/session-manager.ts",
-    "old": "      if ((entry.type === \"pending_report\" || entry.type === \"pending_report_done\") && isCurrentPendingEntry(entry)) continue;\n",
-    "new": "      if (entry.type === \"pending_report\" || entry.type === \"pending_report_done\") continue;\n",
+    "path": "src/session/session-rewrite.ts",
+    "old": "    if ((entry.type === \"pending_report\" || entry.type === \"pending_report_done\") && isCurrentPendingEntry(entry)) continue;\n",
+    "new": "    if (entry.type === \"pending_report\" || entry.type === \"pending_report_done\") continue;\n",
     "fix": "148c0553 (F4)"
   },
   {
@@ -1811,7 +1811,7 @@
   {
     "id": "APPROVAL-folder-delete-count",
     "claim": "NONE",
-    "bug": "A folder delete approval card shows +0 \u22120 with no item count or recursive flag (A02-M2).",
+    "bug": "A folder delete approval card shows +0 −0 with no item count or recursive flag (A02-M2).",
     "path": "src/ui/approval-card.ts",
     "old": "      if (deleteScope?.kind === \"folder\") {\n",
     "new": "      if (deleteScope?.kind === \"folder\" && false) {\n",
@@ -1823,7 +1823,7 @@
     "bug": "A non-preview approval card cuts its JSON arguments at 2,000 characters, hiding later arguments (A02-M8).",
     "path": "src/ui/approval-card.ts",
     "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
-    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n\u2026` : text;\n",
+    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
     "fix": "b3e59b52 (A02-M8)"
   },
   {
@@ -1912,8 +1912,8 @@
     "claim": "NONE",
     "bug": "A rewind after compaction reads kept child runs only from the new messages, dropping a waiting report whose dispatch survives in the preserved prefix (A04-M4 follow-up).",
     "path": "src/session/session-manager.ts",
-    "old": "    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...messages, ...preservedMessages]);\n",
-    "new": "    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, messages);\n",
+    "old": "    pendingToKeep: (cleaned, preservedMessages) =>\n        this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...cleaned, ...preservedMessages]),\n",
+    "new": "    pendingToKeep: (cleaned, preservedMessages) =>\n        this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, cleaned),\n",
     "fix": "b29d88c9 (review notes)"
   },
   {
@@ -1960,15 +1960,6 @@
     "path": "src/agent/command-dispatcher.ts",
     "old": "  const wanted = name.trim().toLowerCase();\n  const skill = resources.skills.find((item) => item.name.toLowerCase() === wanted);",
     "new": "  const skill = resources.skills.find((item) => item.name === name);"
-  },
-  {
-    "id": "P2-override-token",
-    "claim": "NONE",
-    "fix": "281c83e7",
-    "bug": "a one-shot model override picked during a turn is cleared when that turn ends, so the next prompt uses the default (A04-M6)",
-    "path": "src/agent/turn-configuration.ts",
-    "old": "  consumeOverrides(token?: number): void {\n    if (token === undefined || token === this.overrideRevision) this.modelOverride = null;\n  }",
-    "new": "  consumeOverrides(token?: number): void {\n    this.modelOverride = null;\n  }"
   },
   {
     "id": "P2-binary-attachment",
@@ -2020,9 +2011,9 @@
     "claim": "NONE",
     "fix": "281c83e7",
     "bug": "a second Ask again while a turn is still preparing reaches the service and paints a false in-flight error (A02-M19)",
-    "path": "src/ui/chat-turn.ts",
-    "old": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.prepOf(state).owner !== null) {",
-    "new": "    if (service.isStreaming() || this.prepOf(state).owner !== null) {"
+    "path": "src/ui/retry-turn.ts",
+    "old": "  if (service.isStreaming() || service.isTurnInFlight?.() || isPreparing()) {\n    deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n    return;\n  }",
+    "new": "  if (service.isStreaming() || isPreparing()) {\n    deps.statusEl().setText(\"Wait for the current turn to finish before asking again.\");\n    return;\n  }"
   },
   {
     "id": "P2-edit-tab-binding",
@@ -2061,12 +2052,1281 @@
     "new": "    if (service.isStreaming() || service.isTurnInFlight?.() || this.deps.isPreparing()) return;"
   },
   {
-    "id": "P2-override-token-capture",
+    "id": "RECORDS-spend-ledger-unknown-keys-dropped",
     "claim": "NONE",
-    "fix": "281c83e7",
-    "bug": "a turn consumes an override set while it was running because it captures no token at start (A04-M6 capture)",
-    "path": "src/agent/prompt-turn-runtime.ts",
-    "old": "    const overrideToken = this.options.overrideToken?.();",
-    "new": "    const overrideToken = undefined;"
+    "bug": "Saving settings after loading drops keys inside spendLedger that a newer 1.x wrote (A06-M2).",
+    "path": "src/agent/spend-ledger.ts",
+    "old": "  for (const [key, value] of Object.entries(unknownKeys(source, new Set([\"days\"])))) {\n",
+    "new": "  for (const [key, value] of Object.entries({} as Record<string, unknown>)) {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-rewind-drops-entry-unknown-keys",
+    "claim": "NONE",
+    "bug": "A rewind rebuilds known message entries and drops unknown entry-level keys a newer 1.x wrote (A06-M3).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "  if (source) inheritUnknownFields(entry, source, [\"type\", \"id\", \"parentId\", \"timestamp\", \"message\"]);\n",
+    "new": "  if (source && false) inheritUnknownFields(entry, source, [\"type\", \"id\", \"parentId\", \"timestamp\", \"message\"]);\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-rewind-drops-billed-cost",
+    "claim": "NONE",
+    "bug": "A prompt-edit rewind drops the billed cost of removed turns, unfreezing the per-conversation spend cap (A03-M11).",
+    "path": "src/session/session-rewrite.ts",
+    "old": "  if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);\n",
+    "new": "  if (false && hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-dangling-tool-call-not-healed",
+    "claim": "NONE",
+    "bug": "A crash during a tool leaves an unanswered tool call in the reloaded transcript, so every later model request fails (A04-M7).",
+    "path": "src/session/jsonl.ts",
+    "old": "  return { messages: healDanglingToolCalls(messages), model, thinkingLevel };\n",
+    "new": "  return { messages, model, thinkingLevel };\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "RECORDS-damaged-lines-no-notice",
+    "claim": "NONE",
+    "bug": "Damaged JSONL lines are skipped on load with no notice to the user (A03-M13).",
+    "path": "src/agent/session-actions.ts",
+    "old": "    if (count <= 0) return;\n",
+    "new": "    if (count >= 0) return;\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "HARDKILL-child-spend-not-saved",
+    "claim": "NONE",
+    "bug": "A killed app loses the billed spend of a still-running child because each child call is not persisted as it ends (A07-M7).",
+    "path": "src/agent/agent-service.ts",
+    "old": "        this.sessionState.recordSubagentUsage(usage, dispatchId); persistChildUsage(this.sessionManager, dispatchId, toolCallId, usage);\n",
+    "new": "        this.sessionState.recordSubagentUsage(usage, dispatchId);\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "MIGRATE-legacy-interrupted-not-retried",
+    "claim": "NONE",
+    "bug": "An interrupted legacy-skills migration leaves a folder without plugin.json, and the retry treats the folder as done (A07-M8).",
+    "path": "src/plugins/materialize.ts",
+    "old": "  if (await vault.fileExists(`${target}/plugin.json`)) return false;\n",
+    "new": "  if (await writer.folderExists(target)) return false;\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "PLUGIN-scan-overwrites-concurrent-change",
+    "claim": "NONE",
+    "bug": "A plugin scan that started before an install writes its stale list to the cache, losing the invalidation (A12-M8).",
+    "path": "src/plugins/service.ts",
+    "old": "    if (this.invalidationVersion !== version) {\n",
+    "new": "    if (false) {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "SETTINGS-load-save-blocks-plugin",
+    "claim": "NONE",
+    "bug": "A failed save during loadSettings rejects onload, so no view or command registers (B9-1, A12-M11).",
+    "path": "src/main.ts",
+    "old": "    try {\n      await this.saveSettings();\n    } catch {\n      // The store already refused a write or data.json is unwritable; a failing\n      // save must not block load, and no secret value is logged (#493).\n      console.warn(\n        unmigrated.length === 0\n          ? \"Agentic chat: could not save settings on load\"\n          : \"Agentic chat: could not save settings after secret migration failure\",\n      );\n    }\n",
+    "new": "    await this.saveSettings();\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "SETTINGS-external-change-not-reloaded",
+    "claim": "NONE",
+    "bug": "An external data.json change is ignored and the next save overwrites it (A12-M13).",
+    "path": "src/main.ts",
+    "old": "  async onExternalSettingsChange(): Promise<void> {\n",
+    "new": "  private async applyExternalSettings(): Promise<void> {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "SETTINGS-unknown-newer-values-lost-on-save",
+    "claim": "NONE",
+    "bug": "Unknown newer enum and approval values healed in memory are lost when the older build saves (A01-M23).",
+    "path": "src/secrets/secret-store.ts",
+    "old": "  restorePreservedSettingValues(settings, stored);\n",
+    "new": "",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "MCP-approval-row-includes-filtered-tool",
+    "claim": "NONE",
+    "bug": "The MCP per-tool approval list includes tools hidden by the current tool filters, duplicating a colliding local name (D2).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "    for (const tool of [...mcpToolApprovalTools(server)].sort((a, b) => a.name.localeCompare(b.name))) {\n",
+    "new": "    for (const tool of [...server.knownTools].sort((a, b) => a.name.localeCompare(b.name))) {\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "DELETE-statless-list-fails-open",
+    "claim": "NONE",
+    "bug": "A stat-less adapter whose list rejects classifies an unknown delete target as a file and shows +0 -0 instead of an error (D6).",
+    "path": "src/vault/delete-guard.ts",
+    "old": "      } catch (error) {\n        // Without stat we cannot tell a folder from a file; a failed listing\n        // must fail closed instead of showing an empty file diff.\n        return { kind: \"error\", message: errorMessage(error) };\n      }\n",
+    "new": "      } catch {\n        // Without stat we cannot tell a folder from a file; a failed listing\n        // must fail closed instead of showing an empty file diff.\n        isFolder = false;\n      }\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "EXPORT-error-message-dropped",
+    "claim": "NONE",
+    "bug": "Session export drops the provider error message of a failed assistant turn (A03-M15).",
+    "path": "src/session/export.ts",
+    "old": "  if (error) lines.push(`Error: ${error}`, \"\");\n",
+    "new": "  if (false && error) lines.push(`Error: ${error}`, \"\");\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "EXPORT-filename-over-255-bytes",
+    "claim": "NONE",
+    "bug": "A long CJK session title produces an export filename over the 255-byte limit (A03-M19).",
+    "path": "src/session/export.ts",
+    "old": "  const limited = truncateToBytes(cleaned || \"Conversation\", maxBytes).trim();\n",
+    "new": "  const limited = (cleaned || \"Conversation\").slice(0, 80).trim();\n",
+    "fix": "5e3cda0e (P4)"
+  },
+  {
+    "id": "PRICING-empty-catalog-accepted",
+    "claim": "NONE",
+    "bug": "An empty or malformed catalog reply replaces the last good pricing cache, so every model becomes unknown (A10-M2).",
+    "path": "src/llm/pricing-cache.ts",
+    "old": "export function acceptCatalog(payload: unknown): Record<string, CompactModelInfo> | null {\n  const parsed = parseModelsPayload(payload);\n  if (!parsed || parsed.length === 0) return null;\n  const models = compactifyModels(parsed);\n  return Object.keys(models).length > 0 ? models : null;\n}",
+    "new": "export function acceptCatalog(payload: unknown): Record<string, CompactModelInfo> | null {\n  const parsed = parseModelsPayload(payload) ?? [];\n  const models = compactifyModels(parsed);\n  return models;\n}",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PRICING-openrouter-guessed-context",
+    "claim": "NONE",
+    "bug": "An OpenRouter model missing from the catalog gets a guessed 128k context window instead of unknown (A10-M3).",
+    "path": "src/llm/models.ts",
+    "old": "      contextWindow: capabilities.contextWindow ?? 0,",
+    "new": "      contextWindow: capabilities.contextWindow ?? DEFAULT_CONTEXT_WINDOW,",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PRICING-no-cache-refetch",
+    "claim": "NONE",
+    "bug": "A lookup with no cached catalog returns early and never refetches after startup retries fail (A10-M4).",
+    "path": "src/llm/pricing-cache.ts",
+    "old": "  const info = cache ? findInCache(cache, provider, modelId) : undefined;\n  // A model the catalog does not know, knows without an image flag (an older\n  // release), or a missing cache refetches in the background (A10-M4).",
+    "new": "  if (!cache) return undefined;\n  const info = findInCache(cache, provider, modelId);\n  // A model the catalog does not know, knows without an image flag (an older\n  // release), or a missing cache refetches in the background (A10-M4).",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PROVIDER-empty-sse-success",
+    "claim": "NONE",
+    "bug": "A 200 body with no completion events (empty, HTML, heartbeat, truncated SSE) ends as a silent empty success (A10-M5).",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "    if (response.status === 200 && !json && !hasCompletionEvent(response.text)) {",
+    "new": "    if (false && response.status === 200 && !json && !hasCompletionEvent(response.text)) {",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PROVIDER-missing-usage-known-zero",
+    "claim": "NONE",
+    "bug": "A priced model whose gateway reply carries no usage is left as a known $0 instead of unknown cost (A10-M6).",
+    "path": "src/llm/openai-compatible-request.ts",
+    "old": "  usage.unknown = true;\n  usage.cost.unknown = true;",
+    "new": "  void usage;\n  void usage.cost;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PROVIDER-ollama-v1-doubled",
+    "claim": "NONE",
+    "bug": "An Ollama URL ending in /v1 is doubled to /v1/v1 on chat and probe requests (A10-M19).",
+    "path": "src/llm/model-urls.ts",
+    "old": "  return normalizeBaseUrl(value, fallback).replace(/\\/v1$/i, \"\");",
+    "new": "  return normalizeBaseUrl(value, fallback);",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "WORKER-import-whole-file-before-cap",
+    "claim": "NONE",
+    "bug": "A non-PDF import reads the whole over-cap archive into memory before refusing it (A08-M8).",
+    "path": "src/tools/document-tools.ts",
+    "old": "        stat: async () => (await adapter.stat?.(path))?.size,",
+    "new": "        stat: async () => undefined,",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "WORKER-prune-deletes-inflight-artifact",
+    "claim": "NONE",
+    "bug": "A peer artifact prune deletes a text file whose metadata write is still in flight (A08-M11).",
+    "path": "src/artifacts/tool-artifact-store.ts",
+    "old": "      if (match && !knownIds.has(match[1]) && !inFlight.has(match[1])) await this.removeIfExists(path);",
+    "new": "      if (match && !knownIds.has(match[1])) await this.removeIfExists(path);",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "WORKER-search-whole-huge-file",
+    "claim": "NONE",
+    "bug": "Vault content search reads a several-hundred-MB file instead of skipping it by size (A08-M16).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "        maxBytes: MAX_SEARCH_FILE_BYTES,",
+    "new": "        maxBytes: Number.POSITIVE_INFINITY,",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "WORKER-pdf-cut-warning-hidden",
+    "claim": "NONE",
+    "bug": "A PDF import cut at the page cap reports a complete import and hides the warning (A08-M22).",
+    "path": "src/tools/document-tools.ts",
+    "old": "  const warnings = result.extraction.warnings.length > 0 ? `\\nWarning: ${result.extraction.warnings.join(\" \")}` : \"\";",
+    "new": "  const warnings = \"\";",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PRIVACY-remote-image-web-off",
+    "claim": "NONE",
+    "bug": "An assistant answer loads a remote image with Web access off, leaking the URL and IP (A02-M7).",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    const safeMarkdown = allowRemoteImages ? markdown : sanitizeRemoteImages(markdown);",
+    "new": "    const safeMarkdown = markdown;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PRIVACY-url-credentials-persisted",
+    "claim": "NONE",
+    "bug": "A user:pass@ typed into a model or SearXNG URL stays plaintext in data.json (A09-M7).",
+    "path": "src/secrets/secret-store.ts",
+    "old": "  takeUrlCredentials(settings);",
+    "new": "  void takeUrlCredentials;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PRIVACY-span-status-raw",
+    "claim": "NONE",
+    "bug": "A redacted-preview trace sends the raw provider error and deny reason in span status (A09-M6).",
+    "path": "src/observability/spans.ts",
+    "old": "    const text = payloadMode === \"metadata\" || !message.errorMessage ? undefined : safePreview(message.errorMessage);",
+    "new": "    const text = payloadMode === \"metadata\" || !message.errorMessage ? undefined : message.errorMessage;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PROXY-plain-http-goes-direct",
+    "claim": "NONE",
+    "bug": "A plain HTTP fetch ignores the configured proxy and goes direct, breaking proxy-only networks (A09-M9).",
+    "path": "src/mcp/fetcher.ts",
+    "old": "  if ((parsed.protocol !== \"https:\" && parsed.protocol !== \"http:\") || proxy.protocol !== \"http:\") return false;",
+    "new": "  if (parsed.protocol !== \"https:\" || proxy.protocol !== \"http:\") return false;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PROXY-raw-percent-password",
+    "claim": "NONE",
+    "bug": "A raw % in the proxy password is accepted at entry and breaks every proxied request later (A09-M8).",
+    "path": "src/settings-validation.ts",
+    "old": "  if (/%/.test(userinfo) && /%(?![0-9a-f]{2})/i.test(userinfo)) {",
+    "new": "  if (false && /%/.test(userinfo) && /%(?![0-9a-f]{2})/i.test(userinfo)) {",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "STREAM-post-header-stall",
+    "claim": "NONE",
+    "bug": "A stream that sends headers then stalls never times out and holds the turn forever (A04-M8).",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "        const classified = classifyStreamTimeout(error, buffered.length > 0);",
+    "new": "        const classified = classifyStreamTimeout(error, false);",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "STREAM-empty-success-silent",
+    "claim": "NONE",
+    "bug": "A normal-stop stream with no text, tool call, or error ends as a silent empty success (A04-M19).",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      if (result.stopReason === \"stop\" && !hasUsableContent(result)) {",
+    "new": "      if (false && result.stopReason === \"stop\" && !hasUsableContent(result)) {",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "STREAM-broken-stream-permanent",
+    "claim": "NONE",
+    "bug": "Pre-content broken-stream errors are classified permanent and never retried (A04-M15).",
+    "path": "src/agent/error-classifier.ts",
+    "old": "    /stream ended without finish_reason|without a final message|malformed_response/i.test(lower)",
+    "new": "    false && /stream ended without finish_reason|without a final message|malformed_response/i.test(lower)",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "STREAM-stop-retry-raw-error",
+    "claim": "NONE",
+    "bug": "Stop during a provider retry wait replays the buffered raw provider error instead of stopped (A09-M18).",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      buffered.length = 0;",
+    "new": "      for (const event of buffered) outer.push(event as never);",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "DOCTOR-empty-model-ok",
+    "claim": "NONE",
+    "bug": "/doctor says All OK with an empty model id, and the send fails at the gateway (A10-M17).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  if (!d.model.trim()) {",
+    "new": "  if (false && !d.model.trim()) {",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "DOCTOR-unknown-price-zero",
+    "claim": "NONE",
+    "bug": "/doctor shows $0.00 for an unknown-price or unknown-usage session instead of unknown (A10-M24).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  const priceUnknown = input.priceUnknown ?? Boolean(input.capabilities && !input.capabilities.price);",
+    "new": "  const priceUnknown = false;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "SEARCH-catastrophic-regex",
+    "claim": "NONE",
+    "bug": "A nested-quantifier regex freezes vault search on a long adversarial line (A08-M18).",
+    "path": "src/vault/search.ts",
+    "old": "    if (unsafeRegexPattern(pattern)) return () => false;",
+    "new": "    if (false && unsafeRegexPattern(pattern)) return () => false;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "ALLOWLIST-trailing-dot-bypass",
+    "claim": "NONE",
+    "bug": "A trailing-dot host spelling bypasses the allowed-host list and no-proxy rules (A09-M23).",
+    "path": "src/tools/web-allowlist.ts",
+    "old": "  const host = canonicalHost(hostname);",
+    "new": "  const host = hostname.toLowerCase();",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "REDACT-json-quoted-secret",
+    "claim": "NONE",
+    "bug": "A JSON-quoted password or token assignment is not masked in redacted previews (A09-M24).",
+    "path": "src/privacy/redaction.ts",
+    "old": "  `([\"']?)\\\\b(${SECRET_KEY_SOURCE})\\\\1\\\\s*[:=]\\\\s*(?:\"[^\"\\\\r\\\\n]*\"|'[^'\\\\r\\\\n]*'|[^&\\\\s\"']+)`,",
+    "new": "  `\\\\b(${SECRET_KEY_SOURCE})\\\\s*[:=]\\\\s*(?:\"[^\"\\\\r\\\\n]*\"|'[^'\\\\r\\\\n]*'|[^&\\\\s\"']+)`,",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "ERRORS-provider-json-raw",
+    "claim": "NONE",
+    "bug": "A provider JSON error body is shown raw to the user instead of its plain message (C-failure-paths-7).",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "  if (plain) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;",
+    "new": "  if (plain && false) text = plain.prefix ? `${plain.prefix}: ${plain.message}` : plain.message;",
+    "fix": "dd6c08af (P5)"
+  },
+  {
+    "id": "PHONE-edit-cancel-button-dead",
+    "claim": "NONE",
+    "bug": "The Cancel button shown while editing a prompt does nothing, so a touch user has no way out of edit mode (A01-M7).",
+    "path": "src/ui/chat-layout.ts",
+    "old": "    callbacks.cancelEditing();\n  });",
+    "new": "    callbacks.isEditing();\n  });",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-return-sends",
+    "claim": "NONE",
+    "bug": "On a phone Return sends the prompt instead of inserting a newline (A01-M18).",
+    "path": "src/ui/chat-layout.ts",
+    "old": "      if (Platform.isMobile) return;\n",
+    "new": "",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-approval-focuses-composer",
+    "claim": "NONE",
+    "bug": "Settling an approval on a phone focuses the composer and opens the keyboard over the transcript (A02-M24).",
+    "path": "src/ui/chat-view.ts",
+    "old": "        if (lost && !Platform.isMobile) this.inputEl.focus();",
+    "new": "        if (lost) this.inputEl.focus();",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-ime-rename-commits",
+    "claim": "NONE",
+    "bug": "Composing with an IME in a tab rename commits or cancels on Enter/Escape instead of letting the IME handle the key (A03-M18).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "      if (event.isComposing) return;\n",
+    "new": "",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "PHONE-yolo-skips-confirm",
+    "claim": "NONE",
+    "bug": "Switching to YOLO no longer asks for confirmation (A05-M24).",
+    "path": "src/ui/yolo-mode.ts",
+    "old": "  if (target === \"yolo\" && options.confirmYolo) {",
+    "new": "  if (target === \"yolo\" && !options.confirmYolo) {",
+    "fix": "6f7d99e8 (P6)"
+  },
+  {
+    "id": "P3-a02-m9-ask-tab",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Switching tabs destroys a waiting ask_user card (A02-M9).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    this.mountPendingAsk();\n  }",
+    "new": "    // pending ask not remounted\n  }"
+  },
+  {
+    "id": "P3-a02-m11-old-retry",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "An older error still offers Retry, which re-runs the newest turn (A02-M11).",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    if (this.actions.onRetry && !this.markdown && options.canRetry !== false) {",
+    "new": "    if (this.actions.onRetry && !this.markdown) {"
+  },
+  {
+    "id": "P3-a03-m5-delete-active",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Deleting the open conversation leaves its transcript on screen (A03-M5).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "    if (deletingActive) this.deps.afterActiveSessionDeleted?.();",
+    "new": "    if (false && deletingActive) this.deps.afterActiveSessionDeleted?.();"
+  },
+  {
+    "id": "P3-a03-m6-late-swap",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A late session swap resets the tab that is active now instead of the one that started it (A03-M6).",
+    "path": "src/ui/session-activation-coordinator.ts",
+    "old": "      if (started && this.isCurrent(token)) {",
+    "new": "      if (started) {"
+  },
+  {
+    "id": "P3-a03-m8-rename-rewind",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A background rewind reverts a rename written by another tab (A03-M8).",
+    "path": "src/session/session-manager.ts",
+    "old": "    const latestEntries = diskEntries[0]?.type === \"session\" ? diskEntries : this.entries;",
+    "new": "    const latestEntries = this.entries;"
+  },
+  {
+    "id": "P3-a03-m9-load-undo",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A failed load restores the previous session but clears its undo history (A03-M9).",
+    "path": "src/agent/session-actions.ts",
+    "old": "      await this.options.activation.activate(messages, { reloadResources: false, preserveSessionState: true });",
+    "new": "      await this.options.activation.activate(messages, { reloadResources: false });"
+  },
+  {
+    "id": "P3-a02-m15-scroll-pin",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The scroll pin carries over to a freshly loaded transcript (A02-M15).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    this.pin.reset();\n    this.resetSegments();",
+    "new": "    this.resetSegments();"
+  },
+  {
+    "id": "P3-a02-m16-reasoning-redraw",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A mid-turn redraw truncates the streaming reasoning trace (A02-M16).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (snapshot?.reasoning) this.bubble.appendReasoning(snapshot.reasoning);\n",
+    "new": ""
+  },
+  {
+    "id": "P3-a02-m17-clocks-redraw",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Activity clocks freeze after a mid-turn redraw (A02-M17).",
+    "path": "src/ui/transcript-view.ts",
+    "old": "    if (!this.activity) this.startTurn(this.host.isStreaming?.() ?? false);",
+    "new": "    if (!this.activity) this.startTurn(false);"
+  },
+  {
+    "id": "P3-a03-m14-background-error",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A background session error vanishes on switch-back (A03-M14).",
+    "path": "src/ui/chat-view.ts",
+    "old": "    // A background failure recorded in this tab's service shows on return (A03-M14).\n    this.showServiceError();",
+    "new": "    // A background failure recorded in this tab's service shows on return (A03-M14)."
+  },
+  {
+    "id": "P3-a03-m17-second-load",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A second history load during the first load silently replaces it in the same tab (A03-M17).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "        (swapState === \"idle\" || swapState === \"live\");",
+    "new": "        true;"
+  },
+  {
+    "id": "P3-a03-m21-history-double",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Double-clicking History while the list loads stacks two modals (A03-M21).",
+    "path": "src/ui/session-workflow-controller.ts",
+    "old": "    if (this.openingList) return;",
+    "new": "    if (false && this.openingList) return;"
+  },
+  {
+    "id": "P3-a03-m23-empty-tab-restore",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A tab with no message is restored after a reload (A03-M23).",
+    "path": "src/ui/view-tab-state.ts",
+    "old": "    const kept = all.filter((tab) => (tab.service.getSessionInfo()?.messageCount ?? 0) > 0);",
+    "new": "    const kept = all;"
+  },
+  {
+    "id": "P3-a03-m26-saved-tab-notice",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A saved tab that fails to load disappears without a notice (A03-M26).",
+    "path": "src/ui/chat-actions.ts",
+    "old": "        showNotice(`Agentic chat: a saved tab could not be restored (${path}).`);",
+    "new": "        // notice suppressed"
+  },
+  {
+    "id": "P3-a03-m27-close-only-tab",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The tab menu offers Close current tab when only one tab is open (A03-M27).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "    if (this.tabs.length > 1) {\n      this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));\n    }",
+    "new": "    this.iconItem(menu, \"x\", \"Close current tab\", () => this.actions.close(this.activeIndex));"
+  },
+  {
+    "id": "P3-a06-m4-session-pass-key",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "An automatic compaction for session B joins session A's in-flight pass (A06-M4).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "    const running = this.inFlight.get(key);",
+    "new": "    const running = [...this.inFlight.values()][0];"
+  },
+  {
+    "id": "P3-a06-m6-empty-chunk",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "An empty intermediate summary chunk is committed as a complete summary (A06-M6).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      if (!result.summary.trim()) {\n        return {\n          ok: false,\n          reason: \"summary_empty\",\n          message: \"Nothing compacted. The summary request returned no text, so the transcript was left unchanged.\",\n          usage,\n        };\n      }",
+    "new": "      if (!result.summary.trim()) {\n        continue;\n      }"
+  },
+  {
+    "id": "P3-a06-m7-chunk-budget",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A summary chunk larger than the input budget is sent to the model (A06-M7).",
+    "path": "src/agent/compaction-chunks.ts",
+    "old": "      const parts = splitSummaryMessage(next, maxTokens);",
+    "new": "      const parts = [next];"
+  },
+  {
+    "id": "P3-a06-m8-auto-backoff",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "A failed or no-gain auto-compaction is retried and billed every turn with no notice (A06-M8).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (this.isAutoBackedOff(token, messages, overheadTokens, contextWindow)) return undefined;",
+    "new": "    if (false && this.isAutoBackedOff(token, messages, overheadTokens, contextWindow)) return undefined;"
+  },
+  {
+    "id": "P3-a06-m10-cjk-estimate",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The token estimate undercounts CJK text, so compaction triggers too late (A06-M10).",
+    "path": "src/agent/compaction.ts",
+    "old": "  const cjk = text.match(CJK_CHARS)?.length ?? 0;",
+    "new": "  const cjk = 0;"
+  },
+  {
+    "id": "P3-a06-m13-summary-model",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "Auto-compaction summarizes with the settings model instead of the turn's planned model (A06-M13).",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    const runOptions = {\n      overheadTokens,\n      signal,\n      model: agent.state.model as AgentModel | undefined,\n      thinkingLevel: agent.state.thinkingLevel,\n    };",
+    "new": "    const runOptions = {\n      overheadTokens,\n      signal,\n      model: undefined,\n      thinkingLevel: agent.state.thinkingLevel,\n    };"
+  },
+  {
+    "id": "P3-a08-m17-read-memo-after-compaction",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "After compaction, reading the same note returns a pointer to folded content instead of the text (A08-M17).",
+    "path": "src/agent/conversation.ts",
+    "old": "    // Compaction folds the old transcript: a read memo must not point at text\n    // that is no longer in context (A08-M17).\n    this.options.sessionState.resetTranscriptState?.();",
+    "new": "    // Compaction folds the old transcript: a read memo must not point at text\n    // that is no longer in context (A08-M17)."
+  },
+  {
+    "id": "P3-a06-m15-timeout-retry",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The outer compaction timeout aborts the pass before the stream runtime can retry a timed-out summary attempt (A06-M15).",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "        { \"HTTP-Referer\": HTTP_REFERER, \"X-Title\": X_TITLE },\n        signal,\n        customInstructions,",
+    "new": "        { \"HTTP-Referer\": HTTP_REFERER, \"X-Title\": X_TITLE },\n        linkedAbortController(signal).controller.signal,\n        customInstructions,"
+  },
+  {
+    "id": "P3-a06-m16-quoted-summary",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "User text that quotes <conversation-summary> is treated as a real compaction summary (A06-M16).",
+    "path": "src/agent/compaction.ts",
+    "old": "      value.text.endsWith(SUMMARY_SUFFIX) &&\n      (value.text.startsWith(SUMMARY_PREFIX) ||\n        value.text.startsWith(LEGACY_AUTO_SUMMARY_PREFIX) ||\n        value.text.startsWith(LEGACY_SUMMARY_PREFIX))",
+    "new": "      value.text.includes(LEGACY_SUMMARY_PREFIX)"
+  },
+  {
+    "id": "P3-a06-m23-compaction-count",
+    "claim": "NONE",
+    "fix": "69faa313 (P3)",
+    "bug": "The compaction count stays at 1 after a second pass (A06-M23).",
+    "path": "src/agent/agent-service.ts",
+    "old": "    return this.sessionManager.hasActiveSession() ? this.sessionManager.compactionPassCount() : agentCompactionCount({ messages: this.getMessages() });",
+    "new": "    return agentCompactionCount({ messages: this.getMessages() });"
+  },
+  {
+    "id": "NOTES-open-extensionless-exact",
+    "claim": "NONE",
+    "bug": "\"Open\" on a note without an extension creates and opens a second .md copy instead of the existing file (C-notes-approvals-1).",
+    "path": "src/ui/vault-open.ts",
+    "old": "  const leaf = app.workspace.getLeaf(newLeaf);\n  void leaf.openFile(file, subpath ? { eState: { subpath } } : undefined);",
+    "new": "  void app.workspace.openLinkText(`${file.path}${subpath}`, \"\", newLeaf);",
+    "fix": "C-notes-approvals-1 (batch 5)"
+  },
+  {
+    "id": "APPR-diff-show-more-paging",
+    "claim": "NONE",
+    "bug": "Diff \"Show more\" never passes the first 400 lines (A02-M13).",
+    "path": "src/ui/approval-card.ts",
+    "old": "        const maxStart = lines.length - MAX_DIFF_DISPLAY_LINES;\n        const start = Math.min(maxStart, Math.max(0, natural.start + page));\n        const end = start + MAX_DIFF_DISPLAY_LINES;",
+    "new": "        const start = natural.start;\n        const end = start + MAX_DIFF_DISPLAY_LINES;",
+    "fix": "A02-M13 (batch 5)"
+  },
+  {
+    "id": "MCP-tool-error-top-level",
+    "claim": "NONE",
+    "bug": "An MCP tool error renders as success because the result lacks the top-level error flag (A02-M18).",
+    "path": "src/mcp/tools.ts",
+    "old": "        content: rendered.content,\n        isError: result.isError === true,\n        details: {",
+    "new": "        content: rendered.content,\n        details: {",
+    "fix": "A02-M18 (batch 5)"
+  },
+  {
+    "id": "SUBAGENT-settled-running-label",
+    "claim": "NONE",
+    "bug": "A finished, failed or stopped subagent row keeps its \"Running <tool>\" activity text (C-subagents-context-full-4).",
+    "path": "src/ui/subagent-tree.ts",
+    "old": "  if (label?.textContent?.startsWith(\"Running \")) label.setText(label.textContent.slice(\"Running \".length));",
+    "new": "  if (false && label?.textContent?.startsWith(\"Running \")) label.setText(label.textContent.slice(\"Running \".length));",
+    "fix": "C-subagents-context-full-4 (batch 5)"
+  },
+  {
+    "id": "APPR-interrupted-reload-reason",
+    "claim": "NONE",
+    "bug": "An approval interrupted by a plugin reload or app close is labelled \"Stopped by you\" (C-failure-paths-8).",
+    "path": "src/agent/approval-outcomes.ts",
+    "old": "      if (event.reason === INTERRUPTED_APPROVAL_REASON) return \"interrupted\";",
+    "new": "      if (event.reason === INTERRUPTED_APPROVAL_REASON) return \"stopped\";",
+    "fix": "C-failure-paths-8 (batch 5)"
+  },
+  {
+    "id": "PLUGIN-author-shape-fatal",
+    "claim": "NONE",
+    "fix": "A11-M21 (batch 5)",
+    "bug": "A newer plugin.json author shape (extra fields, array, or string) rejects the whole plugin (A11-M21).",
+    "path": "src/plugins/manifest.ts",
+    "old": "    // A newer author shape is not fatal: report + ignore it, like extensions.\n    reports.push({ severity: \"warning\", message: 'plugin.json \"author\" is not understood; it was ignored.' });",
+    "new": "    const message = 'plugin.json \"author\" must be an object with only name, email, and url strings.';\n    reports.push({ severity: \"error\", message });\n    return message;"
+  },
+  {
+    "id": "OAUTH-callback-error-complete",
+    "claim": "NONE",
+    "fix": "A11-M38 (batch 5)",
+    "bug": "The OAuth callback page says authentication is complete when the callback carries an error (A11-M38).",
+    "path": "src/mcp/oauth/callback-receivers.ts",
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: sign-in did not complete (${escapeHtml(callback.error)}${detail}). You can close this window.`;\n    else if (callback.code)",
+    "new": "    if (callback.error) message = \"Agentic Chat authentication is complete. You can close this window.\";\n    else if (callback.code)"
+  },
+  {
+    "id": "SKILL-empty-picker-skills-folder",
+    "claim": "NONE",
+    "fix": "A07-M32 (batch 5)",
+    "bug": "The empty /skill picker points to a skills folder setting that does not exist (A07-M32).",
+    "path": "src/ui/slash/agents.ts",
+    "old": "      [\"(none)\", \"No skills are loaded. Enable the builtins package or use “New skill…” in Settings → Advanced > Agent plugins to add one.\"],",
+    "new": "      [\"(none)\", \"Set a skills folder in settings to add skills.\"],"
+  },
+  {
+    "id": "VLLM-empty-key-blocked",
+    "claim": "NONE",
+    "fix": "A10-M23 (batch 5)",
+    "bug": "The vLLM preset says the key may be empty, but the app blocks sending, /model and /doctor with an empty key (A10-M23).",
+    "path": "src/settings-schema.ts",
+    "old": "    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? \"no-key\" : undefined;",
+    "new": "    return undefined;"
+  },
+  {
+    "id": "DOCTOR-partial-plugin-ok",
+    "claim": "NONE",
+    "fix": "A07-M33 (batch 5)",
+    "bug": "/doctor reports All OK when a plugin's skills were skipped (A07-M33).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === \"partial\" && plugin.enabled !== false)) {",
+    "new": "  for (const plugin of input.plugins.filter((plugin) => false)) {"
+  },
+  {
+    "id": "MCP-disabled-package-no-servers",
+    "claim": "NONE",
+    "fix": "A12-M28 (batch 5)",
+    "bug": "The MCP settings section says No MCP servers when the servers are in a disabled plugin package (A12-M28).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  if (disabled.length === 0) {",
+    "new": "  if (disabled.length >= 0) {"
+  },
+  {
+    "id": "F4-1-folder-fallback-rmdir",
+    "claim": "NONE",
+    "fix": "F4-1 (batch 5)",
+    "bug": "a folder delete whose trash calls fail falls back to rmdir with recursive=false, which real Obsidian rejects with EISDIR even for an empty folder (F4-1).",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "  if (!recursive) {\n    throw new Error(",
+    "new": "  if (false && !recursive) {\n    throw new Error("
+  },
+  {
+    "id": "A08-m39-search-missing-root",
+    "claim": "NONE",
+    "fix": "A08-M39 (batch 5)",
+    "bug": "a search with a path that does not exist returns No matches instead of a folder-not-found error (A08-M39).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  if (rootPath) assertSearchRoot(app, rootPath, isIgnored);",
+    "new": ""
+  },
+  {
+    "id": "A08-m29-case-sensitive-filename",
+    "claim": "NONE",
+    "fix": "A08-M29 (batch 5)",
+    "bug": "caseSensitive:true is ignored for file-name search, so wrong-case names match (A08-M29).",
+    "path": "src/vault/search.ts",
+    "old": "  if (options.caseSensitive) return target.includes(normalizedPattern);",
+    "new": "  if (false && options.caseSensitive) return target.includes(normalizedPattern);"
+  },
+  {
+    "id": "A09-m28-web-search-broken-answer",
+    "claim": "NONE",
+    "fix": "A09-M28 (batch 5)",
+    "bug": "a malformed or error provider answer is reported as No web results instead of an error (A09-M28).",
+    "path": "src/tools/web-search.ts",
+    "old": "  const results = select(body);\n  if (!Array.isArray(results)) throw malformedResponse(provider, \"missing results list\");\n  return results;",
+    "new": "  const results = select(body);\n  return Array.isArray(results) ? results : [];"
+  },
+  {
+    "id": "CHAOS-mention-hash-name",
+    "claim": "NONE",
+    "fix": "chaos rg2 2026-12-19 (batch 5)",
+    "bug": "an @-mention of a note whose name has # cuts the name at the #, swallows the typed words, and attaches nothing.",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    if (literal) {\n      score = 0;",
+    "new": "    if (false && literal) {\n      score = 0;"
+  },
+  {
+    "id": "C-failure-paths-7-error-hint",
+    "claim": "NONE",
+    "fix": "C-failure-paths-7 (batch 5)",
+    "bug": "a provider error (401, 429, 503, network) shows no hint about what the user can do (C-failure-paths-7).",
+    "path": "src/ui/assistant-bubble.ts",
+    "old": "    if (hint) errorBody.createDiv({ cls: \"agentic-chat-error-hint\", text: hint });",
+    "new": ""
+  },
+  {
+    "id": "SEARCH-file-root",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "search with a file as path throws since #745 (rc.1 follow-up).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  if (entry instanceof TFile || entry instanceof TFolder) return;",
+    "new": "  if (entry instanceof TFolder) return;"
+  },
+  {
+    "id": "SEARCH-ignored-root-oracle",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a search root inside Ignored paths tells whether it exists (PR745-N1).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "  if (isIgnored(path)) throw new Error(privatePathMessage(path, isIgnored));\n",
+    "new": ""
+  },
+  {
+    "id": "MENTION-partial-hash-name",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a part-typed #-named note mention attaches a wrong heading path (PR745-N6).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    if (loweredName.startsWith(lowered)) return { suffix: \"\", rest: \"\" };",
+    "new": "    if (false && loweredName.startsWith(lowered)) return { suffix: \"\", rest: \"\" };"
+  },
+  {
+    "id": "MENTION-block-ref-prose",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a block reference after a #-named note takes the prose into the subpath (PR745-N7).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    if (after.startsWith(\"^\")) return splitBlockReference(after);",
+    "new": "    if (after.startsWith(\"^\")) return { suffix: after.trim(), rest: \"\" };"
+  },
+  {
+    "id": "MENTION-nfd-hash-name",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "an NFD-typed #-named note misses the literal name match (PR745-N2).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "      const after = sliceAfterLowerPrefix(typed, loweredName);",
+    "new": "      const after = query.slice(loweredName.length);"
+  },
+  {
+    "id": "DOCTOR-disabled-partial",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "/doctor warns about a disabled plugin that skipped skills (PR745-N8).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "plugin.auditStatus === \"partial\" && plugin.enabled !== false)) {",
+    "new": "plugin.auditStatus === \"partial\")) {"
+  },
+  {
+    "id": "HINT-status-spellings",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "the provider error hint misses (401) without a colon, status 429 and HTTP 503 (PR745-N9).",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "    /\\bstatus(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n",
+    "new": ""
+  },
+  {
+    "id": "MANIFEST-author-nesting",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a deeply nested author array overflows the stack (PR745-N5).",
+    "path": "src/plugins/manifest-author.ts",
+    "old": "    const author = singleAuthor(entry);",
+    "new": "    const author = authorFromValue(entry);"
+  },
+  {
+    "id": "VLLM-schemeless-url",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "a base URL without http(s) counts as local, so a hosted gateway gets no-key (PR745-N4).",
+    "path": "src/utils/host-policy.ts",
+    "old": "    return (url.protocol === \"http:\" || url.protocol === \"https:\") && isPrivateNetworkHost(url.hostname);",
+    "new": "    return isPrivateNetworkHost(url.hostname);"
+  },
+  {
+    "id": "MCP-auth-field-redraw",
+    "claim": "NONE",
+    "fix": "rc.1 follow-up of #745",
+    "bug": "typing in an MCP auth field redraws the tab on each keystroke and drops focus (A11-M17).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "            save: async (value) => { server.authHeaderName = value.trim(); this.syncMcpServerToState(server); await this.host.save(); },",
+    "new": "            save: async (value) => { server.authHeaderName = value.trim(); this.syncMcpServerToState(server); await this.host.save(); this.host.redraw(); },"
+  },
+  {
+    "id": "P2-own7-token-problem",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a header/bearer 401 with resource_metadata turns the Test button into an OAuth flow instead of reporting a token problem (OWN-7).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "    (server.authType === \"none\" && hasPendingOAuth);",
+    "new": "    hasPendingOAuth;"
+  },
+  {
+    "id": "P2-own7-clear-challenge",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "changing the MCP auth type keeps the old pending OAuth challenge (OWN-7).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  server.pendingOAuthChallenge = undefined;\n  server.pendingOAuthResourceUrl = undefined;\n}",
+    "new": "  if (authType === \"header\") server.pendingOAuthChallenge = undefined;\n  server.pendingOAuthResourceUrl = undefined;\n}"
+  },
+  {
+    "id": "P2-own8-no-tools",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor says All OK for an enabled MCP server with no tools (OWN-8).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  for (const server of d.resources.mcpServers.filter((entry) => entry.status === \"ok\" && entry.toolCount === 0)) {",
+    "new": "  for (const server of d.resources.mcpServers.filter((entry) => false && entry.status === \"ok\" && entry.toolCount === 0)) {"
+  },
+  {
+    "id": "P2-own9-duplicate-note",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor shows two info lines for the same leftover builtins folder (OWN-9).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "      .filter((entry) => !(leftoverNotes.length > 0 && entry.id === \"plugins-legacy-builtins-folder\"))",
+    "new": "      .filter(() => true)"
+  },
+  {
+    "id": "P2-pr746n4-disabled-failed",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor warns about a disabled failed plugin (PR746-N4).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === \"failed\" && plugin.enabled !== false);",
+    "new": "  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === \"failed\");"
+  },
+  {
+    "id": "P2-pr746n3-retype-commit",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a secret field redraws from an old save after the user retyped (PR746-N3).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "        void saving.then(() => {\n          if (version === committing && !set) options.onCommit?.();\n        }, () => undefined);",
+    "new": "        void saving.then(() => {\n          options.onCommit?.();\n        }, () => undefined);"
+  },
+  {
+    "id": "P2-pr746n7-auth-header-commit",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the MCP Auth header name field redraws on every blur even when unchanged (PR746-N7).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "          text.inputEl.addEventListener(\"change\", () => commit.onBlur()); // per keystroke it drops focus (A11-M17); blur commits once (PR746-N7)",
+    "new": "          text.inputEl.addEventListener(\"change\", () => this.host.redraw());"
+  },
+  {
+    "id": "P2-ch140-4-input-save",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a number setting typed then closed without blur is not saved (CH-140-4).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "      text.inputEl.addEventListener(\"input\", () => apply(false));",
+    "new": "      text.inputEl.addEventListener(\"input\", () => undefined);"
+  },
+  {
+    "id": "P2-a09m29-stale-secret",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a secret field stays stale after a successful set (A09-M29).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "          if (current === version) syncStoredState();",
+    "new": "          if (current === -1) syncStoredState();"
+  },
+  {
+    "id": "P2-a11m28-refresh-throw",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a thrown proactive OAuth refresh kills the request instead of using the still-valid token (A11-M28).",
+    "path": "src/mcp/client.ts",
+    "old": "        } catch {\n          // A failed proactive refresh keeps the still-valid token (A11-M28).\n        }",
+    "new": "        } catch (error) {\n          throw error;\n        }"
+  },
+  {
+    "id": "P2-a11m29-discovery-status",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "OAuth protected-resource discovery hides non-2xx HTTP statuses (A11-M29).",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";",
+    "new": "  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";"
+  },
+  {
+    "id": "P2-a11m38-callback-error",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "an OAuth error callback page says sign-in failed without saying it did not complete (A11-M38).",
+    "path": "src/mcp/oauth/callback-receivers.ts",
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: sign-in did not complete (${escapeHtml(callback.error)}${detail}). You can close this window.`;",
+    "new": "    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;"
+  },
+  {
+    "id": "P2-a09m27-proxy-label",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a shared proxy failure is labelled MCP on non-MCP paths (A09-M27).",
+    "path": "src/mcp/fetcher.ts",
+    "old": "    return { status: 0, text: `Proxy request failed: ${errorMessage(error)}`, headers: {} };",
+    "new": "    return { status: 0, text: `MCP proxy request failed: ${errorMessage(error)}`, headers: {} };"
+  },
+  {
+    "id": "P2-a12m17-header-validate",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the observability auth header name accepts invalid header names (A12-M17).",
+    "path": "src/settings-spec.ts",
+    "old": "    authHeaderName: { kind: \"text\", default: \"\", validate: validateHttpHeaderName, onInvalid: \"keep\", label: \"Auth header name\" },",
+    "new": "    authHeaderName: { kind: \"text\", default: \"\" },"
+  },
+  {
+    "id": "P2-a09m30-searxng-validate",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the SearXNG URL field accepts a scheme-less host (A09-M30).",
+    "path": "src/settings-spec.ts",
+    "old": "    searxngUrl: { kind: \"text\", default: \"\", validate: validateHttpEndpoint, onInvalid: \"keep\", label: \"SearXNG instance URL\" },",
+    "new": "    searxngUrl: { kind: \"text\", default: \"\" },"
+  },
+  {
+    "id": "P2-a12m29-expired-oauth",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "an expired OAuth token with a refresh token reads as not authenticated (A12-M29).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  return server.oauth.accessToken && server.oauth.refreshToken ? \"OAuth token expired, will refresh\" : \"OAuth not authenticated\";",
+    "new": "  return \"OAuth not authenticated\";"
+  },
+  {
+    "id": "P2-a12m31-deprecation",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the retired mcp.servers key never records its deprecation for /doctor (A12-M31).",
+    "path": "src/settings-schema.ts",
+    "old": "  {\n    path: \"mcp.servers\",\n    deprecate: retiredKey,",
+    "new": "  {\n    path: \"mcp.servers\","
+  },
+  {
+    "id": "P2-a11m37-open-folder",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "Open folder says a present dot-folder package no longer exists (A11-M37).",
+    "path": "src/settings-tab-plugins.ts",
+    "old": "    const exists = await host.app.vault.adapter.exists(path).catch(() => false);",
+    "new": "    const exists = false;"
+  },
+  {
+    "id": "P4-son3-delete-cycle",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "a folder cycle in adapter.list makes a recursive delete loop forever (SON-3).",
+    "path": "src/vault/delete-guard.ts",
+    "old": "      const clean = trim(child);\n      if (!clean || visited.has(clean)) continue;\n      visited.add(clean);\n      pending.push(clean);",
+    "new": "      const clean = trim(child);\n      if (!clean) continue;\n      if (visited.has(clean)) throw new Error(\"folder cycle\");\n      visited.add(clean);\n      pending.push(clean);"
+  },
+  {
+    "id": "P4-own4-rename-folder",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "rename on an existing folder says File not found instead of saying folders are not supported (OWN-4).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    if (findVaultEntry(app, params.path) instanceof TFolder) {\n      throw new Error(`Folders are not supported by rename: rename moves files only (${params.path}).`);\n    }\n",
+    "new": ""
+  },
+  {
+    "id": "P4-hint-parenthesized-number",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "the provider error hint reads a number in parentheses that is not a status (PR746-N2).",
+    "path": "src/agent/provider-error-text.ts",
+    "old": "  const patterns = [\n    /^\\s*(?:error\\s+)?([45]\\d{2})\\b/i,\n    /\\(([45]\\d{2})\\)/,\n    /\\bstatus(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n    /\\bHTTP(?:\\/[\\d.]+)?\\s+([45]\\d{2})\\b/i,\n    /\\berror(?:\\s+code)?:?\\s*([45]\\d{2})\\b/i,\n  ];",
+    "new": "  const patterns = [/\\(([45]\\d{2})\\)/];"
+  },
+  {
+    "id": "P4-a08-m24-stale-index",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an artifact written by a peer store is missing from list and dedupe after this store loaded its index (A08-M24).",
+    "path": "src/artifacts/tool-artifact-store.ts",
+    "old": "  private async readAllMetadata(): Promise<ToolArtifactMetadata[]> {\n    const index = await this.refreshIndex();",
+    "new": "  private async readAllMetadata(): Promise<ToolArtifactMetadata[]> {\n    const index = await this.ensureIndex();"
+  },
+  {
+    "id": "P4-a08-m26-artifact-write-fails-fetch",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "fetch_url throws away the page when the sidecar artifact write fails (A08-M26).",
+    "path": "src/tools/web-fetch.ts",
+    "old": "        } catch {\n          // The page is the primary result; a failed sidecar artifact must not discard it (A08-M26).\n          artifact = null;\n        }",
+    "new": "        } catch (error) {\n          throw error;\n        }"
+  },
+  {
+    "id": "P4-a08-m28-search-nfc",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "vault search misses accented text when the query and text use different Unicode normalization forms (A08-M28).",
+    "path": "src/vault/search.ts",
+    "old": "  const needle = (options.caseSensitive ? pattern : pattern.toLowerCase()).normalize(\"NFC\");\n  return (line) => {\n    const normalized = line.normalize(\"NFC\");\n    const haystack = options.caseSensitive ? normalized : normalized.toLowerCase();",
+    "new": "  const needle = options.caseSensitive ? pattern : pattern.toLowerCase();\n  return (line) => {\n    const haystack = options.caseSensitive ? line : line.toLowerCase();"
+  },
+  {
+    "id": "P4-a08-m30-artifact-offsets",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "artifact search reports offsets in the lower-cased text, which drift after characters like İ (A08-M30).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "  const pattern = new RegExp(escaped, \"giu\");\n  const matches: ArtifactMatch[] = [];\n  let match: RegExpExecArray | null;\n  while ((match = pattern.exec(text)) !== null && matches.length < maxMatches) {\n    const index = match.index;\n    matches.push({\n      offset: index,\n      line: lineNumberAt(text, index),\n      snippet: snippetAt(text, index, needle.length),\n    });\n    pattern.lastIndex = index + Math.max(match[0].length, 1);\n  }",
+    "new": "  const needleLower = needle.toLowerCase();\n  const haystack = text.toLowerCase();\n  const matches: ArtifactMatch[] = [];\n  let index = haystack.indexOf(needleLower);\n  while (index !== -1 && matches.length < maxMatches) {\n    matches.push({\n      offset: index,\n      line: lineNumberAt(text, index),\n      snippet: snippetAt(text, index, needle.length),\n    });\n    index = haystack.indexOf(needleLower, index + Math.max(needleLower.length, 1));\n  }"
+  },
+  {
+    "id": "P4-a08-m31-folded-suggestion",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "a unique case-only or accent-only near miss gets no Did you mean suggestion (A08-M31).",
+    "path": "src/vault/path-lookup.ts",
+    "old": "    if (!candidate || entry.path === path) continue;",
+    "new": "    if (!candidate || candidate === target) continue;"
+  },
+  {
+    "id": "P4-a08-m32-folder-nfd",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "writing a new note into an existing NFC folder by its NFD spelling creates a second look-alike folder (A08-M32).",
+    "path": "src/vault/storage.ts",
+    "old": "    const existing = findVaultEntry(app, current);\n    if (existing instanceof TFile) throw new Error(fileNotFolder(folderPath, current));\n    if (existing) {\n      canonical = existing.path;\n      continue;\n    }",
+    "new": "    if (app.vault.getAbstractFileByPath(current) instanceof TFile) throw new Error(fileNotFolder(folderPath, current));\n    if (app.vault.getAbstractFileByPath(current)) {\n      canonical = current;\n      continue;\n    }"
+  },
+  {
+    "id": "P4-a08-m33-export-cut",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an artifact export over the wrapper budget is cut mid-JSON while its count says it is complete (A08-M33).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "    ARTIFACT_TOOL_NAME,\n    MAX_EXPORT_LIMIT + 2_000,\n  );",
+    "new": "    ARTIFACT_TOOL_NAME,\n  );"
+  },
+  {
+    "id": "P4-a08-m36-rename-ondisk",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "rename precheck misses a destination that exists only on disk (A08-M36).",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    if (typeof app.vault.adapter?.exists === \"function\" && (await app.vault.adapter.exists(newPath))) {\n      throw new Error(`Something already exists at ${newPath}.`);\n    }\n",
+    "new": ""
+  },
+  {
+    "id": "P4-a08-m37-content-extensions",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "content search silently skips non-listed extensions and says No matches without naming the extensions it covers (A08-M37).",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": "\\n\\n[Content search covers only: ${CONTENT_SEARCH_EXTENSIONS}]",
+    "new": ""
+  },
+  {
+    "id": "P4-a08-m38-search-cap",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "artifact search stops at the match cap without saying that more matches exist (A08-M38).",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "  const matches = findMatches(read.text, query, maxMatches + 1);\n  const truncated = matches.length > maxMatches;\n  const shown = matches.slice(0, maxMatches);",
+    "new": "  const matches = findMatches(read.text, query, maxMatches);\n  const truncated = false;\n  const shown = matches;"
+  },
+  {
+    "id": "P4-a05-m21-bad-path-card",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "an Ask-gated read or import_document call with a path outside the vault shows an approval card before failing (A05-M21).",
+    "path": "src/vault/path.ts",
+    "old": "  read: [\"path\"],\n  write: [\"path\"],\n  edit: [\"path\"],\n  delete: [\"path\"],\n  rename: [\"path\", \"newPath\"],\n  set_properties: [\"path\"],\n  vault_inspect: [\"path\"],\n  import_document: [\"path\"],\n  download_file: [\"path\"],",
+    "new": "  write: [\"path\"],\n  edit: [\"path\"],\n  delete: [\"path\"],\n  rename: [\"path\", \"newPath\"],\n  set_properties: [\"path\"],\n  download_file: [\"path\"],"
+  },
+  {
+    "id": "P4-a08-m12-concurrent-prune",
+    "claim": "NONE",
+    "fix": "P4 (#753)",
+    "bug": "two concurrent prunes that remove the same stale artifact fail a completed write (A08-M12).",
+    "path": "src/artifacts/tool-artifact-store.ts",
+    "old": "    try {\n      await this.adapter.remove(path);\n    } catch (error) {\n      // A peer store's prune can remove the same file between the check and\n      // the remove (A08-M12). Rethrow only when the file is still there.\n      if (await this.adapter.exists(path)) throw error;\n    }",
+    "new": "    await this.adapter.remove(path);"
+  },
+  {
+    "id": "P3-bare-at-sent",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a bare @ left by the attach button is sent as a user message (CH-140-2).",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    if (!text || text === \"@\") return;",
+    "new": "    if (!text) return;"
+  },
+  {
+    "id": "P3-plain-block-prose",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a block reference on a plain note takes the prose into the subpath (PR746-N1).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "    let rest = file.type === \"file\" ? parsed.rest : \"\";",
+    "new": "    let rest = \"\";"
+  },
+  {
+    "id": "P3-partial-hash-prose",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a part-typed #-named note followed by prose takes the prose into a heading (PR746-N5).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "      if (loweredName.startsWith(head)) return { suffix: \"\", rest: typed.slice(space) };",
+    "new": "      if (false && loweredName.startsWith(head)) return { suffix: \"\", rest: typed.slice(space) };"
+  },
+  {
+    "id": "P3-unicode-slice",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a literal name whose lower case changes length slices the wrong suffix (PR746-N6).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "      const after = sliceAfterLowerPrefix(typed, loweredName);",
+    "new": "      const after = typed.slice(loweredName.length);"
+  },
+  {
+    "id": "P3-block-punct",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a block reference takes trailing punctuation into the attachment (PR746-N9).",
+    "path": "src/ui/autocomplete.ts",
+    "old": "  const match = /^\\^[A-Za-z0-9_-]*/.exec(after);",
+    "new": "  const match = /^\\^[^\\s]*/.exec(after);"
+  },
+  {
+    "id": "P3-attach-ref-hash",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "a heading reference on a #-named note parses the path at the name # and cannot be read (PR746-N8).",
+    "path": "src/ui/context-builder.ts",
+    "old": "    const prefix = entry.slice(0, index);\n    if (!findVaultFile(options.app, prefix)) continue;\n    return { path: prefix, fragment: parseAttachmentFragment(entry.slice(index)) };",
+    "new": "    const prefix = entry.slice(0, index);\n    if (!findVaultFile(options.app, prefix)) continue;\n    return parseVaultAttachmentRef(entry);"
+  },
+  {
+    "id": "P3-phone-edit-hint",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "the phone edit hint names Enter and Esc, which the phone does not use (RW-7).",
+    "path": "src/ui/composer-controller.ts",
+    "old": "      Platform.isMobile ? \"Editing — Send to resend, Cancel to stop\" : \"Editing — Enter to resend, Esc to cancel\",",
+    "new": "      \"Editing — Enter to resend, Esc to cancel\","
+  },
+  {
+    "id": "P3-tab-delete-repeat",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "holding Delete closes tab after tab (A03-M30).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "    if (this.editingIndex === index || event.repeat) return;",
+    "new": "    if (this.editingIndex === index) return;"
+  },
+  {
+    "id": "P3-tab-overflow-reserve",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "the tab strip subtracts the overflow reserve twice (A03-M31).",
+    "path": "src/ui/tab-strip.ts",
+    "old": "    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, 0, gap);",
+    "new": "    const visible = fitTabs(widths, this.el.strip.clientWidth, this.activeIndex, 52, gap);"
+  },
+  {
+    "id": "P3-empty-answer",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "an empty ask_user Send answer is silent (A02-M34).",
+    "path": "src/ui/ask-user-prompt.ts",
+    "old": "        if (!settled) answerState.setText(\"Write an answer first.\");",
+    "new": "        // no validation text"
+  },
+  {
+    "id": "P3-install-warnings",
+    "claim": "NONE",
+    "fix": "56312c41 (#752)",
+    "bug": "unsupported install warnings are dropped from the notice (A11-M36).",
+    "path": "src/ui/install-plugin-modal.ts",
+    "old": "  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));",
+    "new": "  const important: string[] = [];"
+  },
+  {
+    "id": "P2-401-banner-only-when-challenged",
+    "claim": "NONE",
+    "fix": "review fix (#751)",
+    "bug": "a header or bearer 401 with unusable resource_metadata promises an OAuth banner that was never recorded.",
+    "path": "src/mcp/client.ts",
+    "old": "      const next = challenged ? \", or switch to OAuth from the banner.\" : \". Check the token in Settings → MCP.\";",
+    "new": "      const next = \", or switch to OAuth from the banner.\";"
   }
 ]

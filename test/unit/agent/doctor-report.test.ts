@@ -13,7 +13,6 @@ function diagnostics(overrides: Partial<AgentRuntimeDiagnostics> = {}): AgentRun
     session: { id: "s1", path: "sessions/s1.jsonl", name: "Plan", messageCount: 12 },
     provider: "openrouter",
     model: "deepseek/deepseek-v4.1-flash",
-    modelOverride: null,
     contextWindow: 163_840,
     thinkingLevel: "off",
     mode: "safe",
@@ -124,6 +123,61 @@ describe("buildDoctorReport", () => {
     const report = buildDoctorReport(input({ plugins: withBuiltinPackage([leftover], {}) }));
     expect(report.notes).toEqual([
       `ℹ️ The folder ${leftover.rootPath} is a leftover from an old version and is ignored. If you edited a skill there, move it to my-skills first; then you can delete the folder.`,
+    ]);
+  });
+
+  it("OWN-8: an enabled MCP server with no tools is a problem, not ok", () => {
+    const report = buildDoctorReport(
+      input({
+        diagnostics: diagnostics({
+          resources: {
+            ...diagnostics().resources,
+            mcpServers: [
+              {
+                serverId: "gh",
+                serverName: "gh",
+                url: "https://api.githubcopilot.com/mcp/",
+                status: "ok",
+                authType: "header",
+                approval: "ask",
+                checkedAt: "2026-11-21T11:00:00Z",
+                toolCount: 0,
+                toolNames: [],
+              } as never,
+            ],
+          },
+        }),
+      }),
+    );
+    expect(report.status).not.toBe("ok");
+    expect(report.problems.some((problem) => problem.code === "mcp_no_tools" && /gh/.test(problem.text))).toBe(true);
+    expect(report.sections.find((section) => section.title === "MCP")?.summary).toBe("0 ok, 1 failing");
+  });
+
+  it("OWN-9: a leftover builtins folder shows one info line, not two", () => {
+    const leftover = plugin("builtins", "ok", ["self-knowledge"]);
+    const report = buildDoctorReport(
+      input({
+        plugins: withBuiltinPackage([leftover], {}),
+        deprecations: [
+          {
+            id: "plugins-legacy-builtins-folder",
+            what: "a builtins folder written into the vault by versions 0.35 to 0.x is ignored (the built-in skills now ship in the plugin); skills edited in it do not load",
+            replacement: "my-skills for any skill you edited there",
+            removeIn: "2.0.0",
+          },
+        ],
+      }),
+    );
+    expect(report.notes.filter((note) => /builtins|leftover/i.test(note))).toHaveLength(1);
+  });
+
+  it("PR746-N4: a disabled failed plugin is not warned about", () => {
+    const report = buildDoctorReport(
+      input({ plugins: [plugin("broken", "failed", []), { ...plugin("off", "failed", []), enabled: false }] }),
+    );
+    expect(report.problems.filter((problem) => problem.code === "plugin_failed").map((problem) => problem.text)).toEqual([
+      'Agent plugin "broken" did not load.',
     ]);
   });
 

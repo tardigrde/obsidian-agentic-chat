@@ -25,9 +25,13 @@ import {
   normalizeObservabilityEndpoint,
 } from "./observability/settings";
 import {
+  OBSERVABILITY_ENDPOINT_CREDENTIALS_SECRET_ID,
+  OLLAMA_BASE_URL_CREDENTIALS_SECRET_ID,
   OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
+  OPENAI_COMPATIBLE_BASE_URL_CREDENTIALS_SECRET_ID,
   OPENROUTER_API_KEY_SECRET_ID,
   WEB_SEARCH_API_KEY_SECRET_ID,
+  WEB_SEARXNG_URL_CREDENTIALS_SECRET_ID,
 } from "./secrets/secret-ids";
 import {
   type Validation,
@@ -35,6 +39,7 @@ import {
   validateHttpEndpoint,
   validateIgnoreRules,
   validateNoProxy,
+  validateHttpHeaderName,
   validatePluginsFolder,
   validateProxyUrl,
   validateRequiredHttpUrl,
@@ -200,6 +205,8 @@ export const SETTINGS_SPEC = {
     label: "Ollama server URL",
     doc: true,
   },
+  ollamaBaseUrlCredentialsSecretId: { kind: "secretId", default: OLLAMA_BASE_URL_CREDENTIALS_SECRET_ID },
+  ollamaBaseUrlCredentials: { kind: "secret", idKey: "ollamaBaseUrlCredentialsSecretId" },
   ollamaModel: { kind: "text", default: "llama3.1", doc: true },
   openaiCompatibleBaseUrl: {
     kind: "text",
@@ -210,6 +217,8 @@ export const SETTINGS_SPEC = {
     label: "OpenAI-compatible base URL",
     doc: true,
   },
+  openaiCompatibleBaseUrlCredentialsSecretId: { kind: "secretId", default: OPENAI_COMPATIBLE_BASE_URL_CREDENTIALS_SECRET_ID },
+  openaiCompatibleBaseUrlCredentials: { kind: "secret", idKey: "openaiCompatibleBaseUrlCredentialsSecretId" },
   openaiCompatibleApiFormat: { kind: "enum", values: OPENAI_COMPATIBLE_API_FORMATS, default: "chat-completions", doc: true },
   openaiCompatibleApiKeySecretId: { kind: "secretId", default: OPENAI_COMPATIBLE_API_KEY_SECRET_ID },
   openaiCompatibleApiKey: { kind: "secret", idKey: "openaiCompatibleApiKeySecretId" },
@@ -227,6 +236,7 @@ export const SETTINGS_SPEC = {
   approval: {
     perTool: { kind: "map", heal: healPerToolMap, default: () => ({}) },
     perMcpTool: { kind: "map", heal: healPerMcpToolMap, default: () => ({}) },
+    confirmYolo: { kind: "bool", default: true },
   },
   plugins: {
     folder: { kind: "text", default: DEFAULT_PLUGINS_FOLDER, validate: validatePluginsFolder, onInvalid: "default", normalize: pluginsFolder, redraw: true },
@@ -262,7 +272,9 @@ export const SETTINGS_SPEC = {
     searchProvider: { kind: "enum", values: WEB_SEARCH_PROVIDERS, default: "tavily", redraw: true, doc: true },
     searchApiKeySecretId: { kind: "secretId", default: WEB_SEARCH_API_KEY_SECRET_ID },
     searchApiKey: { kind: "secret", idKey: "searchApiKeySecretId" },
-    searxngUrl: { kind: "text", default: "" },
+    searxngUrl: { kind: "text", default: "", validate: validateHttpEndpoint, onInvalid: "keep", label: "SearXNG instance URL" },
+    searxngUrlCredentialsSecretId: { kind: "secretId", default: WEB_SEARXNG_URL_CREDENTIALS_SECRET_ID },
+    searxngUrlCredentials: { kind: "secret", idKey: "searxngUrlCredentialsSecretId" },
     allowedHosts: {
       kind: "text",
       default: "",
@@ -283,6 +295,8 @@ export const SETTINGS_SPEC = {
     enabled: { kind: "bool", default: false, redraw: true, doc: true },
     backend: { kind: "enum", values: OBSERVABILITY_BACKENDS, default: "langfuse", redraw: true },
     endpoint: { kind: "text", default: "", validate: validateHttpEndpoint, onInvalid: "default", normalize: normalizeObservabilityEndpoint },
+    endpointCredentialsSecretId: { kind: "secretId", default: OBSERVABILITY_ENDPOINT_CREDENTIALS_SECRET_ID },
+    endpointCredentials: { kind: "secret", idKey: "endpointCredentialsSecretId" },
     ...proxyFields(OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID),
     // A corrupt rate exports nothing: the default (every turn) would send more off-device.
     sampleRate: { kind: "number", min: 0, max: 100, integer: true, default: 100, corrupt: 0, doc: true },
@@ -291,7 +305,7 @@ export const SETTINGS_SPEC = {
     langfusePublicKey: { kind: "secret", idKey: "langfusePublicKeySecretId" },
     langfuseSecretKeySecretId: { kind: "secretId", default: OBSERVABILITY_LANGFUSE_SECRET_KEY_SECRET_ID },
     langfuseSecretKey: { kind: "secret", idKey: "langfuseSecretKeySecretId" },
-    authHeaderName: { kind: "text", default: "" },
+    authHeaderName: { kind: "text", default: "", validate: validateHttpHeaderName, onInvalid: "keep", label: "Auth header name" },
     authHeaderValueSecretId: { kind: "secretId", default: OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID },
     authHeaderValue: { kind: "secret", idKey: "authHeaderValueSecretId" },
   },

@@ -5,15 +5,16 @@ import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState, StagedPromptContext } from "./chat-tab-state";
 import { stagePromptContext } from "./chat-tab-state";
-import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, stripContextPreamble, type ComposerSubmitSource } from "./composer-input";
+import { parseInlineInstruction, resolveComposerAction, restoreUndeliveredText, type ComposerSubmitSource } from "./composer-input";
 import { assemblePrompt, sentUserText } from "../agent/prompt-context";
 import { buildPromptContext, loadImageAttachments as loadContextImageAttachments } from "./context-builder";
 import type { ContextAttachment } from "./context-attachments";
 import { errorMessage } from "../utils/errors";
-import { failedLastTurnIndex, lastUserTurn, toolResultText } from "../agent/message-content";
+import { toolResultText } from "../agent/message-content";
 import { safeJson } from "./format";
 import type { TranscriptView } from "./transcript-view";
 import { autoGrow } from "./chat-layout";
+import { retryLastTurn } from "./retry-turn";
 import { unsentImageChips } from "./unsent-image-chips";
 
 export interface ChatTurnComposerPort {
@@ -70,6 +71,8 @@ export class ChatTurn {
    * presses: a send or steer that started preparing before one must not start after it.
    */
   private readonly prep = new WeakMap<object, { owner: symbol | null; stops: number }>();
+  /** One Ask again per tab state at a time, including while its failed-turn rewind is landing. */
+  private readonly retrying = new WeakSet<object>();
 
   isPreparing(): boolean { return this.prepOf(this.deps.state()).owner !== null; }
 
@@ -88,7 +91,7 @@ export class ChatTurn {
     const service = this.deps.service();
     // (autocomplete handles its own hide; the view calls cancel before submit)
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || text === "@") return;
 
     // One decision for Enter, the toolbar button, the queue action, and steering.
     // The toolbar button queues while a turn is still preparing, matching its chrome state.
@@ -354,11 +357,7 @@ export class ChatTurn {
     this.deps.showServiceError();
   }
 
-  /**
-   * A send that did not start (no key, spend cap, session changed) keeps its
-   * chips, so it keeps its text too: the next send must not carry the chips
-   * without the words they were attached to.
-   */
+  /** A send that did not start (no key, spend cap, session changed) keeps its chips and its text too. */
   private restoreUnsentText(tab: ChatTab, text: string): void {
     if (!this.deps.isLiveTab(tab)) {
       // The tab is in the background: park the text in its own draft, so a
@@ -372,68 +371,19 @@ export class ChatTurn {
     this.deps.composer().setComposerValueQuiet(typed.trim() === "" ? text : (restoreUndeliveredText("", [text, typed]) ?? typed));
   }
 
-  /** Re-run the conversation's last user turn (inline "Ask again" action). */
-  async retryLast(): Promise<void> {
-    const tab = this.deps.activeTab();
-    const service = tab.service;
+  /** Re-run the last user turn (or the bound failed turn for `messageId`). */
+  async retryLast(messageId?: number): Promise<void> {
     const state = this.deps.state();
-    // A send that is still preparing goes first: Ask again must not run ahead of it.
-    if (service.isStreaming() || service.isTurnInFlight?.() || this.prepOf(state).owner !== null) {
-      if (service.isStreaming() || service.isTurnInFlight?.()) this.deps.statusEl().setText("Wait for the current turn to finish before asking again.");
+    if (this.retrying.has(state)) {
+      this.deps.statusEl().setText("Wait for the current turn to finish before asking again.");
       return;
     }
-    // Bind the retry to the session that is active now: the transcript rewrite
-    // below can await, and a same-tab session load during that await must not
-    // receive this prompt.
-    let sessionToken = service.getSessionToken();
-    const messages = service.getMessages();
-    const lastTurn = lastUserTurn(messages);
-    const prompt = state.lastSentPrompt ?? lastTurn?.text;
-    if (!prompt) return;
-    // Pair images with the text they were sent with: a stale lastSentPrompt
-    // from a blocked send must not pick up an older turn's images.
-    const images = lastTurn?.text === prompt ? lastTurn.images : [];
-    const display = state.lastSentDisplay ?? stripContextPreamble(prompt);
-    // A failed turn is replaced, not repeated: drop only the trailing failed
-    // assistant reply (if any) and continue from the kept user message and tool
-    // results, so the model sees the prompt once. Only when it is the turn
-    // being retried. `messages.length` means a stopped tool batch with no reply
-    // to drop: keep everything and continue from the tool results.
-    const failedIndex = failedLastTurnIndex(messages);
-    if (failedIndex !== undefined && lastTurn?.text === prompt) {
-      this.deps.clearEmptyState();
-      if (failedIndex < messages.length) {
-        try {
-          // The rewind starts a new conversation token; bind the continuation to it.
-          sessionToken = await service.truncateMessages(failedIndex);
-        } catch (error) {
-          this.deps.renderErrorMessage(errorMessage(error));
-          return;
-        }
-        if (service.getSessionToken() !== sessionToken) {
-          service.reportSessionChanged();
-          this.deps.showServiceError();
-          return;
-        }
-        if (this.deps.isLiveTab(tab)) {
-          this.deps.renderTranscript(service.getMessages());
-        }
-      }
-      await service.continueTurn(sessionToken);
-      if (!this.deps.isLiveTab(tab)) return;
-      this.deps.showServiceError();
-      return;
+    this.retrying.add(state);
+    try {
+      await retryLastTurn(this.deps, () => this.prepOf(state).owner !== null, messageId);
+    } finally {
+      this.retrying.delete(state);
     }
-    this.deps.clearEmptyState();
-    // A retried image turn shows the same thumbnails it sends (#250). The bubble renders only
-    // on acceptance, like a blocked send (#579): a refused retry leaves no bubble or counter slot.
-    // The repin still follows the retry attempt, as the scroll did when the bubble rendered here.
-    this.deps.scrollToBottom({ force: true });
-    await service.sendPrompt(prompt, images, sessionToken, (waitingReports = 0) => {
-      if (this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(display, [], images, service.getMessages().length + waitingReports);
-    });
-    if (!this.deps.isLiveTab(tab)) return;
-    this.deps.showServiceError();
   }
 
   async captureInlineInstruction(instruction: string): Promise<void> {

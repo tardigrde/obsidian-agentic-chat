@@ -129,11 +129,44 @@ describe("validatePluginManifest", () => {
     expect(extensionReports).toHaveLength(1);
   });
 
-  it("rejects an author object with extra fields", () => {
+  it("accepts an author object with extra fields and keeps the known fields", () => {
     const result = validatePluginManifest(
       JSON.stringify({ $schema: AGENT_PLUGINS_SCHEMA_ID, name: "x", author: { name: "A", extra: "b" } }),
     );
-    expect(result.fatal).toMatch(/author/);
+    expect(result.fatal).toBeNull();
+    expect(result.manifest?.author).toEqual({ name: "A" });
+  });
+
+  it("A11-M21: accepts a newer author object with extra fields, keeping the name", () => {
+    const result = validatePluginManifest(
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        name: "x",
+        author: { name: "A", handle: "@a" },
+      }),
+    );
+    expect(result.fatal).toBeNull();
+    expect(result.manifest?.author?.name).toBe("A");
+  });
+
+  it("A11-M21: accepts an author array, keeping the first readable name", () => {
+    const result = validatePluginManifest(
+      JSON.stringify({
+        $schema: AGENT_PLUGINS_SCHEMA_ID,
+        name: "x",
+        author: [{ name: "A", handle: "@a" }, { name: "B" }],
+      }),
+    );
+    expect(result.fatal).toBeNull();
+    expect(result.manifest?.author?.name).toBe("A");
+  });
+
+  it("A11-M21: accepts a string author as the author name", () => {
+    const result = validatePluginManifest(
+      JSON.stringify({ $schema: AGENT_PLUGINS_SCHEMA_ID, name: "x", author: "A" }),
+    );
+    expect(result.fatal).toBeNull();
+    expect(result.manifest?.author?.name).toBe("A");
   });
 
   it("does not reject merely-invalid metadata values (semver/URL/email)", () => {

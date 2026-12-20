@@ -6,6 +6,7 @@ import type { IgnoreMatcher } from "../vault/ignore";
 import { createWebFetchTool, type WebBinaryFetcher, type WebFetcher } from "./web-fetch";
 import { createWebDownloadTool } from "./web-download";
 import { createWebSearchTool } from "./web-search";
+import { urlWithUserinfo } from "../utils/url";
 
 /** Names of the web tools, for tool-set membership checks. */
 export const WEB_TOOL_NAMES = new Set(["web_search", "fetch_url", "download_file"]);
@@ -35,7 +36,7 @@ export function createWebTools(
     createWebSearchTool({
       provider: settings.searchProvider,
       apiKey: settings.searchApiKey,
-      searxngUrl: settings.searxngUrl,
+      searxngUrl: urlWithUserinfo(settings.searxngUrl, settings.searxngUrlCredentials),
       maxResults: DEFAULT_WEB_MAX_RESULTS,
       fetcher,
     }),

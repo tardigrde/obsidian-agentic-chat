@@ -64,8 +64,11 @@ export class SavedTabs {
 
   private open(): ViewTabState {
     const tabs = this.deps.tabs();
-    const paths = tabs.allTabs().map((tab) => tab.service.getSessionInfo()?.path ?? "");
-    const active = paths[tabs.activeIndexValue] ?? "";
+    const all = tabs.allTabs();
+    // A tab with no message is not kept across a reload (A03-M23).
+    const kept = all.filter((tab) => (tab.service.getSessionInfo()?.messageCount ?? 0) > 0);
+    const paths = kept.map((tab) => tab.service.getSessionInfo()?.path ?? "");
+    const active = all[tabs.activeIndexValue]?.service.getSessionInfo()?.path ?? "";
     const openTabs = paths.filter((path) => path.length > 0);
     return { openTabs, activeTab: Math.max(0, openTabs.indexOf(active)) };
   }

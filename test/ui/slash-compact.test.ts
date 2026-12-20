@@ -1,13 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { replayTextTurn } from "../../src/agent/replay-stream";
 import { mountChatView, settle, type MountedChatView } from "./support/mount-chat-view";
+import { seedOpenRouterWindow } from "../support/agent-service-harness";
+import { clearPricingCacheForTests } from "../../src/llm/pricing-cache";
+import { DEFAULT_SETTINGS } from "../../src/settings-schema";
 
 /** `/compact` keeps its command bubble after the transcript redraw. */
 
 let ui: MountedChatView;
 
+beforeEach(() => seedOpenRouterWindow(DEFAULT_SETTINGS.openrouterModel));
 afterEach(async () => {
   await ui?.close();
+  clearPricingCacheForTests();
 });
 
 describe("/compact", () => {

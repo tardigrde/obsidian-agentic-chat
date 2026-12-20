@@ -14,10 +14,11 @@ export const EXPORT_FOLDER = "Agentic Chat Exports";
  */
 export function sessionToMarkdown(messages: AgentMessage[], info: SessionInfo | undefined): string {
   const title = info?.name?.trim() || "Agentic chat conversation";
+  const heading = stripControls(title).replace(/\s+/g, " ").trim() || "Agentic chat conversation";
   const lines: string[] = ["---", `title: ${yamlString(title)}`];
   if (info?.createdAt) lines.push(`created: ${info.createdAt}`);
   if (info?.updatedAt) lines.push(`updated: ${info.updatedAt}`);
-  lines.push("source: agentic-chat", "---", "", `# ${title}`, "");
+  lines.push("source: agentic-chat", "---", "", `# ${heading}`, "");
 
   const toolResults = collectToolResults(messages);
   for (const message of messages) {
@@ -47,22 +48,29 @@ function renderUserMessage(message: AgentMessage): string[] {
 function renderAssistantMessage(message: AgentMessage, toolResults: ToolResultLookup): string[] {
   const calls = toolCalls(message);
   const text = messageText(message).trim();
-  if (calls.length === 0 && !text) return [];
-  const lines: string[] = ["## Assistant", ""];
+  const rawError = (message as { errorMessage?: unknown }).errorMessage;
+  const error = typeof rawError === "string" ? rawError.trim() : "";
+  const failed = error !== "" || (message as { stopReason?: unknown }).stopReason === "error";
+  if (calls.length === 0 && !text && !error && !failed) return [];
+  const lines: string[] = [failed ? "## Assistant (error)" : "## Assistant", ""];
   for (const call of calls) {
-    const errored = toolResults.get(call.id)?.isError ? " (error)" : "";
+    const errored = failed || toolResults.get(call.id)?.isError ? " (error)" : "";
     lines.push(`- \`${call.name}\`${errored}`);
   }
   if (calls.length > 0) lines.push("");
   if (text) lines.push(text, "");
+  if (error) lines.push(`Error: ${error}`, "");
+  else if (failed && !text && calls.length === 0) lines.push("The reply failed before any content.", "");
   return lines;
 }
 
 /** Filename for an exported session: sanitized title + a UTC timestamp, `.md`. */
 export function exportFileName(info: SessionInfo | undefined, now: number): string {
-  const base = sanitizeFileName(info?.name?.trim() || "Agentic chat conversation");
   const stamp = new Date(now).toISOString().slice(0, 19).replace("T", " ").replaceAll(":", "-");
-  return `${base} ${stamp}.md`;
+  const suffix = ` ${stamp}.md`;
+  const maxBaseBytes = 255 - new TextEncoder().encode(suffix).length;
+  const base = sanitizeFileName(info?.name?.trim() || "Agentic chat conversation", maxBaseBytes);
+  return `${base}${suffix}`;
 }
 
 /** Whether a transcript has any user/assistant turns worth exporting. */
@@ -77,15 +85,48 @@ function yamlString(value: string): string {
     .replaceAll("\r", String.raw`\r`)
     .replaceAll("\n", String.raw`\n`)
     .replaceAll("\t", String.raw`\t`);
-  return `"${escaped}"`;
+  return `"${escapeControls(escaped)}"`;
 }
 
-function sanitizeFileName(name: string): string {
-  const cleaned = name
+function isControlCode(code: number): boolean {
+  return (code >= 0 && code < 0x20) || code === 0x7f;
+}
+
+function stripControls(text: string): string {
+  let out = "";
+  for (let index = 0; index < text.length; index += 1) {
+    out += isControlCode(text.charCodeAt(index)) ? " " : text[index];
+  }
+  return out;
+}
+
+function escapeControls(text: string): string {
+  let out = "";
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    out += isControlCode(code) ? `\\u${code.toString(16).padStart(4, "0")}` : text[index];
+  }
+  return out;
+}
+
+function sanitizeFileName(name: string, maxBytes: number): string {
+  const cleaned = stripControls(name)
     .replace(/[\\/:*?"<>|#^[\]]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 80)
     .trim();
-  return cleaned || "Conversation";
+  const limited = truncateToBytes(cleaned || "Conversation", maxBytes).trim();
+  return limited || truncateToBytes("Conversation", maxBytes);
+}
+
+function truncateToBytes(text: string, maxBytes: number): string {
+  let out = "";
+  let bytes = 0;
+  const encoder = new TextEncoder();
+  for (const char of text) {
+    const size = encoder.encode(char).length;
+    if (bytes + size > maxBytes) break;
+    out += char;
+    bytes += size;
+  }
+  return out;
 }

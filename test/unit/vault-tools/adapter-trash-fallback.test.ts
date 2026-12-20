@@ -6,11 +6,12 @@ import { FakeVault } from "../../helpers/fake-vault";
 /**
  * The fallback of a folder delete when the trash refuses. FakeVault.adapter.rmdir now behaves
  * like real Obsidian (test/support/vault-semantics.ts): rmdir(path, false) throws for any folder,
- * even an empty one. The product passes recursive=false for a plain folder delete.
+ * even an empty one. The product passes recursive=false for a plain folder delete. Without a
+ * trash that delete stops with a clear message and deletes nothing: a recursive removal would
+ * also take a file that arrived after the emptiness check (PR #745 review).
  */
 describe("trashAdapterFolder fallback", () => {
-  // Owner decision 2026-12-15 (factory v4 batch 1): a bug a row shows is recorded, not fixed here. Finding F4-1 in NEXT.md.
-  it.fails("F4-1: an empty folder is removed by rmdir when trashSystem and trashLocal fail", async () => {
+  it("F4-1: a plain delete of an empty folder without a trash says so and keeps the folder (no raw EISDIR)", async () => {
     const vault = new FakeVault();
     await vault.createFolder("empty");
     const adapter = vault.adapter as unknown as Record<string, unknown>;
@@ -19,12 +20,46 @@ describe("trashAdapterFolder fallback", () => {
       throw new Error("no trash");
     };
     const app = { vault } as unknown as App;
-    await expect(trashAdapterFolder(app, "empty", false)).resolves.toBe("removed");
-    expect(await vault.adapter.exists("empty")).toBe(false);
+    await expect(trashAdapterFolder(app, "empty", false)).rejects.toThrow("empty could not be moved to the trash, so nothing was deleted.");
+    expect(await vault.adapter.exists("empty")).toBe(true);
+  });
+
+  // A file that arrived after the caller's check must survive a plain delete (PR #745 review: TRASH_RACE).
+  it("F4-1: a plain folder delete keeps a file that arrived after the caller's check", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("late");
+    await vault.create("late/new.md", "arrived after the check");
+    const adapter = vault.adapter as unknown as Record<string, unknown>;
+    adapter.trashSystem = async () => false;
+    adapter.trashLocal = async () => {
+      throw new Error("no trash");
+    };
+    const app = { vault } as unknown as App;
+    await expect(trashAdapterFolder(app, "late", false)).rejects.toThrow("nothing was deleted");
+    expect(await vault.adapter.exists("late/new.md")).toBe(true);
+  });
+
+  it("F4-1: a plain folder delete keeps a file that arrives during the delete itself", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("race");
+    const adapter = vault.adapter as unknown as Record<string, unknown>;
+    adapter.trashSystem = async () => false;
+    // The file arrives after any emptiness check, just as the folder is removed.
+    const rmdir = (adapter.rmdir as (path: string, recursive: boolean) => Promise<void>).bind(vault.adapter);
+    adapter.rmdir = async (path: string, recursive: boolean) => {
+      if (path === "race") await vault.create("race/late.md", "arrived during the delete");
+      await rmdir(path, recursive);
+    };
+    adapter.trashLocal = async () => {
+      throw new Error("no trash");
+    };
+    const app = { vault } as unknown as App;
+    await expect(trashAdapterFolder(app, "race", false)).rejects.toThrow("nothing was deleted");
+    expect(await vault.adapter.exists("race")).toBe(true);
   });
 
   // The same last fallback in trashVaultEntry (src/tools/vault/adapter-trash.ts:71): the trash call leaves the folder on disk.
-  it.fails("F4-1: trashVaultEntry removes an empty folder by rmdir when the trash leaves it and trashLocal fails", async () => {
+  it("F4-1: trashVaultEntry keeps the folder and says so when the trash leaves it and trashLocal fails", async () => {
     const vault = new FakeVault();
     await vault.createFolder("empty");
     const adapter = vault.adapter as unknown as Record<string, unknown>;
@@ -32,7 +67,7 @@ describe("trashAdapterFolder fallback", () => {
       throw new Error("no trash");
     };
     const app = { vault, fileManager: { trashFile: async () => undefined } } as unknown as App;
-    await expect(trashVaultEntry(app, vault.getAbstractFileByPath("empty") as never)).resolves.toBe("removed");
-    expect(await vault.adapter.exists("empty")).toBe(false);
+    await expect(trashVaultEntry(app, vault.getAbstractFileByPath("empty") as never)).rejects.toThrow("nothing was deleted");
+    expect(await vault.adapter.exists("empty")).toBe(true);
   });
 });

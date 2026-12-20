@@ -2,6 +2,7 @@ import { isPrivateNetworkHost, mcpUrlProblem } from "../../utils/host-policy";
 import { errorMessage } from "../../utils/errors";
 import type { WebFetcher } from "../../tools/web-fetch";
 import { fetchWithMcpTimeout } from "../http";
+import { mcpUrlBasePath } from "../url";
 // Spelled via ../../mcp so the settings-tab import guard does not misfire.
 import type { McpServerSettings } from "../../mcp/settings";
 import type {
@@ -142,7 +143,9 @@ async function firstReachableProtectedResourceMetadata(
         // metadata, so try the next well-known URL.
         errors.push(`${url} -> ${errorMessage(error)}`);
       }
+      continue;
     }
+    errors.push(`${url} -> HTTP ${response.status}`);
   }
   const detail = errors.length > 0 ? ` (${errors.join("; ")})` : "";
   throw new Error(`MCP OAuth protected resource metadata was not advertised and no well-known metadata URL responded.${detail}`);
@@ -152,7 +155,7 @@ function protectedResourceMetadataUrls(input: string): string[] {
   const url = normalizeHttpsUrl(input);
   url.search = "";
   url.hash = "";
-  const path = url.pathname.replace(/\/$/, "");
+  const path = mcpUrlBasePath(url);
   const origin = url.origin;
   const urls = [];
   if (path && path !== "/") urls.push(`${origin}/.well-known/oauth-protected-resource${path}`);
@@ -214,7 +217,7 @@ function authorizationServerMetadataUrls(input: string): string[] {
   const url = normalizeHttpsUrl(input);
   url.search = "";
   url.hash = "";
-  const path = url.pathname.replace(/\/$/, "");
+  const path = mcpUrlBasePath(url);
   const origin = url.origin;
   if (path && path !== "/") {
     return [

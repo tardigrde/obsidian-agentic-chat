@@ -121,15 +121,34 @@ describe("createProxiedFetcher", () => {
     expect(fetcher).toBe(fallback);
   });
 
-  it("delegates non-proxied requests to the fallback", async () => {
+  it("delegates no_proxy requests to the fallback", async () => {
     const fallback = vi.fn<WebFetcher>(async () => ({ status: 200, text: "direct", headers: {} }));
-    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" }, fallback);
+    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "plain.example.com" }, fallback);
 
-    // Plain HTTP requests are never tunneled through the HTTP CONNECT proxy.
     const response = await fetcher({ url: "http://plain.example.com/mcp" });
 
     expect(response.text).toBe("direct");
     expect(fallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("matches a no_proxy host:80 rule for plain http", async () => {
+    const fallback = vi.fn<WebFetcher>(async () => ({ status: 200, text: "direct", headers: {} }));
+    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "plain.example.com:80" }, fallback);
+
+    const response = await fetcher({ url: "http://plain.example.com/mcp" });
+
+    expect(response.text).toBe("direct");
+    expect(fallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes plain HTTP through the proxy when no_proxy does not match", async () => {
+    const fallback = vi.fn<WebFetcher>(async () => ({ status: 200, text: "direct", headers: {} }));
+    const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" }, fallback);
+
+    const response = await fetcher({ url: "http://plain.example.com/mcp" });
+
+    expect(fallback).not.toHaveBeenCalled();
+    expect(response.status).toBe(0);
   });
 
   it("delegates no_proxy matches to the fallback", async () => {
@@ -445,6 +464,46 @@ describe("fetchHttpsViaHttpProxy (tunnel path)", () => {
       expect(outcome).toBe("Aborted.");
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("A09-M27 shared proxy failure label", () => {
+  it("does not label a failed CONNECT as MCP on a non-MCP fetch", async () => {
+    class MockSocket extends EventEmitter {
+      onWrite?: (data: string, socket: MockSocket) => void;
+      write(data: string): void {
+        this.onWrite?.(data, this);
+      }
+      destroy(): void {}
+    }
+    const proxySocket = new MockSocket();
+    proxySocket.onWrite = (data, socket) => {
+      if (data.includes("CONNECT")) {
+        setTimeout(() => socket.emit("data", Buffer.from("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")), 0);
+      }
+    };
+    const holder = window as unknown as { require?: (name: string) => unknown };
+    holder.require = (name: string) => {
+      if (name === "net") {
+        return {
+          connect: () => {
+            setTimeout(() => proxySocket.emit("connect"), 0);
+            return proxySocket;
+          },
+        };
+      }
+      if (name === "tls") return { connect: () => new MockSocket() };
+      throw new Error(`unexpected module ${name}`);
+    };
+    try {
+      const fetcher = createProxiedFetcher({ proxyUrl: "http://192.0.2.10:3128", noProxy: "" });
+      const response = await fetcher({ url: "https://example.com/page" });
+      expect(response.status).toBe(0);
+      expect(response.text).not.toContain("MCP proxy");
+      expect(response.text).toMatch(/proxy/i);
+    } finally {
+      delete holder.require;
     }
   });
 });

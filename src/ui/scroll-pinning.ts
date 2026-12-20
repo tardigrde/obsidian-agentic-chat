@@ -36,6 +36,13 @@ export class ScrollPin {
     }, 250);
   }
 
+  /** A fresh transcript opens pinned to the latest message (A02-M15). */
+  reset(): void {
+    this.pinned = true;
+    this.userIntent = false;
+    this.dispose();
+  }
+
   update(): void {
     if (isPinnedToBottom(this.el)) {
       this.pinned = true;

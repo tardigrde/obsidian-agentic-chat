@@ -18,7 +18,9 @@ import type {
   McpOAuthProgressEvent,
   OAuthTokenResponse,
 } from "./oauth/types";
-import { normalizeHttpsUrl, parseJsonObject, stringArray, stringValue } from "./oauth/values";
+import { parseJsonObject, stringArray, stringValue } from "./oauth/values";
+import { mcpResourceUri } from "./url";
+export { mcpResourceUri };
 
 export { parseWwwAuthenticate } from "./oauth/www-authenticate";
 export {
@@ -380,14 +382,6 @@ export function forgetMcpOAuthTokens(server: McpServerSettings): void {
     scope: "",
   };
   if (server.authType !== "oauth") server.authType = "oauth";
-}
-
-export function mcpResourceUri(input: string): string {
-  const url = normalizeHttpsUrl(input);
-  url.hash = "";
-  url.search = "";
-  if (url.pathname === "/") url.pathname = "";
-  return url.toString().replace(/\/$/, "");
 }
 
 /** Open the provider's sign-in page, tracing each opener for sign-in support. */

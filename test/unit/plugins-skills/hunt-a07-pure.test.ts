@@ -75,14 +75,13 @@ describe("M30: status/stop subagent calls are not dispatches", () => {
 });
 
 describe("M33: /doctor reports a plugin with skipped skills as a problem", () => {
-  it.fails("A07-M33: is not ok, and names the skipped skill with a fix", () => {
+  it("A07-M33: is not ok, and names the skipped skill with a fix", () => {
     const message = 'skills/foo/SKILL.md is missing a "description" frontmatter field. Skill skipped.';
     const input = {
       diagnostics: {
         session: { id: "s1", path: "sessions/s1.jsonl", name: "Plan", messageCount: 1 },
         provider: "ollama",
         model: "m",
-        modelOverride: null,
         thinkingLevel: "off",
         mode: "safe",
         approval: { perToolOverrides: 0 },

@@ -1,12 +1,17 @@
 import { createTextContextAttachment, type ContextAttachment, type LineRange } from "./context-attachments";
+import { CONTEXT_CLOSING, CONTEXT_OPENING, SECTION_SEPARATOR } from "../agent/prompt-context";
 
-const OPENING = "<context>\nThe user attached the following from their vault:\n\n";
-const CLOSING = "\n</context>";
-const SEPARATOR = "\n\n---\n\n";
+const OPENING = `${CONTEXT_OPENING}\n\n`;
+const CLOSING = `\n${CONTEXT_CLOSING}`;
+const SECTION_BOUNDARY = new RegExp(
+  String.raw`${SECTION_SEPARATOR}(?=(?:Folder listing for|Contents of note|Note|Selected text)\b)`,
+  "g",
+);
 const TRUNCATED = /\n\n\[Selected text truncated at \d+ characters\.\]$/;
 
 function unescapeSection(text: string): string {
   return text
+    .replaceAll("\n\n\\---\n\n", SECTION_SEPARATOR)
     .replaceAll("<\\/context>", "</context>")
     .replaceAll("<\\context>", "<context>")
     .replaceAll("F\\ocus:", "Focus:");
@@ -45,7 +50,7 @@ export function restoreTurnAttachments(text: string): ContextAttachment[] {
   const end = text.indexOf(CLOSING, start);
   if (start !== 0 || end < 0) return [];
   const restored: ContextAttachment[] = [];
-  for (const section of text.slice(OPENING.length, end).split(SEPARATOR)) {
+  for (const section of text.slice(OPENING.length, end).split(SECTION_BOUNDARY)) {
     const entry = restoreSection(section);
     if (entry !== null) restored.push(entry);
   }

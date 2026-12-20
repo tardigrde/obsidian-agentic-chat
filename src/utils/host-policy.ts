@@ -60,6 +60,20 @@ export function isPrivateNetworkHost(hostname: string): boolean {
 }
 
 /**
+ * Whether an http(s) URL points at a private-network host (see isPrivateNetworkHost).
+ * False when it does not parse or has another scheme: "api.example.com:443/v1"
+ * parses with the scheme "api.example.com:" and an empty host (PR745-N4).
+ */
+export function isPrivateNetworkUrl(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return (url.protocol === "http:" || url.protocol === "https:") && isPrivateNetworkHost(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * MCP endpoint policy: http(s) only, no user info or fragment; plain http is
  * allowed only for loopback hosts; https must not target non-routable
  * (cloud-metadata / link-local / unspecified) hosts.

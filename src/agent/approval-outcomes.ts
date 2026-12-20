@@ -13,13 +13,15 @@ import type { SessionEntry } from "../session/jsonl";
  * failure. One source for the live view and for history replay: both read the
  * session's `action_audit` approval events, so a reload shows the same rows.
  */
-export type ApprovalRecord = "allowed" | "always" | "denied" | "stopped" | "blocked";
+export type ApprovalRecord = "allowed" | "always" | "denied" | "stopped" | "interrupted" | "blocked";
 
 /** Recorded on the card when the turn stops while it waits. */
 export const STOPPED_APPROVAL_REASON = "The turn was stopped before approval.";
+/** Recorded on the card when a plugin reload or app close interrupts the wait. */
+export const INTERRUPTED_APPROVAL_REASON = "The approval was interrupted by a reload or app close.";
 
 export function isDeclinedRecord(record: ApprovalRecord | undefined): boolean {
-  return record === "denied" || record === "stopped" || record === "blocked";
+  return record === "denied" || record === "stopped" || record === "interrupted" || record === "blocked";
 }
 
 /**
@@ -47,6 +49,7 @@ function recordFor(event: ActionAuditApprovalEvent, asked: boolean): ApprovalRec
       return event.remember === true ? "always" : "allowed";
     case "denied":
       if (event.reason === STOPPED_APPROVAL_REASON) return "stopped";
+      if (event.reason === INTERRUPTED_APPROVAL_REASON) return "interrupted";
       return asked ? "denied" : "blocked";
     default:
       return undefined;

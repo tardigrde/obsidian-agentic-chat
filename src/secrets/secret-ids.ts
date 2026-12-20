@@ -10,6 +10,10 @@ import { sha256Hex } from "../utils/sha256";
 export const OPENROUTER_API_KEY_SECRET_ID = "agentic-chat-openrouter-api-key";
 export const OPENAI_COMPATIBLE_API_KEY_SECRET_ID = "agentic-chat-openai-compatible-api-key";
 export const WEB_SEARCH_API_KEY_SECRET_ID = "agentic-chat-web-search-api-key";
+export const OLLAMA_BASE_URL_CREDENTIALS_SECRET_ID = "agentic-chat-ollama-base-url-credentials";
+export const OPENAI_COMPATIBLE_BASE_URL_CREDENTIALS_SECRET_ID = "agentic-chat-openai-compatible-base-url-credentials";
+export const WEB_SEARXNG_URL_CREDENTIALS_SECRET_ID = "agentic-chat-web-searxng-url-credentials";
+export const OBSERVABILITY_ENDPOINT_CREDENTIALS_SECRET_ID = "agentic-chat-observability-endpoint-credentials";
 
 /** Sanitize a secret id to Obsidian-safe characters (no length cap). */
 function sanitizeSecretId(input: string): string {

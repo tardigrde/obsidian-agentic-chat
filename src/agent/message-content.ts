@@ -177,6 +177,25 @@ export function lastUserTurn(messages: AgentMessage[]): LastUserTurn | undefined
  * `messages.length`: keep everything and continue from the tools. Returns
  * undefined for a successful turn or a bare user turn.
  */
+/** The assistant call that owns a stopped trailing tool batch, if any. */
+function trailingToolBatchOwner(messages: AgentMessage[]): number | undefined {
+  let index = messages.length - 1;
+  while (index >= 0 && messages[index].role === "toolResult") index--;
+  if (index < 0) return undefined;
+  const owner = messages[index];
+  if (owner.role !== "assistant" || (owner as { stopReason?: unknown }).stopReason !== "toolUse") return undefined;
+  return index;
+}
+
+/** Whether `messageId` still names a message of the trailing failed turn. */
+export function isRetryTarget(messages: AgentMessage[], messageId: number, failedIndex: number | undefined): boolean {
+  if (failedIndex === undefined || messages[messageId]?.role !== "assistant") return false;
+  if (messageId >= failedIndex) return true;
+  // A stopped tool batch has no trailing assistant message: its owner is the
+  // assistant call just before the tool results, and its Ask again button is bound there.
+  return failedIndex === messages.length && trailingToolBatchOwner(messages) === messageId;
+}
+
 export function failedLastTurnIndex(messages: AgentMessage[]): number | undefined {
   let index = messages.length - 1;
   while (index >= 0 && messages[index].role === "assistant") {
@@ -191,10 +210,5 @@ export function failedLastTurnIndex(messages: AgentMessage[]): number | undefine
     return index + 1;
   }
   // No trailing assistant reply: a stopped tool batch leaves its results last.
-  while (index >= 0 && messages[index].role === "toolResult") index--;
-  if (index < 0) return undefined;
-  const owner = messages[index];
-  if (owner.role !== "assistant") return undefined;
-  if ((owner as { stopReason?: unknown }).stopReason !== "toolUse") return undefined;
-  return messages.length;
+  return trailingToolBatchOwner(messages) === undefined ? undefined : messages.length;
 }

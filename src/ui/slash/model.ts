@@ -2,6 +2,7 @@ import type { ThinkingChoice } from "../../constants";
 import { apiKeyForProvider, DEFAULT_REQUEST_TIMEOUT_MS } from "../../settings-schema";
 import { listOpenAICompatibleModels, listOpenRouterModels } from "../../llm/models";
 import { createProxiedFetcher } from "../../mcp/fetcher";
+import { urlWithUserinfo } from "../../utils/url";
 import { errorMessage } from "../../utils/errors";
 import { modelProviderLabel } from "../chrome-state";
 import { ModelSuggestModal } from "../model-suggest-modal";
@@ -34,23 +35,20 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
             .sort((a, b) => a.id.localeCompare(b.id))
         : (
             await listOpenAICompatibleModels(apiKey, {
-              baseUrl: settings.openaiCompatibleBaseUrl,
+              baseUrl: urlWithUserinfo(
+                settings.openaiCompatibleBaseUrl,
+                settings.openaiCompatibleBaseUrlCredentials,
+              ),
               apiFormat: settings.openaiCompatibleApiFormat,
               fetcher,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
             })
           ).sort((a, b) => a.id.localeCompare(b.id));
-    new ModelSuggestModal(ctx.app, models, (model, once) => {
-      if (once) {
-        // Per-request override: use this model for the next prompt only, then revert.
-        ctx.service.setModelOverride(model.id);
-      } else {
-        void ctx.plugin.settingsStore.update((current) => {
-          if (current.provider === "openrouter") current.openrouterModel = model.id;
-          else current.openaiCompatibleModel = model.id;
-        });
-        ctx.service.setModelOverride(null);
-      }
+    new ModelSuggestModal(ctx.app, models, (model) => {
+      void ctx.plugin.settingsStore.update((current) => {
+        if (current.provider === "openrouter") current.openrouterModel = model.id;
+        else current.openaiCompatibleModel = model.id;
+      });
       ctx.syncChrome();
     }, `${modelProviderLabel(settings.provider)} model`).open();
   } catch (error) {

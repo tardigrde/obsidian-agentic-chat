@@ -196,7 +196,6 @@ describe("hunt M14 send errors during preparation", () => {
       hasApiKey: () => true,
       getSessionCostUsd: () => 0,
       maybeCompact: async () => undefined,
-      consumeOverrides: () => {},
       notifyChange: () => {},
     });
     let ran = false;
@@ -418,7 +417,6 @@ describe("G3 more: refresh failure", () => {
       hasApiKey: () => true,
       getSessionCostUsd: () => 0,
       maybeCompact: async () => undefined,
-      consumeOverrides: () => {},
       notifyChange: () => { changed += 1; order.push("notifyChange"); },
     });
     await runtime.run(async () => {});

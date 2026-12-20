@@ -1,9 +1,13 @@
-import type { WebFetcher, WebHttpRequest, WebHttpResponse } from "../tools/web-fetch";
+import type { WebBinaryFetcher, WebBinaryResponse, WebFetcher, WebHttpRequest, WebHttpResponse } from "../tools/web-fetch";
 import { optionalNodeRequire } from "../platform/node-runtime";
-import { createObsidianFetcher } from "../tools/web-fetch";
-import { proxyConnectionUrl, type ProxySettings } from "../network/proxy";
+import { createObsidianBinaryFetcher, createObsidianFetcher } from "../tools/web-fetch";
+import type { ProxySettings } from "../network/proxy";
+import { urlWithUserinfo } from "../utils/url";
+import { canonicalHost } from "../utils/host-policy";
+import { trimTrailingChar } from "../utils/url";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
 import { errorMessage } from "../utils/errors";
+import { decodeUserinfoPart } from "../utils/async";
 // H3: MCP transient retries (429/5xx + Retry-After, 500ms→8s+jitter) are owned by
 // `src/mcp/client.ts` (post/getSseAfter) to avoid double multiplication with a
 // fetcher-level loop. This module stays retry-free; the client is the single owner
@@ -22,12 +26,32 @@ export function createProxiedFetcher(
   settings: ProxyFetchSettings,
   fallback: WebFetcher = createObsidianFetcher(),
 ): WebFetcher {
-  const proxyUrl = proxyConnectionUrl(settings);
+  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
   if (!proxyUrl) return fallback;
   return async (request, signal) => {
-    if (!shouldProxyMcpRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);
-    return fetchHttpsViaHttpProxy(request, proxyUrl, signal);
+    if (!shouldProxyRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);
+    return fetchViaHttpProxyText(request, proxyUrl, signal);
   };
+}
+
+/** Binary companion of {@link createProxiedFetcher}: download_file goes through the same proxy. */
+export function createProxiedBinaryFetcher(
+  settings: ProxyFetchSettings,
+  fallback: WebBinaryFetcher = createObsidianBinaryFetcher(),
+): WebBinaryFetcher {
+  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
+  if (!proxyUrl) return fallback;
+  return async (request, signal) => {
+    if (!shouldProxyRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);
+    return fetchViaHttpProxyBinary(request, proxyUrl, signal);
+  };
+}
+
+export function createDynamicProxiedBinaryFetcher(
+  getSettings: () => ProxyFetchSettings,
+  fallback: WebBinaryFetcher = createObsidianBinaryFetcher(),
+): WebBinaryFetcher {
+  return async (request, signal) => createProxiedBinaryFetcher(getSettings(), fallback)(request, signal);
 }
 
 export function createDynamicProxiedFetcher(
@@ -37,25 +61,7 @@ export function createDynamicProxiedFetcher(
   return async (request, signal) => createProxiedFetcher(getSettings(), fallback)(request, signal);
 }
 
-export function createFetchFromWebFetcher(fetcher: WebFetcher): typeof fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const headers = headersFromFetchInit(init?.headers);
-    const body = typeof init?.body === "string" ? init.body : undefined;
-    const response = await fetcher(
-      {
-        url: typeof input === "string" || input instanceof URL ? input.toString() : input.url,
-        method: init?.method === "POST" ? "POST" : "GET",
-        headers,
-        body,
-      },
-      init?.signal ?? undefined,
-    );
-    return new Response(response.text, {
-      status: response.status || 599,
-      headers: response.headers,
-    });
-  });
-}
+export { createFetchFromWebFetcher } from "./fetch-adapter";
 
 export function shouldProxyMcpRequest(requestUrl: string, proxyUrl: string, noProxy: string): boolean {
   let parsed: URL;
@@ -70,63 +76,128 @@ export function shouldProxyMcpRequest(requestUrl: string, proxyUrl: string, noPr
   return !matchesNoProxy(parsed, noProxy);
 }
 
-async function fetchHttpsViaHttpProxy(
+/** Every http(s) request a configured proxy carries (plain HTTP uses absolute-form proxy requests). */
+export function shouldProxyRequest(requestUrl: string, proxyUrl: string, noProxy: string): boolean {
+  let parsed: URL;
+  let proxy: URL;
+  try {
+    parsed = new URL(requestUrl);
+    proxy = new URL(proxyUrl);
+  } catch {
+    return false;
+  }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || proxy.protocol !== "http:") return false;
+  return !matchesNoProxy(parsed, noProxy);
+}
+
+interface ProxyRawResponse {
+  status: number;
+  bytes: Buffer;
+  headers: Record<string, string>;
+}
+
+async function fetchViaHttpProxyRaw(
   request: WebHttpRequest,
   proxyUrl: string,
   signal?: AbortSignal,
-): Promise<WebHttpResponse> {
-  const requireFn = optionalNodeRequire();
-  if (!requireFn) {
-    return {
-      status: 0,
-      text: "MCP proxy support requires Obsidian desktop with Node networking available.",
-      headers: {},
-    };
-  }
-  let net: Partial<NodeNetModule>;
-  let tls: Partial<NodeTlsModule>;
-  try {
-    net = requireFn("net") as Partial<NodeNetModule>;
-    tls = requireFn("tls") as Partial<NodeTlsModule>;
-  } catch {
-    return {
-      status: 0,
-      text: "Plugin proxy support requires Obsidian desktop with Node networking available.",
-      headers: {},
-    };
-  }
-  if (typeof net.connect !== "function" || typeof tls.connect !== "function") {
-    return {
-      status: 0,
-      text: "Plugin proxy support could not load Node net/tls modules.",
-      headers: {},
-    };
-  }
-
+): Promise<ProxyRawResponse> {
   let target: URL;
   let proxy: URL;
   try {
     target = new URL(request.url);
     proxy = new URL(proxyUrl);
   } catch (error) {
-    return { status: 0, text: errorMessage(error), headers: {} };
+    throw new Error(errorMessage(error), { cause: error });
+  }
+  const requireFn = optionalNodeRequire();
+  if (!requireFn) {
+    throw new Error("Proxy support requires Obsidian desktop with Node networking available.");
+  }
+  let net: Partial<NodeNetModule>;
+  let tls: Partial<NodeTlsModule> | undefined;
+  try {
+    net = requireFn("net") as Partial<NodeNetModule>;
+    if (target.protocol === "https:") tls = requireFn("tls") as Partial<NodeTlsModule>;
+  } catch {
+    throw new Error("Plugin proxy support requires Obsidian desktop with Node networking available.");
+  }
+  if (typeof net.connect !== "function" || (target.protocol === "https:" && typeof tls?.connect !== "function")) {
+    throw new Error("Plugin proxy support could not load Node net/tls modules.");
   }
 
   const proxySocket = net.connect(proxyPort(proxy), proxy.hostname);
   try {
     await waitForConnect(proxySocket, signal);
-    await establishProxyTunnel(proxySocket, target, proxy, signal);
-    const secureSocket = tls.connect({
-      socket: proxySocket,
-      servername: target.hostname,
-    });
-    await waitForConnect(secureSocket, signal);
-    const rawResponse = await writeHttpsRequest(secureSocket, target, request, signal);
-    return parseRawHttpResponse(rawResponse);
+    if (target.protocol === "https:") {
+      await establishProxyTunnel(proxySocket, target, proxy, signal);
+      const secureSocket = tls!.connect!({
+        socket: proxySocket,
+        servername: target.hostname,
+      });
+      await waitForConnect(secureSocket, signal);
+      return parseRawHttpResponseBytes(await writeHttpsRequest(secureSocket, target, request, signal));
+    }
+    return parseRawHttpResponseBytes(await writeHttpProxyRequest(proxySocket, target, proxy, request, signal));
   } catch (error) {
     destroySocket(proxySocket);
-    return { status: 0, text: `MCP proxy request failed: ${errorMessage(error)}`, headers: {} };
+    throw error;
   }
+}
+
+async function fetchViaHttpProxyText(
+  request: WebHttpRequest,
+  proxyUrl: string,
+  signal?: AbortSignal,
+): Promise<WebHttpResponse> {
+  try {
+    const response = await fetchViaHttpProxyRaw(request, proxyUrl, signal);
+    return { status: response.status, text: response.bytes.toString("utf8"), headers: response.headers };
+  } catch (error) {
+    return { status: 0, text: `Proxy request failed: ${errorMessage(error)}`, headers: {} };
+  }
+}
+
+async function fetchViaHttpProxyBinary(
+  request: WebHttpRequest,
+  proxyUrl: string,
+  signal?: AbortSignal,
+): Promise<WebBinaryResponse> {
+  try {
+    const response = await fetchViaHttpProxyRaw(request, proxyUrl, signal);
+    const bytes = response.bytes.buffer.slice(
+      response.bytes.byteOffset,
+      response.bytes.byteOffset + response.bytes.byteLength,
+    ) as ArrayBuffer;
+    return { status: response.status, bytes, headers: response.headers };
+  } catch (error) {
+    return { status: 0, bytes: new ArrayBuffer(0), headers: {}, errorText: `Proxy request failed: ${errorMessage(error)}` };
+  }
+}
+
+function writeHttpProxyRequest(
+  socket: NodeSocket,
+  target: URL,
+  proxy: URL,
+  request: WebHttpRequest,
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  if (signal?.aborted) return Promise.reject(new Error("Aborted."));
+  const body = request.body ?? "";
+  const method = request.method ?? "GET";
+  const absolute = `${target.protocol}//${target.host}${target.pathname || "/"}${target.search}`;
+  const headers = new Map<string, string>();
+  headers.set("host", target.host);
+  headers.set("connection", "close");
+  for (const [key, value] of Object.entries(request.headers ?? {})) {
+    if (key.toLowerCase() === "host" || key.toLowerCase() === "connection" || key.toLowerCase() === "proxy-authorization") continue;
+    headers.set(assertValidHttpHeaderName(key).toLowerCase(), assertValidHttpHeaderValue(value));
+  }
+  const authorization = proxyAuthorization(proxy);
+  if (authorization) headers.set("proxy-authorization", authorization);
+  if (body) headers.set("content-length", String(Buffer.byteLength(body)));
+  const headerLines = [...headers.entries()].map(([key, value]) => `${headerName(key)}: ${value}`);
+  socket.write(`${method} ${absolute} HTTP/1.1\r\n${headerLines.join("\r\n")}\r\n\r\n${body}`);
+  return readUntilEnd(socket, signal);
 }
 
 function waitForConnect(socket: NodeSocket, signal?: AbortSignal): Promise<void> {
@@ -290,6 +361,11 @@ function readBufferFromSocket(socket: NodeSocket, signal?: AbortSignal): Promise
 }
 
 export function parseRawHttpResponse(raw: Buffer): WebHttpResponse {
+  const response = parseRawHttpResponseBytes(raw);
+  return { status: response.status, text: response.bytes.toString("utf8"), headers: response.headers };
+}
+
+function parseRawHttpResponseBytes(raw: Buffer): ProxyRawResponse {
   const separator = raw.indexOf("\r\n\r\n");
   if (separator < 0) throw new Error("proxy response did not include HTTP headers.");
   const headerText = raw.subarray(0, separator).toString("latin1");
@@ -302,11 +378,10 @@ export function parseRawHttpResponse(raw: Buffer): WebHttpResponse {
     if (index <= 0) continue;
     headers[line.slice(0, index).trim().toLowerCase()] = line.slice(index + 1).trim();
   }
-  const bodyBytes = /chunked/i.test(headers["transfer-encoding"] ?? "")
+  const bytes = /chunked/i.test(headers["transfer-encoding"] ?? "")
     ? decodeChunkedBody(body)
     : bodyFromContentLength(body, headers["content-length"]);
-  const text = bodyBytes.toString("utf8");
-  return { status, text, headers };
+  return { status, bytes, headers };
 }
 
 function decodeChunkedBody(input: Buffer): Buffer {
@@ -346,20 +421,20 @@ function indexOfCrlf(input: Buffer, start: number): number {
 }
 
 function matchesNoProxy(url: URL, noProxy: string): boolean {
-  const host = url.hostname.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
-  const hostPort = `${host}:${url.port || DEFAULT_HTTPS_PORT}`;
+  const host = canonicalHost(url.hostname);
+  const defaultPort = url.protocol === "https:" ? DEFAULT_HTTPS_PORT : DEFAULT_HTTP_PORT;
+  const hostPort = `${host}:${url.port || defaultPort}`;
   for (const raw of noProxy.split(/[,\s]+/)) {
-    const pattern = raw.trim().toLowerCase();
-    if (!pattern) continue;
-    if (pattern === "*") return true;
-    if (pattern === host || pattern === hostPort) return true;
-    if (pattern.startsWith(".") && host.endsWith(pattern)) return true;
-    if (pattern.startsWith("*.")) {
-      const suffix = pattern.slice(1);
-      if (host.endsWith(suffix)) return true;
-    }
+    const pattern = trimTrailingChar(raw.trim().toLowerCase(), ".");
+    if (pattern && noProxyPatternMatches(pattern, host, hostPort)) return true;
   }
   return false;
+}
+
+function noProxyPatternMatches(pattern: string, host: string, hostPort: string): boolean {
+  if (pattern === "*" || pattern === host || pattern === hostPort) return true;
+  if (pattern.startsWith(".") && host.endsWith(pattern)) return true;
+  return pattern.startsWith("*.") && host.endsWith(pattern.slice(1));
 }
 
 function proxyPort(proxy: URL): number {
@@ -369,7 +444,7 @@ function proxyPort(proxy: URL): number {
 
 function proxyAuthorization(proxy: URL): string {
   if (!proxy.username && !proxy.password) return "";
-  const credentials = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+  const credentials = `${decodeUserinfoPart(proxy.username)}:${decodeUserinfoPart(proxy.password)}`;
   return `Basic ${Buffer.from(credentials).toString("base64")}`;
 }
 
@@ -382,19 +457,6 @@ function headerName(key: string): string {
 
 function destroySocket(socket: NodeSocket): void {
   socket.destroy?.();
-}
-
-function headersFromFetchInit(headers: HeadersInit | undefined): Record<string, string> {
-  if (!headers) return {};
-  if (headers instanceof Headers) {
-    const result: Record<string, string> = {};
-    headers.forEach((value, key) => {
-      result[key] = value;
-    });
-    return result;
-  }
-  if (Array.isArray(headers)) return Object.fromEntries(headers.map(([key, value]) => [key, value]));
-  return { ...headers };
 }
 
 interface NodeNetModule {

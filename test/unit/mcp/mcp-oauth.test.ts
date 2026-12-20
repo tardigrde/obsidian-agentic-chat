@@ -16,6 +16,7 @@ import {
   type McpOAuthCallbackReceiver,
 } from "../../../src/mcp/oauth";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
+import { discoverOAuth } from "../../../src/mcp/oauth/discovery";
 import type { WebFetcher, WebHttpRequest, WebHttpResponse } from "../../../src/tools/web-fetch";
 
 const OAUTH_MCP_URL = "https://oauth-mcp.example.com/mcp";
@@ -190,6 +191,39 @@ describe("MCP OAuth", () => {
     handler?.({ url: "/oauth/callback?code=auth-code&state=state-1" }, respond());
 
     await expect(receiver.waitForCallback("state-1", 1_000)).resolves.toMatchObject({ code: "auth-code", state: "state-1" });
+    await receiver.close();
+  });
+
+  it("A11-M38: the loopback callback page says sign-in failed on error, with the error escaped", async () => {
+    type Handler = (req: { url?: string }, res: { statusCode: number; setHeader: () => void; end: (body?: string) => void }) => void;
+    let handler: Handler | undefined;
+    const fakeHttp = {
+      createServer: (next: Handler) => {
+        handler = next;
+        return {
+          listen: (_port: number, _host: string, callback: () => void) => callback(),
+          close: () => undefined,
+          address: () => ({ port: 37123 }),
+          on: () => undefined,
+        };
+      },
+    };
+    const receiver = await createLoopbackOAuthCallbackReceiver({ http: fakeHttp as never });
+    let body = "";
+    const response = {
+      statusCode: 0,
+      setHeader: () => undefined,
+      end: (value?: string) => {
+        body = value ?? "";
+      },
+    };
+    const description = encodeURIComponent("no <script>alert(1)</script>");
+    handler?.({ url: `/oauth/callback?error=access_denied&error_description=${description}&state=state-1` }, response);
+    expect(body).toContain("failed");
+    expect(body).toContain("access_denied");
+    expect(body).toContain("no &lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(body).not.toContain("<script>alert(1)</script>");
+    expect(body).not.toContain("is complete");
     await receiver.close();
   });
 
@@ -831,5 +865,35 @@ describe("MCP OAuth", () => {
         openUrl: () => undefined,
       }),
     ).rejects.toThrow(/timed out.*OAuth MCP OAuth protected-resource metadata/i);
+  });
+
+  it("A11-M29: names the candidate URL and HTTP status when metadata does not respond", async () => {
+    const server = createOAuthMcpServer();
+    const fetcher: WebFetcher = async () => ({ status: 404, text: "not found", headers: {} });
+    await expect(discoverOAuth(server, fetcher, 1000)).rejects.toThrow(/HTTP 404/);
+    await expect(discoverOAuth(server, fetcher, 1000)).rejects.toThrow(/oauth-protected-resource/);
+  });
+
+  it("A11-M38: an error callback page says authentication did not complete", async () => {
+    type Handler = (req: { url?: string }, res: { statusCode: number; setHeader: () => void; end: (b?: string) => void }) => void;
+    let handler: Handler | undefined;
+    const fakeHttp = {
+      createServer: (next: Handler) => {
+        handler = next;
+        return {
+          listen: (_p: number, _h: string, cb: () => void) => cb(),
+          close: () => undefined,
+          address: () => ({ port: 37123 }),
+          on: () => undefined,
+        };
+      },
+    };
+    const receiver = await createLoopbackOAuthCallbackReceiver({ http: fakeHttp as never });
+    let body = "";
+    const res = { statusCode: 0, setHeader: () => undefined, end: (b?: string) => { body = b ?? ""; } };
+    handler?.({ url: "/oauth/callback?error=access_denied&state=state-1" }, res);
+    expect(body).not.toContain("authentication is complete");
+    expect(body).toContain("did not complete");
+    await receiver.close();
   });
 });

@@ -228,3 +228,55 @@ describe("resolve", () => {
     expect(out).toEqual({ text: "a  b", caret: 2, attach: "x.md" });
   });
 });
+
+describe("PR746 mention fixes", () => {
+  const files = { files: [{ path: "rg2/n#2.md", type: "file" as const }, { path: "rg2/notes.md", type: "file" as const }] };
+
+  const mention = (query: string) => ({ kind: "mention" as const, range: [0, query.length + 1] as [number, number], query });
+
+  it("PR746-N1: a block reference on a plain note keeps the prose out of the subpath", () => {
+    const query = mention("rg2/notes.md^a1 quote it");
+    const items = suggest(query, context(files));
+    expect(items[0]).toMatchObject({ value: "rg2/notes.md^a1", rest: " quote it" });
+    const out = resolve("@rg2/notes.md^a1 quote it", query, items[0]);
+    expect(out.attach).toBe("rg2/notes.md^a1");
+    expect(out.text).toBe(" quote it");
+  });
+
+  it("PR746-N5: a part-typed #-named note followed by prose keeps the prose in the composer", () => {
+    const query = mention("rg2/n#2 quote it");
+    const items = suggest(query, context(files));
+    expect(items[0]).toMatchObject({ value: "rg2/n#2.md", rest: " quote it" });
+    const out = resolve("@rg2/n#2 quote it", query, items[0]);
+    expect(out.attach).toBe("rg2/n#2.md");
+    expect(out.text).toBe(" quote it");
+  });
+
+  it("PR746-N6: a literal name whose lower case changes length keeps the right suffix", () => {
+    const path = "rg2/İ.md";
+    const items = suggest(mention("rg2/İ.md#Top"), context({ files: [{ path, type: "file" }] }));
+    expect(items[0]).toMatchObject({ value: "rg2/İ.md#Top" });
+  });
+
+  it("PR746-N9: a block reference leaves trailing punctuation in the composer", () => {
+    const query = mention("rg2/n#2.md^a1,");
+    const items = suggest(query, context(files));
+    expect(items[0]).toMatchObject({ value: "rg2/n#2.md^a1", rest: "," });
+  });
+});
+
+describe("mentions of a note whose name has # or ^ (chaos rg2 2026-12-19)", () => {
+  const files = { files: [{ path: "rg2/n#2.md", type: "file" as const }, { path: "rg2/notes.md", type: "file" as const }] };
+  it("keeps the # that is part of the file name and leaves the prose after it", () => {
+    const query = { kind: "mention" as const, range: [0, 47] as [number, number], query: "rg2/n#2.md read it and quote its exact content" };
+    const items = suggest(query, context(files));
+    expect(items[0]).toMatchObject({ value: "rg2/n#2.md", label: "n#2.md" });
+    const out = resolve("@rg2/n#2.md read it and quote its exact content", query, items[0]);
+    expect(out.attach).toBe("rg2/n#2.md");
+    expect(out.text).toBe(" read it and quote its exact content");
+  });
+  it("still takes a heading after a file name that has a #", () => {
+    const items = suggest({ kind: "mention", range: [0, 15], query: "rg2/n#2.md#Top" }, context(files));
+    expect(items[0]).toMatchObject({ value: "rg2/n#2.md#Top" });
+  });
+});

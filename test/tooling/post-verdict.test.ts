@@ -39,6 +39,16 @@ describe("post verdict: the hunter's findings file", () => {
     expect(makesAccessMorePermissive({ title: "write bypasses approval", problem: "[old] already on main" })).toBe(false);
     expect(verdictOf([proven({ severity: "low", title: "approval is skipped", problem: "[new] the write runs without approval" })])).toBe("Verdict: FAIL");
     expect(verdictOf([proven({ severity: "medium", title: "secret is logged", problem: "[new] password reaches the UI" })])).toBe("Verdict: FAIL");
+    // Parity with the pinned opencode-pr-review v1.6.0 blocking classifier.
+    expect(makesAccessMorePermissive({ title: "the call bypasses the approval card", problem: "[new] bypasses approval" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "the check skipped the approval prompt", problem: "[new] skipped the approval prompt" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "the mode writes notes to the vault", problem: "[new] writes notes to the vault" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "session token is logged", problem: "[new] token is logged" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "the UI shows the error text", problem: "[new] error text differs" })).toBe(false);
+    // P7 review BLOCK: keep existing disabled and support base-form modify.
+    expect(makesAccessMorePermissive({ title: "approval card disabled", problem: "[new] approval card disabled" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "modify outside vault", problem: "[new] modify outside vault" })).toBe(true);
+    expect(makesAccessMorePermissive({ title: "modifies outside vault", problem: "[new] modifies outside vault" })).toBe(true);
   });
 
   it("labels each finding BLOCKS or NOTE in the verdict comment", () => {

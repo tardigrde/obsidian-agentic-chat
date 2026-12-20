@@ -8,13 +8,15 @@
  * per-rule reports so the settings UI and `/doctor` can surface failures.
  *
  * Failure semantics (per spec):
- * - plugin.json: unknown top-level fields and non-object `extensions` are
- *   reported + ignored (non-fatal). Any other schema violation is fatal: the
- *   whole plugin is rejected and nothing in it is loaded.
+ * - plugin.json: unknown top-level fields, non-object `extensions`, and any
+ *   `author` shape this client does not understand are reported + ignored
+ *   (non-fatal). Any other schema violation is fatal: the whole plugin is
+ *   rejected and nothing in it is loaded.
  * - mcp.json: invalid/mismatched top-level disables MCP for that plugin only.
  *   An invalid server entry disables that entry only. Entries whose declared
  *   transport the client does not support are skipped (not errors).
  */
+import { authorFromValue } from "./manifest-author";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "../mcp/http-headers";
 import { mcpUrlProblem } from "../utils/host-policy";
 import { errorMessage } from "../utils/errors";
@@ -184,11 +186,12 @@ export function validatePluginManifest(raw: string): PluginManifestValidation {
 }
 
 function manifestFromFields(value: Record<string, unknown>, nameValue: string): PluginManifest {
+  const author = authorFromValue(value.author);
   return {
     name: nameValue,
     ...(typeof value.version === "string" ? { version: value.version } : {}),
     ...(typeof value.description === "string" ? { description: value.description } : {}),
-    ...(isAuthorObject(value.author) ? { author: value.author as PluginManifestAuthor } : {}),
+    ...(author ? { author } : {}),
     ...(typeof value.homepage === "string" ? { homepage: value.homepage } : {}),
     ...(typeof value.repository === "string" ? { repository: value.repository } : {}),
     ...(typeof value.license === "string" ? { license: value.license } : {}),
@@ -228,10 +231,9 @@ function firstFatalFieldViolation(value: Record<string, unknown>, reports: Plugi
     reports.push({ severity: "error", message });
     return message;
   }
-  if (value.author !== undefined && !isAuthorObject(value.author)) {
-    const message = 'plugin.json "author" must be an object with only name, email, and url strings.';
-    reports.push({ severity: "error", message });
-    return message;
+  if (value.author !== undefined && authorFromValue(value.author) === undefined) {
+    // A newer author shape is not fatal: report + ignore it, like extensions.
+    reports.push({ severity: "warning", message: 'plugin.json "author" is not understood; it was ignored.' });
   }
   if (value.extensions !== undefined && !isRecord(value.extensions)) {
     // Non-object extensions is explicitly non-fatal: report + ignore.
@@ -551,15 +553,6 @@ function isStringRecord(value: unknown): boolean {
 
 function isStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-function isAuthorObject(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  const allowed = new Set(["name", "email", "url"]);
-  for (const [key, item] of Object.entries(value)) {
-    if (!allowed.has(key) || typeof item !== "string") return false;
-  }
-  return true;
 }
 
 /** Parse text as a JSON object; returns undefined for anything else. */

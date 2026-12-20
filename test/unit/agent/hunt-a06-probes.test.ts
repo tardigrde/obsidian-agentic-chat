@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { attemptAsync } from "../support/attempt";
 import type { Usage } from "@earendil-works/pi-ai";
@@ -19,7 +19,8 @@ import { parseSessionEntries } from "../../../src/session/jsonl";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { managerCompactionTarget } from "../../helpers/compaction-target";
-import { makeGatewayService } from "../../support/agent-service-harness";
+import { makeGatewayService, seedOpenRouterWindow } from "../../support/agent-service-harness";
+import { clearPricingCacheForTests } from "../../../src/llm/pricing-cache";
 import { text } from "../../support/fake-gateway";
 
 const DEFAULTS = { provider: "openrouter", modelId: "test/model", thinkingLevel: "off" as const };
@@ -68,6 +69,9 @@ async function runtimeSetup(summarize: ConstructorParameters<typeof AgentCompact
 const BIG_USAGE = { prompt_tokens: 110_000, completion_tokens: 100 };
 const replies = () => Array.from({ length: 8 }, () => text("ok", { usage: BIG_USAGE }));
 
+beforeEach(() => seedOpenRouterWindow("test/compaction-model", "test/settings-model"));
+afterEach(() => clearPricingCacheForTests());
+
 describe("hunt A06 probes", () => {
   it.fails("A06-M25: a rewind after compaction does not resurrect a cleared name/tab label", async () => {
     const adapter = new MemoryAdapter();
@@ -88,7 +92,7 @@ describe("hunt A06 probes", () => {
     expect(await sm.loadSession(info.path)).toMatchObject({ name: undefined, tabLabel: undefined });
   });
 
-  it.fails("A06-M16: quoted <conversation-summary> user text is not a compaction summary", () => {
+  it("A06-M16: quoted <conversation-summary> user text is not a compaction summary", () => {
     const quoted = user("Please continue from this:\n\n<conversation-summary>\nGoal: ship it\n</conversation-summary>\n\nThat is the context.");
     expect(isSummaryMessage(quoted)).toBe(false);
     expect(sentUserText([quoted])).toContain("Please continue from this:");
@@ -97,7 +101,7 @@ describe("hunt A06 probes", () => {
     expect(isSummaryMessage(buildSummaryMessage("real summary", 1))).toBe(true);
   });
 
-  it.fails("A06-M10: compaction is due when the provider-reported usage already crosses the threshold (CJK transcript)", () => {
+  it("A06-M10: compaction is due when the provider-reported usage already crosses the threshold (CJK transcript)", () => {
     const cjk = "你好世界".repeat(8_750); // 35,000 chars, roughly 35,000 true tokens, ~10,000 by chars/3.5
     const messages = [
       user(cjk),
@@ -114,14 +118,16 @@ describe("hunt A06 probes", () => {
     expect(due.reason).toBe("due");
   });
 
-  it.fails("A06-M4: an automatic compaction for session B does not join session A's in-flight pass", async () => {
+  it("A06-M4: an automatic compaction for session B does not join session A's in-flight pass", async () => {
     let release!: () => void;
     let started!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const startedPromise = new Promise<void>((resolve) => (started = resolve));
     const seen: string[] = [];
     const { manager, runtime } = await runtimeSetup(async (messages) => {
-      const own = JSON.stringify(messages).includes("BBBB") ? "B" : "A";
+      const serialized = JSON.stringify(messages);
+      // Chunks of one session share its marker (uppercase in the user turn, lowercase in the reply).
+      const own = serialized.includes("BBBB") || serialized.includes("bbbb") ? "B" : "A";
       seen.push(own);
       if (own === "A" && seen.filter((x) => x === "A").length === 1) {
         started();
@@ -153,7 +159,7 @@ describe("hunt A06 probes", () => {
     if (bResult.status === "compacted") expect(JSON.stringify(bResult.messages)).toContain("B summary");
   });
 
-  it.fails("A06-M7: no summary chunk exceeds the input budget reserved for prompt plus output", async () => {
+  it("A06-M7: no summary chunk exceeds the input budget reserved for prompt plus output", async () => {
     const chunkTokens: number[] = [];
     const { manager, runtime } = await runtimeSetup(async (messages) => {
       chunkTokens.push(estimateContextUsage(messages));
@@ -168,23 +174,6 @@ describe("hunt A06 probes", () => {
     // summaryInputBudget(32_000) = max(4_000, 32_000 - 16_384 - 8_000) = 7_616 (compaction-runtime.ts).
     expect(chunkTokens.length).toBeGreaterThan(0);
     for (const tokens of chunkTokens) expect(tokens).toBeLessThanOrEqual(7_616);
-  });
-
-  it.fails("A06-M13: auto-compaction summarizes with the turn's planned model (the /model override)", async () => {
-    const { service, gateway } = await makeGatewayService({
-      provider: "openrouter",
-      turns: replies(),
-      settings: { openrouterModel: "test/settings-model" },
-    });
-    await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
-    await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
-    service.setModelOverride("test/override-model");
-    await service.sendPrompt("third");
-
-    const models = gateway.chatRequests.map((r) => (r.body as { model?: unknown } | undefined)?.model);
-    // Requests: first turn, second turn, summary call, third turn.
-    expect(models[3]).toBe("test/override-model");
-    expect(models[2]).toBe("test/override-model");
   });
 
   it("A06-M1: a compaction started before dispose cannot strand a turn sent after reopen", async () => {

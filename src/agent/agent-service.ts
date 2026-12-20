@@ -16,14 +16,15 @@ import { errorMessage } from "../utils/errors";
 import { type ObsidianSessionManager, type SessionInfo } from "../session/session-manager";
 import { type Subagent } from "./subagents";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
-import { isPriceUnknown } from "./cost";
 import {
   agentCompactionCount,
   agentContextOverheadTokens,
   agentContextReadout,
   agentSessionUsage,
   agentSupportsImages,
-  hasCountedCostForModel,
+  hasUnknownUsage,
+  priceUnknownCapNotice,
+  sessionPriceUnknown,
 } from "./service-readouts";
 import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
 import { normalizeSteeringText, spendCapAbortReason, spendCapBlockReason, type SpendCapInput } from "./turn-control";
@@ -47,7 +48,7 @@ import {
 import { AgentCompactionRuntime } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
 import { AgentSteeringQueue } from "./steering-queue";
-import { recordStoppedChild, type AgentProblem } from "./agent-problems";
+import { persistChildUsage, recordStoppedChild, type AgentProblem } from "./agent-problems";
 import { createReportDelivery, retainReportsForRewind, settleMessageUsage } from "./report-delivery-runtime";
 import type { SubagentReportDelivery } from "./subagent-reports";
 import type { AgentServiceOptions } from "./agent-service-options";
@@ -215,8 +216,8 @@ export class AgentService {
       getResources: () => this.runtimeResources.current,
       buildStreamFn: () => this.streams.buildStreamFn(),
       // Each child model call counts at once, so the spend cap stops a running fan-out (U4 #9).
-      recordUsage: (usage, dispatchId) => {
-        this.sessionState.recordSubagentUsage(usage, dispatchId);
+      recordUsage: (usage, dispatchId, toolCallId) => {
+        this.sessionState.recordSubagentUsage(usage, dispatchId); persistChildUsage(this.sessionManager, dispatchId, toolCallId, usage);
         this.recordSpend(usage.cost?.total ?? 0);
         this.enforceSpendCap();
       },
@@ -343,17 +344,18 @@ export class AgentService {
       audit: this.actionAudit,
       getOverheadTokens: () => this.getContextOverheadTokens(),
       setError: (message) => this.setError(message),
+      notify: (message) => tryShowNotice(message),
     });
     this.promptTurns = new AgentPromptTurnRuntime({
       conversation: this.conversation,
       errors: this.sessionState,
       getSettings: this.getSettings,
+      getActiveModelId: () => this.getActiveModelId(),
       hasApiKey: () => this.hasApiKey(),
       getSessionCostUsd: () => this.getSessionUsage().cost?.total ?? 0,
       maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
       sessionToken: () => this.sessionActions.getSessionToken(),
       onTurnStart: () => { this.toolCalls.beginTurn(); this.notifyChange(); },
-      overrideToken: () => this.turns.overrideToken(), consumeOverrides: (token) => this.turns.consumeOverrides(token),
       notifyChange: () => this.notifyChange(),
       takeWaitingReports: () => this.reports.takePending(),
     });
@@ -425,32 +427,7 @@ export class AgentService {
     return this.runtimeResources.getSkills();
   }
 
-  /**
-   * Set (or clear) a one-shot model override applied to the next prompt only,
-   * then automatically reverted. A stepping stone to per-agent model routing.
-   * Ignored for Ollama (the model id space is provider-specific).
-   */
-  setModelOverride(modelId: string | null): void {
-    this.turns.setModelOverride(modelId);
-    // Reflect the pending override in the chrome/estimate right away — but never
-    // swap the model out from under an in-flight turn; refreshConfiguration will
-    // pick it up before the next prompt.
-    if (this.agent && !this.agent.state.isStreaming) {
-      this.agent.state.model = this.turns.buildModelForTurn();
-    }
-    this.notifyChange();
-  }
-
-  /**
-   * The pending one-shot model override, or null when none is queued. Reported
-   * only for OpenRouter; other providers ignore the provider-specific override,
-   * so the UI must too.
-   */
-  getModelOverride(): string | null {
-    return this.turns.getModelOverride();
-  }
-
-  /** The model id the next prompt will actually use (override if queued, else settings). */
+  /** The model id the next prompt will use (the saved setting). */
   getActiveModelId(): string {
     return this.turns.getActiveModelId();
   }
@@ -525,10 +502,10 @@ export class AgentService {
   /** Sum token usage and cost across all assistant turns in the active session. */
   getSessionUsage(): Usage {
     return agentSessionUsage({
-      messages: this.getMessages(),
-      subagentUsage: this.sessionState.subagentUsage,
-      problems: this.sessionManager.agentProblems(),
-      pendingReports: this.reports.pendingMessages(),
+      messages: this.getMessages(), subagentUsage: this.sessionState.subagentUsage,
+      problems: this.sessionManager.agentProblems(), pendingReports: this.reports.pendingMessages(),
+      persistedSubagentUsage: this.sessionManager.subagentUsageEntries(),
+      liveChildIds: this.sessionState.subagentChildIds(),
     });
   }
 
@@ -536,10 +513,9 @@ export class AgentService {
   agentProblems(): AgentProblem[] {
     return this.sessionManager.agentProblems();
   }
-
-  /** Number of times this session has been auto-compacted (for one-shot UI notices). */
+  /** Number of compaction passes this session recorded (for one-shot UI notices). */
   getCompactionCount(): number {
-    return agentCompactionCount({ messages: this.getMessages() });
+    return this.sessionManager.hasActiveSession() ? this.sessionManager.compactionPassCount() : agentCompactionCount({ messages: this.getMessages() });
   }
 
   /**
@@ -571,7 +547,6 @@ export class AgentService {
       tools: this.agent?.state.tools ?? [],
       resources: this.runtimeResources.current,
       resourcesReloadedAt: this.runtimeResources.lastReloadAt,
-      modelOverride: this.getModelOverride(),
       contextWindow: this.turns.buildModelForTurn().contextWindow || null,
       thinkingLevel: this.getActiveThinkingLevel(),
       isStreaming: this.isStreaming(),
@@ -592,23 +567,16 @@ export class AgentService {
    */
   isSessionPriceUnknown(): boolean {
     const model = this.turns.buildModelForTurn();
-    return isPriceUnknown(model) && !hasCountedCostForModel(this.getMessages(), model);
+    return sessionPriceUnknown(model, this.getMessages());
   }
 
-  /**
-   * Warn once per chat and model when a spend cap is set but cannot count
-   * this model's cost. Keyed by provider+model (stable from the first send,
-   * unlike the session id/token, which change when the first turn creates
-   * the session); this service instance is one chat view.
-   */
-  private noticePriceUnknownCaps(): void {
+  /** Warn once per chat and model when a spend cap cannot count this model's cost. */
+  private noticePriceUnknownCaps(extraUnknownUsage = false): void {
     const { costCapUsd, totalCapUsd } = this.getSettings().notifications;
     if (!(costCapUsd > 0 || totalCapUsd > 0)) return;
     const model = this.turns.buildModelForTurn();
-    if (!isPriceUnknown(model) || hasCountedCostForModel(this.getMessages(), model)) return;
-    const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;
-    const text = `Agentic Chat: The price of ${this.getActiveModelId()} is unknown, so the spend limits cannot stop this conversation.`;
-    noticeOnce(this.priceUnknownNoticed, key, text);
+    const text = priceUnknownCapNotice(model, this.getActiveModelId(), this.getMessages(), extraUnknownUsage);
+    if (text) noticeOnce(this.priceUnknownNoticed, `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`, text);
   }
 
   /** End this chat's "Allow in this chat" grants (a switch to Safe mode). */
@@ -914,6 +882,7 @@ export class AgentService {
 
   private async runPrompt(run: PromptTurnRun, expectedSessionToken?: number): Promise<void> {
     await this.initialize();
+    this.noticePriceUnknownCaps();
     // A fresh prompt starts a new epoch: the identical-batch streak of a
     // previous user turn does not carry into this one.
     this.resetTurnGuards();
@@ -961,6 +930,7 @@ export class AgentService {
     // Every assistant message counts once in the all-conversations ledger, as it ends.
     if (event.type === "message_end" && event.message.role === "assistant") {
       this.recordSpend((event.message as { usage?: Usage }).usage?.cost?.total ?? 0);
+      if (hasUnknownUsage(event.message)) this.noticePriceUnknownCaps(true);
     }
     this.observability.handleAgentEvent(event);
     await handleAgentRuntimeEvent(event, {

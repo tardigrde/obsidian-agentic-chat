@@ -1,11 +1,22 @@
-import { isCurrentPendingEntry } from "./pending-reports";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { keepsStoppedChildProblem, transcriptChildRuns, type AgentProblem } from "../agent/agent-problems";
+import { messageText } from "../agent/message-content";
+import { parseSubagentReport, subagentRunKey } from "../agent/subagent-reports";
+import { collectCompactedChildRuns } from "../agent/compaction";
+import { hasUsage, remainingUsage, sumSessionUsage } from "../agent/session-usage";
+import { isCurrentPendingEntry, type PendingReportRecord } from "./pending-reports";
 export { isCurrentPendingEntry };
 import {
+  createEntryId,
   getSessionPath,
+  isCompactionSummary,
   type CompactionSessionEntry,
+  type MessageSessionEntry,
+  type SessionContext,
   type SessionEntry,
   type SessionHeaderEntry,
 } from "./jsonl";
+import { REBUILT_ENTRY_TYPES } from "./session-entry-kinds";
 
 type NonHeaderEntry = Exclude<SessionEntry, SessionHeaderEntry>;
 
@@ -35,4 +46,227 @@ export function preservedPrefix(
     if (entry.id === lastCompaction.id) break;
   }
   return kept;
+}
+
+export interface RewriteInput {
+  header: SessionHeaderEntry;
+  entries: SessionEntry[];
+  leafId: string | null;
+  context: SessionContext;
+  lastCompaction: CompactionSessionEntry | undefined;
+  preserved: NonHeaderEntry[];
+  sessionName: string | undefined;
+  tabLabel: string | undefined;
+  messages: AgentMessage[];
+  pendingToKeep: (cleaned: AgentMessage[], preservedMessages: AgentMessage[]) => PendingReportRecord[];
+}
+
+export interface RewriteResult {
+  rebuilt: SessionEntry[];
+  parentId: string | null;
+}
+
+/** Build the rewritten entries for a rewind or compaction. */
+export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
+  const { header, entries, leafId, context, lastCompaction, preserved, sessionName, tabLabel } = input;
+  const preservedMessages = preserved.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+  // A rewind must not lower the billed total: carry usage the kept messages no longer show (A03-M11).
+  const cleaned = carryRewoundUsage(input.messages, context.messages);
+  const pendingToKeep = input.pendingToKeep(cleaned, preservedMessages);
+  const rebuilt: SessionEntry[] = [header];
+  let parentId: string | null = null;
+  const push = (entry: NonHeaderEntry): void => {
+    rebuilt.push(entry);
+    parentId = entry.id;
+  };
+  const sources = buildEntrySources(getSessionPath(entries, leafId));
+  appendTranscript(rebuilt, push, () => parentId, cleaned, lastCompaction, preserved, sources);
+  appendCarriedEntries(rebuilt, push, () => parentId, entries, cleaned, coveredChildRuns(context.messages), coveredChildRuns(cleaned));
+  appendMetadata(rebuilt, push, () => parentId, context, sessionName, tabLabel, sources);
+  for (const record of pendingToKeep) {
+    push({
+      type: "pending_report",
+      id: createEntryId(rebuilt),
+      parentId,
+      timestamp: new Date().toISOString(),
+      sessionId: header.id,
+      message: record.message,
+    });
+  }
+  return { rebuilt, parentId };
+}
+
+function carryRewoundUsage(messages: AgentMessage[], previous: AgentMessage[]): AgentMessage[] {
+  const cleaned = messages.map(stripRewoundUsage);
+  const carried = remainingUsage(sumSessionUsage(previous), sumSessionUsage(cleaned));
+  if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);
+  return cleaned;
+}
+
+interface EntrySources {
+  oldByType(type: SessionEntry["type"]): SessionEntry | undefined;
+  matchOldMessage(message: AgentMessage): MessageSessionEntry | undefined;
+}
+
+function buildEntrySources(oldPath: SessionEntry[]): EntrySources {
+  const oldByType = (type: SessionEntry["type"]): SessionEntry | undefined => {
+    for (let index = oldPath.length - 1; index >= 0; index -= 1) {
+      if (oldPath[index]?.type === type) return oldPath[index];
+    }
+    return undefined;
+  };
+  const usedOldMessages = new Set<MessageSessionEntry>();
+  const oldByMessage = new Map<AgentMessage, MessageSessionEntry>();
+  const oldByJson = new Map<string, MessageSessionEntry[]>();
+  const keyOf = (message: AgentMessage): string => JSON.stringify(stripRewoundUsage(message));
+  for (const entry of oldPath) {
+    if (entry.type !== "message") continue;
+    oldByMessage.set(entry.message, entry);
+    const key = keyOf(entry.message);
+    oldByJson.set(key, [...(oldByJson.get(key) ?? []), entry]);
+  }
+  const matchOldMessage = (message: AgentMessage): MessageSessionEntry | undefined => {
+    const identical = oldByMessage.get(message);
+    const candidate = identical && !usedOldMessages.has(identical)
+      ? identical
+      : (oldByJson.get(keyOf(message)) ?? []).find((entry) => !usedOldMessages.has(entry));
+    if (candidate) usedOldMessages.add(candidate);
+    return candidate;
+  };
+  return { oldByType, matchOldMessage };
+}
+
+function messageEntry(
+  message: AgentMessage,
+  parentId: string | null,
+  rebuilt: SessionEntry[],
+  sources: EntrySources,
+): MessageSessionEntry {
+  const entry: MessageSessionEntry = {
+    type: "message",
+    id: createEntryId(rebuilt),
+    parentId,
+    timestamp: new Date().toISOString(),
+    message,
+  };
+  const source = sources.matchOldMessage(message);
+  if (source) inheritUnknownFields(entry, source, ["type", "id", "parentId", "timestamp", "message"]);
+  return entry;
+}
+
+function withInherited<T extends NonHeaderEntry>(
+  entry: T,
+  type: SessionEntry["type"],
+  known: string[],
+  sources: EntrySources,
+): T {
+  const source = sources.oldByType(type);
+  if (source) inheritUnknownFields(entry, source, known);
+  return entry;
+}
+
+function appendTranscript(
+  rebuilt: SessionEntry[],
+  push: (entry: NonHeaderEntry) => void,
+  parentId: () => string | null,
+  cleaned: AgentMessage[],
+  lastCompaction: CompactionSessionEntry | undefined,
+  preserved: NonHeaderEntry[],
+  sources: EntrySources,
+): void {
+  if (!lastCompaction) {
+    for (const message of cleaned) push(messageEntry(message, parentId(), rebuilt, sources));
+    return;
+  }
+  for (const entry of preserved) push(entry);
+  const summary = isCompactionSummary(cleaned[0]) ? cleaned[0] : stripRewoundUsage(lastCompaction.summary);
+  const kept = isCompactionSummary(cleaned[0]) ? cleaned.slice(1) : cleaned;
+  const nextCompaction: CompactionSessionEntry = withInherited({
+    type: "compaction",
+    id: createEntryId(rebuilt),
+    parentId: lastCompaction.id,
+    timestamp: new Date().toISOString(),
+    summary,
+    firstKeptEntryId: lastCompaction.id,
+  }, "compaction", ["type", "id", "parentId", "timestamp", "summary", "firstKeptEntryId"], sources);
+  push(nextCompaction);
+  let firstKeptEntryId = lastCompaction.id;
+  for (const message of kept) {
+    const entry = messageEntry(message, parentId(), rebuilt, sources);
+    if (firstKeptEntryId === lastCompaction.id) firstKeptEntryId = entry.id;
+    push(entry);
+  }
+  nextCompaction.firstKeptEntryId = firstKeptEntryId;
+}
+
+function appendCarriedEntries(
+  rebuilt: SessionEntry[],
+  push: (entry: NonHeaderEntry) => void,
+  parentId: () => string | null,
+  entries: SessionEntry[],
+  cleaned: AgentMessage[],
+  coveredBefore: Set<string>,
+  coveredAfter: Set<string>,
+): void {
+  const preservedIds = new Set(rebuilt.map((entry) => entry.id));
+  const runs = transcriptChildRuns(cleaned);
+  for (const entry of entries) {
+    if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
+    if ((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)) continue;
+    if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, runs)) continue;
+    if (entry.type === "subagent_usage") {
+      const key = subagentRunKey(entry.toolCallId, entry.childId);
+      // The dropped report's usage moved into rewoundUsage; keep the bare call record only for hard-kill runs.
+      if (coveredBefore.has(key) && !coveredAfter.has(key)) continue;
+    }
+    push({ ...(entry as NonHeaderEntry), id: createEntryId(rebuilt), parentId: parentId() });
+  }
+}
+
+function coveredChildRuns(messages: AgentMessage[]): Set<string> {
+  const covered = new Set<string>();
+  for (const message of messages) {
+    const report = message.role === "user" ? parseSubagentReport(messageText(message)) : null;
+    if (report) covered.add(subagentRunKey(report.toolCallId, report.childId));
+  }
+  for (const run of collectCompactedChildRuns(messages)) covered.add(subagentRunKey(run.toolCallId, run.childId));
+  return covered;
+}
+
+function appendMetadata(
+  rebuilt: SessionEntry[],
+  push: (entry: NonHeaderEntry) => void,
+  parentId: () => string | null,
+  context: SessionContext,
+  sessionName: string | undefined,
+  tabLabel: string | undefined,
+  sources: EntrySources,
+): void {
+  const base = () => ({ id: createEntryId(rebuilt), parentId: parentId(), timestamp: new Date().toISOString() });
+  if (context.model) {
+    push(withInherited({ type: "model_change", ...base(), provider: context.model.provider, modelId: context.model.modelId }, "model_change", ["type", "id", "parentId", "timestamp", "provider", "modelId"], sources));
+  }
+  push(withInherited({ type: "thinking_level_change", ...base(), thinkingLevel: context.thinkingLevel }, "thinking_level_change", ["type", "id", "parentId", "timestamp", "thinkingLevel"], sources));
+  if (sessionName) push(withInherited({ type: "session_info", ...base(), name: sessionName }, "session_info", ["type", "id", "parentId", "timestamp", "name"], sources));
+  if (tabLabel) push(withInherited({ type: "tab_label", ...base(), label: tabLabel }, "tab_label", ["type", "id", "parentId", "timestamp", "label"], sources));
+}
+
+function stripRewoundUsage(message: AgentMessage): AgentMessage {
+  if (!Object.prototype.hasOwnProperty.call(message, "rewoundUsage")) return message;
+  const copy = { ...(message as Record<string, unknown>) } as AgentMessage;
+  delete (copy as Record<string, unknown>).rewoundUsage;
+  return copy;
+}
+
+function withRewoundUsage(message: AgentMessage, usage: unknown): AgentMessage {
+  return { ...(message as Record<string, unknown>), rewoundUsage: usage } as unknown as AgentMessage;
+}
+
+function inheritUnknownFields(target: object, source: unknown, known: readonly string[]): void {
+  if (!source || typeof source !== "object") return;
+  const knownSet = new Set(known);
+  for (const [key, value] of Object.entries(source as Record<string, unknown>)) {
+    if (knownSet.has(key)) continue;
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+  }
 }

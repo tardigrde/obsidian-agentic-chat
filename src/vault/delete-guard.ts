@@ -37,13 +37,19 @@ export async function assertDeletableTree(
   const adapter = app.vault.adapter;
   if (typeof adapter?.stat !== "function" || (await adapter.stat(root))?.type !== "folder") return;
   const pending = [root];
+  const visited = new Set<string>([root]);
   while (pending.length > 0) {
     const folder = pending.pop() as string;
     const listing = await adapter.list(folder).catch((error: unknown) => {
       throw new Error(`Cannot delete ${root}: unable to inspect it (${errorMessage(error)}). Nothing was deleted.`, { cause: error });
     });
     for (const child of [...listing.files, ...listing.folders]) check(trim(child));
-    pending.push(...listing.folders.map(trim));
+    for (const child of listing.folders) {
+      const clean = trim(child);
+      if (!clean || visited.has(clean)) continue;
+      visited.add(clean);
+      pending.push(clean);
+    }
   }
 }
 
@@ -80,9 +86,13 @@ export async function inspectDeleteScope(app: App, path: string): Promise<Delete
       try {
         await adapter.list(targetPath);
         isFolder = true;
-      } catch {
-        isFolder = false;
+      } catch (error) {
+        // Without stat we cannot tell a folder from a file; a failed listing
+        // must fail closed instead of showing an empty file diff.
+        return { kind: "error", message: errorMessage(error) };
       }
+    } else {
+      return { kind: "error", message: "The folder cannot be listed." };
     }
   }
   if (!isFolder) return { kind: "file" };

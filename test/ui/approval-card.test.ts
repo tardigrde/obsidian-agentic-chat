@@ -85,6 +85,23 @@ describe("ApprovalCard rendering", () => {
     expect($(".agentic-chat-approval-title")?.textContent).toBe("Rename Notes/old.md → Archive/old.md");
   });
 
+  it("Show more pages a large diff past the first 400 lines until the end", async () => {
+    const app = fakeApp();
+    const content = Array.from({ length: 600 }, (_, index) => `line ${index + 1}`).join("\n");
+    ask(app, { toolName: "write", args: { path: "Notes/large.md", content } });
+    await settle();
+    expect(diffLines()).toHaveLength(400);
+    expect(diffLines().at(-1)).toContain("line 400");
+    const below = () => $$(".agentic-chat-diff-expand").find((el) => el.textContent?.includes("below")) as HTMLButtonElement | undefined;
+    expect(below()?.textContent).toBe("Show 100 more lines below");
+    below()?.click();
+    expect(diffLines()[0]).toContain("line 101");
+    expect(diffLines().at(-1)).toContain("line 500");
+    for (let clicks = 0; clicks < 10 && below(); clicks += 1) below()?.click();
+    expect(below()).toBeUndefined();
+    expect(diffLines().at(-1)).toContain("line 600");
+  });
+
   it("the head puts the path in its own accent span and wraps instead of cutting it", async () => {
     const app = fakeApp();
     const path = "Meetings/2026/11/Weekly sync notes with a very long name.md";
@@ -198,6 +215,24 @@ describe("ApprovalCard rendering", () => {
     expect(summary).not.toContain("items");
   });
 
+  it("D6: fails closed with an error instead of +0 -0 when a stat-less adapter cannot list the target", async () => {
+    const app = fakeApp();
+    await seedFile(app, ".Hidden/one.md", "one");
+    app.vault.hideFolderFromTree(".Hidden");
+    Object.assign(app.app.vault.adapter, {
+      stat: undefined,
+      list: async () => {
+        throw new Error("permission denied");
+      },
+    });
+    ask(app, { toolName: "delete", args: { path: ".Hidden", recursive: true } });
+    await settle();
+    const summary = $(".agentic-chat-approval-summary")?.textContent ?? "";
+    expect(summary).toContain("Cannot preview this folder");
+    expect(summary).toContain("permission denied");
+    expect(summary).not.toContain("+0");
+  });
+
   it("shows every argument when a non-preview tool has a long first argument", () => {
     ask(fakeApp(), {
       toolName: "mcp__srv__send",
@@ -210,6 +245,21 @@ describe("ApprovalCard rendering", () => {
 });
 
 describe("ApprovalCard decisions", () => {
+  it("the deny reason box has a Cancel button that disarms without denying", async () => {
+    const c = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
+    button("Deny")?.click();
+    expect(c.phase).toBe("deny-armed");
+    const cancel = $<HTMLButtonElement>('[data-ac="approval-deny-cancel"]');
+    expect(cancel?.textContent).toBe("Cancel");
+    expect($(".agentic-chat-deny-reason")?.style.display).not.toBe("none");
+    cancel?.click();
+    expect(c.phase).toBe("open");
+    expect($(".agentic-chat-deny-reason")?.style.display).toBe("none");
+    expect(button("Deny")?.textContent).toBe("Deny");
+    expect(c.settled).toBe(false);
+    expect($<HTMLInputElement>(".agentic-chat-deny-reason-input")?.value).toBe("");
+  });
+
   it("Allow in this chat remembers the choice for the tool in this chat (A5)", async () => {
     const c = ask(fakeApp(), { toolName: "write", args: { path: "a.md", content: "" } });
     button("Allow in this chat")?.click();

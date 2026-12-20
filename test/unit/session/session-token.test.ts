@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AgentService } from "../../../src/agent/agent-service";
 import { isSummaryMessage } from "../../../src/agent/compaction";
 import { parseSessionEntries } from "../../../src/session/jsonl";
-import { makeGatewayService } from "../../support/agent-service-harness";
+import { makeGatewayService, seedOpenRouterWindow } from "../../support/agent-service-harness";
 import { text } from "../../support/fake-gateway";
+import { clearPricingCacheForTests } from "../../../src/llm/pricing-cache";
+import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import type { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 
 /**
@@ -59,6 +61,9 @@ async function persistedMessages(adapter: MemoryAdapter, service: AgentService):
     .filter((entry) => entry.type === "message")
     .map((entry) => entry.message);
 }
+
+beforeEach(() => seedOpenRouterWindow(DEFAULT_SETTINGS.openrouterModel, "fake-model"));
+afterEach(() => clearPricingCacheForTests());
 
 describe("session token guards", () => {
   it("delivers a send prepared before a manual compaction landed", async () => {

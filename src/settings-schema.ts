@@ -1,3 +1,4 @@
+import { isPrivateNetworkUrl } from "./utils/host-policy";
 import { deprecated } from "./deprecations";
 import { THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
 import {
@@ -21,7 +22,7 @@ import type { StoredProxySettings } from "./network/proxy";
 import type { SpendLedger } from "./agent/spend-ledger";
 import type { ObservabilitySettings } from "./observability/settings";
 import { CURRENT_SETTINGS_VERSION, type FieldSpec, type NoExtraKeys, SETTINGS_SPEC, type SpecOf } from "./settings-spec";
-import { defaultsFrom, fieldAt, healGroup, storedValueProblems } from "./settings-engine";
+import { defaultsFrom, fieldAt, healGroup, preserveUnknownSettingValues, storedValueProblems } from "./settings-engine";
 
 export { CURRENT_SETTINGS_VERSION, noticeSafeUrl };
 
@@ -70,8 +71,16 @@ export interface AgenticChatSettings {
   openrouterApiKey: string;
   openrouterModel: string;
   ollamaBaseUrl: string;
+  /** Secret id for `user:pass@` typed into the Ollama URL. */
+  ollamaBaseUrlCredentialsSecretId: string;
+  /** Runtime-only credentials moved out of the Ollama URL. */
+  ollamaBaseUrlCredentials: string;
   ollamaModel: string;
   openaiCompatibleBaseUrl: string;
+  /** Secret id for `user:pass@` typed into the gateway URL. */
+  openaiCompatibleBaseUrlCredentialsSecretId: string;
+  /** Runtime-only credentials moved out of the gateway URL. */
+  openaiCompatibleBaseUrlCredentials: string;
   /**
    * Wire format of the OpenAI-compatible gateway (#587): `chat-completions`
    * (`POST /chat/completions`, the default) or `responses` (`POST /responses`)
@@ -156,6 +165,10 @@ export interface WebSettings {
   searchApiKey: string;
   /** Base URL of a self-hosted SearXNG instance (used only when provider is SearXNG). */
   searxngUrl: string;
+  /** Secret id for `user:pass@` typed into the SearXNG URL. */
+  searxngUrlCredentialsSecretId: string;
+  /** Runtime-only credentials moved out of the SearXNG URL. */
+  searxngUrlCredentials: string;
   /** Comma-separated host suffixes for fetch_url allowlist; empty allows all public hosts. */
   allowedHosts: string;
 }
@@ -218,7 +231,9 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
   const version = settingsVersionOf(stored);
   if (version > CURRENT_SETTINGS_VERSION) throw new SettingsVersionError(version);
   const remaining = dropRetiredSettingKeys(migrateSettings(stored, version));
-  return healGroup(SETTINGS_SPEC, remaining, remaining) as unknown as AgenticChatSettings;
+  const healed = healGroup(SETTINGS_SPEC, remaining, remaining) as unknown as AgenticChatSettings;
+  preserveUnknownSettingValues(SETTINGS_SPEC, remaining, healed);
+  return healed;
 }
 
 /**
@@ -332,6 +347,7 @@ const RETIRED_SETTINGS: readonly RetiredSetting[] = [
   },
   {
     path: "mcp.servers",
+    deprecate: retiredKey,
     notice: (value) => {
       if (!Array.isArray(value)) return [];
       const notices: string[] = [];
@@ -444,16 +460,26 @@ export function activeModelConfig(settings: AgenticChatSettings): ModelConfig {
     modelId: activeModelId(settings),
     privacy: settings.privacy,
     ollamaBaseUrl: settings.ollamaBaseUrl || DEFAULT_OLLAMA_BASE_URL,
+    ollamaBaseUrlCredentials: settings.ollamaBaseUrlCredentials,
     openaiCompatibleBaseUrl: settings.openaiCompatibleBaseUrl || DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+    openaiCompatibleBaseUrlCredentials: settings.openaiCompatibleBaseUrlCredentials,
     openaiCompatibleApiFormat: settings.openaiCompatibleApiFormat,
     openaiCompatibleContextWindow: settings.openaiCompatibleContextWindow,
   };
 }
 
-/** API key for a provider. Ollama needs no real key but the OpenAI SDK wants a non-empty string. */
+/**
+ * API key for a provider. Ollama and a self-hosted OpenAI-compatible server on the local
+ * network (A10-M23) need no key, but the OpenAI SDK wants a non-empty string. A hosted
+ * gateway with an empty key stays blocked: "No API key" is the clearer error.
+ */
 export function apiKeyForProvider(settings: AgenticChatSettings, provider: string): string | undefined {
   if (provider === "ollama") return "ollama";
-  if (provider === "openai-compatible") return settings.openaiCompatibleApiKey.trim() || undefined;
+  if (provider === "openai-compatible") {
+    const key = settings.openaiCompatibleApiKey.trim();
+    if (key) return key;
+    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? "no-key" : undefined;
+  }
   return settings.openrouterApiKey.trim() || undefined;
 }
 

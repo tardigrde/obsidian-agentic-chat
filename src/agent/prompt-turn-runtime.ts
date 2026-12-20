@@ -1,6 +1,6 @@
 import { ledgerSpent } from "./spend-ledger";
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AgenticChatSettings } from "../settings-schema";
+import { activeModelId, type AgenticChatSettings } from "../settings-schema";
 import type { AgentConversation } from "./conversation";
 import type { AgentSessionLocalState } from "./session-local-state";
 import { promptRunBlockReason } from "./turn-control";
@@ -18,6 +18,7 @@ export interface AgentPromptTurnRuntimeOptions {
   /** Where a blocked, stale, or failed turn reports its error. */
   errors: Pick<AgentSessionLocalState, "clearError" | "setError" | "setErrorMessage">;
   getSettings: () => AgenticChatSettings;
+  getActiveModelId?: () => string;
   hasApiKey: () => boolean;
   getSessionCostUsd: () => number;
   /**
@@ -30,8 +31,6 @@ export interface AgentPromptTurnRuntimeOptions {
   sessionToken?: () => number;
   /** Called once an accepted turn starts, after the synchronous in-flight guard. */
   onTurnStart?: () => void;
-  overrideToken?: () => number;
-  consumeOverrides: (token?: number) => void;
   notifyChange: () => void;
   /** Reports waiting for the next prompt (send, steer, slash/command): drained once this turn is accepted. */
   takeWaitingReports?: () => AgentMessage[];
@@ -81,7 +80,6 @@ export class AgentPromptTurnRuntime {
       return;
     }
     this.inFlight = true;
-    const overrideToken = this.options.overrideToken?.();
     this.options.onTurnStart?.();
     const preparation = new AbortController();
     this.preparation = preparation;
@@ -125,9 +123,6 @@ export class AgentPromptTurnRuntime {
       } catch (error) {
         this.options.errors.setError(error);
       } finally {
-        // One-shot model/thinking overrides are consumed by the attempted turn,
-        // but an override set during the turn stays queued for the next prompt.
-        this.options.consumeOverrides(overrideToken);
         this.options.notifyChange();
       }
     } finally {
@@ -149,6 +144,7 @@ export class AgentPromptTurnRuntime {
     return promptRunBlockReason({
       isStreaming: this.options.conversation.requireAgent().state.isStreaming,
       hasApiKey: this.options.hasApiKey(),
+      modelId: this.options.getActiveModelId?.() ?? activeModelId(settings),
       provider: settings.provider,
       spendCapUsd: settings.notifications.costCapUsd,
       sessionCostUsd: this.options.getSessionCostUsd(),

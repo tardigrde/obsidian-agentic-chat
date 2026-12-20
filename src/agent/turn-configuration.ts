@@ -5,12 +5,7 @@ import { activeModelConfig, activeModelId } from "../settings-schema";
 import { capabilitiesGeneration } from "../llm/capability-store";
 import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type AgentModel, type ModelConfig } from "../llm/models";
 import type { ModelCapabilities } from "../llm/capabilities";
-import {
-  normalizeModelOverride,
-  resolveModelConfigForTurn,
-  resolveThinkingLevelForTurn,
-  visibleModelOverride,
-} from "./turn-control";
+import { resolveThinkingLevelForTurn } from "./turn-control";
 
 export interface AgentTurnConfigurationOptions {
   getSettings: () => AgenticChatSettings;
@@ -18,15 +13,13 @@ export interface AgentTurnConfigurationOptions {
 }
 
 /**
- * Owns per-turn model overrides and the small cache behind the effort picker.
- * AgentService decides when to push these resolved values into the live pi
- * Agent; this class only tracks and resolves the next-turn configuration.
+ * Owns the small cache behind the effort picker and resolves the active turn
+ * configuration. AgentService decides when to push these resolved values into
+ * the live pi Agent; this class only resolves the next-turn configuration.
  */
 export class AgentTurnConfiguration {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly resolveSupportedThinkingLevels: (config: ModelConfig) => ThinkingChoice[];
-  private modelOverride: string | null = null;
-  private overrideRevision = 0;
   private cachedLevels: { key: string; generation: number; levels: ThinkingChoice[] } | null = null;
 
   constructor(options: AgentTurnConfigurationOptions) {
@@ -35,17 +28,8 @@ export class AgentTurnConfiguration {
       options.resolveSupportedThinkingLevels ?? thinkingChoices;
   }
 
-  setModelOverride(modelId: string | null): void {
-    this.modelOverride = normalizeModelOverride(modelId);
-    this.overrideRevision += 1;
-  }
-
-  getModelOverride(): string | null {
-    return visibleModelOverride(this.getSettings().provider, this.modelOverride);
-  }
-
   getActiveModelId(): string {
-    return this.getModelOverride() ?? activeModelId(this.getSettings());
+    return activeModelId(this.getSettings());
   }
 
   /** The choice the next message uses, clamped to what the active model offers. */
@@ -79,7 +63,7 @@ export class AgentTurnConfiguration {
   }
 
   modelConfigForTurn(settings: AgenticChatSettings = this.getSettings()): ModelConfig {
-    return resolveModelConfigForTurn(activeModelConfig(settings), this.modelOverride);
+    return activeModelConfig(settings);
   }
 
   buildModelForTurn(settings: AgenticChatSettings = this.getSettings()): AgentModel {
@@ -93,13 +77,5 @@ export class AgentTurnConfiguration {
   /** The level the agent loop runs at; the model built for the same choice tells `default` from `off`. */
   thinkingLevelForTurn(settings: AgenticChatSettings = this.getSettings()): ThinkingLevel {
     return agentThinkingLevel(this.thinkingChoiceForTurn(settings));
-  }
-
-  overrideToken(): number {
-    return this.overrideRevision;
-  }
-
-  consumeOverrides(token?: number): void {
-    if (token === undefined || token === this.overrideRevision) this.modelOverride = null;
   }
 }

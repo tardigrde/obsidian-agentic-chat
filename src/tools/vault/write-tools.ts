@@ -10,7 +10,7 @@ import { errorMessage } from "../../utils/errors";
 import { refusal, type PrecheckableTool } from "../precheck";
 import type { ReadMemo } from "../../vault/read-memo";
 import { renameVaultEntry } from "../../vault/rename";
-import { ensureVaultParentFolder, parentFileInTheWay } from "../../vault/storage";
+import { ensureVaultParentFolder, parentFileInTheWay, pathUnderParent } from "../../vault/storage";
 import {
   DeleteParameters,
   EditParameters,
@@ -98,7 +98,8 @@ export function createWriteTool(
       const path = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
       // Consume the preview first, so a later throw cannot leave it behind.
       const preview = typeof params.content === "string" ? takePreview(id, path, params.content) : { found: false as const };
-      await ensureVaultParentFolder(app, path);
+      const parent = await ensureVaultParentFolder(app, path);
+      const target = pathUnderParent(parent, path);
       const existing = findVaultEntry(app, path);
       if (existing instanceof TFolder) {
         throw new TypeError(folderInTheWay(path));
@@ -119,11 +120,11 @@ export function createWriteTool(
           return params.content;
         });
       } else {
-        await refuseUnindexedFile(app, path);
-        if (preview.found && preview.snapshot !== null) throw changedSincePreview(path);
-        await app.vault.create(path, params.content);
+        await refuseUnindexedFile(app, target);
+        if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);
+        await app.vault.create(target, params.content);
       }
-      memo?.invalidate(existing instanceof TFile ? existing.path : path);
+      memo?.invalidate(existing instanceof TFile ? existing.path : target);
       return textResult(`Wrote ${params.content.length} characters to ${path}.`, {
         path,
         bytes: params.content.length,
@@ -230,12 +231,18 @@ export function createRenameTool(
   pluginsFolder?: string,
 ): PrecheckableTool<typeof RenameParameters> {
   /** The checks that need no write: the source is a visible file and the destination is free. */
-  const check = (params: { path: string; newPath: string }) => {
+  const check = async (params: { path: string; newPath: string }) => {
     normalizeMutablePath(isIgnored, pluginsFolder, params.path);
+    if (findVaultEntry(app, params.path) instanceof TFolder) {
+      throw new Error(`Folders are not supported by rename: rename moves files only (${params.path}).`);
+    }
     const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
     const newPath = normalizeMutablePath(isIgnored, pluginsFolder, params.newPath);
     // Block both the source (invisible) and the destination (no smuggling into an ignored zone).
     if (findVaultEntry(app, newPath)) {
+      throw new Error(`Something already exists at ${newPath}.`);
+    }
+    if (typeof app.vault.adapter?.exists === "function" && (await app.vault.adapter.exists(newPath))) {
       throw new Error(`Something already exists at ${newPath}.`);
     }
     const blocked = parentFileInTheWay(app, newPath);
@@ -247,12 +254,13 @@ export function createRenameTool(
     precheck: (args) => refusal(() => check(args as { path: string; newPath: string })),
     execute: async (_id, params, signal) => {
       throwIfAborted(signal);
-      const { path, file, newPath } = check(params);
-      await ensureVaultParentFolder(app, newPath);
-      await renameVaultEntry(app, file, newPath, signal);
+      const { path, file, newPath } = await check(params);
+      const parent = await ensureVaultParentFolder(app, newPath);
+      const target = pathUnderParent(parent, newPath);
+      await renameVaultEntry(app, file, target, signal);
       memo?.invalidate(path);
-      memo?.invalidate(newPath);
-      return textResult(`Renamed ${path} to ${newPath}.`, { path, newPath });
+      memo?.invalidate(target);
+      return textResult(`Renamed ${path} to ${target}.`, { path, newPath: target });
     },
   };
 }
@@ -350,7 +358,7 @@ async function deleteIndexedEntry(
     }
     throwIfAborted(signal); // Stop during the inspection wins over the refusal below
     if (onDisk?.isFolder && onDisk.childCount > 0) throw new Error(folderNotEmpty(entry.path, onDisk.childCount));
-    const disposition = await trashVaultEntry(app, entry);
+    const disposition = await trashVaultEntry(app, entry, { recursive });
     memo?.invalidate(path);
     return textResult(adapterDeletionMessage(path, disposition), { path, kind: "folder", ...bypassed(disposition) });
   }

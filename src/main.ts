@@ -35,7 +35,7 @@ import {
 import { ObsidianSessionManager, SessionWriteRegistry } from "./session/session-manager";
 import { initPricingCache } from "./llm/pricing-cache";
 import { configureCapabilityProbe } from "./llm/capability-store";
-import { createProxiedFetcher } from "./mcp/fetcher";
+import { createDynamicProxiedBinaryFetcher, createDynamicProxiedFetcher, createProxiedFetcher } from "./mcp/fetcher";
 import { createObsidianBinaryFetcher, createObsidianFetcher } from "./tools/web-fetch";
 import { createImportBytesFetcher } from "./plugins/import/url-source";
 import { shouldCollapseLeftSidebar } from "./ui/chat-placement";
@@ -77,7 +77,10 @@ export default class AgenticChatPlugin extends Plugin {
     this.app,
     () => this.settings,
     () => this.saveSettings(),
-    () => createImportBytesFetcher(createObsidianBinaryFetcher()),
+    () =>
+      createImportBytesFetcher(
+        createDynamicProxiedBinaryFetcher(() => this.settings.network, createObsidianBinaryFetcher()),
+      ),
   );
 
   async onload(): Promise<void> {
@@ -90,7 +93,9 @@ export default class AgenticChatPlugin extends Plugin {
     } catch (error: unknown) {
       console.warn("Agentic chat: could not sweep interrupted plugin imports", error);
     }
-    initPricingCache(this.app, this);
+    initPricingCache(this.app, this, () =>
+      createDynamicProxiedFetcher(() => this.settings.network, createObsidianFetcher()),
+    );
     // Ask the user's own gateway what the model can do (levels, context), in the background.
     configureCapabilityProbe({
       fetcher: () => (this.settings.network.proxyUrl ? createProxiedFetcher(this.settings.network) : createObsidianFetcher()),
@@ -332,21 +337,50 @@ export default class AgenticChatPlugin extends Plugin {
       const migrated = await this.tryMigrateLegacySkillFolders(legacySkillFolders);
       if (!migrated) return;
     }
-    if (unmigrated.length === 0) {
+    try {
       await this.saveSettings();
-    } else {
-      // The store already refused a write; a failing save must not block load.
-      // settingsForStorage never emits plaintext, so nothing leaks to data.json.
-      try {
-        await this.saveSettings();
-      } catch {
-        // The error is not logged: a store may echo the value it refused (#493).
-        console.warn("Agentic chat: could not save settings after secret migration failure");
-      }
+    } catch {
+      // The store already refused a write or data.json is unwritable; a failing
+      // save must not block load, and no secret value is logged (#493).
+      console.warn(
+        unmigrated.length === 0
+          ? "Agentic chat: could not save settings on load"
+          : "Agentic chat: could not save settings after secret migration failure",
+      );
     }
     // Shown once: the save above rewrites data.json without the retired keys.
     if (retiredNotices.length > 0) {
       showNotice(`Agentic Chat: ${retiredNotices.join(" ")}`, 0);
+    }
+  }
+
+  /**
+   * Obsidian calls this when data.json changes outside the plugin (vault
+   * Sync, another device, a hand edit). Reload the external values in memory
+   * instead of letting the next save overwrite them.
+   */
+  async onExternalSettingsChange(): Promise<void> {
+    try {
+      const stored = (await this.loadData()) as Partial<AgenticChatSettings> | null;
+      const unmigrated = migrateLegacyPlaintextSecrets(stored, this.secretStore);
+      let next: AgenticChatSettings;
+      try {
+        next = mergeSettings(stored);
+      } catch (error) {
+        if (!(error instanceof SettingsVersionError)) throw error;
+        this.settings = structuredClone(DEFAULT_SETTINGS);
+        this.settingsStore.replace(this.settings);
+        this.settingsWritable = false;
+        showErrorNotice(error.message);
+        console.warn(`Agentic chat: ${error.message}`);
+        return;
+      }
+      this.settingsWritable = true;
+      this.settings = next;
+      this.settingsStore.replace(next);
+      hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
+    } catch (error: unknown) {
+      console.warn("Agentic chat: could not reload externally changed settings", error);
     }
   }
 

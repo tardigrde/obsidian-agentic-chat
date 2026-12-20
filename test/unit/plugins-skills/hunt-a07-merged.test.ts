@@ -156,7 +156,7 @@ describe("M5: parent approval Stop ends a background child as done", () => {
 });
 
 describe("M8: interrupted legacy-skills migration is abandoned", () => {
-  it.fails("A07-M8: retries when the folder/files exist but plugin.json was never written", async () => {
+  it("A07-M8: retries when the folder/files exist but plugin.json was never written", async () => {
     const fake = new FakeApp();
     const app = fake as unknown as App;
     await fake.vault.create("skills/my-skill/SKILL.md", "---\nname: My Skill\ndescription: Legacy skill\n---\n# Body\n");
@@ -260,7 +260,7 @@ describe("M29: replayed stopped row loses its stop reason", () => {
 });
 
 describe("M32: empty /skill picker points at a settings control that does not exist", () => {
-  it.fails("A07-M32: names a real control (builtins toggle or New skill) instead of a skills folder", () => {
+  it("A07-M32: names a real control (builtins toggle or New skill) instead of a skills folder", () => {
     const seen: string[] = [];
     const ctx = {
       service: { getSkills: () => [] },

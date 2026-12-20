@@ -17,8 +17,6 @@ function harness(overrides: {
   refreshConfiguration?: (signal?: AbortSignal) => Promise<void>;
   maybeCompact?: (signal?: AbortSignal) => Promise<string | undefined | void>;
   onTurnStart?: () => void;
-  overrideToken?: () => number;
-  consumeOverrides?: (token?: number) => void;
 } = {}): Harness {
   const settings: AgenticChatSettings = {
     ...DEFAULT_SETTINGS,
@@ -59,11 +57,6 @@ function harness(overrides: {
       events.push("compact");
     }),
     onTurnStart: overrides.onTurnStart,
-    overrideToken: overrides.overrideToken,
-    consumeOverrides: (token) => {
-      if (overrides.consumeOverrides) overrides.consumeOverrides(token);
-      else events.push("consume-overrides");
-    },
     notifyChange: () => {
       events.push("notify");
     },
@@ -72,7 +65,7 @@ function harness(overrides: {
 }
 
 describe("AgentPromptTurnRuntime", () => {
-  it("refreshes, compacts, runs, consumes overrides, and notifies around a successful turn", async () => {
+  it("refreshes, compacts, runs, and notifies around a successful turn", async () => {
     const { runtime, agent, events } = harness();
 
     await runtime.run(async (received) => {
@@ -86,23 +79,12 @@ describe("AgentPromptTurnRuntime", () => {
       "clear-error",
       "notify",
       "run",
-      "consume-overrides",
       "notify",
       "notify",
     ]);
   });
 
-  it("A04-M6: consumes only the override token captured when the turn started", async () => {
-    let token = 1;
-    const seen: Array<number | undefined> = [];
-    const { runtime } = harness({ overrideToken: () => token, consumeOverrides: (value) => { seen.push(value); } });
-    await runtime.run(async () => {
-      token = 2;
-    });
-    expect(seen).toEqual([1]);
-  });
-
-  it("blocks before refresh without consuming one-shot overrides", async () => {
+  it("blocks before refresh", async () => {
     const { runtime, events } = harness({ hasApiKey: false });
 
     await runtime.run(async () => {
@@ -114,7 +96,7 @@ describe("AgentPromptTurnRuntime", () => {
     expect(events[1]).toBe("notify");
   });
 
-  it("captures run errors and still consumes one-shot overrides", async () => {
+  it("captures run errors", async () => {
     const { runtime, events } = harness();
 
     await runtime.run(async () => {
@@ -129,7 +111,6 @@ describe("AgentPromptTurnRuntime", () => {
       "notify",
       "run",
       "set-error:boom",
-      "consume-overrides",
       "notify",
       "notify",
     ]);

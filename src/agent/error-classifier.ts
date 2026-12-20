@@ -191,7 +191,10 @@ function classifyFromMessageText(rawMessage: string): ClassifiedError {
   if (/timed out|timeout/i.test(lower) && !/aborted/i.test(lower)) {
     return { class: "transient", retryable: true, message: rawMessage };
   }
-  if (/network error|network request failed|connection error|fetch failed|econnreset|econnrefused|etimedout|enotfound|eai_again|upstream|temporar|server connection error/i.test(lower)) {
+  if (
+    /network[_ ]error|network request failed|connection error|fetch failed|econnreset|econnrefused|etimedout|enotfound|eai_again|upstream|temporar|server connection error/i.test(lower) ||
+    /stream ended without finish_reason|without a final message|malformed_response/i.test(lower)
+  ) {
     return { class: "transient", retryable: true, message: rawMessage };
   }
   // In-band transient failures (an SSE `error` event on a 200 stream carries no HTTP status).

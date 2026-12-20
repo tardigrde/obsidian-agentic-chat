@@ -1,5 +1,5 @@
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
-import { setIcon, type App, type Component } from "obsidian";
+import { Platform, setIcon, type App, type Component } from "obsidian";
 import type { AcItem } from "./autocomplete";
 import { AutocompleteMenu } from "./autocomplete-menu";
 import type { ComposerSubmitSource } from "./composer-input";
@@ -11,7 +11,7 @@ import { TranscriptView } from "./transcript-view";
 export interface ChatLayoutCallbacks {
   renderEmptyState(): void;
   beginEdit(index: number, text: string, el: HTMLElement): void;
-  retryLast(): void;
+  retryLast(messageId?: number): void;
   abortSubagentChild(id: string): void;
   openSubagentReport(artifactId: string, title: string): void;
   loadSubagentTimeline(artifactId: string): Promise<SubagentTranscriptEntry[]>;
@@ -38,6 +38,8 @@ export interface ChatLayoutCallbacks {
   isStreaming(): boolean;
   /** Whether the active tab is preparing or running a turn. */
   isTurnInFlight(): boolean;
+  /** Whether Web access is on; off blocks remote images in answers. */
+  isWebEnabled?(): boolean;
   reconcileQueuedInput(value: string, event: UIEvent): void;
 }
 
@@ -65,6 +67,8 @@ export interface ChatLayoutElements {
   sendButton: HTMLButtonElement;
   stopButton: HTMLButtonElement;
   statusEl: HTMLElement;
+  /** Visible Cancel button for prompt editing (touch has no Esc key). */
+  editCancelEl: HTMLButtonElement;
   modelPillEl: HTMLElement;
   effortKnobEl: HTMLElement;
   contextEl: HTMLElement;
@@ -139,12 +143,13 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     component: deps.component,
     renderEmptyState: () => callbacks.renderEmptyState(),
     beginEdit: (index, text, el) => callbacks.beginEdit(index, text, el),
-    retryLast: () => callbacks.retryLast(),
+    retryLast: (messageId?: number) => callbacks.retryLast(messageId),
     abortSubagentChild: (id) => callbacks.abortSubagentChild(id),
     openSubagentReport: (artifactId, title) => callbacks.openSubagentReport(artifactId, title),
     loadSubagentTimeline: (artifactId) => callbacks.loadSubagentTimeline(artifactId),
     isSubagentRunning: (childId) => callbacks.isSubagentRunning(childId),
     isStreaming: () => callbacks.isStreaming(),
+    isWebEnabled: () => callbacks.isWebEnabled?.() === true,
   });
   deps.registerDomEvent(messagesEl, "wheel", () => transcript.markUserScrollIntent());
   deps.registerDomEvent(messagesEl, "touchmove", () => transcript.markUserScrollIntent());
@@ -159,6 +164,20 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   // the tab dot and the activity line already show a running turn (U7 #2).
   const statusLineEl = composer.createDiv({ cls: "agentic-chat-status-line", attr: { "aria-live": "polite" } });
   const statusEl = acHook(statusLineEl.createSpan({ cls: "agentic-chat-status" }), "status");
+  const editCancelEl = acHook(
+    statusLineEl.createEl("button", {
+      cls: "agentic-chat-edit-cancel",
+      text: "Cancel",
+      attr: { type: "button", "aria-label": "Cancel editing" },
+    }),
+    "edit-cancel",
+  );
+  editCancelEl.hide();
+  editCancelEl.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    callbacks.cancelEditing();
+  });
   // Screen-reader text for a running turn. Visually hidden: the tab dot and the
   // activity line show it to everyone else (U7 #2).
   statusLineEl.createSpan({ cls: "agentic-chat-sr-only" });
@@ -201,6 +220,8 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
       return;
     }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      // On a phone Return adds a newline; only the Send button sends (A01-M18).
+      if (Platform.isMobile) return;
       event.preventDefault();
       callbacks.submit("enter");
     }
@@ -360,6 +381,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     sendButton,
     stopButton,
     statusEl,
+    editCancelEl,
     modelPillEl,
     effortKnobEl,
     contextEl,

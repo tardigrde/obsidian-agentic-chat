@@ -36,9 +36,11 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - A tab shows its number, or its label once the user names it. The label is a
   `tab_label` entry in the session JSONL; the session name does not change.
 - Rename: double-click (desktop), long-press 500 ms (touch), or the tab menu
-  item "Rename current tab". Enter or blur saves, Esc cancels, empty clears.
+  item "Rename current tab". Enter or blur saves, Esc cancels, empty clears; an
+  IME composition keeps its Enter/Escape first.
 - The tab menu (`+N ▾` when tabs are hidden, `⋯` otherwise) lists hidden tabs,
-  then Rename current tab, Open from history…, and Close current tab.
+  then Rename current tab, Open from history…, and Close current tab when more
+  than one tab is open.
 - Status dots, most urgent first: needs you, error, working, new reply.
 - Commands: `/new`, `/sessions`, `/export`.
 - Command palette: `Agentic Chat: New conversation`.
@@ -70,6 +72,8 @@ await $(".agentic-chat-session-list").waitForExist();
 |---|---|---|---|
 | Tab strip renders | `src/ui/chat-view.ts#syncTabStrip` | `test/e2e/specs/tabs.e2e.ts#puts the tabs in a header row above the transcript` | `covered` |
 | Rename a tab (double-click; label persists, name stays) | `src/ui/tab-strip.ts#beginRename` | `test/e2e/specs/tabs.e2e.ts#renames a tab by double-click; the label survives a reload and the session name does not change` | `covered` |
+| IME Enter/Escape in a tab or conversation rename waits for composition | `src/ui/tab-strip.ts#beginRename`; `src/ui/session-list-modal.ts#beginRename` | `test/ui/mobile-touch-controls.test.ts#does not commit or cancel a tab rename on a composing Enter or Escape`; `test/ui/session-list-modal.test.ts#ignores IME composing Enter and Escape during a rename (A03-M18)` | `partial` |
+| Mobile rename inputs stay at 16px so iOS does not zoom | `src/ui/tab-strip.ts#beginRename`; `src/ui/session-list-modal.ts#beginRename` | `test/ui/mobile-css-targets.test.ts#keeps the tab and session rename inputs at body size on mobile so iOS does not zoom`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the tab rename input at 16px on a phone so iOS does not zoom` | `covered` |
 | Rename from the tab menu; Esc cancels | `src/ui/tab-strip.ts#renderMenu` | `test/e2e/specs/tabs.e2e.ts#renames the current tab from the menu; Esc cancels` | `covered` |
 | Long-press rename on touch | `src/ui/tab-strip.ts#wireLongPress` | `test/e2e/specs/tabs.e2e.ts#long-press renames on touch, and the close button is only in the menu there` (synthetic touch pointer event) | `partial` |
 | Five tabs, `+N` overflow menu | `src/ui/tab-strip.ts#layout` | `test/e2e/specs/tabs.e2e.ts#holds five tabs; in a 360px pane the rest go into the +N menu` | `covered` |
@@ -84,6 +88,13 @@ await $(".agentic-chat-session-list").waitForExist();
 | A rename follows its tab when tabs change | `src/ui/tab-strip.ts#render` | `test/ui/tab-strip.test.ts#a rename follows its tab when an earlier tab closes, and the strip does not freeze` (happy-dom) | `partial` |
 | `x` closes a tab | `src/ui/tab-strip.ts#renderTab` | `test/e2e/specs/multi-tab-approval.e2e.ts#settles the pending card and drops the dot when the background tab is closed` (calls `closeTab`, does not click `x`) | `partial` |
 | Closing the last tab starts a new conversation | `src/ui/chat-tabs.ts#closeTab` | `test/unit/chat-ui/chat-view-tabs.test.ts#starts a new conversation instead of closing the only tab` (unit only) | `partial` |
+| Only tab menu hides Close current tab | `src/ui/tab-strip.ts#renderMenu` | `test/e2e/specs/tabs.e2e.ts#hides Close current tab in the menu while only one tab is open`, `test/ui/p3-session-tabs.test.ts#A03-M27: the tab menu hides Close current tab when only one tab is open` | `covered` |
+| Deleting the active conversation resets its pane | `src/ui/chat-actions.ts#deleteSessionFromList` | `test/ui/p3-session-tabs.test.ts#A03-M5: deleting the open conversation resets the pane to the fresh session` | `covered` |
+| Late session swap does not reset another tab | `src/ui/session-activation-coordinator.ts#SessionActivationCoordinator` | `test/ui/p3-session-tabs.test.ts#A03-M6: a late session swap in tab A does not reset tab B`, `test/unit/session/p3-session.test.ts#does not reset the pane for a session swap that completes after a tab switch` | `covered` |
+| A tab switch keeps a waiting ask_user card | `src/ui/chat-view.ts#renderAskUserPrompt` | `test/ui/p3-session-tabs.test.ts#A02-M9: a waiting ask_user card survives switching tabs` | `covered` |
+| Background error shows on switch-back | `src/ui/chat-view.ts#renderActiveTab` | `test/ui/p3-session-tabs.test.ts#A03-M14: a background spend-cap error shows on switch-back` | `covered` |
+| Empty tabs are not restored; unloadable ones get a notice | `src/ui/view-tab-state.ts#SavedTabs`; `src/ui/chat-actions.ts#restoreTabs` | `test/ui/p3-session-tabs.test.ts#A03-M23: a tab with no message is not stored or restored`, `test/ui/p3-session-tabs.test.ts#A03-M26: a saved tab that cannot load shows a notice` | `covered` |
+| A double History click opens one modal | `src/ui/session-workflow-controller.ts#SessionWorkflowController` | `test/ui/p3-session-tabs.test.ts#A03-M21: double-clicking History while the list reads stacks one modal` | `covered` |
 | New conversation in the active tab (`/new`, palette; the header button is gone in UI v2) | `src/ui/chat-view.ts#startNewConversation` | `test/ui/chat-sessions.test.ts#history lists the earlier conversation and loading it restores the transcript` (happy-dom) | `partial` |
 | Header history button | `src/ui/chat-view.ts#buildLayout` | `test/ui/chat-sessions.test.ts#history lists the earlier conversation and loading it restores the transcript` (happy-dom) | `partial` |
 | `/new` | `src/ui/chat-turn.ts#dispatchPrompt` | `test/unit/session/session-actions.test.ts#makeActions` (unit only) | `partial` |
@@ -123,7 +134,13 @@ await $(".agentic-chat-session-list").waitForExist();
 - Rename commits on Enter or blur. Escape cancels.
 - Delete asks first. After the confirm it removes the row before the file
   operation finishes. A failure restores
-  the row.
+  the row. Deleting the active conversation resets the pane to the fresh session.
+- A tab with no message is not kept across a reload; a saved tab that fails to
+  load shows a notice.
+- A tab switch or close invalidates late completions from the previous tab's
+  session swap, and a second History open while listing is ignored.
+- Closing the last tab resets the view to a fresh conversation. The menu hides
+  Close current tab while only one tab is open.
 - Export needs at least one user/assistant turn and writes a Markdown note.
 - The tab `x` has no direct e2e helper. A proof that calls `closeTab()` is not
   proof of the click target.

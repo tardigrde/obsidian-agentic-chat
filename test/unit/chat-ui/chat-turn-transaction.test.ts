@@ -146,6 +146,14 @@ describe("ChatTurn: a blocked edit-resend", () => {
   });
 });
 
+describe("ChatTurn: a bare @ is never sent", () => {
+  it("CH-140-2: submitting only @ sends nothing", async () => {
+    const h = harness({ inputValue: "@" });
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+  });
+});
+
 describe("ChatTurn: the retry snapshot and the preparing flag", () => {
   it("records the assembled prompt and the typed text when a send is accepted", async () => {
     const h = harness({ activeNote: "Notes/Plan.md" });
@@ -384,6 +392,7 @@ describe("ChatTurn: Ask again and edit-resend respect the preparing guard", () =
     await tick();
     await h.turn.retryLast();
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
+    expect(h.statusTexts.join(" ")).toContain("Wait for the current turn to finish");
     release();
     await sending;
     expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
@@ -468,6 +477,23 @@ describe("ChatTurn: a Stop during preparation", () => {
 
 
 describe("P2: retry feedback and live edit index", () => {
+  it("a second Ask again during the failed-turn rewind is refused with a notice", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const failed = { role: "assistant", content: [], stopReason: "error", timestamp: 2 } as unknown as AgentMessage;
+    const h = harness({ messages: [userMessage("Q"), failed] });
+    h.state.lastSentPrompt = "Q";
+    h.service.truncateMessages.mockImplementationOnce(async () => { await gate; return 1; });
+    const first = h.turn.retryLast();
+    await tick();
+    await h.turn.retryLast();
+    expect(h.service.truncateMessages).toHaveBeenCalledTimes(1);
+    expect(h.statusTexts.join(" ")).toContain("Wait for the current turn to finish");
+    release();
+    await first;
+    expect(h.service.continueTurn).toHaveBeenCalledTimes(1);
+  });
+
   it("A02-M19: a second Ask again while a turn is in flight shows no error and does not send", async () => {
     const h = harness({ messages: [userMessage("Q")], inFlight: true });
     h.state.lastSentPrompt = "Q";

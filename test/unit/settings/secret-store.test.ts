@@ -12,7 +12,8 @@ import {
 } from "../../../src/secrets/secret-store";
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "../../../src/secrets/legacy-plaintext";
 import { clearMcpSecretSlots } from "../../../src/settings-mcp-edits";
-import { effectiveProxy, proxyConnectionUrl, splitProxyUserinfo } from "../../../src/network/proxy";
+import { effectiveProxy } from "../../../src/network/proxy";
+import { proxyConnectionUrl, splitProxyUserinfo } from "../../../src/utils/url";
 import { AgenticChatSettingTab } from "../../../src/settings";
 
 describe("secret storage migration", () => {
@@ -28,6 +29,10 @@ describe("secret storage migration", () => {
       "network.proxyCredentials",
       "mcp.proxyCredentials",
       "observability.proxyCredentials",
+      "ollamaBaseUrlCredentials",
+      "openaiCompatibleBaseUrlCredentials",
+      "web.searxngUrlCredentials",
+      "observability.endpointCredentials",
     ].sort());
     for (const slot of SETTINGS_SECRET_SLOTS) {
       expect(slot.secretIdPath.slice(0, -1), slot.valuePath.join(".")).toEqual(slot.valuePath.slice(0, -1));
@@ -339,11 +344,15 @@ describe("secret slot parity pin", () => {
     const expected = structuredClone(settings) as unknown as Record<string, unknown>;
     delete expected.openrouterApiKey;
     delete expected.openaiCompatibleApiKey;
+    delete expected.ollamaBaseUrlCredentials;
+    delete expected.openaiCompatibleBaseUrlCredentials;
     delete (expected.web as Record<string, unknown>).searchApiKey;
+    delete (expected.web as Record<string, unknown>).searxngUrlCredentials;
     const expectedObservability = expected.observability as Record<string, unknown>;
     delete expectedObservability.langfusePublicKey;
     delete expectedObservability.langfuseSecretKey;
     delete expectedObservability.authHeaderValue;
+    delete expectedObservability.endpointCredentials;
     for (const scope of ["network", "mcp", "observability"] as const) {
       const proxy = expected[scope] as Record<string, unknown>;
       proxy.proxyUrl = "http://proxy.example:3128/";

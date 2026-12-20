@@ -75,4 +75,16 @@ describe("sentHistoryFromMessages (A01-M29)", () => {
     const sentHistory = (chatTabState as unknown as { sentHistoryFromMessages?: (list: readonly unknown[]) => string[] }).sentHistoryFromMessages;
     expect(sentHistory?.(messages)).toEqual(["hello there", "second question"]);
   });
+
+  it("skips synthetic skill and instruction prompts", () => {
+    const messages = [
+      { role: "user", content: '<skill name="writer" location="Skills/writer/SKILL.md">\nWrite well.\n</skill>', timestamp: 1 },
+      { role: "user", content: '<skill name="writer" location="Skills/writer/SKILL.md">\nWrite well.\n</skill>\n\nmake it shorter', timestamp: 2 },
+      { role: "user", content: "Curate this vault's standing-instructions file for the agentic-chat agent.", timestamp: 3 },
+      { role: "user", content: "Persist this user-provided standing instruction for future agentic-chat turns.", timestamp: 4 },
+      { role: "user", content: "plain question", timestamp: 5 },
+    ] as never;
+    const sentHistory = (chatTabState as unknown as { sentHistoryFromMessages?: (list: readonly unknown[]) => string[] }).sentHistoryFromMessages;
+    expect(sentHistory?.(messages)).toEqual(["make it shorter", "plain question"]);
+  });
 });

@@ -2,6 +2,7 @@ import { hasMcpOAuthAccess } from "./mcp/oauth";
 import {
   mcpServerAuthProblem,
   mcpServerEndpointProblem,
+  type McpAuthType,
   type McpKnownToolSettings,
   type McpServerSettings,
 } from "./mcp/settings";
@@ -65,11 +66,20 @@ export function formatMcpAuthType(server: McpServerSettings): string {
   if (server.authType === "header") {
     return server.authHeaderName && server.authHeaderValue ? `header ${server.authHeaderName}` : "static header incomplete";
   }
-  return hasMcpOAuthAccess(server) ? "OAuth authenticated" : "OAuth not authenticated";
+  if (hasMcpOAuthAccess(server)) return "OAuth authenticated";
+  return server.oauth.accessToken && server.oauth.refreshToken ? "OAuth token expired, will refresh" : "OAuth not authenticated";
 }
 
 export function mcpEndpointProblem(url: string): string {
   return mcpServerEndpointProblem(url);
+}
+
+/** Change the auth type and drop an OAuth challenge from the old setting (OWN-7). */
+export function applyMcpAuthType(server: McpServerSettings, authType: McpAuthType): void {
+  server.authType = authType;
+  if (authType === "bearer") server.authHeaderName = "";
+  server.pendingOAuthChallenge = undefined;
+  server.pendingOAuthResourceUrl = undefined;
 }
 
 export function mcpAuthProblem(server: McpServerSettings): string {
@@ -78,7 +88,10 @@ export function mcpAuthProblem(server: McpServerSettings): string {
 
 export function mcpTestButtonState(server: McpServerSettings): McpTestButtonState {
   const hasPendingOAuth = Boolean(server.pendingOAuthChallenge && server.pendingOAuthResourceUrl);
-  const needsOAuthSignIn = (server.authType === "oauth" && !hasMcpOAuthAccess(server)) || hasPendingOAuth;
+  const canRefresh = Boolean(server.oauth.accessToken && server.oauth.refreshToken);
+  const needsOAuthSignIn =
+    (server.authType === "oauth" && !hasMcpOAuthAccess(server) && !canRefresh) ||
+    (server.authType === "none" && hasPendingOAuth);
   const problem = mcpEndpointProblem(server.url) || (needsOAuthSignIn ? "" : mcpAuthProblem(server));
   return {
     label: needsOAuthSignIn ? "Authenticate & test" : "Test connection",
@@ -104,6 +117,11 @@ export function mcpSecretIds(server: McpServerSettings): string[] {
 
 function visibleKnownTools(server: McpServerSettings): McpKnownToolSettings[] {
   return visibleMcpKnownTools(server.knownTools, server.enabledTools, server.disabledTools);
+}
+
+/** Tools the current server filters expose: the rows per-tool approvals can control. */
+export function mcpToolApprovalTools(server: McpServerSettings): McpKnownToolSettings[] {
+  return visibleKnownTools(server);
 }
 
 function visibleKnownToolFacts(
@@ -166,4 +184,19 @@ export function mcpToolApprovalDescription(
   if (!effective) return base;
   const owner = mcpLegacyApprovalOwnerForTool(approval, server, tool);
   return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;
+}
+
+/** The empty MCP list text: name the disabled packages that hold servers, not "No MCP servers" (A12-M28). */
+export function noMcpServersText(plugins: readonly { name: string; enabled: boolean; mcpServers: readonly unknown[] }[]): string {
+  const disabled = plugins.filter((plugin) => !plugin.enabled && plugin.mcpServers.length > 0);
+  if (disabled.length === 0) {
+    return "No MCP servers. Generate a plugin package above, or add a plugin folder with an mcp.json inside the plugin folder.";
+  }
+  const count = disabled.reduce((total, plugin) => total + plugin.mcpServers.length, 0);
+  const names = disabled.map((plugin) => `"${plugin.name}"`).join(", ");
+  const one = disabled.length === 1;
+  return (
+    `MCP server${count === 1 ? "" : "s"} in disabled plugin package${one ? "" : "s"} ${names}. ` +
+    `Enable ${one ? "it" : "them"} in Advanced > Agent plugins to use ${count === 1 ? "it" : "them"} here.`
+  );
 }

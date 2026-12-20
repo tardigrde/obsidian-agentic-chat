@@ -2,7 +2,7 @@
 // https://github.com/lhr0909/pi-obsidian
 import type { ThinkingChoice } from "../constants";
 import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approval-outcomes";
-import { agentProblemsFromEntries, keepsStoppedChildProblem, transcriptChildRuns, type AgentProblem } from "../agent/agent-problems";
+import { agentProblemsFromEntries, type AgentProblem } from "../agent/agent-problems";
 import type { App, DataAdapter, Plugin } from "obsidian";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ActionAuditEvent } from "../agent/action-audit-types";
@@ -22,9 +22,8 @@ import {
   SESSION_TEMP_MARKER,
 } from "./session-paths";
 import { SessionEntryLog } from "./session-entry-log";
-import { isCurrentPendingEntry, preservedPrefix } from "./session-rewrite";
+import { buildRewrittenEntries, preservedPrefix } from "./session-rewrite";
 import { referencedArtifactIdsInSessions } from "./session-references";
-import { REBUILT_ENTRY_TYPES } from "./session-entry-kinds";
 import {
   type ActionAuditSessionEntry,
   type AgentProblemSessionEntry,
@@ -43,32 +42,24 @@ import {
   getLastLeafId,
   getSessionPath,
   hasSessionHeader,
-  isCompactionSummary,
   migrateSessionEntries,
   parseSessionEntries,
+  parseSessionEntriesWithStats,
   serializeSessionEntries,
   sessionHeaderVersion,
   type MessageSessionEntry,
   type ModelChangeSessionEntry,
   type SessionContext,
   type SessionEntry,
-  type SessionHeaderEntry,
   type SessionInfoEntry,
+  type SubagentUsageSessionEntry,
   type TabLabelSessionEntry,
   type ThinkingLevelChangeSessionEntry,
 } from "./jsonl";
 
-export interface SessionWriteOwnership {
-  temps: Set<string>;
-  backups: Set<string>;
-  deleted: Set<string>; // Session files deleted by any manager over this adapter.
-}
+import { SessionWriteRegistry, type SessionWriteOwnership } from "./session-write-registry";
+export { SessionWriteRegistry, type SessionWriteOwnership };
 
-/**
- * Shared by every chat tab over one vault. "Is this temp/backup mine?" must be
- * answered across all managers, not per instance. Keyed by adapter so separate
- * vaults (and separate test adapters) never share entries.
- */
 type EntryBase = { id: string; parentId: string | null; timestamp: string };
 
 /**
@@ -86,19 +77,6 @@ interface FileWrites {
   checkpointPaths: Set<string>;
   /** Whether the file's last byte is a newline, or null when that is unknown. */
   tailEndsWithNewline: boolean | null;
-}
-
-export class SessionWriteRegistry {
-  private readonly ownershipByAdapter = new WeakMap<DataAdapter, SessionWriteOwnership>();
-
-  ownershipFor(adapter: DataAdapter): SessionWriteOwnership {
-    let ownership = this.ownershipByAdapter.get(adapter);
-    if (!ownership) {
-      ownership = { temps: new Set(), backups: new Set(), deleted: new Set() };
-      this.ownershipByAdapter.set(adapter, ownership);
-    }
-    return ownership;
-  }
 }
 
 export interface SessionDefaults {
@@ -157,6 +135,8 @@ export class ObsidianSessionManager {
   private readonly pendingSessionBackups: Set<string>;
   private readonly deletedPaths: Set<string>; // Deleted by any manager on this adapter; appends after a delete are refused.
   private readonly entryLog: SessionEntryLog;
+  /** Damaged lines skipped by the most recent load, for the user notice. */
+  private lastLoadSkippedLines = 0;
 
   constructor(
     adapter: DataAdapter,
@@ -248,11 +228,13 @@ export class ObsidianSessionManager {
   private async loadSessionNow(sessionPath: string, options: LoadSessionOptions): Promise<SessionInfo> {
     await this.cleanupStaleSessionTemps();
     const content = await this.readSessionContent(sessionPath);
-    const entries = parseSessionEntries(content);
+    const parsed = parseSessionEntriesWithStats(content);
+    const entries = parsed.entries;
     if (entries[0]?.type !== "session") {
       throw new Error("Session file is missing a session header.");
     }
     assertSessionVersion(entries[0]);
+    this.lastLoadSkippedLines = parsed.skipped;
     const migrated = migrateSessionEntries(entries, sessionHeaderVersion(entries[0]));
     if (
       (options.expectedPath !== undefined && this.sessionFile !== options.expectedPath) ||
@@ -337,6 +319,21 @@ export class ObsidianSessionManager {
 
   async appendMessage(message: AgentMessage): Promise<string> {
     return this.appendEntry<MessageSessionEntry>((base) => ({ type: "message", ...base, message }));
+  }
+  /** Persist one billed subagent model call so spend survives a hard kill. */
+  appendSubagentUsage(entry: { toolCallId: string; childId: string; usage: SubagentUsageSessionEntry["usage"] }): Promise<string> {
+    return this.appendEntry<SubagentUsageSessionEntry>((base) => ({ type: "subagent_usage", ...base, ...entry }));
+  }
+  /** Billed subagent calls recorded on the active branch. */
+  subagentUsageEntries(): Array<{ toolCallId: string; childId: string; usage: SubagentUsageSessionEntry["usage"] }> {
+    const records: Array<{ toolCallId: string; childId: string; usage: SubagentUsageSessionEntry["usage"] }> = [];
+    for (const entry of getSessionPath(this.entries, this.leafId)) {
+      if (entry.type !== "subagent_usage") continue;
+      if (typeof entry.toolCallId !== "string" || typeof entry.childId !== "string") continue;
+      if (!entry.usage || typeof entry.usage !== "object") continue;
+      records.push({ toolCallId: entry.toolCallId, childId: entry.childId, usage: entry.usage });
+    }
+    return records;
   }
   async appendModelChange(provider: string, modelId: string): Promise<string> {
     return this.appendEntry<ModelChangeSessionEntry>((base) => ({ type: "model_change", ...base, provider, modelId }));
@@ -500,126 +497,26 @@ export class ObsidianSessionManager {
     const header = this.entries[0];
     if (!header || header.type !== "session") throw new Error("Session file is missing a session header.");
     assertSessionVersion(header);
-    const sessionName = getSessionName(this.entries);
-    const tabLabel = getTabLabel(this.entries);
     const context = this.buildSessionContext();
     const lastCompaction = getLastCompactionEntry(this.entries, this.leafId);
     const preserved = lastCompaction ? preservedPrefix(this.entries, this.leafId, lastCompaction) : [];
-    const preservedMessages = preserved.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
-    const pendingToKeep = this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...messages, ...preservedMessages]);
-    const rebuilt: SessionEntry[] = [header];
-    let parentId: string | null = null;
-    const push = (entry: Exclude<SessionEntry, SessionHeaderEntry>): void => {
-      rebuilt.push(entry);
-      parentId = entry.id;
-    };
-
-    if (lastCompaction) {
-      // Keep every byte before the last compaction, including the messages it
-      // already summarized. The new compaction record overrides it for the
-      // model, so a rewind cannot delete the user's history from disk.
-      for (const entry of preserved) push(entry);
-      const summary = isCompactionSummary(messages[0]) ? messages[0] : lastCompaction.summary;
-      const kept = isCompactionSummary(messages[0]) ? messages.slice(1) : messages;
-      const nextCompaction: CompactionSessionEntry = {
-        type: "compaction",
-        id: createEntryId(rebuilt),
-        parentId: lastCompaction.id,
-        timestamp: new Date().toISOString(),
-        summary,
-        firstKeptEntryId: lastCompaction.id,
-      };
-      push(nextCompaction);
-      let firstKeptEntryId = lastCompaction.id;
-      for (const message of kept) {
-        const entry: MessageSessionEntry = {
-          type: "message",
-          id: createEntryId(rebuilt),
-          parentId,
-          timestamp: new Date().toISOString(),
-          message,
-        };
-        if (firstKeptEntryId === lastCompaction.id) firstKeptEntryId = entry.id;
-        push(entry);
-      }
-      nextCompaction.firstKeptEntryId = firstKeptEntryId;
-    } else {
-      for (const message of messages) {
-        push({
-          type: "message",
-          id: createEntryId(rebuilt),
-          parentId,
-          timestamp: new Date().toISOString(),
-          message,
-        });
-      }
-    }
-
-    // Carry every entry that is not transcript across the rewrite: the audit
-    // trail, file checkpoints (the text before an edit), diagnostics, legacy
-    // entries, and types a newer version wrote (1.x keeps data it does not
-    // understand). A rewind or compaction must not delete them; they keep
-    // their content and timestamps and land after the rewritten messages.
-    // Entries inside the preserved prefix are already present.
-    const preservedIds = new Set(rebuilt.map((entry) => entry.id));
-    for (const entry of this.entries) {
-      if (REBUILT_ENTRY_TYPES.has(entry.type) || preservedIds.has(entry.id)) continue;
-      // Current-shape pending reports are re-emitted at the end for the kept
-      // runs; unknown or future-shape ones stay verbatim like other unknown data.
-      if ((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)) continue;
-      if (entry.type === "agent_problem" && !keepsStoppedChildProblem(entry.problem as AgentProblem, transcriptChildRuns(messages))) continue;
-      push({ ...(entry as Exclude<SessionEntry, SessionHeaderEntry>), id: createEntryId(rebuilt), parentId });
-    }
-    // Re-append session metadata after the rewritten transcript. Assistant
-    // messages also carry provider/model ids, so trailing metadata preserves the
-    // active config when a rewind keeps an older assistant message.
-    if (context.model) {
-      push({
-        type: "model_change",
-        id: createEntryId(rebuilt),
-        parentId,
-        timestamp: new Date().toISOString(),
-        provider: context.model.provider,
-        modelId: context.model.modelId,
-      });
-    }
-    push({
-      type: "thinking_level_change",
-      id: createEntryId(rebuilt),
-      parentId,
-      timestamp: new Date().toISOString(),
-      thinkingLevel: context.thinkingLevel,
+    // Another tab may have appended a rename or label: rewrite from the latest disk copy (A03-M8).
+    const diskEntries = await this.readSessionContent(sessionFile).then(parseSessionEntries).catch(() => this.entries);
+    const latestEntries = diskEntries[0]?.type === "session" ? diskEntries : this.entries;
+    const { rebuilt, parentId } = buildRewrittenEntries({
+      header,
+      entries: latestEntries,
+      leafId: this.leafId,
+      context,
+      lastCompaction,
+      preserved,
+      sessionName: getSessionName(latestEntries),
+      tabLabel: getTabLabel(latestEntries),
+      messages,
+      pendingToKeep: (cleaned, preservedMessages) =>
+        this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...cleaned, ...preservedMessages]),
     });
-    // Carry over a custom session name so prompt editing doesn't silently lose it.
-    if (sessionName) {
-      push({
-        type: "session_info",
-        id: createEntryId(rebuilt),
-        parentId,
-        timestamp: new Date().toISOString(),
-        name: sessionName,
-      });
-    }
-    // The tab label survives a rewind or compaction the same way.
-    if (tabLabel) {
-      push({
-        type: "tab_label",
-        id: createEntryId(rebuilt),
-        parentId,
-        timestamp: new Date().toISOString(),
-        label: tabLabel,
-      });
-    }
-    for (const record of pendingToKeep) {
-      push({
-        type: "pending_report",
-        id: createEntryId(rebuilt),
-        parentId,
-        timestamp: new Date().toISOString(),
-        sessionId: header.id,
-        message: record.message,
-      });
-    }
+
     await this.writeSessionFile(sessionFile, serializeSessionEntries(rebuilt));
     this.writesFor(sessionFile).leaf = parentId;
     this.writesFor(sessionFile).tailEndsWithNewline = true;
@@ -704,9 +601,19 @@ export class ObsidianSessionManager {
     return this.sessionFile;
   }
 
+  /** Damaged JSONL lines skipped by the last load (one notice for the user). */
+  getLastLoadSkippedLines(): number {
+    return this.lastLoadSkippedLines;
+  }
+
   /** The current generation: the token a rewrite or reload must still match. */
   getActiveSessionGeneration(): number {
     return this.sessionGeneration;
+  }
+
+  /** Number of compaction passes recorded on the active branch (A06-M23). */
+  compactionPassCount(): number {
+    return getSessionPath(this.entries, this.leafId).filter((entry) => entry.type === "compaction").length;
   }
 
   /** The token a send must still match: it survives compaction, not a swap or rewind. */
@@ -963,6 +870,7 @@ export class ObsidianSessionManager {
     };
   }
 }
+
 
 export { getPluginSessionDir } from "./session-paths";
 

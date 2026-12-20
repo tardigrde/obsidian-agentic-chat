@@ -25,6 +25,7 @@ import {
   controlDef,
   copyToClipboard,
   fieldControl,
+  guardedFieldCommit,
   headingRow,
   renderItemsInto,
   proxyUrlControlDef,
@@ -44,13 +45,13 @@ import {
 } from "./settings-mcp-edits";
 import {
   formatMcpServerSummary,
-  formatMcpToolSample,
+  formatMcpToolSample, applyMcpAuthType,
   mcpAuthProblem,
   mcpEndpointProblem,
-  mcpKnownToolLocalName,
-  mcpToolApprovalDescription,
+  mcpKnownToolLocalName, mcpToolApprovalDescription, mcpToolApprovalTools,
   isSoleServerPackage,
   mcpTestButtonState,
+  noMcpServersText,
 } from "./settings-mcp-state";
 import type { AgenticChatSettings, NetworkSettings } from "./settings-schema";
 import { confirmWithModal } from "./ui/confirm-modal";
@@ -171,10 +172,8 @@ export class McpSettingsSection {
           this.host.ensurePluginsLoaded();
           const displayServers = this.mcpDisplayServers(settings);
           if (displayServers.length === 0) {
-            setting.settingEl.createDiv({
-              cls: "setting-item-description",
-              text: "No MCP servers. Generate a plugin package above, or add a plugin folder with an mcp.json inside the plugin folder.",
-            });
+            const text = noMcpServersText(this.host.plugin.pluginService.getLoaded());
+            setting.settingEl.createDiv({ cls: "setting-item-description", text });
             return;
           }
           for (const server of displayServers) {
@@ -505,7 +504,7 @@ export class McpSettingsSection {
       return items;
     }
 
-    for (const tool of [...server.knownTools].sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const tool of [...mcpToolApprovalTools(server)].sort((a, b) => a.name.localeCompare(b.name))) {
       const localName = mcpKnownToolLocalName(server, tool);
       const title = tool.title && tool.title !== tool.name ? `${tool.title} (${tool.name})` : tool.name;
       items.push(
@@ -542,8 +541,7 @@ export class McpSettingsSection {
               .addOption("oauth", "OAuth")
               .setValue(server.authType)
               .onChange(async (value) => {
-                server.authType = value as McpAuthType;
-                if (server.authType === "bearer") server.authHeaderName = "";
+                applyMcpAuthType(server, value as McpAuthType);
                 this.syncMcpServerToState(server);
                 await this.host.save();
                 this.host.redraw();
@@ -573,17 +571,14 @@ export class McpSettingsSection {
 
     items.push(
       row("Auth header", (setting) => {
-        setting.setDesc("Header name sent with every MCP request.").addText((text) =>
-          text
-            .setPlaceholder("X-API-Key")
-            .setValue(server.authHeaderName)
-            .onChange(async (value) => {
-              server.authHeaderName = value.trim();
-              this.syncMcpServerToState(server);
-              await this.host.save();
-              this.host.redraw();
-            }),
-        );
+        setting.setDesc("Header name sent with every MCP request.").addText((text) => {
+          const commit = guardedFieldCommit({
+            save: async (value) => { server.authHeaderName = value.trim(); this.syncMcpServerToState(server); await this.host.save(); },
+            onCommit: () => this.host.redraw(),
+          });
+          text.setPlaceholder("X-API-Key").setValue(server.authHeaderName).onChange((value) => commit.onChange(value));
+          text.inputEl.addEventListener("change", () => commit.onBlur()); // per keystroke it drops focus (A11-M17); blur commits once (PR746-N7)
+        });
       }),
       this.authValueSecretDef(server, "Auth value", "Header value sent with every MCP request.", "secret header value"),
     );
@@ -591,16 +586,15 @@ export class McpSettingsSection {
   }
 
   private mcpOAuthDefinitions(server: McpServerSettings): SettingDefinitionItem[] {
-    const authenticated = hasMcpOAuthAccess(server);
+    const authenticated = hasMcpOAuthAccess(server); const refreshable = Boolean(server.oauth.accessToken && server.oauth.refreshToken);
     const scopePart = server.oauth.scope ? ` with scopes: ${server.oauth.scope}` : "";
+    let statusDesc = "Not authenticated. Use the Authenticate & test button in this server's header.";
+    if (refreshable) statusDesc = `Token expired${scopePart}; it refreshes before the next request.`;
+    if (authenticated) statusDesc = `Authenticated${scopePart}.`;
     return [
       row("OAuth status", (setting) => {
         setting
-          .setDesc(
-            authenticated
-              ? `Authenticated${scopePart}.`
-              : "Not authenticated. Use the Authenticate & test button in this server's header.",
-          )
+          .setDesc(statusDesc)
           .addButton((button) =>
             button
               .setButtonText("Forget token")
@@ -696,8 +690,8 @@ export class McpSettingsSection {
         server.authHeaderValue = value;
         this.syncMcpServerToState(server);
         await this.host.save();
-        this.host.redraw();
       },
+      onCommit: () => this.host.redraw(),
       onForget: async () => {
         server.authHeaderValue = "";
         this.syncMcpServerToState(server);
@@ -791,9 +785,8 @@ export class McpSettingsSection {
       const msg = errorMessage(error);
       const short = msg.replace(/\s+/g, " ").slice(0, 120);
       this.mcpTestStatus.set(server.id, { url: server.url, text: `last test failed: ${short}` });
-      // For OAuth-required (authType none/bearer/header but server advertises resource_metadata), the client already set
-      // pendingOAuthChallenge on the server. Show a banner + redraw so Authenticate & test appears without manual dropdown.
-      if (msg.includes("requires OAuth") || (error as { resourceUrl?: string })?.resourceUrl) {
+      // The client kept the challenge for the banner option; redraw so the banner and last test result show.
+      if ((error as { resourceUrl?: string })?.resourceUrl) {
         showErrorNotice(`Agentic Chat MCP: ${msg} — check the OAuth banner below.`);
         this.host.redraw();
       } else {
@@ -880,7 +873,7 @@ export function handleMcpOAuthProgress(server: McpServerSettings, event: McpOAut
           // The flow may have ended (browser refused at once) before the clipboard answered.
           if (oauthProgressNotices.has(server.id)) showMcpOAuthProgress(server, "Sign-in link copied. Use it if the browser does not open.");
         } else {
-          showNotice(`${server.name}: OAuth authorization URL: ${authorizationUrl}`, 0);
+          showMcpOAuthProgress(server, `${server.name}: OAuth authorization URL: ${authorizationUrl}`);
         }
       });
     }

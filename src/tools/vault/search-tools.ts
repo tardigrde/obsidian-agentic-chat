@@ -1,10 +1,12 @@
-import type { App, TFile } from "obsidian";
+import { TFile, TFolder, type App } from "obsidian";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { normalizeFolderPath } from "../../vault/path";
+import { privatePathMessage } from "../../vault/private-rules";
+import { findVaultEntry, pathSuggestion } from "../../vault/path-lookup";
 import { throwIfAborted } from "../../utils/async";
 import { assertValidPattern, formatGrepMatches, grepContent, matchesFindPattern, type GrepMatch } from "../../vault/search";
-import { TEXT_EXTENSIONS, untrustedTextResult } from "./shared";
+import { MAX_SEARCH_FILE_BYTES, TEXT_EXTENSIONS, readBounded, untrustedTextResult } from "./shared";
 
 type SearchKind = "both" | "files" | "content";
 
@@ -32,6 +34,7 @@ export async function searchVault(
 
   const kind = normalizeSearchKind(params.kind);
   const rootPath = params.path ? normalizeFolderPath(params.path) : "";
+  if (rootPath) assertSearchRoot(app, rootPath, isIgnored);
   const includeFiles = kind === "both" || kind === "files";
   const includeContent = kind === "both" || kind === "content";
 
@@ -63,6 +66,7 @@ export async function searchVault(
 }
 
 const MAX_SEARCH_CAP = 1000;
+const CONTENT_SEARCH_EXTENSIONS = [...TEXT_EXTENSIONS].sort((left, right) => left.localeCompare(right)).map((extension) => `.${extension}`).join(", ");
 
 /** One cap rule for both search kinds: undefined is 100, NaN is 0, else clamped to [0, 1000]. */
 function normalizeSearchCap(value: number | undefined): number {
@@ -81,6 +85,19 @@ function normalizeSearchKind(kind: string | undefined): SearchKind {
   if (kind === undefined || kind === "" || kind === "both") return "both";
   if (kind === "files" || kind === "content") return kind;
   throw new Error('search: kind must be "both", "files", or "content".');
+}
+
+/**
+ * A search root is a folder or one note. A private path is blocked before any
+ * lookup, so the answer does not tell whether it exists (like listFolder).
+ */
+function assertSearchRoot(app: App, path: string, isIgnored: IgnoreMatcher): void {
+  if (isIgnored(path)) throw new Error(privatePathMessage(path, isIgnored));
+  const entry = findVaultEntry(app, path);
+  if (entry instanceof TFile || entry instanceof TFolder) return;
+  const base = `Folder not found: ${path}`;
+  const suggestion = pathSuggestion(app, path, isIgnored);
+  throw new Error(suggestion ? `${base}\nDid you mean "${suggestion}"?` : base);
 }
 
 /** Whether `path` is `rootPath` or under it. NFC, so a macOS NFD spelling still matches. */
@@ -126,7 +143,16 @@ async function searchVaultContent(
     throwIfAborted(options.signal);
     let content: string;
     try {
-      content = await app.vault.cachedRead(file);
+      const bounded = await readBounded({
+        maxBytes: MAX_SEARCH_FILE_BYTES,
+        size: file.stat?.size,
+        read: () => app.vault.cachedRead(file),
+      });
+      if (!bounded.ok) {
+        skipped += 1;
+        continue;
+      }
+      content = bounded.value;
     } catch {
       // A file can vanish (sync/external delete) between listing and reading:
       // skip it instead of failing the whole scan.
@@ -183,7 +209,7 @@ function formatSearchResults(options: {
           : `Content matches (${options.contentResults.matches.length}, all shown):`,
         `${formatGrepMatches(options.contentResults.matches, options.contentResults.truncated)}${
           options.contentResults.skipped > 0 ? `\n\n[Skipped ${options.contentResults.skipped} unreadable file(s).]` : ""
-        }`,
+        }\n\n[Content search covers only: ${CONTENT_SEARCH_EXTENSIONS}]`,
       ].join("\n"),
     );
   }

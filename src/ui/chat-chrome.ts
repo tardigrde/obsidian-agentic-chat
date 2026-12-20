@@ -82,7 +82,7 @@ export interface ChatChromeDeps {
 }
 
 /**
- * Owns the model pill, running state, usage line, context bar, and one-shot
+ * Owns the model pill, running state, usage line, context bar, and usage
  * notifications. The view owns the DOM nodes; this class owns the rules that
  * decide what they show.
  */
@@ -118,7 +118,7 @@ export class ChatChrome {
     this.checkUsageNotifications();
   }
 
-  /** Header model pill: provider/model label plus the one-shot override state. */
+  /** Header model pill: provider/model label. */
   private renderModelPill(): void {
     const { settings } = this.deps.plugin;
     const el = this.deps.elements.modelPillEl();
@@ -126,12 +126,9 @@ export class ChatChrome {
     const modelPill = buildModelPillState({
       provider: settings.provider,
       activeModelId: activeModelId(settings),
-      overrideModelId: this.deps.service().getModelOverride(),
     });
-    el.toggleClass("is-override", modelPill.isOverride);
     // Full slug in the tooltip; the pill shows a short label since OpenRouter ids are long.
     el.setAttr("title", modelPill.title);
-    if (modelPill.isOverride) el.createSpan({ cls: "agentic-chat-model-provider", text: modelPill.providerLabel });
     el.createSpan({ cls: "agentic-chat-model-name", text: modelPill.shortModel });
   }
 

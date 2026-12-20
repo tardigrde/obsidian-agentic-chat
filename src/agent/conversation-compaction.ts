@@ -5,6 +5,7 @@ import type { AgentActionAuditRecorder } from "./action-audit-log";
 import { checkCompactionDue, estimateContextUsage } from "./compaction";
 import { automaticCompactionConfig } from "./compaction-runtime";
 import type { AgentCompactionRuntime, AgentCompactionRunResult } from "./compaction-runtime";
+import type { AgentModel } from "../llm/models";
 import { conversationMessages } from "./conversation-messages";
 import { CompactionNotLiveError, type AgentSessionActions } from "./session-actions";
 
@@ -26,12 +27,15 @@ export interface AgentConversationCompactionOptions {
   getAgent: () => Agent | null;
   getSettings: () => AgenticChatSettings;
   session: Pick<AgentSessionActions, "getSessionToken" | "getBinding">;
-  runtime: Pick<AgentCompactionRuntime, "compact" | "compactWithResult"> & { isAborted?: () => boolean };
+  runtime: Pick<AgentCompactionRuntime, "compact" | "compactWithResult"> &
+    Partial<Pick<AgentCompactionRuntime, "compactFor" | "isAborted">>;
   audit: Pick<AgentActionAuditRecorder, "record">;
   /** Non-transcript load (system prompt, tool schemas, reserve), as the context bar counts it. */
   getOverheadTokens: () => number;
   /** Surface a failure that leaves the conversation unusable until it is reloaded. */
   setError: (message: string) => void;
+  /** One-time user notice when automatic compaction backs off (A06-M8). */
+  notify?: (message: string) => void;
 }
 
 /**
@@ -42,6 +46,10 @@ export interface AgentConversationCompactionOptions {
  * that an automatic pass never fails the pending prompt.
  */
 export class AgentConversationCompaction {
+  /** After a failed or no-gain automatic pass, wait for transcript growth (A06-M8). */
+  private autoBackoff?: { token: number; retryAboveTokens: number };
+  private noticedBackoffToken?: number;
+
   constructor(private readonly options: AgentConversationCompactionOptions) {}
 
   /** User-triggered compaction of an idle conversation, optionally guided by instructions. */
@@ -95,6 +103,8 @@ export class AgentConversationCompaction {
         overheadTokens,
         customInstructions: instructions,
         binding,
+        model: agent.state.model as AgentModel | undefined,
+        thinkingLevel: agent.state.thinkingLevel,
       });
     } catch (error) {
       if (error instanceof CompactionNotLiveError) {
@@ -138,6 +148,7 @@ export class AgentConversationCompaction {
         message: "Nothing compacted. The active session changed while compacting.",
       };
     }
+    this.clearAutoBackoff();
     // The rewrite carries existing audit entries over, so the start event
     // recorded above survives; record only the matching end event.
     await this.recordAudit({
@@ -168,12 +179,16 @@ export class AgentConversationCompaction {
   isAutomaticDue(): boolean {
     const agent = this.options.getAgent();
     if (!agent || this.isClosed()) return false;
+    const messages = conversationMessages(agent.state.messages);
+    const contextWindow = agent.state.model?.contextWindow ?? 0;
+    const overheadTokens = this.options.getOverheadTokens();
+    if (this.isAutoBackedOff(this.options.session.getSessionToken(), messages, overheadTokens, contextWindow)) return false;
     return (
       checkCompactionDue(
-        conversationMessages(agent.state.messages),
-        agent.state.model?.contextWindow ?? 0,
+        messages,
+        contextWindow,
         automaticCompactionConfig(this.options.getSettings()),
-        this.options.getOverheadTokens(),
+        overheadTokens,
       ).reason === "due"
     );
   }
@@ -208,12 +223,27 @@ export class AgentConversationCompaction {
     const agent = this.options.getAgent();
     if (!agent) return undefined;
     if (signal?.aborted || this.isClosed()) return undefined;
+    const token = this.options.session.getSessionToken();
     const messages: AgentMessage[] = conversationMessages(agent.state.messages);
+    const contextWindow = agent.state.model?.contextWindow ?? 0;
+    const overheadTokens = this.options.getOverheadTokens();
+    if (this.isAutoBackedOff(token, messages, overheadTokens, contextWindow)) return undefined;
+    const runOptions = {
+      overheadTokens,
+      signal,
+      model: agent.state.model as AgentModel | undefined,
+      thinkingLevel: agent.state.thinkingLevel,
+    };
+    let result: AgentCompactionRunResult;
     try {
-      await this.options.runtime.compact(messages, agent.state.model?.contextWindow ?? 0, {
-        overheadTokens: this.options.getOverheadTokens(),
-        signal,
-      });
+      if (this.options.runtime.compactFor) {
+        result = await this.options.runtime.compactFor(token, messages, contextWindow, runOptions);
+      } else {
+        const compacted = await this.options.runtime.compact(messages, contextWindow, runOptions);
+        result = compacted
+          ? { status: "compacted", messages: compacted }
+          : { status: "skipped", reason: "no_plan", message: "" };
+      }
     } catch (error) {
       if (error instanceof CompactionNotLiveError) {
         return (
@@ -221,7 +251,67 @@ export class AgentConversationCompaction {
         );
       }
       // Compaction is an optimization; never let it break the pending prompt.
+      this.backOff(token, messages, overheadTokens, contextWindow, "failed");
+      return undefined;
+    }
+    if (result.status === "compacted") {
+      this.clearAutoBackoff();
+      return undefined;
+    }
+    if (
+      result.reason === "summary_failed" ||
+      result.reason === "summary_empty" ||
+      result.reason === "no_gain" ||
+      result.reason === "missing_api_key"
+    ) {
+      this.backOff(token, messages, overheadTokens, contextWindow, result.reason === "no_gain" ? "no_gain" : "failed");
     }
     return undefined;
+  }
+
+  private backOff(
+    token: number,
+    messages: AgentMessage[],
+    overheadTokens: number,
+    contextWindow: number,
+    kind: "failed" | "no_gain",
+  ): void {
+    const loadTokens = estimateContextUsage(messages) + overheadTokens;
+    this.autoBackoff = {
+      token,
+      retryAboveTokens: loadTokens + Math.max(1_000, Math.floor(contextWindow * 0.05)),
+    };
+    if (this.noticedBackoffToken === token) return;
+    this.noticedBackoffToken = token;
+    this.options.notify?.(
+      kind === "no_gain"
+        ? "Auto-compaction did not shrink the conversation. It will try again after the conversation grows; run /compact to try now."
+        : "Auto-compaction failed. It will try again after the conversation grows; run /compact to try now.",
+    );
+  }
+
+  private isAutoBackedOff(
+    token: number,
+    messages: AgentMessage[],
+    overheadTokens: number,
+    _contextWindow: number,
+  ): boolean {
+    if (!this.autoBackoff || this.autoBackoff.token !== token) {
+      this.autoBackoff = undefined;
+      this.noticedBackoffToken = undefined;
+      return false;
+    }
+    const loadTokens = estimateContextUsage(messages) + overheadTokens;
+    if (loadTokens > this.autoBackoff.retryAboveTokens) {
+      this.autoBackoff = undefined;
+      this.noticedBackoffToken = undefined;
+      return false;
+    }
+    return true;
+  }
+
+  private clearAutoBackoff(): void {
+    this.autoBackoff = undefined;
+    this.noticedBackoffToken = undefined;
   }
 }

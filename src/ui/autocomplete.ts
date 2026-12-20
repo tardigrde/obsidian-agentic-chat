@@ -24,6 +24,8 @@ export interface AcItem {
   icon: string;
   /** Opaque value consumed by `resolve` (command name, skill name, attach entry). */
   value: string;
+  /** Mention only: typed text after the note name that stays in the composer. */
+  rest?: string;
 }
 
 export interface AcQuery {
@@ -178,34 +180,98 @@ function suggestMentions(query: string, files: MentionCandidate[]): AcItem[] {
   const parsed = parseMentionQuery(query);
   const scored = files.map((file): Scored<AcItem> => {
     const name = file.name ?? file.path.split("/").pop() ?? file.path;
+    const literal = file.type === "file" ? literalNameMatch(query, [file.path, name]) : undefined;
     // Match on the basename first; fall back to the full path so "folder/note" works.
-    const score = parsed.suffix && file.type === "folder" ? -1 : bestMatchScore(parsed.lookup, [name, file.path]);
-    const suffix = file.type === "file" ? parsed.suffix : "";
-    return {
-      score,
-      item: {
-        kind: "mention",
-        label: `${name}${suffix}`,
-        detail: `${file.path}${suffix}`,
-        icon: file.type === "folder" ? "folder" : "file-text",
-        value: file.type === "folder" ? `${FOLDER_PREFIX}${file.path}` : `${file.path}${suffix}`,
-      },
+    let score = parsed.suffix && file.type === "folder" ? -1 : bestMatchScore(parsed.lookup, [name, file.path]);
+    let suffix = file.type === "file" ? parsed.suffix : "";
+    let rest = file.type === "file" ? parsed.rest : "";
+    if (literal) {
+      score = 0;
+      suffix = literal.suffix;
+      rest = literal.rest;
+    }
+    const item: AcItem = {
+      kind: "mention",
+      label: `${name}${suffix}`,
+      detail: `${file.path}${suffix}`,
+      icon: file.type === "folder" ? "folder" : "file-text",
+      value: file.type === "folder" ? `${FOLDER_PREFIX}${file.path}` : `${file.path}${suffix}`,
     };
+    if (rest) item.rest = rest;
+    return { score, item };
   });
   return rank(scored);
 }
 
-function parseMentionQuery(query: string): { lookup: string; suffix: string } {
+/**
+ * A note whose own name has "#" or "^" ("n#2.md"): when the query starts with
+ * that name, the name is not cut at its "#". After it comes a heading or block
+ * suffix, or prose that stays in the composer.
+ */
+function literalNameMatch(query: string, names: string[]): { suffix: string; rest: string } | undefined {
+  // NFC on both sides; compare lower case but slice the original text (PR746-N6).
+  const typed = query.normalize("NFC");
+  const lowered = typed.toLowerCase();
+  for (const candidate of names) {
+    if (!/[#^]/.test(candidate)) continue;
+    const canonical = candidate.normalize("NFC");
+    const loweredName = canonical.toLowerCase();
+    // A part-typed name ("n#2" of "n#2.md") is the note itself, not a heading of "n".
+    if (loweredName.startsWith(lowered)) return { suffix: "", rest: "" };
+    if (lowered.startsWith(loweredName)) {
+      const after = sliceAfterLowerPrefix(typed, loweredName);
+      if (after === undefined) continue;
+      if (!after) return { suffix: "", rest: "" };
+      if (after.startsWith("^")) return splitBlockReference(after);
+      if (after.startsWith("#")) return { suffix: after.trim(), rest: "" };
+      if (/^\s/.test(after)) return { suffix: "", rest: after };
+      continue;
+    }
+    // A part-typed name followed by prose ("rg2/n#2 quote it") is the note plus the prose (PR746-N5).
+    const space = typed.search(/\s/);
+    if (space > 0) {
+      const head = typed.slice(0, space).toLowerCase();
+      if (loweredName.startsWith(head)) return { suffix: "", rest: typed.slice(space) };
+    }
+  }
+  return undefined;
+}
+
+/** Slice `typed` after the prefix whose lower-case form is `loweredPrefix` (lengths can differ, e.g. İ). */
+function sliceAfterLowerPrefix(typed: string, loweredPrefix: string): string | undefined {
+  let consumed = 0;
+  let lowered = "";
+  for (const char of typed) {
+    lowered += char.toLowerCase();
+    consumed += char.length;
+    if (lowered.length > loweredPrefix.length) return undefined;
+    if (lowered.length === loweredPrefix.length) return lowered === loweredPrefix ? typed.slice(consumed) : undefined;
+  }
+  return lowered === loweredPrefix ? "" : undefined;
+}
+
+/** A block id has no spaces or punctuation: the reference ends there, and the rest stays in the composer. */
+function splitBlockReference(after: string): { suffix: string; rest: string } {
+  const match = /^\^[A-Za-z0-9_-]*/.exec(after);
+  const suffix = match?.[0] ?? "^";
+  return { suffix, rest: after.slice(suffix.length) };
+}
+
+function parseMentionQuery(query: string): { lookup: string; suffix: string; rest: string } {
   const hash = query.indexOf("#");
   const caret = query.indexOf("^");
   let delimiter: number;
   if (hash === -1) delimiter = caret;
   else if (caret === -1) delimiter = hash;
   else delimiter = Math.min(hash, caret);
-  if (delimiter < 0) return { lookup: query, suffix: "" };
+  if (delimiter < 0) return { lookup: query, suffix: "", rest: "" };
   const lookup = query.slice(0, delimiter).trimEnd();
-  const suffix = query.slice(delimiter).trim();
-  return { lookup, suffix };
+  const tail = query.slice(delimiter);
+  if (tail.startsWith("^")) {
+    const split = splitBlockReference(tail);
+    return { lookup, suffix: split.suffix, rest: split.rest };
+  }
+  return { lookup, suffix: tail.trim(), rest: "" };
 }
 
 /** These need a name after them, so choosing one only completes it. */
@@ -229,7 +295,8 @@ export function resolve(text: string, query: AcQuery, item: AcItem): AcResolutio
   const after = text.slice(query.range[1]);
 
   if (item.kind === "mention") {
-    return { text: before + after, caret: before.length, attach: item.value };
+    const rest = item.rest ?? "";
+    return { text: before + rest + after, caret: before.length + rest.length, attach: item.value };
   }
   const insert = item.kind === "command" ? `/${item.value} ` : `${item.value} `;
   return { text: before + insert + after, caret: before.length + insert.length };

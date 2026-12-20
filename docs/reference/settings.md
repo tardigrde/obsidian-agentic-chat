@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Provider <!-- key: provider --> | `openrouter` | `openrouter`, `ollama`, or `openai-compatible`. |
 | OpenRouter model <!-- key: openrouterModel --> | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
-| Ollama server URL <!-- key: ollamaBaseUrl --> | `http://localhost:11434` | No API key needed. |
+| Ollama server URL <!-- key: ollamaBaseUrl --> | `http://localhost:11434` | No API key needed. A trailing `/v1` is accepted and not doubled. |
 | Ollama model <!-- key: ollamaModel --> | `llama3.1` | The tag must support tools. |
 | OpenAI-compatible base URL <!-- key: openaiCompatibleBaseUrl --> | `http://localhost:3000/api` | Must serve `/chat/completions` (or `/responses` with API format Responses), streamed as server-sent events (as OpenAI, LiteLLM, vLLM, LM Studio and llama.cpp do) or as one JSON answer; a bare gateway root resolves to `/api` for Chat Completions (with Responses, enter the full API base). A pasted `/chat/completions` or `/responses` endpoint is accepted and sets the API format. An OpenRouter URL here does not send the OpenRouter privacy routing; use the OpenRouter provider for that. |
 | OpenAI-compatible API format <!-- key: openaiCompatibleApiFormat --> | `chat-completions` | `chat-completions` (`POST /chat/completions`) fits most gateways; `responses` (`POST /responses`) for an endpoint that offers only the Responses shape. |
@@ -17,7 +17,7 @@
 | Require zero data retention <!-- key: privacy.requireZDR --> | on | OpenRouter only; zero-retention endpoints. |
 | Allow provider fallbacks <!-- key: privacy.allowFallbacks --> | on | OpenRouter only; another compliant provider. |
 | No proxy <!-- key: network.noProxy --> | `localhost,127.0.0.1,::1` | Hosts that skip the plugin proxy. |
-| HTTP proxy (desktop) <!-- key: network.proxyUrl --> | empty | `http://host:port`, no trailing slash, http only; covers model calls, browsing, web tools, MCP, and observability. MCP and observability have optional overrides. A `user:pass@` in the URL moves to Obsidian secret storage on save; the field then shows the URL without it. Clear the URL to forget the credentials. On mobile, use the device or VPN proxy. |
+| HTTP proxy (desktop) <!-- key: network.proxyUrl --> | empty | `http://host:port`, no trailing slash, http only; covers model calls, browsing, **web tools (search, fetch, download), the pricing catalog**, MCP, and observability. MCP and observability have optional overrides. A `user:pass@` in the URL moves to Obsidian secret storage on save; the field then shows the URL without it. Clear the URL to forget the credentials. On mobile, use the device or VPN proxy. |
 
 Sampling is fixed: temperature `0.3`, the model's own output cap (none sent to an OpenAI-compatible gateway that does not report one), a `90s` request timeout, and two retries on rate limits and transient errors.
 
@@ -34,6 +34,8 @@ Keys live in Obsidian secret storage; `data.json` stores secret ids, not values.
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Per-tool overrides | default | One row per built-in tool: allow, ask, or deny. **Default** shows what an unset tool follows: a read-only tool runs; a tool that changes the vault asks in Safe and runs in YOLO. A row wins over the mode, so a **Deny** holds in YOLO too. A recursive delete always asks unless the delete row is Allow. There is no global setting for all tools ([ADR 0017](../adr/0017-one-permission-posture.md)). |
+
+Switching to YOLO asks once to confirm. **Don't ask again** remembers that choice; the mode itself is runtime-only and starts Safe.
 
 ### Spend limits
 

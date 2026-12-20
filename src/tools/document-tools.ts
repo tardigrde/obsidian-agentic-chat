@@ -3,13 +3,14 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import {
+  DOCUMENT_IMPORT_LIMITS,
   DocumentArtifactDeduper,
   documentKindFromPath,
   type DocumentImportWriteResult,
 } from "../retrieval/document-ingest";
 import { MAX_PDF_BYTES, MAX_PDF_BYTES_MOBILE, PdfArtifactDeduper, pdfTooLargeError, type PdfJsLike, type PdfJsLoader } from "../retrieval/pdf-ingest";
 import type { IgnoreMatcher } from "../vault/ignore";
-import { normalizeVisibleVaultPath } from "./vault/shared";
+import { normalizeVisibleVaultPath, readBounded } from "./vault/shared";
 import { throwIfAborted } from "../utils/async";
 import { toolResult } from "./result";
 
@@ -57,7 +58,18 @@ function createImportDocumentTool(
         return toolResult(formatImportPdfResult(result), pdfImportDetails(path, result));
       }
 
-      const data = await readSourceData(adapter, path);
+      const bounded = await readBounded({
+        maxBytes: DOCUMENT_IMPORT_LIMITS.maxArchiveBytes,
+        stat: async () => (await adapter.stat?.(path))?.size,
+        read: () => readSourceData(adapter, path),
+      });
+      if (!bounded.ok) {
+        const size = bounded.size ?? 0;
+        throw new Error(
+          `Document archive is too large (${size} bytes). Maximum supported size is ${DOCUMENT_IMPORT_LIMITS.maxArchiveBytes} bytes.`,
+        );
+      }
+      const data = bounded.value;
       // Stop during the read: do not extract or write the artifact afterwards.
       throwIfAborted(signal);
       // Bound explicitly to avoid the Obsidian scan treating this artifact writer
@@ -133,9 +145,10 @@ function normalizeMaxChunkChars(value: number | undefined): number | undefined {
 function formatImportPdfResult(result: PdfImportResult): string {
   const duplicate = result.duplicate ? " (already imported)" : "";
   const pageCount = result.provenance.pageCount === null ? "unknown pages" : `${result.provenance.pageCount} page(s)`;
+  const warnings = result.extraction.warnings.length > 0 ? `\nWarning: ${result.extraction.warnings.join(" ")}` : "";
   return [
     `PDF source artifact: ${result.artifactCitation}${duplicate}`,
-    `Extracted ${result.provenance.sourceTextChars} characters across ${result.provenance.chunkCount} chunk(s), ${pageCount}.`,
+    `Extracted ${result.provenance.sourceTextChars} characters across ${result.provenance.chunkCount} chunk(s), ${pageCount}.${warnings}`,
     "Use the artifact tool (action \"read\" or \"search\") with the artifact id to inspect cited chunks.",
   ].join("\n");
 }
@@ -182,6 +195,7 @@ function pdfImportDetails(path: string, result: PdfImportResult): Record<string,
     ...sourceArtifactDetails(path, result),
     sourceKind: "pdf",
     pageCount: result.provenance.pageCount,
+    ...(result.extraction.warnings.length > 0 ? { warnings: result.extraction.warnings } : {}),
   };
 }
 

@@ -55,7 +55,7 @@ export function adapterDeletionMessage(path: string, disposition: "trash" | "rem
  * happen. With Obsidian set to delete permanently, `trashFile` removes the
  * entry for good, so that is reported as "removed", not as trash.
  */
-export async function trashVaultEntry(app: App, entry: TAbstractFile): Promise<"trash" | "removed"> {
+export async function trashVaultEntry(app: App, entry: TAbstractFile, options: { recursive?: boolean } = {}): Promise<"trash" | "removed"> {
   const path = entry.path;
   const isFolder = entry instanceof TFolder;
   const permanent = deletesPermanently(app);
@@ -68,7 +68,7 @@ export async function trashVaultEntry(app: App, entry: TAbstractFile): Promise<"
     // Fall through to the existence check and permanent removal.
   }
   if (!(await stillOnDisk(adapter, path))) return "trash";
-  if (isFolder) await adapter.rmdir(path, false);
+  if (isFolder) await removeFolder(adapter, path, options.recursive === true);
   else await adapter.remove(path);
   return "removed";
 }
@@ -131,7 +131,8 @@ function stopIfAborted(signal: AbortSignal | undefined, bypassed: readonly strin
 async function trashTreeInto(app: App, folder: TFolder, bypassed: string[], signal?: AbortSignal): Promise<void> {
   const step = async (entry: TAbstractFile): Promise<void> => {
     try {
-      if ((await trashVaultEntry(app, entry)) === "removed") bypassed.push(entry.path);
+      // A folder in an approved recursive delete may be removed without the trash.
+      if ((await trashVaultEntry(app, entry, { recursive: true })) === "removed") bypassed.push(entry.path);
     } catch (error) {
       if (bypassed.length === 0) throw error;
       throw new Error(`${errorMessage(error)} Already deleted without trash: ${bypassed.join(", ")}.`, { cause: error });
@@ -177,6 +178,20 @@ export async function trashAdapterFolder(app: App, path: string, recursive: bool
   } catch {
     // Fall through to permanent removal.
   }
-  await app.vault.adapter.rmdir(path, recursive);
+  await removeFolder(app.vault.adapter, path, recursive);
   return "removed";
+}
+
+/**
+ * Real Obsidian throws EISDIR for `rmdir(path, false)` on any folder, even an
+ * empty one (F4-1). A recursive removal would also delete a file that arrived
+ * after the caller's emptiness check, and no check before it closes that gap.
+ * So without a trash a plain folder delete stops and deletes nothing; only an
+ * approved recursive delete removes the folder.
+ */
+async function removeFolder(adapter: App["vault"]["adapter"], path: string, recursive: boolean): Promise<void> {
+  if (!recursive) {
+    throw new Error(`${path} could not be moved to the trash, so nothing was deleted. Delete the folder in Obsidian.`);
+  }
+  await adapter.rmdir(path, true);
 }

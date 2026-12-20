@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type AgentCompactionRuntime } from "../../../src/agent/compaction-runtime";
 import { isSummaryMessage } from "../../../src/agent/compaction";
 import { parseSessionEntries } from "../../../src/session/jsonl";
-import { costOf, makeGatewayService, persistedActionAuditEvents, type GatewayServiceOptions } from "../../support/agent-service-harness";
+import { costOf, makeGatewayService, persistedActionAuditEvents, seedOpenRouterWindow, type GatewayServiceOptions } from "../../support/agent-service-harness";
 import { text } from "../../support/fake-gateway";
+import { clearPricingCacheForTests } from "../../../src/llm/pricing-cache";
+
+beforeEach(() => seedOpenRouterWindow("test/compaction-model", "test/settings-model"));
+afterEach(() => clearPricingCacheForTests());
 
 /** A reply that reports a 110k-token prompt: enough to fill a 128k window with the large prompts below. */
 const BIG_USAGE = { prompt_tokens: 110_000, completion_tokens: 100 };

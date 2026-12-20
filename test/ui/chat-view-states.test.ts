@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { replayErrorTurn, replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
 import { mountChatView, seedFile, settle, type MountedChatView } from "./support/mount-chat-view";
+import { seedOpenRouterWindow } from "../support/agent-service-harness";
+import { DEFAULT_SETTINGS } from "../../src/settings-schema";
 
 /**
  * The composer state machine, driven through the real ChatView and a real
@@ -60,7 +62,21 @@ function chrome() {
 const IDLE = { send: "send", stop: false, working: false, modeDisabled: false };
 const STREAMING = { send: "stop", stop: true, working: true, modeDisabled: true };
 
+/** Answer the YOLO confirmation dialog (A05-M24). */
+async function answerYoloDialog(accept = true, dontAskAgain = false): Promise<void> {
+  await settle();
+  const modal = ui.$(".modal-container .modal");
+  expect(modal, "YOLO confirmation dialog").not.toBeNull();
+  if (dontAskAgain) modal?.querySelector<HTMLElement>(".checkbox-container")?.click();
+  const label = accept ? "Switch to YOLO" : "Cancel";
+  Array.from(modal?.querySelectorAll<HTMLButtonElement>("button") ?? [])
+    .find((button) => button.textContent === label)
+    ?.click();
+  await settle();
+}
+
 async function mount(turns: ReplayTurn[], held?: Gate, settings = {}): Promise<void> {
+  seedOpenRouterWindow(DEFAULT_SETTINGS.openrouterModel);
   ui = await mountChatView({ turns, waitForRelease: held?.wait, settings });
 }
 
@@ -540,19 +556,48 @@ describe("chat view state machine", () => {
     await mount([replayTextTurn("slow", { hold: true })], held);
     const toggle = ui.$(".agentic-chat-mode-toggle");
     toggle?.click();
-    await settle();
+    await answerYoloDialog(true);
     expect(ui.plugin.mode).toBe("yolo");
     expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    // Returning to Safe needs no confirmation.
     toggle?.click();
     await settle();
     expect(ui.plugin.mode).toBe("safe");
+    expect(ui.$(".modal-container")).toBeNull();
 
     await ui.send("long");
     toggle?.click();
     await settle();
     expect(ui.plugin.mode).toBe("safe");
+    expect(ui.$(".modal-container")).toBeNull();
     held.release();
     await ui.idle();
+  });
+
+  it("switching to YOLO asks first, Cancel keeps Safe, and Don't ask again stops asking", async () => {
+    await mount([]);
+    const toggle = ui.$(".agentic-chat-mode-toggle");
+
+    toggle?.click();
+    await settle();
+    const dialog = ui.$(".modal-container .modal");
+    expect(dialog?.textContent).toContain("Don't ask again");
+    await answerYoloDialog(false);
+    expect(ui.plugin.mode).toBe("safe");
+    expect(ui.plugin.settings.approval.confirmYolo).not.toBe(false);
+
+    toggle?.click();
+    await answerYoloDialog(true, true);
+    expect(ui.plugin.mode).toBe("yolo");
+    expect(ui.plugin.settings.approval.confirmYolo).toBe(false);
+
+    toggle?.click();
+    await settle();
+    expect(ui.plugin.mode).toBe("safe");
+    toggle?.click();
+    await settle();
+    expect(ui.$(".modal-container")).toBeNull();
+    expect(ui.plugin.mode).toBe("yolo");
   });
 
   it("the mode icon follows Safe <-> YOLO when the label is hidden on mobile", async () => {
@@ -563,7 +608,7 @@ describe("chat view state machine", () => {
     document.body.classList.add("is-mobile");
     try {
       ui.$(".agentic-chat-mode-toggle")?.click();
-      await settle();
+      await answerYoloDialog(true);
       expect(ui.plugin.mode).toBe("yolo");
       expect(iconClass()).toContain("lucide-zap");
     } finally {

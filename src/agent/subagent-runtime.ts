@@ -29,7 +29,7 @@ export interface SubagentRuntimeOptions {
   getMode?: () => AgentMode;
   getResources: () => AgentRuntimeResources;
   buildStreamFn: () => StreamFn;
-  recordUsage: (usage: Usage, dispatchId: string) => void;
+  recordUsage: (usage: Usage, dispatchId: string, toolCallId?: string) => void;
   /** The active session file a starting child belongs to, or null when none is open. */
   getSessionPath?: () => string | null;
   getMessages?: () => readonly unknown[];
@@ -57,7 +57,7 @@ export class AgentSubagentRuntime {
   private readonly getMode: () => AgentMode;
   private readonly getResources: () => AgentRuntimeResources;
   private readonly buildStreamFn: () => StreamFn;
-  private readonly recordUsage: (usage: Usage, dispatchId: string) => void;
+  private readonly recordUsage: (usage: Usage, dispatchId: string, toolCallId?: string) => void;
   private readonly getSessionPath: (() => string | null) | undefined;
   private readonly recordLateUsage: ((usage: Usage) => void) | undefined;
   private readonly spendCapReason: (() => string | undefined) | undefined;

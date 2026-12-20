@@ -1,10 +1,12 @@
 import type { ThinkingChoice } from "../constants";
 import { formatUsd } from "../utils/format-usd";
-import { clampThinkingChoice, type ModelConfig, type ProviderId } from "../llm/models";
+import { clampThinkingChoice, type ProviderId } from "../llm/models";
 
 export interface PromptRunPreflight {
   isStreaming: boolean;
   hasApiKey: boolean;
+  /** The active model id; an empty value blocks the send before any request. */
+  modelId?: string;
   provider: ProviderId;
   spendCapUsd: number;
   sessionCostUsd: number;
@@ -49,6 +51,9 @@ export function spendCapBlockReason(input: SpendCapInput): string | undefined {
 
 export function promptRunBlockReason(input: PromptRunPreflight): string | undefined {
   if (input.isStreaming) return "The agent is already responding.";
+  if (input.modelId !== undefined && !input.modelId.trim()) {
+    return "Choose a model in Settings → Models before sending a prompt.";
+  }
   if (!input.hasApiKey) return `Add a ${input.provider} API key in plugin settings before sending a prompt.`;
   return spendCapBlockReason(input);
 }
@@ -63,21 +68,6 @@ export function spendCapAbortReason(input: SpendCapEnforcementInput): string | u
 
 export function normalizeSteeringText(text: string): string | null {
   return text.trim() || null;
-}
-
-export function normalizeModelOverride(modelId: string | null): string | null {
-  return modelId?.trim() || null;
-}
-
-export function visibleModelOverride(provider: ProviderId, modelOverride: string | null): string | null {
-  return provider === "openrouter" || provider === "openai-compatible" ? modelOverride : null;
-}
-
-export function resolveModelConfigForTurn(config: ModelConfig, modelOverride: string | null): ModelConfig {
-  if ((config.provider === "openrouter" || config.provider === "openai-compatible") && modelOverride) {
-    return { ...config, modelId: modelOverride };
-  }
-  return config;
 }
 
 export function resolveThinkingLevelForTurn(

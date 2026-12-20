@@ -206,6 +206,24 @@ describe("denied and stopped calls", () => {
     expect(headline()?.getAttribute("data-ac-state")).toBe("partial");
   });
 
+  it("shows an approval interrupted by a reload as Interrupted (reload), not Stopped by you", async () => {
+    await mount([write], { approve: undefined });
+    await waitingCard();
+    const view = ui.view as unknown as {
+      service: { getSessionInfo: () => { path?: string } };
+    };
+    const path = view.service.getSessionInfo()?.path;
+    const adapter = ui.adapter;
+    await ui.close();
+    ui = undefined as unknown as MountedChatView;
+    const again = await mountChatView({ adapter, state: { openTabs: [path], activeTab: 0 }, turns: [] });
+    try {
+      expect(again.$('[data-ac="step-approval"]')?.textContent).toBe("Interrupted (reload)");
+    } finally {
+      await again.close();
+    }
+  });
+
   it("still counts a call that failed", async () => {
     await mount([replayToolCallTurn("call-1", "read", { path: "Notes/missing.md" }), replayTextTurn("ok")]);
     await ui.send("read it");

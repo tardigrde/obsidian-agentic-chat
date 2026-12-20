@@ -15,6 +15,10 @@ export interface ObservabilitySettings extends StoredProxySettings {
   backend: ObservabilityBackend;
   /** Langfuse base URL or generic OTLP /v1/traces endpoint, depending on backend. */
   endpoint: string;
+  /** Secret id for `user:pass@` typed into the observability endpoint. */
+  endpointCredentialsSecretId: string;
+  /** Runtime-only credentials moved out of the endpoint URL. */
+  endpointCredentials: string;
   /** 0-100 percentage of turns to export. */
   sampleRate: number;
   /** How much prompt/response text may leave the vault. */

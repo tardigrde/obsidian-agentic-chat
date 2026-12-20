@@ -74,3 +74,20 @@ describe("caretOnEdgeLine", () => {
 function singleLine(value: string) {
   return { value, selectionStart: value.length, selectionEnd: value.length };
 }
+
+describe("ComposerHistory.seed", () => {
+  it("keeps live entries while adding transcript entries around them", () => {
+    const history = new ComposerHistory(["A", "X", "B"]);
+    history.seed(["A", "B", "C"]);
+    expect(history.entries()).toEqual(["A", "X", "B", "C"]);
+  });
+
+  it("fills missing transcript entries in order and loads an empty history", () => {
+    const history = new ComposerHistory(["C"]);
+    history.seed(["A", "B", "C"]);
+    expect(history.entries()).toEqual(["A", "B", "C"]);
+    const empty = new ComposerHistory();
+    empty.seed(["one", "two"]);
+    expect(empty.entries()).toEqual(["one", "two"]);
+  });
+});

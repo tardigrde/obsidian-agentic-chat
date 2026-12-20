@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fnv1a32 } from "../../../src/utils/hash";
-import { withTimeout } from "../../../src/utils/async";
+import { request, withTimeout } from "../../../src/utils/async";
 import { DEFAULT_MAX_SYNC_HASH_CHARS, sha256Hex, sha256HexAsync } from "../../../src/utils/sha256";
 
 describe("fnv1a32", () => {
@@ -34,6 +34,48 @@ describe("withTimeout", () => {
     const assertion = expect(pending).rejects.toThrow("too slow");
     await vi.advanceTimersByTimeAsync(100);
     await assertion;
+  });
+});
+
+describe("request", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("aborts the work signal on timeout even when the caller passes a signal", async () => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    let workSignal: AbortSignal | undefined;
+    const pending = request({
+      label: "fetch",
+      timeoutMs: 100,
+      signal: caller.signal,
+      run: (signal) => {
+        workSignal = signal;
+        return new Promise<never>(() => undefined);
+      },
+    });
+    const assertion = expect(pending).rejects.toThrow("fetch timed out after 100 ms.");
+    await vi.advanceTimersByTimeAsync(100);
+    await assertion;
+    expect(workSignal?.aborted).toBe(true);
+  });
+
+  it("links the caller abort to the work signal", async () => {
+    const caller = new AbortController();
+    let workSignal: AbortSignal | undefined;
+    const pending = request({
+      label: "fetch",
+      timeoutMs: 5_000,
+      signal: caller.signal,
+      run: (signal) => {
+        workSignal = signal;
+        return new Promise<never>(() => undefined);
+      },
+    });
+    caller.abort();
+    await expect(pending).rejects.toThrow("Aborted.");
+    expect(workSignal?.aborted).toBe(true);
   });
 });
 

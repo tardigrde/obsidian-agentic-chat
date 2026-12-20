@@ -213,3 +213,108 @@ export function secretSlotsFrom(spec: SettingsGroupSpec): SecretSlot[] {
   });
   return slots;
 }
+
+
+interface PreservedSetting {
+  path: string[];
+  raw: unknown;
+  healed: unknown;
+}
+
+/** Raw values from a newer 1.x that this build healed in memory, kept for the next save. */
+const PRESERVED_SETTINGS = Symbol("agentic-chat.preserved-settings");
+
+/**
+ * Remember values a newer 1.x could read: an unknown enum or approval value is
+ * healed to a safe default at runtime, but the next save keeps the stored value
+ * (A01-M23). A value the user changes in this build replaces it.
+ */
+export function preserveUnknownSettingValues(spec: SettingsGroupSpec, stored: unknown, healed: unknown): void {
+  if (!stored || typeof stored !== "object" || !healed || typeof healed !== "object") return;
+  const out: PreservedSetting[] = [];
+  walkSettings(spec, [], stored, healed, out);
+  if (out.length > 0) {
+    Object.defineProperty(healed, PRESERVED_SETTINGS, { value: out, enumerable: false, configurable: true });
+  }
+}
+
+function walkSettings(node: SettingsGroupSpec, prefix: readonly string[], stored: object, healed: object, out: PreservedSetting[]): void {
+  for (const [key, child] of Object.entries(node)) {
+    const path = [...prefix, key];
+    if (isFieldSpec(child)) preserveFieldValue(child, path, stored, healed, out);
+    else walkSettings(child, path, stored, healed, out);
+  }
+}
+
+function preserveFieldValue(child: FieldSpec, path: readonly string[], stored: object, healed: object, out: PreservedSetting[]): void {
+  const raw = readPath(stored, path);
+  const current = readPath(healed, path);
+  if (child.kind === "enum" && typeof raw === "string" && !child.values.includes(raw) && raw !== current) {
+    out.push({ path: [...path], raw, healed: current });
+  } else if (child.kind === "map" && isApprovalMapPath(path)) {
+    collectDroppedMapValues(raw, current, path, out);
+  }
+}
+
+function isApprovalMapPath(path: readonly string[]): boolean {
+  return path.length === 2 && path[0] === "approval" && (path[1] === "perTool" || path[1] === "perMcpTool");
+}
+
+function isUnsafeKey(key: string): boolean {
+  return key === "__proto__" || key === "constructor" || key === "prototype";
+}
+
+function collectDroppedMapValues(raw: unknown, healed: unknown, path: readonly string[], out: PreservedSetting[]): void {
+  if (!isPlainRecord(raw)) return;
+  const healedMap = isPlainRecord(healed) ? healed : {};
+  if (path[1] === "perTool") collectDroppedToolValues(raw, healedMap, path, out);
+  else collectDroppedMcpValues(raw, healedMap, path, out);
+}
+
+function collectDroppedToolValues(raw: Record<string, unknown>, healedMap: Record<string, unknown>, path: readonly string[], out: PreservedSetting[]): void {
+  for (const [key, value] of Object.entries(raw)) {
+    if (isUnsafeKey(key) || typeof value !== "string") continue;
+    if (Object.prototype.hasOwnProperty.call(healedMap, key)) continue;
+    out.push({ path: [...path, key], raw: value, healed: undefined });
+  }
+}
+
+function collectDroppedMcpValues(raw: Record<string, unknown>, healedMap: Record<string, unknown>, path: readonly string[], out: PreservedSetting[]): void {
+  for (const [serverId, rows] of Object.entries(raw)) {
+    if (isUnsafeKey(serverId) || !isPlainRecord(rows)) continue;
+    const healedRows = isPlainRecord(healedMap[serverId]) ? healedMap[serverId] : {};
+    for (const [toolName, value] of Object.entries(rows)) {
+      if (isUnsafeKey(toolName) || typeof value !== "string") continue;
+      if (Object.prototype.hasOwnProperty.call(healedRows, toolName)) continue;
+      out.push({ path: [...path, serverId, toolName], raw: value, healed: undefined });
+    }
+  }
+}
+
+/** Overlay preserved newer values onto the settings clone about to be saved. */
+export function restorePreservedSettingValues(current: unknown, target: unknown): void {
+  if (!current || typeof current !== "object" || !target || typeof target !== "object") return;
+  const entries = (current as Record<PropertyKey, unknown>)[PRESERVED_SETTINGS] as PreservedSetting[] | undefined;
+  if (!entries) return;
+  for (const entry of entries) {
+    const now = readPath(current, entry.path);
+    if (!Object.is(now, entry.healed)) continue;
+    writePathSafe(target as Json, entry.path, entry.raw);
+  }
+}
+
+function writePathSafe(root: Json, path: readonly string[], value: unknown): void {
+  let node = root;
+  for (const part of path.slice(0, -1)) {
+    const existing = Object.prototype.hasOwnProperty.call(node, part) ? node[part] : undefined;
+    if (!isPlainRecord(existing)) {
+      const created: Json = {};
+      defineOwnValue(node, part, created);
+      node = created;
+    } else {
+      node = existing;
+    }
+  }
+  const last = path.at(-1);
+  if (last !== undefined) defineOwnValue(node, last, value);
+}

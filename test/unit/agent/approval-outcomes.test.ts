@@ -35,6 +35,17 @@ describe("approvalRecordsFromEntries", () => {
     });
   });
 
+  it("a reload or app close shows as interrupted, while old stopped records still read as stopped", () => {
+    const records = approvalRecordsFromEntries([
+      audit("reload", "requested"),
+      audit("reload", "denied", { reason: "The approval was interrupted by a reload or app close." }),
+      audit("old-stop", "requested"),
+      audit("old-stop", "denied", { reason: STOPPED_APPROVAL_REASON }),
+    ]);
+    expect(records.get("reload")).toBe("interrupted");
+    expect(records.get("old-stop")).toBe("stopped");
+  });
+
   it("a reused call id starts fresh: a later rule block is not read as the user's deny", () => {
     const records = approvalRecordsFromEntries([
       audit("call-1", "requested"),

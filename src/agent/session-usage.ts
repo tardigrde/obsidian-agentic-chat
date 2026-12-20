@@ -54,8 +54,51 @@ export function collectDroppedUsage(messages: AgentMessage[]): Usage {
   for (const message of messages) {
     const carried = getCompactedUsage(message);
     if (carried) addUsage(total, carried);
+    const rewound = rewoundUsage(message);
+    if (rewound) addUsage(total, rewound);
   }
   return total;
+}
+
+/** Usage carried on a message from an earlier rewind, so billed spend never decreases. */
+export function rewoundUsage(message: AgentMessage): Usage | undefined {
+  const value = (message as { rewoundUsage?: unknown }).rewoundUsage;
+  return value && typeof value === "object" ? (value as Usage) : undefined;
+}
+
+/** Field-wise usage still missing after `next` when `previous` was already billed. */
+export function remainingUsage(previous: Usage, next: Usage): Usage {
+  const out = emptyUsage();
+  const diff = (a: number | undefined, b: number | undefined): number => {
+    const left = typeof a === "number" && Number.isFinite(a) ? a : 0;
+    const right = typeof b === "number" && Number.isFinite(b) ? b : 0;
+    return Math.max(0, left - right);
+  };
+  out.input = diff(previous.input, next.input);
+  out.output = diff(previous.output, next.output);
+  out.cacheRead = diff(previous.cacheRead, next.cacheRead);
+  out.cacheWrite = diff(previous.cacheWrite, next.cacheWrite);
+  out.totalTokens = diff(previous.totalTokens, next.totalTokens);
+  if (Number.isFinite(previous.reasoning) || Number.isFinite(next.reasoning)) {
+    out.reasoning = diff(previous.reasoning, next.reasoning);
+  }
+  out.cost.total = diff(previous.cost?.total, next.cost?.total);
+  out.cost.input = diff(previous.cost?.input, next.cost?.input);
+  out.cost.output = diff(previous.cost?.output, next.cost?.output);
+  out.cost.cacheRead = diff(previous.cost?.cacheRead, next.cost?.cacheRead);
+  out.cost.cacheWrite = diff(previous.cost?.cacheWrite, next.cost?.cacheWrite);
+  return out;
+}
+
+export function hasUsage(usage: Usage): boolean {
+  return (
+    (usage.totalTokens ?? 0) > 0 ||
+    (usage.cost?.total ?? 0) > 0 ||
+    (usage.input ?? 0) > 0 ||
+    (usage.output ?? 0) > 0 ||
+    (usage.cacheRead ?? 0) > 0 ||
+    (usage.cacheWrite ?? 0) > 0
+  );
 }
 
 /**
@@ -73,6 +116,8 @@ export function sumSessionUsage(messages: AgentMessage[], childUsage: Usage = em
   for (const message of messages) {
     const compacted = getCompactedUsage(message);
     if (compacted) addUsage(total, compacted);
+    const rewound = rewoundUsage(message);
+    if (rewound) addUsage(total, rewound);
   }
   return total;
 }

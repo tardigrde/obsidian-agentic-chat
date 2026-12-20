@@ -36,15 +36,13 @@ export async function createLoopbackOAuthCallbackReceiver(
       error: requestUrl.searchParams.get("error") ?? undefined,
       errorDescription: requestUrl.searchParams.get("error_description") ?? undefined,
     };
-    response.statusCode = callback.code || callback.error ? 200 : 400;
+    response.statusCode = callback.code && !callback.error ? 200 : 400;
     response.setHeader("Content-Type", "text/html; charset=utf-8");
-    response.end(
-      "<!doctype html><title>Agentic Chat OAuth</title><body>" +
-        (response.statusCode === 200
-          ? "Agentic Chat authentication is complete. You can close this window."
-          : "Agentic Chat authentication did not return an authorization code.") +
-        "</body>",
-    );
+    const detail = callback.errorDescription ? ` (${escapeHtml(callback.errorDescription)})` : "";
+    let message = "Agentic Chat authentication failed: sign-in did not complete (no authorization code was returned).";
+    if (callback.error) message = `Agentic Chat authentication failed: sign-in did not complete (${escapeHtml(callback.error)}${detail}). You can close this window.`;
+    else if (callback.code) message = "Agentic Chat authentication is complete. You can close this window.";
+    response.end("<!doctype html><title>Agentic Chat OAuth</title><body>" + message + "</body>");
     resolveCallback?.(callback);
   });
 
@@ -177,6 +175,16 @@ class ObsidianProtocolOAuthCallbackReceiver implements McpOAuthCallbackReceiver 
     this.phase = "delivered";
     waiter?.(callback);
   }
+}
+
+/** Escape text a provider put in the callback before it goes into the page. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function callbackFromProtocolParams(params: McpOAuthProtocolParams): McpOAuthCallback {

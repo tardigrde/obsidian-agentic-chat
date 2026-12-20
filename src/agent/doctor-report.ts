@@ -46,10 +46,12 @@ export interface DoctorInput {
   /** Session cost in USD, subagents included, and the subagent part. */
   sessionCostUsd: number;
   subagentCostUsd: number;
+  /** True when the active model's cost is unknown (no price, or gateway omitted usage). */
+  priceUnknown?: boolean;
   hasApiKey: boolean;
   builtinSkillNames: readonly string[];
   /** Legacy paths this load used (src/deprecations.ts); the next major removes them. */
-  deprecations?: ReadonlyArray<{ what: string; replacement?: string; removeIn: string }>;
+  deprecations?: ReadonlyArray<{ id?: string; what: string; replacement?: string; removeIn: string }>;
   /** What is known about the active model and who said it (gateway probe, catalog, settings). */
   capabilities?: ModelCapabilities;
   now?: number;
@@ -69,7 +71,11 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   if (!input.hasApiKey && d.provider !== "ollama") {
     problems.push({ code: "no_api_key", severity: "error", text: `No API key for ${d.provider}.`, fix: "Settings → Provider: add the key." });
   }
-  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === "failed");
+  if (!d.model.trim()) {
+    problems.push({ code: "no_model", severity: "error", text: `No model is selected for ${d.provider}.`, fix: "Settings → Models: choose a model." });
+  }
+  // A disabled plugin is not used, so its failed load is not a problem (PR746-N4).
+  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === "failed" && plugin.enabled !== false);
   for (const plugin of failedPlugins) {
     problems.push({
       code: "plugin_failed",
@@ -78,12 +84,41 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
       fix: `Open ${input.pluginsFolder}/${plugin.name} and fix its plugin.json, or disable it in Settings → Plugins.`,
     });
   }
+  // A partial plugin loaded, but something was skipped (usually skills): say so
+  // up front with the count and the first reason, not only in the folded section.
+  // A disabled plugin is not used, so what it skipped is not a problem (PR745-N8).
+  for (const plugin of input.plugins.filter((plugin) => plugin.auditStatus === "partial" && plugin.enabled !== false)) {
+    const skillReports = plugin.skillReports ?? [];
+    const reports = plugin.reports ?? [];
+    // An MCP-only partial plugin has no skill report: name its own first reason (PR745-N3).
+    const reasons = skillReports.length > 0 ? skillReports : [...reports.filter((report) => report.severity === "error"), ...reports];
+    const reason = reasons[0]?.message ?? "part of it did not load";
+    const skipped = skillReports.length === 1 ? "1 skill" : `${skillReports.length} skills`;
+    problems.push({
+      code: skillReports.length > 0 ? "skills_skipped" : "plugin_partial",
+      severity: "warn",
+      text:
+        skillReports.length > 0
+          ? `Agent plugin "${plugin.name}" skipped ${skipped}: ${reason}`
+          : `Agent plugin "${plugin.name}" is only partially loaded: ${reason}`,
+      fix: `Open ${input.pluginsFolder}/${plugin.name} and fix the skipped part, or disable it in Settings → Plugins.`,
+    });
+  }
   for (const server of d.resources.mcpServers.filter((entry) => entry.status === "error")) {
     problems.push({
       code: "mcp_error",
       severity: "warn",
       text: `MCP server "${server.serverName}" fails: ${server.error ?? "unknown error"}.`,
       fix: server.authType === "oauth" ? "Settings → MCP: sign in again." : "Settings → MCP: check the URL and the key, then Test.",
+    });
+  }
+  // An enabled server that connects but exposes no tools is not "ok" (OWN-8).
+  for (const server of d.resources.mcpServers.filter((entry) => entry.status === "ok" && entry.toolCount === 0)) {
+    problems.push({
+      code: "mcp_no_tools",
+      severity: "warn",
+      text: `MCP server "${server.serverName}" is connected but exposes no tools.`,
+      fix: "Settings → MCP: Test connection; check its auth and URL.",
     });
   }
   if (d.state.lastError) {
@@ -111,49 +146,55 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     }
   }
 
-  const status: DoctorReport["status"] = problems.some((problem) => problem.severity === "error")
-    ? "error"
-    : problems.length > 0
-      ? "warn"
-      : "ok";
+  let status: DoctorReport["status"] = "ok";
+  if (problems.some((problem) => problem.severity === "error")) status = "error";
+  else if (problems.length > 0) status = "warn";
 
-  const model = d.modelOverride ? `${d.model} (next message only)` : d.model;
+  const priceUnknown = input.priceUnknown ?? Boolean(input.capabilities && !input.capabilities.price);
+  const subagentCost = input.subagentCostUsd > 0 ? ` (subagents ${formatUsd(input.subagentCostUsd)})` : "";
+  const costText = priceUnknown ? "unknown" : formatUsd(input.sessionCostUsd) + subagentCost;
   const essentials: Array<[string, string]> = [
-    ["Model", `${d.provider} · ${model}`],
+    ["Model", `${d.provider} · ${d.model}`],
     ["Mode", d.approval.perToolOverrides > 0 ? `${d.mode} · ${d.approval.perToolOverrides} per-tool rows` : d.mode],
     // The active level, clamped to what the model supports (was in `/status`, U5 #4).
     ["Thinking", d.thinkingLevel],
     ["Context", d.state.contextPercent === null ? "unknown" : `${d.state.contextPercent}%`],
-    ["Cost", formatUsd(input.sessionCostUsd) + (input.subagentCostUsd > 0 ? ` (subagents ${formatUsd(input.subagentCostUsd)})` : "")],
+    ["Cost", costText],
   ];
 
   const overridden = input.plugins
     .filter((plugin) => plugin.enabled && !plugin.builtin)
     .flatMap((plugin) => plugin.skills.map((skill) => ({ plugin: plugin.name, skill: skill.name })))
     .filter((entry) => input.builtinSkillNames.includes(entry.skill));
+  const leftoverNotes = input.plugins.filter((plugin) => plugin.builtin).flatMap((plugin) => plugin.reports.map((report) => `ℹ️ ${report.message}`));
   const notes = [
     // A leftover vault folder the builtins row ignores (#498).
-    ...input.plugins.filter((plugin) => plugin.builtin).flatMap((plugin) => plugin.reports.map((report) => `ℹ️ ${report.message}`)),
+    ...leftoverNotes,
     ...overridden.map((entry) => `ℹ️ The vault skill "${entry.skill}" (plugin ${entry.plugin}) overrides the built-in one.`),
-    ...(input.deprecations ?? []).map((entry) => {
-      const use = entry.replacement ? " Use " + entry.replacement + "." : "";
-      return `ℹ️ Deprecated, removed in ${entry.removeIn}: ${entry.what}.${use}`;
-    }),
+    // The leftover report already names the folder: do not repeat it as a deprecation line (OWN-9).
+    ...(input.deprecations ?? [])
+      .filter((entry) => !(leftoverNotes.length > 0 && entry.id === "plugins-legacy-builtins-folder"))
+      .map((entry) => {
+        const use = entry.replacement ? " Use " + entry.replacement + "." : "";
+        return `ℹ️ Deprecated, removed in ${entry.removeIn}: ${entry.what}.${use}`;
+      }),
   ];
 
   const okPlugins = input.plugins.length - failedPlugins.length;
   const mcp = d.resources.mcpServers;
-  const mcpFailed = mcp.filter((server) => server.status === "error").length;
+  const mcpFailing = (server: (typeof mcp)[number]) =>
+    server.status === "error" || (server.status === "ok" && server.toolCount === 0);
+  const mcpFailed = mcp.filter(mcpFailing).length;
   const sections: DoctorSection[] = [
     {
       title: "Session and cost",
-      summary: `${d.session.messageCount} messages · ${formatUsd(input.sessionCostUsd)} · ${d.state.compactionCount} compactions`,
+      summary: `${d.session.messageCount} messages · ${priceUnknown ? "cost unknown" : formatUsd(input.sessionCostUsd)} · ${d.state.compactionCount} compactions`,
       rows: [
         ["Session", d.session.name ?? d.session.id ?? "(none)"],
         ["File", d.session.path ?? "(none)"],
         ["Tokens", d.state.totalTokens.toLocaleString("en-US")],
-        ["Cost", formatUsd(input.sessionCostUsd)],
-        ["Subagents", formatUsd(input.subagentCostUsd)],
+        ["Cost", priceUnknown ? "unknown" : formatUsd(input.sessionCostUsd)],
+        ["Subagents", priceUnknown ? "unknown" : formatUsd(input.subagentCostUsd)],
         ["Compactions", String(d.state.compactionCount)],
         ["Last error", d.state.lastError ?? "(none)"],
         ["Undo available", d.state.canUndo ? "yes" : "no"],
@@ -253,9 +294,9 @@ export function doctorDiagnosticsSummary(report: DoctorReport, input: DoctorInpu
     problems: report.problems.map((problem) => problem.code),
     counts: {
       plugins: input.plugins.length,
-      pluginsFailed: input.plugins.filter((plugin) => plugin.auditStatus === "failed").length,
+      pluginsFailed: input.plugins.filter((plugin) => plugin.auditStatus === "failed" && plugin.enabled !== false).length,
       mcp: d.resources.mcpServers.length,
-      mcpFailed: d.resources.mcpServers.filter((server) => server.status === "error").length,
+      mcpFailed: d.resources.mcpServers.filter((server) => server.status === "error" || (server.status === "ok" && server.toolCount === 0)).length,
       tools: d.tools.length,
       skills: d.resources.skillCount,
       messages: d.session.messageCount,
