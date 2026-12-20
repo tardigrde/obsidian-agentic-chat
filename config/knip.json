@@ -9,6 +9,7 @@
     "test/**/*.e2e.ts",
     "test/**/*.dogfood.ts",
     "test/**/*.eval.ts",
+    "test/tear/*.{tear.ts,ts}",
     "config/**/*.{mjs,mts,ts}"
   ],
   "project": [

@@ -40,6 +40,7 @@ npm run verify -- sabotage --only <id,id>        # one or more entries
 npm run verify -- sabotage --diff origin/main    # the entries whose file this branch changes (CI)
 npm run verify -- sabotage --update-baseline     # keep newly caught entries
 npm run verify -- sabotage --fixes               # only the real past bugs
+npm run verify -- sabotage --shard 2/6           # one sixth (the nightly run uses six jobs)
 ```
 
 ## Acceptance scenarios

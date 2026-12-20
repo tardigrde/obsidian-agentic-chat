@@ -377,7 +377,7 @@ Lanes: ${LANE_NAMES.join(", ")}
   explore [--mode explore|smoke] [--live] [--charter c]
                     Chaos explore in a throwaway vault (smoke: a dry run, the
                     default). Leads, not proof.
-  sabotage [--only id,id] [--diff <base>] [--fixes] [--update-baseline]
+  sabotage [--only id,id] [--diff <base>] [--fixes] [--shard i/n] [--update-baseline]
                     Apply each realistic bug in test/sabotage/*.json and run the
                     unit suite: the catch rate. A bug the baseline caught must stay caught.
                     --fixes: only the real-bug entries (the "fix" field).

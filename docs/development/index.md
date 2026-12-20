@@ -72,6 +72,7 @@ for any change is:
 npm run verify -- plan
 ```
 
+[Tear model tests](./tear.md): any order of events against real code.
 [Verification](./verification.md): the lane reference, real-Obsidian runs, the
 fake-green list, and CI. [Evals](./evals.md): agent evals. [Trust the
 change](./trust.md): witness, agent review, merge protocol. [The 1.x

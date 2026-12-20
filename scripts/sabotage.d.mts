@@ -23,6 +23,7 @@ export function failingTests(report: unknown): string[];
 export function compareBaseline(results: SabotageResult[], baseline: { caught?: string[] } | undefined): { dropped: string[]; newlyCaught: string[] };
 export function selectForPaths<T extends { path: string }>(entries: T[], changedPaths: string[]): T[];
 export function summaryLine(results: SabotageResult[]): string;
+export function selectShard<T>(entries: T[], shard: string | undefined): T[];
 export function selectFixes<T extends { fix?: string }>(entries: T[]): T[];
 export function emptyRelatedSet(report: unknown): boolean;
 export function workerCount(env?: Record<string, string | undefined>): number;

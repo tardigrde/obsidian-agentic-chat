@@ -1,7 +1,7 @@
 export interface ManifestGroup {
   id: string;
   tier: "T1" | "T2" | "T3" | "T4";
-  runner: "vitest" | "wdio" | "eval";
+  runner: "vitest" | "wdio" | "eval" | "tear";
   globs: string[];
   exclude?: string[];
   triggers: string[];
