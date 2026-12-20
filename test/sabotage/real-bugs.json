@@ -419,8 +419,8 @@
     "fix": "1.3.0 group D",
     "bug": "the invalid-base-URL error echoes the raw URL, writing its password into the stored session message",
     "path": "src/llm/openai-compatible-request.ts",
-    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,",
-    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings \u2192 Models \u2192 Base URL.`,"
+    "old": "      `Base URL \"${noticeSafeUrl(model.baseUrl)}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,",
+    "new": "      `Base URL \"${model.baseUrl}\" is not a valid http(s) URL. Fix it in Settings → Models → Base URL.`,"
   },
   {
     "id": "RESPONSES-billed-cost-after-error-event",
@@ -1597,7 +1597,7 @@
     "claim": "NONE",
     "bug": "The MCP tool row does not say when a sibling's legacy Deny/Ask applies to the family (A11-M5).",
     "path": "src/settings-mcp-state.ts",
-    "old": "  return owner && owner !== localName ? `${base} \u00b7 legacy ${effective} from ${owner} applies to this family` : base;\n",
+    "old": "  return owner && owner !== localName ? `${base} · legacy ${effective} from ${owner} applies to this family` : base;\n",
     "new": "  return base;\n",
     "fix": "G8c follow-up review (A11-M5)"
   },
@@ -1759,7 +1759,7 @@
     "claim": "NONE",
     "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" \u00b7 see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
     "fix": "148c0553 (F1, #724)"
   },
@@ -1811,7 +1811,7 @@
   {
     "id": "APPROVAL-folder-delete-count",
     "claim": "NONE",
-    "bug": "A folder delete approval card shows +0 \u22120 with no item count or recursive flag (A02-M2).",
+    "bug": "A folder delete approval card shows +0 −0 with no item count or recursive flag (A02-M2).",
     "path": "src/ui/approval-card.ts",
     "old": "      if (deleteScope?.kind === \"folder\") {\n",
     "new": "      if (deleteScope?.kind === \"folder\" && false) {\n",
@@ -1823,7 +1823,7 @@
     "bug": "A non-preview approval card cuts its JSON arguments at 2,000 characters, hiding later arguments (A02-M8).",
     "path": "src/ui/approval-card.ts",
     "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
-    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n\u2026` : text;\n",
+    "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
     "fix": "b3e59b52 (A02-M8)"
   },
   {
@@ -2923,5 +2923,167 @@
     "path": "src/settings-mcp-section.ts",
     "old": "              await this.host.save();\n            });\n          text.inputEl.addEventListener",
     "new": "              await this.host.save();\n              this.host.redraw();\n            });\n          text.inputEl.addEventListener"
+  },
+  {
+    "id": "P2-own7-token-problem",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a header/bearer 401 with resource_metadata turns the Test button into an OAuth flow instead of reporting a token problem (OWN-7).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "    (server.authType === \"none\" && hasPendingOAuth);",
+    "new": "    hasPendingOAuth;"
+  },
+  {
+    "id": "P2-own7-clear-challenge",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "changing the MCP auth type keeps the old pending OAuth challenge (OWN-7).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  server.pendingOAuthChallenge = undefined;\n  server.pendingOAuthResourceUrl = undefined;\n}",
+    "new": "  if (authType === \"header\") server.pendingOAuthChallenge = undefined;\n  server.pendingOAuthResourceUrl = undefined;\n}"
+  },
+  {
+    "id": "P2-own8-no-tools",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor says All OK for an enabled MCP server with no tools (OWN-8).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  for (const server of d.resources.mcpServers.filter((entry) => entry.status === \"ok\" && entry.toolCount === 0)) {",
+    "new": "  for (const server of d.resources.mcpServers.filter((entry) => false && entry.status === \"ok\" && entry.toolCount === 0)) {"
+  },
+  {
+    "id": "P2-own9-duplicate-note",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor shows two info lines for the same leftover builtins folder (OWN-9).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "      .filter((entry) => !(leftoverNotes.length > 0 && entry.id === \"plugins-legacy-builtins-folder\"))",
+    "new": "      .filter(() => true)"
+  },
+  {
+    "id": "P2-pr746n4-disabled-failed",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "/doctor warns about a disabled failed plugin (PR746-N4).",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === \"failed\" && plugin.enabled !== false);",
+    "new": "  const failedPlugins = input.plugins.filter((plugin) => plugin.auditStatus === \"failed\");"
+  },
+  {
+    "id": "P2-pr746n3-retype-commit",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a secret field redraws from an old save after the user retyped (PR746-N3).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "        void saving.then(() => {\n          if (version === committing && !set) options.onCommit?.();\n        }, () => undefined);",
+    "new": "        void saving.then(() => {\n          options.onCommit?.();\n        }, () => undefined);"
+  },
+  {
+    "id": "P2-pr746n7-auth-header-commit",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the MCP Auth header name field redraws on every blur even when unchanged (PR746-N7).",
+    "path": "src/settings-mcp-section.ts",
+    "old": "          text.inputEl.addEventListener(\"change\", () => commit.onBlur()); // per keystroke it drops focus (A11-M17); blur commits once (PR746-N7)",
+    "new": "          text.inputEl.addEventListener(\"change\", () => this.host.redraw());"
+  },
+  {
+    "id": "P2-ch140-4-input-save",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a number setting typed then closed without blur is not saved (CH-140-4).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "      text.inputEl.addEventListener(\"input\", () => apply(false));",
+    "new": "      text.inputEl.addEventListener(\"input\", () => undefined);"
+  },
+  {
+    "id": "P2-a09m29-stale-secret",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a secret field stays stale after a successful set (A09-M29).",
+    "path": "src/settings-definition-kit.ts",
+    "old": "          if (current === version) syncStoredState();",
+    "new": "          if (current === -1) syncStoredState();"
+  },
+  {
+    "id": "P2-a11m28-refresh-throw",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a thrown proactive OAuth refresh kills the request instead of using the still-valid token (A11-M28).",
+    "path": "src/mcp/client.ts",
+    "old": "        } catch {\n          // A failed proactive refresh keeps the still-valid token (A11-M28).\n        }",
+    "new": "        } catch (error) {\n          throw error;\n        }"
+  },
+  {
+    "id": "P2-a11m29-discovery-status",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "OAuth protected-resource discovery hides non-2xx HTTP statuses (A11-M29).",
+    "path": "src/mcp/oauth/discovery.ts",
+    "old": "    errors.push(`${url} -> HTTP ${response.status}`);\n  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";",
+    "new": "  }\n  const detail = errors.length > 0 ? ` (${errors.join(\"; \")})` : \"\";"
+  },
+  {
+    "id": "P2-a11m38-callback-error",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "an OAuth error callback page says sign-in failed without saying it did not complete (A11-M38).",
+    "path": "src/mcp/oauth/callback-receivers.ts",
+    "old": "    if (callback.error) message = `Agentic Chat authentication failed: sign-in did not complete (${escapeHtml(callback.error)}${detail}). You can close this window.`;",
+    "new": "    if (callback.error) message = `Agentic Chat authentication failed: ${escapeHtml(callback.error)}${detail}. You can close this window.`;"
+  },
+  {
+    "id": "P2-a09m27-proxy-label",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "a shared proxy failure is labelled MCP on non-MCP paths (A09-M27).",
+    "path": "src/mcp/fetcher.ts",
+    "old": "    return { status: 0, text: `Proxy request failed: ${errorMessage(error)}`, headers: {} };",
+    "new": "    return { status: 0, text: `MCP proxy request failed: ${errorMessage(error)}`, headers: {} };"
+  },
+  {
+    "id": "P2-a12m17-header-validate",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the observability auth header name accepts invalid header names (A12-M17).",
+    "path": "src/settings-spec.ts",
+    "old": "    authHeaderName: { kind: \"text\", default: \"\", validate: validateHttpHeaderName, onInvalid: \"keep\" },",
+    "new": "    authHeaderName: { kind: \"text\", default: \"\" },"
+  },
+  {
+    "id": "P2-a09m30-searxng-validate",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the SearXNG URL field accepts a scheme-less host (A09-M30).",
+    "path": "src/settings-spec.ts",
+    "old": "    searxngUrl: { kind: \"text\", default: \"\", validate: validateHttpEndpoint, onInvalid: \"keep\" },",
+    "new": "    searxngUrl: { kind: \"text\", default: \"\" },"
+  },
+  {
+    "id": "P2-a12m29-expired-oauth",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "an expired OAuth token with a refresh token reads as not authenticated (A12-M29).",
+    "path": "src/settings-mcp-state.ts",
+    "old": "  return server.oauth.accessToken && server.oauth.refreshToken ? \"OAuth token expired, will refresh\" : \"OAuth not authenticated\";",
+    "new": "  return \"OAuth not authenticated\";"
+  },
+  {
+    "id": "P2-a12m31-deprecation",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "the retired mcp.servers key never records its deprecation for /doctor (A12-M31).",
+    "path": "src/settings-schema.ts",
+    "old": "  {\n    path: \"mcp.servers\",\n    deprecate: retiredKey,",
+    "new": "  {\n    path: \"mcp.servers\","
+  },
+  {
+    "id": "P2-a11m37-open-folder",
+    "claim": "NONE",
+    "fix": "ba9322b3 (#751)",
+    "bug": "Open folder says a present dot-folder package no longer exists (A11-M37).",
+    "path": "src/settings-tab-plugins.ts",
+    "old": "    const exists = await host.app.vault.adapter.exists(path).catch(() => false);",
+    "new": "    const exists = false;"
   }
 ]
