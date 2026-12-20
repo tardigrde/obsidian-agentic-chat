@@ -381,33 +381,22 @@ export function secretInputDef(options: {
       text.inputEl.type = "password";
       // A stored secret must not look like an empty field. The dots are a
       // placeholder only: the value never enters the input.
+      const commit = guardedFieldCommit({
+        save: async (value) => {
+          const trimmed = value.trim();
+          if (!trimmed) return;
+          await options.onSet(trimmed);
+          syncStoredState();
+        },
+        onCommit: () => options.onCommit?.(),
+      });
       text
         .setPlaceholder(options.hasValue() ? "••••••••" : options.placeholder)
         .setValue("")
-        .onChange(async (value) => {
-          const trimmed = value.trim();
-          if (!trimmed) return;
-          // Marked before the save: a blur during the save still commits, after it ends.
-          const current = ++version;
-          set = true;
-          saving = options.onSet(trimmed);
-          await saving;
-          if (current === version) syncStoredState();
-        });
+        .onChange((value) => (value.trim() ? commit.onChange(value) : Promise.resolve()));
       // Each keystroke saves, so closing the settings keeps the value; a redraw
       // per keystroke would drop the focus, so it waits for blur or Enter.
-      let set = false;
-      let version = 0;
-      let saving: Promise<void> = Promise.resolve();
-      text.inputEl.addEventListener("change", () => {
-        if (!set) return;
-        set = false;
-        const committing = version;
-        // Only the latest save commits, and only if the user has not retyped since (PR746-N3).
-        void saving.then(() => {
-          if (version === committing && !set) options.onCommit?.();
-        }, () => undefined);
-      });
+      text.inputEl.addEventListener("change", () => commit.onBlur());
     });
     setting.addButton((button) => {
       forgetButton = button;
@@ -417,6 +406,7 @@ export function secretInputDef(options: {
         .onClick(async () => {
           button.setDisabled(true);
           await options.onForget();
+          syncStoredState();
           redraw();
         });
     });

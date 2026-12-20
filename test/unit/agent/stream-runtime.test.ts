@@ -8,7 +8,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, type AgenticChatSettings } from "../../../src/settings-schema";
+import { DEFAULT_SETTINGS, DEFAULT_TEMPERATURE, NO_API_KEY_PLACEHOLDER, type AgenticChatSettings } from "../../../src/settings-schema";
 import { buildModel, type AgentModel } from "../../../src/llm/models";
 import { AgentStreamRuntime, type StreamSimpleFn } from "../../../src/agent/stream-runtime";
 import type { WebFetcher, WebHttpRequest } from "../../../src/tools/web-fetch";
@@ -320,6 +320,21 @@ describe("AgentStreamRuntime", () => {
         "X-Extra": "1",
       },
     });
+  });
+
+  it("removes the Authorization header when the provider key is the no-key placeholder", () => {
+    const calls: CapturedCall[] = [];
+    const streamSimpleFn: StreamSimpleFn = (model, context, options) => {
+      calls.push({ model, context, options });
+      return stream();
+    };
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+
+    void runtime.buildStreamFn()(openAICompatibleModel(), normalizeContext({ messages: [] }), {
+      apiKey: NO_API_KEY_PLACEHOLDER,
+    });
+
+    expect(calls[0].options?.headers).toMatchObject({ authorization: null });
   });
 
   it("omits maxTokens so the provider decides output length", () => {

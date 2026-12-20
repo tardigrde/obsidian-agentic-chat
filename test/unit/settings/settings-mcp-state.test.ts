@@ -104,8 +104,26 @@ describe("MCP settings state helpers", () => {
     const server = createMcpServerSettings({ id: "docs", url: "https://mcp.example.com/mcp", authType: "oauth" });
     server.oauth.accessToken = "expired-access";
     server.oauth.refreshToken = "valid-refresh";
+    server.oauth.tokenEndpoint = "https://auth.example.com/token";
+    server.oauth.clientId = "client-id";
     server.oauth.expiresAt = Date.now() - 60_000;
     expect(formatMcpAuthType(server)).not.toBe("OAuth not authenticated");
+    expect(formatMcpAuthType(server)).toMatch(/expired|refresh/i);
+    expect(mcpTestButtonState(server)).toMatchObject({ needsOAuthSignIn: false, label: "Test connection" });
+  });
+
+  it("an expired OAuth token that cannot refresh needs sign-in, not a refresh", () => {
+    const server = createMcpServerSettings({ id: "docs", url: "https://mcp.example.com/mcp", authType: "oauth" });
+    server.oauth.accessToken = "expired-access";
+    server.oauth.refreshToken = "stale-refresh";
+    server.oauth.expiresAt = Date.now() - 60_000;
+
+    expect(formatMcpAuthType(server)).toBe("OAuth not authenticated");
+    expect(mcpTestButtonState(server)).toMatchObject({ needsOAuthSignIn: true, label: "Authenticate & test" });
+
+    // A refresh needs the endpoint and client id too, not just the token.
+    server.oauth.tokenEndpoint = "https://auth.example.com/token";
+    server.oauth.clientId = "client-id";
     expect(formatMcpAuthType(server)).toMatch(/expired|refresh/i);
     expect(mcpTestButtonState(server)).toMatchObject({ needsOAuthSignIn: false, label: "Test connection" });
   });

@@ -13,6 +13,7 @@ function fakeTextSetting() {
   input.type = "";
   input.value = "";
   let onChange: ((value: string) => unknown) | undefined;
+  let onClick: (() => unknown) | undefined;
   let desc = "";
   let disabled = true;
   const text = {
@@ -36,7 +37,8 @@ function fakeTextSetting() {
       disabled = value;
       return button;
     },
-    onClick() {
+    onClick(callback: () => unknown) {
+      onClick = callback;
       return button;
     },
   };
@@ -74,6 +76,9 @@ function fakeTextSetting() {
     },
     commit() {
       input.dispatchEvent(new Event("change"));
+    },
+    async click() {
+      await onClick?.();
     },
   };
 }
@@ -188,6 +193,33 @@ describe("secret input after a failed save (PR #746 review)", () => {
     await field.type("tok");
     expect(field.desc).toContain("A value is stored");
     expect(field.disabled).toBe(false);
+  });
+
+  it("Forget clears the stored status and disables the button without reopening the tab", async () => {
+    let stored = true;
+    const field = fakeTextSetting();
+    secretInputDef(
+      {
+        name: "Auth value",
+        desc: "Key.",
+        placeholder: "key",
+        hasValue: () => stored,
+        onSet: async () => {
+          stored = true;
+        },
+        onForget: async () => {
+          stored = false;
+        },
+      },
+      vi.fn(),
+    ).render?.(field.setting as never, {} as never);
+    expect(field.desc).toContain("A value is stored");
+    expect(field.disabled).toBe(false);
+
+    await field.click();
+
+    expect(field.desc).toContain("No value is stored yet");
+    expect(field.disabled).toBe(true);
   });
 });
 

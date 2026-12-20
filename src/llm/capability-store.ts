@@ -1,4 +1,5 @@
 import type { DataAdapter } from "obsidian";
+import { NO_API_KEY_PLACEHOLDER } from "../constants";
 import type { WebFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
 import { fnv1a32 } from "../utils/hash";
@@ -174,7 +175,7 @@ type Answer = { source: CapabilitySource; answer: CapabilityAnswer | undefined }
 async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvider, baseUrl: string, modelId: string): Promise<Answer[]> {
   const fetcher = probeEnv.fetcher();
   const key = probeEnv.apiKey(provider);
-  const headers: Record<string, string> = key ? { Authorization: `Bearer ${key}` } : {};
+  const headers: Record<string, string> = key && key !== NO_API_KEY_PLACEHOLDER ? { Authorization: `Bearer ${key}` } : {};
   const getJson = (url: string, body?: object) => requestJson(fetcher, url, headers, body);
   const base = provider === "ollama" ? trimTrailingSlashes(baseUrl).replace(/\/v1$/i, "") : trimTrailingSlashes(baseUrl);
   if (provider === "ollama") {

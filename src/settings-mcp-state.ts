@@ -1,4 +1,4 @@
-import { hasMcpOAuthAccess } from "./mcp/oauth";
+import { hasMcpOAuthAccess, hasRefreshableMcpOAuthToken } from "./mcp/oauth";
 import {
   mcpServerAuthProblem,
   mcpServerEndpointProblem,
@@ -67,7 +67,7 @@ export function formatMcpAuthType(server: McpServerSettings): string {
     return server.authHeaderName && server.authHeaderValue ? `header ${server.authHeaderName}` : "static header incomplete";
   }
   if (hasMcpOAuthAccess(server)) return "OAuth authenticated";
-  return server.oauth.accessToken && server.oauth.refreshToken ? "OAuth token expired, will refresh" : "OAuth not authenticated";
+  return hasRefreshableMcpOAuthToken(server) ? "OAuth token expired, will refresh" : "OAuth not authenticated";
 }
 
 export function mcpEndpointProblem(url: string): string {
@@ -88,7 +88,7 @@ export function mcpAuthProblem(server: McpServerSettings): string {
 
 export function mcpTestButtonState(server: McpServerSettings): McpTestButtonState {
   const hasPendingOAuth = Boolean(server.pendingOAuthChallenge && server.pendingOAuthResourceUrl);
-  const canRefresh = Boolean(server.oauth.accessToken && server.oauth.refreshToken);
+  const canRefresh = hasRefreshableMcpOAuthToken(server);
   const needsOAuthSignIn =
     (server.authType === "oauth" && !hasMcpOAuthAccess(server) && !canRefresh) ||
     (server.authType === "none" && hasPendingOAuth);

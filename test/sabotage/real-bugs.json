@@ -2759,7 +2759,7 @@
     "fix": "A10-M23 (batch 5)",
     "bug": "The vLLM preset says the key may be empty, but the app blocks sending, /model and /doctor with an empty key (A10-M23).",
     "path": "src/settings-schema.ts",
-    "old": "    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? \"no-key\" : undefined;",
+    "old": "    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? NO_API_KEY_PLACEHOLDER : undefined;",
     "new": "    return undefined;"
   },
   {
@@ -2975,8 +2975,8 @@
     "fix": "ba9322b3 (#751)",
     "bug": "a secret field redraws from an old save after the user retyped (PR746-N3).",
     "path": "src/settings-definition-kit.ts",
-    "old": "        void saving.then(() => {\n          if (version === committing && !set) options.onCommit?.();\n        }, () => undefined);",
-    "new": "        void saving.then(() => {\n          options.onCommit?.();\n        }, () => undefined);"
+    "old": "      void saving.then(() => {\n        if (version === committing && !dirty) options.onCommit();\n      }, () => undefined);",
+    "new": "      void saving.then(() => {\n        options.onCommit();\n      }, () => undefined);"
   },
   {
     "id": "P2-pr746n7-auth-header-commit",
@@ -3002,8 +3002,8 @@
     "fix": "ba9322b3 (#751)",
     "bug": "a secret field stays stale after a successful set (A09-M29).",
     "path": "src/settings-definition-kit.ts",
-    "old": "          if (current === version) syncStoredState();",
-    "new": "          if (current === -1) syncStoredState();"
+    "old": "          await options.onSet(trimmed);\n          syncStoredState();\n",
+    "new": "          await options.onSet(trimmed);\n"
   },
   {
     "id": "P2-a11m28-refresh-throw",
@@ -3065,7 +3065,7 @@
     "fix": "ba9322b3 (#751)",
     "bug": "an expired OAuth token with a refresh token reads as not authenticated (A12-M29).",
     "path": "src/settings-mcp-state.ts",
-    "old": "  return server.oauth.accessToken && server.oauth.refreshToken ? \"OAuth token expired, will refresh\" : \"OAuth not authenticated\";",
+    "old": "  return hasRefreshableMcpOAuthToken(server) ? \"OAuth token expired, will refresh\" : \"OAuth not authenticated\";",
     "new": "  return \"OAuth not authenticated\";"
   },
   {
@@ -4093,5 +4093,59 @@
     "path": "src/ui/drag-drop.ts",
     "old": "  return data\n    .split(/[\\r\\n]+/)\n    .map((line) => parseDroppedLine(line, vaultName))\n    .filter((path): path is string => path !== null);",
     "new": "  const first = parseDroppedVaultPath(data, vaultName);\n  return first ? [first] : [];"
+  },
+  {
+    "id": "RW8-mobile-proxy-fetcher",
+    "claim": "NONE",
+    "fix": "v1.4.2 (RW-8)",
+    "bug": "On a phone, a proxy URL makes every MCP request fail with status 0 (no Node networking).",
+    "path": "src/mcp/fetcher.ts",
+    "old": "fallback: WebFetcher = createObsidianFetcher(),\n): WebFetcher {\n  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);\n  if (Platform.isMobile || !proxyUrl) return fallback;",
+    "new": "fallback: WebFetcher = createObsidianFetcher(),\n): WebFetcher {\n  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);\n  if (!proxyUrl) return fallback;"
+  },
+  {
+    "id": "RW15-no-key-bearer-header",
+    "claim": "NONE",
+    "fix": "v1.4.2 (RW-15)",
+    "bug": "A local server without a key gets \"Authorization: Bearer no-key\".",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "          ...(options?.apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),\n",
+    "new": ""
+  },
+  {
+    "id": "SET-forget-status-stale",
+    "claim": "NONE",
+    "fix": "v1.4.2 (Forget status)",
+    "bug": "After Forget, the field still says a value is stored.",
+    "path": "src/settings-definition-kit.ts",
+    "old": "          await options.onForget();\n          syncStoredState();\n",
+    "new": "          await options.onForget();\n"
+  },
+  {
+    "id": "MCP-refreshable-needs-endpoint",
+    "claim": "NONE",
+    "fix": "v1.4.2 (MCP helpers)",
+    "bug": "A token with a refresh token but no token endpoint or client id reads as refreshable, so sign-in is not offered.",
+    "path": "src/mcp/oauth.ts",
+    "old": "return Boolean(server.oauth.refreshToken && server.oauth.tokenEndpoint && server.oauth.clientId);",
+    "new": "return Boolean(server.oauth.refreshToken);"
+  },
+  {
+    "id": "SESS-usage-rebuilds-context",
+    "claim": "NONE",
+    "fix": "v1.4.2 (getSessionUsage)",
+    "bug": "getSessionUsage walks every session entry on each call.",
+    "path": "src/agent/agent-service.ts",
+    "old": "carriedUsage: this.sessionManager.rewoundUsage(),",
+    "new": "carriedUsage: this.sessionManager.buildSessionContext().carriedUsage,"
+  },
+  {
+    "id": "SUB-child-write-preview-kept",
+    "claim": "NONE",
+    "fix": "v1.4.2 (child previews)",
+    "bug": "A child write preview that never runs stays in the shared store.",
+    "path": "src/tools/subagent-tool.ts",
+    "old": "    if (event.type === \"tool_execution_end\") discardPrecheckForCall(child.state.tools, event.toolName, event.toolCallId);\n",
+    "new": ""
   }
 ]

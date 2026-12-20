@@ -7,6 +7,7 @@ import {
   DEFAULT_MCP_OAUTH_REDIRECT_URI,
   forgetMcpOAuthTokens,
   hasMcpOAuthAccess,
+  hasRefreshableMcpOAuthToken,
   MCP_OAUTH_OBSIDIAN_REDIRECT_URI,
   type McpOAuthProgressEvent,
 } from "./mcp/oauth";
@@ -355,9 +356,8 @@ export class McpSettingsSection {
             const switchBtn = banner.createEl("button", { text: "Switch to OAuth", cls: "mod-cta" });
             switchBtn.addEventListener("click", () => {
               void (async () => {
-                server.authType = "oauth";
-                server.pendingOAuthChallenge = undefined;
-                server.pendingOAuthResourceUrl = undefined;
+                // The switch consumes the OAuth challenge, so the banner does not come back.
+                applyMcpAuthType(server, "oauth");
                 this.syncMcpServerToState(server);
                 await this.host.save();
                 this.host.redraw();
@@ -585,7 +585,7 @@ export class McpSettingsSection {
   }
 
   private mcpOAuthDefinitions(server: McpServerSettings): SettingDefinitionItem[] {
-    const authenticated = hasMcpOAuthAccess(server); const refreshable = Boolean(server.oauth.accessToken && server.oauth.refreshToken);
+    const authenticated = hasMcpOAuthAccess(server); const refreshable = hasRefreshableMcpOAuthToken(server);
     const scopePart = server.oauth.scope ? ` with scopes: ${server.oauth.scope}` : "";
     let statusDesc = "Not authenticated. Use the Authenticate & test button in this server's header.";
     if (refreshable) statusDesc = `Token expired${scopePart}; it refreshes before the next request.`;
@@ -597,7 +597,7 @@ export class McpSettingsSection {
           .addButton((button) =>
             button
               .setButtonText("Forget token")
-              .setDisabled(!server.oauth.accessToken && !server.oauth.refreshToken)
+              .setDisabled(!server.oauth.accessToken && !hasRefreshableMcpOAuthToken(server))
               .onClick(async () => {
                 forgetMcpOAuthTokens(server);
                 server.knownTools = [];
