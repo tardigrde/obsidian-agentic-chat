@@ -457,11 +457,10 @@ export class McpHttpClient {
         await this.markOAuthResourceChallenge(auth);
         return;
       }
-      await this.recordOAuthResourceChallenge(auth);
-      throw new McpError(
-        "auth",
-        `MCP ${this.server.name} rejected the ${this.server.authType === "bearer" ? "bearer token" : "auth header"} (HTTP 401). Check the token, or switch to OAuth from the banner.`,
-      );
+      const challenged = await this.recordOAuthResourceChallenge(auth);
+      const token = this.server.authType === "bearer" ? "bearer token" : "auth header";
+      const next = challenged ? ", or switch to OAuth from the banner." : ". Check the token in Settings → MCP.";
+      throw new McpError("auth", `MCP ${this.server.name} rejected the ${token} (HTTP 401). Check the token${next}`);
     }
     // A 401 with no challenge header: the server may still use OAuth and publish
     // its metadata at the well-known URL. Only a server with no credentials set is

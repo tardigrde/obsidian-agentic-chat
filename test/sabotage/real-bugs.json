@@ -3184,5 +3184,14 @@
     "path": "src/ui/install-plugin-modal.ts",
     "old": "  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));",
     "new": "  const important: string[] = [];"
+  },
+  {
+    "id": "P2-401-banner-only-when-challenged",
+    "claim": "NONE",
+    "fix": "review fix (#751)",
+    "bug": "a header or bearer 401 with unusable resource_metadata promises an OAuth banner that was never recorded.",
+    "path": "src/mcp/client.ts",
+    "old": "      const next = challenged ? \", or switch to OAuth from the banner.\" : \". Check the token in Settings → MCP.\";",
+    "new": "      const next = \", or switch to OAuth from the banner.\";"
   }
 ]

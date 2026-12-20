@@ -1192,6 +1192,24 @@ describe("McpHttpClient OAuth detection without a challenge header (U7 #11)", ()
       expect(target.pendingOAuthResourceUrl).toBe("https://auth.example.com/.well-known/oauth-protected-resource");
     }
   });
+
+  it("a header/bearer 401 with unusable resource_metadata does not promise an OAuth banner", async () => {
+    const target = server({ authType: "bearer", authHeaderName: "", authHeaderValue: "token" });
+    const client = new McpHttpClient({
+      server: target,
+      fetcher: queuedFetcher([{ status: 401, text: "", headers: { "www-authenticate": 'Bearer resource_metadata="http://auth.example.com/meta"' } }]),
+    });
+    let error: Error | undefined;
+    try {
+      await client.listTools();
+    } catch (caught) {
+      error = caught as Error;
+    }
+    expect(error).toBeInstanceOf(Error);
+    expect(error?.message).toMatch(/rejected the bearer token \(HTTP 401\)/);
+    expect(error?.message).not.toMatch(/banner/i);
+    expect(target.pendingOAuthResourceUrl).toBeUndefined();
+  });
 });
 
 describe("A11-M28 proactive refresh fallback", () => {
