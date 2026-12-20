@@ -1759,7 +1759,7 @@
     "claim": "NONE",
     "bug": "A benign import warning is shown as the long error toast instead of the success notice that points at the plugin reports (#724).",
     "path": "src/ui/install-plugin-modal.ts",
-    "old": "  if (result.warnings.some((warning) => warning.endsWith(\"Skill skipped.\"))) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
+    "old": "  const important = result.warnings.filter((warning) => /skipped|unsupported|dropped|cannot/i.test(warning));\n  if (important.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${important.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(`${summary}${result.warnings.length > 0 ? \" · see Settings > Advanced > Agent plugins for reports\" : \"\"}`, 6000);\n",
     "new": "  if (result.warnings.length > 0) {\n    showErrorNotice(`${summary}\\n\\n${result.warnings.join(\"\\n\")}`);\n    return;\n  }\n  showNotice(summary, 6000);\n",
     "fix": "148c0553 (F1, #724)"
   },
@@ -2858,8 +2858,8 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "a part-typed #-named note mention attaches a wrong heading path (PR745-N6).",
     "path": "src/ui/autocomplete.ts",
-    "old": "    if (name.startsWith(lowered)) return { suffix: \"\", rest: \"\" };",
-    "new": "    if (false && name.startsWith(lowered)) return { suffix: \"\", rest: \"\" };"
+    "old": "    if (loweredName.startsWith(lowered)) return { suffix: \"\", rest: \"\" };",
+    "new": "    if (false && loweredName.startsWith(lowered)) return { suffix: \"\", rest: \"\" };"
   },
   {
     "id": "MENTION-block-ref-prose",
@@ -2876,8 +2876,8 @@
     "fix": "rc.1 follow-up of #745",
     "bug": "an NFD-typed #-named note misses the literal name match (PR745-N2).",
     "path": "src/ui/autocomplete.ts",
-    "old": "    const after = typed.slice(name.length);",
-    "new": "    const after = query.slice(name.length);"
+    "old": "      const after = sliceAfterLowerPrefix(typed, loweredName);",
+    "new": "      const after = query.slice(loweredName.length);"
   },
   {
     "id": "DOCTOR-disabled-partial",
