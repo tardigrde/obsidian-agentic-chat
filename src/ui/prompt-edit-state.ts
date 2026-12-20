@@ -20,6 +20,11 @@ export class PromptEditState {
     return this.activeIndex;
   }
 
+  /** The composer text from before the edit, which Esc restores. */
+  get draft(): string {
+    return this.draftBeforeEdit ?? "";
+  }
+
   get isEditing(): boolean {
     return this.activeIndex !== null;
   }

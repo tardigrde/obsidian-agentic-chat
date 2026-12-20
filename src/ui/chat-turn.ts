@@ -16,6 +16,7 @@ import type { TranscriptView } from "./transcript-view";
 import { autoGrow } from "./chat-layout";
 import { retryLastTurn } from "./retry-turn";
 import { unsentImageChips } from "./unsent-image-chips";
+import { turnImages } from "./edit-attachments";
 
 /** True for empty text or only bare @ mention tokens (CH-140-2). */
 function isBareMention(text: string): boolean {
@@ -28,6 +29,7 @@ export interface ChatTurnComposerPort {
   pushHistory(text: string): void;
   clearQueuedPrompt(): void;
   endEditing(restoreDraft: boolean): void;
+  snapshotEdit?(): (() => void) | null;
   readonly editAttachments?: ContextAttachment[];
   /** Restore text through the composer (chrome sync, caret, autogrow), never by writing the field directly (#579). */
   setComposerValueQuiet(value: string): void;
@@ -133,23 +135,24 @@ export class ChatTurn {
     }
 
     const editIndex = composer.editIndex, editAttachments = editIndex !== null ? composer.editAttachments : undefined;
+    const resumeEdit = editIndex !== null ? composer.snapshotEdit?.() ?? null : null;
     composer.endEditing(false);
 
     composer.pushHistory(text);
-    await this.deliver(text, editIndex, editAttachments);
+    await this.deliver(text, editIndex, editAttachments, resumeEdit);
   }
 
   /**
    * The one place that decides what composer text is: a standing instruction, a
    * slash command, or a prompt. A typed send and a queued send both end here.
    */
-  private async deliver(text: string, editIndex: number | null, editAttachments?: ContextAttachment[]): Promise<void> {
+  private async deliver(text: string, editIndex: number | null, editAttachments?: ContextAttachment[], resumeEdit?: (() => void) | null): Promise<void> {
     if (isBareMention(text)) return;
     const input = this.deps.inputEl();
     input.value = "";
     autoGrow(input);
     // An edit rewrites a sent turn: its text is a prompt, even when it starts with "/" or "#".
-    if (editIndex !== null) { await this.editAndResend(editIndex, text, this.deps.activeTab(), editAttachments); return; }
+    if (editIndex !== null) { await this.editAndResend(editIndex, text, this.deps.activeTab(), editAttachments, resumeEdit); return; }
     if (text === "#") {
       this.deps.renderErrorMessage("Add instruction text after #.");
       return;
@@ -200,47 +203,37 @@ export class ChatTurn {
     }
   }
 
-  /** Rewind to `index`, drop that turn and everything after, then send the edit. */
-  async editAndResend(index: number, text: string, boundTab?: ChatTab, editAttachments?: ContextAttachment[]): Promise<void> {
-    const tab = boundTab ?? this.deps.activeTab(), service = tab.service;
-    // A send that cannot start (no key, spend cap) must leave the conversation as it is:
-    // the rewind below is the one step that cannot be undone.
-    let blocked: string | undefined;
-    try {
-      blocked = service.promptBlockReason();
-    } catch (error) {
-      // No live agent to ask (a swap is under way): refuse like a blocked send, keep the text.
-      blocked = errorMessage(error);
-    }
+  /** Send the edit in place of the turn at `index` and everything after it. */
+  async editAndResend(index: number, text: string, boundTab?: ChatTab, editAttachments?: ContextAttachment[], resumeEdit?: (() => void) | null): Promise<void> {
+    const tab = boundTab ?? this.deps.activeTab();
+    const rewind = { index, done: false };
+    // Chips staged for the next message are not part of the rewritten turn: they stay staged.
+    await this.dispatchPrompt(text, "send", { withChips: false, tab, attachments: editAttachments, rewind });
+    // Nothing was rewound, so the returned text must still replace that turn (A01-M6a).
+    if (!rewind.done && this.deps.isLiveTab(tab)) resumeEdit?.();
+  }
+
+  /**
+   * The step of a resend that cannot be undone, so it runs after everything that can
+   * still stop the send (A01-M6b). Resolves with the rewound session token.
+   */
+  private async rewindForResend(tab: ChatTab, preparedToken: number, rewind?: { index: number; done: boolean }): Promise<number | null> {
+    if (!rewind) return preparedToken;
+    const service = tab.service;
+    const blocked = service.promptBlockReason();
     if (blocked) {
       this.deps.renderErrorMessage(blocked);
-      this.restoreUnsentText(this.deps.activeTab(), text);
-      return;
+      return null;
     }
-    // Hold the guard over the rewind: a second submit during it must not reach the service first.
-    // The send below takes the guard over; this only clears it if the send never started.
-    const prep = this.prepOf(this.deps.state());
-    const hold = Symbol("edit");
-    prep.owner = hold;
-    try {
-      try {
-        const nextToken = await service.truncateMessages(index);
-        // A tab switch or session change during the rewind must not send the edit into another conversation (A01-M6c).
-        if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {
-          service.reportSessionChanged(); this.deps.showServiceError(); this.restoreUnsentText(tab, text); return;
-        }
-        if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());
-      } catch (error) {
-        // A failed session rewrite or re-render must not silently swallow the edit.
-        this.deps.renderErrorMessage(errorMessage(error));
-        this.restoreUnsentText(tab, text);
-        return;
-      }
-      // Chips staged for the next message are not part of the rewritten turn: they stay staged.
-      await this.dispatchPrompt(text, "send", { withChips: false, tab, attachments: editAttachments });
-    } finally {
-      if (prep.owner === hold) prep.owner = null;
+    const nextToken = await service.truncateMessages(rewind.index);
+    // A tab switch or session change during the rewind must not send the edit into another conversation (A01-M6c).
+    if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {
+      service.reportSessionChanged(); this.deps.showServiceError(); return null;
     }
+    if (this.deps.isLiveTab(tab)) this.deps.renderTranscript(service.getMessages());
+    this.deps.clearEmptyState();
+    rewind.done = true;
+    return nextToken;
   }
 
   /**
@@ -252,6 +245,7 @@ export class ChatTurn {
     tab: ChatTab,
     staged: StagedPromptContext,
     text: string,
+    keepMessages?: number,
   ): Promise<{ prompt: string; images: ImageContent[]; sessionToken: number; unsent: string[] } | null> {
     const service = tab.service;
     const app = this.deps.app;
@@ -278,16 +272,19 @@ export class ChatTurn {
       attachments: staged.attachments,
       activeNotePath: staged.autoPath,
       isPathIgnored: (path) => service.isPathIgnored(path),
-      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages(), service.queuedUserTexts()),
+      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages().slice(0, keepMessages ?? Number.MAX_SAFE_INTEGER), service.queuedUserTexts()),
     });
     if (!stillBound()) return null;
     const prompt = assemblePrompt(context, text);
     // Image attachments ride as multimodal content parts, not text context.
     // One reading of the model's support decides both what is loaded and what the user is told.
     const supportsImages = service.supportsImages();
-    const images = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
+    const added = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
     if (!stillBound()) return null;
-    return { prompt, images, sessionToken, unsent: supportsImages ? [] : unsentImageChips(app, staged.attachments) };
+    const original = keepMessages === undefined ? [] : turnImages(service.getMessages()[keepMessages]);
+    const images = supportsImages ? [...original, ...added.filter((image) => !original.some((kept) => kept.data === image.data))] : added;
+    const unsent = supportsImages ? [] : [...original.map(() => "an image of the edited message"), ...unsentImageChips(app, staged.attachments)];
+    return { prompt, images, sessionToken, unsent };
   }
 
   async sendPrompt(text: string): Promise<void> {
@@ -298,16 +295,22 @@ export class ChatTurn {
     await this.dispatchPrompt(text, "steer");
   }
 
+  /** The context of one send: the tab's chips, or the ones an edit brought, or none. */
+  private stageFor(tab: ChatTab, options: { withChips?: boolean; attachments?: ContextAttachment[] }): StagedPromptContext {
+    const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
+    if (options.attachments !== undefined) staged.attachments = [...options.attachments]; else if (options.withChips === false) staged.attachments = [];
+    return staged;
+  }
+
   /**
    * One pipeline for a new turn ("send") and for text queued into the running
    * turn ("steer"): stage context from the active tab, build the prompt (the
    * dedupe reads the session's own messages), and hand it to the service.
    */
-  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean; tab?: ChatTab; attachments?: ContextAttachment[] } = {}): Promise<void> {
+  private async dispatchPrompt(text: string, kind: "send" | "steer", options: { withChips?: boolean; tab?: ChatTab; attachments?: ContextAttachment[]; rewind?: { index: number; done: boolean } } = {}): Promise<void> {
     const tab = options.tab ?? this.deps.activeTab();
     const service = tab.service;
-    const staged = stagePromptContext(tab.state, this.deps.effectiveActiveNote());
-    if (options.attachments !== undefined) staged.attachments = [...options.attachments]; else if (options.withChips === false) staged.attachments = [];
+    const staged = this.stageFor(tab, options);
     this.deps.clearEmptyState();
     let accepted = false;
     const prep = this.prepOf(tab.state);
@@ -315,10 +318,12 @@ export class ChatTurn {
     const owner = kind === "send" ? Symbol("send") : null;
     if (owner) prep.owner = owner;
     try {
-      const prepared = await this.preparePromptSend(tab, staged, text);
+      const prepared = await this.preparePromptSend(tab, staged, text, options.rewind?.index);
       if (!prepared) return;
       // A Stop pressed while this was preparing cancels it: the text goes back to the composer.
       if (prep.stops !== stopsBefore) return;
+      const sessionToken = await this.rewindForResend(tab, prepared.sessionToken, options.rewind);
+      if (sessionToken === null) return;
       // Chips are send-only: they leave the composer once the model run takes them.
       const sent = (waitingReports = 0): void => {
         // From here the service's own in-flight flag guards the next send.
@@ -346,10 +351,10 @@ export class ChatTurn {
         // A send attempt repins the transcript (#579): the scroll follows the intent, while the
         // bubble above follows acceptance, so a blocked send shows the error, not a stale bubble.
         this.deps.scrollToBottom({ force: true });
-        await service.sendPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);
+        await service.sendPrompt(prepared.prompt, prepared.images, sessionToken, sent);
       } else {
         this.deps.statusEl().setText("Queued for the active turn.");
-        await service.steerPrompt(prepared.prompt, prepared.images, prepared.sessionToken, sent);
+        await service.steerPrompt(prepared.prompt, prepared.images, sessionToken, sent);
       }
       if (!this.deps.isLiveTab(tab)) return;
     } catch (error) {

@@ -156,3 +156,18 @@ describe("M3: write after an intervening edit", () => {
     expect(vault.contentOf("Notes/Note.md")).toBe("agent replacement");
   });
 });
+
+describe("RW-4: two identical writes in one batch", () => {
+  it.each([["an existing note", "old"], ["a new note", null]])("both succeed for %s", async (_name, before) => {
+    const vault = new FakeVault();
+    await vault.createFolder("Notes");
+    if (before !== null) await vault.create("Notes/Note.md", before);
+    const tool = createWriteTool({ vault } as unknown as App, () => false);
+    const args = { path: "Notes/Note.md", content: "same text" };
+    await tool.precheck?.(args, "call-1");
+    await tool.precheck?.(args, "call-2");
+    await tool.execute("call-1", args);
+    await tool.execute("call-2", args);
+    expect(vault.contentOf("Notes/Note.md")).toBe("same text");
+  });
+});

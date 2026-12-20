@@ -25,6 +25,7 @@ interface Opts {
   /** The active note the context preamble names, so the sent prompt differs from the typed text. */
   activeNote?: string | null;
   waitingReports?: number;
+  vision?: boolean;
 }
 
 function harness(opts: Opts = {}) {
@@ -48,7 +49,7 @@ function harness(opts: Opts = {}) {
     getMessages: () => opts.messages ?? [],
     queuedUserTexts: () => [],
     isPathIgnored: () => false,
-    supportsImages: () => false,
+    supportsImages: () => opts.vision ?? false,
     sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as ((n?: number) => void) | undefined)?.(opts.waitingReports); }),
     steerPrompt: vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
@@ -62,6 +63,9 @@ function harness(opts: Opts = {}) {
     pushHistory: vi.fn(),
     clearQueuedPrompt: vi.fn(),
     endEditing: vi.fn(),
+    resumeEdit: vi.fn(),
+    snapshotEdit: vi.fn((): (() => void) | null => composer.resumeEdit),
+    editAttachments: [],
     setComposerValueQuiet: vi.fn((v: string) => { input.value = v; }),
     editIndex: null as number | null,
   };
@@ -125,6 +129,65 @@ describe("ChatTurn: a blocked edit-resend", () => {
     expect(h.renderErrorMessage).toHaveBeenCalledWith("session changed");
     expect(h.input.value).toBe("edited");
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
+  });
+
+  // A01-M6b: the rewind cannot be undone, so everything that can stop a send comes before it.
+  it.each([
+    ["Stop is pressed", (h: ReturnType<typeof harness>) => h.turn.stopActiveTurn()],
+    ["the tab stops being live", (h: ReturnType<typeof harness>) => h.setLive(false)],
+  ])("does not rewind when %s while the send prepares", async (_name, interrupt) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({ initialize: () => gate });
+    const editing = h.turn.editAndResend(1, "edited");
+    await tick();
+    interrupt(h);
+    release();
+    await editing;
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+    expect(h.service.sendPrompt).not.toHaveBeenCalled();
+  });
+
+  it("does not rewind when preparing the prompt fails", async () => {
+    const h = harness({ initialize: async () => { throw new Error("vault read failed"); } });
+    await h.turn.editAndResend(1, "edited");
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("vault read failed");
+    expect(h.input.value).toBe("edited");
+  });
+
+  it("does not rewind when the send becomes blocked while it prepares", async () => {
+    let reason: string | undefined;
+    const h = harness({ blockReason: () => reason, initialize: async () => { reason = "Spend cap reached."; } });
+    await h.turn.editAndResend(1, "edited");
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("Spend cap reached.");
+    expect(h.input.value).toBe("edited");
+  });
+
+  // RW-12: an image of the turn is not in the context block, so the edit must carry it over.
+  it("resends the images of the edited turn", async () => {
+    const image = { type: "image", data: "aGk=", mimeType: "image/png" };
+    const turn = { role: "user", content: [{ type: "text", text: "look" }, image], timestamp: 1 } as AgentMessage;
+    const h = harness({ messages: [turn], vision: true });
+    await h.turn.editAndResend(0, "look again");
+    expect(h.service.sendPrompt.mock.calls[0][1]).toEqual([image]);
+  });
+
+  // A01-M6a: the returned text must still replace the turn, not add a new message.
+  it("a blocked resend from the composer goes back into edit mode", async () => {
+    const h = harness({ inputValue: "edited", blockReason: () => "Add a key." });
+    h.composer.editIndex = 1;
+    await h.turn.submit("enter");
+    expect(h.composer.resumeEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("an accepted resend from the composer stays out of edit mode", async () => {
+    const h = harness({ inputValue: "edited" });
+    h.composer.editIndex = 1;
+    await h.turn.submit("enter");
+    expect(h.service.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(h.composer.resumeEdit).not.toHaveBeenCalled();
   });
 
   it("rewinds, shows the shortened transcript and sends when nothing blocks", async () => {

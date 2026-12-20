@@ -923,3 +923,38 @@ describe("write preview lifecycle (A02-M3)", () => {
     expect(vault.contentOf("A.md")).toBe("agent text");
   });
 });
+
+describe("the user's choice stands when the record of it fails (A05-M20)", () => {
+  const failsOnDecision = (input: ApprovalAuditInput): void => {
+    if (input.decision !== "requested") throw new Error("journal write failed");
+  };
+  const call = { toolCall: { id: "c1", name: "write" }, args: { path: "A.md", content: "a" } };
+
+  it("Allow still runs the tool", async () => {
+    const { controller } = makeController({ settings: { approval: { perTool: {} } }, recordApproval: failsOnDecision });
+    await expect(controller.beforeToolCall(call)).resolves.toBeUndefined();
+  });
+
+  it("Deny keeps the user's reason", async () => {
+    const { controller } = makeController({
+      settings: { approval: { perTool: {} } },
+      recordApproval: failsOnDecision,
+      confirmToolCall: async () => ({ approved: false, remember: false, reason: "wrong note" }),
+    });
+    const decision = await controller.beforeToolCall(call);
+    expect(decision?.reason).toContain("wrong note");
+  });
+});
+
+describe("undo after a change it cannot revert (A03-M24)", () => {
+  it("a download stops /undo from reverting the edit before it", async () => {
+    const { controller } = makeController({ settings: { mode: "yolo" } });
+    const write = { toolCall: { id: "w", name: "write" }, args: { path: "A.md", content: "a" } };
+    const download = { toolCall: { id: "d", name: "download_file" }, args: { url: "https://example.com/a.png", path: "a.png" } };
+    for (const call of [write, download]) {
+      await controller.beforeToolCall(call);
+      await controller.afterToolCall({ ...call, isError: false } as never);
+    }
+    expect(await controller.undoLastChange()).toMatch(/download_file a\.png/);
+  });
+});

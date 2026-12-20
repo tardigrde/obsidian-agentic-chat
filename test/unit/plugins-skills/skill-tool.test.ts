@@ -192,3 +192,12 @@ describe("skill tool: one read, with an optional path", () => {
     await expect(tool.execute("c5", { name: "notes", path: "references/api.md" })).rejects.toThrow(/is private/);
   });
 });
+
+describe("skill tool: a huge body (A07-M15)", () => {
+  it("is cut like a vault read and says so", async () => {
+    const huge = { name: "huge", description: "d", content: `${"a".repeat(60_000)}TAIL`, filePath: "Skills/huge/SKILL.md" };
+    const text = textOf(await createSkillTool(noApp, [huge]).execute("call", { action: "read", name: "huge" }));
+    expect(text).not.toContain("TAIL");
+    expect(text).toContain("[Output truncated at 50000 characters.]");
+  });
+});

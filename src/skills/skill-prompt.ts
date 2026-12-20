@@ -1,3 +1,4 @@
+import { truncateToolOutput } from "../vault/truncate";
 /**
  * Agent Skills prompt rendering.
  *
@@ -109,6 +110,6 @@ export function formatSkillInvocation(skill: Skill, additionalInstructions?: str
   // Skill names are validated to letters/digits/hyphens and the body is the
   // model's own instruction text, so name/location are interpolated verbatim
   // to keep the rendered block byte-identical to what pi's harness emitted.
-  const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skillDirName(skill.filePath)}.\n\n${skill.content}\n</skill>`;
+  const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skillDirName(skill.filePath)}.\n\n${truncateToolOutput(skill.content)}\n</skill>`;
   return additionalInstructions ? `${skillBlock}\n\n${additionalInstructions}` : skillBlock;
 }

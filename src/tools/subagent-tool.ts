@@ -1,5 +1,6 @@
 import { type Agent, type AgentEvent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { childEndedEarlyError } from "./subagent-cut-off";
+import { childEndedEarlyError, followUpNote, lastAssistantText } from "./subagent-cut-off";
+export { lastAssistantText };
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
@@ -45,6 +46,8 @@ export interface SubagentChildStatus {
   artifactId?: string;
   /** Vault files the child read (U5 #14): the parent's answer cites them. */
   sources?: string[];
+  /** The child read more files than `sources` holds. */
+  sourcesCut?: boolean;
   /** The child's compact timeline, kept as an artifact so the row shows it after a reload (U5 #12). */
   timelineArtifactId?: string;
   /** Live transcript accumulated while the child runs. */
@@ -486,10 +489,7 @@ async function runInBackground(deps: SubagentToolDeps, registry: SubagentRegistr
       : status.status === "aborted"
         ? `Subagent "${run.agent}" was stopped before it finished. Do not start the same task again unless the user asks.`
         : modelText ?? status.summary ?? "(no output)";
-  const followUp =
-    status.status === "aborted"
-      ? ""
-      : `\n\n[To follow up with this subagent, call subagent with {action: "continue", id: "${run.childId}", task}.]`;
+  const followUp = followUpNote(status, run.childId, MAX_CHILD_SOURCES);
   const report: SubagentReport = {
     childId: run.childId,
     agent: run.agent,
@@ -576,7 +576,11 @@ async function runSingleChild(
       const path = (event.args as { path?: unknown } | undefined)?.path;
       if (typeof path === "string" && path.trim()) readPaths.set(event.toolCallId, path.trim());
     } else if (event.type === "tool_execution_end" && readPaths.has(event.toolCallId)) {
-      if (!event.isError && sources.size < MAX_CHILD_SOURCES) sources.add(readPaths.get(event.toolCallId) as string);
+      const path = readPaths.get(event.toolCallId) as string;
+      if (!event.isError && !sources.has(path)) {
+        if (sources.size < MAX_CHILD_SOURCES) sources.add(path);
+        else status.sourcesCut = true;
+      }
       readPaths.delete(event.toolCallId);
       status.sources = [...sources];
     }
@@ -637,7 +641,10 @@ async function runSingleChild(
     status.summary = registry.takeStopReason(stopId);
   } else if (error) {
     status.status = "error";
-    status.summary = redactText(truncateToolOutput(error, PER_CHILD_SUMMARY_CHARS), {
+    // What it had written before the failure still helps the parent (A07-M20).
+    const partial = lastAssistantText(child.state.messages.slice(firstMessage));
+    const failure = partial ? `${error}\n\nWritten before the failure:\n${partial}` : error;
+    status.summary = redactText(truncateToolOutput(failure, PER_CHILD_SUMMARY_CHARS), {
       redactHighEntropy: true,
       maxLength: 9000,
     });
@@ -691,23 +698,4 @@ async function keepFullReport(
 
 function snapshot(statuses: SubagentChildStatus[]): SubagentDetails {
   return { kind: "subagent", children: statuses.map((status) => ({ ...status })) };
-}
-
-/**
- * The text of the last assistant message that wrote any. A final message with
- * tool calls only (or an empty one) must not hide the report written before it.
- */
-export function lastAssistantText(messages: AgentMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message.role !== "assistant") continue;
-    const content = Array.isArray(message.content) ? message.content : [];
-    const text = content
-      .filter((block): block is { type: "text"; text: string } => block?.type === "text")
-      .map((block) => block.text)
-      .join("")
-      .trim();
-    if (text) return text;
-  }
-  return "";
 }

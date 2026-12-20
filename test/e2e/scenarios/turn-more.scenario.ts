@@ -1,5 +1,6 @@
 import { allowApproval, sendPrompt, stopFromComposer, waitForApproval, waitForTranscript } from "../support/chat";
 import { attachNote, openNote, waitForActiveNote, type Scenario } from "../support/scenario";
+import { expectUserSees } from "../support/visible";
 import { fail, hang, text, tool } from "../../support/fake-gateway";
 import { browser } from "@wdio/globals";
 
@@ -66,6 +67,22 @@ export const secondTurnKeepsHistory: Scenario = {
     session: { roles: ["user", "assistant", "user", "assistant"] },
     wire: { requests: 2, bodyContains: [{ request: 1, text: "The first answer is blue." }] },
   },
+};
+
+export const manyAttachments: Scenario = {
+  id: "TURN-many-attachments",
+  claims: [],
+  phone: true,
+  vault: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`Scenario/Note ${i}.md`, `note ${i}`])),
+  turns: [text("Read them.")],
+  act: async () => {
+    for (let i = 0; i < 11; i += 1) await attachNote(`Scenario/Note ${i}.md`);
+    // The user sees the warning before the send (A01-M17).
+    await expectUserSees(".agentic-chat-chips-warning");
+    await sendPrompt("summarize");
+    await waitForTranscript("Read them.", 30_000);
+  },
+  expect: { sees: ["Read them."], vault: {}, wire: { requests: 1 } },
 };
 
 export const stopDuringHungRequest: Scenario = {

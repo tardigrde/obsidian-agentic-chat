@@ -132,3 +132,12 @@ describe("agent problems (#578 SC-4)", () => {
     expect(details.children[0]).toMatchObject({ status: "aborted", childId: "sa-1", summary: "Stopped by you", usage: USAGE });
   });
 });
+
+describe("a stopped child after a reload (A07-M19)", () => {
+  it("keeps how long it ran and its timeline", () => {
+    const stopped = report("aborted");
+    Object.assign(stopped.details.children[0], { durationMs: 4200, timelineArtifactId: "art-1" });
+    const details = stoppedChildDetails(stoppedChildProblem(stopped) as StoppedChildProblem);
+    expect(details.children[0]).toMatchObject({ durationMs: 4200, timelineArtifactId: "art-1" });
+  });
+});

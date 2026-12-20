@@ -54,6 +54,8 @@ export function createWriteTool(
   // never reused, and the session reset clears it. The store is shared across
   // the service's tool instances (see WritePreviewStore), because a child's
   // precheck and execute run on different instances.
+  /** The last write of each path: what its card showed, and what it wrote. */
+  const written = new Map<string, { from: string | null; to: string }>();
   const previewKey = (callId: string | undefined, path: string, content: string) => `${callId ?? ""}\u0000${path}\u0000${content}`;
   const takePreview = (callId: string | undefined, path: string, content: string): { found: true; snapshot: string | null } | { found: false } => {
     const key = previewKey(callId, path, content);
@@ -111,6 +113,11 @@ export function createWriteTool(
       }
       const kind = binaryKindByExtension(path);
       if (kind) throw binaryWriteError(path, kind);
+      // The same write twice in one batch: the first one made the change both cards showed (RW-4).
+      const isRepeat = (current: string): boolean => {
+        const last = written.get(target);
+        return preview.found && current === params.content && last?.to === current && last.from === preview.snapshot;
+      };
       const changedSincePreview = (memoPath: string) => {
         // The note is not what the card previewed: let the model read it again.
         // The read memo keys by the indexed path, which can differ in
@@ -121,7 +128,7 @@ export function createWriteTool(
       if (existing instanceof TFile) {
         await app.vault.process(existing, (content) => {
           if (looksBinary(content)) throw binaryWriteError(path, null);
-          if (preview.found && preview.snapshot !== content) throw changedSincePreview(existing.path);
+          if (preview.found && preview.snapshot !== content && !isRepeat(content)) throw changedSincePreview(existing.path);
           return params.content;
         });
       } else {
@@ -129,6 +136,7 @@ export function createWriteTool(
         if (preview.found && preview.snapshot !== null) throw changedSincePreview(target);
         await app.vault.create(target, params.content);
       }
+      if (preview.found) written.set(target, { from: preview.snapshot, to: params.content });
       memo?.invalidate(existing instanceof TFile ? existing.path : target);
       return textResult(`Wrote ${params.content.length} characters to ${path}.`, {
         path,
