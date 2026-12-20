@@ -378,7 +378,7 @@
   {
     "id": "TURN-ask-again-success",
     "claim": "NONE",
-    "fix": "74e7e5f9 (post-1.4.0 review fixes)",
+    "fix": "ab1c172b (post-1.4.0 review fixes)",
     "bug": "Ask again on a successful last answer is never a retry target once the bubble carries its message id, so the button does nothing after a reload or tab switch (RW-11).",
     "path": "src/agent/message-content.ts",
     "old": "  if (failedIndex === undefined) return messageId > lastUserIndex(messages);",
