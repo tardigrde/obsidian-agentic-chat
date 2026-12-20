@@ -953,7 +953,24 @@ describe("a failing journal never blocks a call (owner 2026-12-20)", () => {
     throw new Error("journal write failed");
   };
 
-  it("a call allowed by a chat grant runs, and the host is told once per failure", async () => {
+  it("a chat grant still allows the next call when the journal fails", async () => {
+    let cards = 0;
+    const { controller } = makeController({
+      settings: { approval: { perTool: {} } },
+      recordApproval: failsAlways,
+      confirmToolCall: async () => {
+        cards += 1;
+        return { approved: true, remember: true };
+      },
+    });
+    const call = (id: string) => ({ toolCall: { id, name: "write" }, args: { path: "A.md", content: "a" } });
+    await expect(controller.beforeToolCall(call("c1"))).resolves.toBeUndefined();
+    await expect(controller.beforeToolCall(call("c2"))).resolves.toBeUndefined();
+    // The second call ran on the grant: no second card, and the failing journal did not stop it.
+    expect(cards).toBe(1);
+  });
+
+  it("a call allowed by a per-tool Allow runs, and the host is told when the journal fails", async () => {
     const failed = vi.fn();
     const { controller } = makeController({ settings: { approval: { perTool: { write: "allow" } } }, recordApproval: failsAlways, onRecordFailed: failed });
     await expect(controller.beforeToolCall({ toolCall: { id: "c1", name: "write" }, args: { path: "A.md", content: "a" } })).resolves.toBeUndefined();

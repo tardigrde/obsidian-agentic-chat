@@ -250,6 +250,15 @@ describe("clampThinkingChoice", () => {
   });
 });
 
+describe("a caller abort ends a model listing", () => {
+  it("rejects with the cancelled error (408) when the caller signal aborts a hanging fetch", async () => {
+    const controller = new AbortController();
+    const pending = listOpenRouterModels("key", { fetcher: () => new Promise(() => undefined), signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "ModelListError", status: 408, message: "Listing models was cancelled." });
+  });
+});
+
 describe("listOpenRouterModels", () => {
   function fakeFetch(captured: { url?: string }): typeof fetch {
     return (async (url: string) => {

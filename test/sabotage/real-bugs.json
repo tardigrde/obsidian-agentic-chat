@@ -4039,5 +4039,14 @@
     "path": "src/agent/turn-configuration.ts",
     "old": "    const catalog = pricingCatalogVersion();",
     "new": "    const catalog = null;"
+  },
+  {
+    "id": "UI-chip-remove-keyboard",
+    "claim": "NONE",
+    "fix": "v1.4.2 (A01-M35, #767)",
+    "bug": "The context chip remove control cannot be reached or used from the keyboard.",
+    "path": "src/ui/context-chip-renderer.ts",
+    "old": "  remove.addEventListener(\"keydown\", (event) => {\n    if (event.key !== \"Enter\" && event.key !== \" \") return;\n    event.preventDefault();\n    onRemove();\n  });\n",
+    "new": ""
   }
 ]

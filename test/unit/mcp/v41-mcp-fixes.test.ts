@@ -57,9 +57,15 @@ describe("MCP fixes (v4.1)", () => {
         headers: {},
       };
     };
-    await expect(
-      authenticateMcpServer(server, fetcher, { callbackReceiver: receiver, openUrl: () => undefined, signal: unloading.signal }),
-    ).rejects.toThrow(/Aborted/);
+    // A sentinel makes "still waiting" an assertion failure, not a test timeout.
+    const outcome = await Promise.race([
+      authenticateMcpServer(server, fetcher, { callbackReceiver: receiver, openUrl: () => undefined, signal: unloading.signal }).then(
+        () => "resolved",
+        (error: unknown) => String(error),
+      ),
+      new Promise<string>((resolve) => setTimeout(() => resolve("still waiting"), 500)),
+    ]);
+    expect(outcome).toMatch(/Aborted/);
     expect(close).toHaveBeenCalled();
   });
 

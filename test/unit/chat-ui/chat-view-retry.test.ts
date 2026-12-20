@@ -432,6 +432,8 @@ describe("ChatView retry", () => {
 
     await retryView(service).retryLast(answerId);
 
+    // The re-run is a second model request: say so by assertion, not by a TypeError on a missing context.
+    expect(contexts).toHaveLength(2);
     expect(userTexts(contexts[1])).toEqual(["hello", "hello"]);
   });
 

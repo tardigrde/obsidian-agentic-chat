@@ -574,10 +574,10 @@ describe("agentic-chat next-level dogfood", function () {
     });
   });
 
-  it("denies safely when an approval modal is dismissed", async function () {
+  it("denies safely when an approval card is dismissed", async function () {
     try {
       await setWriteApproval("ask");
-      await sendPrompt("Attempt a write, then dismiss the approval modal.");
+      await sendPrompt("Attempt a write, then dismiss the approval card.");
       await closeApprovalWithEscape();
       await waitForTurnToFinish();
 
