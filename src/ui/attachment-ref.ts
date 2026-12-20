@@ -18,16 +18,20 @@ export function parseVaultAttachmentRef(entry: string): VaultAttachmentRef {
   if (delimiter <= 0) return { path: entry, fragment: null };
 
   const path = entry.slice(0, delimiter);
-  const raw = entry.slice(delimiter);
+  const fragment = parseAttachmentFragment(entry.slice(delimiter));
+  if (!fragment) return { path: entry, fragment: null };
+  return { path, fragment };
+}
+
+/** Parse one trailing `#Heading` or `^block-id` fragment. */
+export function parseAttachmentFragment(raw: string): AttachmentFragment | null {
+  if (!raw.startsWith("#") && !raw.startsWith("^")) return null;
   const value = raw.slice(1).trim();
-  if (!value) return { path: entry, fragment: null };
+  if (!value) return null;
   return {
-    path,
-    fragment: {
-      type: raw.startsWith("#") ? "heading" : "block",
-      value: decodeAttachmentFragment(value),
-      raw,
-    },
+    type: raw.startsWith("#") ? "heading" : "block",
+    value: decodeAttachmentFragment(value),
+    raw,
   };
 }
 

@@ -184,6 +184,36 @@ describe("TabStrip re-render", () => {
     tabStrip.dispose();
   });
 
+  it("A03-M30: a held Delete does not close the next tab after the first", () => {
+    const closed: number[] = [];
+    const header = document.body.createDiv();
+    const el = { header, strip: header.createDiv(), overflow: header.createEl("button"), menu: header.createDiv(), add: header.createEl("button") };
+    const tabStrip = new TabStrip(el, { activate: () => {}, close: (i) => closed.push(i), rename: () => {}, openHistory: () => {} });
+    const three: TabView[] = [...views(), { key: "c", label: undefined, sessionName: undefined, status: null }];
+    tabStrip.render(three, 0, true, 5);
+    const second = el.strip.querySelectorAll<HTMLElement>('[data-ac="tab"]')[1];
+    second?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", repeat: true, bubbles: true }));
+    expect(closed).toEqual([]);
+    second?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    expect(closed).toEqual([1]);
+    tabStrip.dispose();
+  });
+
+  it("A03-M31: the strip does not reserve overflow width twice", () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 100 } as DOMRect);
+    try {
+      const { el, tabStrip } = strip();
+      Object.defineProperty(el.strip, "clientWidth", { value: 250 });
+      const three: TabView[] = [...views(), { key: "c", label: undefined, sessionName: undefined, status: null }];
+      tabStrip.render(three, 0, true, 5);
+      const tabs = Array.from(el.strip.querySelectorAll<HTMLElement>('[data-ac="tab"]'));
+      expect(tabs.filter((tab) => !tab.hasClass("is-overflow"))).toHaveLength(2);
+      tabStrip.dispose();
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it("Delete closes the focused tab from the keyboard (when more than one is open)", () => {
     const closed: number[] = [];
     const header = document.body.createDiv();
