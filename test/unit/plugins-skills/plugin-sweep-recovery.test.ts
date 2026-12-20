@@ -1,3 +1,4 @@
+import { Notice } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import { TFolder, type App } from "obsidian";
 import { AgenticChatSettingTab } from "../../../src/settings";
@@ -252,5 +253,8 @@ describe("post-216 plugin import sweep", () => {
 
     expect(service.hasRetainedImportBackup()).toBe(true);
     expect(app.vault.getAbstractFileByPath(".agentic-plugins/.importing-backup-docs")).not.toBeNull();
+    // The user is told where the backup is.
+    const notices = (Notice as unknown as { instances: { message: string }[] }).instances.map((notice) => notice.message);
+    expect(notices.join(" ")).toContain(".agentic-plugins/.importing-backup-docs");
   });
 });

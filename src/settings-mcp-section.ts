@@ -1,7 +1,7 @@
 import { slugifyPluginName } from "./plugins/manifest";
 import { type App, type ButtonComponent, Notice, Platform, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import type { AgenticChatHost } from "./plugin-host";
-import { type ApprovalPolicy, clearMcpPerToolApprovals, getMcpPerToolApproval, getPerToolApproval, setMcpPerToolApproval } from "./agent/approval";
+import { type ApprovalPolicy, clearMcpPerToolApprovals, getMcpPerToolApproval, setMcpPerToolApproval } from "./agent/approval";
 import { createMcpFetcher } from "./mcp/fetcher";
 import {
   DEFAULT_MCP_OAUTH_REDIRECT_URI,
@@ -30,7 +30,7 @@ import {
   renderItemsInto,
   proxyUrlControlDef,
   row,
-  secretInputDef,
+  secretInputDef, whileDisabled,
   validatedControlRow,
   validatedTextRow,
   warning,
@@ -48,7 +48,7 @@ import {
   formatMcpToolSample, applyMcpAuthType,
   mcpAuthProblem,
   mcpEndpointProblem,
-  mcpKnownToolLocalName, mcpToolApprovalDescription, mcpToolApprovalTools,
+  mcpKnownToolLocalName, mcpLegacyApprovalForTool, mcpToolApprovalDescription, mcpToolApprovalTools,
   isSoleServerPackage,
   mcpTestButtonState,
   noMcpServersText,
@@ -138,7 +138,7 @@ export class McpSettingsSection {
                 }),
             )
             .addButton((button) =>
-              button.setButtonText("Add MCP server").onClick(async () => {
+              button.setButtonText("Add MCP server").onClick(() => whileDisabled(button, async () => {
                 const url = this.pendingMcpServerUrl.trim();
                 const name = this.pendingMcpServerName.trim();
                 if (!name || !url) {
@@ -148,7 +148,6 @@ export class McpSettingsSection {
                 try {
                   const problem = validateMcpUrl(url);
                   if (problem !== null) throw new Error(problem);
-                  // Creation can fail mid-write (stale tree, a synced folder of that name): show it.
                   const result = await this.host.plugin.pluginService.generateMcpServerPackage({ serverName: name, url });
                   this.pendingMcpServerName = "";
                   this.pendingMcpServerUrl = "";
@@ -160,7 +159,7 @@ export class McpSettingsSection {
                 } catch (error) {
                   showErrorNotice(`Agentic Chat MCP: ${errorMessage(error)}`);
                 }
-              }),
+              })),
             );
         },
         { visible: enabled },
@@ -515,7 +514,7 @@ export class McpSettingsSection {
               .addOption("allow", "Allow")
               .addOption("ask", "Ask")
               .addOption("deny", "Deny")
-              .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? getPerToolApproval(settings.approval, localName) ?? "default")
+              .setValue(getMcpPerToolApproval(settings.approval, server.id, tool.name) ?? mcpLegacyApprovalForTool(settings.approval, server, tool) ?? "default")
               .onChange(async (value) => {
                 setMcpPerToolApproval(settings.approval, server.id, tool.name, value as ApprovalPolicy | "default", localName);
                 await this.host.save();
@@ -729,10 +728,11 @@ export class McpSettingsSection {
     return {
       save: () => this.host.save(),
       sync: (changed: McpServerSettings) => this.syncMcpServerToState(changed),
+      signal: this.host.plugin.unloading?.signal,
       fetcher: createMcpFetcher(this.effectiveMcpProxySettings()),
       createCallbackReceiver: () =>
         Platform.isMobileApp ? this.host.plugin.createMcpOAuthCallbackReceiver() : undefined,
-      // Mobile: the sign-in notice (shown at the authorization-url stage) has the tap target; no auto-open.
+      // Mobile: the notice has the tap target; no auto-open.
       openUrl: Platform.isMobileApp ? () => undefined : undefined,
       onProgress: (event: McpOAuthProgressEvent) => handleMcpOAuthProgress(server, event),
     };

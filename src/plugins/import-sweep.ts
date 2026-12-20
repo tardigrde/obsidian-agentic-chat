@@ -107,3 +107,9 @@ async function isFolderEmptyOnDisk(vault: PluginVault, path: string): Promise<bo
 function folderName(path: string): string {
   return path.split("/").pop() ?? "";
 }
+
+/** A backup stays when the sweep cannot restore it safely: name the folders, so the user can act. */
+export function retainedBackupNotice(folder: string, names: readonly string[]): string {
+  const folders = names.map((name) => `${folder}/${BACKUP_PREFIX}${name}`).join(", ");
+  return `Agentic Chat: an interrupted plugin install left a backup that is still in place: ${folders}. Check it, then restore or delete it.`;
+}

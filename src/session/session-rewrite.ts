@@ -82,7 +82,9 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
   const carriedOnHeader = headerRewoundUsage(header);
   if (carriedOnHeader) addUsage(previousUsage, carriedOnHeader);
   const cleaned = input.messages.map(stripRewoundUsage);
-  const carried = remainingUsage(previousUsage, sumSessionUsage(cleaned));
+  // The rewrite also writes the compaction summary again when the kept messages lost it: its usage is not lost.
+  const written = lastCompaction && !isCompactionSummary(cleaned[0]) ? [stripRewoundUsage(lastCompaction.summary), ...cleaned] : cleaned;
+  const carried = remainingUsage(previousUsage, sumSessionUsage(written));
   if (hasUsage(carried) && cleaned.length > 0) cleaned[0] = withRewoundUsage(cleaned[0], carried);
   let nextHeader = header;
   if (carriedOnHeader || (hasUsage(carried) && cleaned.length === 0)) {

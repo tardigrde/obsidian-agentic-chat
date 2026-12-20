@@ -48,7 +48,11 @@ describe("P4 settings load and external changes", () => {
     target.saveData = async () => undefined;
     const hook = (plugin as unknown as { onExternalSettingsChange?: () => Promise<void> }).onExternalSettingsChange;
     expect(typeof hook).toBe("function");
+    const update = vi.fn();
+    target.settingTab = { update };
     await hook?.call(plugin);
     expect(plugin.settings.ollamaModel).toBe("external-model");
+    // The open settings tab repaints, so an edit there goes to the new object (RW-14).
+    expect(update).toHaveBeenCalled();
   });
 });

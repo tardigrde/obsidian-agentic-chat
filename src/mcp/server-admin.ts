@@ -8,6 +8,8 @@ import { probeMcpServer, type McpServerProbeResult } from "./tools";
  * supplies the real save, state mirror, and transport; tests supply fakes.
  */
 export interface McpServerAdminDeps {
+  /** Aborted when the plugin unloads. */
+  signal?: AbortSignal;
   /** Persist the settings that hold the server. */
   save(): Promise<void>;
   /** Mirror client-owned fields into plugin state where applicable. */
@@ -51,6 +53,7 @@ export async function authenticateAndProbe(
     callbackReceiver: deps.createCallbackReceiver?.(),
     openUrl: deps.openUrl,
     onProgress: deps.onProgress,
+    signal: deps.signal,
   });
   // Persist the finished sign-in before the probe: a probe failure or a crash
   // during it must not discard the tokens the exchange just obtained (A11-M12).

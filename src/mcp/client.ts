@@ -1,6 +1,6 @@
 import type { WebFetcher, WebHttpResponse } from "../tools/web-fetch";
 import type { McpServerSettings } from "./settings";
-import { parseWwwAuthenticate, refreshMcpOAuthToken, shouldRefreshMcpOAuthToken } from "./oauth";
+import { parseWwwAuthenticate, refreshMcpOAuthToken, shouldRefreshMcpOAuthToken, refreshFailedUnlessStopped } from "./oauth";
 import { DEFAULT_MCP_HTTP_TIMEOUT_MS, fetchWithMcpTimeout } from "./http";
 import { probeProtectedResourceMetadataUrl } from "./oauth/discovery";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
@@ -210,12 +210,12 @@ export class McpHttpClient {
     sentSession: string | undefined,
   ): Promise<T> {
     if (error instanceof McpOAuthUnauthorizedError) {
-      const refreshed = await this.refreshOAuthAfterUnauthorized(signal).catch(() => false);
+      const refreshed = await this.refreshOAuthAfterUnauthorized(signal).catch(refreshFailedUnlessStopped(signal));
       if (!refreshed) throw new McpError("auth", this.oauthAuthenticationMessage(error.challenge), { cause: error });
       return this.reinitializeAndRetry<T>(method, params, signal);
     }
     if (error instanceof McpOAuthForbiddenError) {
-      const refreshed = await this.refreshOAuthForRequiredScope(error.challenge, signal).catch(() => false);
+      const refreshed = await this.refreshOAuthForRequiredScope(error.challenge, signal).catch(refreshFailedUnlessStopped(signal));
       if (!refreshed) throw new McpError("auth", this.oauthForbiddenMessage(error.challenge), { cause: error });
       return this.reinitializeAndRetry<T>(method, params, signal);
     }

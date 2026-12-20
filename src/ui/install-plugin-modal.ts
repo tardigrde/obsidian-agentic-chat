@@ -1,7 +1,7 @@
 import { App, Modal, Platform, Setting } from "obsidian";
 import type { PluginService } from "../plugins/service";
 import type { InstallResult } from "../plugins/import/install";
-import { extractArchive, looksGzip, looksZip, safeArchivePath, type FileTree } from "../plugins/import/archive";
+import { ARCHIVE_LIMITS, extractArchive, looksGzip, looksZip, safeArchivePath, type FileTree } from "../plugins/import/archive";
 import { reRootTree } from "../plugins/import/shared";
 import { stripSingleTopLevelDir } from "../plugins/import/url-source";
 import { sniffSource, type MarketplaceSourceEntry } from "../plugins/import/sniff";
@@ -110,6 +110,12 @@ export class InstallPluginModal extends Modal {
     input.onchange = async () => {
       const entries = input.files ? Array.from(input.files) : [];
       if (entries.length === 0) return;
+      // Check the sizes before any file is read: a huge folder can stop the app.
+      const bytes = entries.reduce((total, file) => total + file.size, 0);
+      if (entries.length > ARCHIVE_LIMITS.maxEntries || bytes > ARCHIVE_LIMITS.totalBytes) {
+        this.setStatus(`The folder is over the limit of ${ARCHIVE_LIMITS.maxEntries} files or ${ARCHIVE_LIMITS.totalBytes / 1024 / 1024} MB.`, "error");
+        return;
+      }
       this.setStatus(`Reading ${entries.length} files…`, "working");
       const picked: FileTree = new Map();
       for (const file of entries) {
@@ -124,7 +130,7 @@ export class InstallPluginModal extends Modal {
       // archive; strip it so sniffing sees the package root.
       await this.installTree(stripSingleTopLevelDir(picked), "Local folder");
     };
-    input.click();
+    openFilePicker(input);
   }
 
   /** Archive file picker: extract in-memory, then sniff + install. */
@@ -135,6 +141,10 @@ export class InstallPluginModal extends Modal {
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
+      if (file.size > ARCHIVE_LIMITS.totalBytes) {
+        this.setStatus(`${file.name} is over the ${ARCHIVE_LIMITS.totalBytes / 1024 / 1024} MB limit.`, "error");
+        return;
+      }
       this.setStatus(`Extracting ${file.name}…`, "working");
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -149,7 +159,7 @@ export class InstallPluginModal extends Modal {
         this.setStatus(errorMessage(error), "error");
       }
     };
-    input.click();
+    openFilePicker(input);
   }
 
   /** Sniff the tree; offer marketplace picks when the source is a catalog. */
@@ -225,4 +235,13 @@ export function noticeInstallResult(result: InstallResult): void {
     return;
   }
   showNotice(`${summary}${result.warnings.length > 0 ? " · see Settings > Advanced > Agent plugins for reports" : ""}`, 6000);
+}
+
+/** iPhone opens no picker for an input outside the document, so attach it for the pick. */
+function openFilePicker(input: HTMLInputElement): void {
+  input.hidden = true;
+  input.addEventListener("change", () => input.remove());
+  input.addEventListener("cancel", () => input.remove());
+  activeDocument.body.appendChild(input);
+  input.click();
 }

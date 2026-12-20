@@ -258,6 +258,18 @@ export function openInstallModal(host: SettingsTabHost): void {
   }).open();
 }
 
+/** Obsidian opens a path with the system app; say so when it cannot. */
+function openOutsideTree(vault: { open?: (path: string) => Promise<void> }, path: string): void {
+  const fail = (): void => {
+    showErrorNotice(`Agentic Chat: could not open ${path}. Open it in your file manager.`);
+  };
+  if (!vault.open) {
+    fail();
+    return;
+  }
+  void Promise.resolve(vault.open(`/${path}`)).catch(fail);
+}
+
 export async function openInVault(host: SettingsTabHost, path: string): Promise<void> {
   const entry = host.app.vault.getAbstractFileByPath(path);
   const vault = host.app.vault as unknown as { open?: (path: string) => Promise<void> };
@@ -265,7 +277,7 @@ export async function openInVault(host: SettingsTabHost, path: string): Promise<
     // The vault tree can lag behind the adapter for dot-folder packages (A11-M37).
     const exists = await host.app.vault.adapter.exists(path).catch(() => false);
     if (exists) {
-      if (vault.open) void vault.open(`/${path}`);
+      openOutsideTree(vault, path);
       return;
     }
     showErrorNotice(`Agentic Chat: ${path} no longer exists.`);
@@ -281,7 +293,7 @@ export async function openInVault(host: SettingsTabHost, path: string): Promise<
       view.revealInFolder(entry);
       return;
     }
-    if (vault.open) void vault.open(`/${path}`);
+    openOutsideTree(vault, path);
     return;
   }
   if (!(entry instanceof TFile)) return;
@@ -290,5 +302,5 @@ export async function openInVault(host: SettingsTabHost, path: string): Promise<
     void fileExplorer.openFile(entry);
     return;
   }
-  if (vault.open) void vault.open(`/${path}`);
+  openOutsideTree(vault, path);
 }
