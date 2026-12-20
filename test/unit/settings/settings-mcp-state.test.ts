@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
 import { mcpCredentialResourceChanged, mcpCredentialResourceState, mcpPersistedResourceChanged } from "../../../src/mcp/url";
 import {
+  applyMcpAuthType,
   formatMcpAuthType,
   formatMcpServerSummary,
   formatMcpToolApprovalDescription,
@@ -72,6 +73,41 @@ describe("MCP settings state helpers", () => {
       problem: "",
     });
     expect(mcpTestButtonState(bearer).problem).toMatch(/bearer token/i);
+  });
+
+  it("OWN-7: header/bearer keep Test connection after an OAuth challenge; an auth-type change clears it", () => {
+    const header = createMcpServerSettings({
+      id: "docs",
+      url: "https://mcp.example.com/mcp",
+      authType: "header",
+      authHeaderName: "Authorization",
+      authHeaderValue: "Bearer token",
+    });
+    header.pendingOAuthChallenge = 'Bearer resource_metadata="https://auth.example.com/.well-known/oauth-protected-resource"';
+    header.pendingOAuthResourceUrl = "https://auth.example.com/.well-known/oauth-protected-resource";
+    expect(mcpTestButtonState(header)).toMatchObject({ label: "Test connection", needsOAuthSignIn: false, problem: "" });
+    applyMcpAuthType(header, "bearer");
+    expect(header.pendingOAuthChallenge).toBeUndefined();
+    expect(header.pendingOAuthResourceUrl).toBeUndefined();
+    const bearer = createMcpServerSettings({
+      id: "docs",
+      url: "https://mcp.example.com/mcp",
+      authType: "bearer",
+      authHeaderValue: "token",
+    });
+    bearer.pendingOAuthChallenge = header.pendingOAuthChallenge ?? "Bearer";
+    bearer.pendingOAuthResourceUrl = "https://auth.example.com/.well-known/oauth-protected-resource";
+    expect(mcpTestButtonState(bearer)).toMatchObject({ label: "Test connection", needsOAuthSignIn: false });
+  });
+
+  it("A12-M29: an expired OAuth token with a refresh token reads as refreshable, not signed out", () => {
+    const server = createMcpServerSettings({ id: "docs", url: "https://mcp.example.com/mcp", authType: "oauth" });
+    server.oauth.accessToken = "expired-access";
+    server.oauth.refreshToken = "valid-refresh";
+    server.oauth.expiresAt = Date.now() - 60_000;
+    expect(formatMcpAuthType(server)).not.toBe("OAuth not authenticated");
+    expect(formatMcpAuthType(server)).toMatch(/expired|refresh/i);
+    expect(mcpTestButtonState(server)).toMatchObject({ needsOAuthSignIn: false, label: "Test connection" });
   });
 
   it("normalizes credential resource comparisons and secret ids", () => {

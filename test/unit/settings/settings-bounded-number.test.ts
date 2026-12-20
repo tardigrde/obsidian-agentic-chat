@@ -45,7 +45,11 @@ function mountRow(options: { min: number; max: number; decimals?: boolean; empty
     input.value = raw;
     input.listeners.change();
   };
-  return { saved, note, input, type };
+  const inputOnly = (raw: string): void => {
+    input.value = raw;
+    input.listeners.input();
+  };
+  return { saved, note, input, type, inputOnly };
 }
 
 describe("boundedNumberRow (A7: a clamped number is never silent)", () => {
@@ -66,6 +70,14 @@ describe("boundedNumberRow (A7: a clamped number is never silent)", () => {
     expect(row.saved).toEqual([3.5, 0]);
     expect(row.input.value).toBe("0");
     expect(row.note.text).toContain("-1 is outside");
+  });
+
+  it("CH-140-4: typing saves the value even when the settings window closes without a blur", () => {
+    const row = mountRow({ min: 0, max: 100, start: 0 });
+    row.inputOnly("12");
+    expect(row.saved).toEqual([12]);
+    row.inputOnly("-5");
+    expect(row.saved).toEqual([12, 0]);
   });
 
   it("rejects text, keeps the old value and tells the user what to enter", () => {

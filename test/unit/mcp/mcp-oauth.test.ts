@@ -16,6 +16,7 @@ import {
   type McpOAuthCallbackReceiver,
 } from "../../../src/mcp/oauth";
 import { createMcpServerSettings } from "../../../src/mcp/settings";
+import { discoverOAuth } from "../../../src/mcp/oauth/discovery";
 import type { WebFetcher, WebHttpRequest, WebHttpResponse } from "../../../src/tools/web-fetch";
 
 const OAUTH_MCP_URL = "https://oauth-mcp.example.com/mcp";
@@ -864,5 +865,35 @@ describe("MCP OAuth", () => {
         openUrl: () => undefined,
       }),
     ).rejects.toThrow(/timed out.*OAuth MCP OAuth protected-resource metadata/i);
+  });
+
+  it("A11-M29: names the candidate URL and HTTP status when metadata does not respond", async () => {
+    const server = createOAuthMcpServer();
+    const fetcher: WebFetcher = async () => ({ status: 404, text: "not found", headers: {} });
+    await expect(discoverOAuth(server, fetcher, 1000)).rejects.toThrow(/HTTP 404/);
+    await expect(discoverOAuth(server, fetcher, 1000)).rejects.toThrow(/oauth-protected-resource/);
+  });
+
+  it("A11-M38: an error callback page says authentication did not complete", async () => {
+    type Handler = (req: { url?: string }, res: { statusCode: number; setHeader: () => void; end: (b?: string) => void }) => void;
+    let handler: Handler | undefined;
+    const fakeHttp = {
+      createServer: (next: Handler) => {
+        handler = next;
+        return {
+          listen: (_p: number, _h: string, cb: () => void) => cb(),
+          close: () => undefined,
+          address: () => ({ port: 37123 }),
+          on: () => undefined,
+        };
+      },
+    };
+    const receiver = await createLoopbackOAuthCallbackReceiver({ http: fakeHttp as never });
+    let body = "";
+    const res = { statusCode: 0, setHeader: () => undefined, end: (b?: string) => { body = b ?? ""; } };
+    handler?.({ url: "/oauth/callback?error=access_denied&state=state-1" }, res);
+    expect(body).not.toContain("authentication is complete");
+    expect(body).toContain("did not complete");
+    await receiver.close();
   });
 });
