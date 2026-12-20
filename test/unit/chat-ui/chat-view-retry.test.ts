@@ -433,6 +433,18 @@ describe("ChatView retry", () => {
     expect(userTexts(contexts[1])).toEqual(["hello", "hello"]);
   });
 
+  it("replayed Ask again shows the short slash command, not the expanded prompt", async () => {
+    const { streamFn } = capturingStreamFn();
+    const service = realService(streamFn);
+    const stored = '<skill name="demo" location="skills/demo/SKILL.md">\nRefs.\n\nSKILLBODY\n</skill>\n\nextra words';
+    await service.sendPrompt(stored);
+    const view = retryView(service);
+    await view.retryLast();
+    const shown = String(view.renderOutgoingUserMessage.mock.calls.at(-1)?.[0] ?? "");
+    expect(shown).toContain("/skill demo extra words");
+    expect(shown).not.toContain("SKILLBODY");
+  });
+
   it("RW-11: a replayed last answer's bound Ask again re-runs the successful turn", async () => {
     const { streamFn, contexts } = capturingStreamFn();
     const service = realService(streamFn);

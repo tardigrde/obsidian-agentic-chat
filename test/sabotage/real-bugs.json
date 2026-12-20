@@ -3157,5 +3157,14 @@
     "path": "src/ui/user-message.ts",
     "old": "      host.beginEdit(editIndex, stripContextPreamble(editText ?? text), el);",
     "new": "      host.beginEdit(editIndex, stripContextPreamble(text), el);"
+  },
+  {
+    "id": "P1-retry-display-short",
+    "claim": "NONE",
+    "fix": "review fix (#750)",
+    "bug": "replayed Ask again shows the full stored slash prompt in the outgoing bubble instead of the short command.",
+    "path": "src/ui/retry-turn.ts",
+    "old": "  const display = state.lastSentDisplay ?? promptDisplayText(prompt);",
+    "new": "  const display = state.lastSentDisplay ?? prompt;"
   }
 ]
