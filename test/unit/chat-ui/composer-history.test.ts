@@ -82,6 +82,12 @@ describe("ComposerHistory.seed", () => {
     expect(history.entries()).toEqual(["A", "X", "B", "C"]);
   });
 
+  it("keeps repeated prompts in seeded order instead of dropping the earlier copy", () => {
+    const history = new ComposerHistory(["A", "B"], 10);
+    history.seed(["A", "X", "A", "B"]);
+    expect(history.entries()).toEqual(["A", "X", "A", "B"]);
+  });
+
   it("fills missing transcript entries in order and loads an empty history", () => {
     const history = new ComposerHistory(["C"]);
     history.seed(["A", "B", "C"]);

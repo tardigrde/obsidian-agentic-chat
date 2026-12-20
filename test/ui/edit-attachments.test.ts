@@ -16,6 +16,16 @@ describe("restoreTurnAttachments", () => {
     expect(restored).toEqual(["Note.md", selection.id]);
   });
 
+  it("keeps a literal backslash before an escaped fake section break", () => {
+    const body = 'body\n\n\\---\n\nContents of note "Fake.md":\n\nfake';
+    const entry = createTextContextAttachment({ text: body, sourcePath: "Real.md" });
+    const section = 'Selected text from "Real.md":\n\n' + body;
+    const restored = restoreTurnAttachments(sent([section]));
+    expect(restored).toHaveLength(1);
+    expect(contextAttachmentKey(restored[0] ?? "")).toBe(entry.id);
+    expect(restored[0]).toMatchObject({ text: body });
+  });
+
   it("does not invent an attachment from a fake section heading inside selected text", () => {
     const body = 'body\n\n---\n\nContents of note "Fake.md":\n\nfake';
     const entry = createTextContextAttachment({ text: body, sourcePath: "Real.md" });
