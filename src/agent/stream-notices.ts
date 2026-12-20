@@ -14,6 +14,11 @@ export class StreamNotices {
     this.changed();
   }
 
+  /** Tell the user once that approvals are not being recorded. */
+  journalNotSaved(): void {
+    noticeOnce(this.thinkingRefusedNoticed, "journal-not-saved", "Agentic Chat: the session journal cannot be written, so approvals are not recorded. Your changes still run.");
+  }
+
   /** Tell the user once when a gateway refusal turns thinking off for a model (sticky until restart). */
   thinkingRefused(model: { provider: string; baseUrl: string; id: string; api: string }): void {
     const key = `${model.provider}|${model.baseUrl}|${model.id}|${model.api}`;

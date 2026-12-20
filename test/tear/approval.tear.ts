@@ -92,9 +92,8 @@ const approvalHost = host<App, Act, Reply, Snap>({
         return { approved: false, remember: false, stopped: answer === "stop" };
       },
       recordApproval: (input) => {
-        // Only the write after the user's answer fails: the answer must stand (A05-M20).
-        // A failing write for a call with no card (a grant) still fails the call today; that is undecided.
-        if (a.auditFails && a.asked && input.decision !== "requested") throw new Error("journal is full");
+        // Any write can fail: the journal is a record, never a gate (owner 2026-12-20, A05-M20).
+        if (a.auditFails) throw new Error("journal is full" + input.decision.length);
       },
     });
     return a;

@@ -101,6 +101,7 @@ interface ToolCallControllerOptions {
   /** Abort the live turn after a Stop decision, before sibling calls execute. */
   onStopRequested?: () => void;
   recordApproval?: (input: ApprovalAuditInput) => Promise<void> | void;
+  onRecordFailed?: () => void;
   recordCheckpoint?: (input: CheckpointAuditInput) => Promise<void> | void;
   recordFileCheckpoint?: (checkpoint: FileCheckpoint) => Promise<void> | void;
   /** Same per-service registry the subagent runtime writes to. */
@@ -121,6 +122,7 @@ export class AgentToolCallController {
   private readonly getTools: () => AgentTool[];
   private readonly onUndoApplied: () => void;
   private readonly onStopRequested?: () => void;
+  private readonly onRecordFailed?: () => void;
   private readonly recordApproval?: (input: ApprovalAuditInput) => Promise<void> | void;
   private readonly recordCheckpoint?: (input: CheckpointAuditInput) => Promise<void> | void;
   private readonly recordFileCheckpoint?: (checkpoint: FileCheckpoint) => Promise<void> | void;
@@ -153,6 +155,7 @@ export class AgentToolCallController {
     this.onUndoApplied = options.onUndoApplied;
     this.onStopRequested = options.onStopRequested;
     this.recordApproval = options.recordApproval;
+    this.onRecordFailed = options.onRecordFailed;
     this.recordCheckpoint = options.recordCheckpoint;
     this.recordFileCheckpoint = options.recordFileCheckpoint;
     this.subagentRegistry = options.subagentRegistry;
@@ -432,13 +435,7 @@ export class AgentToolCallController {
     deniedReason: string,
     signal?: AbortSignal,
   ): Promise<UserApprovalChoice> {
-    await this.auditApproval({
-      decision: "requested",
-      toolCallId,
-      toolName: request.toolName,
-      label: request.label,
-      args: request.args,
-    });
+    await this.auditApproval({ decision: "requested", toolCallId, toolName: request.toolName, label: request.label, args: request.args });
     const choice = await this.confirmToolCall({ ...request, toolCallId }, signal);
     if (choice.approved && choice.remember === true) {
       this.chatGrants.add(request.toolName);
@@ -450,20 +447,15 @@ export class AgentToolCallController {
       this.stopTurn = this.currentTurn;
       this.onStopRequested?.();
     }
-    try {
-      await this.auditApproval({
-        decision: choice.approved ? "approved" : "denied",
-        toolCallId,
-        toolName: request.toolName,
-        label: request.label,
-        args: request.args,
-        reason: choice.approved ? undefined : (choice.reason ?? deniedReason),
-        ...(choice.approved ? { remember: choice.remember === true } : {}),
-      });
-    } catch (error) {
-      // The user already chose: a record that failed to save must not undo an Allow or replace a Deny reason (A05-M20).
-      console.warn("Agentic Chat: could not record an approval decision.", error);
-    }
+    await this.auditApproval({
+      decision: choice.approved ? "approved" : "denied",
+      toolCallId,
+      toolName: request.toolName,
+      label: request.label,
+      args: request.args,
+      reason: choice.approved ? undefined : (choice.reason ?? deniedReason),
+      ...(choice.approved ? { remember: choice.remember === true } : {}),
+    });
     return choice;
   }
 
@@ -484,7 +476,11 @@ export class AgentToolCallController {
   }
 
   private async auditApproval(input: ApprovalAuditInput): Promise<void> {
-    await this.recordApproval?.(input);
+    // A record, not a gate: a failed write never changes what the user chose or what a grant allows (owner 2026-12-20).
+    await Promise.resolve().then(() => this.recordApproval?.(input)).catch((error: unknown) => {
+      console.warn("Agentic Chat: could not record an approval decision.", error);
+      this.onRecordFailed?.();
+    });
   }
 
   private labelForTool(toolName: string): string {
