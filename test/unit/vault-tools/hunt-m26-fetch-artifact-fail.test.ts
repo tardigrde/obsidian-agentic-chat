@@ -6,7 +6,7 @@ import type { ToolArtifactStoreLike } from "../../../src/artifacts/tool-artifact
 /** M26: the fetched page is the primary result; a failed artifact sidecar write must not discard it. */
 
 describe("M26 fetch_url artifact failure", () => {
-  it.fails("A08-M26: returns the page text when the artifact store rejects the write", async () => {
+  it("A08-M26: returns the page text when the artifact store rejects the write", async () => {
     const fetcher: WebFetcher = async () => ({
       status: 200,
       text: "Good page content about gardening tools and seasons.",
