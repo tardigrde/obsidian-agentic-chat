@@ -23,6 +23,8 @@ You need Bun 1.4.5 on PATH (`mise use bun@1.4.5`, or see bun.sh).
 | `session-concurrent` | overlapping appends keep one chain |
 | `settings-store` | listeners see saves in order (one known gap is masked: notify before persist); at rest the last write holds what memory holds, also after an outside edit |
 | `steering` | every sent or steered text ends in exactly one place |
+| `rewind` | sends, answers, rewinds, reloads from the file and swaps keep the transcript equal to a plain list |
+| `oauth-callback` | a browser callback reaches only the open receiver bound to its state, once; waits resolve with exactly that callback |
 
 ## Write a model
 
