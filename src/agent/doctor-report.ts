@@ -124,6 +124,14 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
   if (d.state.lastError) {
     problems.push({ code: "last_error", severity: "warn", text: `The last run ended in an error: ${d.state.lastError}`, fix: "Ask again, or switch the model." });
   }
+  if (d.observability.enabled && !d.observability.endpointConfigured) {
+    problems.push({
+      code: "observability_endpoint",
+      severity: "warn",
+      text: "Observability is on but has no endpoint, so nothing is exported.",
+      fix: "Settings → Advanced → Observability: add the endpoint, or turn it off.",
+    });
+  }
   if (d.observability.enabled && d.observability.exportHealth.failedExports > 0) {
     problems.push({
       code: "observability_export",

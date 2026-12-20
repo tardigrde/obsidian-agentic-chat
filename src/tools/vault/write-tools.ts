@@ -245,11 +245,11 @@ export function createRenameTool(
 ): PrecheckableTool<typeof RenameParameters> {
   /** The checks that need no write: the source is a visible file and the destination is free. */
   const check = async (params: { path: string; newPath: string }) => {
-    normalizeMutablePath(isIgnored, pluginsFolder, params.path);
-    if (findVaultEntry(app, params.path) instanceof TFolder) {
-      throw new Error(`Folders are not supported by rename: rename moves files only (${params.path}).`);
+    const source = normalizeMutablePath(isIgnored, pluginsFolder, params.path);
+    if (findVaultEntry(app, source) instanceof TFolder) {
+      throw new Error(`Folders are not supported by rename: rename moves files only (${source}).`);
     }
-    const { path, file } = getVisibleVaultFile(app, isIgnored, params.path);
+    const { path, file } = getVisibleVaultFile(app, isIgnored, source);
     const newPath = normalizeMutablePath(isIgnored, pluginsFolder, params.newPath);
     // Block both the source (invisible) and the destination (no smuggling into an ignored zone).
     if (findVaultEntry(app, newPath)) {

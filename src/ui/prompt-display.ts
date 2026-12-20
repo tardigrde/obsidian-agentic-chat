@@ -3,9 +3,10 @@ import { stripContextPreamble } from "../agent/prompt-context";
 /** What the user sees for a sent prompt on replay: slash commands keep their short command line (A02-M25). */
 export function promptDisplayText(text: string): string {
   const stripped = stripContextPreamble(text);
-  const skill = /^<skill name="([^"]+)"[\s\S]*?(?:\n<\/skill>|$)([\s\S]*)$/.exec(stripped);
+  // The last closing tag is the real one: the skill body can show `</skill>` as text.
+  const skill = /^<skill name="([^"]+)"[\s\S]*\n<\/skill>([\s\S]*)$/.exec(stripped) ?? /^<skill name="([^"]+)"/.exec(stripped);
   if (skill) {
-    const tail = skill[2].trim();
+    const tail = (skill[2] ?? "").trim();
     const tailPart = tail ? ` ${tail}` : "";
     return `/skill ${skill[1]}${tailPart}`;
   }

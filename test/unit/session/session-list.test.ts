@@ -59,6 +59,14 @@ describe("filterSessions", () => {
     expect(filterSessions([hidden], "secret")).toHaveLength(0);
     expect(filterSessions([hidden], "hello").map((s) => s.path)).toEqual(["d"]);
   });
+
+  it("matches the title the row shows: whitespace collapsed and one Unicode form", () => {
+    const multiline = session({ path: "e", firstMessage: "first\nprompt\twith  spaces" });
+    expect(filterSessions([multiline], "first prompt with spaces").map((s) => s.path)).toEqual(["e"]);
+    const nfc = "Café";
+    const accented = session({ path: "f", firstMessage: `note ${nfc.normalize("NFD")}` });
+    expect(filterSessions([accented], `note ${nfc}`).map((s) => s.path)).toEqual(["f"]);
+  });
 });
 
 describe("sessionRows", () => {

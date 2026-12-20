@@ -77,6 +77,8 @@ export class SpanExporter {
     this.health.lastStatus = status;
     this.health.lastError = null;
     this.health.lastErrorAt = null;
+    // The count is "failing now", not forever: a later success clears it.
+    this.health.failedExports = 0;
   }
 
   private recordExportFailure(error: unknown): void {

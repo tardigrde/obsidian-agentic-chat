@@ -167,8 +167,7 @@ async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
   const read = await store.readArtifact(requiredId(params));
   const format = normalizeExportFormat(params.format);
   const limit = normalizeLimit(params.limit, DEFAULT_EXPORT_LIMIT, MAX_EXPORT_LIMIT);
-  const truncated = read.text.length > limit;
-  const payload = formatArtifactExport(read, format, limit);
+  const { payload, textChars } = formatArtifactExport(read, format, limit);
   return untrustedToolResult(
     payload,
     {
@@ -176,9 +175,9 @@ async function exportArtifact(store: ToolArtifactStoreLike, params: ArtifactPara
       artifactId: read.metadata.id,
       format,
       limit,
-      returnedChars: Math.min(read.text.length, limit),
+      returnedChars: textChars,
       totalChars: read.text.length,
-      truncated,
+      truncated: read.text.length > textChars,
     },
     ARTIFACT_TOOL_NAME,
     MAX_EXPORT_LIMIT + 2_000,
@@ -298,21 +297,46 @@ function formatArtifactList(artifacts: readonly ToolArtifactReadResult["metadata
   return `${header}\n\n${rows.join("\n")}`;
 }
 
-function formatArtifactExport(read: ToolArtifactReadResult, format: "markdown" | "json", limit: number): string {
-  const text = read.text.slice(0, limit);
-  const truncated = read.text.length > limit;
-  if (format === "json") {
-    return JSON.stringify(
+/**
+ * The JSON payload stays under the wrapper's own cap: escaping (a quote becomes
+ * `\"`) can otherwise grow the text past it and the wrapper would cut the JSON
+ * mid-string. The largest prefix that fits is kept, and the rest is truncated.
+ */
+function jsonArtifactExport(read: ToolArtifactReadResult, limit: number): { payload: string; textChars: number } {
+  const budget = MAX_EXPORT_LIMIT + 1_000;
+  const at = (end: number) =>
+    JSON.stringify(
       {
         metadata: read.metadata,
-        text,
-        truncated,
+        text: read.text.slice(0, end),
+        truncated: read.text.length > end,
         totalChars: read.text.length,
       },
       null,
       2,
     );
+  let low = 0;
+  let high = Math.min(read.text.length, limit);
+  let textChars = 0;
+  let payload = at(0);
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = at(middle);
+    if (candidate.length <= budget) {
+      textChars = middle;
+      payload = candidate;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
   }
+  return { payload, textChars };
+}
+
+function formatArtifactExport(read: ToolArtifactReadResult, format: "markdown" | "json", limit: number): { payload: string; textChars: number } {
+  if (format === "json") return jsonArtifactExport(read, limit);
+  const text = read.text.slice(0, limit);
+  const truncated = read.text.length > limit;
   const header = [
     `# Artifact export: ${read.metadata.label}`,
     "",
@@ -329,5 +353,5 @@ function formatArtifactExport(read: ToolArtifactReadResult, format: "markdown" |
     "## Content",
     "",
   ].filter((line): line is string => line !== null);
-  return `${header.join("\n")}${text}`;
+  return { payload: `${header.join("\n")}${text}`, textChars: text.length };
 }

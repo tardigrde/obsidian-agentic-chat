@@ -215,6 +215,10 @@ describe("normalizeAllowedHosts", () => {
     expect(normalizeAllowedHosts("")).toBe("");
     expect(normalizeAllowedHosts("   ")).toBe("");
   });
+
+  it("stores an international host as punycode", () => {
+    expect(normalizeAllowedHosts("münchen.de, *.bücher.example")).toBe("xn--mnchen-3ya.de,*.xn--bcher-kva.example");
+  });
 });
 
 describe("isHostAllowedByAllowlist", () => {
@@ -250,6 +254,12 @@ describe("isHostAllowedByAllowlist", () => {
   it("is case-insensitive", () => {
     expect(isHostAllowedByAllowlist("EXAMPLE.COM", "example.com")).toBe(true);
     expect(isHostAllowedByAllowlist("Sub.Example.COM", "EXAMPLE.COM")).toBe(true);
+  });
+
+  it("matches an international pattern against the punycode host", () => {
+    expect(isHostAllowedByAllowlist("xn--mnchen-3ya.de", "münchen.de")).toBe(true);
+    expect(isHostAllowedByAllowlist("sub.xn--mnchen-3ya.de", "*.münchen.de")).toBe(true);
+    expect(isHostAllowedByAllowlist("evil.de", "münchen.de")).toBe(false);
   });
 
   it("handles comma-separated list", () => {

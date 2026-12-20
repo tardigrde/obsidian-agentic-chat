@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AgentObservabilityRuntime } from "../../../src/observability/agent-observability";
-import { buildOtlpTraceRequest, observabilityAuthHeaders, observabilityTraceEndpoint } from "../../../src/observability/otlp";
+import { buildOtlpTraceRequest, exportOtlpSpans, OTLP_EXPORT_TIMEOUT_MS, observabilityAuthHeaders, observabilityTraceEndpoint } from "../../../src/observability/otlp";
 import {
   DEFAULT_SETTINGS,
   PROVIDERS,
@@ -271,6 +271,94 @@ describe("observability settings and OTLP export", () => {
         ollamaModel: modelForProvider.ollama,
         openaiCompatibleModel: modelForProvider["openai-compatible"],
       })));
+    }
+  });
+
+  it("warns once when observability is on but has no endpoint", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const runtime = runtimeWithRequests([], {
+        observability: { ...DEFAULT_SETTINGS.observability, enabled: true, backend: "otlp", endpoint: "" },
+      });
+      runtime.handleAgentEvent({ type: "agent_start" });
+      runtime.handleAgentEvent({ type: "agent_start" });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toMatch(/no endpoint/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("clears the failure count after a successful export", async () => {
+    let fail = true;
+    const runtime = runtimeWithRequests(
+      [],
+      { observability: { ...DEFAULT_SETTINGS.observability, enabled: true, backend: "otlp", endpoint: "https://otel.corp.example/v1/traces" } },
+      {
+        fetcher: async () => (fail ? { status: 503, text: "", headers: {} } : { status: 200, text: "", headers: {} }),
+      },
+    );
+    runtime.handleAgentEvent({ type: "agent_start" });
+    runtime.handleAgentEvent({ type: "message_end", message: assistantMessage("a") });
+    await expect(runtime.flush()).rejects.toThrow(/HTTP 503/);
+    expect(runtime.getHealth()).toMatchObject({ failedExports: 1 });
+
+    fail = false;
+    runtime.handleAgentEvent({ type: "agent_start" });
+    runtime.handleAgentEvent({ type: "message_end", message: assistantMessage("b") });
+    await runtime.flush();
+    expect(runtime.getHealth()).toMatchObject({ failedExports: 0, successfulExports: 1, lastError: null });
+  });
+
+  it("exports the next turn while the previous export is still running", async () => {
+    let requests = 0;
+    let release = (): void => undefined;
+    const first = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const runtime = runtimeWithRequests(
+      [],
+      { observability: { ...DEFAULT_SETTINGS.observability, enabled: true, backend: "otlp", endpoint: "https://otel.corp.example/v1/traces" } },
+      {
+        fetcher: async () => {
+          if (++requests === 1) await first;
+          return { status: 200, text: "", headers: {} };
+        },
+      },
+    );
+    runtime.handleAgentEvent({ type: "agent_start" });
+    const slow = runtime.flush();
+    runtime.handleAgentEvent({ type: "agent_start" });
+    const next = runtime.flush();
+    release();
+    await Promise.all([slow, next]);
+    expect(requests).toBe(2);
+  });
+
+  it("bounds an export that never answers with a timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const settings = mergeSettings({
+        observability: {
+          ...DEFAULT_SETTINGS.observability,
+          enabled: true,
+          backend: "otlp",
+          endpoint: "https://otel.corp.example/v1/traces",
+        },
+      });
+      const hanging: WebFetcher = () => new Promise<never>(() => {});
+      const pending = exportOtlpSpans(
+        {
+          settings: settings.observability,
+          spans: [{ traceId: "1".repeat(32), spanId: "2".repeat(16), name: "s", startTimeUnixNano: "1", endTimeUnixNano: "2" }],
+        },
+        hanging,
+      );
+      const timedOut = expect(pending).rejects.toThrow(/timed out/i);
+      await vi.advanceTimersByTimeAsync(OTLP_EXPORT_TIMEOUT_MS);
+      await timedOut;
+    } finally {
+      vi.useRealTimers();
     }
   });
 

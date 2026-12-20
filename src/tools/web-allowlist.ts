@@ -3,7 +3,7 @@
  * Keeps settings-schema pure (no `obsidian` import via web-fetch).
  */
 
-import { canonicalHost } from "../utils/host-policy";
+import { asciiHostPattern, canonicalHost } from "../utils/host-policy";
 import { trimTrailingChar } from "../utils/url";
 
 /**
@@ -16,8 +16,8 @@ export function normalizeAllowedHosts(input: string | undefined): string {
   const seen = new Set<string>();
   const values = input
     .split(/[,\s]+/)
-    .map((part) => part.trim().toLowerCase())
-    .filter((part) => part && /^[a-z0-9.*-]+$/.test(part))
+    .map((part) => asciiHostPattern(part))
+    .filter((part): part is string => !!part && /^[a-z0-9.*-]+$/.test(part))
     .filter((part) => {
       if (seen.has(part)) return false;
       seen.add(part);
@@ -40,7 +40,9 @@ export function isHostAllowedByAllowlist(hostname: string, allowlist: string): b
   const host = canonicalHost(hostname);
   const patterns = allowlist
     .split(/[,\s]+/)
-    .map((p) => trimTrailingChar(p.trim().toLowerCase(), "."))
+    // Old saved values can still hold an international spelling.
+    .map((p) => asciiHostPattern(p) ?? p.trim().toLowerCase())
+    .map((p) => trimTrailingChar(p, "."))
     .filter(Boolean);
   for (const pattern of patterns) {
     if (hostMatchesPattern(host, pattern)) return true;

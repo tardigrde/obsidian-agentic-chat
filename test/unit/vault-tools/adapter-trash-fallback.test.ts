@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { App } from "obsidian";
-import { trashAdapterFolder, trashVaultEntry } from "../../../src/tools/vault/adapter-trash";
+import { TFile, type App } from "obsidian";
+import { trashAdapterFolder, trashTreeFolderRecursive, trashVaultEntry } from "../../../src/tools/vault/adapter-trash";
 import { FakeVault } from "../../helpers/fake-vault";
 
 /**
@@ -56,6 +56,29 @@ describe("trashAdapterFolder fallback", () => {
     const app = { vault } as unknown as App;
     await expect(trashAdapterFolder(app, "race", false)).rejects.toThrow("nothing was deleted");
     expect(await vault.adapter.exists("race")).toBe(true);
+  });
+
+  it("names the entries already moved to trash when a recursive delete fails part way", async () => {
+    const vault = new FakeVault();
+    await vault.createFolder("Tree");
+    await vault.create("Tree/a.md", "a");
+    await vault.create("Tree/b.md", "b");
+    await vault.create("Tree/c.md", "c");
+    let calls = 0;
+    const app = {
+      vault,
+      fileManager: {
+        trashFile: async (entry: TFile) => {
+          calls += 1;
+          if (calls === 3) throw new Error("disk gone");
+          await vault.trash(entry);
+        },
+      },
+    } as unknown as App;
+
+    await expect(trashTreeFolderRecursive(app, vault.getAbstractFileByPath("Tree") as never)).rejects.toThrow(
+      /disk gone.*Already moved to trash: Tree\/a\.md, Tree\/b\.md/s,
+    );
   });
 
   // The same last fallback in trashVaultEntry (src/tools/vault/adapter-trash.ts:71): the trash call leaves the folder on disk.

@@ -41,6 +41,10 @@ export interface AgentObservabilityRuntimeOptions {
 
 export class AgentObservabilityRuntime {
   private active: ActiveTrace | null = null;
+  /** The export in progress, so a close can wait for it instead of losing it. */
+  private flushing: Promise<void> | null = null;
+  /** The last reason exports are off, so a repeated turn does not repeat the warning. */
+  private warnedOffReason: string | null = null;
   private readonly exporter: SpanExporter;
   private readonly now: () => number;
   private readonly random: () => number;
@@ -82,11 +86,16 @@ export class AgentObservabilityRuntime {
     }
   }
 
-  async flush(): Promise<void> {
+  /** Export the finished turn. With nothing new, resolve with the export still on the wire. */
+  flush(): Promise<void> {
     const trace = this.active;
     this.active = null;
-    if (!trace?.sampled) return;
-    await this.exporter.export(trace);
+    if (!trace?.sampled) return this.flushing ?? Promise.resolve();
+    const running = this.exporter.export(trace).finally(() => {
+      if (this.flushing === running) this.flushing = null;
+    });
+    this.flushing = running;
+    return running;
   }
 
   getHealth(): ObservabilityExportHealth {
@@ -128,9 +137,21 @@ export class AgentObservabilityRuntime {
   private startTrace(): void {
     const settings = { ...this.options.getSettings().observability };
     if (!settings.enabled || !observabilityTraceEndpoint(settings) || !hasRequiredAuth(settings)) {
+      // On but unusable: say why once instead of silently exporting nothing.
+      let reason = "";
+      if (settings.enabled) {
+        reason = observabilityTraceEndpoint(settings)
+          ? "the Langfuse public or secret key is missing"
+          : "no endpoint is set";
+      }
+      if (reason && this.warnedOffReason !== reason) {
+        this.warnedOffReason = reason;
+        console.warn(`Agentic Chat observability is on but ${reason}: nothing is exported.`);
+      }
       this.active = null;
       return;
     }
+    this.warnedOffReason = null;
     const sampled = shouldSample(settings.sampleRate, this.random);
     if (!sampled) this.exporter.recordDroppedTrace();
     const context = this.options.getSettings();

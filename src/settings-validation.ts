@@ -13,6 +13,7 @@ import { compileGitignorePatternSource } from "./vault/glob-pattern";
 import { maxUserDenyGlobs } from "./vault/file-system-sandbox";
 import { parsePrivateRules } from "./vault/private-rules";
 import { splitUrlUserinfo } from "./utils/url";
+import { asciiHostPattern } from "./utils/host-policy";
 import { isValidHttpHeaderName } from "./mcp/http-headers";
 
 export type Validation = { ok: true } | { ok: false; message: string };
@@ -27,11 +28,20 @@ export function validateAllowedHosts(raw: string): Validation {
   // Only separators would save as empty, which allows every public host.
   if (raw.trim() && tokens.length === 0) return fail("The list has no host name. Use example.com or *.example.com, or clear the field to allow every public host. Not saved.");
   for (const token of tokens) {
-    if (!/^(?:\*|(?:\*\.|\.)?[a-z0-9]+(?:-+[a-z0-9]+)*(?:\.[a-z0-9]+(?:-+[a-z0-9]+)*)*)$/i.test(token)) {
+    // An international name is accepted: it is stored and matched as punycode.
+    const ascii = asciiHostPattern(token);
+    if (!ascii || !isAllowedHostPattern(ascii)) {
       return fail(`"${shown(token)}" is not a host name. Use example.com or *.example.com: no port, scheme or path. Not saved.`);
     }
   }
   return OK;
+}
+
+/** `*`, or dot-separated labels with an optional `*.`/`.` prefix. */
+function isAllowedHostPattern(value: string): boolean {
+  if (value === "*") return true;
+  const bare = value.replace(/^(\*\.|\.)/, "");
+  return bare.split(".").every((label) => /^[a-z0-9]+(?:-+[a-z0-9]+)*$/i.test(label));
 }
 
 /** Ignored paths: every rule must be one the matcher really applies. */

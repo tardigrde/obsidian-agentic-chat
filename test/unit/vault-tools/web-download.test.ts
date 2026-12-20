@@ -106,6 +106,18 @@ describe("download_file", () => {
     expect(h.saved.size).toBe(0);
   });
 
+  it("checks the canonical destination spelling, so a disk-only file under the indexed folder is not overwritten", async () => {
+    const h = harness();
+    const folder = "Café".normalize("NFC");
+    await h.app.vault.createFolder(folder);
+    // On disk but not indexed: only the canonical (NFC) path sees it.
+    h.app.vault.addDiskOnlyFile(`${folder}/paper.pdf`, "old");
+    await expect(
+      run(tool(h, pdf()), { url: "https://example.com/p.pdf", path: `${folder.normalize("NFD")}/paper.pdf` }),
+    ).rejects.toThrow(/already exists/);
+    expect(h.saved.size).toBe(0);
+  });
+
   it("refuses the configured plugins folder, even when it is a visible folder", async () => {
     const h = harness();
     const t = tool(h, pdf(), { pluginsFolder: "AgentPlugins" });

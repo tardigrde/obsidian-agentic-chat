@@ -103,8 +103,8 @@
     "fix": "fix-group-C",
     "bug": "dispose resolves before a stopped child's record is written, so closing the tab can lose its spend from the session total",
     "path": "src/agent/agent-service.ts",
-    "old": "    await Promise.race([this.subagents.registry.whenIdle(), new Promise<void>((resolve) => window.setTimeout(resolve, 3000))]); // a child that ignores Stop must not hold the tab open\n    await Promise.allSettled([...this.pendingStopRecords]);\n    await this.sessionManager.flushWrites();\n",
-    "new": ""
+    "old": "    await Promise.allSettled([...this.pendingStopRecords, this.observability.flush()]);\n    await this.sessionManager.flushWrites();\n",
+    "new": "    await this.sessionManager.flushWrites();\n"
   },
   {
     "id": "MONEY-malformed-stopped-usage",

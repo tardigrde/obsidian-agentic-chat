@@ -34,6 +34,12 @@ describe("settings validation: an invalid value is named, never kept silently", 
     }
   });
 
+  it("Allowed hosts: an international host name is accepted and saved as punycode", () => {
+    expect(validateAllowedHosts("münchen.de")).toEqual({ ok: true });
+    expect(validateAllowedHosts("*.münchen.de")).toEqual({ ok: true });
+    expect(normalizeAllowedHosts("münchen.de")).toBe("xn--mnchen-3ya.de");
+  });
+
   it("Ignored paths: a rule the matcher drops is rejected at once (a private path must not look protected)", () => {
     const tooLong = `${"a".repeat(201)}/`;
     const deep = "**/a/**/b/**/c/**/d/**/e";

@@ -80,6 +80,11 @@ describe("disallowedToolPath for read, vault_inspect and import_document", () =>
     expect(disallowedToolPath("vault_inspect", { action: "active_note" })).toBeNull();
     expect(disallowedToolPath("vault_inspect", { action: "search", path: "Notes" })).toBeNull();
   });
+
+  it("accepts the root spellings vault_inspect list supports", () => {
+    expect(disallowedToolPath("vault_inspect", { action: "list", path: "/" })).toBeNull();
+    expect(disallowedToolPath("vault_inspect", { action: "list", path: "." })).toBeNull();
+  });
 });
 
 describe("normalizedPathArgs", () => {

@@ -142,6 +142,30 @@ describe("ensureVaultFolder", () => {
     expect(created).toEqual([".agentic-plugins/user", ".agentic-plugins/user/skills"]);
   });
 
+  it("keeps the on-disk spelling of a folder that is missing from the tree, instead of making a twin", async () => {
+    const diskName = "Café".normalize("NFD");
+    const requested = "Café".normalize("NFC");
+    const created: string[] = [];
+    // A macOS-like disk: any normalization of the name lists, and shows the real one.
+    const sameFolder = (left: string, right: string) => left.normalize("NFC") === right.normalize("NFC");
+    const app = {
+      vault: {
+        getAbstractFileByPath: () => null,
+        createFolder: async (path: string) => void created.push(path),
+        adapter: {
+          list: async (path: string) => {
+            if (path === "" || sameFolder(path, diskName)) return { files: [], folders: path === "" ? [diskName] : [] };
+            throw new Error("ENOENT");
+          },
+        },
+      },
+    } as unknown as App;
+
+    await ensureVaultFolder(app, `${requested}/Notes`);
+
+    expect(created).toEqual([`${diskName}/Notes`]);
+  });
+
   it("absorbs a lost creation race when the folder really landed", async () => {
     const { app, created } = makeApp({ raceOn: "a/b" });
 

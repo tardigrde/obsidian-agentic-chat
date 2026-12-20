@@ -21,6 +21,29 @@ export function canonicalHost(hostname: string): string {
   return mappedToIpv4(mapped[1]) ?? host;
 }
 
+/**
+ * An allowlist host pattern in ASCII (punycode), so an international name like
+ * `münchen.de` matches the `xn--mnchen-3ya.de` host the URL parser reports.
+ * `*`, `*.` and `.` prefixes stay. Null when the value is not a plain host name.
+ */
+export function asciiHostPattern(input: string): string | null {
+  const value = input.trim().toLowerCase();
+  if (!value) return null;
+  if (value === "*") return "*";
+  let prefix = "";
+  if (value.startsWith("*.")) prefix = "*.";
+  else if (value.startsWith(".")) prefix = ".";
+  const host = value.slice(prefix.length);
+  // No port, scheme, path, userinfo, or a wildcard inside a label.
+  if (!host || /[\s/:?#@\\*]/.test(host) || host.includes("[") || host.includes("]")) return null;
+  try {
+    const ascii = new URL(`http://${host}`).hostname;
+    return ascii ? `${prefix}${ascii}` : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Loopback hosts: "localhost" or an IP literal in a loopback range (127/8, ::1). */
 export function isLoopbackHost(hostname: string): boolean {
   const host = canonicalHost(hostname);

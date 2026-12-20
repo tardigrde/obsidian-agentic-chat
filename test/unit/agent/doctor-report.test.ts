@@ -126,6 +126,27 @@ describe("buildDoctorReport", () => {
     ]);
   });
 
+  it("warns when observability is on without an endpoint", () => {
+    const report = buildDoctorReport(
+      input({
+        diagnostics: diagnostics({
+          resources: { ...diagnostics().resources, mcpServers: [] },
+          observability: {
+            enabled: true,
+            backend: "otlp",
+            endpointConfigured: false,
+            payloadMode: "metadata",
+            sampleRate: 100,
+            exportHealth: { attemptedExports: 0, successfulExports: 0, failedExports: 0, droppedTraces: 0 } as never,
+          },
+        }),
+        plugins: [],
+        catalog: { fetchedAt: NOW - 3_600_000, outdated: false, models: 477, lastError: null, failedAttempts: 0 },
+      }),
+    );
+    expect(report.problems.map((problem) => problem.code)).toEqual(["observability_endpoint"]);
+  });
+
   it("OWN-8: an enabled MCP server with no tools is a problem, not ok", () => {
     const report = buildDoctorReport(
       input({
