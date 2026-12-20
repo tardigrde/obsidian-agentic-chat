@@ -340,6 +340,7 @@
     "SESSION-swap-back-forks",
     "SESSION-torn-file-accepted",
     "SESSION-unreadable-tail-glues-line",
+    "SET-url-credentials-follow-server",
     "SETTINGS-allowlist-load-fails-open",
     "SETTINGS-apikey-wrong-provider",
     "SETTINGS-base-url-format-mid-typing",

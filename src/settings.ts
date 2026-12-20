@@ -21,6 +21,7 @@ import { pluginDefinitions } from "./settings-tab-plugins";
 import { ignoredFileDefinitions } from "./settings-tab-ignored-files";
 import { observabilityDefinitions, webDefinitions } from "./settings-tab-web";
 import { settingsField, type AgenticChatSettings } from "./settings-schema";
+import { sameUrlOrigin } from "./utils/url";
 import { SETTINGS_TABS, type SettingsSectionId, type SettingsTabId } from "./settings-tabs";
 
 export {
@@ -118,7 +119,9 @@ export class AgenticChatSettingTab extends PluginSettingTab {
       console.warn(`Agentic chat: no settings field for ${key}`);
       return;
     }
-    const next = normalizeWrite(field, value, this.getControlValue(key), this.fieldContext());
+    const previous = this.getControlValue(key);
+    const next = normalizeWrite(field, value, previous, this.fieldContext());
+    const credentialsKey = urlCredentialsKey(key);
     // A pasted `/responses` or `/chat/completions` endpoint names its format
     // (#587): switch it in the same write, and redraw so the API format
     // dropdown shows the switch. Only a real switch redraws, so typing the
@@ -126,6 +129,10 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     let formatSwitched = false;
     await this.plugin.settingsStore.update((settings) => {
       this.writeControlValue(settings, key, next);
+      // Stored URL credentials belong to one server: a new server forgets them (RW-13).
+      if (credentialsKey && typeof previous === "string" && typeof next === "string" && !sameUrlOrigin(previous, next)) {
+        this.writeControlValue(settings, credentialsKey, "");
+      }
       if (key !== "openaiCompatibleBaseUrl") return;
       const format = apiFormatFromBaseUrl(settings.openaiCompatibleBaseUrl);
       if (format && format !== settings.openaiCompatibleApiFormat) {
@@ -330,4 +337,14 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     this.externallyDeletedPlugins = this.externallyDeletedPlugins.filter((plugin) => !alivePaths.has(plugin.rootPath));
     return mutated;
   }
+}
+
+/** The secret field that holds the `user:pass@` moved out of URL field `key`, if any. */
+function urlCredentialsKey(key: string): string | undefined {
+  const parts = key.split(".");
+  const last = parts.pop() ?? "";
+  const name = last === "proxyUrl" ? "proxyCredentials" : `${last}Credentials`;
+  const candidate = [...parts, name].join(".");
+  const field = settingsField(candidate);
+  return field && field.kind === "secret" ? candidate : undefined;
 }

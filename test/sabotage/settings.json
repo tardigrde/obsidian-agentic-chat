@@ -83,5 +83,14 @@
     "path": "src/settings-engine.ts",
     "old": "    if (!Object.prototype.hasOwnProperty.call(spec, key)) defineOwnValue(out, key, value);",
     "new": "    if (!Object.prototype.hasOwnProperty.call(spec, key)) out[key] = value;"
+  },
+  {
+    "id": "SET-url-credentials-follow-server",
+    "claim": "NONE",
+    "fix": "pending (post-1.4.0 review fixes, RW-13)",
+    "bug": "A URL field moved to another server keeps the user:pass stored for the old one, so the next request sends the old basic-auth credentials to the new server (RW-13).",
+    "path": "src/settings.ts",
+    "old": "      if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next)) {",
+    "new": "      if (credentialsKey && typeof previous === \"string\" && typeof next === \"string\" && !sameUrlOrigin(previous, next) && !next) {"
   }
 ]

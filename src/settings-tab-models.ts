@@ -16,8 +16,10 @@ import {
   headingRow,
   proxyUrlControlDef,
   row,
+  urlCredentialsNote,
   validatedControlRow,
 } from "./settings-definition-kit";
+import { sameUrlOrigin } from "./utils/url";
 import { PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
 import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
@@ -100,6 +102,8 @@ export function applyOpenAICompatiblePreset(settings: AgenticChatSettings, prese
   const preset = OPENAI_COMPATIBLE_PRESETS.find((candidate) => candidate.id === presetId);
   if (!preset) return false;
   settings.provider = "openai-compatible";
+  // A preset on another server must not carry the stored user:pass@ there (RW-13).
+  if (!sameUrlOrigin(settings.openaiCompatibleBaseUrl, preset.baseUrl)) settings.openaiCompatibleBaseUrlCredentials = "";
   settings.openaiCompatibleBaseUrl = preset.baseUrl;
   // The preset's own URL names its format (today every preset is Chat
   // Completions); derive it, never hardcode, so a future Responses preset works.
@@ -229,7 +233,7 @@ export function ollamaDefinitions(host: SettingsTabHost): SettingDefinitionItem[
       name: "Ollama server URL",
       key: "ollamaBaseUrl",
       placeholder: DEFAULT_OLLAMA_BASE_URL,
-      desc: "Base URL of your local Ollama server. The OpenAI-compatible endpoint is derived as <url>/v1.",
+      desc: `Base URL of your local Ollama server. The OpenAI-compatible endpoint is derived as <url>/v1.${urlCredentialsNote(storedText(host, "ollamaBaseUrlCredentials"))}`,
     }),
     controlDef(
       "Model",
@@ -275,7 +279,7 @@ export function openAICompatibleDefinitions(
       // Neutral: the placeholder can be read as the field's name, so it must
       // not look like a saved value (chaos A16).
       placeholder: "https://gateway.example.com/v1",
-      desc: "Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api for Chat Completions; with Responses, enter the full API base (for example http://localhost:3000/api).",
+      desc: `Base URL of an OpenAI-compatible gateway. A pasted /chat/completions or /responses endpoint is accepted and sets the API format. Bare OpenWebUI roots are resolved to /api for Chat Completions; with Responses, enter the full API base (for example http://localhost:3000/api).${urlCredentialsNote(settings.openaiCompatibleBaseUrlCredentials)}`,
     }),
     controlDef(
       "API format",
@@ -310,4 +314,10 @@ export function openAICompatibleDefinitions(
         "OpenRouter; this drives the context bar and auto-compaction.",
     }),
   ];
+}
+
+/** A stored text value for a row note; a host without the value gives "". */
+function storedText(host: SettingsTabHost, key: string): string {
+  const value = host.getControlValue?.(key);
+  return typeof value === "string" ? value : "";
 }

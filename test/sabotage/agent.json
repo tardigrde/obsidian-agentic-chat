@@ -13,7 +13,7 @@
     "fix": "74e7e5f9 (post-1.4.0 review fixes)",
     "bug": "A Stop during automatic compaction is treated as a failure: the user sees \"Auto-compaction failed\" and the next pass is backed off (RW-2).",
     "path": "src/agent/conversation-compaction.ts",
-    "old": "    if (signal?.aborted) return undefined;\n    if (\n",
-    "new": "    if (\n"
+    "old": "    if (kind && !signal?.aborted) this.backOff(",
+    "new": "    if (kind) this.backOff("
   }
 ]

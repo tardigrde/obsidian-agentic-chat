@@ -1,7 +1,7 @@
 import type { SettingDefinitionItem } from "obsidian";
 import { DEFAULT_PROXY_SETTINGS } from "./network/proxy";
 import type { ObservabilityBackend, ObservabilityPayloadMode } from "./observability/settings";
-import { controlDef, fieldControl, proxyUrlControlDef, validatedControlRow, warning } from "./settings-definition-kit";
+import { controlDef, fieldControl, proxyUrlControlDef, urlCredentialsNote, validatedControlRow, warning } from "./settings-definition-kit";
 import type { AgenticChatSettings } from "./settings-schema";
 import { WEB_SEARCH_PROVIDER_LABELS } from "./tools/web-search";
 import { normalizeAllowedHosts } from "./tools/web-allowlist";
@@ -48,7 +48,7 @@ export function webDefinitions(settings: AgenticChatSettings, host: SettingsTabH
       controlDef(
         "SearXNG instance URL",
         fieldControl("web.searxngUrl", { placeholder: "https://searx.example.com" }),
-        "Base URL of your SearXNG instance, e.g. https://searx.example.com. The JSON API must be enabled.",
+        `Base URL of your SearXNG instance, e.g. https://searx.example.com. The JSON API must be enabled.${urlCredentialsNote(settings.web.searxngUrlCredentials)}`,
       ),
     );
   } else {
@@ -120,8 +120,8 @@ export function observabilityDefinitions(
         settings.observability.backend === "langfuse" ? "https://langfuse.example.com" : "https://otel.example.com/v1/traces",
       desc:
         settings.observability.backend === "langfuse"
-          ? "Corporate/self-hosted Langfuse base URL. The plugin posts to /api/public/otel/v1/traces."
-          : "Full OTLP HTTP/JSON traces endpoint, usually ending in /v1/traces.",
+          ? `Corporate/self-hosted Langfuse base URL. The plugin posts to /api/public/otel/v1/traces.${urlCredentialsNote(settings.observability.endpointCredentials)}`
+          : `Full OTLP HTTP/JSON traces endpoint, usually ending in /v1/traces.${urlCredentialsNote(settings.observability.endpointCredentials)}`,
     }),
     controlDef(
       "Payload detail",

@@ -239,7 +239,7 @@ export function proxyUrlControlDef(
   extra: Omit<SettingDefinitionRender, "name" | "render"> = {},
 ): SettingDefinitionRender {
   const status = proxy.proxyCredentials?.trim()
-    ? " Proxy credentials are stored with Obsidian secret storage. Enter a URL with user:pass@ to replace them, or clear the URL to forget them."
+    ? " Proxy credentials are stored with Obsidian secret storage. Enter a URL with user:pass@ to replace them; a new server or an empty URL forgets them."
     : " Credentials in the URL (user:pass@) are moved to Obsidian secret storage.";
   return validatedControlRow(host, {
     name: "HTTP proxy",
@@ -250,6 +250,16 @@ export function proxyUrlControlDef(
     commitOn: "change",
     extra,
   });
+}
+
+/**
+ * The note for a URL row whose `user:pass@` moves to secret storage: the field
+ * then shows the URL without it, so say when some are stored (RW-13).
+ */
+export function urlCredentialsNote(stored: string | undefined): string {
+  return stored?.trim()
+    ? " Credentials (user:pass@) for this server are stored with Obsidian secret storage. A URL with user:pass@ replaces them; a new server or an empty URL forgets them."
+    : " Credentials in the URL (user:pass@) are moved to Obsidian secret storage.";
 }
 
 export function headingRow(name: string): SettingDefinitionRender {
