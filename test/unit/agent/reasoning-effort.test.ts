@@ -184,6 +184,25 @@ describe("the capability probe", () => {
     expect(groupProbes()).toBe(4);
   });
 
+  it("probes again at once when the API key or proxy changes after a miss", async () => {
+    const gateway = litellmGateway();
+    let key = "sk-wrong";
+    let proxy = "";
+    configureCapabilityProbe({ fetcher: () => gateway.fetcher, apiKey: () => key, proxyUrl: () => proxy });
+    const groupProbes = () => gateway.probes.filter((request) => request.url.includes("model_group")).length;
+
+    await refreshCapabilities("openai-compatible", BASE, "not-listed");
+    expect(groupProbes()).toBe(1);
+
+    key = "sk-fixed";
+    await refreshCapabilities("openai-compatible", BASE, "not-listed");
+    expect(groupProbes()).toBe(2);
+
+    proxy = "http://proxy.example:8080";
+    await refreshCapabilities("openai-compatible", BASE, "not-listed");
+    expect(groupProbes()).toBe(3);
+  });
+
   it("asks Ollama /api/show for the model and keeps a cache file the next start reads", async () => {
     const files = new Map<string, string>();
     const adapter = {
@@ -227,6 +246,28 @@ describe("the capability probe", () => {
     configureCapabilityProbe({ fetcher: () => gateway.fetcher, apiKey: () => "sk-test", adapter: adapter as never, path: "cache.json" });
     await vi.waitFor(() => expect(repaint).toHaveBeenCalled());
     expect(capabilitiesGeneration()).toBeGreaterThan(before);
+    expect(gatewayCapabilities("openai-compatible", BASE, "gpt-reasoner")?.levels).toEqual(["minimal", "low", "medium", "high"]);
+  });
+
+  it("keeps a good answer when a later probe only returns empty fields", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const gateway = litellmGateway();
+    let trivial = false;
+    const fetcher: WebFetcher = async (request) => {
+      if (!trivial) return gateway.fetcher(request);
+      // A model row with no capability fields: the answer object has keys, all undefined.
+      if (new URL(request.url).pathname === "/v1/models") {
+        return { status: 200, text: JSON.stringify({ data: [{ id: "gpt-reasoner" }] }), headers: {} };
+      }
+      return { status: 404, text: "Not Found", headers: {} };
+    };
+    configureCapabilityProbe({ fetcher: () => fetcher, apiKey: () => "sk-test" });
+    await refreshCapabilities("openai-compatible", BASE, "gpt-reasoner");
+    expect(gatewayCapabilities("openai-compatible", BASE, "gpt-reasoner")?.levels).toEqual(["minimal", "low", "medium", "high"]);
+
+    trivial = true;
+    vi.setSystemTime(Date.now() + HIT_TTL_MS + 1);
+    await refreshCapabilities("openai-compatible", BASE, "gpt-reasoner");
     expect(gatewayCapabilities("openai-compatible", BASE, "gpt-reasoner")?.levels).toEqual(["minimal", "low", "medium", "high"]);
   });
 

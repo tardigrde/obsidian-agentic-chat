@@ -10,14 +10,15 @@ export interface SessionRowState {
 
 /** Substring filter over a session's visible title text: display name and stripped first message (case-insensitive). */
 export function filterSessions(sessions: SessionInfo[], query: string): SessionInfo[] {
-  const needle = query.trim().toLowerCase();
+  // Match the title as the row draws it: one line and one Unicode form.
+  const needle = oneLine(query).normalize("NFC").toLowerCase();
   if (!needle) return sessions;
   return sessions.filter((session) => {
-    const name = readableSkillPrompt(session.name?.trim() ?? "");
+    const name = oneLine(readableSkillPrompt(session.name?.trim() ?? "")).normalize("NFC");
     // Search only what the row shows, so hidden attachment context never
     // matches. Guard against a nullish firstMessage so it never coerces to
     // "undefined" (which would otherwise match a search for "undef").
-    const firstMessage = readableSkillPrompt(stripPromptPreamble(session.firstMessage ?? ""));
+    const firstMessage = oneLine(readableSkillPrompt(stripPromptPreamble(session.firstMessage ?? ""))).normalize("NFC");
     return `${name}\n${firstMessage}`.toLowerCase().includes(needle);
   });
 }

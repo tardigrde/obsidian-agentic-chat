@@ -83,6 +83,19 @@ describe("artifact tool", () => {
     expect(result.details).toMatchObject({ count: 1, sourceKind: "pdf" });
   });
 
+  it("keeps a JSON export valid when escaping grows past the output cap", async () => {
+    // Each quote becomes \" in JSON: 100k of them cannot fit the 102k cap.
+    const tool = artifactTool(storeWith('"'.repeat(100_000)));
+
+    const result = await tool.execute("call-1", { action: "export", id: "artifact-1", format: "json", limit: 100_000 });
+
+    const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+    const parsed = JSON.parse(unwrapToolOutput(text)) as { text: string; truncated: boolean };
+    expect(parsed.text.length).toBeGreaterThan(0);
+    expect(parsed.text.length).toBeLessThan(100_000);
+    expect(parsed.truncated).toBe(true);
+  });
+
   it("export returns a bounded read-only payload", async () => {
     const tool = artifactTool(storeWith("0123456789abcdef", { sourceKind: "docx" }));
 

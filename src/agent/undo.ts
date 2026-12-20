@@ -234,12 +234,14 @@ function unknownUndoMessage(path: string): string {
 }
 
 async function applyRenameUndo(app: App, entry: Extract<UndoEntry, { kind: "rename" }>): Promise<string> {
-  const file = app.vault.getAbstractFileByPath(entry.to);
+  // The rename lands at the canonical parent, so `to` can differ from the indexed spelling (NFC/NFD).
+  const file = findVaultEntry(app, entry.to);
   if (!(file instanceof TFile)) throw new Error(`${entry.to} no longer exists.`);
   // A new file may hold the original path now; renaming back would clobber it.
-  const occupant = app.vault.getAbstractFileByPath(entry.from);
-  // A case-only rename finds itself on a case-insensitive disk: that is no occupant.
-  if (occupant || (entry.from.toLowerCase() !== entry.to.toLowerCase() && (await adapterPathExists(app.vault.adapter, entry.from)))) {
+  const occupant = findVaultEntry(app, entry.from);
+  // A case- or normalization-only rename finds itself on a forgiving disk: that is no occupant.
+  const sameEntry = occupant === file || entry.from.normalize("NFC").toLowerCase() === entry.to.normalize("NFC").toLowerCase();
+  if ((occupant && !sameEntry) || (!sameEntry && (await adapterPathExists(app.vault.adapter, entry.from)))) {
     throw new Error(`${entry.from} already exists, so ${entry.to} was not renamed back.`);
   }
   await renameVaultEntry(app, file, entry.from);

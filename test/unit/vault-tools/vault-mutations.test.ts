@@ -71,6 +71,12 @@ describe("mutating vault tools", () => {
     expect(changed).toEqual([]);
   });
 
+  it("OWN-4: a folder with a trailing slash is still named as a folder, not as a missing file", async () => {
+    const { app, changed } = vaultApp();
+    await expect(run(app, "rename", { path: "Notes/", newPath: "Other" })).rejects.toThrow(/Folders are not supported/);
+    expect(changed).toEqual([]);
+  });
+
   it("SON-3: a folder cycle in adapter.list does not loop forever", async () => {
     const { app } = vaultApp();
     Object.assign(app.vault.adapter, {

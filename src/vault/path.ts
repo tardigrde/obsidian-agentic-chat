@@ -180,6 +180,12 @@ export function disallowedToolPath(toolName: string, args: unknown): string | nu
     const value = record?.[key];
     if (OPTIONAL_PATH_TOOLS.has(toolName) && value === undefined) continue;
     try {
+      // vault_inspect list accepts the root as "/", "." or "" (normalizeFolderPath).
+      if (toolName === "vault_inspect") {
+        if (typeof value !== "string") return "The path is empty.";
+        normalizeFolderPath(value);
+        continue;
+      }
       if (typeof value !== "string" || !normalizeVaultPath(value)) return "The path is empty.";
     } catch (error) {
       return errorMessage(error);

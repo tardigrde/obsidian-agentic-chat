@@ -162,9 +162,12 @@ function folderListing(options: PromptContextOptions, folderPath: string): strin
   const folder =
     folderPath === "/" ? options.app.vault.getRoot() : options.app.vault.getAbstractFileByPath(folderPath);
   if (!(folder instanceof TFolder)) return null;
-  const listing = folder.children
-    .filter((child) => !options.isPathIgnored(child.path))
+  const visible = folder.children.filter((child) => !options.isPathIgnored(child.path));
+  const listing = visible
     .map((child) => (child instanceof TFolder ? `${child.name}/` : child.name))
     .join("\n");
-  return `Folder listing for "${folderPath}":\n${listing || "(empty)"}`;
+  const hidden = folder.children.length - visible.length;
+  const items = hidden === 1 ? "item" : "items";
+  const note = hidden > 0 ? `${hidden} private ${items} hidden (Ignored paths setting or built-in protection).` : "";
+  return `Folder listing for "${folderPath}":\n${listing || note || "(empty)"}`;
 }

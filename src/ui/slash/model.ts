@@ -14,21 +14,26 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
     ctx.renderErrorMessage("Set the Ollama model in plugin settings.");
     return;
   }
-  const apiKey = apiKeyForProvider(settings, settings.provider);
+  const provider = settings.provider;
+  const apiKey = apiKeyForProvider(settings, provider);
   if (!apiKey) {
-    ctx.renderErrorMessage(`Set your ${modelProviderLabel(settings.provider)} API key in settings first.`);
+    ctx.renderErrorMessage(`Set your ${modelProviderLabel(provider)} API key in settings first.`);
     return;
   }
+  const controller = new AbortController();
+  // A closed view cancels its fetch; the request timeout also bounds it.
+  ctx.register(() => controller.abort());
   try {
     const fetcher = createProxiedFetcher(settings.network);
     const models =
-      settings.provider === "openrouter"
+      provider === "openrouter"
         ? (
             await listOpenRouterModels(apiKey, {
               zdr: settings.privacy.requireZDR,
               denyDataCollection: settings.privacy.denyDataCollection,
               fetcher,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+              signal: controller.signal,
             })
           )
             .filter((model) => model.supportsTools)
@@ -42,17 +47,21 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
               apiFormat: settings.openaiCompatibleApiFormat,
               fetcher,
               timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+              signal: controller.signal,
             })
           ).sort((a, b) => a.id.localeCompare(b.id));
+    // The view closed while this list was loading: do not open a picker on it.
+    if (controller.signal.aborted) return;
     new ModelSuggestModal(ctx.app, models, (model) => {
       void ctx.plugin.settingsStore.update((current) => {
-        if (current.provider === "openrouter") current.openrouterModel = model.id;
+        // The list was fetched for this provider; a later provider switch must not get its model.
+        if (provider === "openrouter") current.openrouterModel = model.id;
         else current.openaiCompatibleModel = model.id;
       });
       ctx.syncChrome();
-    }, `${modelProviderLabel(settings.provider)} model`).open();
+    }, `${modelProviderLabel(provider)} model`).open();
   } catch (error) {
-    ctx.renderErrorMessage(errorMessage(error));
+    if (!controller.signal.aborted) ctx.renderErrorMessage(errorMessage(error));
   }
 }
 

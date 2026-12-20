@@ -1,5 +1,6 @@
 import type { WebFetcher, WebHttpRequest } from "../tools/web-fetch";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "../mcp/http-headers";
+import { request } from "../utils/async";
 import { urlWithUserinfo } from "../utils/url";
 import {
   normalizeLangfuseOtlpTraceEndpoint,
@@ -43,10 +44,17 @@ export class OtlpExportError extends Error {
   }
 }
 
+/** A hanging endpoint must not hold the export (or the close that waits for it) forever. */
+export const OTLP_EXPORT_TIMEOUT_MS = 5_000;
+
 export async function exportOtlpSpans(input: OtlpExportInput, fetcher: WebFetcher): Promise<OtlpExportResult | null> {
   if (!input.settings.enabled || input.spans.length === 0) return null;
-  const request = buildOtlpTraceRequest(input);
-  const response = await fetcher(request);
+  const httpRequest = buildOtlpTraceRequest(input);
+  const response = await request({
+    label: "Observability export",
+    timeoutMs: OTLP_EXPORT_TIMEOUT_MS,
+    run: (signal) => fetcher(httpRequest, signal),
+  });
   if (response.status === 0) throw new OtlpExportError(`Observability export failed: ${response.text || "network error"}.`, response.status);
   if (response.status < 200 || response.status >= 300) {
     throw new OtlpExportError(`Observability export failed (HTTP ${response.status}).`, response.status);

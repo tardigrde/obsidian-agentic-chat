@@ -245,6 +245,23 @@ describe("buildPromptContext", () => {
     expect(context).not.toContain("Secret.md");
   });
 
+  it("does not call a folder empty when all its children are ignored", async () => {
+    const fake = app();
+    await fake.vault.createFolder("Private");
+    await fake.vault.create("Private/Secret.md", "secret");
+
+    const context = await buildPromptContext({
+      app: fake,
+      activeNotePath: null,
+      attachments: [`${FOLDER_PREFIX}Private`],
+      isPathIgnored: () => true,
+    });
+
+    expect(context).toContain('Folder listing for "Private"');
+    expect(context).not.toContain("(empty)");
+    expect(context).toContain("1 private item hidden");
+  });
+
   it("serializes selected editor text attachments", async () => {
     const context = await buildPromptContext({
       app: app(),

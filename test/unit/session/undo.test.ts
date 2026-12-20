@@ -144,6 +144,20 @@ describe("captureUndo + applyUndo", () => {
     expect(files.has("b.md")).toBe(false);
   });
 
+  it("undoes a rename whose destination folder is indexed under another spelling", async () => {
+    const indexedFolder = "Café".normalize("NFC");
+    const requestedFolder = indexedFolder.normalize("NFD");
+    const { app, files } = makeApp({ [`${indexedFolder}/b.md`]: "body" });
+    const folder = Object.assign(new TFolder(), { path: indexedFolder, children: [] });
+    const file = Object.assign(new TFile(), { path: `${indexedFolder}/b.md` });
+    (app.vault as unknown as { getAllLoadedFiles: () => unknown[] }).getAllLoadedFiles = () => [folder, file];
+
+    await applyUndo(app, { kind: "rename", from: "a.md", to: `${requestedFolder}/b.md` });
+
+    expect(files.has("a.md")).toBe(true);
+    expect(files.has(`${indexedFolder}/b.md`)).toBe(false);
+  });
+
   it("undoes a file created under an NFD spelling that the vault indexed as NFC", async () => {
     const nfc = "Café.md".normalize("NFC");
     const { app, files } = makeApp({ [nfc]: "new" });

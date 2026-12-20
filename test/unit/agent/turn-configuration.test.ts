@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { AgentTurnConfiguration } from "../../../src/agent/turn-configuration";
 import type { ModelConfig } from "../../../src/llm/models";
+import { seedPricingCacheForTests } from "../../../src/llm/pricing-cache";
 
 function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSettings {
   return {
@@ -54,6 +55,21 @@ describe("AgentTurnConfiguration", () => {
     state.openrouterModel = "next/model";
 
     expect(turns.getActiveThinkingLevels()).toEqual(["off", "high"]);
+    expect(calls).toBe(2);
+  });
+
+  it("recomputes the choices when the model catalog lands", () => {
+    let calls = 0;
+    const turns = new AgentTurnConfiguration({
+      getSettings: () => settings(),
+      resolveSupportedThinkingLevels: () => {
+        calls += 1;
+        return ["off", "low"];
+      },
+    });
+    expect(turns.getActiveThinkingLevels()).toEqual(["off", "low"]);
+    seedPricingCacheForTests({});
+    expect(turns.getActiveThinkingLevels()).toEqual(["off", "low"]);
     expect(calls).toBe(2);
   });
 

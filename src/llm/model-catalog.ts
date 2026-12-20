@@ -24,6 +24,8 @@ export interface ModelListFetchOptions {
   fetcher?: WebFetcher;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Cancels the request (a newer /model supersedes this one). */
+  signal?: AbortSignal;
 }
 
 class RequestTimeoutError extends Error {}
@@ -60,6 +62,7 @@ export async function listOpenRouterModels(
     fetcher?: WebFetcher;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
+    signal?: AbortSignal;
     zdr?: boolean;
     denyDataCollection?: boolean;
   },
@@ -85,6 +88,10 @@ export async function fetchModelListCatalog(
   const timeoutMs = options?.timeoutMs ?? DEFAULT_LIST_TIMEOUT_MS;
   const fetcher = options?.fetcher ?? (options?.fetchImpl ? webFetcherFromFetch(options.fetchImpl) : createObsidianFetcher());
   const controller = new AbortController();
+  const callerSignal = options?.signal;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal?.aborted) controller.abort();
+  else callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
   let status: number;
   let text: string;
   try {
@@ -95,14 +102,18 @@ export async function fetchModelListCatalog(
         controller.abort();
         return new RequestTimeoutError();
       },
+      callerSignal,
     );
     status = response.status;
     text = response.text;
   } catch (error) {
+    if (callerSignal?.aborted) throw new ModelListError("Listing models was cancelled.", 408);
     if (error instanceof RequestTimeoutError || isAbortError(error)) {
       throw new ModelListError("Timed out while listing models.", 408);
     }
     throw new ModelListError(`Failed to list models: ${(error as Error).message}`);
+  } finally {
+    callerSignal?.removeEventListener("abort", onCallerAbort);
   }
   if (status === 0) {
     throw new ModelListError(`Failed to list models: ${text || "network error"}`);

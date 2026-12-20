@@ -58,6 +58,37 @@ describe("AgentService", () => {
     });
   });
 
+  it("waits for a pending observability export before dispose finishes", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const requests: WebHttpRequest[] = [];
+    const fetcher: WebFetcher = async (request) => {
+      requests.push(request);
+      await gate;
+      return { status: 200, text: "", headers: {} };
+    };
+    const { service, settings } = makeService(cannedStreamFn("Hello."), async () => ({ approved: true, remember: false }), minimalApp(), undefined, fetcher);
+    settings.observability = {
+      ...DEFAULT_SETTINGS.observability,
+      enabled: true,
+      backend: "otlp",
+      endpoint: "https://otel.corp.example/v1/traces",
+    };
+
+    await service.sendPrompt("Say hello");
+    await waitFor(() => requests.length === 1, "observability request");
+    let disposed = false;
+    const disposal = service.dispose().then(() => {
+      disposed = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(disposed).toBe(false);
+
+    release();
+    await disposal;
+    expect(disposed).toBe(true);
+  });
+
   it("keeps two tab services over one sessions dir independent", async () => {
     // Mirrors the C3 tab model: each tab is its own AgentService with its own
     // session manager, but they share the plugin's sessions directory.

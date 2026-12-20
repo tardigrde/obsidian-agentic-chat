@@ -120,6 +120,29 @@ export async function isFolderOnDisk(app: App, path: string): Promise<boolean> {
 }
 
 /**
+ * The on-disk spelling of `path`, when its parent listing has one entry whose
+ * name matches after NFC and case folding. A folder outside the tree can be
+ * spelled differently (NFD from macOS, another case); creating under the
+ * requested spelling would make a twin.
+ */
+async function onDiskFolderSpelling(app: App, path: string): Promise<string | null> {
+  const slash = path.lastIndexOf("/");
+  const parent = slash === -1 ? "" : path.slice(0, slash);
+  const name = path.slice(slash + 1);
+  try {
+    const listing = await app.vault.adapter.list(parent);
+    const key = name.normalize("NFC").toLowerCase();
+    const match = (listing?.folders ?? []).find((folder) => {
+      const entryName = folder.slice(folder.lastIndexOf("/") + 1);
+      return entryName.normalize("NFC").toLowerCase() === key;
+    });
+    return match ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Create every missing folder of `folderPath` through the vault API, so the
  * file tree sees them. A folder that is on disk but missing from a stale tree
  * is skipped, or `vault.createFolder` would throw "Folder already exists.".
@@ -137,7 +160,7 @@ async function resolveVaultFolder(app: App, folderPath: string): Promise<string>
       continue;
     }
     if (await isFolderOnDisk(app, current)) {
-      canonical = current;
+      canonical = (await onDiskFolderSpelling(app, current)) ?? current;
       continue;
     }
     try {
@@ -145,7 +168,7 @@ async function resolveVaultFolder(app: App, folderPath: string): Promise<string>
       canonical = current;
     } catch (error) {
       if (isFolderCollision(error) && (await isFolderOnDisk(app, current))) {
-        canonical = current;
+        canonical = (await onDiskFolderSpelling(app, current)) ?? current;
         continue;
       }
       throw error;

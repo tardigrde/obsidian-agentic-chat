@@ -13,10 +13,15 @@ type ToolResult = AgentToolResult<Record<string, unknown>>;
 /** Map a note's inbound and outbound links (`vault_inspect` action `local_graph`). */
 export function inspectLocalGraph(app: App, isIgnored: IgnoreMatcher, notePath: string): Promise<ToolResult> {
   const { path, file } = getVisibleVaultFile(app, isIgnored, notePath);
-  const inbound = getBacklinkSources(app, file).filter((entry) => !isIgnored(entry.path));
+  // No backlink data at all means the metadata cache has not resolved the file
+  // yet (a fresh start), not that the note has no links.
+  const backlinks = getBacklinkSources(app, file);
+  const indexing = backlinks === null;
+  const inbound = (backlinks ?? []).filter((entry) => !isIgnored(entry.path));
   const outbound = getOutboundLinks(app, file.path).filter((entry) => !isIgnored(entry.path));
-  const inboundLines = inbound.length === 0 ? ["  (none)"] : inbound.map((entry) => `  ${entry.path}`);
-  const outboundLines = outbound.length === 0 ? ["  (none)"] : outbound.map((entry) => `  ${entry.path}`);
+  const none = indexing ? "  (none yet: Obsidian may still be indexing this vault)" : "  (none)";
+  const inboundLines = inbound.length === 0 ? [none] : inbound.map((entry) => `  ${entry.path}`);
+  const outboundLines = outbound.length === 0 ? [none] : outbound.map((entry) => `  ${entry.path}`);
   const text = [`Inbound (${inbound.length}):`, ...inboundLines, `Outbound (${outbound.length}):`, ...outboundLines].join("\n");
   return Promise.resolve(textResult(truncateToolOutput(text), {
     path,
@@ -101,12 +106,12 @@ interface MetadataCacheWithBacklinks {
   getBacklinksForFile?: (file: TFile) => BacklinkResult | undefined;
 }
 
-/** Resolve inbound links to `file`, returning each source path and its ref count. */
-function getBacklinkSources(app: App, file: TFile): Array<{ path: string; count: number }> {
+/** Resolve inbound links to `file`, returning each source path and its ref count; null when the cache has no data yet. */
+function getBacklinkSources(app: App, file: TFile): Array<{ path: string; count: number }> | null {
   const cache = app.metadataCache as unknown as MetadataCacheWithBacklinks;
   const result = cache.getBacklinksForFile?.(file);
   const data = result?.data;
-  if (!data) return [];
+  if (!data) return null;
   const entries: Array<[string, unknown[]]> =
     data instanceof Map ? [...data.entries()] : Object.entries(data);
   return entries

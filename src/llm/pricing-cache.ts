@@ -52,6 +52,11 @@ let lastFetchAttemptAt = 0;
 let failedAttempts = 0;
 let retryTimer: number | null = null;
 
+/** Identity of the in-memory catalog: a new object means it loaded or refreshed. */
+export function pricingCatalogVersion(): object | null {
+  return memoryCache;
+}
+
 /** What `/doctor` reports about the model catalog. */
 export interface ModelCatalogStatus {
   /** When the catalog in memory was fetched; 0 when there is none. */

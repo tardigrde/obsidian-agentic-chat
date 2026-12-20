@@ -3,6 +3,7 @@ import type { ThinkingChoice } from "../constants";
 import type { AgenticChatSettings } from "../settings-schema";
 import { activeModelConfig, activeModelId } from "../settings-schema";
 import { capabilitiesGeneration } from "../llm/capability-store";
+import { pricingCatalogVersion } from "../llm/pricing-cache";
 import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type AgentModel, type ModelConfig } from "../llm/models";
 import type { ModelCapabilities } from "../llm/capabilities";
 import { resolveThinkingLevelForTurn } from "./turn-control";
@@ -20,7 +21,7 @@ export interface AgentTurnConfigurationOptions {
 export class AgentTurnConfiguration {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly resolveSupportedThinkingLevels: (config: ModelConfig) => ThinkingChoice[];
-  private cachedLevels: { key: string; generation: number; levels: ThinkingChoice[] } | null = null;
+  private cachedLevels: { key: string; generation: number; catalog: object | null; levels: ThinkingChoice[] } | null = null;
 
   constructor(options: AgentTurnConfigurationOptions) {
     this.getSettings = options.getSettings;
@@ -55,10 +56,14 @@ export class AgentTurnConfiguration {
   getActiveThinkingLevels(): ThinkingChoice[] {
     const config = this.modelConfigForTurn(this.getSettings());
     const key = JSON.stringify([config.provider, config.modelId, config.ollamaBaseUrl, config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat]);
+    // Both sources change what the model offers: the gateway probe and the model catalog.
     const generation = capabilitiesGeneration();
-    if (this.cachedLevels?.key === key && this.cachedLevels.generation === generation) return this.cachedLevels.levels;
+    const catalog = pricingCatalogVersion();
+    if (this.cachedLevels?.key === key && this.cachedLevels.generation === generation && this.cachedLevels.catalog === catalog) {
+      return this.cachedLevels.levels;
+    }
     const levels = this.resolveSupportedThinkingLevels(config);
-    this.cachedLevels = { key, generation, levels };
+    this.cachedLevels = { key, generation, catalog, levels };
     return levels;
   }
 

@@ -110,14 +110,16 @@ export function createWebDownloadTool(config: WebDownloadConfig): PrecheckableTo
       throwIfAborted(signal);
       const parent = await ensureVaultParentFolder(config.app, path);
       const targetPath = pathUnderParent(parent, path);
+      // The parent can be indexed under another spelling (NFC/NFD, case): check the path the bytes really land at.
+      await assertFree(config.app, targetPath);
       throwIfAborted(signal);
       await config.app.vault.createBinary(targetPath, response.bytes);
-      const hint = /\.(pdf|epub|docx|pptx|xlsx)$/i.test(path) ? ` Use import_document on "${path}" to read it.` : "";
+      const hint = /\.(pdf|epub|docx|pptx|xlsx)$/i.test(targetPath) ? ` Use import_document on "${targetPath}" to read it.` : "";
       // The server controls the Content-Type text; echo only a plain media type.
       const shownType = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(contentType) ? contentType : "unknown type";
-      return toolResult(`Downloaded ${size.toLocaleString("en-US")} bytes (${shownType}) from ${url} to ${path}.${hint}`, {
+      return toolResult(`Downloaded ${size.toLocaleString("en-US")} bytes (${shownType}) from ${url} to ${targetPath}.${hint}`, {
         url,
-        path,
+        path: targetPath,
         bytes: size,
         contentType: shownType,
       });

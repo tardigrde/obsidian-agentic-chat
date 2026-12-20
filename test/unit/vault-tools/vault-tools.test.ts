@@ -637,6 +637,15 @@ describe("local_graph", () => {
     const app = makeApp(spec);
     await expect(run(getTool(app, "local_graph"), { path: "Missing.md" })).rejects.toThrow(/not found/);
   });
+
+  it("says the metadata cache may still be indexing instead of claiming no links", async () => {
+    const app = makeApp(spec);
+    // Before the cache resolves a file, Obsidian's backlink API has no data at all.
+    (app.metadataCache as unknown as { getBacklinksForFile: () => undefined }).getBacklinksForFile = () => undefined;
+    const { text } = await run(getTool(app, "local_graph"), { path: "Hub.md" });
+    expect(text).toMatch(/may still be indexing/);
+    expect(text).not.toMatch(/Inbound \(0\):\n {2}\(none\)/);
+  });
 });
 
 describe("get_properties", () => {

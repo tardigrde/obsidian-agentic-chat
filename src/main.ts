@@ -110,6 +110,7 @@ export default class AgenticChatPlugin extends Plugin {
     configureCapabilityProbe({
       fetcher: () => (this.settings.network.proxyUrl ? createProxiedFetcher(this.settings.network) : createObsidianFetcher()),
       apiKey: (provider) => apiKeyForProvider(this.settings, provider),
+      proxyUrl: () => this.settings.network.proxyUrl ?? "",
       adapter: this.app.vault.adapter,
       path: `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/capabilities-cache.json`,
     });

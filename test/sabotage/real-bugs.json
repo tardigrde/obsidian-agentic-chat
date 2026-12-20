@@ -6,7 +6,7 @@
     "bug": "a pasted https://host/chat/completions endpoint is kept whole, so the client appends /chat/completions again (404)",
     "path": "src/llm/model-urls.ts",
     "old": "    if (suffix.format) {\n      // Rewrite the pathname in place (never `url.origin`, which would drop\n      // any `user:password@` the pasted endpoint carried).\n      url.pathname = suffix.path || \"/\";\n      return trimTrailingSlashes(url.toString());\n    }",
-    "new": ""
+    "new": "    normalizeMutablePath(isIgnored, pluginsFolder, params.path);"
   },
   {
     "id": "WIRE-l2-no-usage-after-stream-options-400",
@@ -940,7 +940,7 @@
     "claim": "NONE",
     "bug": "A recursive delete keeps trashing entries after Stop (A08-M1).",
     "path": "src/tools/vault/adapter-trash.ts",
-    "old": "    stopIfAborted(signal, bypassed);\n    if (child instanceof TFolder)",
+    "old": "    stopIfAborted(signal, deleted.bypassed);\n    if (child instanceof TFolder)",
     "new": "    if (child instanceof TFolder)",
     "fix": "G6 stop fixes (#700)"
   },
@@ -1012,7 +1012,7 @@
     "claim": "NONE",
     "bug": "A recursive delete trashes the folder itself after Stop (A08-M1).",
     "path": "src/tools/vault/adapter-trash.ts",
-    "old": "  stopIfAborted(signal, bypassed);\n  await step(folder);",
+    "old": "  stopIfAborted(signal, deleted.bypassed);\n  await step(folder);",
     "new": "  await step(folder);",
     "fix": "G6 stop fixes (#700)"
   },
@@ -2380,8 +2380,8 @@
     "claim": "NONE",
     "bug": "A nested-quantifier regex freezes vault search on a long adversarial line (A08-M18).",
     "path": "src/vault/search.ts",
-    "old": "    if (unsafeRegexPattern(pattern)) return () => false;",
-    "new": "    if (false && unsafeRegexPattern(pattern)) return () => false;",
+    "old": "    if (unsafeRegexPattern(normalizedPattern)) return () => false;",
+    "new": "    if (false && unsafeRegexPattern(normalizedPattern)) return () => false;",
     "fix": "dd6c08af (P5)"
   },
   {
@@ -3101,7 +3101,7 @@
     "fix": "P4 (#753)",
     "bug": "rename on an existing folder says File not found instead of saying folders are not supported (OWN-4).",
     "path": "src/tools/vault/write-tools.ts",
-    "old": "    if (findVaultEntry(app, params.path) instanceof TFolder) {\n      throw new Error(`Folders are not supported by rename: rename moves files only (${params.path}).`);\n    }\n",
+    "old": "    const source = normalizeMutablePath(isIgnored, pluginsFolder, params.path);\n    if (findVaultEntry(app, source) instanceof TFolder) {\n      throw new Error(`Folders are not supported by rename: rename moves files only (${source}).`);\n    }",
     "new": ""
   },
   {
@@ -3868,5 +3868,176 @@
     "path": "src/settings-definition-kit.ts",
     "old": "  button.setDisabled(true);\n  try {\n    await work();",
     "new": "  try {\n    await work();"
+  },
+  {
+    "id": "VAULT-rename-undo-nfc",
+    "claim": "NONE",
+    "fix": "v4.1 (write-tools canonical destination)",
+    "bug": "undo of a rename into a folder indexed under another Unicode spelling says the file no longer exists.",
+    "path": "src/agent/undo.ts",
+    "old": "  const file = findVaultEntry(app, entry.to);",
+    "new": "  const file = app.vault.getAbstractFileByPath(entry.to);"
+  },
+  {
+    "id": "VAULT-rename-folder-trailing-slash",
+    "claim": "NONE",
+    "fix": "v4.1 (write-tools canonical destination)",
+    "bug": "renaming a folder spelled with a trailing slash reports a missing file instead of naming the folder.",
+    "path": "src/tools/vault/write-tools.ts",
+    "old": "    const source = normalizeMutablePath(isIgnored, pluginsFolder, params.path);\n    if (findVaultEntry(app, source) instanceof TFolder) {",
+    "new": "    normalizeMutablePath(isIgnored, pluginsFolder, params.path);\n    if (findVaultEntry(app, params.path) instanceof TFolder) {"
+  },
+  {
+    "id": "VAULT-on-disk-folder-spelling",
+    "claim": "NONE",
+    "fix": "v4.1 (storage twin)",
+    "bug": "a folder on disk but outside the tree is kept under the requested spelling, so writing under it makes a twin folder.",
+    "path": "src/vault/storage.ts",
+    "old": "    if (await isFolderOnDisk(app, current)) {\n      canonical = (await onDiskFolderSpelling(app, current)) ?? current;",
+    "new": "    if (await isFolderOnDisk(app, current)) {\n      canonical = current;"
+  },
+  {
+    "id": "VAULT-download-canonical-precheck",
+    "claim": "NONE",
+    "fix": "v4.1 (write-tools canonical destination)",
+    "bug": "download_file checks the requested spelling only, so a disk-only file under the canonical parent is overwritten.",
+    "path": "src/tools/web-download.ts",
+    "old": "      // The parent can be indexed under another spelling (NFC/NFD, case): check the path the bytes really land at.\n      await assertFree(config.app, targetPath);",
+    "new": "      // The parent can be indexed under another spelling (NFC/NFD, case): check the path the bytes really land at."
+  },
+  {
+    "id": "VAULT-search-regex-nfc",
+    "claim": "NONE",
+    "fix": "v4.1 (search regex NFC)",
+    "bug": "a regex content search tests the raw line, so an NFD note misses an NFC pattern.",
+    "path": "src/vault/search.ts",
+    "old": "    return (line) => regex.test(line.normalize(\"NFC\"));",
+    "new": "    return (line) => regex.test(line);"
+  },
+  {
+    "id": "VAULT-inspect-root-spelling",
+    "claim": "NONE",
+    "fix": "v4.1 (vault_inspect root path)",
+    "bug": "the tool gate rejects '/' and '.' for vault_inspect list, which the tool itself supports.",
+    "path": "src/vault/path.ts",
+    "old": "      if (toolName === \"vault_inspect\") {\n        if (typeof value !== \"string\") return \"The path is empty.\";\n        normalizeFolderPath(value);\n        continue;\n      }\n",
+    "new": ""
+  },
+  {
+    "id": "CONTEXT-ignored-folder-not-empty",
+    "claim": "NONE",
+    "fix": "v4.1 (A06-M20)",
+    "bug": "a folder whose children are all ignored is sent to the model as '(empty)'.",
+    "path": "src/ui/context-builder.ts",
+    "old": "  return `Folder listing for \"${folderPath}\":\\n${listing || note || \"(empty)\"}`;",
+    "new": "  return `Folder listing for \"${folderPath}\":\\n${listing || \"(empty)\"}`;"
+  },
+  {
+    "id": "ARTIFACT-json-export-cut",
+    "claim": "NONE",
+    "fix": "v4.1 (artifact JSON export)",
+    "bug": "a JSON export of a large artifact is cut mid-string by the output cap, so the model cannot parse it.",
+    "path": "src/artifacts/tool-artifact-tools.ts",
+    "old": "  if (format === \"json\") return jsonArtifactExport(read, limit);",
+    "new": "  if (format === \"json\") {\n    const text = read.text.slice(0, limit);\n    return { payload: JSON.stringify({ metadata: read.metadata, text, truncated: read.text.length > limit, totalChars: read.text.length }, null, 2), textChars: text.length };\n  }"
+  },
+  {
+    "id": "GRAPH-none-before-indexing",
+    "claim": "NONE",
+    "fix": "v4.1 (A08-M25)",
+    "bug": "local_graph says '(none)' while the metadata cache has no backlink data yet, instead of saying it may still be indexing.",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "  if (!data) return null;",
+    "new": "  if (!data) return [];"
+  },
+  {
+    "id": "TRASH-part-failure-names-trashed",
+    "claim": "NONE",
+    "fix": "v4.1 (A08-M27)",
+    "bug": "a recursive delete that fails part way does not name the files already moved to trash.",
+    "path": "src/tools/vault/adapter-trash.ts",
+    "old": "      (disposition === \"removed\" ? deleted.bypassed : deleted.trashed).push(entry.path);",
+    "new": "      if (disposition === \"removed\") deleted.bypassed.push(entry.path);"
+  },
+  {
+    "id": "SESSION-search-visible-title",
+    "claim": "NONE",
+    "fix": "v4.1 (A03-M16)",
+    "bug": "history search uses raw text, so a title shown with collapsed whitespace or another Unicode form cannot be found.",
+    "path": "src/ui/session-list-state.ts",
+    "old": "  const needle = oneLine(query).normalize(\"NFC\").toLowerCase();\n  if (!needle) return sessions;\n  return sessions.filter((session) => {\n    const name = oneLine(readableSkillPrompt(session.name?.trim() ?? \"\")).normalize(\"NFC\");\n    // Search only what the row shows, so hidden attachment context never\n    // matches. Guard against a nullish firstMessage so it never coerces to\n    // \"undefined\" (which would otherwise match a search for \"undef\").\n    const firstMessage = oneLine(readableSkillPrompt(stripPromptPreamble(session.firstMessage ?? \"\"))).normalize(\"NFC\");",
+    "new": "  const needle = query.trim().toLowerCase();\n  if (!needle) return sessions;\n  return sessions.filter((session) => {\n    const name = readableSkillPrompt(session.name?.trim() ?? \"\");\n    // Search only what the row shows, so hidden attachment context never\n    // matches. Guard against a nullish firstMessage so it never coerces to\n    // \"undefined\" (which would otherwise match a search for \"undef\").\n    const firstMessage = readableSkillPrompt(stripPromptPreamble(session.firstMessage ?? \"\"));"
+  },
+  {
+    "id": "PROMPT-skill-inner-closing-tag",
+    "claim": "NONE",
+    "fix": "v4.1 (prompt display)",
+    "bug": "a skill body that shows a closing-tag line leaks the rest of the body into the replayed bubble.",
+    "path": "src/ui/prompt-display.ts",
+    "old": "  const skill = /^<skill name=\"([^\"]+)\"[\\s\\S]*\\n<\\/skill>([\\s\\S]*)$/.exec(stripped) ?? /^<skill name=\"([^\"]+)\"/.exec(stripped);",
+    "new": "  const skill = /^<skill name=\"([^\"]+)\"[\\s\\S]*?(?:\\n<\\/skill>|$)([\\s\\S]*)$/.exec(stripped);"
+  },
+  {
+    "id": "CAP-env-change-keeps-miss",
+    "claim": "NONE",
+    "fix": "v4.1 (A12-M24)",
+    "bug": "a cached probe miss survives a fixed API key or proxy, so fallback levels stay for an hour.",
+    "path": "src/llm/capability-store.ts",
+    "old": "  return entry?.env === environmentHash(provider) ? entry : undefined;",
+    "new": "  return entry;"
+  },
+  {
+    "id": "SETTINGS-idn-host-rejected",
+    "claim": "NONE",
+    "fix": "v4.1 (A09-M22)",
+    "bug": "an international host name is refused by the allowed-hosts row.",
+    "path": "src/settings-validation.ts",
+    "old": "    const ascii = asciiHostPattern(token);",
+    "new": "    const ascii = token;"
+  },
+  {
+    "id": "OTLP-export-no-timeout",
+    "claim": "NONE",
+    "fix": "v4.1 (A09-M15)",
+    "bug": "a hanging observability endpoint is awaited with no timeout, so the export never settles.",
+    "path": "src/observability/otlp.ts",
+    "old": "  const response = await request({\n    label: \"Observability export\",\n    timeoutMs: OTLP_EXPORT_TIMEOUT_MS,\n    run: (signal) => fetcher(httpRequest, signal),\n  });",
+    "new": "  const response = await fetcher(httpRequest);"
+  },
+  {
+    "id": "OBS-failure-count-stale",
+    "claim": "NONE",
+    "fix": "v4.1 (A09-M12)",
+    "bug": "the failed-export count never clears after a success, so /doctor keeps warning about old failures.",
+    "path": "src/observability/export.ts",
+    "old": "    this.health.failedExports = 0;",
+    "new": "    // the count stays"
+  },
+  {
+    "id": "MODEL-pick-uses-current-provider",
+    "claim": "NONE",
+    "fix": "v4.1 (A10-M11)",
+    "bug": "a model fetched for one provider is applied to whatever provider is current when it is picked.",
+    "path": "src/ui/slash/model.ts",
+    "old": "        if (provider === \"openrouter\") current.openrouterModel = model.id;",
+    "new": "        if (current.provider === \"openrouter\") current.openrouterModel = model.id;"
+  },
+  {
+    "id": "CAP-empty-answer-replaces-good",
+    "claim": "NONE",
+    "fix": "v4.1 (A10-M13)",
+    "bug": "a probe answer with only undefined fields counts as found and overwrites good capabilities.",
+    "path": "src/llm/capability-store.ts",
+    "old": "    const found = Object.keys(merged.sources).length > 0 || merged.mandatory === true;",
+    "new": "    const found = answers.some(({ answer }) => answer !== undefined && Object.keys(answer).length > 0);"
+  },
+  {
+    "id": "TURN-catalog-not-in-key",
+    "claim": "NONE",
+    "fix": "v4.1 (A10-M14)",
+    "bug": "the effort-level cache ignores the model catalog landing, so it keeps the pre-catalog fallback levels.",
+    "path": "src/agent/turn-configuration.ts",
+    "old": "    const catalog = pricingCatalogVersion();",
+    "new": "    const catalog = null;"
   }
 ]

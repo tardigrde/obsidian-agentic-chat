@@ -98,9 +98,9 @@ async function stillOnDisk(adapter: App["vault"]["adapter"] | undefined, path: s
  * it went to the trash).
  */
 export async function trashTreeFolderRecursive(app: App, folder: TFolder, signal?: AbortSignal): Promise<string[]> {
-  const bypassed: string[] = [];
-  await trashTreeInto(app, folder, bypassed, signal);
-  return bypassed;
+  const deleted = { bypassed: [] as string[], trashed: [] as string[] };
+  await trashTreeInto(app, folder, deleted, signal);
+  return deleted.bypassed;
 }
 
 /** The most bypassed paths a recursive delete message names one by one. */
@@ -124,27 +124,37 @@ function stopIfAborted(signal: AbortSignal | undefined, bypassed: readonly strin
 }
 
 /**
- * Collects every path that bypassed the trash. A failure part way through
- * names them: a recursive delete has no per-file undo, so the user must know
- * what is gone for good.
+ * Collects every path deleted so far, split by whether it went to the trash.
+ * A failure part way through names them: a recursive delete has no per-file
+ * undo, so the user must know what already changed.
  */
-async function trashTreeInto(app: App, folder: TFolder, bypassed: string[], signal?: AbortSignal): Promise<void> {
+interface DeletedTreeEntries {
+  bypassed: string[];
+  trashed: string[];
+}
+
+async function trashTreeInto(app: App, folder: TFolder, deleted: DeletedTreeEntries, signal?: AbortSignal): Promise<void> {
   const step = async (entry: TAbstractFile): Promise<void> => {
     try {
       // A folder in an approved recursive delete may be removed without the trash.
-      if ((await trashVaultEntry(app, entry, { recursive: true })) === "removed") bypassed.push(entry.path);
+      const disposition = await trashVaultEntry(app, entry, { recursive: true });
+      (disposition === "removed" ? deleted.bypassed : deleted.trashed).push(entry.path);
     } catch (error) {
-      if (bypassed.length === 0) throw error;
-      throw new Error(`${errorMessage(error)} Already deleted without trash: ${bypassed.join(", ")}.`, { cause: error });
+      const done = [
+        deleted.trashed.length > 0 ? `Already moved to trash: ${deleted.trashed.join(", ")}.` : "",
+        deleted.bypassed.length > 0 ? `Already deleted without trash: ${deleted.bypassed.join(", ")}.` : "",
+      ].filter(Boolean);
+      if (done.length === 0) throw error;
+      throw new Error(`${errorMessage(error)} ${done.join(" ")}`, { cause: error });
     }
   };
   for (const child of [...folder.children]) {
     // Stop ends the run: do not start the next entry once the signal is aborted.
-    stopIfAborted(signal, bypassed);
-    if (child instanceof TFolder) await trashTreeInto(app, child, bypassed, signal);
+    stopIfAborted(signal, deleted.bypassed);
+    if (child instanceof TFolder) await trashTreeInto(app, child, deleted, signal);
     else await step(child);
   }
-  stopIfAborted(signal, bypassed);
+  stopIfAborted(signal, deleted.bypassed);
   await step(folder);
 }
 

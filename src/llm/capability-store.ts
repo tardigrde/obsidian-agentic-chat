@@ -1,6 +1,7 @@
 import type { DataAdapter } from "obsidian";
 import type { WebFetcher } from "../tools/web-fetch";
 import { withTimeout } from "../utils/async";
+import { fnv1a32 } from "../utils/hash";
 import { isRecord } from "../utils/records";
 import { splitUrlUserinfo, trimTrailingChar } from "../utils/url";
 import {
@@ -29,6 +30,8 @@ export interface CapabilityProbeEnv {
   /** The fetcher for the user's gateway (the proxy when one is set). */
   fetcher: () => WebFetcher;
   apiKey: (provider: ProbedProvider) => string | undefined;
+  /** The configured proxy, so a changed proxy invalidates cached answers. */
+  proxyUrl?: () => string;
   adapter?: DataAdapter;
   /** Cache file path inside the plugin folder. */
   path?: string;
@@ -39,6 +42,8 @@ interface Entry {
   /** A source answered. A miss expires sooner than a hit. */
   found: boolean;
   capabilities: ModelCapabilities;
+  /** Fingerprint of the API key and proxy this answer was probed with. */
+  env?: number;
 }
 
 interface CacheFile {
@@ -95,7 +100,7 @@ export function onCapabilitiesChanged(listener: () => void): () => void {
 export function gatewayCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string): ModelCapabilities | undefined {
   if (!modelId.trim()) return undefined;
   const key = cacheKey(provider, baseUrl, modelId);
-  const entry = entries.get(key);
+  const entry = entryForEnvironment(provider, key);
   if (!entry || isExpired(entry)) scheduleProbe(provider, baseUrl, modelId);
   return entry?.capabilities;
 }
@@ -120,24 +125,42 @@ function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: strin
   void probe(provider, baseUrl, modelId);
 }
 
+/** What a cached answer depends on besides the provider, base URL and model: a fixed key or proxy is a new setup. */
+function environmentHash(provider: ProbedProvider): number {
+  return fnv1a32(`${env?.apiKey(provider) ?? ""}\u0000${env?.proxyUrl?.() ?? ""}`);
+}
+
+/** The cached entry only when it came from the current key and proxy. */
+function entryForEnvironment(provider: ProbedProvider, key: string): Entry | undefined {
+  const entry = entries.get(key);
+  return entry?.env === environmentHash(provider) ? entry : undefined;
+}
+
 function probe(provider: ProbedProvider, baseUrl: string, modelId: string): Promise<void> {
   const key = cacheKey(provider, baseUrl, modelId);
-  const running = inFlight.get(key);
+  const envHash = environmentHash(provider);
+  // A probe started before a key change has its own slot, so the new one runs too.
+  const flightKey = `${key}|${envHash}`;
+  const running = inFlight.get(flightKey);
   if (running) return running;
   const task = (async () => {
     await loaded;
-    const fresh = entries.get(key);
+    const fresh = entryForEnvironment(provider, key);
     if (fresh && !isExpired(fresh)) return;
     const answers = env ? await probeSources(env, provider, baseUrl, modelId) : [];
-    const found = answers.some(({ answer }) => answer !== undefined && Object.keys(answer).length > 0);
+    // The key or proxy changed while this probe ran: its answer says nothing about the new setup.
+    if (envHash !== environmentHash(provider)) return;
+    const merged = mergeCapabilities(answers);
+    // An answer with only undefined fields says nothing: judge by what it taught us.
+    const found = Object.keys(merged.sources).length > 0 || merged.mandatory === true;
     // A probe that gets nothing (offline, gateway down) keeps the last good
     // answer and asks again after the shorter miss interval.
-    const capabilities = found || !fresh?.found ? mergeCapabilities(answers) : fresh.capabilities;
-    entries.set(key, { fetchedAt: Date.now(), found, capabilities });
+    const capabilities = found || !fresh?.found ? merged : fresh.capabilities;
+    entries.set(key, { fetchedAt: Date.now(), found, capabilities, env: envHash });
     await writeFile();
     changed();
-  })().finally(() => inFlight.delete(key));
-  inFlight.set(key, task);
+  })().finally(() => inFlight.delete(flightKey));
+  inFlight.set(flightKey, task);
   return task;
 }
 

@@ -866,7 +866,7 @@ export class AgentService {
       // Best effort: the detach below must still run.
     }
     await Promise.race([this.subagents.registry.whenIdle(), new Promise<void>((resolve) => window.setTimeout(resolve, 3000))]); // a child that ignores Stop must not hold the tab open
-    await Promise.allSettled([...this.pendingStopRecords]);
+    await Promise.allSettled([...this.pendingStopRecords, this.observability.flush()]);
     await this.sessionManager.flushWrites();
     this.unsubscribePluginInvalidation?.();
     this.unsubscribePluginInvalidation = undefined;
