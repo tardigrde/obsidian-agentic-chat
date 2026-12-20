@@ -41,7 +41,16 @@ function observation(): Observation {
     step: 3,
     windows: [
       { index: 0, title: "vault - Obsidian", modalTitles: [], notices: ["Saved"], elements: elements.slice(0, 2), hidden: 4 },
-      { index: 1, title: "Settings", modalTitles: [], notices: [], elements: elements.slice(2), hidden: 0 },
+      {
+        index: 1,
+        title: "Settings",
+        modalTitles: [],
+        notices: [],
+        elements: elements.slice(2),
+        hidden: 0,
+        mcpRows: ['gh connected · 0 tools · last test failed: HTTP 401'],
+        settingsNotes: ['Enter a value from 1 to 100.'],
+      },
     ],
     chat: {
       open: true,
@@ -148,6 +157,8 @@ describe("explorer view and prompt", () => {
     expect(text).toContain('w1e1 toggle "Enable MCP" off');
     expect(text).toContain('w1e2 dropdown "Permission mode" value="safe" options=[Safe|YOLO]');
     expect(text).toContain("WINDOW 1 \"Settings\"");
+    expect(text).toContain('mcp rows: "gh connected · 0 tools · last test failed: HTTP 401"');
+    expect(text).toContain('settings notes: "Enter a value from 1 to 100."');
     expect(text).toContain("! w0 uncaught: boom");
     expect(text).toContain("(+4 more elements not shown");
     expect(text).toContain("protected settings were changed and restored");

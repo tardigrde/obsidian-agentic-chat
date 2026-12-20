@@ -1,4 +1,4 @@
-import { TFile, TFolder, type App } from "obsidian";
+import { Platform, TFile, TFolder, type App } from "obsidian";
 import type { AgentService } from "../agent/agent-service";
 import { isInstructionFilePath } from "../agent/instructions";
 import {
@@ -219,7 +219,9 @@ export class ChatComposer {
     }
     input.focus();
     input.setSelectionRange(displayText.length, displayText.length);
-    this.deps.statusEl().setText("Editing — Enter to resend, Esc to cancel");
+    this.deps.statusEl().setText(
+      Platform.isMobile ? "Editing — Send to resend, Cancel to stop" : "Editing — Enter to resend, Esc to cancel",
+    );
     this.editCancelEl()?.show();
   }
 

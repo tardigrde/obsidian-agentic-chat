@@ -4,10 +4,9 @@ import { parseWwwAuthenticate, refreshMcpOAuthToken, shouldRefreshMcpOAuthToken 
 import { DEFAULT_MCP_HTTP_TIMEOUT_MS, fetchWithMcpTimeout } from "./http";
 import { probeProtectedResourceMetadataUrl } from "./oauth/discovery";
 import { assertValidHttpHeaderName, assertValidHttpHeaderValue } from "./http-headers";
-import { isPrivateNetworkHost } from "../utils/host-policy";
 import { withAbortSignal } from "../utils/async";
-import { bearerAuthorizationHeader, isProtocolVersionRejection, normalizeMcpUrl, oauthTokenStateKey, sanitizeMcpSessionId } from "./client-helpers";
-export { normalizeMcpUrl } from "./client-helpers";
+import { bearerAuthorizationHeader, isValidOAuthResourceUrl, isProtocolVersionRejection, McpOAuthForbiddenError, McpOAuthRequiredError, McpOAuthUnauthorizedError, McpSessionTerminatedError, normalizeMcpUrl, oauthTokenStateKey, sanitizeMcpSessionId } from "./client-helpers";
+export { McpOAuthRequiredError, normalizeMcpUrl } from "./client-helpers";
 import {
   McpJsonRpcError,
   McpSseResponseIncompleteError,
@@ -34,16 +33,6 @@ const MCP_MAX_SSE_RESUME_ATTEMPTS = 3;
 const JSON_RPC = "2.0";
 const ACCEPT = "application/json, text/event-stream";
 
-/** Resource metadata a server names in its challenge must be https and not on a private network. */
-function isValidOAuthResourceUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" && !isPrivateNetworkHost(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
-
 interface McpInitializeResult {
   protocolVersion?: string;
   serverInfo?: {
@@ -64,29 +53,6 @@ export interface McpHttpClientOptions {
   fetcher: WebFetcher;
   onServerChanged?: (server: McpServerSettings) => void | Promise<void>;
   requestTimeoutMs?: number;
-}
-
-class McpSessionTerminatedError extends Error {}
-
-class McpOAuthUnauthorizedError extends Error {
-  constructor(readonly challenge: string) {
-    super("MCP OAuth token was rejected.");
-  }
-}
-
-class McpOAuthForbiddenError extends Error {
-  constructor(readonly challenge: string) {
-    super("MCP OAuth token was forbidden.");
-  }
-}
-
-export class McpOAuthRequiredError extends Error {
-  constructor(
-    readonly challenge: string,
-    readonly resourceUrl: string,
-  ) {
-    super("MCP server requires OAuth authentication.");
-  }
 }
 
 /**
@@ -244,12 +210,12 @@ export class McpHttpClient {
     sentSession: string | undefined,
   ): Promise<T> {
     if (error instanceof McpOAuthUnauthorizedError) {
-      const refreshed = await this.refreshOAuthAfterUnauthorized(signal);
+      const refreshed = await this.refreshOAuthAfterUnauthorized(signal).catch(() => false);
       if (!refreshed) throw new McpError("auth", this.oauthAuthenticationMessage(error.challenge), { cause: error });
       return this.reinitializeAndRetry<T>(method, params, signal);
     }
     if (error instanceof McpOAuthForbiddenError) {
-      const refreshed = await this.refreshOAuthForRequiredScope(error.challenge, signal);
+      const refreshed = await this.refreshOAuthForRequiredScope(error.challenge, signal).catch(() => false);
       if (!refreshed) throw new McpError("auth", this.oauthForbiddenMessage(error.challenge), { cause: error });
       return this.reinitializeAndRetry<T>(method, params, signal);
     }
@@ -484,12 +450,17 @@ export class McpHttpClient {
     if (response.status === 404 && hadSession) throw new McpSessionTerminatedError(`MCP ${this.server.name} session expired.`);
     if (response.status === 401 && this.server.authType === "oauth") throw new McpOAuthUnauthorizedError(auth ?? "");
     if (response.status === 403 && this.server.authType === "oauth") throw new McpOAuthForbiddenError(auth ?? "");
-    // Auto-detect OAuth requirement when server advertises resource_metadata but authType is none/bearer/header.
-    // Do not auto-start flow; just set pending challenge and throw a specific error so the UI can show a banner + Switch CTA.
+    // A configured bearer/header gets a token problem, not an OAuth flow; the challenge still offers the banner switch (OWN-7).
     if (response.status !== 401) return;
     if (auth && /resource_metadata/i.test(auth)) {
-      await this.markOAuthResourceChallenge(auth);
-      return;
+      if (this.server.authType === "none") {
+        await this.markOAuthResourceChallenge(auth);
+        return;
+      }
+      const challenged = await this.recordOAuthResourceChallenge(auth);
+      const token = this.server.authType === "bearer" ? "bearer token" : "auth header";
+      const next = challenged ? ", or switch to OAuth from the banner." : ". Check the token in Settings → MCP.";
+      throw new McpError("auth", `MCP ${this.server.name} rejected the ${token} (HTTP 401). Check the token${next}`);
     }
     // A 401 with no challenge header: the server may still use OAuth and publish
     // its metadata at the well-known URL. Only a server with no credentials set is
@@ -499,10 +470,10 @@ export class McpHttpClient {
     if (wellKnown) await this.markOAuthResourceChallenge(`Bearer resource_metadata="${wellKnown}"`);
   }
 
-  private async markOAuthResourceChallenge(auth: string): Promise<void> {
+  private async recordOAuthResourceChallenge(auth: string): Promise<boolean> {
     const parsed = parseWwwAuthenticate(auth);
     const resourceUrl = parsed.resource_metadata ?? parsed.resourceMetadata ?? "";
-    if (!resourceUrl || !isValidOAuthResourceUrl(resourceUrl)) return;
+    if (!resourceUrl || !isValidOAuthResourceUrl(resourceUrl)) return false;
     this.server.pendingOAuthChallenge = auth;
     this.server.pendingOAuthResourceUrl = resourceUrl;
     // Persist pending for plugin servers so banner survives redraw (ephemeral copy would be lost)
@@ -511,7 +482,12 @@ export class McpHttpClient {
     } catch {
       // ignore persist errors, still throw OAuth required
     }
-    throw new McpOAuthRequiredError(auth, resourceUrl);
+    return true;
+  }
+
+  private async markOAuthResourceChallenge(auth: string): Promise<void> {
+    if (!(await this.recordOAuthResourceChallenge(auth))) return;
+    throw new McpOAuthRequiredError(auth, this.server.pendingOAuthResourceUrl ?? "");
   }
 
   private rememberSessionId(response: WebHttpResponse): void {
@@ -566,7 +542,13 @@ export class McpHttpClient {
       headers.Authorization = assertValidHttpHeaderValue(bearerAuthorizationHeader(this.server.authHeaderValue));
     }
     if (this.server.authType === "oauth") {
-      if (shouldRefreshMcpOAuthToken(this.server)) await this.runOAuthRefresh("proactive", signal);
+      if (shouldRefreshMcpOAuthToken(this.server)) {
+        try {
+          await this.runOAuthRefresh("proactive", signal);
+        } catch {
+          // A failed proactive refresh keeps the still-valid token (A11-M28).
+        }
+      }
       if (this.server.oauth.accessToken) {
         headers.Authorization = assertValidHttpHeaderValue(`Bearer ${this.server.oauth.accessToken}`);
       }

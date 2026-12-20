@@ -65,6 +65,21 @@ describe("mutating vault tools", () => {
     expect(changed).toEqual([]);
   });
 
+  it("OWN-4: renaming a folder says folders are not supported", async () => {
+    const { app, changed } = vaultApp();
+    await expect(run(app, "rename", { path: "Notes", newPath: "Other" })).rejects.toThrow(/Folders are not supported/);
+    expect(changed).toEqual([]);
+  });
+
+  it("SON-3: a folder cycle in adapter.list does not loop forever", async () => {
+    const { app } = vaultApp();
+    Object.assign(app.vault.adapter, {
+      stat: () => Promise.resolve({ type: "folder" }),
+      list: () => Promise.resolve({ files: [], folders: ["Notes/sub", "Notes"] }),
+    });
+    await expect(run(app, "delete", { path: "Notes", recursive: true })).resolves.toBeDefined();
+  });
+
   it.each(["write", "delete"])("keeps %s out of the plugins folder", async (name) => {
     const { app, changed } = vaultApp();
     const path = ".Agentic-Plugins/my-skills/skills/x/SKILL.md";

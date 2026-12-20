@@ -19,6 +19,20 @@ describe("plugin install notice", () => {
     expect(shownNotices[0]).toContain("Skill skipped");
   });
 
+  it("A11-M36: shows unsupported-entry warnings in the notice, not only a pointer", () => {
+    noticeInstallResult({
+      rootPath: ".agentic-plugins/demo",
+      name: "demo",
+      updated: false,
+      skills: 1,
+      mcpServers: 0,
+      files: 3,
+      warnings: ['MCP server "local": stdio servers cannot run inside Obsidian; skipped.'],
+    });
+    expect(shownNotices).toHaveLength(1);
+    expect(shownNotices[0]).toContain("stdio");
+  });
+
   it("shows benign warnings on the success notice and points to the plugin reports", () => {
     noticeInstallResult({
       rootPath: ".agentic-plugins/two",

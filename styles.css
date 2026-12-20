@@ -1276,6 +1276,7 @@ body.is-mobile,
   background-color: var(--ac-surface);
   font-size: var(--ac-font-small);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .agentic-chat-diff-window {
@@ -1574,6 +1575,7 @@ body.is-mobile,
   background-color: var(--ac-surface-raised);
   border-radius: var(--ac-radius-s);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   max-height: var(--ac-scroll-m);
   overflow-y: auto;
   font-size: var(--ac-font-tiny);
@@ -2638,8 +2640,19 @@ body.is-mobile,
 
 .agentic-chat-system-prompt {
   width: 100%;
-  /* Narrow declarative pages indent the control; never push past the pane. */
-  min-width: min(var(--ac-chip-wide), 100%);
+  min-width: 100%;
+  min-height: var(--ac-textarea-min);
+}
+
+/* A multi-line setting row (Ignored paths, tool globs) gets the full row width
+   instead of a narrow control column beside the description (OWN-5). */
+.agentic-chat-setting-multiline {
+  flex-wrap: wrap;
+}
+
+.agentic-chat-setting-multiline .setting-item-control {
+  flex: 1 1 100%;
+  width: 100%;
 }
 
 .agentic-chat-folder-input {

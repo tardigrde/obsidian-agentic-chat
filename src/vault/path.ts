@@ -135,13 +135,19 @@ function isPluginInternalPath(spelling: string): boolean {
 
 /** The vault path arguments each file tool takes. Other tools' `path` is their own business. */
 const TOOL_PATH_ARGS: Readonly<Record<string, readonly string[]>> = {
+  read: ["path"],
   write: ["path"],
   edit: ["path"],
   delete: ["path"],
   rename: ["path", "newPath"],
   set_properties: ["path"],
+  vault_inspect: ["path"],
+  import_document: ["path"],
   download_file: ["path"],
 };
+
+/** Tools whose `path` is optional (a vault_inspect action may name no path). */
+const OPTIONAL_PATH_TOOLS: ReadonlySet<string> = new Set(["vault_inspect"]);
 
 /**
  * The vault paths a call names in `path` and `newPath`, normalized, in that
@@ -169,8 +175,10 @@ export function normalizedPathArgs(args: unknown): string[] {
  * refuses such a call before any approval card, and the card checks again.
  */
 export function disallowedToolPath(toolName: string, args: unknown): string | null {
+  const record = args as Record<string, unknown> | undefined;
   for (const key of Object.prototype.hasOwnProperty.call(TOOL_PATH_ARGS, toolName) ? TOOL_PATH_ARGS[toolName] : []) {
-    const value = (args as Record<string, unknown> | undefined)?.[key];
+    const value = record?.[key];
+    if (OPTIONAL_PATH_TOOLS.has(toolName) && value === undefined) continue;
     try {
       if (typeof value !== "string" || !normalizeVaultPath(value)) return "The path is empty.";
     } catch (error) {
