@@ -177,7 +177,7 @@ describe("AgentConversation: parent agent", () => {
     expect(JSON.stringify(agent?.state.messages)).not.toContain("second prompt");
   });
 
-  it("reloads resources, applies the configuration, then records it in the session", async () => {
+  it("reloads resources and applies the configuration without overwriting the stored model", async () => {
     let defaults = DEFAULTS;
     const { conversation, manager, events } = makeConversation({ getDefaults: () => defaults });
     await conversation.create();
@@ -188,7 +188,8 @@ describe("AgentConversation: parent agent", () => {
     await conversation.refreshConfiguration();
 
     expect(events).toEqual(["resources:reload", "build-config"]);
-    expect(manager.buildSessionContext().model).toEqual({ provider: "openrouter", modelId: "changed/model" });
+    // A stored model belongs to the chat; a changed settings default does not move it.
+    expect(manager.buildSessionContext().model).toEqual({ provider: "openrouter", modelId: "x/y" });
     expect(conversation.info?.path).toBe(conversation.activePath);
   });
 

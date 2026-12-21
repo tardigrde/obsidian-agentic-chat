@@ -30,6 +30,8 @@ export type { ObservabilitySessionContext } from "./spans";
 
 export interface AgentObservabilityRuntimeOptions {
   getSettings: () => AgenticChatSettings;
+  /** The active chat's provider/model/effort; defaults to the settings values. */
+  getActiveModel?: () => { provider: string; modelId: string; thinkingLevel: string };
   /** Shared runtime posture; defaults to Safe. */
   getMode?: () => string;
   fetcher: WebFetcher;
@@ -155,6 +157,11 @@ export class AgentObservabilityRuntime {
     const sampled = shouldSample(settings.sampleRate, this.random);
     if (!sampled) this.exporter.recordDroppedTrace();
     const context = this.options.getSettings();
+    const activeModel = this.options.getActiveModel?.() ?? {
+      provider: context.provider,
+      modelId: activeModelId(context),
+      thinkingLevel: context.thinkingLevel,
+    };
     const session = this.options.getSessionContext();
     const traceId = this.traceId();
     const root = createMutableSpan(
@@ -164,11 +171,11 @@ export class AgentObservabilityRuntime {
       {
         "langfuse.trace.name": "Agentic Chat turn",
         "langfuse.session.id": stableSessionId(session),
-        "langfuse.trace.tags": ["agentic-chat", context.provider],
-        "agentic.provider": context.provider,
-        "agentic.model": activeModelId(context),
+        "langfuse.trace.tags": ["agentic-chat", activeModel.provider],
+        "agentic.provider": activeModel.provider,
+        "agentic.model": activeModel.modelId,
         "agentic.mode": this.options.getMode?.() ?? "safe",
-        "agentic.thinking_level": context.thinkingLevel,
+        "agentic.thinking_level": activeModel.thinkingLevel,
         "agentic.observability.payload_mode": settings.payloadMode,
       },
       this.now(),

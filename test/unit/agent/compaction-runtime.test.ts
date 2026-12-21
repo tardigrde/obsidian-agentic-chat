@@ -9,8 +9,9 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime, type SummarizeFn } from "../../../src/agent/compaction-runtime";
-import { AgentSessionActions, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
+import { AgentSessionActions, CompactionNotLiveError, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
 import type { AgentModel } from "../../../src/llm/models";
+import type { ActiveChatModelContext } from "../../../src/agent/chat-model";
 import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../../../src/agent/compaction";
 import { sumSessionUsage } from "../../../src/agent/session-usage";
@@ -18,7 +19,7 @@ import { agentSessionUsage } from "../../../src/agent/service-readouts";
 import { emptyUsage } from "../../../src/agent/usage";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { parseSessionEntries } from "../../../src/session/jsonl";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
+import { activeModelConfig, DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { managerCompactionTarget } from "../../helpers/compaction-target";
 
@@ -67,6 +68,7 @@ async function setup(
     messages?: AgentMessage[];
     recordUsage?: (usage: Usage) => void;
     spendCapReason?: () => string | undefined;
+    getActiveModel?: () => ActiveChatModelContext;
   } = {},
 ): Promise<{ adapter: MemoryAdapter; manager: ObsidianSessionManager; runtime: AgentCompactionRuntime; path: string }> {
   const adapter = new MemoryAdapter();
@@ -80,6 +82,7 @@ async function setup(
     summarize: options.summarize === null ? undefined : options.summarize ?? (async () => "Summary of earlier turns."),
     recordUsage: options.recordUsage ?? (() => undefined),
     spendCapReason: options.spendCapReason ?? (() => undefined),
+    ...(options.getActiveModel ? { getActiveModel: options.getActiveModel } : {}),
   });
   return { adapter, manager, runtime, path: info.path };
 }
@@ -168,6 +171,43 @@ describe("AgentCompactionRuntime", () => {
     const result = await runtime.compactWithResult(largeTranscript(), 32_000, { force: true, model: planned, thinkingLevel: "high" });
     expect(result.status).toBe("compacted");
     expect(captured[0]).toEqual({ model: "planned/model", reasoning: "high" });
+  });
+
+  it("sends the planned model's provider key, not the key of a provider the chat switched to (#782)", async () => {
+    const keys: unknown[] = [];
+    const base = scriptedSummaryStream([{ stopReason: "stop", usage: usage(1) }]);
+    const streamFn = ((model: Model<"openai-completions">, context: TranscriptContext, options?: SimpleStreamOptions) => {
+      keys.push(options?.apiKey);
+      return base.streamFn(model, context, options);
+    }) as unknown as StreamFn;
+    const chatSettings = settings({ openrouterApiKey: "or-key", openaiCompatibleApiKey: "gw-key" });
+    const { runtime } = await setup({
+      settings: chatSettings,
+      summarize: null,
+      buildStreamFn: () => streamFn,
+      // The chat moved to the gateway after the pass was planned on OpenRouter.
+      getActiveModel: () => ({
+        provider: "openai-compatible",
+        modelConfig: { ...activeModelConfig(chatSettings), provider: "openai-compatible", modelId: "gw/model" },
+        thinkingLevel: "off",
+      }),
+    });
+    const planned = {
+      id: "planned/model",
+      provider: "openrouter",
+      api: "openai-completions",
+      baseUrl: "https://openrouter.ai/api/v1",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128_000,
+      maxTokens: 4096,
+      name: "Planned",
+    } as unknown as AgentModel;
+    const result = await runtime.compactWithResult(largeTranscript(), 32_000, { force: true, model: planned, thinkingLevel: "off" });
+    expect(result.status).toBe("compacted");
+    expect(keys.length).toBeGreaterThan(0);
+    expect(new Set(keys)).toEqual(new Set(["or-key"]));
   });
 
   it("summarizes, carries dropped usage, appends the compaction, and returns the compacted transcript", async () => {
@@ -967,7 +1007,12 @@ describe("AgentCompactionRuntime", () => {
     expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo(before + 0.07, 6);
   });
 
-  it("counts a committed compaction once when a post-commit listener throws after the record landed (#669)", async () => {
+  it.each(["notifyChange", "refreshInfoIfActive", "installTranscript"] as const)(
+    "counts a landed compaction once when %s throws after the record landed (#669)",
+    async (failing) => {
+    const fail = (where: string) => {
+      if (where === failing) throw new Error(`${where} failed after append`);
+    };
     const adapter = new MemoryAdapter();
     const manager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     const info = await manager.createSession(DEFAULTS);
@@ -992,18 +1037,22 @@ describe("AgentCompactionRuntime", () => {
         ) => manager.appendCompaction(summary, firstKeptIndex, options),
         appendCompactionUsages: (u: readonly Usage[], options?: { expectedPath?: string | null }) =>
           manager.appendCompactionUsages(u, options).then(() => undefined),
-        refreshInfoIfActive: () => manager.getActiveSessionInfo(),
+        refreshInfoIfActive: () => {
+          fail("refreshInfoIfActive");
+          return manager.getActiveSessionInfo();
+        },
       } as unknown as AgentSessionActionsRuntime,
       activation: {
         currentAgent: null,
         prepareResources: async () => {},
         detachAgent: () => {},
         activate: async () => {},
-        installTranscript: () => null,
+        installTranscript: () => {
+          fail("installTranscript");
+          return null;
+        },
       },
-      notifyChange: () => {
-        throw new Error("listener failed after append");
-      },
+      notifyChange: () => fail("notifyChange"),
     });
     const runtime = new AgentCompactionRuntime({
       getSettings: () => settings(),
@@ -1022,18 +1071,24 @@ describe("AgentCompactionRuntime", () => {
       spendCapReason: () => undefined,
     });
 
-    // The compaction is saved and live: a listener failure must not report it as
-    // not live (that drops the pending prompt) or as discarded (double count).
-    await expect(runtime.compactWithResult(largeTranscript(), 128_000, { force: true })).resolves.toMatchObject({
-      status: "compacted",
-    });
+    const run = runtime.compactWithResult(largeTranscript(), 128_000, { force: true });
+    if (failing === "installTranscript") {
+      // The saved record landed but the live transcript could not be replaced
+      // (the fake cannot reload): not live, yet still not discarded.
+      await expect(run).rejects.toBeInstanceOf(CompactionNotLiveError);
+    } else {
+      // Saved and live: a listener failure must not report it as not live (that
+      // drops the pending prompt) or as discarded (double count).
+      await expect(run).resolves.toMatchObject({ status: "compacted" });
+    }
     const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
     expect(entries.filter((entry) => entry.type === "compaction_usage")).toHaveLength(0);
     const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     await reloaded.loadSession(info.path);
     // Dropped turn usage (0.15) + the summary call (0.07), counted once.
     expect(sessionTotal(reloaded).cost?.total ?? 0).toBeCloseTo(0.22, 6);
-  });
+    },
+  );
 
   it("writes all usages of one discarded pass in one serialized read (#669)", async () => {
     let calls = 0;

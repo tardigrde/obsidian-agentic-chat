@@ -41,9 +41,15 @@ not allowed, the call fails before any approval card and says why.
 
 ## Switch models
 
-Click the model pill or run `/model`. Choosing a model saves it for the
-conversation. Alt+click the pill cycles reasoning effort, and `/effort [level]`
-sets it; the choice persists. See [Choosing a model](./models.md).
+Click the model pill or run `/model` to change the model for this chat only.
+The chat keeps its provider; to use another provider, change the default
+provider in settings and start a new chat. For Ollama, `/model` moves the chat
+to the Ollama model set in settings. The choice is saved in the chat and survives a reload; other
+open chats and the next new chat keep theirs. **Settings → Models** sets only
+the default for new chats. If a chat's saved provider has no API key or is not
+set up, the chat falls back to the default and shows a notice. Alt+click the
+pill cycles this chat's reasoning effort, and `/effort [level]` sets it; the
+effort is saved with the chat too. See [Choosing a model](./models.md).
 
 ## Safe and YOLO modes
 

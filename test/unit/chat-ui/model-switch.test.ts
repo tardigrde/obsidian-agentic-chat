@@ -31,19 +31,33 @@ vi.mock("../../../src/mcp/fetcher", () => ({
   createProxiedFetcher: () => async () => ({ status: 200, text: "", headers: {} }),
 }));
 
-function contextFor(settings: AgenticChatSettings, errors: string[] = [], cleanups: Array<() => void> = []): SlashContext {
+function contextFor(
+  settings: AgenticChatSettings,
+  errors: string[] = [],
+  cleanups: Array<() => void> = [],
+  activeProvider: { current: AgenticChatSettings["provider"] } = { current: settings.provider },
+  activeModelId: { current: string } = { current: "" },
+  infos: string[] = [],
+): SlashContext & { picked: Array<{ provider: string; modelId: string }> } {
+  const picked: Array<{ provider: string; modelId: string }> = [];
   return {
-    plugin: {
-      settings,
-      settingsStore: {
-        update: async (change: (current: AgenticChatSettings) => void) => change(settings),
+    service: {
+      getActiveProvider: () => activeProvider.current,
+      getActiveModelId: () => activeModelId.current,
+      chatBinding: () => ({ sessionPath: "chat-a.jsonl", conversationGeneration: 1 }),
+      setActiveModel: async (nextProvider: string, modelId: string) => {
+        picked.push({ provider: nextProvider, modelId });
+        activeProvider.current = nextProvider as AgenticChatSettings["provider"];
       },
     },
+    plugin: { settings },
     app: {},
     register: (cleanup: () => void) => cleanups.push(cleanup),
     syncChrome: () => {},
     renderErrorMessage: (message: string) => errors.push(message),
-  } as unknown as SlashContext;
+    renderInfoMessage: (_title: string, entries: Array<[string, string]>) => infos.push(entries.map((e) => e.join(": ")).join("; ")),
+    picked,
+  } as unknown as SlashContext & { picked: Array<{ provider: string; modelId: string }> };
 }
 
 const model = { id: "model-a", name: "Model A", contextLength: null };
@@ -55,18 +69,65 @@ beforeEach(() => {
 });
 
 describe("/model", () => {
-  it("applies the picked model to the provider the list came from, even after a provider switch", async () => {
+  it("moves an Ollama chat to the Ollama model from settings, only for this chat (#782)", async () => {
+    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, provider: "openrouter", ollamaModel: "llama-new" };
+    const errors: string[] = [];
+    const infos: string[] = [];
+    const ctx = contextFor(settings, errors, [], { current: "ollama" }, { current: "llama-old" }, infos);
+
+    await switchModel(ctx);
+
+    expect(ctx.picked).toEqual([{ provider: "ollama", modelId: "llama-new" }]);
+    expect(errors).toEqual([]);
+    expect(infos).toEqual(["This chat: Ollama · llama-new"]);
+    expect(settings.provider).toBe("openrouter");
+  });
+
+  it("shows the Ollama /model save error instead of throwing (#782)", async () => {
+    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, provider: "openrouter", ollamaModel: "llama-new" };
+    const errors: string[] = [];
+    const infos: string[] = [];
+    const ctx = contextFor(settings, errors, [], { current: "ollama" }, { current: "llama-old" }, infos);
+    ctx.service.setActiveModel = async () => {
+      throw new Error("The chat changed before the model was saved. Pick the model again.");
+    };
+
+    await switchModel(ctx);
+
+    expect(errors).toEqual(["The chat changed before the model was saved. Pick the model again."]);
+    expect(infos).toEqual([]);
+    expect(ctx.picked).toEqual([]);
+  });
+
+  it("tells an Ollama chat that already uses the settings model where to change it (#782)", async () => {
+    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, ollamaModel: "llama-new" };
+    const errors: string[] = [];
+    const ctx = contextFor(settings, errors, [], { current: "ollama" }, { current: "llama-new" });
+
+    await switchModel(ctx);
+
+    expect(ctx.picked).toEqual([]);
+    expect(errors[0]).toContain("Change it in plugin settings");
+  });
+
+  it("applies the picked model to the chat's provider, not the settings default", async () => {
     mocks.listOpenAICompatibleModels.mockResolvedValue([model]);
-    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, provider: "openai-compatible", openaiCompatibleApiKey: "sk-test" };
-    const before = settings.openrouterModel;
+    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, provider: "openrouter", openaiCompatibleApiKey: "sk-test" };
+    const before = { provider: settings.provider, openrouterModel: settings.openrouterModel, openaiCompatibleModel: settings.openaiCompatibleModel };
+    const activeProvider = { current: "openai-compatible" as AgenticChatSettings["provider"] };
+    const ctx = contextFor(settings, [], [], activeProvider);
 
-    await switchModel(contextFor(settings));
-    // The user switches provider while the fetched picker is still open.
+    await switchModel(ctx);
+    // The chat's provider changes while the fetched picker is still open (for
+    // example its session starts following a new default): the pick still
+    // belongs to the provider the list was fetched from.
     settings.provider = "openrouter";
+    activeProvider.current = "openrouter";
     mocks.onChoose?.(model);
+    await Promise.resolve();
 
-    expect(settings.openaiCompatibleModel).toBe("model-a");
-    expect(settings.openrouterModel).toBe(before);
+    expect(ctx.picked).toEqual([{ provider: "openai-compatible", modelId: "model-a" }]);
+    expect({ provider: settings.provider, openrouterModel: settings.openrouterModel, openaiCompatibleModel: settings.openaiCompatibleModel }).toEqual(before);
   });
 
   it("cancels the fetch when the chat view closes", async () => {

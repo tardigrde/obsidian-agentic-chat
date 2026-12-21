@@ -1813,8 +1813,8 @@
     "claim": "NONE",
     "bug": "A continued child keeps the tools it was created with, so it still sends web_search/fetch_url after Web access is turned off (A07-M2).",
     "path": "src/agent/subagent-runtime.ts",
-    "old": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
-    "new": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
+    "old": "      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;\n",
+    "new": "",
     "fix": "68c7a422 (A07-M2)"
   },
   {
@@ -2101,8 +2101,8 @@
     "claim": "NONE",
     "bug": "A crash during a tool leaves an unanswered tool call in the reloaded transcript, so every later model request fails (A04-M7).",
     "path": "src/session/jsonl.ts",
-    "old": "  const header = entries[0];\n  return {\n    messages: healDanglingToolCalls(messages),\n    model,\n    thinkingLevel,\n    ...(header?.type === \"session\" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),\n  };\n",
-    "new": "  return { messages, model, thinkingLevel };\n",
+    "old": "  const header = entries[0];\n  return {\n    messages: healDanglingToolCalls(messages),\n    model: modelChange ?? assistantModel,\n    thinkingLevel,\n    ...(header?.type === \"session\" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),\n  };\n",
+    "new": "  return { messages, model: modelChange ?? assistantModel, thinkingLevel };\n",
     "fix": "5e3cda0e (P4)"
   },
   {
@@ -4037,8 +4037,8 @@
     "fix": "v4.1 (A10-M11)",
     "bug": "a model fetched for one provider is applied to whatever provider is current when it is picked.",
     "path": "src/ui/slash/model.ts",
-    "old": "        if (provider === \"openrouter\") current.openrouterModel = model.id;",
-    "new": "        if (current.provider === \"openrouter\") current.openrouterModel = model.id;"
+    "old": "      void ctx.service.setActiveModel(provider, model.id, binding).then(",
+    "new": "      void ctx.service.setActiveModel(ctx.service.getActiveProvider(), model.id, binding).then("
   },
   {
     "id": "CAP-empty-answer-replaces-good",
@@ -4201,5 +4201,59 @@
     "path": "src/ui/subagent-report-event.ts",
     "old": "    let path: string | undefined;\n    try {\n      path = host.artifactPath?.(report.artifactId);\n    } catch {\n      // An abnormal plugin dir or a bad id must never abort the transcript render (#783).\n      path = undefined;\n    }",
     "new": "    const path = host.artifactPath?.(report.artifactId);"
+  },
+  {
+    "id": "MODEL-per-chat-ignores-session",
+    "claim": "NONE",
+    "fix": "#782",
+    "bug": "Every chat reads the global default model again, so changing the model in one chat changes the others.",
+    "path": "src/agent/turn-configuration.ts",
+    "old": "  getActiveModelSelection(): ResolvedChatModel {\n    const settings = this.getSettings();\n    return resolveChatModel(settings, this.getStoredModel?.());\n  }",
+    "new": "  getActiveModelSelection(): ResolvedChatModel {\n    const settings = this.getSettings();\n    return resolveChatModel(settings, null);\n  }"
+  },
+  {
+    "id": "MODEL-pick-during-swap-lands-in-new-chat",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A model or effort picked while another chat loads is written to whichever chat is active when the load finishes instead of being refused.",
+    "path": "src/agent/agent-chat-model.ts",
+    "old": "    if (sessionPath === null) return;\n    if (\n      manager.getActiveSessionPath() !== sessionPath ||\n      manager.getConversationGeneration() !== conversationGeneration\n    ) {\n      throw new Error(STALE_CHAT_PICK_MESSAGE);\n    }",
+    "new": "    if (sessionPath === null) return;"
+  },
+  {
+    "id": "MODEL-compaction-key-from-switched-provider",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A compaction pass planned on one provider sends the API key of the provider the chat switched to while the pass ran.",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      const provider = plannedModel?.provider ?? active.provider;",
+    "new": "      const provider = active.provider;"
+  },
+  {
+    "id": "MODEL-mid-turn-pick-rewrites-running-turn-records",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A model picked while a turn runs shows up in that turn's audit end event, compaction, and subagents, though the turn still runs on the old model.",
+    "path": "src/agent/agent-chat-model.ts",
+    "old": "    if (event.type === \"agent_start\") {",
+    "new": "    if (event.type === \"agent_start\" && event.type !== \"agent_start\") {"
+  },
+  {
+    "id": "MODEL-picker-binding-taken-after-fetch",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A /model pick made after the chat changed during the model list fetch is saved to the new chat.",
+    "path": "src/agent/agent-chat-model.ts",
+    "old": "    const { sessionPath, conversationGeneration } = binding;",
+    "new": "    const { sessionPath, conversationGeneration } = this.chatBinding();"
+  },
+  {
+    "id": "MODEL-continued-child-keeps-build-model",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A continued subagent runs on the model it was built with, not the parent turn's model.",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "      child.state.model = next.model;\n",
+    "new": ""
   }
 ]

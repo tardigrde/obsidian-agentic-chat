@@ -406,15 +406,15 @@ export function getLastCompactionEntry(
 export function buildSessionContext(entries: SessionEntry[], leafId?: string | null): SessionContext {
   const byId = indexEntries(entries);
   const path = getEntryPath(entries, byId, leafId);
-  let model: SessionContext["model"] = null;
+  let assistantModel: SessionContext["model"] = null;
+  let modelChange: SessionContext["model"] = null;
   let thinkingLevel: ThinkingChoice = "off";
   let summary: AgentMessage | undefined;
-
   for (const entry of path) {
     if (entry.type === "message" && entry.message.role === "assistant") {
-      model = { provider: entry.message.provider, modelId: entry.message.model };
+      assistantModel = { provider: entry.message.provider, modelId: entry.message.model };
     }
-    if (entry.type === "model_change") model = { provider: entry.provider, modelId: entry.modelId };
+    if (entry.type === "model_change") modelChange = { provider: entry.provider, modelId: entry.modelId };
     if (entry.type === "thinking_level_change") thinkingLevel = entry.thinkingLevel;
   }
   const messages: AgentMessage[] = [];
@@ -433,7 +433,7 @@ export function buildSessionContext(entries: SessionEntry[], leafId?: string | n
   const header = entries[0];
   return {
     messages: healDanglingToolCalls(messages),
-    model,
+    model: modelChange ?? assistantModel,
     thinkingLevel,
     ...(header?.type === "session" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),
   };

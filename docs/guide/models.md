@@ -27,7 +27,11 @@ For a company gateway, choose **OpenAI-compatible** with the gateway's model id.
 
 In **Settings → Models → Model → Browse**, the list shows only tool-capable
 models, and with zero-data-retention routing on, only models with a compliant
-endpoint.
+endpoint. Those model fields set the default for new chats. Inside a chat,
+click the model pill or run `/model` to change that chat's model (within its provider); the choice is
+saved with the chat, so reopening it keeps that model and other chats are not
+affected. If a chat's saved provider has no API key or is not set up, the chat
+uses the default and shows a notice.
 
 ## Privacy and model choice
 
@@ -49,8 +53,9 @@ or run Ollama. Details: [Privacy model](./privacy.md#openrouter-routing).
 
 ## Reasoning effort
 
-`/effort <choice>` or the composer pill sets how much the model thinks. The
-pill offers only what the active model supports:
+`/effort <choice>` or the composer pill sets how much the model thinks for this
+chat; the effort is saved with the chat. The pill offers only what the active
+model supports:
 
 - `default` (new installs): the request names no effort, so the provider
   decides. The pill shows the provider's level when it is known, for example
@@ -63,7 +68,9 @@ pill offers only what the active model supports:
 
 A model that does not reason shows `off` and no choices. A named level gives
 the same reasoning every time. A saved choice the model does not offer falls
-back to the nearest lower level, or `default`; the setting is kept.
+back to the nearest lower level, or `default`; the chat keeps the stored choice.
+A model switch in a chat keeps that chat's effort; the settings default applies
+to new chats.
 
 Where the levels come from: OpenRouter's catalog; for **OpenAI-compatible**
 and **Ollama**, the plugin asks your own server in the background (see

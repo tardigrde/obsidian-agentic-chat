@@ -269,7 +269,8 @@ function appendMetadata(
   if (context.model) {
     push(withInherited({ type: "model_change", ...base(), provider: context.model.provider, modelId: context.model.modelId }, "model_change", ["type", "id", "parentId", "timestamp", "provider", "modelId"], sources));
   }
-  push(withInherited({ type: "thinking_level_change", ...base(), thinkingLevel: context.thinkingLevel }, "thinking_level_change", ["type", "id", "parentId", "timestamp", "thinkingLevel"], sources));
+  // Copy an effort only when the branch stored one: "off" is just the reader's default (#782).
+  if (sources.oldByType("thinking_level_change")) push(withInherited({ type: "thinking_level_change", ...base(), thinkingLevel: context.thinkingLevel }, "thinking_level_change", ["type", "id", "parentId", "timestamp", "thinkingLevel"], sources));
   if (sessionName) push(withInherited({ type: "session_info", ...base(), name: sessionName }, "session_info", ["type", "id", "parentId", "timestamp", "name"], sources));
   if (tabLabel) push(withInherited({ type: "tab_label", ...base(), label: tabLabel }, "tab_label", ["type", "id", "parentId", "timestamp", "label"], sources));
 }

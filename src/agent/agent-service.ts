@@ -4,6 +4,7 @@ import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-c
 import type { Skill } from "../skills/skill-prompt";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
+import type { ProviderId } from "../llm/models";
 import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
 import { ledgerSpent, recordSpend as addToSpendLedger } from "./spend-ledger";
 import { activeModelId, apiKeyForProvider, type AgenticChatSettings } from "../settings-schema";
@@ -19,8 +20,6 @@ import { handleAgentRuntimeEvent } from "./agent-event-handler";
 import { discardPrecheckForCall } from "../tools/precheck";
 import {
   agentCompactionCount,
-  agentContextOverheadTokens,
-  agentContextReadout,
   agentSessionUsage,
   agentSupportsImages,
   hasUnknownUsage,
@@ -28,8 +27,10 @@ import {
   sessionPriceUnknown,
 } from "./service-readouts";
 import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
+import { AgentContextReadoutRuntime } from "./context-readout-runtime";
 import { normalizeSteeringText, spendCapAbortReason, spendCapBlockReason, type SpendCapInput } from "./turn-control";
 import { CapStopGate } from "./cap-stop";
+import { AgentChatModel, type ChatBinding } from "./agent-chat-model";
 import { AgentTurnConfiguration } from "./turn-configuration";
 import { AgentConversation } from "./conversation";
 import { AgentParentConfigurationRuntime } from "./parent-agent-configuration";
@@ -109,7 +110,9 @@ export class AgentService {
   private readonly reports: SubagentReportDelivery;
   private readonly artifactStore?: ToolArtifactStoreLike;
   private readonly turns: AgentTurnConfiguration;
+  private readonly chatModel: AgentChatModel;
   private readonly runtimeResources: AgentRuntimeResourceState;
+  private readonly readouts: AgentContextReadoutRuntime;
   private readonly parentConfiguration: AgentParentConfigurationRuntime;
   private readonly sessionState = new AgentSessionLocalState();
   private readonly listeners = new AgentServiceListeners();
@@ -151,6 +154,7 @@ export class AgentService {
     this.webFetch = options.webFetch ?? createDynamicProxiedFetcher(() => this.getSettings().network, createObsidianFetcher());
     this.observability = new AgentObservabilityRuntime({
       getSettings: this.getSettings,
+      getActiveModel: () => this.chatModel.observabilityContext(),
       getMode: this.getMode,
       fetcher:
         options.observabilityFetch ??
@@ -167,15 +171,11 @@ export class AgentService {
       onRetryStatus: (notice) => this.streamNotices.setRetry(notice),
     });
     this.sessionEvents = new AgentSessionEventRecorder(sessionManager);
-    this.turns = new AgentTurnConfiguration({ getSettings: this.getSettings });
-    this.actionAudit = new AgentActionAuditRecorder({
-      sessionManager,
-      getContext: () => ({
-        provider: this.getSettings().provider,
-        modelId: this.getActiveModelId(),
-        thinkingLevel: this.getActiveThinkingLevel(),
-      }),
+    this.turns = new AgentTurnConfiguration({
+      getSettings: this.getSettings,
+      getStoredModel: () => this.sessionManager.storedModelSelection(),
     });
+    this.actionAudit = new AgentActionAuditRecorder({ sessionManager, getContext: () => this.chatModel.observabilityContext() });
     this.fileCheckpoints = new AgentFileCheckpointRecorder({ sessionManager });
     this.runtimeResources = new AgentRuntimeResourceState({
       app: this.app,
@@ -191,6 +191,15 @@ export class AgentService {
       artifactStore: options.artifactStore,
       plugins: options.pluginService,
       getMode: this.getMode,
+    });
+    this.readouts = new AgentContextReadoutRuntime({
+      getSettings: this.getSettings,
+      getAgentModel: () => this.agent?.state.model,
+      getAgentTools: () => this.agent?.state.tools ?? [],
+      getMessages: () => this.getMessages(),
+      getActiveModelId: () => this.getActiveModelId(),
+      runtimeResources: this.runtimeResources,
+      contextOverhead: this.contextOverhead,
     });
     // An install or a vault edit under the plugins folder invalidates the
     // catalog; rebuild the runtime so the next turn gets the new MCP tools
@@ -209,6 +218,7 @@ export class AgentService {
     this.subagents = new AgentSubagentRuntime({
       writePreviews: this.sessionState.writePreviews, app: this.app,
       getSettings: this.getSettings,
+      getActiveModel: () => this.chatModel.activeContext(),
       getMode: this.getMode,
       getResources: () => this.runtimeResources.current,
       buildStreamFn: () => this.streams.buildStreamFn(),
@@ -309,6 +319,15 @@ export class AgentService {
       },
       runtimeResources: this.runtimeResources,
     });
+    this.chatModel = new AgentChatModel({
+      sessionManager,
+      turns: this.turns,
+      getSettings: this.getSettings,
+      hasAgent: () => this.agent !== null,
+      isTurnInFlight: () => this.isTurnInFlight(),
+      applyConfiguration: () => this.conversation.applyConfiguration(),
+      notifyChange: () => this.notifyChange(),
+    });
     this.parentConfiguration = new AgentParentConfigurationRuntime({
       getSettings: this.getSettings,
       streams: this.streams,
@@ -328,6 +347,7 @@ export class AgentService {
     });
     this.compaction = new AgentCompactionRuntime({
       getSettings: this.getSettings,
+      getActiveModel: () => this.chatModel.activeContext(),
       session: this.sessionActions,
       buildStreamFn: () => this.streams.buildStreamFn(),
       summarize: options.summarize,
@@ -348,6 +368,7 @@ export class AgentService {
       errors: this.sessionState,
       getSettings: this.getSettings,
       getActiveModelId: () => this.getActiveModelId(),
+      getActiveProvider: () => this.getActiveProvider(),
       hasApiKey: () => this.hasApiKey(),
       getSessionCostUsd: () => this.getSessionUsage().cost?.total ?? 0,
       maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
@@ -424,77 +445,46 @@ export class AgentService {
     return this.runtimeResources.getSkills();
   }
 
-  /** The model id the next prompt will use (the saved setting). */
-  getActiveModelId(): string {
-    return this.turns.getActiveModelId();
+  /** The provider the next prompt will use (the chat's own, else the default). */
+  getActiveProvider(): ProviderId { return this.chatModel.getActiveProvider(); }
+
+  /** The model id the next prompt will use (the chat's own, else the default). */
+  getActiveModelId(): string { return this.chatModel.getActiveModelId(); }
+
+  /** Change only this chat's provider/model; a running turn keeps its own. */
+  setActiveModel(provider: ProviderId, modelId: string, binding?: ChatBinding): Promise<void> {
+    return this.chatModel.setActiveModel(provider, modelId, () => this.initialize(), binding);
+  }
+
+  /** The chat this tab shows now; a picker that waits for a fetch passes it back to setActiveModel. */
+  chatBinding(): ChatBinding { return this.chatModel.chatBinding(); }
+
+  /** Change only this chat's reasoning effort (`thinking_level_change`). */
+  setActiveThinkingLevel(level: ThinkingChoice): Promise<void> {
+    return this.chatModel.setActiveThinkingLevel(level, () => this.initialize());
   }
 
   /** The thinking level the next prompt will actually use (clamped to the active model). */
-  getActiveThinkingLevel(): ThinkingChoice {
-    return this.turns.getActiveThinkingLevel();
-  }
+  getActiveThinkingLevel(): ThinkingChoice { return this.chatModel.getActiveThinkingLevel(); }
 
   /** The active choice as the effort knob shows it (`default (high)`). */
-  getActiveThinkingLabel(): string {
-    return this.turns.getActiveThinkingLabel();
-  }
+  getActiveThinkingLabel(): string { return this.chatModel.getActiveThinkingLabel(); }
 
   /** What is known about the active model, with each field's source. */
-  getActiveModelCapabilities(): ModelCapabilities {
-    return this.turns.getActiveModelCapabilities();
-  }
+  getActiveModelCapabilities(): ModelCapabilities { return this.chatModel.getActiveModelCapabilities(); }
 
-  /**
-   * Reasoning levels the active model actually supports, in UI order. Drives the
-   * composer effort knob and `/effort` so the UI never offers a level (e.g.
-   * `xhigh`) the current model can't take. Cached by model id so repeated UI
-   * interactions (opening the picker, cycling effort) don't rebuild the model.
-   */
-  getActiveThinkingLevels(): ThinkingChoice[] {
-    return this.turns.getActiveThinkingLevels();
-  }
+  /** Reasoning levels the active model supports, in UI order (composer knob and `/effort`). */
+  getActiveThinkingLevels(): ThinkingChoice[] { return this.chatModel.getActiveThinkingLevels(); }
 
-  getSubagents(): Subagent[] {
-    return this.runtimeResources.getSubagents();
-  }
+  getSubagents(): Subagent[] { return this.runtimeResources.getSubagents(); }
 
-  /**
-   * Section-by-section estimate of the next request's context load. Includes the
-   * composed system prompt (with loaded skill bodies), active tool schemas, and
-   * the response reserve, so the context bar matches what the model receives.
-   * Undefined when the model or its context window is unknown.
-   */
-  getContextReadout(): ContextReadout | undefined {
-    const settings = this.getSettings();
-    const model = this.agent?.state.model;
-    if (!model) return undefined;
-    return agentContextReadout({
-      messages: this.getMessages(),
-      model,
-      settings,
-      systemPrompt: this.runtimeResources.composeSystemPrompt(settings, this.getActiveModelId()),
-      tools: this.agent?.state.tools ?? [],
-      parts: this.runtimeResources.contextParts(settings, this.agent?.state.tools ?? []),
-    }, this.contextOverhead);
-  }
+  /** Section-by-section estimate of the next request's context load. */
+  getContextReadout(): ContextReadout | undefined { return this.readouts.getReadout(); }
 
-  /**
-   * Non-transcript load (system prompt, tool schemas, response reserve), measured
-   * exactly as {@link getContextReadout} does so compaction and the bar agree.
-   */
-  private getContextOverheadTokens(): number {
-    const settings = this.getSettings();
-    return agentContextOverheadTokens({
-      settings,
-      systemPrompt: this.runtimeResources.composeSystemPrompt(settings, this.getActiveModelId()),
-      tools: this.agent?.state.tools ?? [],
-    }, this.contextOverhead);
-  }
+  private getContextOverheadTokens(): number { return this.readouts.getOverheadTokens(); }
 
   /** Fraction (0–1) of the model's context window the next request will occupy. */
-  getContextFraction(): number | undefined {
-    return this.getContextReadout()?.fraction;
-  }
+  getContextFraction(): number | undefined { return this.readouts.getFraction(); }
 
   /** Sum token usage and cost across all assistant turns in the active session. */
   getSessionUsage(): Usage {
@@ -539,6 +529,8 @@ export class AgentService {
     const settings = this.getSettings();
     return buildRuntimeDiagnostics({
       settings,
+      provider: this.getActiveProvider(),
+      model: this.getActiveModelId(),
       mode: this.getMode(),
       sessionInfo: this.conversation.info,
       sessionPath: this.conversation.activePath,
@@ -914,6 +906,7 @@ export class AgentService {
   }
 
   private async handleAgentEvent(event: AgentEvent): Promise<void> {
+    this.chatModel.noteAgentEvent(event);
     this.recentEvents.push(summarizeAgentEvent(event));
     if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
     // A call that ended without executing must not leave its write preview (SON-5).
@@ -1026,7 +1019,9 @@ export class AgentService {
     return effectiveProxy(settings.observability, settings.network);
   }
 
-  private hasApiKey(): boolean { return !!apiKeyForProvider(this.getSettings(), this.getSettings().provider); }
+  private hasApiKey(): boolean {
+    return !!apiKeyForProvider(this.getSettings(), this.getActiveProvider());
+  }
 
   private requireAgent(): Agent {
     return this.conversation.requireAgent();
@@ -1056,6 +1051,8 @@ export class AgentService {
   }
 
   private notifyChange(): void {
+    // A model change during a turn applies once it is idle; the fallback notice is due once.
+    this.chatModel.beforeNotifyChange();
     this.listeners.notifyChange();
   }
 

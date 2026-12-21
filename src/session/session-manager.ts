@@ -56,6 +56,7 @@ import {
   type TabLabelSessionEntry,
   type ThinkingLevelChangeSessionEntry,
 } from "./jsonl";
+import { StoredModelReader, type StoredModelSelection } from "./stored-model";
 import { liveEntryIdAt } from "./live-context";
 
 import { SessionWriteRegistry, type SessionWriteOwnership } from "./session-write-registry";
@@ -588,6 +589,12 @@ export class ObsidianSessionManager {
     return buildSessionContext(this.entries, this.leafId);
   }
 
+  private readonly storedModel = new StoredModelReader();
+  /** The provider/model and effort stored on the active branch; missing fields follow the settings default. */
+  storedModelSelection(): StoredModelSelection {
+    return this.storedModel.read(this.entries, this.leafId);
+  }
+
   /** Usage carried from before a rewind: read from the session header, without walking the entries. */
   rewoundUsage(): SessionContext["carriedUsage"] { const header = this.entries[0]; return header?.type === "session" ? header.rewoundUsage : undefined; }
   hasActiveSession(): boolean {
@@ -633,17 +640,6 @@ export class ObsidianSessionManager {
     this.sessionGeneration += 1;
     this.conversationGeneration = this.sessionGeneration;
     return this.sessionGeneration;
-  }
-
-  /** Append model/thinking-level changes when the active config drifts from the session. */
-  async ensureConfiguration(defaults: SessionDefaults): Promise<void> {
-    const context = this.buildSessionContext();
-    if (context.model?.provider !== defaults.provider || context.model.modelId !== defaults.modelId) {
-      await this.appendModelChange(defaults.provider, defaults.modelId);
-    }
-    if (context.thinkingLevel !== defaults.thinkingLevel) {
-      await this.appendThinkingLevelChange(defaults.thinkingLevel);
-    }
   }
 
   /**

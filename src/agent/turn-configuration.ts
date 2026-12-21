@@ -1,15 +1,18 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ThinkingChoice } from "../constants";
 import type { AgenticChatSettings } from "../settings-schema";
-import { activeModelConfig, activeModelId } from "../settings-schema";
 import { capabilitiesGeneration } from "../llm/capability-store";
 import { pricingCatalogVersion } from "../llm/pricing-cache";
 import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type AgentModel, type ModelConfig } from "../llm/models";
 import type { ModelCapabilities } from "../llm/capabilities";
+import type { StoredModelSelection } from "../session/stored-model";
+import { chatModelConfig, resolveChatModel, type ResolvedChatModel } from "./chat-model";
 import { resolveThinkingLevelForTurn } from "./turn-control";
 
 export interface AgentTurnConfigurationOptions {
   getSettings: () => AgenticChatSettings;
+  /** What the active session stores for this chat; absent means follow the settings default. */
+  getStoredModel?: () => StoredModelSelection;
   resolveSupportedThinkingLevels?: (config: ModelConfig) => ThinkingChoice[];
 }
 
@@ -20,17 +23,34 @@ export interface AgentTurnConfigurationOptions {
  */
 export class AgentTurnConfiguration {
   private readonly getSettings: () => AgenticChatSettings;
+  private readonly getStoredModel: (() => StoredModelSelection) | undefined;
   private readonly resolveSupportedThinkingLevels: (config: ModelConfig) => ThinkingChoice[];
   private cachedLevels: { key: string; generation: number; catalog: object | null; levels: ThinkingChoice[] } | null = null;
 
   constructor(options: AgentTurnConfigurationOptions) {
     this.getSettings = options.getSettings;
+    this.getStoredModel = options.getStoredModel;
     this.resolveSupportedThinkingLevels =
       options.resolveSupportedThinkingLevels ?? thinkingChoices;
   }
 
+  /** The provider/model/effort this chat will use next, including any fallback. */
+  getActiveModelSelection(): ResolvedChatModel {
+    const settings = this.getSettings();
+    return resolveChatModel(settings, this.getStoredModel?.());
+  }
+
+  getActiveProvider(): ResolvedChatModel["provider"] {
+    return this.getActiveModelSelection().provider;
+  }
+
   getActiveModelId(): string {
-    return activeModelId(this.getSettings());
+    return this.getActiveModelSelection().modelId;
+  }
+
+  /** The choice the chat stores, clamped to what the active model offers. */
+  getActiveThinkingSelection(): ThinkingChoice {
+    return this.getActiveModelSelection().thinkingLevel;
   }
 
   /** The choice the next message uses, clamped to what the active model offers. */
@@ -68,7 +88,8 @@ export class AgentTurnConfiguration {
   }
 
   modelConfigForTurn(settings: AgenticChatSettings = this.getSettings()): ModelConfig {
-    return activeModelConfig(settings);
+    const selection = resolveChatModel(settings, this.getStoredModel?.());
+    return chatModelConfig(settings, selection.provider, selection.modelId);
   }
 
   buildModelForTurn(settings: AgenticChatSettings = this.getSettings()): AgentModel {
@@ -76,7 +97,8 @@ export class AgentTurnConfiguration {
   }
 
   thinkingChoiceForTurn(settings: AgenticChatSettings = this.getSettings()): ThinkingChoice {
-    return resolveThinkingLevelForTurn(settings.thinkingLevel, this.getActiveThinkingLevels());
+    const selection = resolveChatModel(settings, this.getStoredModel?.());
+    return resolveThinkingLevelForTurn(selection.thinkingLevel, this.getActiveThinkingLevels());
   }
 
   /** The level the agent loop runs at; the model built for the same choice tells `default` from `off`. */

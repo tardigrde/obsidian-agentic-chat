@@ -145,13 +145,13 @@ export class AgentConversation {
 
   /**
    * Reload vault-backed resources, then push the current configuration onto
-   * the live agent and record it in the session file.
+   * the live agent. The session's stored model and effort stay as saved; the
+   * defaults only seed new sessions and sessions without one.
    */
   async refreshConfiguration(signal?: AbortSignal): Promise<void> {
     this.requireAgent();
     await this.options.runtimeResources.reload(signal);
     this.applyConfiguration();
-    await this.ensureConfiguration();
   }
 
   /** Push the current configuration onto the live agent without reloading resources. */
@@ -245,11 +245,6 @@ export class AgentConversation {
 
   async appendCompactionUsages(usages: readonly Usage[], options: { expectedPath?: string | null } = {}): Promise<void> {
     await this.options.sessionManager.appendCompactionUsages(usages, options);
-  }
-
-  async ensureConfiguration(): Promise<SessionInfo> {
-    await this.options.sessionManager.ensureConfiguration(this.options.getDefaults());
-    return this.refreshInfo();
   }
 
   list(): Promise<SessionInfo[]> {
