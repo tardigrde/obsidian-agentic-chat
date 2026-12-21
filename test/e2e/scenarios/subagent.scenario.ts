@@ -259,7 +259,9 @@ export const fullReportOpens: Scenario = {
       async () => await browser.execute(() => (document.querySelector<HTMLElement>(".agentic-chat-report-modal-body")?.innerText ?? "").includes("LONG-REPORT-END-7731")),
       { timeout: 10_000, timeoutMsg: "Open full report did not show the end of the report" },
     );
-    await browser.execute(() => document.querySelector<HTMLElement>(".modal-close-button")?.click());
+    // Close the modal and wait until it is gone: the next scenario must find a free composer.
+    await browser.keys("Escape");
+    await browser.waitUntil(async () => await browser.execute(() => document.querySelector(".modal-container") === null), { timeout: 5_000, timeoutMsg: "the report modal did not close" });
   },
   expect: {
     sees: ["The long report is ready."],
