@@ -1,6 +1,6 @@
 import { browser, expect } from "@wdio/globals";
 import { after, before, describe, it } from "mocha";
-import { createServer, type Server } from "node:http";
+import type { Server } from "node:http";
 import {
   clickConfirmModalButton,
   clickMcpAddButton,
@@ -17,6 +17,7 @@ import {
   waitForMcpAddRow,
   waitForSetting,
 } from "../support/settings-ui";
+import { startMcpStub } from "../support/mcp-stub";
 import { expectUserSees } from "../support/visible";
 
 interface SettingsSnapshot {
@@ -29,63 +30,6 @@ interface SettingsSnapshot {
 
 const PACKAGE_NAME = "e2e-local";
 const PACKAGE_PATH = `.agentic-plugins/${PACKAGE_NAME}`;
-
-function startMcpStub(): Promise<{ server: Server; url: string }> {
-  const server = createServer((request, response) => {
-    if (request.method !== "POST") {
-      response.writeHead(405);
-      response.end();
-      return;
-    }
-    let body = "";
-    request.on("data", (chunk: Buffer) => {
-      body += chunk.toString("utf8");
-    });
-    request.on("end", () => {
-      let message: { id?: number | string; method?: string };
-      try {
-        message = JSON.parse(body) as { id?: number | string; method?: string };
-      } catch {
-        response.writeHead(400);
-        response.end();
-        return;
-      }
-      if (message.method === "notifications/initialized") {
-        response.writeHead(202);
-        response.end();
-        return;
-      }
-      const result =
-        message.method === "initialize"
-          ? {
-              protocolVersion: "2025-11-25",
-              serverInfo: { name: "e2e-mcp", version: "1.0.0" },
-              capabilities: { tools: {} },
-            }
-          : message.method === "tools/list"
-            ? {
-                tools: [
-                  {
-                    name: "echo",
-                    title: "Echo",
-                    description: "Echo text back",
-                    inputSchema: { type: "object", properties: { text: { type: "string" } } },
-                  },
-                ],
-              }
-            : {};
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
-    });
-  });
-  return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") throw new Error("MCP stub did not bind");
-      resolve({ server, url: `http://127.0.0.1:${address.port}/mcp` });
-    });
-  });
-}
 
 describe("settings MCP dynamic rows", function () {
   let stub: Server;

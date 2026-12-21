@@ -31,4 +31,19 @@ describe("composer drop", () => {
     expect(shownNotices.filter((message) => /can't read images/.test(message))).toHaveLength(1);
     expect(ui.$$(".agentic-chat-chip")).toHaveLength(0);
   });
+
+  it("a multi-file drop with no drag-manager data attaches every file of the dropped text", async () => {
+    ui = await mountChatView();
+    await seedFile(ui.app, "Notes/A.md", "a");
+    await seedFile(ui.app, "Notes/B.md", "b");
+    (ui.app.app as unknown as { dragManager: unknown }).dragManager = undefined;
+    const composer = ui.$('[data-ac="composer"]');
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { getData: (type: string) => (type === "text/plain" ? "Notes/A.md\nNotes/B.md" : "") } });
+
+    composer?.dispatchEvent(event);
+    await settle();
+
+    expect(ui.$$(".agentic-chat-chip")).toHaveLength(2);
+  });
 });

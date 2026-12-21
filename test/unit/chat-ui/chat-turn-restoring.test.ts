@@ -48,10 +48,12 @@ function harness(isRestoring: () => boolean) {
 
 describe("a send while the saved tabs restore", () => {
   it("keeps the draft, sends nothing and says why", async () => {
-    const { turn, input, status, sendPrompt } = harness(() => true);
+    const { turn, input, status, sendPrompt, deps } = harness(() => true);
 
     await turn.submit("enter");
 
+    // The send path calls deps.sendPrompt, which reaches the service: neither may run.
+    expect(vi.mocked(deps.sendPrompt)).not.toHaveBeenCalled();
     expect(sendPrompt).not.toHaveBeenCalled();
     expect(input.value).toBe("hello");
     expect(status.setText).toHaveBeenCalledWith(expect.stringMatching(/restoring/i));
