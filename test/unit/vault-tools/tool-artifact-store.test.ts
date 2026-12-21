@@ -1,8 +1,28 @@
 import { describe, expect, it } from "vitest";
+import type { App } from "obsidian";
 import { ToolArtifactStore } from "../../../src/artifacts/tool-artifact-store";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 
 describe("ToolArtifactStore", () => {
+  it("locates plugin artifacts from the plugin dir or vault config dir (#783)", () => {
+    const app = { vault: { configDir: ".config" } } as unknown as App;
+    const plugin = (manifest: { id: string; dir?: string }) => ({ manifest }) as never;
+    expect(ToolArtifactStore.forPlugin(app, plugin({ id: "my-plugin" })).artifactPath("art-1")).toBe(
+      ".config/plugins/my-plugin/artifacts/art-1.txt",
+    );
+    expect(ToolArtifactStore.forPlugin(app, plugin({ id: "my-plugin", dir: "Custom/Plugins/My" })).artifactPath("art-1")).toBe(
+      "Custom/Plugins/My/artifacts/art-1.txt",
+    );
+  });
+
+  it("returns the vault path of a valid artifact id from its own folder, and none for an invalid one (#783)", () => {
+    const adapter = new MemoryAdapter();
+    const store = new ToolArtifactStore(adapter.asDataAdapter(), ".obsidian/plugins/agentic-chat/artifacts");
+    expect(store.artifactPath("art-1")).toBe(".obsidian/plugins/agentic-chat/artifacts/art-1.txt");
+    expect(store.artifactPath(" art-1 ")).toBe(".obsidian/plugins/agentic-chat/artifacts/art-1.txt");
+    for (const id of ["bad/id", "..", "bad id", "", "   "]) expect(store.artifactPath(id)).toBeUndefined();
+  });
+
   it("writes and reads plugin-managed artifacts through the DataAdapter", async () => {
     const adapter = new MemoryAdapter();
     const store = new ToolArtifactStore(adapter.asDataAdapter(), ".obsidian/plugins/agentic-chat/artifacts");

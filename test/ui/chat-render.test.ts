@@ -250,6 +250,30 @@ const childUpdate = (id: string, child: Child): void =>
 
 const running: Child = { agent: "explorer", task: "map the vault", status: "running", childId: "sa-1", stopId: "sa-1", transcript: [] };
 
+/** A delivered report message for a child whose full report is stored as an artifact (#783). */
+function storedReportMessage(childId: string, artifactId: string, timestamp = 1, text = "report head") {
+  return {
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: formatSubagentReport({
+          childId,
+          agent: "explorer",
+          task: "write the long report",
+          toolCallId: `t-${childId}`,
+          text,
+          details: {
+            kind: "subagent",
+            children: [{ agent: "explorer", task: "write the long report", status: "done", childId, artifactId, summary: text }],
+          },
+        }),
+      },
+    ],
+    timestamp,
+  };
+}
+
 describe("subagent row (U5 #2, #3): one row per child in the activity block", () => {
   it("has no separate Subagents section; the row keeps its spinner and Stop after the parent turn ends", () => {
     dispatch({ id: "t-bg", contentText: 'Started subagent "explorer" as sa-1.', isError: false, children: [running] });
@@ -396,6 +420,103 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(ui.$$(".agentic-chat-user")).toHaveLength(users);
     expect(text(last('[data-ac="subagent-event"] summary'))).toBe("Subagent explorer (sa-1) reported back");
     expect(text(last('[data-ac="subagent-event"] pre'))).toContain("found 3 notes");
+  });
+
+  it("#783: a stored report block shows the vault-relative path and open button, live and from history", async () => {
+    await ui.close();
+    ui = await mountChatView({ configDir: ".config", pluginManifest: { id: "custom-chat" } });
+    const modelText =
+      'Subagent "explorer" finished. Its report is 9,000 characters, too long to inline, and is stored in full as artifact:tool-2026_06_26-abc.';
+    const report = formatSubagentReport({
+      childId: "sa-783",
+      agent: "explorer",
+      task: "write the long report",
+      toolCallId: "t-783",
+      text: modelText,
+      details: {
+        kind: "subagent",
+        children: [
+          {
+            agent: "explorer",
+            task: "write the long report",
+            status: "done",
+            childId: "sa-783",
+            artifactId: "tool-2026_06_26-abc",
+            summary: "report head",
+          },
+        ],
+      },
+    });
+    const message = { role: "user", content: [{ type: "text", text: report }], timestamp: 1 };
+    const block = () => {
+      const event = last('[data-ac="subagent-event"]');
+      return {
+        event,
+        pre: text(event?.querySelector("pre")),
+        path: text(event?.querySelector('[data-ac="subagent-report-path"]')),
+        pathLine: event?.querySelector(".agentic-chat-subagent-report-path") ?? null,
+        button: event?.querySelector('[data-ac="subagent-open-report"]') ?? null,
+      };
+    };
+    const expectedPath = ".config/plugins/custom-chat/artifacts/tool-2026_06_26-abc.txt";
+
+    // The model-facing message keeps artifact:<id> unchanged and carries no vault path.
+    expect(report).toContain("artifact:tool-2026_06_26-abc");
+    expect(report).not.toContain(".config/plugins");
+
+    ui.emit({ type: "message_end", message });
+    expect(block().event?.classList.contains("agentic-chat-subagent-event")).toBe(true);
+    expect(block().pathLine?.classList.contains("agentic-chat-subagent-report-path")).toBe(true);
+    expect(block().pre).toContain("artifact:tool-2026_06_26-abc");
+    expect(block().path).toBe(expectedPath);
+    expect(block().button).not.toBeNull();
+
+    // History replay (renderSubagentReport(..., true)) shows the same path and button.
+    const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
+    view.renderTranscript([message]);
+    await settle();
+    expect(block().event?.classList.contains("agentic-chat-subagent-event")).toBe(true);
+    expect(block().pathLine?.classList.contains("agentic-chat-subagent-report-path")).toBe(true);
+    expect(block().pre).toContain("artifact:tool-2026_06_26-abc");
+    expect(block().path).toBe(expectedPath);
+    expect(block().button).not.toBeNull();
+  });
+
+  it("#783: a throwing artifact path lookup still renders every report block and the rest of the transcript", async () => {
+    const messages = [
+      storedReportMessage("sa-throw-1", "art-throw-1", 1),
+      storedReportMessage("sa-throw-2", "art-throw-2", 2),
+    ];
+    const transcript = (ui.view as unknown as { transcript: { host: { artifactPath?: (id: string) => string | undefined } } }).transcript;
+    transcript.host.artifactPath = () => {
+      throw new Error("abnormal plugin dir");
+    };
+    const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
+    expect(() => view.renderTranscript(messages)).not.toThrow();
+    await settle();
+    const events = ui.$$('[data-ac="subagent-event"]');
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      expect(event.classList.contains("agentic-chat-subagent-event")).toBe(true);
+      expect(text(event.querySelector("pre"))).toContain("report head");
+      expect(event.querySelector('[data-ac="subagent-open-report"]')).not.toBeNull();
+    }
+    expect(ui.$$('[data-ac="subagent-report-path"]')).toHaveLength(0);
+  });
+
+  it("#783: an artifact id the store rejects shows no path line and keeps the row's button behavior", async () => {
+    const ids = ["bad/id", "..", "bad id"];
+    const messages = ids.map((id, index) => storedReportMessage(`sa-invalid-${index}`, id, index + 1));
+    const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
+    view.renderTranscript(messages);
+    await settle();
+    const events = ui.$$('[data-ac="subagent-event"]');
+    expect(events).toHaveLength(ids.length);
+    for (const event of events) {
+      expect(event.querySelector('[data-ac="subagent-report-path"]')).toBeNull();
+      expect(event.querySelector(".agentic-chat-subagent-report-path")).toBeNull();
+      expect(event.querySelector('[data-ac="subagent-open-report"]')).not.toBeNull();
+    }
   });
 });
 

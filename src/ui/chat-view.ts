@@ -658,10 +658,10 @@ export class ChatView extends ItemView {
         beginEdit: (index, text, el) => this.beginEdit(index, text, el),
         retryLast: (messageId?: number) => void this.retryLast(messageId),
         abortSubagentChild: (id) => this.service.abortSubagentChild(id),
-        openSubagentReport: (artifactId, title) => {
-          const service = this.service;
-          new SubagentReportModal(this.app, title, () => service.readArtifactText(artifactId)).open();
-        },
+        openSubagentReport: (artifactId, title) =>
+          new SubagentReportModal(this.app, title, () => this.service.readArtifactText(artifactId)).open(),
+        // The artifact store owns the path and the file the button reads (#783).
+        artifactPath: (artifactId) => this.service.artifactPath(artifactId),
         isSubagentRunning: (childId) => this.service.isSubagentRunning(childId),
         loadSubagentTimeline: async (artifactId) => {
           const parsed: unknown = JSON.parse(await this.service.readArtifactText(artifactId));

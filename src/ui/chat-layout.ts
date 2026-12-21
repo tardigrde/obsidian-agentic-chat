@@ -14,6 +14,7 @@ export interface ChatLayoutCallbacks {
   retryLast(messageId?: number): void;
   abortSubagentChild(id: string): void;
   openSubagentReport(artifactId: string, title: string): void;
+  artifactPath(artifactId: string): string | undefined;
   loadSubagentTimeline(artifactId: string): Promise<SubagentTranscriptEntry[]>;
   isSubagentRunning(childId: string): boolean;
   chooseAutocomplete(item: AcItem, run: boolean): void;
@@ -146,6 +147,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
     retryLast: (messageId?: number) => callbacks.retryLast(messageId),
     abortSubagentChild: (id) => callbacks.abortSubagentChild(id),
     openSubagentReport: (artifactId, title) => callbacks.openSubagentReport(artifactId, title),
+    artifactPath: (artifactId) => callbacks.artifactPath(artifactId),
     loadSubagentTimeline: (artifactId) => callbacks.loadSubagentTimeline(artifactId),
     isSubagentRunning: (childId) => callbacks.isSubagentRunning(childId),
     isStreaming: () => callbacks.isStreaming(),

@@ -56,6 +56,7 @@ export const AC_HOOKS = [
   "subagent-event",
   "subagent-stop",
   "subagent-report",
+  "subagent-report-path",
   "subagent-open-report",
   "model-pill",
   "effort",

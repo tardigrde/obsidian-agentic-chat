@@ -1062,16 +1062,16 @@ export class AgentService {
   /** The request being retried right now, for the running line of this service's tab. */
   getRetryNotice(): string | undefined { return this.streamNotices.retry; }
 
-  /**
-   * Steered text that never reached the model because the run ended or was
-   * stopped first. Each text is returned once; the UI puts it back in the composer.
-   */
   /** The whole text of an artifact, e.g. a long subagent report (U5 #13). */
   async readArtifactText(id: string): Promise<string> {
     if (!this.artifactStore) throw new Error("No artifact store in this chat.");
     return (await this.artifactStore.readArtifact(id)).text;
   }
 
+  /** The vault-relative path where an artifact's text is stored, if the store knows it (#783). */
+  artifactPath(id: string): string | undefined {
+    return this.artifactStore?.artifactPath?.(id);
+  }
   /** Whether a background child of this chat still runs (a replayed row without one is interrupted). */
   isSubagentRunning(childId: string): boolean {
     return this.subagents.registry.isRunning(childId);

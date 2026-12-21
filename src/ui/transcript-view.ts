@@ -19,12 +19,11 @@ import {
   type MessageImageLite,
   type ToolResultLite,
 } from "../agent/message-content";
-import { acHook } from "./test-hooks";
 import { PendingUserSlots } from "./pending-user-slots";
 import { renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
-import { formatTurnMeta, truncateText } from "./format";
+import { formatTurnMeta } from "./format";
 import { isSubagentReportMessage, parseSubagentReport, reportChildDetails } from "../agent/subagent-reports";
 import { attachedPaths } from "../agent/prompt-context";
 import { stoppedChildDetails, unreportedStoppedChildren, type AgentProblem } from "../agent/agent-problems";
@@ -32,6 +31,7 @@ import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
+import { renderSubagentReportEvent } from "./subagent-report-event";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
@@ -49,6 +49,8 @@ export interface TranscriptViewHost {
   retryLast(messageId?: number): void;
   abortSubagentChild(id: string): void;
   openSubagentReport?(artifactId: string, title: string): void;
+  /** The vault-relative path where a stored report artifact lives (#783). */
+  artifactPath?(artifactId: string): string | undefined;
   loadSubagentTimeline?(artifactId: string): Promise<SubagentTranscriptEntry[]>;
   /** Whether a background child of this chat still runs; a replayed row without one is interrupted. */
   isSubagentRunning?(childId: string): boolean;
@@ -269,10 +271,8 @@ export class TranscriptView {
     const body = unwrapToolOutput(report.body);
     for (const path of report.sources ?? []) this.reportSources.add(path);
     if (settleRow) this.updateSubagent(report.toolCallId, reportChildDetails(report, body));
-    const el = acHook(this.messagesEl.createEl("details", { cls: ["agentic-chat-subagent-event", `is-${report.status}`] }), "subagent-event");
-    const label = report.status === "done" ? "reported back" : report.status === "aborted" ? "was stopped" : "failed";
-    el.createEl("summary", { text: `Subagent ${report.agent} (${report.childId}) ${label}` });
-    el.createEl("pre", { text: report.artifactId ? truncateText(body, 4_000) : body });
+    // #783: the block carries the stored path and the same open button as the row.
+    renderSubagentReportEvent(this.messagesEl, report, body, this.host);
     this.scrollToBottom();
     return true;
   }

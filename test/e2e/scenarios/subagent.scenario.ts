@@ -1,4 +1,5 @@
 import { sendPrompt, waitForTranscript } from "../support/chat";
+import { expectUserSees } from "../support/visible";
 import { attachNote, type Scenario } from "../support/scenario";
 import { browser } from "@wdio/globals";
 import { onlyWhen, held, text, tool } from "../../support/fake-gateway";
@@ -241,6 +242,7 @@ const LONG_REPORT = `LONG-REPORT-START ${"detail line about the plan. ".repeat(4
 export const fullReportOpens: Scenario = {
   id: "SUB-full-report-opens",
   claims: [],
+  phone: true,
   vault: {},
   turns: [
     onlyWhen((body) => parentOf(PROMPT_FR)(body) && !holdsResult("call_fr1")(body), tool("subagent", { agent: "explorer", task: "Write the long report" }, { id: "call_fr1" })),
@@ -254,14 +256,75 @@ export const fullReportOpens: Scenario = {
     const head = await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report"]')?.innerText ?? "");
     if (!head.includes("LONG-REPORT-START")) throw new Error("the row does not show the head of the report");
     if (head.includes("LONG-REPORT-END-7731")) throw new Error("the row already shows the end of the report: it was not cut");
-    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-open-report"]')?.click());
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report"] [data-ac="subagent-open-report"]')?.click());
     await browser.waitUntil(
       async () => await browser.execute(() => (document.querySelector<HTMLElement>(".agentic-chat-report-modal-body")?.innerText ?? "").includes("LONG-REPORT-END-7731")),
       { timeout: 10_000, timeoutMsg: "Open full report did not show the end of the report" },
     );
-    // Close the modal and wait until it is gone: the next scenario must find a free composer.
+    // Close the modal and wait until it is gone: the next step needs a free composer/modal area.
     await browser.keys("Escape");
     await browser.waitUntil(async () => await browser.execute(() => document.querySelector(".modal-container") === null), { timeout: 5_000, timeoutMsg: "the report modal did not close" });
+
+    // The reported-back block shows the vault-relative path and the same open button.
+    await browser.execute(() => {
+      const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+      if (!event) throw new Error("the reported-back block did not render");
+      event.querySelector<HTMLElement>("summary")?.click();
+    });
+    await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-report-path"]');
+    await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-open-report"]');
+    const block = await browser.execute(() => {
+      const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+      return {
+        path: event?.querySelector<HTMLElement>('[data-ac="subagent-report-path"]')?.textContent ?? "",
+        pre: event?.querySelector("pre")?.textContent ?? "",
+        button: event?.querySelector<HTMLButtonElement>('[data-ac="subagent-open-report"]')?.textContent ?? "",
+      };
+    });
+    const artifactDir = await browser.executeObsidian(({ app }) => {
+      const plugin = (app as unknown as { plugins: { plugins: Record<string, { manifest: { id: string; dir?: string } }> } }).plugins.plugins["agentic-chat"];
+      const pluginDir = plugin.manifest.dir ?? `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
+      return `${pluginDir}/artifacts`;
+    });
+    if (artifactDir.startsWith("/") || !block.path.startsWith(`${artifactDir}/`) || !block.path.endsWith(".txt")) {
+      throw new Error(`the block does not show the vault-relative report path: ${block.path} (expected under ${artifactDir})`);
+    }
+    const artifactId = block.path.slice(block.path.lastIndexOf("/") + 1, -".txt".length);
+    if (!block.pre.includes(`artifact:${artifactId}`)) {
+      throw new Error(`the block's model text no longer names artifact:${artifactId}: ${block.pre}`);
+    }
+    if (block.button !== "Open full report") throw new Error(`the block button is not Open full report: ${block.button}`);
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-event"] [data-ac="subagent-open-report"]')?.click());
+    await browser.waitUntil(
+      async () => await browser.execute(() => (document.querySelector<HTMLElement>(".agentic-chat-report-modal-body")?.innerText ?? "").includes("LONG-REPORT-END-7731")),
+      { timeout: 10_000, timeoutMsg: "the report block's Open full report did not show the end of the report" },
+    );
+    await expectUserSees(".modal-container .modal");
+    await browser.keys("Escape");
+    await browser.waitUntil(async () => await browser.execute(() => document.querySelector(".modal-container") === null), { timeout: 5_000, timeoutMsg: "the report modal did not close" });
+
+    // Reload/redraw from history keeps the same path and button.
+    await browser.executeObsidian(({ app }) => {
+      const leaf = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0];
+      const view = leaf?.view as unknown as { renderTranscript: (m: unknown[]) => void; service: { getMessages: () => unknown[] } };
+      view.renderTranscript(view.service.getMessages());
+    });
+    await browser.execute(() => {
+      const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+      event?.querySelector<HTMLElement>("summary")?.click();
+    });
+    await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-report-path"]');
+    await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-open-report"]');
+    const redrawn = await browser.execute(() => {
+      const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+      return {
+        path: event?.querySelector<HTMLElement>('[data-ac="subagent-report-path"]')?.textContent ?? "",
+        button: event?.querySelector<HTMLButtonElement>('[data-ac="subagent-open-report"]')?.textContent ?? "",
+      };
+    });
+    if (redrawn.path !== block.path || redrawn.button !== "Open full report") {
+      throw new Error(`the redrawn report block lost its path or button: ${JSON.stringify(redrawn)}`);
+    }
   },
   expect: {
     sees: ["The long report is ready."],
