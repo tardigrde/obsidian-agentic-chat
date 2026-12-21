@@ -31,9 +31,7 @@ import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
-import { openSubagentReportEvent, renderSubagentReportEvent } from "./subagent-report-event";
-import { SubagentReportModal } from "./report-modal";
-import type { SubagentReportTarget } from "./subagent-tree";
+import { openSubagentReport, renderSubagentReportEvent } from "./subagent-report-event";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
@@ -125,22 +123,6 @@ export class TranscriptView {
     return this.openSegment();
   }
 
-  /**
-   * Report ↓ opens the matching reported-back block. A report that waits for
-   * the next message (the user stopped the parent) has no block yet: open the
-   * report itself, so the user can still read it.
-   */
-  private openSubagentReport(target: SubagentReportTarget): void {
-    if (openSubagentReportEvent(this.messagesEl, target)) return;
-    const title = `${target.agent ?? "Subagent"} report`;
-    if (target.artifactId) {
-      this.host.openSubagentReport?.(target.artifactId, title);
-      return;
-    }
-    const summary = target.summary;
-    if (summary) new SubagentReportModal(this.host.app, title, () => Promise.resolve(summary)).open();
-  }
-
   /** The next segment of the turn: a fresh activity line at the end of the transcript. */
   private openSegment(): ActivityLine {
     const previous = this.activity;
@@ -152,7 +134,7 @@ export class TranscriptView {
       onOpenNote: (path) => openVaultPath(this.host.app, path),
       isFolder: (path) => isVaultFolder(this.host.app, path),
       onStopSubagentChild: (id) => this.host.abortSubagentChild(id),
-      onScrollToReport: (target) => this.openSubagentReport(target),
+      onScrollToReport: (target) => openSubagentReport(this.messagesEl, target, this.host),
       loadSubagentTimeline: (artifactId) => this.host.loadSubagentTimeline?.(artifactId) ?? Promise.resolve([]),
       onChange: () => this.scrollToBottom(),
     });

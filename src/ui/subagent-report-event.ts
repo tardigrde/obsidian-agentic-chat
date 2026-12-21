@@ -2,8 +2,9 @@ import type { App, Component } from "obsidian";
 import type { ParsedSubagentReport } from "../agent/subagent-reports";
 import { renderAssistantMarkdown } from "./assistant-markdown";
 import { subagentRunMeta } from "./format";
-import { createOpenReportButton } from "./report-modal";
+import { createOpenReportButton, SubagentReportModal } from "./report-modal";
 import { openRenderedExternalLink } from "./rendered-link";
+import type { SubagentReportTarget } from "./subagent-tree";
 import { acHook } from "./test-hooks";
 
 export interface SubagentReportEventHost {
@@ -51,6 +52,18 @@ export function openSubagentReportEvent(
   match.open = true;
   if (typeof match.scrollIntoView === "function") match.scrollIntoView({ block: "nearest" });
   return true;
+}
+
+/**
+ * Report ↓ opens the matching reported-back block. A report that waits for the
+ * next message (the user stopped the parent) has no block yet: open the report
+ * itself, so the user can still read it.
+ */
+export function openSubagentReport(messagesEl: HTMLElement, target: SubagentReportTarget, host: SubagentReportEventHost): void {
+  if (openSubagentReportEvent(messagesEl, target)) return;
+  const title = `${target.agent ?? "Subagent"} report`;
+  if (target.artifactId) host.openSubagentReport?.(target.artifactId, title);
+  else if (target.summary && host.app) new SubagentReportModal(host.app, title, () => Promise.resolve(target.summary ?? "")).open();
 }
 
 function statusLabel(status: string): string {
