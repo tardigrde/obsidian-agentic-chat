@@ -15,13 +15,14 @@ import * as turnMore from "../scenarios/turn-more.scenario";
 import * as commands from "../scenarios/commands.scenario";
 import * as settingsMode from "../scenarios/settings-mode.scenario";
 import * as mcp from "../scenarios/mcp.scenario";
+import * as mcpOauth from "../scenarios/mcp-oauth.scenario";
 
 /**
  * Acceptance scenarios (plan B3): each one runs on a clean app against a fake
  * gateway and checks four oracles (see `../support/scenario.ts`). A scenario is
  * 20-40 lines in `../scenarios/*.scenario.ts`; add it to this list.
  */
-const ALL: Scenario[] = [...Object.values(approval), ...Object.values(approvalMore), ...Object.values(sessionKeeps), ...Object.values(tabs), ...Object.values(limits), ...Object.values(approvalCards), ...Object.values(approvalYolo), ...Object.values(privacy), ...Object.values(turn), ...Object.values(turnMore), ...Object.values(turnRecovery), ...Object.values(subagent), ...Object.values(commands), ...Object.values(settingsMode), ...Object.values(mcp)];
+const ALL: Scenario[] = [...Object.values(approval), ...Object.values(approvalMore), ...Object.values(sessionKeeps), ...Object.values(tabs), ...Object.values(limits), ...Object.values(approvalCards), ...Object.values(approvalYolo), ...Object.values(privacy), ...Object.values(turn), ...Object.values(turnMore), ...Object.values(turnRecovery), ...Object.values(subagent), ...Object.values(commands), ...Object.values(settingsMode), ...Object.values(mcp), ...Object.values(mcpOauth)];
 // The phone pass (`verify -- app --mobile scenarios`) runs the scenarios that say `phone: true`.
 const PHONE_PASS = process.env.AGENTIC_CHAT_E2E_MOBILE_VIEWPORT === "1";
 const SCENARIOS = PHONE_PASS ? ALL.filter((scenario) => scenario.phone) : ALL;
