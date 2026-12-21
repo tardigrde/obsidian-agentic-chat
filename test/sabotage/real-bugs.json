@@ -275,8 +275,17 @@
     "fix": "#669",
     "bug": "a failed or discarded compaction summary call is left out of the conversation total, so the per-conversation cap and /usage undercount after a reload",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "    if (!summary.ok) {\n      await discard();\n      return { status: \"skipped\", reason: summary.reason, message: summary.message };\n    }",
-    "new": "    if (!summary.ok) {\n      return { status: \"skipped\", reason: summary.reason, message: summary.message };\n    }"
+    "old": "      if (!summary.ok) {\n        await discard();\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }",
+    "new": "      if (!summary.ok) {\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }"
+  },
+  {
+    "id": "MONEY-669-post-commit-throw-double-count",
+    "claim": "NONE",
+    "fix": "#669 review round",
+    "bug": "a compaction record that landed before a post-commit listener threw is counted twice: once on the summary and once as discarded usage",
+    "path": "src/agent/session-actions.ts",
+    "old": "    try { this.options.notifyChange(); } catch (error) { throw new CompactionNotLiveError(error); }",
+    "new": "    this.options.notifyChange();"
   },
   {
     "id": "VAULT-577-unindexed-write-no-precheck",
@@ -1506,7 +1515,7 @@
     "id": "COMPACT-stop-ignored-by-summary",
     "claim": "NONE",
     "bug": "Stop during automatic compaction does not abort the in-flight summary request, so it still waits for and bills the call.",
-    "path": "src/agent/compaction-runtime.ts",
+    "path": "src/agent/compaction-runtime-helpers.ts",
     "old": "  else signal?.addEventListener(\"abort\", onAbort, { once: true });\n",
     "new": "  if (false) signal?.addEventListener(\"abort\", onAbort, { once: true });\n",
     "fix": "G8e follow-up review (A09-M11)"

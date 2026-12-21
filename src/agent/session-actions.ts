@@ -32,6 +32,7 @@ export interface AgentSessionActionsRuntime {
     options?: { expectedPath?: string | null; expectedGeneration?: number },
   ): Promise<void>;
   appendCompactionUsage(usage: Usage, options?: { expectedPath?: string | null }): Promise<void>;
+  appendCompactionUsages?(usages: readonly Usage[], options?: { expectedPath?: string | null }): Promise<void>;
   refreshInfoIfActive(): SessionInfo | undefined;
 }
 
@@ -378,21 +379,32 @@ export class AgentSessionActions {
     if (!summary) throw new Error("A compaction must carry a summary message.");
     await this.sessionSwaps.enqueue(async () => {
       await this.options.sessions.appendCompaction(summary, firstKeptIndex, binding);
+      // The record landed. Any failure from here on must still mean "landed" so
+      // the caller does not record the summary calls a second time as discarded.
       try {
-        this.options.activation.installTranscript(messages);
+        try {
+          this.options.activation.installTranscript(messages);
+        } catch (error) {
+          if (!(await this.reloadPersistedTranscript())) throw new CompactionNotLiveError(error);
+        }
+        this.options.sessions.refreshInfoIfActive();
       } catch (error) {
-        if (!(await this.reloadPersistedTranscript())) throw new CompactionNotLiveError(error);
+        throw error instanceof CompactionNotLiveError ? error : new CompactionNotLiveError(error);
       }
-      this.options.sessions.refreshInfoIfActive();
     });
     // Notify once the queue reports live again: a listener that reads the swap
     // state during the operation would see it as still loading.
-    this.options.notifyChange();
+    try { this.options.notifyChange(); } catch (error) { throw new CompactionNotLiveError(error); }
   }
 
   /** Persist a discarded compaction summary call's usage on the session the pass belonged to. */
-  async appendCompactionUsage(usage: Usage, binding: SessionBinding): Promise<void> {
-    await this.options.sessions.appendCompactionUsage(usage, { expectedPath: binding.expectedPath });
+  async appendCompactionUsage(usage: Usage, binding: SessionBinding): Promise<void> { await this.appendCompactionUsages([usage], binding); }
+
+  /** Persist all billed calls of one discarded compaction pass in one write. */
+  async appendCompactionUsages(usages: readonly Usage[], binding: SessionBinding): Promise<void> {
+    const sessions = this.options.sessions;
+    if (sessions.appendCompactionUsages) return sessions.appendCompactionUsages(usages, { expectedPath: binding.expectedPath });
+    for (const usage of usages) await sessions.appendCompactionUsage(usage, { expectedPath: binding.expectedPath });
   }
 
   /** Re-read the active session file onto a fresh agent. Runs inside a queue operation. */

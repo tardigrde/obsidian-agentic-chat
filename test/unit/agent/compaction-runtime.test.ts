@@ -9,6 +9,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime, type SummarizeFn } from "../../../src/agent/compaction-runtime";
+import { AgentSessionActions, CompactionNotLiveError, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
 import type { AgentModel } from "../../../src/llm/models";
 import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../../../src/agent/compaction";
@@ -964,5 +965,172 @@ describe("AgentCompactionRuntime", () => {
     expect(entries.filter((entry) => entry.type === "compaction_usage")).toHaveLength(1);
     expect(manager.buildSessionContext().messages).toHaveLength(1);
     expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo(before + 0.07, 6);
+  });
+
+  it("counts a committed compaction once when a post-commit listener throws after the record landed (#669)", async () => {
+    const adapter = new MemoryAdapter();
+    const manager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    const info = await manager.createSession(DEFAULTS);
+    for (const message of largeTranscript()) await manager.appendMessage(message);
+    const { streamFn } = scriptedSummaryStream([{ stopReason: "stop", usage: usage(7, 0.07) }]);
+    const actions = new AgentSessionActions({
+      sessions: {
+        get activePath() {
+          return manager.getActiveSessionPath();
+        },
+        get generation() {
+          return manager.getActiveSessionGeneration();
+        },
+        get conversationGeneration() {
+          return manager.getConversationGeneration();
+        },
+        beginConversation: () => manager.beginConversation(),
+        appendCompaction: (
+          summary: AgentMessage,
+          firstKeptIndex: number,
+          options?: { expectedPath?: string | null; expectedGeneration?: number },
+        ) => manager.appendCompaction(summary, firstKeptIndex, options),
+        appendCompactionUsage: (u: Usage, options?: { expectedPath?: string | null }) =>
+          manager.appendCompactionUsages([u], options).then(() => undefined),
+        refreshInfoIfActive: () => manager.getActiveSessionInfo(),
+      } as unknown as AgentSessionActionsRuntime,
+      activation: {
+        currentAgent: null,
+        prepareResources: async () => {},
+        detachAgent: () => {},
+        activate: async () => {},
+        installTranscript: () => null,
+      },
+      notifyChange: () => {
+        throw new Error("listener failed after append");
+      },
+    });
+    const runtime = new AgentCompactionRuntime({
+      getSettings: () => settings(),
+      session: {
+        getSessionToken: () => manager.getConversationGeneration(),
+        getBinding: () => ({
+          expectedPath: manager.getActiveSessionPath(),
+          expectedGeneration: manager.getActiveSessionGeneration(),
+        }),
+        commitCompaction: (messages, firstKeptIndex, binding) => actions.commitCompaction(messages, firstKeptIndex, binding),
+        appendCompactionUsage: (u, binding) => actions.appendCompactionUsage(u, binding),
+      },
+      buildStreamFn: () => streamFn,
+      summarize: undefined,
+      recordUsage: () => undefined,
+      spendCapReason: () => undefined,
+    });
+
+    await expect(runtime.compactWithResult(largeTranscript(), 128_000, { force: true })).rejects.toBeInstanceOf(
+      CompactionNotLiveError,
+    );
+    const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
+    expect(entries.filter((entry) => entry.type === "compaction_usage")).toHaveLength(0);
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(info.path);
+    // Dropped turn usage (0.15) + the summary call (0.07), counted once.
+    expect(sessionTotal(reloaded).cost?.total ?? 0).toBeCloseTo(0.22, 6);
+  });
+
+  it("writes all usages of one discarded pass in one serialized read (#669)", async () => {
+    let calls = 0;
+    let started!: () => void;
+    let release!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const streamFn = ((model: Model<"openai-completions">) => {
+      calls += 1;
+      const call = calls;
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(async () => {
+        const message = {
+          role: "assistant" as const,
+          content: call === 1 ? [{ type: "text" as const, text: "First chunk summary." }] : [],
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          usage: call === 1 ? usage(1_000, 0.001) : usage(2_000, 0.002),
+          stopReason: call === 1 ? ("stop" as const) : ("error" as const),
+          ...(call === 1 ? {} : { errorMessage: "upstream failed" }),
+          timestamp: Date.now(),
+        };
+        if (call === 2) {
+          started();
+          await gate;
+        }
+        stream.push({ type: "start", partial: { ...message, content: [] } });
+        if (call === 1) stream.push({ type: "done", reason: "stop", message });
+        else stream.push({ type: "error", reason: "error", error: message });
+        stream.end(message);
+      });
+      return stream;
+    }) as unknown as StreamFn;
+    const { adapter, manager, runtime, path } = await setup({ summarize: null, buildStreamFn: () => streamFn });
+    const compaction = runtime.compactWithResult(largeTranscript(), 10_000, { force: true });
+    await startedPromise;
+    await manager.createSession(DEFAULTS);
+
+    let reads = 0;
+    let exists = 0;
+    const originalRead = adapter.read.bind(adapter);
+    const originalExists = adapter.exists.bind(adapter);
+    adapter.read = async (target) => {
+      if (target === path) reads += 1;
+      return originalRead(target);
+    };
+    adapter.exists = async (target) => {
+      if (target === path) exists += 1;
+      return originalExists(target);
+    };
+    release();
+    const result = await compaction;
+
+    expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    // One parse plus one torn-tail check for the whole pass, not one read per billed call.
+    expect(reads).toBe(2);
+    expect(exists).toBe(1);
+    const entries = parseSessionEntries(adapter.files.get(path) ?? "");
+    const usages = entries.filter(
+      (entry): entry is Extract<typeof entry, { type: "compaction_usage" }> => entry.type === "compaction_usage",
+    );
+    expect(usages).toHaveLength(2);
+    expect(usages[1].parentId).toBe(usages[0].id);
+    expect(usages[0].parentId).not.toBeNull();
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(path);
+    expect(sessionTotal(reloaded).cost?.total ?? 0).toBeCloseTo(0.15 + 0.003, 6);
+  });
+
+  it("records billed chunks when summarization throws after a billed chunk (#669)", async () => {
+    const { streamFn } = scriptedSummaryStream([{ stopReason: "stop", usage: usage(1_000, 0.001) }]);
+    let capChecks = 0;
+    const { adapter, manager, runtime, path } = await setup({
+      summarize: null,
+      buildStreamFn: () => streamFn,
+      spendCapReason: () => {
+        capChecks += 1;
+        if (capChecks === 2) throw new Error("cap check exploded");
+        return undefined;
+      },
+    });
+    const before = sessionTotal(manager).cost?.total ?? 0;
+
+    await expect(runtime.compactWithResult(largeTranscript(), 10_000, { force: true })).rejects.toThrow(
+      "cap check exploded",
+    );
+
+    const entries = parseSessionEntries(adapter.files.get(path) ?? "").filter(
+      (entry) => entry.type === "compaction_usage",
+    );
+    expect(entries).toHaveLength(1);
+    expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo(before + 0.001, 6);
+    const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
+    await reloaded.loadSession(path);
+    expect(sessionTotal(reloaded).cost?.total ?? 0).toBeCloseTo(before + 0.001, 6);
   });
 });

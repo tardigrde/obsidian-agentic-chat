@@ -60,30 +60,48 @@ export class SessionEntryLog {
     usage: CompactionUsageSessionEntry["usage"],
     options: { expectedPath?: string | null } = {},
   ): Promise<string> {
-    if (options.expectedPath === null) return Promise.resolve("");
+    return this.appendCompactionUsages([usage], options).then((ids) => ids[0] ?? "");
+  }
+
+  /** Persist all billed calls of one discarded pass in one serialized operation (#669). */
+  appendCompactionUsages(
+    usages: readonly CompactionUsageSessionEntry["usage"][],
+    options: { expectedPath?: string | null } = {},
+  ): Promise<string[]> {
+    if (usages.length === 0) return Promise.resolve([]);
+    if (options.expectedPath === null) return Promise.resolve([]);
     const file =
       options.expectedPath === undefined
         ? this.host.activeFile()
         : normalizeFolderPath(options.expectedPath, { allowPluginInternals: true });
-    if (file === null) return Promise.resolve("");
+    if (file === null) return Promise.resolve([]);
     return this.host.serialize(file, async () => {
       const active = this.host.activeFile() === file;
-      if (!active && !(await this.host.exists(file))) return "";
+      if (!active && !(await this.host.exists(file))) return [];
       const entries = active ? this.host.activeEntries() : await this.host.readEntries(file);
       const header = entries[0];
-      if (header?.type !== "session") return "";
+      if (header?.type !== "session") return [];
       assertSessionVersion(header);
+      const ids: string[] = [];
       if (active) {
-        return this.host.appendActive(file, (base) => ({ type: "compaction_usage", ...base, usage }));
+        for (const usage of usages) {
+          ids.push(await this.host.appendActive(file, (base) => ({ type: "compaction_usage", ...base, usage })));
+        }
+        return ids;
       }
-      const entry: CompactionUsageSessionEntry = {
-        type: "compaction_usage",
-        id: createEntryId(entries),
-        parentId: getLastLeafId(entries),
-        timestamp: new Date().toISOString(),
-        usage,
-      };
-      return (await this.host.appendDetached(file, entry)) ? entry.id : "";
+      for (const usage of usages) {
+        const entry: CompactionUsageSessionEntry = {
+          type: "compaction_usage",
+          id: createEntryId(entries),
+          parentId: getLastLeafId(entries),
+          timestamp: new Date().toISOString(),
+          usage,
+        };
+        entries.push(entry);
+        if (!(await this.host.appendDetached(file, entry))) break;
+        ids.push(entry.id);
+      }
+      return ids;
     });
   }
 

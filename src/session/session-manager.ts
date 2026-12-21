@@ -329,10 +329,10 @@ export class ObsidianSessionManager {
   subagentUsageEntries(): Array<{ toolCallId: string; childId: string; usage: SubagentUsageSessionEntry["usage"] }> {
     return subagentUsageEntriesOnBranch(this.entries, this.leafId);
   }
-  /** Persist one billed summary call a discarded compaction pass will not carry in a summary (#669). */
-  appendCompactionUsage(
-    usage: CompactionUsageSessionEntry["usage"], options: { expectedPath?: string | null } = {},
-  ): Promise<string> { return this.entryLog.appendCompactionUsage(usage, options); }
+  /** Persist the billed summary calls of one discarded compaction pass in one write (#669). */
+  appendCompactionUsages(
+    usages: readonly CompactionUsageSessionEntry["usage"][], options: { expectedPath?: string | null } = {},
+  ): Promise<string[]> { return this.entryLog.appendCompactionUsages(usages, options); }
   /** Billed summary calls kept after discarded compaction passes on the active branch. */
   compactionUsageEntries(): CompactionUsageSessionEntry["usage"][] { return compactionUsageEntriesOnBranch(this.entries, this.leafId); }
   async appendModelChange(provider: string, modelId: string): Promise<string> {
