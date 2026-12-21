@@ -24,6 +24,8 @@ You need Bun 1.4.5 on PATH (`mise use bun@1.4.5`, or see bun.sh).
 | `settings-store` | listeners see saves in order (one known gap is masked: notify before persist); at rest the last write holds what memory holds, also after an outside edit |
 | `steering` | every sent or steered text ends in exactly one place |
 | `rewind` | sends, answers, rewinds, reloads from the file and swaps keep the transcript equal to a plain list |
+| `usage-rewind` | sends, answers, compactions, rewinds and reloads never lower the session's billed total, and a rewind or reload never raises it |
+| `report-delivery` | streaming, stops, session swaps, resets and user messages put every child report in exactly one place and start a turn only when the rule says |
 | `oauth-callback` | a browser callback reaches only the open receiver bound to its state, once; waits resolve with exactly that callback |
 
 ## Write a model

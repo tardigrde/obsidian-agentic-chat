@@ -1,10 +1,7 @@
 import { choice, expect, g, generated, host, test, type Choice } from "@anomaly/tear/mbt";
-import { createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
-import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { AgentService } from "../../src/agent/agent-service";
-import { ObsidianSessionManager, SessionWriteRegistry } from "../../src/session/session-manager";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../src/settings-schema";
+import type { AgentService } from "../../src/agent/agent-service";
 import { FakeAdapter } from "../support/fake-adapter";
+import { ANSWER, flush, lines, makeService, untilInFlight, type Line, type Run } from "./service-host";
 
 /**
  * Edit and rewind.
@@ -26,20 +23,10 @@ type Act =
   | { op: "reload" }
   | { op: "swap" };
 
-interface Line {
-  role: string;
-  text: string;
-}
-
 interface Snap {
   transcript: Line[];
   streaming: boolean;
   inFlight: boolean;
-}
-
-interface Run {
-  finish: () => void;
-  settled: boolean;
 }
 
 interface App {
@@ -50,80 +37,6 @@ interface App {
 }
 
 const BUG_REWIND_TOO_FAR = "rewind-keeps-one-extra";
-const ANSWER = "answer";
-
-function controlledFrom(runs: Run[]): StreamFn {
-  return ((model: Model<"openai-completions">, _context: unknown, options?: { signal?: AbortSignal }) => {
-    const stream = createAssistantMessageEventStream();
-    const message = {
-      role: "assistant" as const,
-      content: [{ type: "text" as const, text: ANSWER }],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      stopReason: "stop" as const,
-      timestamp: 1,
-    };
-    const run: Run = {
-      settled: false,
-      finish() {
-        if (run.settled) return;
-        run.settled = true;
-        stream.push({ type: "start", partial: { ...message, content: [] } });
-        stream.push({ type: "done", reason: "stop", message });
-        stream.end(message);
-      },
-    };
-    runs.push(run);
-    options?.signal?.addEventListener("abort", () => run.finish(), { once: true });
-    return stream;
-  }) as unknown as StreamFn;
-}
-
-async function flush(rounds = 24): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-}
-
-async function untilInFlight(app: App): Promise<void> {
-  for (let i = 0; i < 120; i++) {
-    if (app.service.isTurnInFlight()) return;
-    await flush(1);
-  }
-}
-
-function makeService(adapter: FakeAdapter, runs: Run[]): AgentService {
-  const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-  return new AgentService({
-    app: {
-      vault: { on: () => ({}), offref: () => {}, getAbstractFileByPath: () => null, getAllLoadedFiles: () => [] },
-      workspace: {},
-    } as never,
-    getSettings: () => settings,
-    getMode: () => "safe",
-    sessionManager: new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry()),
-    confirmToolCall: async () => ({ approved: true, remember: false }),
-    streamFn: controlledFrom(runs),
-  });
-}
-
-function lines(service: AgentService): Line[] {
-  return service.getMessages().map((message) => {
-    const content = (message as { content: unknown }).content;
-    const text =
-      typeof content === "string"
-        ? content
-        : (content as Array<{ type: string; text?: string }>)
-            .filter((part) => part.type === "text")
-            .map((part) => part.text ?? "")
-            .join("\n");
-    return { role: message.role, text };
-  });
-}
-
 const rewindHost = host({
   async open(): Promise<App> {
     const adapter = new FakeAdapter();
@@ -141,7 +54,7 @@ const rewindHost = host({
     switch (a.op) {
       case "send":
         track(app.service.sendPrompt(a.text));
-        await untilInFlight(app);
+        await untilInFlight(app.service);
         return;
       case "finish":
         app.runs.find((run) => !run.settled)?.finish();

@@ -153,7 +153,7 @@ export async function startMobileSignIn(stub: McpStubHandle): Promise<{ state: s
     try {
       await waitForSettingsButton("Authenticate & test");
     } catch (error) {
-      throw new Error(`${(error as Error).message}; ${await diagnostics(stub)}`);
+      throw new Error(`${(error as Error).message}; ${await diagnostics(stub)}`, { cause: error });
     }
     await setMobilePlatform(true);
     await clickSettingsButton("Authenticate & test");
@@ -161,7 +161,7 @@ export async function startMobileSignIn(stub: McpStubHandle): Promise<{ state: s
     try {
       link = await readSignInLink();
     } catch (error) {
-      throw new Error(`${(error as Error).message}; ${await diagnostics(stub)}`);
+      throw new Error(`${(error as Error).message}; ${await diagnostics(stub)}`, { cause: error });
     }
     return { state: link.searchParams.get("state") ?? "", link };
   } catch (error) {

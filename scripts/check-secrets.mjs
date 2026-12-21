@@ -27,6 +27,8 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const CHUNK_BYTES = 1024 * 1024;
 const OVERLAP_BYTES = 64 * 1024;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".obsidian-cache"]);
+/** A folder under logs/ with this file inside is third-party material (a research clone), not a log of ours. */
+const SKIP_MARKER = ".secret-scan-skip";
 const KNOWN_ARGS = new Set(["--fix", "--all-worktrees"]);
 
 function usage() {
@@ -34,7 +36,8 @@ function usage() {
 
   Scans tracked files (git ls-files) and logs/ for known key shapes and exact
   values from process.env and .env. Prints LEAK <path> (<n>) or
-  REDACTED <path> (<n>).
+  REDACTED <path> (<n>). A folder under logs/ that holds a ".secret-scan-skip"
+  file is not scanned: use it for third-party clones kept for research.
 
   --fix             Redact log files in place. Tracked files are never edited.
   --all-worktrees   Also scan logs/ in every git worktree.
@@ -98,6 +101,7 @@ function walkLogs(dir, files) {
   } catch {
     return;
   }
+  if (entries.some((entry) => entry.name === SKIP_MARKER)) return;
   for (const entry of entries) {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) {

@@ -1,4 +1,3 @@
-import { browser } from "@wdio/globals";
 import { sendPrompt, waitForTranscript } from "../support/chat";
 import { addServerInSettings, installStubPackage, listsMcpServer, mcpToolNames, removeStubPackage, setMcpEnabled } from "../support/mcp-scenario";
 import { startMcpStub, stopMcpStub } from "../support/mcp-stub";
