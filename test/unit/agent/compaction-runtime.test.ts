@@ -9,7 +9,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime, type SummarizeFn } from "../../../src/agent/compaction-runtime";
-import { AgentSessionActions, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
+import { AgentSessionActions, CompactionNotLiveError, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
 import type { AgentModel } from "../../../src/llm/models";
 import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../../../src/agent/compaction";
@@ -967,7 +967,12 @@ describe("AgentCompactionRuntime", () => {
     expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo(before + 0.07, 6);
   });
 
-  it("counts a committed compaction once when a post-commit listener throws after the record landed (#669)", async () => {
+  it.each(["notifyChange", "refreshInfoIfActive", "installTranscript"] as const)(
+    "counts a landed compaction once when %s throws after the record landed (#669)",
+    async (failing) => {
+    const fail = (where: string) => {
+      if (where === failing) throw new Error(`${where} failed after append`);
+    };
     const adapter = new MemoryAdapter();
     const manager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     const info = await manager.createSession(DEFAULTS);
@@ -992,18 +997,22 @@ describe("AgentCompactionRuntime", () => {
         ) => manager.appendCompaction(summary, firstKeptIndex, options),
         appendCompactionUsages: (u: readonly Usage[], options?: { expectedPath?: string | null }) =>
           manager.appendCompactionUsages(u, options).then(() => undefined),
-        refreshInfoIfActive: () => manager.getActiveSessionInfo(),
+        refreshInfoIfActive: () => {
+          fail("refreshInfoIfActive");
+          return manager.getActiveSessionInfo();
+        },
       } as unknown as AgentSessionActionsRuntime,
       activation: {
         currentAgent: null,
         prepareResources: async () => {},
         detachAgent: () => {},
         activate: async () => {},
-        installTranscript: () => null,
+        installTranscript: () => {
+          fail("installTranscript");
+          return null;
+        },
       },
-      notifyChange: () => {
-        throw new Error("listener failed after append");
-      },
+      notifyChange: () => fail("notifyChange"),
     });
     const runtime = new AgentCompactionRuntime({
       getSettings: () => settings(),
@@ -1022,18 +1031,24 @@ describe("AgentCompactionRuntime", () => {
       spendCapReason: () => undefined,
     });
 
-    // The compaction is saved and live: a listener failure must not report it as
-    // not live (that drops the pending prompt) or as discarded (double count).
-    await expect(runtime.compactWithResult(largeTranscript(), 128_000, { force: true })).resolves.toMatchObject({
-      status: "compacted",
-    });
+    const run = runtime.compactWithResult(largeTranscript(), 128_000, { force: true });
+    if (failing === "installTranscript") {
+      // The saved record landed but the live transcript could not be replaced
+      // (the fake cannot reload): not live, yet still not discarded.
+      await expect(run).rejects.toBeInstanceOf(CompactionNotLiveError);
+    } else {
+      // Saved and live: a listener failure must not report it as not live (that
+      // drops the pending prompt) or as discarded (double count).
+      await expect(run).resolves.toMatchObject({ status: "compacted" });
+    }
     const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
     expect(entries.filter((entry) => entry.type === "compaction_usage")).toHaveLength(0);
     const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     await reloaded.loadSession(info.path);
     // Dropped turn usage (0.15) + the summary call (0.07), counted once.
     expect(sessionTotal(reloaded).cost?.total ?? 0).toBeCloseTo(0.22, 6);
-  });
+    },
+  );
 
   it("writes all usages of one discarded pass in one serialized read (#669)", async () => {
     let calls = 0;
