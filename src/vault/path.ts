@@ -1,5 +1,6 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
+import type { App, Plugin } from "obsidian";
 import { DEFAULT_PLUGINS_FOLDER, PLUGIN_ID } from "../constants";
 import { errorMessage } from "../utils/errors";
 
@@ -43,6 +44,17 @@ export function normalizeFolderPath(input: string, options: VaultPathOptions = {
   if (ROOT_FOLDER_ALIASES.has((input || "").trim())) return "";
   const normalized = normalizeVaultPath(input || "", options);
   return normalized === "." ? "" : normalized;
+}
+
+/** The vault-relative folder that holds this plugin's artifacts. */
+export function pluginArtifactDir(app: Pick<App, "vault">, plugin: Pick<Plugin, "manifest">): string {
+  const pluginDir = plugin.manifest.dir ?? `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
+  return normalizeFolderPath(`${pluginDir}/artifacts`, { allowPluginInternals: true });
+}
+
+/** The vault-relative file that holds one artifact's text (#783). */
+export function pluginArtifactPath(app: Pick<App, "vault">, plugin: Pick<Plugin, "manifest">, id: string): string {
+  return `${pluginArtifactDir(app, plugin)}/${id.trim()}.txt`;
 }
 
 /**

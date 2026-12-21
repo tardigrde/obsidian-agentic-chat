@@ -397,6 +397,61 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(text(last('[data-ac="subagent-event"] summary'))).toBe("Subagent explorer (sa-1) reported back");
     expect(text(last('[data-ac="subagent-event"] pre'))).toContain("found 3 notes");
   });
+
+  it("#783: a stored report block shows the vault-relative path and open button, live and from history", async () => {
+    const modelText =
+      'Subagent "explorer" finished. Its report is 9,000 characters, too long to inline, and is stored in full as artifact:tool-2026_06_26-abc.';
+    const report = formatSubagentReport({
+      childId: "sa-783",
+      agent: "explorer",
+      task: "write the long report",
+      toolCallId: "t-783",
+      text: modelText,
+      details: {
+        kind: "subagent",
+        children: [
+          {
+            agent: "explorer",
+            task: "write the long report",
+            status: "done",
+            childId: "sa-783",
+            artifactId: "tool-2026_06_26-abc",
+            summary: "report head",
+          },
+        ],
+      },
+    });
+    const message = { role: "user", content: [{ type: "text", text: report }], timestamp: 1 };
+    const block = () => {
+      const event = last('[data-ac="subagent-event"]');
+      return {
+        pre: text(event?.querySelector("pre")),
+        path: text(event?.querySelector('[data-ac="subagent-report-path"]')),
+        button: event?.querySelector('[data-ac="subagent-open-report"]') ?? null,
+      };
+    };
+    const expectedPath = (configDir: string, pluginId: string) =>
+      `${configDir}/plugins/${pluginId}/artifacts/tool-2026_06_26-abc.txt`;
+
+    // The model-facing message keeps artifact:<id> unchanged and carries no vault path.
+    expect(report).toContain("artifact:tool-2026_06_26-abc");
+    expect(report).not.toContain(".obsidian/plugins");
+
+    ui.emit({ type: "message_end", message });
+    expect(block().pre).toContain("artifact:tool-2026_06_26-abc");
+    expect(block().path).toBe(expectedPath(".obsidian", "agentic-chat"));
+    expect(block().button).not.toBeNull();
+
+    // History replay (renderSubagentReport(..., true)) shows the same path and button.
+    (ui.app.app.vault as unknown as { configDir: string }).configDir = ".config";
+    (ui.plugin.manifest as unknown as { id: string }).id = "custom-chat";
+    const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
+    view.renderTranscript([message]);
+    await settle();
+    expect(block().pre).toContain("artifact:tool-2026_06_26-abc");
+    expect(block().path).toBe(expectedPath(".config", "custom-chat"));
+    expect(block().button).not.toBeNull();
+  });
 });
 
 describe("inline images", () => {

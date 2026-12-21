@@ -1,6 +1,7 @@
 import { setIcon } from "obsidian";
 import type { SubagentChildStatus, SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { describeCall, formatCost, formatShortElapsed, safeJson, truncateText } from "./format";
+import { createOpenReportButton } from "./report-modal";
 import { acHook } from "./test-hooks";
 
 const SUBAGENT_STATUS_LABEL: Record<SubagentChildStatus["status"], string> = {
@@ -203,15 +204,7 @@ export class SubagentChildView {
       const artifactId = child.artifactId;
       el.createEl("pre", { text: artifactId ? truncateText(child.summary, 4_000) : child.summary });
       if (artifactId && this.options.onOpenReport) {
-        const open = acHook(
-          el.createEl("button", { cls: "agentic-chat-subagent-open-report", text: "Open full report", attr: { type: "button" } }),
-          "subagent-open-report",
-        );
-        open.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          this.options.onOpenReport?.(artifactId, `${child.agent} report`);
-        });
+        createOpenReportButton(el, artifactId, `${child.agent} report`, this.options.onOpenReport);
       }
     }
     if (log.childElementCount === 0 && this.isRunning) {

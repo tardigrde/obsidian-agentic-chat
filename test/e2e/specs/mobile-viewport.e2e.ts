@@ -712,6 +712,55 @@ describe("agentic-chat mobile viewport", function () {
     expect(fit.right).toBeLessThanOrEqual(fit.window);
   });
 
+  it("wraps a long unbroken line inside the subagent report block at phone width (#783)", async function () {
+    await openChat();
+    await browser.execute(() => {
+      const messages = document.querySelector<HTMLElement>('[data-ac="messages"]');
+      if (!messages) throw new Error("messages pane not found");
+      const block = document.createElement("details");
+      block.className = "agentic-chat-subagent-event is-done";
+      block.setAttribute("data-ac", "subagent-event");
+      block.open = true;
+      const summary = document.createElement("summary");
+      summary.textContent = "Subagent explorer (sa-783) reported back";
+      const pre = document.createElement("pre");
+      pre.textContent = "x".repeat(600);
+      block.append(summary, pre);
+      messages.appendChild(block);
+    });
+    try {
+      await expectUserSees('[data-ac="subagent-event"] pre');
+      const fit = await browser.execute((width) => {
+        const messages = document.querySelector<HTMLElement>('[data-ac="messages"]');
+        const block = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+        const pre = block?.querySelector<HTMLElement>("pre");
+        const chat = document.querySelector<HTMLElement>('[data-ac="view"]');
+        if (!messages || !block || !pre || !chat) return null;
+        const blockRect = block.getBoundingClientRect();
+        const preRect = pre.getBoundingClientRect();
+        return {
+          preScroll: pre.scrollWidth,
+          preClient: pre.clientWidth,
+          preRight: preRect.right,
+          blockRight: blockRect.right,
+          messageRight: messages.getBoundingClientRect().right,
+          chatRight: chat.getBoundingClientRect().right,
+          messagesOverflow: messages.scrollWidth - messages.clientWidth,
+          window: Math.max(width, window.innerWidth),
+        };
+      }, MOBILE_WIDTH);
+      expect(fit).not.toBeNull();
+      expect(fit!.preScroll).toBeLessThanOrEqual(fit!.preClient);
+      expect(fit!.blockRight).toBeLessThanOrEqual(fit!.messageRight + 1);
+      expect(fit!.blockRight).toBeLessThanOrEqual(fit!.chatRight + 1);
+      expect(fit!.preRight).toBeLessThanOrEqual(fit!.messageRight + 1);
+      expect(fit!.preRight).toBeLessThanOrEqual(fit!.window);
+      expect(fit!.messagesOverflow).toBeLessThanOrEqual(0);
+    } finally {
+      await browser.execute(() => document.querySelector('[data-ac="subagent-event"]')?.remove());
+    }
+  });
+
   it("keeps the composer above the floating navbar when the chat is in the main area", async function () {
     await browser.executeObsidian(async ({ app }, viewType) => {
       const leaf = app.workspace.getLeaf(true);

@@ -22,4 +22,10 @@ describe("small-screen rules in styles.css", () => {
     expect(block).toContain("white-space: pre-wrap");
     expect(block).toContain("overflow-wrap: anywhere");
   });
+
+  it("wraps the subagent report block text like the report modal (#783)", () => {
+    const block = rule(".agentic-chat-subagent-event pre");
+    expect(block).toContain("white-space: pre-wrap");
+    expect(block).toContain("overflow-wrap: anywhere");
+  });
 });

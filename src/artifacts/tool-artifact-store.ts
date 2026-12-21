@@ -1,5 +1,5 @@
 import { Platform, type App, type DataAdapter, type Plugin } from "obsidian";
-import { normalizeFolderPath } from "../vault/path";
+import { normalizeFolderPath, pluginArtifactDir } from "../vault/path";
 import { ensureAdapterFolder, writeFileAtomically } from "../vault/storage";
 
 export interface ToolArtifactMetadata {
@@ -97,8 +97,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
   }
 
   static forPlugin(app: App, plugin: Plugin, options: ToolArtifactStoreOptions = {}): ToolArtifactStore {
-    const pluginDir = plugin.manifest.dir ?? `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
-    return new ToolArtifactStore(app.vault.adapter, `${pluginDir}/artifacts`, options);
+    return new ToolArtifactStore(app.vault.adapter, pluginArtifactDir(app, plugin), options);
   }
 
   async writeArtifact(input: ToolArtifactWriteInput): Promise<ToolArtifactMetadata> {

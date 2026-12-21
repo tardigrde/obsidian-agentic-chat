@@ -4165,5 +4165,14 @@
     "path": "src/settings-mcp-state.ts",
     "old": "return Boolean(server.oauth.accessToken || server.oauth.refreshToken);",
     "new": "return Boolean(server.oauth.accessToken || hasRefreshableMcpOAuthToken(server));"
+  },
+  {
+    "id": "UI-subagent-report-path-hardcoded-783",
+    "claim": "NONE",
+    "fix": "#783",
+    "bug": "A stored subagent report block names a hardcoded .obsidian/plugins/agentic-chat path instead of the vault's real config dir and plugin id, so the path does not exist on a custom config folder or renamed plugin.",
+    "path": "src/ui/chat-view.ts",
+    "old": "        artifactPath: (artifactId) => pluginArtifactPath(this.app, this.plugin, artifactId),",
+    "new": "        artifactPath: (artifactId) => `.obsidian/plugins/agentic-chat/artifacts/${artifactId}.txt`,"
   }
 ]

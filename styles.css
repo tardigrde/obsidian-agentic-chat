@@ -1581,6 +1581,28 @@ body.is-mobile,
   font-size: var(--ac-font-tiny);
 }
 
+/* The reported-back block wraps its report text like the report modal (#783). */
+.agentic-chat-subagent-event {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agentic-chat-subagent-event pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.agentic-chat-subagent-report-path {
+  margin-top: var(--ac-space-1);
+  color: var(--ac-text-muted);
+  font-family: var(--ac-font-mono);
+  font-size: var(--ac-font-tiny);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* Status rendered as a small pill; text labels stay stable for e2e contracts. */
 .agentic-chat-subagent-status {
   margin-left: auto;

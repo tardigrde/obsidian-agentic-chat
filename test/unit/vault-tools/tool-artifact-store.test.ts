@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
+import type { App } from "obsidian";
 import { ToolArtifactStore } from "../../../src/artifacts/tool-artifact-store";
+import { pluginArtifactPath } from "../../../src/vault/path";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 
 describe("ToolArtifactStore", () => {
+  it("locates plugin artifacts from the plugin dir or vault config dir (#783)", () => {
+    const app = { vault: { configDir: ".config" } } as unknown as App;
+    const plugin = (manifest: { id: string; dir?: string }) => ({ manifest }) as never;
+    expect(pluginArtifactPath(app, plugin({ id: "my-plugin" }), "art-1")).toBe(".config/plugins/my-plugin/artifacts/art-1.txt");
+    expect(pluginArtifactPath(app, plugin({ id: "my-plugin", dir: "Custom/Plugins/My" }), "art-1")).toBe(
+      "Custom/Plugins/My/artifacts/art-1.txt",
+    );
+  });
+
   it("writes and reads plugin-managed artifacts through the DataAdapter", async () => {
     const adapter = new MemoryAdapter();
     const store = new ToolArtifactStore(adapter.asDataAdapter(), ".obsidian/plugins/agentic-chat/artifacts");
