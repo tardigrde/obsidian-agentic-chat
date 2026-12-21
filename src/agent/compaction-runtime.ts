@@ -7,14 +7,12 @@ import {
   activeModelConfig,
   apiKeyForProvider,
   DEFAULT_COMPACTION_THRESHOLD_PERCENT,
-  DEFAULT_REQUEST_TIMEOUT_MS,
 } from "../settings-schema";
 import { resolveTurnModel, type AgentModel } from "../llm/models";
-import type { SessionBinding } from "./session-actions";
+import { CompactionNotLiveError, type SessionBinding } from "./session-actions";
 import {
   DEFAULT_COMPACTION_CONFIG,
   buildSummaryMessage,
-  checkCompactionDue,
   collectCompactedChildRuns,
   collectCompactionManifest,
   estimateContextUsage,
@@ -25,15 +23,13 @@ import {
 import { errorMessage } from "../utils/errors";
 import { generateSummaryWithStream, type SummaryResult } from "./compaction-summary";
 import { capSummaryForWindow, nextSummaryChunk, summaryInputBudget } from "./compaction-chunks";
+import { compactionNoPlanMessage, linkedAbortController } from "./compaction-runtime-helpers";
 
 const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
 const X_TITLE = "Obsidian Agentic Chat";
 
 /** Tokens reserved for the summarization prompt + its output during compaction. */
 const COMPACTION_RESERVE_TOKENS = 16_384;
-
-/** Summary calls need more time than ordinary turn streaming on large sessions. */
-const MIN_COMPACTION_TIMEOUT_MS = 60_000;
 
 /**
  * Summarize a slice of transcript into compaction summary text. Injected for
@@ -81,6 +77,8 @@ export interface CompactionTarget {
    * message entry retained verbatim; nothing before it is rewritten.
    */
   commitCompaction(messages: AgentMessage[], firstKeptIndex: number, binding: SessionBinding): Promise<void>;
+  /** Persist all billed calls of one discarded pass, whose cost no summary carries, in one write. */
+  appendCompactionUsages(usages: readonly Usage[], binding: SessionBinding): Promise<void>;
 }
 
 export type AgentCompactionSkipReason =
@@ -246,52 +244,98 @@ export class AgentCompactionRuntime {
         message: "Nothing to compact. All older turns are already summarized; the latest turn stays verbatim.",
       };
     }
-    const summary = await this.summarizeForCompaction(
-      plan.summarize,
-      contextWindow,
-      options.customInstructions,
-      options.signal,
-      options.model,
-      options.thinkingLevel,
-    );
-    if (options.signal?.aborted) {
-      return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
-    }
-    if (!summary.ok) return { status: "skipped", reason: summary.reason, message: summary.message };
-    if (!summary.summary.trim()) {
-      return {
-        status: "skipped",
-        reason: "summary_empty",
-        message: "Nothing compacted. The summary request returned no text, so the transcript was left unchanged.",
-      };
-    }
-    // Carry the dropped turns' usage onto the summary message so the session
-    // total is preserved on reload/rewind. Include usage already carried by an
-    // earlier summary in this slice, so iterative compaction never loses it.
-    const dropped = collectDroppedUsage(plan.summarize);
-    // The summary calls are billed too: count them in this session's total (#627).
-    if (summary.usage) addUsage(dropped, summary.usage);
-    const manifest = collectCompactionManifest(plan.summarize);
-    const newMessages = [buildSummaryMessage(summary.summary, Date.now(), dropped, manifest, collectCompactedChildRuns(plan.summarize)), ...plan.keep];
-    const beforeTokens = estimateContextUsage(messages);
-    const afterTokens = estimateContextUsage(newMessages);
-    // A summary that is as large as what it replaces would not free context;
-    // leave the transcript untouched instead of reporting an unchanged load.
-    if (afterTokens >= beforeTokens) {
-      return {
-        status: "skipped",
-        reason: "no_gain",
-        message:
-          `Nothing compacted. The summary is not smaller than the conversation it would replace ` +
-          `(${beforeTokens} → ${afterTokens} estimated tokens), so the transcript was left unchanged.`,
-      };
+    const usages: Usage[] = [];
+    let discarded = false;
+    const discard = async (): Promise<void> => {
+      if (discarded) return;
+      discarded = true;
+      await this.recordDiscardedSummaryUsage(usages, binding);
+    };
+    let summary: SummaryResult & { usages: Usage[] };
+    let newMessages: AgentMessage[];
+    let firstKeptIndex: number;
+    try {
+      summary = await this.summarizeForCompaction(
+        plan.summarize,
+        contextWindow,
+        options.customInstructions,
+        options.signal,
+        options.model,
+        options.thinkingLevel,
+        usages,
+      );
+      if (options.signal?.aborted) {
+        await discard();
+        return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
+      }
+      if (!summary.ok) {
+        await discard();
+        return { status: "skipped", reason: summary.reason, message: summary.message };
+      }
+      if (!summary.summary.trim()) {
+        await discard();
+        return {
+          status: "skipped",
+          reason: "summary_empty",
+          message: "Nothing compacted. The summary request returned no text, so the transcript was left unchanged.",
+        };
+      }
+      // Carry the dropped turns' usage onto the summary message so the session
+      // total is preserved on reload/rewind. Include usage already carried by an
+      // earlier summary in this slice, so iterative compaction never loses it.
+      const dropped = collectDroppedUsage(plan.summarize);
+      // The summary calls are billed too: count them in this session's total (#627).
+      if (summary.usage) addUsage(dropped, summary.usage);
+      const manifest = collectCompactionManifest(plan.summarize);
+      newMessages = [
+        buildSummaryMessage(summary.summary, Date.now(), dropped, manifest, collectCompactedChildRuns(plan.summarize)),
+        ...plan.keep,
+      ];
+      const beforeTokens = estimateContextUsage(messages);
+      const afterTokens = estimateContextUsage(newMessages);
+      // A summary that is as large as what it replaces would not free context;
+      // leave the transcript untouched instead of reporting an unchanged load.
+      if (afterTokens >= beforeTokens) {
+        await discard();
+        return {
+          status: "skipped",
+          reason: "no_gain",
+          message:
+            `Nothing compacted. The summary is not smaller than the conversation it would replace ` +
+            `(${beforeTokens} → ${afterTokens} estimated tokens), so the transcript was left unchanged.`,
+        };
+      }
+      firstKeptIndex = messages.length - plan.keep.length;
+    } catch (error) {
+      // Any thrown failure after a billed call still records the calls so far.
+      await discard();
+      throw error;
     }
     // The captured binding stops a swap, rewind, or rewrite during
     // summarization from landing this transcript on a different one. The session
     // appends a compaction record and never rewrites the old messages.
-    await this.session.commitCompaction(newMessages, messages.length - plan.keep.length, binding);
+    try {
+      await this.session.commitCompaction(newMessages, firstKeptIndex, binding);
+    } catch (error) {
+      // A session change or a failed write leaves the summary uncommitted: its
+      // billed calls must still reach the conversation total. CompactionNotLiveError
+      // means the record landed and its usage is already carried on the summary.
+      if (!(error instanceof CompactionNotLiveError)) await discard();
+      throw error;
+    }
     return { status: "compacted", messages: newMessages };
   }
+
+  /** Keep billed calls of a discarded pass in its session, once per call (#669). */
+  private async recordDiscardedSummaryUsage(usages: readonly Usage[], binding: SessionBinding): Promise<void> {
+    if (usages.length === 0) return;
+    try {
+      await this.session.appendCompactionUsages(usages, binding);
+    } catch (error) {
+      console.warn("Agentic Chat: could not save compaction spend; the conversation total may be low after a reload.", error);
+    }
+  }
+
 
   /**
    * Produce summary text for compaction. Tests inject a summarizer; production
@@ -306,34 +350,40 @@ export class AgentCompactionRuntime {
     signal?: AbortSignal,
     plannedModel?: AgentModel,
     thinkingLevel?: ThinkingLevel,
-  ): Promise<SummaryResult> {
+    usages: Usage[] = [],
+  ): Promise<SummaryResult & { usages: Usage[] }> {
     const queue = [...messages];
     let previousSummary: string | undefined;
     let usage: Usage | undefined;
     while (queue.length > 0) {
       if (signal?.aborted) {
-        return { ok: false, reason: "summary_failed", message: "Nothing compacted. Summarization aborted.", usage };
+        return { ok: false, reason: "summary_failed", message: "Nothing compacted. Summarization aborted.", usage, usages };
       }
       const capReason = this.spendCapReason(usage?.cost.total ?? 0);
-      if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}`, usage };
+      if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}`, usage, usages };
       const budget = summaryInputBudget(contextWindow, customInstructions, previousSummary);
       const chunk = nextSummaryChunk(queue, budget);
       const result = this.injectedSummarize
         ? await this.summarizeInjectedChunk(chunk, customInstructions, previousSummary, signal)
         : await this.summarizeModelChunk(chunk, customInstructions, previousSummary, signal, plannedModel, thinkingLevel);
-      if (result.usage) addUsage((usage ??= emptyUsage()), result.usage);
-      if (!result.ok) return { ...result, usage };
+      if (result.usage) {
+        usages.push(result.usage);
+        usage ??= emptyUsage();
+        addUsage(usage, result.usage);
+      }
+      if (!result.ok) return { ...result, usage, usages };
       if (!result.summary.trim()) {
         return {
           ok: false,
           reason: "summary_empty",
           message: "Nothing compacted. The summary request returned no text, so the transcript was left unchanged.",
           usage,
+          usages,
         };
       }
       previousSummary = capSummaryForWindow(result.summary, contextWindow);
     }
-    return { ok: true, summary: previousSummary ?? "", usage };
+    return { ok: true, summary: previousSummary ?? "", usage, usages };
   }
 
   private async summarizeInjectedChunk(
@@ -407,54 +457,6 @@ export class AgentCompactionRuntime {
     }
   }
 }
-
-/** One abort controller linked to the injected summarizer timeout and the caller's Stop signal. */
-function linkedAbortController(signal?: AbortSignal): { controller: AbortController; dispose: () => void } {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), compactionTimeoutMs());
-  const onAbort = () => controller.abort();
-  if (signal?.aborted) controller.abort();
-  else signal?.addEventListener("abort", onAbort, { once: true });
-  return {
-    controller,
-    dispose: () => {
-      window.clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    },
-  };
-}
-
-function compactionNoPlanMessage(
-  messages: AgentMessage[],
-  contextWindow: number,
-  config: CompactionConfig,
-  overheadTokens = 0,
-): string {
-  if (!config.enabled) return "Nothing compacted. Auto-compaction is disabled in settings.";
-  if (contextWindow <= 0) return "Nothing compacted. The active model has no known context window.";
-  const userTurns = messages.filter((message) => message.role === "user").length;
-  if (userTurns < 2) return `Nothing compacted. Need at least two user turns; this conversation has ${userTurns}.`;
-  // Same total as the context bar: transcript plus system prompt, tool schemas,
-  // and response reserve.
-  const due = checkCompactionDue(messages, contextWindow, config, overheadTokens);
-  const threshold = Math.round(due.thresholdTokens);
-  if (due.reason === "below_threshold") {
-    return `Nothing compacted. The context load is below the compaction threshold (${due.loadTokens}/${threshold} estimated tokens).`;
-  }
-  if (due.reason === "overhead_bound") {
-    return (
-      `Nothing compacted. The context load is above the compaction threshold (${due.loadTokens}/${threshold} estimated tokens), ` +
-      `but the transcript (${due.transcriptTokens} tokens) already fits the keep budget. The rest is system prompt, ` +
-      "tool schemas, and response reserve, which compaction cannot shrink."
-    );
-  }
-  return "Nothing compacted. No safe user-turn boundary was found.";
-}
-
-function compactionTimeoutMs(): number {
-  return Math.max(MIN_COMPACTION_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS);
-}
-
 
 /** Map the persisted (percent-based) compaction settings to a {@link CompactionConfig}. */
 export function automaticCompactionConfig(settings: AgenticChatSettings): CompactionConfig {

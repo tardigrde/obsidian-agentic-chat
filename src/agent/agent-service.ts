@@ -502,7 +502,7 @@ export class AgentService {
       messages: this.getMessages(), subagentUsage: this.sessionState.subagentUsage,
       carriedUsage: this.sessionManager.rewoundUsage(),
       problems: this.sessionManager.agentProblems(), pendingReports: this.reports.pendingMessages(),
-      persistedSubagentUsage: this.sessionManager.subagentUsageEntries(),
+      persistedSubagentUsage: this.sessionManager.subagentUsageEntries(), persistedCompactionUsage: this.sessionManager.compactionUsageEntries(),
       liveChildIds: this.sessionState.subagentChildIds(),
     });
   }

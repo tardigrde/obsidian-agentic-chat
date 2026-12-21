@@ -230,7 +230,7 @@
     "fix": "#627",
     "bug": "a compaction summary call (automatic, manual, or the next chunk) is billed after a spend cap is reached",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "      if (capReason) return { ok: false, reason: \"spend_cap\", message: `Nothing compacted. ${capReason}`, usage };\n",
+    "old": "      if (capReason) return { ok: false, reason: \"spend_cap\", message: `Nothing compacted. ${capReason}`, usage, usages };\n",
     "new": ""
   },
   {
@@ -268,6 +268,24 @@
     "path": "src/agent/subagent-reports.ts",
     "old": "        (child.usage.reasoning !== undefined ? ` reasoning=\"${child.usage.reasoning}\"` : \"\")\n",
     "new": "        \"\"\n"
+  },
+  {
+    "id": "MONEY-669-discarded-summary-cost-not-in-session",
+    "claim": "NONE",
+    "fix": "#669",
+    "bug": "a failed or discarded compaction summary call is left out of the conversation total, so the per-conversation cap and /usage undercount after a reload",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      if (!summary.ok) {\n        await discard();\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }",
+    "new": "      if (!summary.ok) {\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }"
+  },
+  {
+    "id": "MONEY-669-post-commit-throw-double-count",
+    "claim": "NONE",
+    "fix": "#669 review round",
+    "bug": "a compaction record that landed before a post-commit listener threw is counted twice: once on the summary and once as discarded usage",
+    "path": "src/agent/session-actions.ts",
+    "old": "    try { this.options.notifyChange(); } catch (error) { console.warn(\"Agentic Chat: a listener failed after compaction.\", error); }",
+    "new": "    this.options.notifyChange();"
   },
   {
     "id": "VAULT-577-unindexed-write-no-precheck",
@@ -1497,7 +1515,7 @@
     "id": "COMPACT-stop-ignored-by-summary",
     "claim": "NONE",
     "bug": "Stop during automatic compaction does not abort the in-flight summary request, so it still waits for and bills the call.",
-    "path": "src/agent/compaction-runtime.ts",
+    "path": "src/agent/compaction-runtime-helpers.ts",
     "old": "  else signal?.addEventListener(\"abort\", onAbort, { once: true });\n",
     "new": "  if (false) signal?.addEventListener(\"abort\", onAbort, { once: true });\n",
     "fix": "G8e follow-up review (A09-M11)"
@@ -2606,7 +2624,7 @@
     "fix": "69faa313 (P3)",
     "bug": "An empty intermediate summary chunk is committed as a complete summary (A06-M6).",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "      if (!result.summary.trim()) {\n        return {\n          ok: false,\n          reason: \"summary_empty\",\n          message: \"Nothing compacted. The summary request returned no text, so the transcript was left unchanged.\",\n          usage,\n        };\n      }",
+    "old": "      if (!result.summary.trim()) {\n        return {\n          ok: false,\n          reason: \"summary_empty\",\n          message: \"Nothing compacted. The summary request returned no text, so the transcript was left unchanged.\",\n          usage,\n          usages,\n        };\n      }",
     "new": "      if (!result.summary.trim()) {\n        continue;\n      }"
   },
   {

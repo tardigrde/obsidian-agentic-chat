@@ -1,4 +1,5 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Usage } from "@earendil-works/pi-ai";
 import { tryShowNotice } from "../ui/notifications";
 import type { LoadSessionOptions, SessionInfo } from "../session/session-manager";
 import type { ActivateSessionOptions, ActiveSessionSnapshot } from "./conversation";
@@ -30,6 +31,7 @@ export interface AgentSessionActionsRuntime {
     firstKeptIndex: number,
     options?: { expectedPath?: string | null; expectedGeneration?: number },
   ): Promise<void>;
+  appendCompactionUsages(usages: readonly Usage[], options?: { expectedPath?: string | null }): Promise<void>;
   refreshInfoIfActive(): SessionInfo | undefined;
 }
 
@@ -376,16 +378,26 @@ export class AgentSessionActions {
     if (!summary) throw new Error("A compaction must carry a summary message.");
     await this.sessionSwaps.enqueue(async () => {
       await this.options.sessions.appendCompaction(summary, firstKeptIndex, binding);
+      // The record landed: no failure from here on may look like "not committed",
+      // or the caller would count the summary calls a second time (#669).
+      // Only a live transcript that could not be replaced is CompactionNotLiveError.
       try {
         this.options.activation.installTranscript(messages);
       } catch (error) {
-        if (!(await this.reloadPersistedTranscript())) throw new CompactionNotLiveError(error);
+        const reloaded = await this.reloadPersistedTranscript().catch(() => false);
+        if (!reloaded) throw new CompactionNotLiveError(error);
       }
-      this.options.sessions.refreshInfoIfActive();
+      try { this.options.sessions.refreshInfoIfActive(); } catch (error) { console.warn("Agentic Chat: session info refresh failed after compaction.", error); }
     });
     // Notify once the queue reports live again: a listener that reads the swap
-    // state during the operation would see it as still loading.
-    this.options.notifyChange();
+    // state during the operation would see it as still loading. A listener
+    // failure does not undo a compaction that is saved and live.
+    try { this.options.notifyChange(); } catch (error) { console.warn("Agentic Chat: a listener failed after compaction.", error); }
+  }
+
+  /** Persist all billed calls of one discarded compaction pass on the session it belonged to, in one write. */
+  async appendCompactionUsages(usages: readonly Usage[], binding: SessionBinding): Promise<void> {
+    await this.options.sessions.appendCompactionUsages(usages, { expectedPath: binding.expectedPath });
   }
 
   /** Re-read the active session file onto a fresh agent. Runs inside a queue operation. */
