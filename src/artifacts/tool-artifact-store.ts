@@ -37,6 +37,8 @@ export interface ToolArtifactReadResult {
 export interface ToolArtifactStoreLike {
   writeArtifact(input: ToolArtifactWriteInput): Promise<ToolArtifactMetadata>;
   readArtifact(id: string): Promise<ToolArtifactReadResult>;
+  /** The vault-relative path of an artifact's text file, or undefined for an invalid id (#783). */
+  artifactPath?(id: string): string | undefined;
   listArtifacts?(): Promise<ToolArtifactMetadata[]>;
   deleteArtifact?(id: string): Promise<boolean>;
   clearArtifacts?(): Promise<number>;
@@ -100,6 +102,15 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     return new ToolArtifactStore(app.vault.adapter, pluginArtifactDir(app, plugin), options);
   }
 
+  /** The vault-relative path of an artifact's text file, or undefined for an invalid id (#783). */
+  artifactPath(id: string): string | undefined {
+    try {
+      return this.artifactFilePath(normalizeArtifactId(id));
+    } catch {
+      return undefined;
+    }
+  }
+
   async writeArtifact(input: ToolArtifactWriteInput): Promise<ToolArtifactMetadata> {
     await ensureAdapterFolder(this.adapter, this.artifactDir);
     const metadata: ToolArtifactMetadata = {
@@ -119,7 +130,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     const inFlight = ToolArtifactStore.inFlightSet(this.artifactDir);
     inFlight.add(metadata.id);
     try {
-      await this.adapter.write(this.artifactPath(metadata.id), input.text);
+      await this.adapter.write(this.artifactFilePath(metadata.id), input.text);
       await this.adapter.write(this.metadataPath(metadata.id), JSON.stringify(metadata, null, 2));
       (await this.ensureIndex()).set(metadata.id, metadata);
       await this.pruneArtifacts();
@@ -133,7 +144,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     const safeId = normalizeArtifactId(id);
     const [metadataText, text] = await Promise.all([
       this.adapter.read(this.metadataPath(safeId)),
-      this.adapter.read(this.artifactPath(safeId)),
+      this.adapter.read(this.artifactFilePath(safeId)),
     ]);
     return { metadata: parseMetadata(metadataText, safeId, text.length, utf8ByteLength(text)), text };
   }
@@ -154,7 +165,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
 
   async deleteArtifact(id: string): Promise<boolean> {
     const safeId = normalizeArtifactId(id);
-    const existed = (await this.adapter.exists(this.artifactPath(safeId))) || (await this.adapter.exists(this.metadataPath(safeId)));
+    const existed = (await this.adapter.exists(this.artifactFilePath(safeId))) || (await this.adapter.exists(this.metadataPath(safeId)));
     if (existed) await this.removeArtifactFiles(safeId);
     this.index?.delete(safeId);
     return existed;
@@ -174,7 +185,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
 
   async pinArtifact(id: string, pinned = true): Promise<ToolArtifactMetadata> {
     const safeId = normalizeArtifactId(id);
-    const stat = await this.adapter.stat(this.artifactPath(safeId));
+    const stat = await this.adapter.stat(this.artifactFilePath(safeId));
     const metadata = parseMetadata(await this.adapter.read(this.metadataPath(safeId)), safeId, 0, stat?.size ?? 0);
     const next = { ...metadata, pinned };
     // A rewrite of existing metadata: a torn write would orphan the artifact.
@@ -235,7 +246,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     await this.removeOrphanArtifactFiles(listing.files, knownIds);
   }
 
-  private artifactPath(id: string): string {
+  private artifactFilePath(id: string): string {
     return `${this.artifactDir}/${id}.txt`;
   }
 
@@ -247,7 +258,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
     try {
       const id = path.split("/").pop()?.replace(/\.json$/, "") ?? "";
       const text = await this.adapter.read(path);
-      const stat = await this.adapter.stat(this.artifactPath(id));
+      const stat = await this.adapter.stat(this.artifactFilePath(id));
       return parseMetadata(text, id, 0, stat?.size ?? 0);
     } catch {
       return null;
@@ -255,7 +266,7 @@ export class ToolArtifactStore implements ToolArtifactStoreLike {
   }
 
   private async removeArtifactFiles(id: string): Promise<void> {
-    await Promise.all([this.removeIfExists(this.artifactPath(id)), this.removeIfExists(this.metadataPath(id))]);
+    await Promise.all([this.removeIfExists(this.artifactFilePath(id)), this.removeIfExists(this.metadataPath(id))]);
   }
 
   private async removeOrphanArtifactFiles(files: readonly string[], knownIds: Set<string>): Promise<void> {

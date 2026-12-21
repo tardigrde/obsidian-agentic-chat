@@ -1,6 +1,5 @@
 import { onCapabilitiesChanged } from "../llm/capability-store";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
-import { pluginArtifactPath } from "../vault/path";
 import { ItemView, Platform, Scope, TFile, TFolder, type ViewStateResult, type WorkspaceLeaf, setIcon } from "obsidian";
 import { SubagentReportModal } from "./report-modal";
 import { trackKeyboardOverlap } from "./keyboard-overlap";
@@ -661,7 +660,8 @@ export class ChatView extends ItemView {
         abortSubagentChild: (id) => this.service.abortSubagentChild(id),
         openSubagentReport: (artifactId, title) =>
           new SubagentReportModal(this.app, title, () => this.service.readArtifactText(artifactId)).open(),
-        artifactPath: (artifactId) => pluginArtifactPath(this.app, this.plugin, artifactId),
+        // The artifact store owns the path and the file the button reads (#783).
+        artifactPath: (artifactId) => this.service.artifactPath(artifactId),
         isSubagentRunning: (childId) => this.service.isSubagentRunning(childId),
         loadSubagentTimeline: async (artifactId) => {
           const parsed: unknown = JSON.parse(await this.service.readArtifactText(artifactId));

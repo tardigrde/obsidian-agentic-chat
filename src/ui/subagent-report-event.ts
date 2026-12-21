@@ -5,7 +5,7 @@ import { acHook } from "./test-hooks";
 
 export interface SubagentReportEventHost {
   /** The vault-relative path where a stored report artifact lives (#783). */
-  artifactPath?(artifactId: string): string;
+  artifactPath?(artifactId: string): string | undefined;
   openSubagentReport?(artifactId: string, title: string): void;
 }
 
@@ -29,7 +29,13 @@ export function renderSubagentReportEvent(
   el.createEl("summary", { text: `Subagent ${report.agent} (${report.childId}) ${statusLabel(report.status)}` });
   el.createEl("pre", { text: report.artifactId ? truncateText(body, 4_000) : body });
   if (report.artifactId) {
-    const path = host.artifactPath?.(report.artifactId);
+    let path: string | undefined;
+    try {
+      path = host.artifactPath?.(report.artifactId);
+    } catch {
+      // An abnormal plugin dir or a bad id must never abort the transcript render (#783).
+      path = undefined;
+    }
     if (path) {
       const line = el.createDiv({ cls: "agentic-chat-subagent-report-path", text: "Full report: " });
       acHook(line.createEl("code", { text: path }), "subagent-report-path");

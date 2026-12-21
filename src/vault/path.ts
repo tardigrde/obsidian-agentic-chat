@@ -52,11 +52,6 @@ export function pluginArtifactDir(app: Pick<App, "vault">, plugin: Pick<Plugin, 
   return normalizeFolderPath(`${pluginDir}/artifacts`, { allowPluginInternals: true });
 }
 
-/** The vault-relative file that holds one artifact's text (#783). */
-export function pluginArtifactPath(app: Pick<App, "vault">, plugin: Pick<Plugin, "manifest">, id: string): string {
-  return `${pluginArtifactDir(app, plugin)}/${id.trim()}.txt`;
-}
-
 /**
  * The canonical spelling of a vault path for rule matching (ignore and private
  * rules): slashes forward, empty and `.` segments gone, a leading slash gone,

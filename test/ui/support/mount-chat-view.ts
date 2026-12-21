@@ -2,6 +2,7 @@ import type { App, DataAdapter, TFile } from "obsidian";
 import { WorkspaceLeaf } from "./obsidian-dom";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { AgentService } from "../../../src/agent/agent-service";
+import { ToolArtifactStore } from "../../../src/artifacts/tool-artifact-store";
 import type { ToolApprovalRequest, UserApprovalChoice } from "../../../src/agent/tool-call-controller";
 import { createReplayStreamController, type ReplayTurn } from "../../../src/agent/replay-stream";
 import type AgenticChatPlugin from "../../../src/main";
@@ -45,7 +46,7 @@ export interface FakeApp {
 }
 
 /** A FakeVault-backed App with the workspace members the chat view reads. */
-export function fakeApp(): FakeApp {
+export function fakeApp(configDir = ".obsidian"): FakeApp {
   const vault = new FakeVault();
   const vaultEvents = new Events();
   const vaultApi = Object.assign(vault, {
@@ -53,7 +54,7 @@ export function fakeApp(): FakeApp {
     offref: vaultEvents.offref.bind(vaultEvents),
     trigger: vaultEvents.trigger.bind(vaultEvents),
     getName: () => "ui-test-vault",
-    configDir: ".obsidian",
+    configDir,
     getResourcePath: (file: TFile) => `app://local/${encodeURI(file.path)}`,
   });
   const workspace = Object.assign(new Events(), {
@@ -117,6 +118,10 @@ export interface MountOptions {
   state?: unknown;
   /** Resolve a `hold: true` turn. Default: release at once. */
   waitForRelease?: () => Promise<void>;
+  /** Fake vault config dir (default ".obsidian"). */
+  configDir?: string;
+  /** Plugin manifest overrides (id, dir), e.g. a renamed plugin or custom config folder (#783). */
+  pluginManifest?: { id?: string; dir?: string };
 }
 
 export interface MountedChatView {
@@ -155,7 +160,7 @@ export async function settle(rounds = 20): Promise<void> {
  * and AgentService) in happy-dom. Only the model is scripted.
  */
 export async function mountChatView(options: MountOptions = {}): Promise<MountedChatView> {
-  const fake = fakeApp();
+  const fake = fakeApp(options.configDir);
   const { mode = "safe", ...settingsOverrides } = options.settings ?? {};
   const runtime = { mode };
   const settings: AgenticChatSettings = {
@@ -171,6 +176,7 @@ export async function mountChatView(options: MountOptions = {}): Promise<Mounted
     waitForRelease: options.waitForRelease,
   });
   const views: ChatView[] = [];
+  const manifest = { id: "agentic-chat", version: "test", ...options.pluginManifest };
 
   const plugin = {
     settings,
@@ -184,7 +190,7 @@ export async function mountChatView(options: MountOptions = {}): Promise<Mounted
       return true;
     },
     onModeChange: () => () => {},
-    manifest: { id: "agentic-chat", version: "test" },
+    manifest,
     // The vault has no agent plugins in these tests (`/doctor` reloads them).
     pluginService: { reload: async () => [] },
     isAnyViewStreaming: () => views.some((view) => view.isStreaming()),
@@ -203,6 +209,10 @@ export async function mountChatView(options: MountOptions = {}): Promise<Mounted
         streamFn: replay.streamFn,
         loopGuardDisabled: true,
         saveSettings: () => settingsStore.save(),
+        artifactStore: ToolArtifactStore.forPlugin(
+          { vault: { adapter, configDir: fake.app.vault.configDir } } as never,
+          { manifest } as never,
+        ),
       }),
   } as unknown as AgenticChatPlugin;
 

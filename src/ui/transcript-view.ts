@@ -50,7 +50,7 @@ export interface TranscriptViewHost {
   abortSubagentChild(id: string): void;
   openSubagentReport?(artifactId: string, title: string): void;
   /** The vault-relative path where a stored report artifact lives (#783). */
-  artifactPath?(artifactId: string): string;
+  artifactPath?(artifactId: string): string | undefined;
   loadSubagentTimeline?(artifactId: string): Promise<SubagentTranscriptEntry[]>;
   /** Whether a background child of this chat still runs; a replayed row without one is interrupted. */
   isSubagentRunning?(childId: string): boolean;

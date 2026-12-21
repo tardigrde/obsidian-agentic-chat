@@ -480,6 +480,7 @@
     "UI-skill-xml-names-the-session",
     "UI-slash-during-turn-errors",
     "UI-subagent-report-path-hardcoded-783",
+    "UI-subagent-report-path-throw-783",
     "UI-tab-cap-reason-lost",
     "UI-tabs-add-keeps-edit",
     "UI-text-after-call-above-row",
