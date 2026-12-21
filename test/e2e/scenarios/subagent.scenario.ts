@@ -234,3 +234,37 @@ export const stopParentKeepsChild: Scenario = {
     vault: {},
   },
 };
+
+const PROMPT_FR = "ask the explorer for the long report";
+/** A report over 8,000 characters is kept whole; the row shows its head and "Open full report" shows all of it. */
+const LONG_REPORT = `LONG-REPORT-START ${"detail line about the plan. ".repeat(400)} LONG-REPORT-END-7731`;
+export const fullReportOpens: Scenario = {
+  id: "SUB-full-report-opens",
+  claims: [],
+  vault: {},
+  turns: [
+    onlyWhen((body) => parentOf(PROMPT_FR)(body) && !holdsResult("call_fr1")(body), tool("subagent", { agent: "explorer", task: "Write the long report" }, { id: "call_fr1" })),
+    onlyWhen((body) => childOf(PROMPT_FR)(body), text(LONG_REPORT)),
+    onlyWhen((body) => parentOf(PROMPT_FR)(body) && holdsResult("call_fr1")(body) && !bodyText(body).includes("stored in full as artifact"), text("Waiting for the explorer.")),
+    onlyWhen((body) => parentOf(PROMPT_FR)(body) && bodyText(body).includes("stored in full as artifact"), text("The long report is ready.")),
+  ],
+  act: async () => {
+    await sendPrompt(PROMPT_FR);
+    await waitForTranscript("The long report is ready.", 40_000);
+    const head = await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report"]')?.innerText ?? "");
+    if (!head.includes("LONG-REPORT-START")) throw new Error("the row does not show the head of the report");
+    if (head.includes("LONG-REPORT-END-7731")) throw new Error("the row already shows the end of the report: it was not cut");
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-open-report"]')?.click());
+    await browser.waitUntil(
+      async () => await browser.execute(() => (document.querySelector<HTMLElement>(".agentic-chat-report-modal-body")?.innerText ?? "").includes("LONG-REPORT-END-7731")),
+      { timeout: 10_000, timeoutMsg: "Open full report did not show the end of the report" },
+    );
+    // Close the modal and wait until it is gone: the next scenario must find a free composer.
+    await browser.keys("Escape");
+    await browser.waitUntil(async () => await browser.execute(() => document.querySelector(".modal-container") === null), { timeout: 5_000, timeoutMsg: "the report modal did not close" });
+  },
+  expect: {
+    sees: ["The long report is ready."],
+    vault: {},
+  },
+};

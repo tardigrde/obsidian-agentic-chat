@@ -227,6 +227,7 @@
     "PHONE-ime-rename-commits",
     "PHONE-return-sends",
     "PHONE-yolo-skips-confirm",
+    "PLUGIN-author-shape-fatal",
     "PLUGIN-install-unsafe-skill-name",
     "PLUGIN-remove-no-confirm",
     "PLUGIN-scan-overwrites-concurrent-change",

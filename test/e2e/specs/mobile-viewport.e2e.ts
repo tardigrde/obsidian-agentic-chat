@@ -671,6 +671,47 @@ describe("agentic-chat mobile viewport", function () {
     await closeOpenModals();
   });
 
+  it("gives the history rename and delete buttons a 44 px touch size on a phone (A03-M32)", async function () {
+    await openChat();
+    try {
+      await browser.waitUntil(async () => await browser.execute(() => document.body.classList.contains("is-mobile")), { timeout: 5_000, timeoutMsg: "Obsidian did not switch to its phone layout" });
+      await runSlashCommand("/sessions");
+      await $(".agentic-chat-session-row").waitForExist({ timeout: 10_000 });
+      await $(".modal-container .modal").waitForStable({ timeout: 5_000 });
+      const sizes = await browser.execute(() =>
+        Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-session-rename, .agentic-chat-session-delete")).map((el) => {
+          const box = el.getBoundingClientRect();
+          return { cls: el.className, width: Math.round(box.width), height: Math.round(box.height) };
+        }),
+      );
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const size of sizes) {
+        expect(size.width).toBeGreaterThanOrEqual(44);
+        expect(size.height).toBeGreaterThanOrEqual(44);
+      }
+    } finally {
+      await closeOpenModals();
+    }
+  });
+
+  it("wraps a long report line inside the report modal at phone width (A08-M35)", async function () {
+    // The real modal shows the stored report in this element; a long unbroken line must not run off the screen.
+    const fit = await browser.execute((width) => {
+      const modal = document.createElement("div");
+      modal.className = "modal agentic-chat-report-modal";
+      const body = document.createElement("pre");
+      body.className = "agentic-chat-report-modal-body";
+      body.textContent = "x".repeat(600);
+      modal.appendChild(body);
+      document.body.appendChild(modal);
+      const result = { scrollWidth: body.scrollWidth, clientWidth: body.clientWidth, right: body.getBoundingClientRect().right, window: Math.max(width, window.innerWidth) };
+      modal.remove();
+      return result;
+    }, MOBILE_WIDTH);
+    expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
+    expect(fit.right).toBeLessThanOrEqual(fit.window);
+  });
+
   it("keeps the composer above the floating navbar when the chat is in the main area", async function () {
     await browser.executeObsidian(async ({ app }, viewType) => {
       const leaf = app.workspace.getLeaf(true);
