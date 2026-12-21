@@ -18,3 +18,6 @@ export const THINKING_CHOICE_ORDER: ThinkingChoice[] = ["default", ...THINKING_L
 
 /** Where installed agent plugins live. The agent never writes here. */
 export const DEFAULT_PLUGINS_FOLDER = ".agentic-plugins";
+
+/** The non-empty key sent for a no-auth local server; it must never become an Authorization header. */
+export const NO_API_KEY_PLACEHOLDER = "no-key";

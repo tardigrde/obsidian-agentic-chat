@@ -14,6 +14,7 @@ import {
   DEFAULT_MAX_TOKENS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_TEMPERATURE,
+  NO_API_KEY_PLACEHOLDER,
   type AgenticChatSettings,
 } from "../settings-schema";
 import { createModelFetch } from "../llm/openai-compatible-request";
@@ -244,7 +245,12 @@ export class AgentStreamRuntime {
         ...(DEFAULT_MAX_TOKENS > 0 ? { maxTokens: DEFAULT_MAX_TOKENS } : {}),
         timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         maxRetries: DEFAULT_MAX_NETWORK_RETRIES,
-        headers: { "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE, ...(options?.headers) },
+        headers: {
+          "HTTP-Referer": HTTP_REFERER,
+          "X-Title": X_TITLE,
+          ...(options?.headers),
+          ...(options?.apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),
+        },
       };
       const onPayload = options?.onPayload;
       // The keys of the last payload actually sent, so a rejected-field retry

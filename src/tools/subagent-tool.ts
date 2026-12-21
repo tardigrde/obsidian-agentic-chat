@@ -10,7 +10,7 @@ import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult } from "./result";
 import { keepTimeline, type SubagentTranscriptEntry } from "./subagent-timeline";
 export type { SubagentTranscriptEntry } from "./subagent-timeline";
-import { refusal, type ToolPrecheck } from "./precheck";
+import { discardPrecheckForCall, refusal, type ToolPrecheck } from "./precheck";
 import { errorMessage } from "../utils/errors";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
@@ -568,10 +568,10 @@ async function runSingleChild(
   const onAbort = (): void => child.abort();
   signal?.addEventListener("abort", onAbort);
   if (signal?.aborted) child.abort();
-
   const readPaths = new Map<string, string>();
   const sources = new Set<string>(status.sources ?? []);
   const unsub = child.subscribe((event: AgentEvent) => {
+    if (event.type === "tool_execution_end") discardPrecheckForCall(child.state.tools, event.toolName, event.toolCallId);
     if (event.type === "tool_execution_start" && CHILD_SOURCE_TOOLS.has(event.toolName)) {
       const path = (event.args as { path?: unknown } | undefined)?.path;
       if (typeof path === "string" && path.trim()) readPaths.set(event.toolCallId, path.trim());

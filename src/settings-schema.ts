@@ -1,6 +1,6 @@
 import { isPrivateNetworkUrl } from "./utils/host-policy";
 import { deprecated } from "./deprecations";
-import { THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
+import { NO_API_KEY_PLACEHOLDER, THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
 import {
   DEFAULT_OLLAMA_BASE_URL,
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
@@ -478,13 +478,14 @@ export function apiKeyForProvider(settings: AgenticChatSettings, provider: strin
   if (provider === "openai-compatible") {
     const key = settings.openaiCompatibleApiKey.trim();
     if (key) return key;
-    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? "no-key" : undefined;
+    return isPrivateNetworkUrl(settings.openaiCompatibleBaseUrl) ? NO_API_KEY_PLACEHOLDER : undefined;
   }
   return settings.openrouterApiKey.trim() || undefined;
 }
 
 // Re-exported for the settings UI and tests; defined next to ProviderId in llm/models.
 export { PROVIDERS } from "./llm/models";
+export { NO_API_KEY_PLACEHOLDER };
 
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
   openrouter: "OpenRouter",

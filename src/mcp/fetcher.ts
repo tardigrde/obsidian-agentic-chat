@@ -1,3 +1,4 @@
+import { Platform } from "obsidian";
 import type { WebBinaryFetcher, WebBinaryResponse, WebFetcher, WebHttpRequest, WebHttpResponse } from "../tools/web-fetch";
 import { optionalNodeRequire } from "../platform/node-runtime";
 import { createObsidianBinaryFetcher, createObsidianFetcher } from "../tools/web-fetch";
@@ -27,7 +28,7 @@ export function createProxiedFetcher(
   fallback: WebFetcher = createObsidianFetcher(),
 ): WebFetcher {
   const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
-  if (!proxyUrl) return fallback;
+  if (Platform.isMobileApp || !proxyUrl) return fallback;
   return async (request, signal) => {
     if (!shouldProxyRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);
     return fetchViaHttpProxyText(request, proxyUrl, signal);
@@ -40,7 +41,7 @@ export function createProxiedBinaryFetcher(
   fallback: WebBinaryFetcher = createObsidianBinaryFetcher(),
 ): WebBinaryFetcher {
   const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);
-  if (!proxyUrl) return fallback;
+  if (Platform.isMobileApp || !proxyUrl) return fallback;
   return async (request, signal) => {
     if (!shouldProxyRequest(request.url, proxyUrl, settings.noProxy)) return fallback(request, signal);
     return fetchViaHttpProxyBinary(request, proxyUrl, signal);

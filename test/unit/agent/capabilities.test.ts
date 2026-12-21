@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   mergeCapabilities,
   parseLiteLLMModelGroup,
@@ -9,6 +9,8 @@ import {
   parseOllamaShow,
   readEffortList,
 } from "../../../src/llm/capabilities";
+import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForTests } from "../../../src/llm/capability-store";
+import { NO_API_KEY_PLACEHOLDER } from "../../../src/settings-schema";
 
 function fixture(name: string): unknown {
   return JSON.parse(readFileSync(`test/fixtures/capabilities/${name}`, "utf8")) as unknown;
@@ -211,5 +213,33 @@ describe("readEffortList", () => {
 
   it("drops words it does not know", () => {
     expect(readEffortList(["ultra", "medium"]).levels).toEqual(["medium"]);
+  });
+});
+
+describe("capability probe auth", () => {
+  afterEach(() => resetCapabilityStoreForTests());
+
+  function probeWith(apiKey: string): Promise<Array<Record<string, string>>> {
+    const sent: Array<Record<string, string>> = [];
+    configureCapabilityProbe({
+      fetcher: () => async (request) => {
+        sent.push(request.headers ?? {});
+        return { status: 200, text: "{}", headers: {} };
+      },
+      apiKey: () => apiKey,
+    });
+    return refreshCapabilities("openai-compatible", "http://127.0.0.1:1234/v1", "model").then(() => sent);
+  }
+
+  it("does not send Authorization for the no-key placeholder", async () => {
+    const sent = await probeWith(NO_API_KEY_PLACEHOLDER);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.some((headers) => "Authorization" in headers)).toBe(false);
+  });
+
+  it("still sends Authorization for a real key", async () => {
+    const sent = await probeWith("sk-test");
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((headers) => headers.Authorization === "Bearer sk-test")).toBe(true);
   });
 });

@@ -52,6 +52,18 @@ describe("AgentService", () => {
     await reloaded.service.dispose();
   });
 
+  it("getSessionUsage reads a rewound session's carried usage from the header, not a rebuilt context", async () => {
+    const tab = await makeGatewayService({ turns: [text("ok", { usage: USAGE })] });
+    await tab.service.sendPrompt("one");
+    await tab.service.truncateMessages(0);
+
+    const build = vi.spyOn(tab.sessionManager, "buildSessionContext");
+    expect(tab.service.getSessionUsage().cost?.total).toBeCloseTo(SPENT, 6);
+    expect(build).not.toHaveBeenCalled();
+    build.mockRestore();
+    await tab.service.dispose();
+  });
+
   it("blocks new turns once the spend cap per conversation is reached", async () => {
     const { service, settings, gateway } = await makeGatewayService({ turns: [text("ok", { usage: USAGE }), text("must not run")] });
     settings.notifications.costCapUsd = 0.01;

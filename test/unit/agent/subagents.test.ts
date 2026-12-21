@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collectArtifactIdsFromText } from "../../../src/artifacts/artifact-references";
 import type { App } from "obsidian";
-import { Agent, type StreamFn } from "@earendil-works/pi-agent-core";
+import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import {
@@ -25,6 +25,8 @@ import { filterChildTools } from "../../../src/agent/subagent-runtime";
 import { createReplayStreamController, replayTextTurn, replayToolCallTurn } from "../../../src/agent/replay-stream";
 import { lastAssistantText } from "../../../src/tools/subagent-tool";
 import { createVaultTools } from "../../../src/tools/vault-tools";
+import { createWriteTool } from "../../../src/tools/vault/write-tools";
+import { FakeVault } from "../../helpers/fake-vault";
 
 const TEST_MODEL: AgentModel = buildModel({
   provider: "openrouter",
@@ -166,10 +168,10 @@ function abortErrorStreamFn(message = "Request was aborted"): StreamFn {
   }) as unknown as StreamFn;
 }
 
-function makeChild(streamFn: StreamFn): Agent {
+function makeChild(streamFn: StreamFn, tools: AgentTool[] = []): Agent {
   return new Agent({
     streamFn,
-    initialState: { systemPrompt: "child", model: TEST_MODEL, thinkingLevel: "off", tools: [], messages: [] },
+    initialState: { systemPrompt: "child", model: TEST_MODEL, thinkingLevel: "off", tools, messages: [] },
   });
 }
 
@@ -292,8 +294,28 @@ function harness(deps: Partial<SubagentToolDeps> & Pick<SubagentToolDeps, "creat
 const tick = (ms = 25): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("createSubagentTool (background, U5 #1)", () => {
-  it("returns at once with the child id, then delivers the report with usage", async () => {
-    const usages: { totalTokens: number }[] = [];
+  it("drops a child write preview when the call ends without executing (SON-5)", async () => {
+    const vault = new FakeVault();
+    await vault.create("a.md", "old");
+    const previews = new Map<string, string | null>();
+    const write = createWriteTool({ vault } as unknown as App, () => false, undefined, undefined, previews);
+    const child = makeChild(hangingStreamFn(), [write]);
+    const subscribe = vi.spyOn(child, "subscribe");
+    const h = harness({ createChildAgent: () => child });
+
+    await h.tool.execute("call-1", { agent: "researcher", task: "t" }, undefined);
+    await write.precheck?.({ path: "a.md", content: "new" }, "call-1");
+    expect(previews.size).toBe(1);
+
+    const listener = subscribe.mock.calls[0]?.[0] as (event: unknown) => void;
+    listener({ type: "tool_execution_end", toolName: "write", toolCallId: "call-1", isError: false });
+    expect(previews.size).toBe(0);
+
+    h.registry.abort("sa-1");
+    await h.settled("call-1");
+  });
+
+  it("returns at once with the child id, then delivers the report with usage", async () => {    const usages: { totalTokens: number }[] = [];
     const h = harness({ createChildAgent: () => makeChild(childStreamFn("child result")), recordUsage: (usage) => usages.push(usage) });
     const { started, report, child } = await h.run("call-1", { agent: "researcher", task: "find X" });
     expect(unwrapToolOutput(firstText(started.content))).toMatch(/^Started subagent "researcher" as sa-1\. It runs in the background/);

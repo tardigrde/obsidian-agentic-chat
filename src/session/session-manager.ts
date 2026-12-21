@@ -588,6 +588,8 @@ export class ObsidianSessionManager {
     return buildSessionContext(this.entries, this.leafId);
   }
 
+  /** Usage carried from before a rewind: read from the session header, without walking the entries. */
+  rewoundUsage(): SessionContext["carriedUsage"] { const header = this.entries[0]; return header?.type === "session" ? header.rewoundUsage : undefined; }
   hasActiveSession(): boolean {
     return this.sessionFile !== null;
   }
@@ -870,6 +872,4 @@ export class ObsidianSessionManager {
     };
   }
 }
-
-
 export { getPluginSessionDir } from "./session-paths";

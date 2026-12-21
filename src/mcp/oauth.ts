@@ -315,7 +315,7 @@ async function performMcpOAuthRefresh(
   requestedScope?: string,
 ): Promise<boolean> {
   if (server.authType !== "oauth") return false;
-  if (!server.oauth.refreshToken || !server.oauth.tokenEndpoint || !server.oauth.clientId) return false;
+  if (!hasRefreshableMcpOAuthToken(server)) return false;
   const refreshTokenUsed = server.oauth.refreshToken;
   const body = new URLSearchParams();
   body.set("grant_type", "refresh_token");
@@ -367,6 +367,11 @@ export function shouldRefreshMcpOAuthToken(server: McpServerSettings, now: numbe
   if (server.authType !== "oauth") return false;
   if (!server.oauth.accessToken) return false;
   return server.oauth.expiresAt > 0 && server.oauth.expiresAt - now <= TOKEN_EXPIRY_SKEW_MS;
+}
+
+/** A saved refresh token that can actually be used: its token endpoint and client id are known too. */
+export function hasRefreshableMcpOAuthToken(server: McpServerSettings): boolean {
+  return Boolean(server.oauth.refreshToken && server.oauth.tokenEndpoint && server.oauth.clientId);
 }
 
 export function hasMcpOAuthAccess(server: McpServerSettings, now: number = Date.now()): boolean {

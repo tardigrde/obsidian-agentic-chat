@@ -500,7 +500,7 @@ export class AgentService {
   getSessionUsage(): Usage {
     return agentSessionUsage({
       messages: this.getMessages(), subagentUsage: this.sessionState.subagentUsage,
-      carriedUsage: this.sessionManager.buildSessionContext().carriedUsage,
+      carriedUsage: this.sessionManager.rewoundUsage(),
       problems: this.sessionManager.agentProblems(), pendingReports: this.reports.pendingMessages(),
       persistedSubagentUsage: this.sessionManager.subagentUsageEntries(),
       liveChildIds: this.sessionState.subagentChildIds(),
