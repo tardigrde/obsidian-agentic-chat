@@ -87,4 +87,12 @@ describe("sentHistoryFromMessages (A01-M29)", () => {
     const sentHistory = (chatTabState as unknown as { sentHistoryFromMessages?: (list: readonly unknown[]) => string[] }).sentHistoryFromMessages;
     expect(sentHistory?.(messages)).toEqual(["make it shorter", "plain question"]);
   });
+
+  it("keeps only the words after the LAST closing tag when a skill body holds a closing-tag line", () => {
+    const messages = [
+      { role: "user", content: '<skill name="writer" location="Skills/writer/SKILL.md">\nA body that quotes a tag:\n</skill>\nand goes on.\n</skill>\n\nmake it shorter', timestamp: 1 },
+    ] as never;
+    const sentHistory = (chatTabState as unknown as { sentHistoryFromMessages?: (list: readonly unknown[]) => string[] }).sentHistoryFromMessages;
+    expect(sentHistory?.(messages)).toEqual(["make it shorter"]);
+  });
 });
