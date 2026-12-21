@@ -417,7 +417,6 @@ export function buildSessionContext(entries: SessionEntry[], leafId?: string | n
     if (entry.type === "model_change") modelChange = { provider: entry.provider, modelId: entry.modelId };
     if (entry.type === "thinking_level_change") thinkingLevel = entry.thinkingLevel;
   }
-  // A model_change is the stored choice even if an old turn's reply follows it.
   const messages: AgentMessage[] = [];
   for (const id of getContextMessageEntryIds(entries, leafId)) {
     if (id === null) {
