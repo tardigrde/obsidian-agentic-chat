@@ -9,12 +9,21 @@ import { ModelSuggestModal } from "../model-suggest-modal";
 import type { SlashContext } from "./context";
 
 export async function switchModel(ctx: SlashContext): Promise<void> {
-  const { settings } = ctx.plugin;
-  if (settings.provider === "ollama") {
-    ctx.renderErrorMessage("Set the Ollama model in plugin settings.");
+  const settings = ctx.plugin.settings;
+  const provider = ctx.service.getActiveProvider();
+  if (provider === "ollama") {
+    // Ollama has no model list here: /model moves this chat to the Ollama model
+    // from settings, so a chat is never stuck on an older one.
+    const modelId = settings.ollamaModel.trim();
+    if (!modelId || modelId === ctx.service.getActiveModelId()) {
+      ctx.renderErrorMessage("This chat uses the Ollama model from settings. Change it in plugin settings, then run /model here again.");
+      return;
+    }
+    await ctx.service.setActiveModel("ollama", modelId);
+    ctx.syncChrome();
+    ctx.renderInfoMessage("Model", [["This chat", `Ollama · ${modelId}`]]);
     return;
   }
-  const provider = settings.provider;
   const apiKey = apiKeyForProvider(settings, provider);
   if (!apiKey) {
     ctx.renderErrorMessage(`Set your ${modelProviderLabel(provider)} API key in settings first.`);
@@ -53,12 +62,12 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
     // The view closed while this list was loading: do not open a picker on it.
     if (controller.signal.aborted) return;
     new ModelSuggestModal(ctx.app, models, (model) => {
-      void ctx.plugin.settingsStore.update((current) => {
-        // The list was fetched for this provider; a later provider switch must not get its model.
-        if (provider === "openrouter") current.openrouterModel = model.id;
-        else current.openaiCompatibleModel = model.id;
-      });
-      ctx.syncChrome();
+      // The list was fetched for this chat's provider; a later settings default
+      // change must not move this chat to another provider's model.
+      void ctx.service.setActiveModel(provider, model.id).then(
+        () => ctx.syncChrome(),
+        (error) => ctx.renderErrorMessage(errorMessage(error)),
+      );
     }, `${modelProviderLabel(provider)} model`).open();
   } catch (error) {
     if (!controller.signal.aborted) ctx.renderErrorMessage(errorMessage(error));
@@ -106,7 +115,7 @@ export function showEffortList(ctx: SlashContext): void {
   );
 }
 
-/** Apply an effort level and remember it (persisted). */
+/** Apply an effort level to this chat's saved session entries. */
 export async function chooseEffort(ctx: SlashContext, level: ThinkingChoice): Promise<void> {
   if (ctx.service.isTurnInFlight()) {
     ctx.renderErrorMessage("Can't change effort while the agent is responding.");
@@ -126,21 +135,10 @@ export async function chooseEffort(ctx: SlashContext, level: ThinkingChoice): Pr
 }
 
 /**
- * Persist the chosen effort level and repaint the knob. Rolls the setting
- * back if saving fails, so the UI never advertises a level that didn't stick.
+ * Persist the chosen effort level in this chat only and repaint the knob.
+ * Throws when the session cannot be written, so the caller can report it.
  */
 export async function persistEffortLevel(ctx: SlashContext, level: ThinkingChoice): Promise<void> {
-  const previous = ctx.plugin.settings.thinkingLevel;
-  if (previous === level) return;
-  try {
-    await ctx.plugin.settingsStore.update((settings) => {
-      settings.thinkingLevel = level;
-      // Repaint instantly; persistence lands in the background.
-      ctx.syncChrome();
-    });
-  } catch (error) {
-    ctx.plugin.settings.thinkingLevel = previous;
-    ctx.syncChrome();
-    throw error;
-  }
+  await ctx.service.setActiveThinkingLevel(level);
+  ctx.syncChrome();
 }

@@ -936,7 +936,7 @@ export class ChatView extends ItemView {
     try {
       await persistEffortLevel(this.slashCtx, next);
     } catch {
-      // persistEffortLevel already rolled the knob back to the saved level.
+      // The session was not written, so the knob still shows the saved level.
       showErrorNotice("Could not save effort level.");
     }
   }

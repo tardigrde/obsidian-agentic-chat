@@ -3,7 +3,6 @@ import type { App } from "obsidian";
 import type { AgentService } from "../agent/agent-service";
 import type { ContextReadout } from "../agent/readouts";
 import type { AgenticChatHost } from "../plugin-host";
-import { activeModelId } from "../settings-schema";
 import type { ChatTabWorkingState } from "./chat-tab-state";
 import { setIcon } from "obsidian";
 import { buildModelPillState } from "./chrome-state";
@@ -118,14 +117,14 @@ export class ChatChrome {
     this.checkUsageNotifications();
   }
 
-  /** Header model pill: provider/model label. */
+  /** Header model pill: provider/model label of this chat. */
   private renderModelPill(): void {
-    const { settings } = this.deps.plugin;
+    const service = this.deps.service();
     const el = this.deps.elements.modelPillEl();
     el.empty();
     const modelPill = buildModelPillState({
-      provider: settings.provider,
-      activeModelId: activeModelId(settings),
+      provider: service.getActiveProvider(),
+      activeModelId: service.getActiveModelId(),
     });
     // Full slug in the tooltip; the pill shows a short label since OpenRouter ids are long.
     el.setAttr("title", modelPill.title);
@@ -152,7 +151,7 @@ export class ChatChrome {
     el.setAttr(
       "title",
       priceUnknown
-        ? `Price unknown for ${activeModelId(this.deps.plugin.settings)}: the spend limits cannot count this conversation · ${formatTokensCompact(usage.totalTokens ?? 0)} tokens (subagents included)`
+        ? `Price unknown for ${service.getActiveModelId()}: the spend limits cannot count this conversation · ${formatTokensCompact(usage.totalTokens ?? 0)} tokens (subagents included)`
         : `Session cost ${text} · ${formatTokensCompact(usage.totalTokens ?? 0)} tokens (subagents included)`,
     );
   }

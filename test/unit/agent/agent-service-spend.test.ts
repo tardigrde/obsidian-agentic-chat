@@ -206,7 +206,7 @@ describe("AgentService", () => {
     const { Notice } = await import("obsidian");
     const instances = (Notice as unknown as { instances: Array<{ message: string }> }).instances;
     instances.length = 0;
-    const { service, settings } = await makeGatewayService({
+    const { service } = await makeGatewayService({
       provider: "openrouter",
       turns: [text("ok", { usage: { ...USAGE, cost: 0.02 } }), text("ok again")],
       settings: { notifications: { ...TOTAL_CAP(0), costCapUsd: 5 } },
@@ -219,7 +219,7 @@ describe("AgentService", () => {
     expect(billed).toBe(true);
 
     instances.length = 0;
-    settings.openrouterModel = "unpriced-model";
+    await service.setActiveModel("openrouter", "unpriced-model");
     expect(service.isSessionPriceUnknown()).toBe(true);
     await service.sendPrompt("two");
 

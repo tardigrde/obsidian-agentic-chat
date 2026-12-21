@@ -2,6 +2,8 @@
 
 **Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, Spend limits, and Auto-compaction (under its Context window heading). The Context window (tokens) override is on Models. Defaults below are plugin defaults.
 
+The provider and model fields on **Models** set the default for new chats. A chat changes only its own model with `/model` or the composer model pill, and keeps it when reopened; its reasoning effort is saved with the chat too. If a chat's saved provider has no API key or is not set up, the chat falls back to the default and shows a notice.
+
 ## Models
 
 | Setting | Default | Notes |
@@ -49,7 +51,7 @@ The master switch controls background toasts; errors always show. **Cost alert (
 
 ### Thinking level and system prompt
 
-The thinking level is not on this tab; set it with the composer model pill or `/effort`. The default `default` sends no reasoning parameter; `off` turns reasoning off where the model can ([Reasoning effort](../guide/models.md#reasoning-effort)).
+The thinking level is not on this tab; each chat sets its own with the composer model pill or `/effort`, and a new chat starts from the default. The default `default` sends no reasoning parameter; `off` turns reasoning off where the model can ([Reasoning effort](../guide/models.md#reasoning-effort)).
 
 The system prompt is built in; to change it, edit `AGENTS.md` at the vault root. See [Standing instructions](../features/agent-workflows.md#standing-instructions-agentsmd) for the rules and size limit.
 

@@ -6,6 +6,7 @@ import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { activeModelConfig, apiKeyForProvider, DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
 import { resolveTurnModel, type ModelConfig } from "../llm/models";
+import type { ActiveChatModelContext } from "./chat-model";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { createVaultTools } from "../tools/vault-tools";
 import { createSubagentTool, SubagentRegistry, type SubagentBackgroundHooks } from "../tools/subagent-tool";
@@ -25,6 +26,8 @@ import type { AfterToolCallContext, AgentToolCallController, BeforeToolCallConte
 export interface SubagentRuntimeOptions {
   app: App;
   getSettings: () => AgenticChatSettings;
+  /** The parent chat's model/effort; defaults to the settings default when absent. */
+  getActiveModel?: () => ActiveChatModelContext;
   /** Shared runtime posture; defaults to Safe for headless runtimes. */
   getMode?: () => AgentMode;
   getResources: () => AgentRuntimeResources;
@@ -54,6 +57,7 @@ export interface SubagentRuntimeOptions {
 export class AgentSubagentRuntime {
   private readonly app: App;
   private readonly getSettings: () => AgenticChatSettings;
+  private readonly getActiveModel: (() => ActiveChatModelContext) | undefined;
   private readonly getMode: () => AgentMode;
   private readonly getResources: () => AgentRuntimeResources;
   private readonly buildStreamFn: () => StreamFn;
@@ -74,6 +78,7 @@ export class AgentSubagentRuntime {
   constructor(options: SubagentRuntimeOptions) {
     this.app = options.app;
     this.getSettings = options.getSettings;
+    this.getActiveModel = options.getActiveModel;
     this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     this.getResources = options.getResources;
     this.buildStreamFn = options.buildStreamFn;
@@ -135,7 +140,12 @@ export class AgentSubagentRuntime {
     const settings = this.getSettings();
     const childNamespace = this.nextChildNamespace();
     const { tools, denied } = this.buildChildTools(subagent, settings);
-    const turn = resolveTurnModel(childModelConfig(settings, subagent.model), settings.thinkingLevel);
+    const active = this.getActiveModel?.() ?? {
+      provider: settings.provider,
+      modelConfig: activeModelConfig(settings),
+      thinkingLevel: settings.thinkingLevel,
+    };
+    const turn = resolveTurnModel(childModelConfig(active.modelConfig, subagent.model), active.thinkingLevel);
     const child: Agent = new Agent({
       streamFn: this.buildStreamFn(),
       initialState: {
@@ -197,9 +207,8 @@ export function childSystemPrompt(rolePrompt: string, instructionsOverlay: strin
     .join("\n\n");
 }
 
-/** Resolve the model config for a child, overriding only the model id when given. */
-export function childModelConfig(settings: AgenticChatSettings, modelOverride?: string): ModelConfig {
-  const base = activeModelConfig(settings);
+/** Resolve the model config for a child from the parent chat's config, overriding only the model id when given. */
+export function childModelConfig(base: ModelConfig, modelOverride?: string): ModelConfig {
   return modelOverride ? { ...base, modelId: modelOverride } : base;
 }
 

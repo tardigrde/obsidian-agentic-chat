@@ -9,6 +9,7 @@ import {
   DEFAULT_COMPACTION_THRESHOLD_PERCENT,
 } from "../settings-schema";
 import { resolveTurnModel, type AgentModel } from "../llm/models";
+import type { ActiveChatModelContext } from "./chat-model";
 import { CompactionNotLiveError, type SessionBinding } from "./session-actions";
 import {
   DEFAULT_COMPACTION_CONFIG,
@@ -97,6 +98,8 @@ export type AgentCompactionRunResult =
 
 export interface AgentCompactionRuntimeOptions {
   getSettings: () => AgenticChatSettings;
+  /** The chat's own model/effort; falls back to the settings default when absent. */
+  getActiveModel?: () => ActiveChatModelContext;
   session: CompactionTarget;
   /** The turn stream function (retries, proxy, rejected fields). Required: compaction must never bypass it. */
   buildStreamFn: () => StreamFn;
@@ -115,6 +118,7 @@ export interface AgentCompactionRuntimeOptions {
  */
 export class AgentCompactionRuntime {
   private readonly getSettings: () => AgenticChatSettings;
+  private readonly getActiveModel: (() => ActiveChatModelContext) | undefined;
   private readonly session: CompactionTarget;
   private readonly buildStreamFn: () => StreamFn;
   private readonly injectedSummarize?: SummarizeFn;
@@ -129,6 +133,7 @@ export class AgentCompactionRuntime {
 
   constructor(options: AgentCompactionRuntimeOptions) {
     this.getSettings = options.getSettings;
+    this.getActiveModel = options.getActiveModel;
     this.session = options.session;
     this.buildStreamFn = options.buildStreamFn;
     this.injectedSummarize = options.summarize;
@@ -420,18 +425,23 @@ export class AgentCompactionRuntime {
     thinkingLevel?: ThinkingLevel,
   ): Promise<SummaryResult> {
     const settings = this.getSettings();
+    const active = this.getActiveModel?.() ?? {
+      provider: settings.provider,
+      modelConfig: activeModelConfig(settings),
+      thinkingLevel: settings.thinkingLevel,
+    };
     try {
-      const apiKey = apiKeyForProvider(settings, settings.provider);
+      const apiKey = apiKeyForProvider(settings, active.provider);
       if (!apiKey) {
         return {
           ok: false,
           reason: "missing_api_key",
-          message: `Nothing compacted. No API key is available for ${settings.provider}.`,
+          message: `Nothing compacted. No API key is available for ${active.provider}.`,
         };
       }
       const resolved = plannedModel
-        ? { model: plannedModel, level: thinkingLevel ?? resolveTurnModel(activeModelConfig(settings), settings.thinkingLevel).level }
-        : resolveTurnModel(activeModelConfig(settings), settings.thinkingLevel);
+        ? { model: plannedModel, level: thinkingLevel ?? resolveTurnModel(active.modelConfig, active.thinkingLevel).level }
+        : resolveTurnModel(active.modelConfig, active.thinkingLevel);
       // The stream runtime owns per-attempt timeouts and retries; no outer
       // timer aborts the caller's Stop signal before a retry can run (A06-M15).
       const result = await generateSummaryWithStream(

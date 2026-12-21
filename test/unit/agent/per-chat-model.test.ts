@@ -1,0 +1,254 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { Notice } from "obsidian";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { AgentService } from "../../../src/agent/agent-service";
+import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
+import { parseSessionEntries, type SessionEntry } from "../../../src/session/jsonl";
+import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
+import { clearPricingCacheForTests, seedPricingCacheForTests } from "../../../src/llm/pricing-cache";
+import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
+import {
+  controlledStreamFn,
+  makeGatewayService,
+  minimalApp,
+  seedOpenRouterWindow,
+  waitFor,
+} from "../../support/agent-service-harness";
+import { text } from "../../support/fake-gateway";
+
+function settingsFor(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    openrouterApiKey: "test-key",
+    openrouterModel: "default/model",
+    thinkingLevel: "low",
+    ...overrides,
+  };
+}
+
+function serviceOn(
+  settings: AgenticChatSettings,
+  streamFn: StreamFn,
+  adapter = new MemoryAdapter(),
+): AgentService {
+  const sessionManager = new ObsidianSessionManager(
+    adapter.asDataAdapter(),
+    "sessions",
+    "vault:test",
+    new SessionWriteRegistry(),
+  );
+  return new AgentService({
+    app: minimalApp(),
+    getSettings: () => settings,
+    getMode: () => "safe",
+    sessionManager,
+    confirmToolCall: async () => ({ approved: true, remember: false }),
+    streamFn,
+  });
+}
+
+function serviceLoading(
+  settings: AgenticChatSettings,
+  adapter: MemoryAdapter,
+  streamFn: StreamFn,
+): AgentService {
+  return serviceOn(settings, streamFn, adapter);
+}
+
+function storedModelChanges(adapter: MemoryAdapter, path: string): Array<{ provider: string; modelId: string }> {
+  return parseSessionEntries(adapter.files.get(path) ?? "")
+    .filter((entry): entry is Extract<SessionEntry, { type: "model_change" }> => entry.type === "model_change")
+    .map((entry) => ({ provider: entry.provider, modelId: entry.modelId }));
+}
+
+afterEach(() => {
+  clearPricingCacheForTests();
+  (Notice as unknown as { instances: unknown[] }).instances.length = 0;
+});
+
+describe("per-chat model selection", () => {
+  it("changes the model of one chat only, and a running turn keeps the model it started with", async () => {
+    seedOpenRouterWindow("default/model", "model/a", "model/b");
+    const settings = settingsFor();
+    const a = controlledStreamFn(["a first", "a second"]);
+    const b = controlledStreamFn(["b reply"]);
+    const tabA = serviceOn(settings, a.streamFn);
+    const tabB = serviceOn(settings, b.streamFn);
+    await tabA.initialize();
+    await tabB.initialize();
+    await tabB.newSession();
+
+    // Start a turn in A on the default model; change A while that turn runs.
+    const running = tabA.sendPrompt("first in A");
+    await waitFor(() => a.runs.length === 1, "A's first request");
+    const oldModel = tabA.getActiveModelId();
+    await tabA.setActiveModel("openrouter", "model/a");
+    expect(tabA.getActiveModelId()).toBe("model/a");
+    expect(settings.openrouterModel).toBe("default/model");
+    // B still has its own session, even if it is running too.
+    const runningB = tabB.sendPrompt("only in B");
+    await waitFor(() => b.runs.length === 1, "B's request");
+    expect(tabB.getActiveModelId()).toBe(oldModel);
+
+    a.runs[0].finish();
+    await running;
+    b.runs[0].finish();
+    await runningB;
+    expect((tabA.getMessages().at(-1) as { model?: string } | undefined)?.model).toBe(oldModel);
+
+    // The next turn in A uses the newly chosen model.
+    const next = tabA.sendPrompt("second in A");
+    await waitFor(() => a.runs.length === 2, "A's second request");
+    a.runs[1].finish();
+    await next;
+    expect((tabA.getMessages().at(-1) as { model?: string } | undefined)?.model).toBe("model/a");
+    expect(tabB.getActiveModelId()).toBe(oldModel);
+    await Promise.all([tabA.dispose(), tabB.dispose()]);
+  });
+
+  it("keeps each chat's model and effort across a reload, and an old session without one follows the default", async () => {
+    seedOpenRouterWindow("default/model", "a/model", "b/model", "new/default", "moved/default");
+    const adapter = new MemoryAdapter();
+    const firstSettings = settingsFor();
+    const a = serviceOn(firstSettings, controlledStreamFn([]).streamFn, adapter);
+    const b = serviceOn(firstSettings, controlledStreamFn([]).streamFn, adapter);
+    await a.initialize();
+    await b.newSession();
+    const pathA = a.getSessionInfo()?.path as string;
+    const pathB = b.getSessionInfo()?.path as string;
+    await a.setActiveModel("openrouter", "a/model");
+    await a.setActiveThinkingLevel("high");
+    await b.setActiveModel("openrouter", "b/model");
+    await b.setActiveThinkingLevel("off");
+    await a.dispose();
+    await b.dispose();
+
+    const reloadedSettings = settingsFor({ openrouterModel: "new/default", thinkingLevel: "medium" });
+    const reloadedA = serviceLoading(reloadedSettings, adapter, controlledStreamFn([]).streamFn);
+    const reloadedB = serviceLoading(reloadedSettings, adapter, controlledStreamFn([]).streamFn);
+    await reloadedA.loadSession(pathA);
+    await reloadedB.loadSession(pathB);
+    expect(reloadedA.getActiveModelId()).toBe("a/model");
+    expect(reloadedA.getActiveThinkingLevel()).toBe("high");
+    expect(reloadedB.getActiveModelId()).toBe("b/model");
+    expect(reloadedB.getActiveThinkingLevel()).toBe("off");
+
+    // Changing the settings default never overwrites a stored chat model.
+    reloadedSettings.openrouterModel = "moved/default";
+    reloadedSettings.thinkingLevel = "low";
+    expect(reloadedA.getActiveModelId()).toBe("a/model");
+    expect(reloadedA.getActiveThinkingLevel()).toBe("high");
+    expect(reloadedB.getActiveModelId()).toBe("b/model");
+
+    // A session saved before model_change/thinking_level_change existed has no stored model.
+    const header = { type: "session", version: 1, id: "old", timestamp: "2026-01-01T00:00:00.000Z", cwd: "vault:test" };
+    const message = {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: "2026-01-01T00:00:01.000Z",
+      message: { role: "user", content: [{ type: "text", text: "old question" }], timestamp: 1 },
+    };
+    adapter.files.set("sessions/old.jsonl", `${JSON.stringify(header)}\n${JSON.stringify(message)}\n`);
+    const old = serviceLoading(reloadedSettings, adapter, controlledStreamFn([]).streamFn);
+    await old.loadSession("sessions/old.jsonl");
+    expect(old.getActiveModelId()).toBe("moved/default");
+    expect(old.getActiveThinkingLevel()).toBe("low");
+    reloadedSettings.openrouterModel = "new/default";
+    expect(old.getActiveModelId()).toBe("new/default");
+    await Promise.all([reloadedA.dispose(), reloadedB.dispose(), old.dispose()]);
+  });
+
+  it("falls back to the default and shows a notice when the stored provider is not set up", async () => {
+    seedOpenRouterWindow("fallback/model");
+    const adapter = new MemoryAdapter();
+    const header = { type: "session", version: 1, id: "s1", timestamp: "2026-01-01T00:00:00.000Z", cwd: "vault:test" };
+    const modelChange = {
+      type: "model_change",
+      id: "c1",
+      parentId: null,
+      timestamp: "2026-01-01T00:00:01.000Z",
+      provider: "openai-compatible",
+      modelId: "stored/model",
+    };
+    const thinking = {
+      type: "thinking_level_change",
+      id: "c2",
+      parentId: "c1",
+      timestamp: "2026-01-01T00:00:02.000Z",
+      thinkingLevel: "low",
+    };
+    adapter.files.set(
+      "sessions/fallback.jsonl",
+      [header, modelChange, thinking].map((entry) => JSON.stringify(entry)).join("\n") + "\n",
+    );
+    const settings = settingsFor({
+      provider: "openrouter",
+      openrouterModel: "fallback/model",
+      openaiCompatibleBaseUrl: "https://gateway.example.com/v1",
+      openaiCompatibleApiKey: "",
+    });
+    ;(Notice as unknown as { instances: unknown[] }).instances.length = 0;
+    const service = serviceLoading(settings, adapter, controlledStreamFn([]).streamFn);
+    await service.loadSession("sessions/fallback.jsonl");
+
+    expect(service.getActiveProvider()).toBe("openrouter");
+    expect(service.getActiveModelId()).toBe("fallback/model");
+    expect(service.getActiveThinkingLevel()).toBe("low");
+    const messages = (Notice as unknown as { instances: Array<{ message: string }> }).instances.map((notice) => notice.message);
+    expect(messages.some((message) => message.includes("stored/model") && /default/i.test(message) && /not set up|API key/i.test(message))).toBe(true);
+    // The fallback is runtime-only: the stored model stays in the session.
+    expect(storedModelChanges(adapter, "sessions/fallback.jsonl").map((entry) => entry.modelId)).toEqual(["stored/model"]);
+    await service.dispose();
+  });
+
+  it("prices each turn with the model that turn used", async () => {
+    seedOpenRouterWindow("model/a", "model/b");
+    // Give each model its own catalog price (per million tokens, as pi-ai's model.cost holds).
+    seedPricingCacheForTests({
+      "model/a": { id: "model/a", n: "Model A", c: 128_000, m: 4_096, pi: 10, po: 20, pr: 0, pw: 0, t: 1, re: 1, tlm: null, im: 1 },
+      "model/b": { id: "model/b", n: "Model B", c: 128_000, m: 4_096, pi: 100, po: 200, pr: 0, pw: 0, t: 1, re: 1, tlm: null, im: 1 },
+    });
+    const usage = { prompt_tokens: 1000, completion_tokens: 500 };
+    const { service, gateway } = await makeGatewayService({
+      provider: "openai-compatible",
+      turns: [text("first", { usage }), text("second", { usage })],
+      settings: { openaiCompatibleModel: "model/a" },
+    });
+    await service.sendPrompt("turn one");
+    const first = service.getMessages().filter((message) => message.role === "assistant").at(-1) as {
+      model?: string;
+      usage?: { cost?: { total?: number } };
+    };
+    expect(first.model).toBe("model/a");
+    expect(first.usage?.cost?.total).toBeCloseTo(1000 * 0.00001 + 500 * 0.00002, 10);
+
+    await service.setActiveModel("openai-compatible", "model/b");
+    await service.sendPrompt("turn two");
+    const assistant = service.getMessages().filter((message) => message.role === "assistant");
+    const second = assistant.at(-1) as { model?: string; usage?: { cost?: { total?: number } } };
+    expect(second.model).toBe("model/b");
+    expect(second.usage?.cost?.total).toBeCloseTo(1000 * 0.0001 + 500 * 0.0002, 10);
+    expect(service.getSessionUsage().cost?.total).toBeCloseTo(
+      1000 * 0.00001 + 500 * 0.00002 + 1000 * 0.0001 + 500 * 0.0002,
+      10,
+    );
+    expect(gateway.chatRequests.map((request) => request.body?.model)).toEqual(["model/a", "model/b"]);
+  });
+
+  it("summarizes compaction with the chat's own model", async () => {
+    seedOpenRouterWindow("model/a", "model/b");
+    const { service, gateway } = await makeGatewayService({
+      provider: "openrouter",
+      turns: [text("first answer"), text("second answer"), text("short summary")],
+      settings: { openrouterModel: "model/a" },
+    });
+    await service.sendPrompt("first request ".repeat(100));
+    await service.sendPrompt("second request ".repeat(100));
+    await service.setActiveModel("openrouter", "model/b");
+    const result = await service.compactNow();
+    expect(result.compacted).toBe(true);
+    // The summary request uses the chat's new model, not the settings default.
+    expect(gateway.chatRequests.at(-1)?.body?.model).toBe("model/b");
+  });
+});

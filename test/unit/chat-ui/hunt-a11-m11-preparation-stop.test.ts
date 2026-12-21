@@ -78,6 +78,8 @@ function chromeHarness(overrides: { isStreaming?: boolean; isTurnInFlight?: bool
     getActiveThinkingLevel: () => "default",
     getActiveThinkingLevels: () => ["default"],
     getActiveThinkingLabel: () => "Default",
+    getActiveProvider: () => settings.provider,
+    getActiveModelId: () => settings.openrouterModel,
   };
   const settings = { ...structuredClone(DEFAULT_SETTINGS), provider: "openrouter" as const, openrouterModel: "test/model" };
   const chrome = new ChatChrome(

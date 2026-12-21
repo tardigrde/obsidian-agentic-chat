@@ -122,7 +122,7 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
     controlDef(
       "Model provider",
       fieldControl("provider", { labels: PROVIDER_LABELS }),
-      "OpenRouter with privacy routing, local Ollama, or any OpenAI-compatible gateway.",
+      "Default provider for new chats. OpenRouter with privacy routing, local Ollama, or any OpenAI-compatible gateway.",
     ),
   ];
 
@@ -171,7 +171,7 @@ export function openRouterDefinitions(settings: AgenticChatSettings, host: Setti
     }),
     row("Model", (setting) => {
       setting
-        .setDesc('OpenRouter model id. "Browse" lists models that support tool calling.')
+        .setDesc('Default OpenRouter model id for new chats. "Browse" lists models that support tool calling.')
         .addText((text) =>
           text
             .setPlaceholder("deepseek/deepseek-v4.1-flash")
@@ -240,7 +240,7 @@ export function ollamaDefinitions(host: SettingsTabHost): SettingDefinitionItem[
     controlDef(
       "Model",
       fieldControl("ollamaModel", { placeholder: "llama3.1" }),
-      "An installed Ollama model tag, e.g. llama3.1 or qwen2.5-coder.",
+      "Default model for new chats. An installed Ollama model tag, e.g. llama3.1 or qwen2.5-coder.",
     ),
   ];
 }
@@ -305,7 +305,7 @@ export function openAICompatibleDefinitions(
     controlDef(
       "Model",
       fieldControl("openaiCompatibleModel", { placeholder: activePreset?.modelPlaceholder ?? "qwen2.5-coder" }),
-      "Model id exposed by the configured gateway.",
+      "Default model for new chats. Model id exposed by the configured gateway.",
     ),
     fieldNumberRow(host, "openaiCompatibleContextWindow", {
       name: "Context window (tokens)",

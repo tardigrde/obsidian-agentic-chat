@@ -26,7 +26,8 @@ describe("session/event-log invariants", () => {
     await manager.appendMessage(assistantMessage("first reply", 3));
     await manager.appendMessage(userMessage("second"));
     await manager.renameSession(info.path, "Important chat");
-    await manager.ensureConfiguration({ provider: "openrouter", modelId: "changed/model", thinkingLevel: "high" });
+    await manager.appendModelChange("openrouter", "changed/model");
+    await manager.appendThinkingLevelChange("high");
 
     await manager.rewriteMessages([userMessage("first"), assistantMessage("first reply", 3)]);
     await manager.appendMessage(userMessage("fresh after rewrite"));

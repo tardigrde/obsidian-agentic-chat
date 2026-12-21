@@ -130,6 +130,7 @@
     "MODEL-gateway-price-overflow",
     "MODEL-llamacpp-rejected-effort",
     "MODEL-lmstudio-unknown-no",
+    "MODEL-per-chat-ignores-session",
     "MODEL-price-substring",
     "MONEY-627-child-reasoning-not-stored",
     "MONEY-627-compaction-cost-not-in-ledger",

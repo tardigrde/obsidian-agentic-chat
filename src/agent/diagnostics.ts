@@ -56,6 +56,9 @@ export interface AgentRuntimeDiagnostics {
 
 export interface BuildRuntimeDiagnosticsOptions {
   settings: AgenticChatSettings;
+  /** The active chat's provider/model, when it differs from the settings default. */
+  provider?: string;
+  model?: string;
   /** Shared runtime posture, not a persisted setting. */
   mode: string;
   sessionInfo: SessionInfo | undefined;
@@ -84,8 +87,8 @@ export function buildRuntimeDiagnostics(options: BuildRuntimeDiagnosticsOptions)
       name: sessionInfo?.name ?? null,
       messageCount: sessionInfo?.messageCount ?? 0,
     },
-    provider: settings.provider,
-    model: activeModelId(settings),
+    provider: options.provider ?? settings.provider,
+    model: options.model ?? activeModelId(settings),
     /** Resolved context window for the active model (null when unknown). */
     contextWindow: options.contextWindow,
     thinkingLevel: options.thinkingLevel,

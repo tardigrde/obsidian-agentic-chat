@@ -2101,8 +2101,8 @@
     "claim": "NONE",
     "bug": "A crash during a tool leaves an unanswered tool call in the reloaded transcript, so every later model request fails (A04-M7).",
     "path": "src/session/jsonl.ts",
-    "old": "  const header = entries[0];\n  return {\n    messages: healDanglingToolCalls(messages),\n    model,\n    thinkingLevel,\n    ...(header?.type === \"session\" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),\n  };\n",
-    "new": "  return { messages, model, thinkingLevel };\n",
+    "old": "  const header = entries[0];\n  return {\n    messages: healDanglingToolCalls(messages),\n    model: modelChange ?? assistantModel,\n    thinkingLevel,\n    ...(header?.type === \"session\" && header.rewoundUsage ? { carriedUsage: header.rewoundUsage } : {}),\n  };\n",
+    "new": "  return { messages, model: modelChange ?? assistantModel, thinkingLevel };\n",
     "fix": "5e3cda0e (P4)"
   },
   {
@@ -4037,8 +4037,8 @@
     "fix": "v4.1 (A10-M11)",
     "bug": "a model fetched for one provider is applied to whatever provider is current when it is picked.",
     "path": "src/ui/slash/model.ts",
-    "old": "        if (provider === \"openrouter\") current.openrouterModel = model.id;",
-    "new": "        if (current.provider === \"openrouter\") current.openrouterModel = model.id;"
+    "old": "      void ctx.service.setActiveModel(provider, model.id).then(",
+    "new": "      void ctx.service.setActiveModel(ctx.service.getActiveProvider(), model.id).then("
   },
   {
     "id": "CAP-empty-answer-replaces-good",
@@ -4201,5 +4201,14 @@
     "path": "src/ui/subagent-report-event.ts",
     "old": "    let path: string | undefined;\n    try {\n      path = host.artifactPath?.(report.artifactId);\n    } catch {\n      // An abnormal plugin dir or a bad id must never abort the transcript render (#783).\n      path = undefined;\n    }",
     "new": "    const path = host.artifactPath?.(report.artifactId);"
+  },
+  {
+    "id": "MODEL-per-chat-ignores-session",
+    "claim": "NONE",
+    "fix": "#782",
+    "bug": "Every chat reads the global default model again, so changing the model in one chat changes the others.",
+    "path": "src/agent/turn-configuration.ts",
+    "old": "  getActiveModelSelection(): ResolvedChatModel {\n    const settings = this.getSettings();\n    return resolveChatModel(settings, this.getStoredModel?.());\n  }",
+    "new": "  getActiveModelSelection(): ResolvedChatModel {\n    const settings = this.getSettings();\n    return resolveChatModel(settings, null);\n  }"
   }
 ]

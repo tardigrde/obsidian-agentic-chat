@@ -20,8 +20,8 @@
     "claim": "NONE",
     "bug": "a /model change is overridden by the model of an older assistant message on reload",
     "path": "src/session/jsonl.ts",
-    "old": "    if (entry.type === \"model_change\") model = { provider: entry.provider, modelId: entry.modelId };",
-    "new": "    if (entry.type === \"model_change\" && !model) model = { provider: entry.provider, modelId: entry.modelId };"
+    "old": "    model: modelChange ?? assistantModel,",
+    "new": "    model: assistantModel ?? modelChange,"
   },
   {
     "id": "COMPACT-any-summary",
@@ -83,9 +83,9 @@
     "id": "SESSION-model-change-not-recorded",
     "claim": "NONE",
     "bug": "Changing only the model id no longer appends a model_change entry, so a resumed conversation keeps using the old model and its pricing.",
-    "path": "src/session/session-manager.ts",
-    "old": "    if (context.model?.provider !== defaults.provider || context.model.modelId !== defaults.modelId) {",
-    "new": "    if (context.model?.provider !== defaults.provider || context.model.modelId === defaults.modelId) {"
+    "path": "src/agent/agent-chat-model.ts",
+    "old": "    if (current?.provider !== provider || current.modelId !== modelId) {\n      await this.options.sessionManager.appendModelChange(provider, modelId);\n    }",
+    "new": "    if (current?.provider !== provider) {\n      await this.options.sessionManager.appendModelChange(provider, modelId);\n    }"
   },
   {
     "id": "COMPACT-cut-after-tool-call",
