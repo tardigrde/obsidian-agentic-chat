@@ -254,6 +254,14 @@ describe("check-feature-map", () => {
     expect(run(root).status).toBe(0);
   });
 
+  it("accepts a scenario under test/e2e/scenarios as a deterministic e2e proof", () => {
+    const features = path.join(root, FEATURES);
+    mkdirSync(path.join(root, "test", "e2e", "scenarios"), { recursive: true });
+    writeFileSync(path.join(root, "test", "e2e", "scenarios", "sample.scenario.ts"), 'export const sample = { id: "SAM-flow" };\n');
+    writeFileSync(path.join(features, "sample.md"), journey(row("src/a.ts#alpha", "`test/e2e/scenarios/sample.scenario.ts#SAM-flow`")));
+    expect(run(root).status).toBe(0);
+  });
+
   it("accepts a test/ui file that mounts the real view, but not the same import elsewhere", () => {
     const features = path.join(root, FEATURES);
     const mounted = 'import { mountChatView } from "./support/mount-chat-view";\nit("mounted flow", async () => {\n  await mountChatView();\n});\n';
