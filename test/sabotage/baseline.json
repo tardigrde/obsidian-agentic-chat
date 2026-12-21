@@ -126,6 +126,7 @@
     "MODEL-catalog-default-effort-dropped",
     "MODEL-catalog-negative-price",
     "MODEL-catalog-null-field",
+    "MODEL-compaction-key-from-switched-provider",
     "MODEL-effort-invented-levels",
     "MODEL-gateway-price-overflow",
     "MODEL-llamacpp-rejected-effort",

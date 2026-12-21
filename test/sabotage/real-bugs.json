@@ -4219,5 +4219,14 @@
     "path": "src/agent/agent-chat-model.ts",
     "old": "    if (sessionPath === null) return;\n    if (\n      manager.getActiveSessionPath() !== sessionPath ||\n      manager.getConversationGeneration() !== conversationGeneration\n    ) {\n      throw new Error(STALE_CHAT_PICK_MESSAGE);\n    }",
     "new": "    if (sessionPath === null) return;"
+  },
+  {
+    "id": "MODEL-compaction-key-from-switched-provider",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A compaction pass planned on one provider sends the API key of the provider the chat switched to while the pass ran.",
+    "path": "src/agent/compaction-runtime.ts",
+    "old": "      const provider = plannedModel?.provider ?? active.provider;",
+    "new": "      const provider = active.provider;"
   }
 ]

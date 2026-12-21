@@ -431,12 +431,14 @@ export class AgentCompactionRuntime {
       thinkingLevel: settings.thinkingLevel,
     };
     try {
-      const apiKey = apiKeyForProvider(settings, active.provider);
+      // A planned pass keeps its own provider's key, even if the chat moved on.
+      const provider = plannedModel?.provider ?? active.provider;
+      const apiKey = apiKeyForProvider(settings, provider);
       if (!apiKey) {
         return {
           ok: false,
           reason: "missing_api_key",
-          message: `Nothing compacted. No API key is available for ${active.provider}.`,
+          message: `Nothing compacted. No API key is available for ${provider}.`,
         };
       }
       const resolved = plannedModel

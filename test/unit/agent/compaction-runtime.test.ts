@@ -11,6 +11,7 @@ import {
 import { AgentCompactionRuntime, type SummarizeFn } from "../../../src/agent/compaction-runtime";
 import { AgentSessionActions, CompactionNotLiveError, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
 import type { AgentModel } from "../../../src/llm/models";
+import type { ActiveChatModelContext } from "../../../src/agent/chat-model";
 import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../../../src/agent/compaction";
 import { sumSessionUsage } from "../../../src/agent/session-usage";
@@ -18,7 +19,7 @@ import { agentSessionUsage } from "../../../src/agent/service-readouts";
 import { emptyUsage } from "../../../src/agent/usage";
 import { ObsidianSessionManager, SessionWriteRegistry } from "../../../src/session/session-manager";
 import { parseSessionEntries } from "../../../src/session/jsonl";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
+import { activeModelConfig, DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { managerCompactionTarget } from "../../helpers/compaction-target";
 
@@ -67,6 +68,7 @@ async function setup(
     messages?: AgentMessage[];
     recordUsage?: (usage: Usage) => void;
     spendCapReason?: () => string | undefined;
+    getActiveModel?: () => ActiveChatModelContext;
   } = {},
 ): Promise<{ adapter: MemoryAdapter; manager: ObsidianSessionManager; runtime: AgentCompactionRuntime; path: string }> {
   const adapter = new MemoryAdapter();
@@ -80,6 +82,7 @@ async function setup(
     summarize: options.summarize === null ? undefined : options.summarize ?? (async () => "Summary of earlier turns."),
     recordUsage: options.recordUsage ?? (() => undefined),
     spendCapReason: options.spendCapReason ?? (() => undefined),
+    ...(options.getActiveModel ? { getActiveModel: options.getActiveModel } : {}),
   });
   return { adapter, manager, runtime, path: info.path };
 }
@@ -168,6 +171,43 @@ describe("AgentCompactionRuntime", () => {
     const result = await runtime.compactWithResult(largeTranscript(), 32_000, { force: true, model: planned, thinkingLevel: "high" });
     expect(result.status).toBe("compacted");
     expect(captured[0]).toEqual({ model: "planned/model", reasoning: "high" });
+  });
+
+  it("sends the planned model's provider key, not the key of a provider the chat switched to (#782)", async () => {
+    const keys: unknown[] = [];
+    const base = scriptedSummaryStream([{ stopReason: "stop", usage: usage(1) }]);
+    const streamFn = ((model: Model<"openai-completions">, context: TranscriptContext, options?: SimpleStreamOptions) => {
+      keys.push(options?.apiKey);
+      return base.streamFn(model, context, options);
+    }) as unknown as StreamFn;
+    const chatSettings = settings({ openrouterApiKey: "or-key", openaiCompatibleApiKey: "gw-key" });
+    const { runtime } = await setup({
+      settings: chatSettings,
+      summarize: null,
+      buildStreamFn: () => streamFn,
+      // The chat moved to the gateway after the pass was planned on OpenRouter.
+      getActiveModel: () => ({
+        provider: "openai-compatible",
+        modelConfig: { ...activeModelConfig(chatSettings), provider: "openai-compatible", modelId: "gw/model" },
+        thinkingLevel: "off",
+      }),
+    });
+    const planned = {
+      id: "planned/model",
+      provider: "openrouter",
+      api: "openai-completions",
+      baseUrl: "https://openrouter.ai/api/v1",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128_000,
+      maxTokens: 4096,
+      name: "Planned",
+    } as unknown as AgentModel;
+    const result = await runtime.compactWithResult(largeTranscript(), 32_000, { force: true, model: planned, thinkingLevel: "off" });
+    expect(result.status).toBe("compacted");
+    expect(keys.length).toBeGreaterThan(0);
+    expect(new Set(keys)).toEqual(new Set(["or-key"]));
   });
 
   it("summarizes, carries dropped usage, appends the compaction, and returns the compacted transcript", async () => {
