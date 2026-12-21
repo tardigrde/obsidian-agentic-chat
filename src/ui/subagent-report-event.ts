@@ -98,12 +98,26 @@ export function renderSubagentReportEvent(
   const { preview, remaining } = reportPreview(report, body);
   const bodyEl = el.createDiv({ cls: "agentic-chat-subagent-event-body" });
   if (host.app && host.component) {
-    void renderAssistantMarkdown(bodyEl, host.app, host.component, preview, {
-      allowRemoteImages: host.isWebEnabled?.() === true,
-      onOpenExternalLink: (target) => void openRenderedExternalLink(host.app as App, target),
-    }).catch(() => {
+    const { app, component } = host;
+    // A folded block stays inert: its Markdown (and any remote image) renders on first open.
+    const render = () => {
+      el.removeEventListener("toggle", onToggle);
+      bodyEl.empty();
+      void renderAssistantMarkdown(bodyEl, app, component, preview, {
+        allowRemoteImages: host.isWebEnabled?.() === true,
+        onOpenExternalLink: (target) => void openRenderedExternalLink(app, target),
+      }).catch(() => {
+        bodyEl.setText(preview);
+      });
+    };
+    const onToggle = () => {
+      if (el.open) render();
+    };
+    if (el.open) render();
+    else {
       bodyEl.setText(preview);
-    });
+      el.addEventListener("toggle", onToggle);
+    }
   } else {
     bodyEl.addClass("markdown-rendered");
     bodyEl.setText(preview);

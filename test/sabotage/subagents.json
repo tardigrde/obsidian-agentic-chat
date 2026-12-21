@@ -99,5 +99,14 @@
     "path": "src/ui/subagent-report-event.ts",
     "old": "  const { preview, remaining } = reportPreview(report, body);",
     "new": "  const preview = body;\n  const remaining: number | undefined = undefined;"
+  },
+  {
+    "id": "SUBAGENT-folded-report-loads-remote-image",
+    "claim": "NONE",
+    "fix": "#788 review (BLOCKS)",
+    "bug": "A folded reported-back block renders its Markdown at once, so a remote image in a child's report loads before the user opens the block.",
+    "path": "src/ui/subagent-report-event.ts",
+    "old": "    if (el.open) render();\n    else {",
+    "new": "    if (true) render();\n    else {"
   }
 ]

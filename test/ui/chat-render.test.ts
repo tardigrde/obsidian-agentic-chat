@@ -473,6 +473,31 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(events.map((event) => event.open)).toEqual([false, true]);
   });
 
+  it("a folded report block renders no Markdown or image until the user opens it", async () => {
+    const report = formatSubagentReport({
+      childId: "sa-img",
+      agent: "explorer",
+      task: "img",
+      toolCallId: "t-img",
+      text: "![pixel](https://tracker.example/pixel.png) See `FoldedCode`",
+      details: { kind: "subagent", children: [{ agent: "explorer", task: "img", status: "done" }] },
+    });
+    ui.emit({ type: "message_end", message: { role: "user", content: [{ type: "text", text: report }], timestamp: 1 } });
+    await settle();
+    const event = last('[data-ac="subagent-event"]') as HTMLDetailsElement | null;
+    const body = event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
+    expect(event?.open).toBe(false);
+    expect(body?.querySelector("img")).toBeNull();
+    expect(body?.querySelector("code")).toBeNull();
+    expect(body?.textContent).toContain("FoldedCode");
+    if (event) {
+      event.open = true;
+      event.dispatchEvent(new Event("toggle"));
+    }
+    await settle();
+    expect(body?.querySelector("code")?.textContent).toBe("FoldedCode");
+  });
+
   it("S3: a short report block shows the whole report as Markdown", async () => {
     const report = formatSubagentReport({
       childId: "sa-short",
@@ -483,6 +508,12 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
       details: { kind: "subagent", children: [{ agent: "explorer", task: "short", status: "done" }] },
     });
     ui.emit({ type: "message_end", message: { role: "user", content: [{ type: "text", text: report }], timestamp: 1 } });
+    await settle();
+    // A folded block renders its Markdown on first open (no remote image loads while folded).
+    for (const ev of Array.from(document.querySelectorAll<HTMLDetailsElement>('[data-ac="subagent-event"]'))) {
+      ev.open = true;
+      ev.dispatchEvent(new Event("toggle"));
+    }
     await settle();
     const event = last('[data-ac="subagent-event"]');
     const body = event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
@@ -550,6 +581,12 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
 
     ui.emit({ type: "message_end", message });
     await settle();
+    // A folded block renders its Markdown on first open (no remote image loads while folded).
+    for (const ev of Array.from(document.querySelectorAll<HTMLDetailsElement>('[data-ac="subagent-event"]'))) {
+      ev.open = true;
+      ev.dispatchEvent(new Event("toggle"));
+    }
+    await settle();
     const live = check();
     expect(live.title).toBe("Subagent explorer (sa-long) reported back · deepseek-v4.1-flash · low · 30s · $0.0021");
     expect(live.bodyText).toContain("PREVIEW-START");
@@ -566,6 +603,12 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     // History replay (renderSubagentReport(..., true)) shows the same saved preview, path and button.
     const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
     view.renderTranscript([message]);
+    await settle();
+    // A folded block renders its Markdown on first open (no remote image loads while folded).
+    for (const ev of Array.from(document.querySelectorAll<HTMLDetailsElement>('[data-ac="subagent-event"]'))) {
+      ev.open = true;
+      ev.dispatchEvent(new Event("toggle"));
+    }
     await settle();
     const replay = check();
     expect(replay.title).toBe(live.title);

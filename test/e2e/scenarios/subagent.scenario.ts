@@ -320,6 +320,8 @@ export const fullReportOpens: Scenario = {
     await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report-link"]')?.click());
     await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-report-path"]');
     await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-open-report"]');
+    // The block renders its Markdown on first open.
+    await browser.waitUntil(async () => await browser.execute(() => !!document.querySelector('[data-ac="subagent-event"] .agentic-chat-subagent-event-body code')), { timeout: 5_000, timeoutMsg: "the opened block did not render its Markdown" });
     const block = await browser.execute(() => {
       const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
       const body = event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
