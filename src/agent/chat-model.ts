@@ -41,12 +41,10 @@ export function resolveChatModel(
     return { provider: settings.provider, modelId: activeModelId(settings), thinkingLevel };
   }
   if (!isProviderReady(settings, model.provider) || !model.modelId.trim()) {
-    return {
-      provider: settings.provider,
-      modelId: activeModelId(settings),
-      thinkingLevel,
-      fallback: { provider: model.provider, modelId: model.modelId },
-    };
+    const modelId = activeModelId(settings);
+    // The stored model is the default itself: nothing is replaced, so no notice.
+    if (model.provider === settings.provider && model.modelId === modelId) return { provider: settings.provider, modelId, thinkingLevel };
+    return { provider: settings.provider, modelId, thinkingLevel, fallback: { provider: model.provider, modelId: model.modelId } };
   }
   return { provider: model.provider, modelId: model.modelId, thinkingLevel };
 }
