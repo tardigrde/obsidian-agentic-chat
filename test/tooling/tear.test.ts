@@ -11,7 +11,17 @@ const workflow = (name: string) => loadYaml(readFileSync(`.github/workflows/${na
 describe("tear runner", () => {
   it("runs every committed model, or only those named", () => {
     const files = readdirSync(TEAR_DIR);
-    expect(selectModels(files)).toEqual(["approval.tear.ts", "oauth-callback.tear.ts", "rewind.tear.ts", "session-concurrent.tear.ts", "session.tear.ts", "settings-store.tear.ts", "steering.tear.ts"]);
+    expect(selectModels(files)).toEqual([
+      "approval.tear.ts",
+      "oauth-callback.tear.ts",
+      "report-delivery.tear.ts",
+      "rewind.tear.ts",
+      "session-concurrent.tear.ts",
+      "session.tear.ts",
+      "settings-store.tear.ts",
+      "steering.tear.ts",
+      "usage-rewind.tear.ts",
+    ]);
     expect(selectModels(files, ["steering"])).toEqual(["steering.tear.ts"]);
     expect(runsFor("session.tear.ts")).toBe(200);
   });

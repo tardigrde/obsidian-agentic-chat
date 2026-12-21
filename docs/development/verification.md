@@ -118,7 +118,7 @@ of env names ending in `_KEY`, `_TOKEN`, `_SECRET`, or `_PASSWORD` (8+
 characters), and known key shapes (`sk-or-…`, `oc_sk_…`, `ghp_…`, `github_pat_…`,
 `sk-…`). `scripts/redact-log.mjs` is the one implementation.
 
-`npm run check:secrets` scans tracked files and `logs/`, and prints a path and a
+`npm run check:secrets` scans tracked files and `logs/` (a folder under `logs/` that holds an empty `.secret-scan-skip` file is skipped: use it for third-party clones kept for research), and prints a path and a
 count, never a value. `--fix` redacts log files in place, never a tracked file.
 `--all-worktrees` scans every worktree's `logs/`; `npm run hooks:install` adds it
 as a pre-push hook. The sinks and scanner are guards, not a security boundary.

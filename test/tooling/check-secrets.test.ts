@@ -53,6 +53,21 @@ describe("check-secrets", () => {
     expect(result.output).not.toContain(LEAK_KEY);
   });
 
+  it("does not scan a logs folder that holds the skip marker, but still scans its sibling", () => {
+    const root = makeRepo();
+    const clone = path.join(root, "logs", "research", "clone");
+    mkdirSync(path.join(clone, "tests"), { recursive: true });
+    writeFileSync(path.join(clone, "tests", "fixture.ts"), `const key = "${LEAK_KEY}";\n`);
+    writeFileSync(path.join(root, "logs", "research", ".secret-scan-skip"), "");
+    expect(run(SCRIPT, root).status).toBe(0);
+
+    leakyLog(root);
+    const result = run(SCRIPT, root);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toMatch(/^LEAK logs\/run\.log \(1\)$/m);
+    expect(result.stdout).not.toContain("research");
+  });
+
   it("passes on a clean repo", () => {
     const root = makeRepo();
     writeFileSync(path.join(root, "README.md"), "nothing to see here\n");
