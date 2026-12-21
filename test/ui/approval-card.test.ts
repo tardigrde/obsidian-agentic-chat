@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ToolApprovalRequest } from "../../src/agent/tool-call-controller";
 import { STOPPED_APPROVAL_REASON } from "../../src/agent/tool-call-controller";
 import { ApprovalCard } from "../../src/ui/approval-card";
+import { sectionAbove } from "../../src/vault/diff";
 import { fakeApp, seedFile, settle, type FakeApp } from "./support/mount-chat-view";
 
 /** What the inline approval card shows and how each control settles the decision. */
@@ -346,5 +347,26 @@ describe("ApprovalCard decisions", () => {
     expect(denied.phase).toBe("deny-armed");
     dispatch(reason, { key: "Enter" });
     await expect(denied.choice).resolves.toEqual({ approved: false, remember: false, reason: "why" });
+  });
+});
+
+describe("the section hint above a change", () => {
+  it("reads the heading text as before: closing hashes, tabs, and inner hashes", () => {
+    const cases: Array<[string, string | undefined]> = [
+      ["## Next steps\nTBD", "Next steps"],
+      ["## Title ##\nTBD", "Title"],
+      ["#\tTabbed  \nTBD", "Tabbed"],
+      ["### C# notes\nTBD", "C# notes"],
+      ["####### seven\nTBD", undefined],
+      ["#nospace\nTBD", undefined],
+    ];
+    for (const [content, heading] of cases) expect(sectionAbove(content, "TBD"), content).toBe(heading);
+  });
+
+  it("stays fast on a long heading line, so opening the card never freezes the app", () => {
+    const content = `# a${" ".repeat(3_000)}b\nTBD`;
+    const start = performance.now();
+    expect(sectionAbove(content, "TBD")).toBe(`a${" ".repeat(3_000)}b`.slice(0, 39) + "…");
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });

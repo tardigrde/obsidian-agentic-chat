@@ -148,3 +148,31 @@ export function compactDiffLines(lines: DiffLine[], options: CompactDiffOptions 
     hiddenAfter: total - end,
   };
 }
+
+/**
+ * The nearest Markdown heading above the first changed text, or undefined.
+ * Code fences are not parsed: a `#` line inside a fence can be taken as a
+ * heading, which only affects this one-line hint.
+ */
+export function sectionAbove(content: string, changedText: string | undefined): string | undefined {
+  if (!changedText) return undefined;
+  const at = content.indexOf(changedText);
+  if (at < 0) return undefined;
+  const lines = content.slice(0, at).split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const heading = headingText(lines[i]);
+    if (heading) return heading.length > 40 ? `${heading.slice(0, 39)}…` : heading;
+  }
+  return undefined;
+}
+
+/** The text of an ATX heading line, without closing hashes. A scan, not a backtracking regex: a long line stays linear. */
+function headingText(line: string): string | undefined {
+  const level = /^#{1,6}/.exec(line)?.[0].length ?? 0;
+  if (level === 0 || !/\s/.test(line.charAt(level))) return undefined;
+  let end = line.length;
+  while (end > level && /\s/.test(line.charAt(end - 1))) end -= 1;
+  while (end > level && line.charAt(end - 1) === "#") end -= 1;
+  while (end > level && /\s/.test(line.charAt(end - 1))) end -= 1;
+  return line.slice(level, end).trimStart() || undefined;
+}
