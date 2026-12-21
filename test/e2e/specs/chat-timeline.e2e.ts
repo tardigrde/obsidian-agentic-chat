@@ -229,6 +229,7 @@ describe("chat timeline U4-A", function () {
     await releaseScriptedTurns();
     await waitForTranscript("SUB-END the explorer found two gaps.");
     await waitForIdle();
+    await openLastActivity();
     const done = await browser.execute(() => {
       const row = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
       row?.querySelector<HTMLElement>(".agentic-chat-step-head")?.click();
@@ -236,11 +237,26 @@ describe("chat timeline U4-A", function () {
         running: row?.classList.contains("is-child-running") ?? true,
         status: row?.querySelector(".agentic-chat-subagent-status")?.textContent,
         report: row?.innerText.includes("CHILD-REPORT") ?? false,
+        meta: row?.querySelector<HTMLElement>(".agentic-chat-subagent-meta")?.textContent ?? "",
+        reportLink: row?.querySelector<HTMLElement>('[data-ac="subagent-report-link"]')?.textContent ?? "",
+        oldReport: row?.querySelector(".agentic-chat-subagent-report") !== null,
         stop: !!row?.querySelector('[data-ac="subagent-stop"]'),
         event: document.querySelector('[data-ac="subagent-event"] summary')?.textContent,
       };
     });
-    expect(done).toEqual({ running: false, status: "done", report: true, stop: false, event: "Subagent explorer (sa-1) reported back" });
+    expect(done).toEqual({
+      running: false,
+      status: "done",
+      report: false,
+      meta: "deepseek-v4.1-flash · default",
+      reportLink: "Report ↓",
+      oldReport: false,
+      stop: false,
+      event: "Subagent explorer (sa-1) reported back · deepseek-v4.1-flash · default",
+    });
+    await expectUserSees('[data-ac="subagent-report-link"]');
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report-link"]')?.click());
+    await expectUserSees('[data-ac="subagent-event"] .agentic-chat-subagent-event-body');
     await browser.saveScreenshot(`${SHOTS}/u5-subagent-background.png`);
   });
 
@@ -313,10 +329,15 @@ describe("chat timeline U4-A", function () {
     const after = await browser.execute(() => {
       const row = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
       row?.querySelector<HTMLElement>(".agentic-chat-step-head")?.click();
-      return { status: row?.querySelector(".agentic-chat-subagent-status")?.textContent, text: row?.innerText ?? "" };
+      return {
+        status: row?.querySelector(".agentic-chat-subagent-status")?.textContent,
+        text: row?.innerText ?? "",
+        reportLink: row?.querySelector<HTMLElement>('[data-ac="subagent-report-link"]')?.textContent ?? "",
+      };
     });
     // Without the session record the reloaded row guessed "the chat was reloaded"; the user stopped it.
     expect(after.status).toBe("stopped");
+    expect(after.reportLink).toBe("Report ↓");
     expect(after.text).toContain("Stopped by user");
     expect(after.text).not.toContain("the chat was reloaded");
   });

@@ -1,4 +1,4 @@
-import { type App, Modal } from "obsidian";
+import { type App, Modal, setIcon } from "obsidian";
 import { acHook } from "./test-hooks";
 
 /** The "Open full report" button the subagent row and its reported-back block share (#783). */
@@ -9,9 +9,12 @@ export function createOpenReportButton(
   onOpenReport: (artifactId: string, title: string) => void,
 ): HTMLButtonElement {
   const open = acHook(
-    parent.createEl("button", { cls: "agentic-chat-subagent-open-report", text: "Open full report", attr: { type: "button" } }),
+    parent.createEl("button", { cls: "agentic-chat-subagent-open-report", attr: { type: "button" } }),
     "subagent-open-report",
   );
+  const icon = open.createSpan({ cls: "agentic-chat-subagent-open-report-icon", attr: { "aria-hidden": "true" } });
+  setIcon(icon, "file-text");
+  open.createSpan({ cls: "agentic-chat-subagent-open-report-label", text: "Open full report" });
   open.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();

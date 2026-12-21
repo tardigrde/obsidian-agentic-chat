@@ -1,5 +1,5 @@
 import { noteDisplayPath } from "./activity-summary";
-import { type App, loadMermaid, setIcon, TFile } from "obsidian";
+import { type App, type Component, loadMermaid, MarkdownRenderer, setIcon, TFile } from "obsidian";
 import { openSystemUrl } from "../platform/system-browser";
 import type { AskUserDetails } from "../tools/ask-user-tool";
 import { errorMessage } from "../utils/errors";
@@ -176,6 +176,30 @@ export function sanitizeRemoteImages(markdown: string): string {
 /** Rewrite vault-local image references in assistant markdown to resource URLs. */
 export function rewriteAssistantMarkdownImages(app: App, markdown: string, sourcePath: string): string {
   return rewriteMarkdownImages(markdown, (target) => resolveVaultImageResource(app, target, sourcePath));
+}
+
+/**
+ * Render assistant-style Markdown into `parent`: the same path the transcript's
+ * assistant bubbles use (safe remote images, vault images, callouts, links,
+ * mermaid). Shared by assistant text and the subagent report block (S3).
+ */
+export async function renderAssistantMarkdown(
+  parent: HTMLElement,
+  app: App,
+  component: Component,
+  markdown: string,
+  options: { allowRemoteImages?: boolean; onOpenExternalLink?: (target: string) => void } = {},
+): Promise<void> {
+  const allowRemoteImages = options.allowRemoteImages === true;
+  const sourcePath = assistantImageSourcePath(app);
+  const safeMarkdown = allowRemoteImages ? markdown : sanitizeRemoteImages(markdown);
+  const rewritten = rewriteAssistantMarkdownImages(app, safeMarkdown, sourcePath);
+  parent.addClass("markdown-rendered");
+  await MarkdownRenderer.render(app, rewritten, parent, sourcePath, component);
+  fixupRenderedAssistantImages(parent, app, sourcePath, allowRemoteImages);
+  enhanceCallouts(parent);
+  installRenderedLinkHandlers(parent, app, options.onOpenExternalLink);
+  await renderMermaidBlocks(parent);
 }
 
 /**

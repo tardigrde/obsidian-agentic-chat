@@ -16,6 +16,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SUB-8 | A note on the ignore list is never sent, even when you attach it. | agreed 2026-12-04 | `test/unit/vault-tools/attachments.test.ts#never inlines content for a restricted (ignore-listed) path`, `test/unit/agent/context-builder.test.ts#never names an ignored active note, and withholds an ignored attachment's contents` |
 | SUB-9 | An answer lists the notes it read or you attached as clickable chips, with duplicates removed and at most eight. | agreed 2026-12-14 | `test/ui/chat-display-fixes.test.ts#keeps its Attached label, and the attached notes are sources of the answer`, `test/ui/chat-render.test.ts#renders deduped chips only for read-style tools and opens the note on click`, `test/ui/chat-render.test.ts#caps the chip row at 8 with a +N overflow counter` |
 | SUB-10 | The activity headline follows a background subagent: it says it is running until it ends, then is green, or says that it was stopped or failed. | agreed 2026-12-14 | `test/ui/chat-render.test.ts#SUB-10: the headline says how the child ended: green, stopped, or failed`, `test/e2e/specs/chat-timeline.e2e.ts#U5 #1-#3: a subagent runs in the background; the turn ends, the row keeps running, the report starts a turn` |
+| SUB-11 | The main agent can set a subagent's model and effort per call, only from the chat's own provider; without them the child uses the chat's model and effort. | agreed 2026-12-21 | `test/unit/agent/subagent-runtime.test.ts#starts a child with the requested model and effort from the chat's provider, and saves them on the run` |
 
 ## Sub-features
 
@@ -24,8 +25,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - The built-in Explorer role does read-only vault inspection.
 - The subagent pool runs 10 children in flight. The rest queue; the limit is fixed.
 - `action: "continue"` sends a follow-up to a kept child (the last 10 per tab).
-- Live child status tree, per-child Stop, and a settled summary with time, tokens,
-  and cost.
+- Live child status tree: one row per child with time, cost, its model and effort,
+  tool lines only, per-child Stop, and a Report ↓ link to its reported-back block.
 - `/agent` picker and `/agent <name> <task>`.
 - No turn cap and no timeout; the spend cap counts each child model call.
 - Replay of done, stopped, and failed dispatches from persisted details.
@@ -83,7 +84,7 @@ await $(".agentic-chat-action-list").waitForExist();
 | The spend cap stops a running subagent | `src/agent/agent-service.ts#enforceSpendCap` | `test/ui/no-turn-cap.test.ts#the spend cap stops a running subagent mid-run, not only after the dispatch returns (U4 #9)` | `partial` |
 | A stopped child keeps its spend in the conversation total and its stop reason on its row after a reload (#578 SC-4) | `src/agent/agent-problems.ts#recordStoppedChild` | `test/unit/agent/agent-service-stopped-child.test.ts#keeps its spend in the conversation total after a reload`, `test/e2e/specs/chat-timeline.e2e.ts#a subagent the user stopped still reads` | `covered` |
 | Continue a kept child (`action: "continue"`) | `src/tools/subagent-tool.ts#SubagentRegistry` | `test/unit/agent/subagents.test.ts#continues a finished child by id with its context intact ({action: "continue"})` (unit only) | `partial` |
-| A long subagent report is kept in full as an artifact; the row and the reported-back block show its vault-relative path and Open full report button, live and after a redraw (U5 #13, #783) | `src/tools/subagent-tool.ts#keepFullReport`; `src/ui/subagent-report-event.ts#renderSubagentReportEvent` | `test/unit/agent/subagents.test.ts#U3 #11: keeps the full oversized report as an artifact; the model gets a pointer, the row an Open link id`; `test/e2e/scenarios/subagent.scenario.ts#SUB-full-report-opens` (phone and redraw) | `covered` |
+| A long subagent report is kept in full as an artifact; the reported-back block shows the start of the report as Markdown, its vault-relative path and the Open full report button, and the row links to it with Report ↓, live and after a redraw (U5 #13, #783, 1.5.0-rc.2 S2/S3) | `src/tools/subagent-tool.ts#keepFullReport`; `src/ui/subagent-report-event.ts#renderSubagentReportEvent` | `test/unit/agent/subagents.test.ts#U3 #11: keeps the full oversized report as an artifact; the model gets a pointer, the row an Open link id`; `test/e2e/scenarios/subagent.scenario.ts#SUB-full-report-opens` (phone and redraw) | `covered` |
 | Parallel-subagent settings rows removed; the limit is fixed | `src/settings-tabs.ts#SETTINGS_SECTION_IDS` | `test/e2e/specs/settings-ui.e2e.ts#removes the turn, subagent, sampling, and prompt rows` | `covered` |
 | Attachment budget: inline or path reference | `src/ui/attachments.ts#buildAttachmentSection` | `test/unit/vault-tools/attachments.test.ts#switches to a path-only reference when over the budget (no body inlined)` (unit only) | `partial` |
 | Ignore-list withholding | `src/ui/attachments.ts#buildAttachmentSection` | `test/unit/vault-tools/attachments.test.ts#never inlines content for a restricted (ignore-listed) path` (unit only) | `partial` |

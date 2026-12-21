@@ -67,6 +67,8 @@ export const PROBE_TIMEOUT_MS = 3000;
 let env: CapabilityProbeEnv | null = null;
 const entries = new Map<string, Entry>();
 const inFlight = new Map<string, Promise<void>>();
+/** The last `/models` id list each gateway served, for local model-id validation (S6). */
+const gatewayModelLists = new Map<string, { fetchedAt: number; ids: Set<string>; env: number }>();
 const listeners = new Set<() => void>();
 /** Request fields a provider rejected for a model (memory only). */
 const rejected = new Map<string, Set<string>>();
@@ -119,6 +121,52 @@ function isExpired(entry: Entry): boolean {
 function cacheKey(provider: string, baseUrl: string, modelId: string): string {
   // Never persist URL credentials in the capability cache key.
   return `${provider}|${trimTrailingChar(splitUrlUserinfo(baseUrl).url, "/")}|${modelId}`;
+}
+
+function listKey(provider: string, baseUrl: string): string {
+  return `${provider}|${trimTrailingChar(splitUrlUserinfo(baseUrl).url, "/")}`;
+}
+
+/**
+ * Whether the locally cached gateway model list includes `modelId`; undefined
+ * when no list is cached (or it is stale), so callers cannot reject an id the
+ * gateway may still serve.
+ */
+export function gatewayModelListed(provider: ProbedProvider, baseUrl: string, modelId: string): boolean | undefined {
+  if (provider === "ollama") return undefined;
+  const entry = gatewayModelLists.get(listKey(provider, baseUrl));
+  if (!entry || entry.env !== environmentHash(provider)) return undefined;
+  if (Date.now() - entry.fetchedAt > HIT_TTL_MS) return undefined;
+  return entry.ids.has(modelId);
+}
+
+function modelIdsFromList(payload: unknown): string[] | undefined {
+  if (!isRecord(payload)) return undefined;
+  let rows: unknown[];
+  if (Array.isArray(payload.data)) rows = payload.data;
+  else if (Array.isArray(payload.models)) rows = payload.models;
+  else return undefined;
+  const ids: string[] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    if (typeof row.id === "string") {
+      ids.push(row.id);
+    } else if (typeof row.key === "string") {
+      ids.push(row.key);
+    }
+  }
+  return ids;
+}
+
+function recordModelList(provider: ProbedProvider, baseUrl: string, payload: unknown): void {
+  const ids = modelIdsFromList(payload);
+  if (!ids || ids.length === 0) return;
+  // One probe reads two list endpoints: keep the union, so the second never hides the first.
+  const key = listKey(provider, baseUrl);
+  const envHash = environmentHash(provider);
+  const known = gatewayModelLists.get(key);
+  const fresh = known && known.env === envHash && Date.now() - known.fetchedAt <= HIT_TTL_MS;
+  gatewayModelLists.set(key, { fetchedAt: Date.now(), ids: new Set([...(fresh ? known.ids : []), ...ids]), env: envHash });
 }
 
 function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: string): void {
@@ -189,6 +237,8 @@ async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvid
     getJson(joinUrlPath(root, "/api/v1/models")),
     getJson(joinUrlPath(root, "/props")),
   ]);
+  recordModelList(provider, base, list);
+  recordModelList(provider, base, lmStudio);
   return [
     { source: "LiteLLM /model_group/info", answer: parseLiteLLMModelGroup(group, modelId) },
     { source: "gateway /models", answer: parseModelList(list, modelId) },
@@ -362,6 +412,7 @@ export function resetCapabilityStoreForTests(): void {
   env = null;
   loaded = null;
   entries.clear();
+  gatewayModelLists.clear();
   writeQueue = Promise.resolve();
   inFlight.clear();
   listeners.clear();

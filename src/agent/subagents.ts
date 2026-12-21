@@ -11,8 +11,6 @@ export interface Subagent {
   description: string;
   /** System prompt for the child agent. Replaces the base prompt. */
   systemPrompt: string;
-  /** Optional model id override; falls back to the parent's active model. */
-  model?: string;
   /**
    * Tool names the child may call. Empty means "all read-only vault tools".
    * Advisory – parent approval gates still apply.

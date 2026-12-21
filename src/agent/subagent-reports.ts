@@ -31,6 +31,9 @@ export interface ParsedSubagentReport {
   /** For the row after a reload: run time, cost, and the full-report artifact. */
   durationMs?: number;
   costUsd?: number;
+  /** Resolved model id and effort the child ran on (S5). */
+  model?: string;
+  effort?: string;
   /** Vault files the child read (U5 #14). */
   sources?: string[];
   /** The child's stored timeline (U5 #12). */
@@ -57,6 +60,8 @@ export function formatSubagentReport(report: SubagentReport): string {
       : "",
     child?.artifactId ? ` artifact="${attr(child.artifactId)}"` : "",
     child?.timelineArtifactId ? ` timeline="artifact:${attr(child.timelineArtifactId)}"` : "",
+    child?.model ? ` model="${attr(child.model)}"` : "",
+    child?.effort ? ` effort="${attr(child.effort)}"` : "",
     // A number cannot carry text: the parser takes the trailer only when its count matches.
     child?.sources?.length ? ` nsrc="${child.sources.length}"` : "",
     // The row summary can be the child's own words, so the header only says that one follows.
@@ -125,12 +130,16 @@ export function parseSubagentReport(text: string): ParsedSubagentReport | null {
   const rest = splitSources(text.slice(match[0].length, text.length - CLOSING.length), count("nsrc"));
   const { sources } = rest;
   const { body, summary } = splitSummary(rest.body, attrs.get("sum") === "1");
+  const model = attrs.get("model")?.trim();
+  const effort = attrs.get("effort")?.trim();
   return {
     childId: id,
     agent,
     status: status as SubagentChildStatus["status"],
     toolCallId: call,
     body,
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
     ...(attrs.has("ms") && Number.isFinite(ms) ? { durationMs: ms } : {}),
     ...(attrs.has("cost") && Number.isFinite(cost) ? { costUsd: cost } : {}),
     ...(attrs.has("tokens")
@@ -453,6 +462,8 @@ export function reportChildDetails(report: ParsedSubagentReport, summary: string
         status: report.status,
         childId: report.childId,
         summary: report.summary || summary,
+        ...(report.model ? { model: report.model } : {}),
+        ...(report.effort ? { effort: report.effort } : {}),
         ...(report.durationMs !== undefined ? { durationMs: report.durationMs } : {}),
         ...(report.usage
           ? { usage: report.usage }

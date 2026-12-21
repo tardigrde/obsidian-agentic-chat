@@ -57,6 +57,11 @@ export function pricingCatalogVersion(): object | null {
   return memoryCache;
 }
 
+/** Whether a non-empty model catalog is loaded locally, so an unknown id can be rejected. */
+export function modelCatalogLoaded(): boolean {
+  return !!memoryCache && Object.keys(memoryCache.models).length > 0;
+}
+
 /** What `/doctor` reports about the model catalog. */
 export interface ModelCatalogStatus {
   /** When the catalog in memory was fetched; 0 when there is none. */

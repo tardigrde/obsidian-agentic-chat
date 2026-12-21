@@ -271,3 +271,26 @@ export function formatShortElapsed(ms: number): string {
   if (seconds < 60) return `${seconds}s`;
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
+
+/** A child row's second line: short model name and effort, or "" for old data without them (S5). */
+export function subagentModelLine(model?: string, effort?: string): string {
+  const parts: string[] = [];
+  if (model?.trim()) parts.push(shortModelLabel(model));
+  if (effort?.trim()) parts.push(effort.trim());
+  return parts.join(" · ");
+}
+
+/** The reported-back title suffix: model · effort · time · cost (S5). */
+export function subagentRunMeta(input: {
+  model?: string;
+  effort?: string;
+  durationMs?: number;
+  costUsd?: number;
+}): string {
+  const parts: string[] = [];
+  const modelLine = subagentModelLine(input.model, input.effort);
+  if (modelLine) parts.push(modelLine);
+  if (input.durationMs !== undefined && input.durationMs >= 1000) parts.push(formatShortElapsed(input.durationMs));
+  if (input.costUsd !== undefined && input.costUsd > 0) parts.push(formatCost(input.costUsd));
+  return parts.join(" · ");
+}

@@ -27,5 +27,20 @@ describe("small-screen rules in styles.css", () => {
     const block = rule(".agentic-chat-subagent-event pre");
     expect(block).toContain("white-space: pre-wrap");
     expect(block).toContain("overflow-wrap: anywhere");
+    const body = rule(".agentic-chat-subagent-event-body");
+    expect(body).toContain("overflow-wrap: anywhere");
+  });
+
+  it("styles Open full report like the chat chips, with a small icon on the path line (S4)", () => {
+    const button = rule(".agentic-chat-subagent-open-report");
+    expect(button).toContain("display: inline-flex");
+    expect(button).toContain("border: var(--ac-line) solid var(--ac-border)");
+    expect(button).toContain("color: var(--ac-text-muted)");
+    const hover = rule(".agentic-chat-subagent-open-report:hover");
+    expect(hover).toContain("color: var(--ac-text)");
+    const footer = rule(".agentic-chat-subagent-report-footer");
+    expect(footer).toContain("display: flex");
+    const icon = rule(".agentic-chat-subagent-open-report-icon svg");
+    expect(icon).toContain("width: var(--ac-icon-xs)");
   });
 });

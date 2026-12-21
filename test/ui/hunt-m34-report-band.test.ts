@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatSubagentReport } from "../../src/agent/subagent-reports";
 import { mountChatView, settle, type MountedChatView } from "./support/mount-chat-view";
 
 let ui: MountedChatView;
@@ -26,12 +27,31 @@ describe("A07-M34: a 4001-8000 char report cut in the row must still be openable
       isError: false,
     });
     ui.emit({ type: "message_end", message: { role: "assistant", content: [] } });
+    ui.emit({
+      type: "message_end",
+      message: {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: formatSubagentReport({
+              childId: "sa-1",
+              agent: "explorer",
+              task: "map",
+              toolCallId: "t-band",
+              text: summary,
+              details: { kind: "subagent", children: [{ agent: "explorer", task: "map", status: "done", childId: "sa-1", summary }] },
+            }),
+          },
+        ],
+      },
+    });
     ui.emit({ type: "agent_end" });
     await settle();
 
     const row = Array.from(ui.root.querySelectorAll('[data-ac="step"]')).at(-1) as HTMLElement;
-    const openable =
-      (row.textContent ?? "").includes("TAILMARKER") || row.querySelector('[data-ac="subagent-open-report"]') !== null;
-    expect(openable).toBe(true);
+    const block = ui.root.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+    expect(row.textContent ?? "").not.toContain("TAILMARKER");
+    expect(block?.textContent ?? "").toContain("TAILMARKER");
   });
 });

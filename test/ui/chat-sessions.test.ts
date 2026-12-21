@@ -51,7 +51,10 @@ describe("chat sessions", () => {
     await (ui.view as unknown as { loadSession: (path: string) => Promise<void> }).loadSession(path);
     await settle();
     expect(ui.$(".agentic-chat-user")?.textContent).toContain("hello");
-    expect(ui.$(".agentic-chat-subagent-log")?.textContent).toContain("file summary");
+    // S1/S2: the row shows tool lines only, not the report text; the report lives in its block.
+    expect(ui.$(".agentic-chat-subagent-log")?.textContent).not.toContain("file summary");
+    expect(ui.$(".agentic-chat-subagent-report")).toBeNull();
+    expect(ui.$('[data-ac="subagent-report-link"]')?.textContent).toBe("Report ↓");
     // A replayed turn's activity line starts collapsed.
     expect(ui.$('[data-ac="activity-head"]')?.getAttribute("aria-expanded")).toBe("false");
     expect(ui.$$(".agentic-chat-subagent-stop")).toHaveLength(0);

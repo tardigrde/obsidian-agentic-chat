@@ -290,22 +290,34 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(text(row)).not.toContain("Started subagent");
   });
 
-  it("settles the row from a live update after the turn: icon, label, time, cost, report, no Stop", () => {
+  it("settles the row from a live update after the turn: icon, label, time, cost, model/effort, Report ↓, no Stop", () => {
     dispatch({ id: "t-live", contentText: "started", isError: false, children: [running] });
     childUpdate("t-live", {
       ...running,
       status: "done",
+      model: "deepseek/deepseek-v4.1-flash",
+      effort: "low",
       summary: "found 3 notes",
       durationMs: 125_000,
       usage: { input: 4_000, output: 800, totalTokens: 4_800, costUsd: 0.012 },
+      transcript: [
+        { type: "text", text: "streamed child text" },
+        { type: "tool", name: "read", status: "start", args: { path: "Inbox/A.md" } },
+        { type: "tool", name: "read", status: "end" },
+      ],
     });
     const row = last('[data-ac="step"]');
     expect(cls(row)).not.toContain("is-child-running");
     expect(row?.querySelector(".agentic-chat-status-icon svg")?.getAttribute("class")).toContain("check-circle-2");
     expect(text(row?.querySelector(".agentic-chat-subagent-status"))).toBe("done");
     expect(text(row?.querySelector(".agentic-chat-step-time"))).toBe("2m 5s · $0.01");
+    expect(text(row?.querySelector(".agentic-chat-subagent-meta"))).toBe("deepseek-v4.1-flash · low");
+    expect(text(row)).not.toContain("streamed child text");
+    expect(text(row)).not.toContain("found 3 notes");
+    expect(text(row?.querySelector(".agentic-chat-subagent-log"))).toContain("Inbox/A.md");
     expect(lastAll('[data-ac="subagent-stop"]')).toHaveLength(0);
-    expect(text(last('[data-ac="subagent-report"]'))).toContain("found 3 notes");
+    expect(lastAll(".agentic-chat-subagent-report")).toHaveLength(0);
+    expect(text(last('[data-ac="subagent-report-link"]'))).toBe("Report ↓");
   });
 
   it("keeps Stop when the dispatch result lands after a live update", () => {
@@ -345,10 +357,12 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(row?.querySelector(".agentic-chat-status-icon svg")?.getAttribute("class")).toContain("alert-circle");
   });
 
-  it("U5 #13: a long report has an Open full report button", () => {
+  it("U5 #13: a long report has a Report ↓ link in the row, not its own Report section", () => {
     dispatch({ id: "t-long", contentText: "started", isError: false, children: [running] });
     childUpdate("t-long", { ...running, status: "done", summary: "head of the report…", artifactId: "art-7" });
-    expect(lastAll('[data-ac="subagent-open-report"]')).toHaveLength(1);
+    expect(lastAll(".agentic-chat-subagent-report")).toHaveLength(0);
+    expect(lastAll('[data-ac="subagent-open-report"]')).toHaveLength(0);
+    expect(text(last('[data-ac="subagent-report-link"]'))).toBe("Report ↓");
   });
 
   it("U5 #14: cites the notes the child read under the answer of the turn its report lands in", async () => {
@@ -403,7 +417,7 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(lastAll('[data-ac="subagent-stop"]')).toHaveLength(0);
   });
 
-  it("renders a report message as an event, not as the user's bubble", () => {
+  it("renders a report message as an event, not as the user's bubble", async () => {
     const users = ui.$$(".agentic-chat-user").length;
     ui.emit({
       type: "message_end",
@@ -417,9 +431,165 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
         ],
       },
     });
+    await settle();
     expect(ui.$$(".agentic-chat-user")).toHaveLength(users);
     expect(text(last('[data-ac="subagent-event"] summary'))).toBe("Subagent explorer (sa-1) reported back");
-    expect(text(last('[data-ac="subagent-event"] pre'))).toContain("found 3 notes");
+    expect(text(last(".agentic-chat-subagent-event-body"))).toContain("found 3 notes");
+  });
+
+  it("S1/S2: the row shows tool lines only and Report ↓ opens the matching reported-back block", async () => {
+    dispatch({ id: "t-link", contentText: "started", isError: false, children: [running] });
+    childUpdate("t-link", {
+      ...running,
+      childId: "sa-2",
+      status: "done",
+      model: "vendor/model-x",
+      effort: "low",
+      summary: "ROW-REPORT-TEXT",
+      transcript: [
+        { type: "text", text: "ROW-STREAM-TEXT" },
+        { type: "tool", name: "read", status: "start", args: { path: "Inbox/A.md" } },
+        { type: "tool", name: "read", status: "end" },
+      ],
+    });
+    const row = last('[data-ac="step"].is-subagent');
+    expect(text(row)).not.toContain("ROW-REPORT-TEXT");
+    expect(text(row)).not.toContain("ROW-STREAM-TEXT");
+    expect(text(row?.querySelector(".agentic-chat-subagent-log"))).toContain("Inbox/A.md");
+    expect(row?.querySelector(".agentic-chat-subagent-report")).toBeNull();
+
+    // No matching block yet: clicking Report ↓ does nothing harmful.
+    const link = last<HTMLButtonElement>('[data-ac="subagent-report-link"]');
+    expect(() => link?.click()).not.toThrow();
+
+    // Two report blocks: the link opens the one for its child id.
+    ui.emit({ type: "message_end", message: storedReportMessage("sa-1", "art-1", 1, "first report") });
+    ui.emit({ type: "message_end", message: storedReportMessage("sa-2", "art-2", 2, "second report") });
+    await settle();
+    const events = ui.$$<HTMLDetailsElement>('[data-ac="subagent-event"]');
+    expect(events).toHaveLength(2);
+    expect(events.map((event) => event.open)).toEqual([false, false]);
+    link?.click();
+    expect(events.map((event) => event.open)).toEqual([false, true]);
+  });
+
+  it("S3: a short report block shows the whole report as Markdown", async () => {
+    const report = formatSubagentReport({
+      childId: "sa-short",
+      agent: "explorer",
+      task: "short",
+      toolCallId: "t-short",
+      text: "## Start\n\nSee `CodeNote` and the end TAIL-42",
+      details: { kind: "subagent", children: [{ agent: "explorer", task: "short", status: "done" }] },
+    });
+    ui.emit({ type: "message_end", message: { role: "user", content: [{ type: "text", text: report }], timestamp: 1 } });
+    await settle();
+    const event = last('[data-ac="subagent-event"]');
+    const body = event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
+    expect(body?.classList.contains("markdown-rendered")).toBe(true);
+    expect(body?.textContent).toContain("Start");
+    expect(body?.textContent).toContain("TAIL-42");
+    expect(body?.querySelector("code")?.textContent).toBe("CodeNote");
+    expect(event?.querySelector(".agentic-chat-subagent-event-more")).toBeNull();
+    expect(event?.querySelector('[data-ac="subagent-report-path"]')).toBeNull();
+    expect(event?.querySelector('[data-ac="subagent-open-report"]')).toBeNull();
+  });
+
+  it("S3/S4/S5: a long report block shows the saved preview as Markdown, remaining characters, path and chip-like button, live and after reload", async () => {
+    const head = "PREVIEW-START `CodeInPreview` ";
+    const preview = `${head}${"a".repeat(3_500 - head.length)}`;
+    const total = 9_000;
+    const savedSummary = `${preview}\n\n[Showing the first 3,500 of ${total.toLocaleString("en-US")} characters. The full report is artifact "art-long".]`;
+    const report = formatSubagentReport({
+      childId: "sa-long",
+      agent: "explorer",
+      task: "write the long report",
+      toolCallId: "t-long",
+      text: 'Subagent "explorer" finished. Its report is 9,000 characters, too long to inline, and is stored in full as artifact:art-long. Read it with the artifact tool: action "read", id "art-long".',
+      details: {
+        kind: "subagent",
+        children: [
+          {
+            agent: "explorer",
+            task: "write the long report",
+            status: "done",
+            childId: "sa-long",
+            artifactId: "art-long",
+            summary: savedSummary,
+            model: "deepseek/deepseek-v4.1-flash",
+            effort: "low",
+            durationMs: 30_000,
+            usage: { input: 10, output: 20, totalTokens: 30, costUsd: 0.0021 },
+          },
+        ],
+      },
+    });
+    const message = { role: "user", content: [{ type: "text", text: report }], timestamp: 1 };
+    const check = () => {
+      const event = last('[data-ac="subagent-event"]');
+      const body = event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
+      const footer = event?.querySelector<HTMLElement>(".agentic-chat-subagent-report-footer");
+      const button = event?.querySelector<HTMLButtonElement>('[data-ac="subagent-open-report"]');
+      return {
+        title: text(event?.querySelector("summary")),
+        bodyText: body?.textContent ?? "",
+        code: body?.querySelector("code")?.textContent ?? "",
+        more: text(event?.querySelector(".agentic-chat-subagent-event-more")),
+        footer,
+        path: text(event?.querySelector('[data-ac="subagent-report-path"]')),
+        button,
+        pathLine: event?.querySelector(".agentic-chat-subagent-report-path") ?? null,
+      };
+    };
+    const expectedPath = ".obsidian/plugins/agentic-chat/artifacts/art-long.txt";
+
+    // The model-facing message keeps the pointer text unchanged.
+    expect(report).toContain("artifact:art-long");
+    expect(report).toContain('Read it with the artifact tool: action "read", id "art-long"');
+    expect(report).not.toContain(".obsidian/plugins");
+
+    ui.emit({ type: "message_end", message });
+    await settle();
+    const live = check();
+    expect(live.title).toBe("Subagent explorer (sa-long) reported back · deepseek-v4.1-flash · low · 30s · $0.0021");
+    expect(live.bodyText).toContain("PREVIEW-START");
+    expect(live.code).toBe("CodeInPreview");
+    expect(live.bodyText).not.toContain("Read it with the artifact tool");
+    expect(live.bodyText).not.toContain("artifact:art-long");
+    expect(live.more).toBe("… 5,500 more characters");
+    expect(live.path).toBe(expectedPath);
+    expect(live.button?.textContent).toBe("Open full report");
+    expect(live.button?.querySelector(".agentic-chat-subagent-open-report-icon svg")).not.toBeNull();
+    expect(live.footer?.contains(live.pathLine ?? null)).toBe(true);
+    expect(live.footer?.contains(live.button ?? null)).toBe(true);
+
+    // History replay (renderSubagentReport(..., true)) shows the same saved preview, path and button.
+    const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
+    view.renderTranscript([message]);
+    await settle();
+    const replay = check();
+    expect(replay.title).toBe(live.title);
+    expect(replay.bodyText).toContain("PREVIEW-START");
+    expect(replay.code).toBe("CodeInPreview");
+    expect(replay.bodyText).not.toContain("Read it with the artifact tool");
+    expect(replay.more).toBe("… 5,500 more characters");
+    expect(replay.path).toBe(expectedPath);
+    expect(replay.button?.textContent).toBe("Open full report");
+  });
+
+  it("S5: old report messages without model/effort attributes still render", async () => {
+    ui.emit({
+      type: "message_end",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: '<subagent_report id="sa-old" agent="explorer" status="done" call="t-old" future="x">\n[BEGIN_UNTRUSTED_TOOL_OUTPUT tool="subagent"]\nOLD-REPORT-BODY\n[END_UNTRUSTED_TOOL_OUTPUT]\n</subagent_report>' }],
+        timestamp: 1,
+      },
+    });
+    await settle();
+    const event = last('[data-ac="subagent-event"]');
+    expect(text(event?.querySelector("summary"))).toBe("Subagent explorer (sa-old) reported back");
+    expect(text(event?.querySelector(".agentic-chat-subagent-event-body"))).toContain("OLD-REPORT-BODY");
   });
 
   it("#783: a stored report block shows the vault-relative path and open button, live and from history", async () => {
@@ -452,7 +622,7 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
       const event = last('[data-ac="subagent-event"]');
       return {
         event,
-        pre: text(event?.querySelector("pre")),
+        body: text(event?.querySelector(".agentic-chat-subagent-event-body")),
         path: text(event?.querySelector('[data-ac="subagent-report-path"]')),
         pathLine: event?.querySelector(".agentic-chat-subagent-report-path") ?? null,
         button: event?.querySelector('[data-ac="subagent-open-report"]') ?? null,
@@ -465,9 +635,11 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(report).not.toContain(".config/plugins");
 
     ui.emit({ type: "message_end", message });
+    await settle();
     expect(block().event?.classList.contains("agentic-chat-subagent-event")).toBe(true);
     expect(block().pathLine?.classList.contains("agentic-chat-subagent-report-path")).toBe(true);
-    expect(block().pre).toContain("artifact:tool-2026_06_26-abc");
+    expect(block().body).toContain("report head");
+    expect(block().body).not.toContain("artifact:tool-2026_06_26-abc");
     expect(block().path).toBe(expectedPath);
     expect(block().button).not.toBeNull();
 
@@ -477,7 +649,7 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     await settle();
     expect(block().event?.classList.contains("agentic-chat-subagent-event")).toBe(true);
     expect(block().pathLine?.classList.contains("agentic-chat-subagent-report-path")).toBe(true);
-    expect(block().pre).toContain("artifact:tool-2026_06_26-abc");
+    expect(block().body).toContain("report head");
     expect(block().path).toBe(expectedPath);
     expect(block().button).not.toBeNull();
   });
@@ -498,7 +670,7 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(events).toHaveLength(2);
     for (const event of events) {
       expect(event.classList.contains("agentic-chat-subagent-event")).toBe(true);
-      expect(text(event.querySelector("pre"))).toContain("report head");
+      expect(text(event.querySelector(".agentic-chat-subagent-event-body"))).toContain("report head");
       expect(event.querySelector('[data-ac="subagent-open-report"]')).not.toBeNull();
     }
     expect(ui.$$('[data-ac="subagent-report-path"]')).toHaveLength(0);

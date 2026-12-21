@@ -203,6 +203,26 @@ export const answerListsSources: Scenario = {
   },
 };
 
+/** Open the last activity block and its last subagent row, without toggling one that is already open. */
+async function openLastSubagentRow(): Promise<void> {
+  await browser.waitUntil(
+    async () =>
+      await browser.execute(() => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
+        const head = row?.closest('[data-ac="activity"]')?.querySelector<HTMLElement>('[data-ac="activity-head"]');
+        if (head && head.getAttribute("aria-expanded") !== "true") head.click();
+        const log = row?.querySelector<HTMLElement>('[data-ac="subagent-log"]');
+        if (!row || !log) return false;
+        if (log.getClientRects().length === 0 && row.dataset.e2eOpened !== "1") {
+          row.dataset.e2eOpened = "1";
+          row.querySelector<HTMLElement>(".agentic-chat-step-head")?.click();
+        }
+        return log.getClientRects().length > 0;
+      }),
+    { timeout: 10_000, timeoutMsg: "the subagent row did not open" },
+  );
+}
+
 const PROMPT_C = "start an explorer and keep going";
 export const stopParentKeepsChild: Scenario = {
   id: "SUB-stop-parent-keeps-child",
@@ -228,8 +248,30 @@ export const stopParentKeepsChild: Scenario = {
         break;
       }
     }
-    // A stopped parent does not start another turn on its own, but the child's report still shows.
-    await browser.waitUntil(async () => await browser.execute(() => Array.from(document.querySelectorAll<HTMLElement>('[data-ac="subagent-report"]')).some((el) => el.innerText.includes("CHILD-REPORT-2290"))), { timeout: 40_000, timeoutMsg: "the child's report never showed" });
+    // A stopped parent does not start another turn on its own. The report waits for the
+    // next message, so there is no reported-back block yet: Report ↓ opens the report itself.
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() =>
+          Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).some((row) => !!row.querySelector('[data-ac="subagent-report-link"]')),
+        ),
+      { timeout: 40_000, timeoutMsg: "the child never settled" },
+    );
+    await openLastSubagentRow();
+    const row = await browser.execute(() => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
+      return { log: el?.querySelector<HTMLElement>('[data-ac="subagent-log"]')?.textContent ?? "", blocks: document.querySelectorAll('[data-ac="subagent-event"]').length };
+    });
+    if (row.log.includes("Starting…")) throw new Error("a settled child row still says Starting…");
+    if (row.blocks !== 0) throw new Error("a report that waits for the next message already has a reported-back block");
+    await expectUserSees('[data-ac="subagent-report-link"]');
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report-link"]')?.click());
+    await browser.waitUntil(
+      async () => await browser.execute(() => (document.querySelector<HTMLElement>(".agentic-chat-report-modal-body")?.innerText ?? "").includes("CHILD-REPORT-2290")),
+      { timeout: 10_000, timeoutMsg: "Report ↓ did not open the waiting report" },
+    );
+    await browser.keys("Escape");
+    await browser.waitUntil(async () => await browser.execute(() => document.querySelector(".modal-container") === null), { timeout: 5_000, timeoutMsg: "the report modal did not close" });
   },
   expect: {
     vault: {},
@@ -237,50 +279,76 @@ export const stopParentKeepsChild: Scenario = {
 };
 
 const PROMPT_FR = "ask the explorer for the long report";
-/** A report over 8,000 characters is kept whole; the row shows its head and "Open full report" shows all of it. */
-const LONG_REPORT = `LONG-REPORT-START ${"detail line about the plan. ".repeat(400)} LONG-REPORT-END-7731`;
+/** A report over 8,000 characters is kept whole; the row shows only tool lines and Report ↓, and the block shows the report head. */
+const LONG_REPORT = `LONG-REPORT-START \`CodeInLongReport\` ${"detail line about the plan. ".repeat(400)} LONG-REPORT-END-7731`;
 export const fullReportOpens: Scenario = {
   id: "SUB-full-report-opens",
   claims: [],
   phone: true,
-  vault: {},
+  vault: { "Scenario/Report.md": "Report source note." },
   turns: [
     onlyWhen((body) => parentOf(PROMPT_FR)(body) && !holdsResult("call_fr1")(body), tool("subagent", { agent: "explorer", task: "Write the long report" }, { id: "call_fr1" })),
-    onlyWhen((body) => childOf(PROMPT_FR)(body), text(LONG_REPORT)),
+    onlyWhen((body) => childOf(PROMPT_FR)(body) && !holdsResult("call_fr_child")(body), tool("read", { path: "Scenario/Report.md" }, { id: "call_fr_child" })),
+    onlyWhen((body) => childOf(PROMPT_FR)(body) && holdsResult("call_fr_child")(body), text(LONG_REPORT)),
     onlyWhen((body) => parentOf(PROMPT_FR)(body) && holdsResult("call_fr1")(body) && !bodyText(body).includes("stored in full as artifact"), text("Waiting for the explorer.")),
     onlyWhen((body) => parentOf(PROMPT_FR)(body) && bodyText(body).includes("stored in full as artifact"), text("The long report is ready.")),
   ],
   act: async () => {
     await sendPrompt(PROMPT_FR);
     await waitForTranscript("The long report is ready.", 40_000);
-    const head = await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report"]')?.innerText ?? "");
-    if (!head.includes("LONG-REPORT-START")) throw new Error("the row does not show the head of the report");
-    if (head.includes("LONG-REPORT-END-7731")) throw new Error("the row already shows the end of the report: it was not cut");
-    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report"] [data-ac="subagent-open-report"]')?.click());
-    await browser.waitUntil(
-      async () => await browser.execute(() => (document.querySelector<HTMLElement>(".agentic-chat-report-modal-body")?.innerText ?? "").includes("LONG-REPORT-END-7731")),
-      { timeout: 10_000, timeoutMsg: "Open full report did not show the end of the report" },
-    );
-    // Close the modal and wait until it is gone: the next step needs a free composer/modal area.
-    await browser.keys("Escape");
-    await browser.waitUntil(async () => await browser.execute(() => document.querySelector(".modal-container") === null), { timeout: 5_000, timeoutMsg: "the report modal did not close" });
-
-    // The reported-back block shows the vault-relative path and the same open button.
-    await browser.execute(() => {
-      const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
-      if (!event) throw new Error("the reported-back block did not render");
-      event.querySelector<HTMLElement>("summary")?.click();
+    // S1/S2/S5: the row shows tool lines only, model/effort on line 2, and Report ↓.
+    await openLastSubagentRow();
+    await expectUserSees('[data-ac="step"].is-subagent .agentic-chat-subagent-meta');
+    await expectUserSees('[data-ac="subagent-report-link"]');
+    const row = await browser.execute(() => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
+      return {
+        text: el?.innerText ?? "",
+        meta: el?.querySelector<HTMLElement>(".agentic-chat-subagent-meta")?.textContent ?? "",
+        log: el?.querySelector<HTMLElement>('[data-ac="subagent-log"]')?.textContent ?? "",
+        reportLink: el?.querySelector<HTMLElement>('[data-ac="subagent-report-link"]')?.textContent ?? "",
+        oldReport: !!el?.querySelector(".agentic-chat-subagent-report"),
+      };
     });
+    if (row.text.includes("LONG-REPORT-START") || row.text.includes("Read it with the artifact tool")) throw new Error("the row still shows report text");
+    if (row.meta !== "fake-model · default") throw new Error(`the row's model/effort line is ${JSON.stringify(row.meta)}`);
+    if (!row.log.includes("Scenario/Report.md")) throw new Error(`the row's tool lines are missing the read: ${JSON.stringify(row.log)}`);
+    if (row.reportLink !== "Report ↓") throw new Error(`the row's report link is ${JSON.stringify(row.reportLink)}`);
+    if (row.oldReport) throw new Error("the row still has its own Report section");
+
+    // S2/S3/S4: Report ↓ opens the matching block; it shows the report start as Markdown, remaining count, path and chip-like button.
+    await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-report-link"]')?.click());
     await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-report-path"]');
     await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-open-report"]');
     const block = await browser.execute(() => {
       const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+      const body = event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
+      const footer = event?.querySelector<HTMLElement>(".agentic-chat-subagent-report-footer");
+      const button = event?.querySelector<HTMLButtonElement>('[data-ac="subagent-open-report"]');
+      const path = event?.querySelector<HTMLElement>('[data-ac="subagent-report-path"]');
       return {
-        path: event?.querySelector<HTMLElement>('[data-ac="subagent-report-path"]')?.textContent ?? "",
-        pre: event?.querySelector("pre")?.textContent ?? "",
-        button: event?.querySelector<HTMLButtonElement>('[data-ac="subagent-open-report"]')?.textContent ?? "",
+        open: event instanceof HTMLDetailsElement ? event.open : false,
+        summary: event?.querySelector("summary")?.textContent ?? "",
+        bodyText: body?.textContent ?? "",
+        markdown: body?.classList.contains("markdown-rendered") ?? false,
+        code: body?.querySelector("code")?.textContent ?? "",
+        more: event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-more")?.textContent ?? "",
+        path: path?.textContent ?? "",
+        button: button?.textContent ?? "",
+        icon: !!button?.querySelector(".agentic-chat-subagent-open-report-icon svg"),
+        sameLine: !!footer && footer.contains(button ?? null) && footer.contains(path ?? null),
       };
     });
+    if (!block.open) throw new Error("Report ↓ did not open the reported-back block");
+    if (!block.summary.startsWith("Subagent explorer (sa-1) reported back · fake-model · default")) {
+      throw new Error(`the block title is ${JSON.stringify(block.summary)}`);
+    }
+    if (!block.bodyText.includes("LONG-REPORT-START")) throw new Error("the block does not show the start of the report");
+    if (block.bodyText.includes("LONG-REPORT-END-7731")) throw new Error("the block already shows the end of the report: it was not cut");
+    if (!block.markdown) throw new Error("the block report text was not rendered as Markdown");
+    if (block.code !== "CodeInLongReport") throw new Error(`the block did not render Markdown code: ${JSON.stringify(block.code)}`);
+    if (!block.more.includes("more characters")) throw new Error(`the block has no remaining-character count: ${JSON.stringify(block.more)}`);
+    if (block.bodyText.includes("Read it with the artifact tool")) throw new Error("the block still shows the model pointer text");
     const artifactDir = await browser.executeObsidian(({ app }) => {
       const plugin = (app as unknown as { plugins: { plugins: Record<string, { manifest: { id: string; dir?: string } }> } }).plugins.plugins["agentic-chat"];
       const pluginDir = plugin.manifest.dir ?? `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
@@ -290,10 +358,12 @@ export const fullReportOpens: Scenario = {
       throw new Error(`the block does not show the vault-relative report path: ${block.path} (expected under ${artifactDir})`);
     }
     const artifactId = block.path.slice(block.path.lastIndexOf("/") + 1, -".txt".length);
-    if (!block.pre.includes(`artifact:${artifactId}`)) {
-      throw new Error(`the block's model text no longer names artifact:${artifactId}: ${block.pre}`);
+    if (block.bodyText.includes(`artifact:${artifactId}`)) {
+      throw new Error(`the block still shows the model pointer artifact:${artifactId}`);
     }
     if (block.button !== "Open full report") throw new Error(`the block button is not Open full report: ${block.button}`);
+    if (!block.icon) throw new Error("Open full report has no file icon");
+    if (!block.sameLine) throw new Error("Open full report is not on the same line as the path");
     await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-event"] [data-ac="subagent-open-report"]')?.click());
     await browser.waitUntil(
       async () => await browser.execute(() => (document.querySelector<HTMLElement>(".agentic-chat-report-modal-body")?.innerText ?? "").includes("LONG-REPORT-END-7731")),
@@ -303,12 +373,20 @@ export const fullReportOpens: Scenario = {
     await browser.keys("Escape");
     await browser.waitUntil(async () => await browser.execute(() => document.querySelector(".modal-container") === null), { timeout: 5_000, timeoutMsg: "the report modal did not close" });
 
-    // Reload/redraw from history keeps the same path and button.
+    // Reload/redraw from history keeps the same preview, path, button, row model line and tool-only row.
     await browser.executeObsidian(({ app }) => {
       const leaf = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0];
       const view = leaf?.view as unknown as { renderTranscript: (m: unknown[]) => void; service: { getMessages: () => unknown[] } };
       view.renderTranscript(view.service.getMessages());
     });
+    await browser.waitUntil(
+      async () =>
+        await browser.execute(() => {
+          const row = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
+          return (row?.querySelector<HTMLElement>('[data-ac="subagent-log"]')?.textContent ?? "").includes("Scenario/Report.md");
+        }),
+      { timeout: 5_000, timeoutMsg: "the redrawn row did not load its stored tool timeline" },
+    );
     await browser.execute(() => {
       const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
       event?.querySelector<HTMLElement>("summary")?.click();
@@ -317,17 +395,73 @@ export const fullReportOpens: Scenario = {
     await expectUserSees('[data-ac="subagent-event"] [data-ac="subagent-open-report"]');
     const redrawn = await browser.execute(() => {
       const event = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1);
       return {
         path: event?.querySelector<HTMLElement>('[data-ac="subagent-report-path"]')?.textContent ?? "",
         button: event?.querySelector<HTMLButtonElement>('[data-ac="subagent-open-report"]')?.textContent ?? "",
+        body: event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body")?.textContent ?? "",
+        more: event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-more")?.textContent ?? "",
+        rowMeta: row?.querySelector<HTMLElement>(".agentic-chat-subagent-meta")?.textContent ?? "",
+        rowLog: row?.querySelector<HTMLElement>('[data-ac="subagent-log"]')?.textContent ?? "",
+        rowText: row?.innerText ?? "",
+        rowReport: row?.querySelector(".agentic-chat-subagent-report") !== null,
       };
     });
     if (redrawn.path !== block.path || redrawn.button !== "Open full report") {
       throw new Error(`the redrawn report block lost its path or button: ${JSON.stringify(redrawn)}`);
     }
+    if (!redrawn.body.includes("LONG-REPORT-START") || redrawn.body.includes("LONG-REPORT-END-7731") || !redrawn.more.includes("more characters")) {
+      throw new Error(`the redrawn report block lost its preview or remaining count: ${JSON.stringify(redrawn)}`);
+    }
+    if (redrawn.rowMeta !== "fake-model · default" || !redrawn.rowLog.includes("Scenario/Report.md") || redrawn.rowText.includes("LONG-REPORT-START") || redrawn.rowReport) {
+      throw new Error(`the redrawn row lost its tool-only layout or model line: ${JSON.stringify(redrawn)}`);
+    }
   },
   expect: {
     sees: ["The long report is ready."],
     vault: {},
+  },
+};
+
+const PROMPT_ME = "ask the explorer with low effort";
+export const subagentModelEffort: Scenario = {
+  id: "SUB-subagent-model-effort",
+  claims: ["SUB-11"],
+  vault: {},
+  turns: [
+    onlyWhen(
+      (body) => parentOf(PROMPT_ME)(body) && !holdsResult("call_me1")(body),
+      tool("subagent", { agent: "explorer", task: "Check the plan", model: "fake-model", effort: "low" }, { id: "call_me1" }),
+    ),
+    onlyWhen((body) => childOf(PROMPT_ME)(body), text("CHILD-ME-REPORT model and effort worked.")),
+    onlyWhen((body) => parentOf(PROMPT_ME)(body) && holdsResult("call_me1")(body) && !bodyText(body).includes("CHILD-ME-REPORT"), text("Waiting for the explorer.")),
+    onlyWhen((body) => parentOf(PROMPT_ME)(body) && bodyText(body).includes("CHILD-ME-REPORT"), text("The explorer used the requested effort.")),
+  ],
+  act: async () => {
+    await sendPrompt(PROMPT_ME);
+    await waitForTranscript("The explorer used the requested effort.", 40_000);
+    await openLastSubagentRow();
+    await expectUserSees('[data-ac="step"].is-subagent .agentic-chat-subagent-meta');
+    const meta = await browser.execute(
+      () => Array.from(document.querySelectorAll<HTMLElement>('[data-ac="step"].is-subagent')).at(-1)?.querySelector<HTMLElement>(".agentic-chat-subagent-meta")?.textContent ?? "",
+    );
+    if (meta !== "fake-model · low") throw new Error(`the row's model/effort line is ${JSON.stringify(meta)}`);
+    await expectUserSees('[data-ac="subagent-event"] summary');
+    const title = await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="subagent-event"] summary')?.textContent ?? "");
+    if (!title.includes("fake-model · low")) throw new Error(`the block title lacks the model and effort: ${JSON.stringify(title)}`);
+  },
+  expect: {
+    sees: ["The explorer used the requested effort."],
+    vault: {},
+    wire: {
+      custom: (requests) => {
+        const children = requests.filter((request) => !bodyText(request.body).includes(PROMPT_ME));
+        if (children.length === 0) return ["wire: no child request"];
+        const wrong = children.filter((request) => request.body?.model !== "fake-model" || request.body?.reasoning_effort !== "low");
+        return wrong.length > 0
+          ? [`wire: a child request did not use fake-model with low effort: ${JSON.stringify(wrong[0]?.body)}`]
+          : [];
+      },
+    },
   },
 };

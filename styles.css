@@ -1593,6 +1593,35 @@ body.is-mobile,
   max-width: 100%;
 }
 
+.agentic-chat-subagent-event-body {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.agentic-chat-subagent-event-body > :first-child {
+  margin-top: 0;
+}
+
+.agentic-chat-subagent-event-body > :last-child {
+  margin-bottom: 0;
+}
+
+.agentic-chat-subagent-event-more {
+  margin-top: var(--ac-space-1);
+  color: var(--ac-text-faint);
+  font-size: var(--ac-font-small);
+}
+
+.agentic-chat-subagent-report-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ac-space-2);
+  margin-top: var(--ac-space-1);
+  min-width: 0;
+}
+
 .agentic-chat-subagent-report-path {
   margin-top: var(--ac-space-1);
   color: var(--ac-text-muted);
@@ -1601,6 +1630,82 @@ body.is-mobile,
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;
+}
+
+.agentic-chat-subagent-report-footer .agentic-chat-subagent-report-path {
+  margin-top: 0;
+  /* A narrow chat puts the button under the path instead of squeezing the path. */
+  flex: 1 1 16em;
+  min-width: 0;
+}
+
+/* S4: "Open full report" looks like the chat's chips, with a small file icon. */
+.agentic-chat-subagent-open-report {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ac-space-1);
+  flex: 0 0 auto;
+  height: var(--ac-chip-h);
+  padding: 0 var(--ac-space-2);
+  border-radius: var(--ac-radius-pill);
+  border: var(--ac-line) solid var(--ac-border);
+  background-color: transparent;
+  color: var(--ac-text-muted);
+  font-size: var(--ac-font-small);
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color var(--ac-motion), color var(--ac-motion);
+}
+
+.agentic-chat-subagent-open-report:hover {
+  background-color: var(--ac-hover);
+  color: var(--ac-text);
+}
+
+.agentic-chat-subagent-open-report:focus-visible {
+  outline: var(--ac-line-strong) solid var(--ac-accent);
+  outline-offset: var(--ac-line);
+}
+
+.agentic-chat-subagent-open-report-icon {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.agentic-chat-subagent-open-report-icon svg {
+  width: var(--ac-icon-xs);
+  height: var(--ac-icon-xs);
+}
+
+/* S2: the row's link to its reported-back block. */
+.agentic-chat-subagent-report-link {
+  align-self: flex-start;
+  margin-top: var(--ac-space-1);
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ac-link);
+  font-size: var(--ac-font-small);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.agentic-chat-subagent-stop-reason {
+  margin-top: var(--ac-space-1);
+  color: var(--ac-text-muted);
+  font-size: var(--ac-font-small);
+}
+
+.agentic-chat-subagent-report-link:hover {
+  text-decoration: underline;
+}
+
+.agentic-chat-subagent-report-link:focus-visible {
+  outline: var(--ac-line-strong) solid var(--ac-accent);
+  outline-offset: var(--ac-line);
 }
 
 /* Status rendered as a small pill; text labels stay stable for e2e contracts. */
@@ -1644,11 +1749,16 @@ body.is-mobile,
   border-color: var(--ac-border);
 }
 
-/* Subtle completion readout under the child name: duration · tokens · cost. */
+/* Line 2 of a child row: short model name · effort (S5); an empty gap follows. */
 .agentic-chat-subagent-meta {
+  margin-bottom: var(--ac-space-2);
   font-size: var(--ac-font-tiny);
   color: var(--ac-text-faint);
   white-space: nowrap;
+}
+
+.agentic-chat-subagent-meta:empty {
+  display: none;
 }
 
 .agentic-chat-step-ask-user {
@@ -3039,6 +3149,7 @@ body.is-mobile,
 .is-mobile .agentic-chat-error-retry,
 .is-mobile .agentic-chat-thought-head,
 .is-mobile .agentic-chat-subagent-stop,
+.is-mobile .agentic-chat-subagent-report-link,
 .is-mobile .agentic-chat-diff-expand {
   min-height: var(--ac-hit);
 }
@@ -3054,7 +3165,8 @@ body.is-mobile,
 }
 
 .is-mobile .agentic-chat-source-chip,
-.is-mobile .agentic-chat-chip-remove {
+.is-mobile .agentic-chat-chip-remove,
+.is-mobile .agentic-chat-subagent-open-report {
   position: relative;
 }
 
@@ -3064,7 +3176,8 @@ body.is-mobile,
 }
 
 .is-mobile .agentic-chat-source-chip::after,
-.is-mobile .agentic-chat-chip-remove::after {
+.is-mobile .agentic-chat-chip-remove::after,
+.is-mobile .agentic-chat-subagent-open-report::after {
   content: "";
   position: absolute;
   top: 50%;

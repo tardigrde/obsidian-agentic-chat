@@ -3,6 +3,7 @@ import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   formatSubagentReport,
   parseSubagentReport,
+  reportChildDetails,
   SubagentReportDelivery,
   subagentReportMessage,
 } from "../../../src/agent/subagent-reports";
@@ -374,6 +375,28 @@ describe("subagent report format", () => {
     });
     expect(without.split("\n")[0]).not.toContain("reasoning=");
     expect(parseSubagentReport(without)?.usage).not.toHaveProperty("reasoning");
+  });
+
+  it("round-trips model and effort on the report tag, and old or unknown attributes still parse (S5)", () => {
+    const withMeta = formatSubagentReport({
+      ...report("done"),
+      details: {
+        kind: "subagent",
+        children: [{ agent: "explorer", task: "t", status: "done", model: "vendor/model", effort: "low" }],
+      },
+    });
+    const header = withMeta.split("\n")[0];
+    expect(header).toContain('model="vendor/model"');
+    expect(header).toContain('effort="low"');
+    const parsed = parseSubagentReport(withMeta);
+    expect(parsed).toMatchObject({ childId: "sa-1", model: "vendor/model", effort: "low" });
+    expect(reportChildDetails(parsed!, "body").children[0]).toMatchObject({ model: "vendor/model", effort: "low" });
+
+    const old = '<subagent_report id="sa-1" agent="explorer" status="done" call="c1" future="x">\nhello\n</subagent_report>';
+    const oldParsed = parseSubagentReport(old);
+    expect(oldParsed).toMatchObject({ childId: "sa-1", agent: "explorer", status: "done", toolCallId: "c1" });
+    expect(oldParsed?.model).toBeUndefined();
+    expect(oldParsed?.effort).toBeUndefined();
   });
 
   it("does not let an agent name or a path break out of the header", () => {

@@ -409,6 +409,7 @@
     "SUBAGENT-limit-off-by-one",
     "SUBAGENT-mcp-ask-shows-card",
     "SUBAGENT-persist-drop-usage",
+    "SUBAGENT-report-block-model-pointer",
     "SUBAGENT-stale-private-matcher",
     "SUBAGENT-unknown-agent-blocked-by-settings",
     "TRASH-permanent-label",

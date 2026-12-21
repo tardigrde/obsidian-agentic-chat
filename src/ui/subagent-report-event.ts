@@ -1,12 +1,56 @@
+import type { App, Component } from "obsidian";
 import type { ParsedSubagentReport } from "../agent/subagent-reports";
-import { truncateText } from "./format";
+import { renderAssistantMarkdown } from "./assistant-markdown";
+import { subagentRunMeta } from "./format";
 import { createOpenReportButton } from "./report-modal";
+import { openRenderedExternalLink } from "./rendered-link";
 import { acHook } from "./test-hooks";
 
 export interface SubagentReportEventHost {
+  /** The transcript host, for rendering the report body as assistant-style Markdown (S3). */
+  readonly app?: App;
+  readonly component?: Component;
+  isWebEnabled?(): boolean;
   /** The vault-relative path where a stored report artifact lives (#783). */
   artifactPath?(artifactId: string): string | undefined;
   openSubagentReport?(artifactId: string, title: string): void;
+}
+
+const PREVIEW_MARKER = /\n\n\[Showing the first [\d,]+ of ([\d,]+) characters\. The full report is artifact "[^"]*"\.\]\s*$/u;
+
+/**
+ * The user-facing report preview: the whole short report, or the saved head of
+ * a long report (from the persisted row summary) with the remaining character
+ * count parsed from its marker. The model pointer text is never shown (S3).
+ */
+function reportPreview(report: ParsedSubagentReport, body: string): { preview: string; remaining?: number } {
+  const summary = report.summary ?? "";
+  if (!report.artifactId) return { preview: summary || body };
+  const match = PREVIEW_MARKER.exec(summary);
+  if (match) {
+    const total = Number(match[1].replace(/,/g, ""));
+    const preview = summary.slice(0, match.index);
+    const remaining = total - preview.length;
+    return { preview, ...(Number.isFinite(remaining) && remaining > 0 ? { remaining } : {}) };
+  }
+  return { preview: summary };
+}
+
+/** S2: Report ↓ opens and scrolls to the reported-back block for this child or dispatch call. */
+export function openSubagentReportEvent(
+  messagesEl: HTMLElement,
+  target: { childId?: string; toolCallId?: string },
+): boolean {
+  const events = Array.from(messagesEl.querySelectorAll<HTMLDetailsElement>('[data-ac="subagent-event"]'));
+  const match = events.find(
+    (event) =>
+      (target.childId !== undefined && event.dataset.childId === target.childId) ||
+      (target.toolCallId !== undefined && event.dataset.toolCallId === target.toolCallId),
+  );
+  if (!match) return false;
+  match.open = true;
+  if (typeof match.scrollIntoView === "function") match.scrollIntoView({ block: "nearest" });
+  return true;
 }
 
 function statusLabel(status: string): string {
@@ -15,7 +59,7 @@ function statusLabel(status: string): string {
   return "failed";
 }
 
-/** The folded "Subagent ... reported back" block: head preview, stored path, and full-report button (#783). */
+/** The folded "Subagent ... reported back" block: preview, remaining count, path, and full-report button (S2–S5). */
 export function renderSubagentReportEvent(
   messagesEl: HTMLElement,
   report: ParsedSubagentReport,
@@ -26,8 +70,37 @@ export function renderSubagentReportEvent(
     messagesEl.createEl("details", { cls: ["agentic-chat-subagent-event", `is-${report.status}`] }),
     "subagent-event",
   );
-  el.createEl("summary", { text: `Subagent ${report.agent} (${report.childId}) ${statusLabel(report.status)}` });
-  el.createEl("pre", { text: report.artifactId ? truncateText(body, 4_000) : body });
+  el.dataset.childId = report.childId;
+  el.dataset.toolCallId = report.toolCallId;
+  const meta = subagentRunMeta({
+    model: report.model,
+    effort: report.effort,
+    durationMs: report.durationMs,
+    costUsd: report.usage?.costUsd ?? report.costUsd,
+  });
+  const suffix = meta ? ` · ${meta}` : "";
+  el.createEl("summary", {
+    text: `Subagent ${report.agent} (${report.childId}) ${statusLabel(report.status)}${suffix}`,
+  });
+  const { preview, remaining } = reportPreview(report, body);
+  const bodyEl = el.createDiv({ cls: "agentic-chat-subagent-event-body" });
+  if (host.app && host.component) {
+    void renderAssistantMarkdown(bodyEl, host.app, host.component, preview, {
+      allowRemoteImages: host.isWebEnabled?.() === true,
+      onOpenExternalLink: (target) => void openRenderedExternalLink(host.app as App, target),
+    }).catch(() => {
+      bodyEl.setText(preview);
+    });
+  } else {
+    bodyEl.addClass("markdown-rendered");
+    bodyEl.setText(preview);
+  }
+  if (remaining !== undefined) {
+    el.createDiv({
+      cls: "agentic-chat-subagent-event-more",
+      text: `… ${remaining.toLocaleString("en-US")} more characters`,
+    });
+  }
   if (report.artifactId) {
     let path: string | undefined;
     try {
@@ -36,14 +109,17 @@ export function renderSubagentReportEvent(
       // An abnormal plugin dir or a bad id must never abort the transcript render (#783).
       path = undefined;
     }
-    if (path) {
-      const line = el.createDiv({ cls: "agentic-chat-subagent-report-path", text: "Full report: " });
-      acHook(line.createEl("code", { text: path }), "subagent-report-path");
-    }
-    if (host.openSubagentReport) {
-      createOpenReportButton(el, report.artifactId, `${report.agent} report`, (artifactId, title) => {
-        host.openSubagentReport?.(artifactId, title);
-      });
+    if (path || host.openSubagentReport) {
+      const footer = el.createDiv({ cls: "agentic-chat-subagent-report-footer" });
+      if (path) {
+        const line = footer.createDiv({ cls: "agentic-chat-subagent-report-path", text: "Full report: " });
+        acHook(line.createEl("code", { text: path }), "subagent-report-path");
+      }
+      if (host.openSubagentReport) {
+        createOpenReportButton(footer, report.artifactId, `${report.agent} report`, (artifactId, title) => {
+          host.openSubagentReport?.(artifactId, title);
+        });
+      }
     }
   }
   return el;

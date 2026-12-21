@@ -85,7 +85,7 @@ describe("M9: a looping child is stopped by the loop guard, not only by hand", (
     }) as unknown as StreamFn;
 
     const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-    const role: Subagent = { name: "editor", description: "Edit notes", systemPrompt: "child prompt", model: "child/model", toolAllowlist: ["read"] };
+    const role: Subagent = { name: "editor", description: "Edit notes", systemPrompt: "child prompt", toolAllowlist: ["read"] };
     const resources: AgentRuntimeResources = {
       skills: [],
       plugins: [],
