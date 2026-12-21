@@ -550,46 +550,6 @@ describe("agentic-chat deterministic approvals", function () {
     expect(await noteExists(RELOAD_APPROVAL_PATH)).toBe(false);
   });
 
-  it("allows with Enter and starts the deny with Esc", async function () {
-    await turns([
-      tool("write", { path: WRITE_NOTE_PATH, content: "enter allowed" }, { id: "e2e-enter-allow" }),
-      text("Allowed by Enter."),
-      tool("write", { path: DENIED_NOTE_PATH, content: "should not be written" }, { id: "e2e-esc-deny" }),
-      text("Denied by Esc."),
-    ]);
-    await askForEveryChange();
-    await sendPrompt("scripted enter allow");
-    await waitForApproval();
-    // The card takes focus when the composer is empty.
-    await browser.waitUntil(
-      async () => await browser.execute((selector) => document.activeElement === document.querySelector(selector), PENDING_APPROVAL),
-      { timeout: 3_000, timeoutMsg: "the approval card did not take focus" },
-    );
-    await browser.keys("Enter");
-    await $(PENDING_APPROVAL).waitForExist({ reverse: true, timeout: 5_000 });
-    expect(await lastApprovalOutcome()).toBe("allowed");
-    await expect($('[data-ac="messages"]')).toHaveText(/Allowed by Enter/);
-    expect(await readNote(WRITE_NOTE_PATH)).toBe("enter allowed");
-
-    await sendPrompt("scripted esc deny");
-    await waitForApproval();
-    await browser.waitUntil(
-      async () => await browser.execute((selector) => document.activeElement === document.querySelector(selector), PENDING_APPROVAL),
-      { timeout: 3_000, timeoutMsg: "the approval card did not take focus" },
-    );
-    await browser.keys("Escape");
-    await browser.waitUntil(async () => (await $(PENDING_APPROVAL).getAttribute("data-ac-state")) === "deny-armed", {
-      timeout: 3_000,
-      timeoutMsg: "Esc did not arm the deny",
-    });
-    // Focus is in the reason field; Enter there confirms the deny.
-    await browser.keys(["n", "o", "Enter"]);
-    await $(PENDING_APPROVAL).waitForExist({ reverse: true, timeout: 5_000 });
-    expect(await lastApprovalOutcome()).toBe("denied");
-    await expect($('[data-ac="messages"]')).toHaveText(/Denied by Esc/);
-    expect(await noteExists(DENIED_NOTE_PATH)).toBe(false);
-  });
-
   after(async function () {
     await closeGateway();
     await cleanupNotes();

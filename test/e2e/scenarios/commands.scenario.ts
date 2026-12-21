@@ -1,4 +1,4 @@
-import { browser } from "@wdio/globals";
+import { browser, expect } from "@wdio/globals";
 import { sendPrompt, submitComposer, waitForTranscript } from "../support/chat";
 import type { Scenario } from "../support/scenario";
 import { text, tool } from "../../support/fake-gateway";
@@ -172,5 +172,33 @@ export const compactRewritesHistory: Scenario = {
         return failures;
       },
     },
+  },
+};
+
+/** The summary sits in one Compact card after the kept turn, not before it and not as a message. */
+export const compactCardBelowKeptTurn: Scenario = {
+  id: "CMD-compact-card-below-kept-turn",
+  claims: ["CMD-3"],
+  vault: {},
+  turns: [text("First answer."), text("Second answer."), text("The earlier turn in short.")],
+  act: async () => {
+    // Long questions, so the summary is smaller than what it replaces.
+    await sendPrompt(`alpha question ${"plan detail ".repeat(60)}`);
+    await waitForTranscript("First answer.", 30_000);
+    await sendPrompt(`bravo question ${"plan detail ".repeat(60)}`);
+    await waitForTranscript("Second answer.", 30_000);
+    await submitComposer("/compact");
+    await waitForTranscript("Summarized earlier conversation", 30_000);
+    await waitForTranscript("Compacted.", 30_000);
+    const order = await browser.execute(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-user, .agentic-chat-compaction")).map((el) =>
+        el.classList.contains("agentic-chat-compaction") ? "card" : (el.innerText.trim().split(/\s/)[0] ?? ""),
+      ),
+    );
+    expect(order).toEqual(["bravo", "/compact", "card"]);
+  },
+  expect: {
+    sees: ["Summarized earlier conversation", "Compacted."],
+    vault: {},
   },
 };

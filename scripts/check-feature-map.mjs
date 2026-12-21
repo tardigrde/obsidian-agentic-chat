@@ -98,7 +98,8 @@ const MOUNTED_VIEW_IMPORT =
 
 function isUserActionProof(root, ref) {
   const file = normalizedPath(ref.path);
-  if (!/\.(?:test|e2e|dogfood)\.ts$/.test(file)) return false;
+  // A scenario drives the real app with scripted turns: it is a deterministic e2e.
+  if (!/\.(?:test|e2e|dogfood|scenario)\.ts$/.test(file)) return false;
   if (file.startsWith("test/e2e/")) {
     const base = file.split("/").pop() ?? "";
     if (file.startsWith("test/e2e/dogfood/")) return false;
