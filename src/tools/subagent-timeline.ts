@@ -11,8 +11,8 @@ const MAX_TIMELINE_ENTRIES = 200;
 
 /**
  * The child's timeline is live-only in the row; it is stored as a compact
- * artifact (tool lines and text, no tool results) so the row can show it
- * again after a reload. The model never reads it. Null without a store.
+ * artifact (tool lines only, no tool results or streamed text) so the row can
+ * show it again after a reload. The model never reads it. Null without a store.
  */
 export async function keepTimeline(
   store: ToolArtifactStoreLike | undefined,
@@ -21,12 +21,17 @@ export async function keepTimeline(
   sourceToolName: string,
 ): Promise<string | null> {
   if (!store || !transcript || transcript.length === 0) return null;
-  const merged: SubagentTranscriptEntry[] = [];
-  for (const entry of transcript) {
-    const last = merged.at(-1);
-    if (entry.type === "text" && last?.type === "text") last.text += entry.text;
-    else merged.push(entry.type === "text" ? { ...entry } : { type: "tool", name: entry.name, status: entry.status, ...(entry.args !== undefined ? { args: entry.args } : {}), ...(entry.isError ? { isError: true } : {}) });
-  }
+  const toolEntries = transcript.filter(
+    (entry): entry is Extract<SubagentTranscriptEntry, { type: "tool" }> => entry.type === "tool",
+  );
+  if (toolEntries.length === 0) return null;
+  const merged: SubagentTranscriptEntry[] = toolEntries.map((entry) => ({
+    type: "tool",
+    name: entry.name,
+    status: entry.status,
+    ...(entry.args !== undefined ? { args: entry.args } : {}),
+    ...(entry.isError ? { isError: true } : {}),
+  }));
   try {
     const artifact = await store.writeArtifact({
       label: `${agent} subagent timeline`,

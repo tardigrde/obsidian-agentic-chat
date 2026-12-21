@@ -2298,9 +2298,9 @@
     "id": "PRIVACY-remote-image-web-off",
     "claim": "NONE",
     "bug": "An assistant answer loads a remote image with Web access off, leaking the URL and IP (A02-M7).",
-    "path": "src/ui/assistant-bubble.ts",
-    "old": "    const safeMarkdown = allowRemoteImages ? markdown : sanitizeRemoteImages(markdown);",
-    "new": "    const safeMarkdown = markdown;",
+    "path": "src/ui/assistant-markdown.ts",
+    "old": "  const safeMarkdown = allowRemoteImages ? markdown : sanitizeRemoteImages(markdown);",
+    "new": "  const safeMarkdown = markdown;",
     "fix": "dd6c08af (P5)"
   },
   {
@@ -3360,10 +3360,10 @@
     "id": "P5-a07-m34-no-artifact-full",
     "claim": "NONE",
     "fix": "P5 (#755)",
-    "bug": "a 4001-8000 char report is cut in the row with no way to open the rest (A07-M34).",
-    "path": "src/ui/subagent-tree.ts",
-    "old": "      el.createEl(\"pre\", { text: artifactId ? truncateText(child.summary, 4_000) : child.summary });",
-    "new": "      el.createEl(\"pre\", { text: truncateText(child.summary, 4_000) });"
+    "bug": "a 4001-8000 char report is cut in the block with no way to open the rest (A07-M34).",
+    "path": "src/ui/subagent-report-event.ts",
+    "old": "  if (!report.artifactId) return { preview: summary || body };",
+    "new": "  if (!report.artifactId) return { preview: (summary || body).slice(0, 4_000) };"
   },
   {
     "id": "P5-a07-m35-frontmatter-warning",

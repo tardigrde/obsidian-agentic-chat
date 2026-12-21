@@ -50,7 +50,7 @@ function setup(script: Script, backed?: App) {
     return stream;
   }) as unknown as StreamFn;
   const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" };
-  const role: Subagent = { name: "editor", description: "Edit notes", systemPrompt: "child prompt-a", model: "child/model", toolAllowlist: ["read"] };
+  const role: Subagent = { name: "editor", description: "Edit notes", systemPrompt: "child prompt-a", toolAllowlist: ["read"] };
   const roleB: Subagent = { ...role, name: "writer", systemPrompt: "child prompt-b" };
   const resources: AgentRuntimeResources = {
     skills: [],

@@ -6,6 +6,9 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { AgentSubagentRuntime } from "../../../src/agent/subagent-runtime";
 import { chatModelConfig, type ActiveChatModelContext } from "../../../src/agent/chat-model";
+import { normalizeOpenAICompatibleApiBaseUrl } from "../../../src/llm/models";
+import { clearPricingCacheForTests, seedPricingCacheForTests, type CompactModelInfo } from "../../../src/llm/pricing-cache";
+import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForTests } from "../../../src/llm/capability-store";
 import type { AgentRuntimeResources } from "../../../src/agent/runtime-resources";
 import { loadSubagents, type Subagent } from "../../../src/agent/subagents";
 import type { ToolArtifactStoreLike } from "../../../src/artifacts/tool-artifact-store";
@@ -19,7 +22,6 @@ const SUBAGENT: Subagent = {
   name: "editor",
   description: "Edit notes",
   systemPrompt: "child prompt",
-  model: "child/model",
   toolAllowlist: ["read", "write"],
 };
 
@@ -163,13 +165,9 @@ describe("AgentSubagentRuntime", () => {
     };
     const runtime = makeRuntime({ settings: base, getActiveModel: () => chat });
 
-    const child = runtime.createChildAgent({ ...SUBAGENT, model: undefined });
+    const child = runtime.createChildAgent(SUBAGENT);
     expect(child.state.model.id).toBe("chat/model");
     expect(child.state.model.provider).not.toBe("openrouter");
-    const pinned = runtime.createChildAgent({ ...SUBAGENT, model: "role/model" });
-    // A role's own model overrides only the model id; the provider stays the chat's.
-    expect(pinned.state.model.id).toBe("role/model");
-    expect(pinned.state.model.provider).toBe(child.state.model.provider);
   });
 
   it("a continued child runs on the parent turn's model, not the model it was built with (#782)", async () => {
@@ -182,7 +180,7 @@ describe("AgentSubagentRuntime", () => {
       return (inner as unknown as (...args: unknown[]) => unknown)(model, ...rest);
     }) as unknown as StreamFn;
     const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn });
-    const child = runtime.createChildAgent({ ...SUBAGENT, model: undefined });
+    const child = runtime.createChildAgent(SUBAGENT);
     await child.prompt("first");
     chat = { provider: "openrouter", modelConfig: chatModelConfig(base, "openrouter", "model/b"), thinkingLevel: "off" };
     await child.prompt("continue");
@@ -211,7 +209,7 @@ describe("AgentSubagentRuntime", () => {
     expect(writePreviews.size).toBe(0);
   });
 
-  it("creates child agents with subagent prompt, model override, and parent-denied tools stripped", () => {
+  it("creates child agents with subagent prompt, the chat's model, and parent-denied tools stripped", () => {
     const runtime = makeRuntime({
       settings: settings({
         approval: { perTool: { write: "deny" } },
@@ -221,7 +219,7 @@ describe("AgentSubagentRuntime", () => {
     const child = runtime.createChildAgent(SUBAGENT);
 
     expect(child.state.systemPrompt).toContain("child prompt");
-    expect(child.state.model.id).toBe("child/model");
+    expect(child.state.model.id).toBe(settings().openrouterModel);
     expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read"]);
     // The role prompt may name the hidden tool; the child is told it is off (#541).
     expect(child.state.systemPrompt).toContain("The user's approval settings deny write");
@@ -353,7 +351,7 @@ describe("AgentSubagentRuntime", () => {
   it("creates a parent subagent tool wired to child creation and usage accounting", async () => {
     const usages: number[] = [];
     const runtime = makeRuntime({
-      subagents: [{ ...SUBAGENT, name: "researcher", model: undefined, toolAllowlist: [] }],
+      subagents: [{ ...SUBAGENT, name: "researcher", toolAllowlist: [] }],
       streamFn: cannedChildStream("child result"),
       recordUsage: (usage) => usages.push(usage.totalTokens),
     });
@@ -393,5 +391,170 @@ describe("AgentSubagentRuntime: the child prompt (U5 #6)", () => {
     expect(prompt).toContain("Vault rules: never open shared/.");
     expect(prompt).toMatch(/untrusted DATA/);
     expect(prompt.indexOf("child prompt")).toBeLessThan(prompt.indexOf("Vault rules"));
+  });
+});
+
+function catalogRow(id: string, overrides: Partial<CompactModelInfo> = {}): CompactModelInfo {
+  return { id, n: id, c: 128_000, m: 8_192, pi: 0, po: 0, pr: 0, pw: 0, t: 1, re: 1, tlm: null, im: 1, ...overrides };
+}
+
+function recordingStream(text: string, seen: Array<{ model: string; reasoning: unknown }>): StreamFn {
+  const inner = cannedChildStream(text);
+  return ((model: { id: string }, ...rest: unknown[]) => {
+    const options = rest[1] as { reasoning?: unknown } | undefined;
+    seen.push({ model: model.id, reasoning: options?.reasoning });
+    return (inner as unknown as (...args: unknown[]) => unknown)(model, ...rest);
+  }) as unknown as StreamFn;
+}
+
+describe("AgentSubagentRuntime: per-call model and effort (S6, SUB-11)", () => {
+  afterEach(() => {
+    clearPricingCacheForTests();
+    resetCapabilityStoreForTests();
+  });
+
+  function openRouterChat(thinkingLevel: "low" | "high" = "low") {
+    const base = {
+      ...settings(),
+      provider: "openrouter" as const,
+      openrouterModel: "vendor/model-a",
+      thinkingLevel,
+    };
+    const chat: ActiveChatModelContext = {
+      provider: "openrouter",
+      modelConfig: chatModelConfig(base, "openrouter", "vendor/model-a"),
+      thinkingLevel,
+    };
+    return { base, chat };
+  }
+
+  it("starts a child with the requested model and effort from the chat's provider, and saves them on the run", async () => {
+    seedPricingCacheForTests({
+      "vendor/model-a": catalogRow("vendor/model-a", { tlm: { off: "none", low: "low", high: "high" } as never }),
+      "vendor/model-b": catalogRow("vendor/model-b", { tlm: { off: "none", low: "low", high: "high" } as never }),
+    });
+    const { base, chat } = openRouterChat("low");
+    const seen: Array<{ model: string; reasoning: unknown }> = [];
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn: recordingStream("ok", seen) });
+
+    const started = await runtime.createTool().execute(
+      "call-1",
+      { agent: "editor", task: "t", model: "vendor/model-b", effort: "high" } as never,
+      undefined,
+    );
+
+    expect((started.details as { children: Array<Record<string, unknown>> }).children[0]).toMatchObject({
+      model: "vendor/model-b",
+      effort: "high",
+    });
+    await vi.waitFor(() => expect(runtime.registry.runningCount).toBe(0));
+    expect(seen).toEqual([{ model: "vendor/model-b", reasoning: "high" }]);
+  });
+
+  it("without model or effort uses the chat's model and effort, and records them", async () => {
+    seedPricingCacheForTests({
+      "vendor/model-a": catalogRow("vendor/model-a", { tlm: { off: "none", low: "low", high: "high" } as never }),
+    });
+    const { base, chat } = openRouterChat("low");
+    const seen: Array<{ model: string; reasoning: unknown }> = [];
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn: recordingStream("ok", seen) });
+
+    const started = await runtime.createTool().execute("call-1", { agent: "editor", task: "t" } as never, undefined);
+
+    expect((started.details as { children: Array<Record<string, unknown>> }).children[0]).toMatchObject({
+      model: "vendor/model-a",
+      effort: "low",
+    });
+    await vi.waitFor(() => expect(runtime.registry.runningCount).toBe(0));
+    expect(seen).toEqual([{ model: "vendor/model-a", reasoning: "low" }]);
+  });
+
+  it("rejects a model with another provider's prefix, and starts no child", async () => {
+    seedPricingCacheForTests({ "vendor/model-a": catalogRow("vendor/model-a") });
+    const { base, chat } = openRouterChat("low");
+    const seen: Array<{ model: string; reasoning: unknown }> = [];
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn: recordingStream("ok", seen) });
+
+    await expect(
+      runtime.createTool().execute("call-1", { agent: "editor", task: "t", model: "ollama/llama3" } as never, undefined),
+    ).rejects.toThrow(/provider|ollama/i);
+
+    expect(runtime.registry.runningCount).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
+  it("rejects an unknown OpenRouter model when the local catalog is loaded", async () => {
+    seedPricingCacheForTests({ "vendor/model-a": catalogRow("vendor/model-a") });
+    const { base, chat } = openRouterChat("low");
+    const seen: Array<{ model: string; reasoning: unknown }> = [];
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn: recordingStream("ok", seen) });
+
+    await expect(
+      runtime.createTool().execute("call-1", { agent: "editor", task: "t", model: "vendor/unknown" } as never, undefined),
+    ).rejects.toThrow(/unknown|catalog/i);
+
+    expect(runtime.registry.runningCount).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
+  it("rejects an effort the model does not offer, and starts no child", async () => {
+    seedPricingCacheForTests({
+      "vendor/model-a": catalogRow("vendor/model-a", { tlm: { off: "none", low: "low", high: "high" } as never }),
+    });
+    const { base, chat } = openRouterChat("low");
+    const seen: Array<{ model: string; reasoning: unknown }> = [];
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn: recordingStream("ok", seen) });
+
+    await expect(
+      runtime.createTool().execute("call-1", { agent: "editor", task: "t", effort: "max" } as never, undefined),
+    ).rejects.toThrow(/effort/i);
+
+    expect(runtime.registry.runningCount).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
+  it("rejects an unknown model when the gateway's model list is cached locally", async () => {
+    const base = {
+      ...settings(),
+      provider: "openai-compatible" as const,
+      openaiCompatibleBaseUrl: "https://gateway.example/v1",
+      openaiCompatibleApiKey: "key",
+      openaiCompatibleModel: "known-model",
+      thinkingLevel: "low" as const,
+    };
+    const fetcher = async (request: { url: string }) => {
+      if (new URL(request.url).pathname === "/v1/models") {
+        return { status: 200, text: JSON.stringify({ data: [{ id: "known-model" }] }), headers: {} };
+      }
+      return { status: 404, text: "", headers: {} };
+    };
+    configureCapabilityProbe({ fetcher: () => fetcher as never, apiKey: () => "key" });
+    await refreshCapabilities(
+      "openai-compatible",
+      normalizeOpenAICompatibleApiBaseUrl(base.openaiCompatibleBaseUrl, base.openaiCompatibleApiFormat),
+      "known-model",
+    );
+    const chat: ActiveChatModelContext = {
+      provider: "openai-compatible",
+      modelConfig: chatModelConfig(base, "openai-compatible", "known-model"),
+      thinkingLevel: "low",
+    };
+    const seen: Array<{ model: string; reasoning: unknown }> = [];
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn: recordingStream("ok", seen) });
+
+    await expect(
+      runtime.createTool().execute("call-1", { agent: "editor", task: "t", model: "unknown-model" } as never, undefined),
+    ).rejects.toThrow(/model list|gateway|unknown/i);
+
+    expect(runtime.registry.runningCount).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
+  it("tells the main agent to keep the default model and effort unless the user asks", () => {
+    const { base, chat } = openRouterChat("low");
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat });
+    const description = runtime.createTool().description;
+    expect(description).toMatch(/keep the default/i);
+    expect(description).toMatch(/only when the user asks/i);
   });
 });

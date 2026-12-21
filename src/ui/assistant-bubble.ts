@@ -1,14 +1,8 @@
-import { type App, type Component, MarkdownRenderer, setIcon } from "obsidian";
+import { type App, type Component, setIcon } from "obsidian";
 import {
   MAX_SOURCE_CHIPS,
-  assistantImageSourcePath,
-  enhanceCallouts,
-  fixupRenderedAssistantImages,
-  installRenderedLinkHandlers,
   isAskUserDetails,
-  renderMermaidBlocks,
-  rewriteAssistantMarkdownImages,
-  sanitizeRemoteImages,
+  renderAssistantMarkdown,
   sourceChipName,
 } from "./assistant-markdown";
 import type { ActivityLine } from "./activity-line";
@@ -296,15 +290,10 @@ export class AssistantBubble {
     this.textEl.removeClass("is-streaming");
     this.textEl.addClass("markdown-rendered");
     this.finalizeChrome();
-    const allowRemoteImages = options.allowRemoteImages === true;
-    const sourcePath = assistantImageSourcePath(app);
-    const safeMarkdown = allowRemoteImages ? markdown : sanitizeRemoteImages(markdown);
-    const rewritten = rewriteAssistantMarkdownImages(app, safeMarkdown, sourcePath);
-    await MarkdownRenderer.render(app, rewritten, this.textEl, sourcePath, component);
-    fixupRenderedAssistantImages(this.textEl, app, sourcePath, allowRemoteImages);
-    enhanceCallouts(this.textEl);
-    installRenderedLinkHandlers(this.textEl, app, this.actions.onOpenExternalLink);
-    await renderMermaidBlocks(this.textEl);
+    await renderAssistantMarkdown(this.textEl, app, component, markdown, {
+      allowRemoteImages: options.allowRemoteImages === true,
+      onOpenExternalLink: this.actions.onOpenExternalLink,
+    });
     this.syncTextEmpty();
   }
 

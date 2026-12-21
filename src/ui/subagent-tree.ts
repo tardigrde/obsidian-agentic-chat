@@ -1,7 +1,6 @@
 import { setIcon } from "obsidian";
 import type { SubagentChildStatus, SubagentTranscriptEntry } from "../tools/subagent-tool";
-import { describeCall, formatCost, formatShortElapsed, safeJson, truncateText } from "./format";
-import { createOpenReportButton } from "./report-modal";
+import { describeCall, formatCost, formatShortElapsed, safeJson, subagentModelLine } from "./format";
 import { acHook } from "./test-hooks";
 
 const SUBAGENT_STATUS_LABEL: Record<SubagentChildStatus["status"], string> = {
@@ -37,12 +36,21 @@ export function subagentResultForcesError(resultObject: unknown): boolean {
   return children.some((child) => child.status === "error" || child.status === "aborted");
 }
 
+/** What the row's Report ↓ link points at: its block, or the report when no block exists yet. */
+export interface SubagentReportTarget {
+  childId?: string;
+  toolCallId?: string;
+  agent?: string;
+  summary?: string;
+  artifactId?: string;
+}
+
 export interface SubagentChildViewOptions {
   /** A live view runs the row clock while the child runs; a replayed one shows the child's own time. */
   live: boolean;
   onStopSubagentChild?: (stopId: string) => void;
-  /** Open a long report kept as an artifact (U5 #13). */
-  onOpenReport?: (artifactId: string, title: string) => void;
+  /** Open and scroll to the matching reported-back block (S2); without one, open the report itself. */
+  onScrollToReport?: (target: SubagentReportTarget) => void;
   /** Load a stored child timeline (U5 #12): the live one is gone after a reload. */
   loadTimeline?: (artifactId: string) => Promise<SubagentTranscriptEntry[]>;
   onChange?: () => void;
@@ -55,6 +63,8 @@ export interface SubagentStepSlots {
   head: HTMLElement;
   time: HTMLElement;
   detail: HTMLElement;
+  /** The dispatch tool call id, matched with the child id by the Report ↓ link (S2). */
+  toolCallId?: string;
 }
 
 /**
@@ -67,9 +77,12 @@ export class SubagentChildView {
   private child: SubagentChildStatus | null = null;
   private readonly startedAt = performance.now();
   private timer: number | null = null;
+  private readonly metaEl: HTMLElement;
   private readonly log: HTMLElement;
   private readonly stateEl: HTMLElement;
   private stopBtn: HTMLButtonElement | null = null;
+  private reportLink: HTMLButtonElement | null = null;
+  private stopReasonEl: HTMLElement | null = null;
   private timelineRequested = false;
 
   constructor(
@@ -79,6 +92,7 @@ export class SubagentChildView {
     slots.row.addClass("is-subagent");
     this.stateEl = createSpan({ cls: "agentic-chat-subagent-status" });
     slots.time.before(this.stateEl);
+    this.metaEl = slots.detail.createDiv({ cls: "agentic-chat-subagent-meta" });
     this.log = acHook(slots.detail.createDiv({ cls: "agentic-chat-subagent-log" }), "subagent-log");
   }
 
@@ -183,44 +197,81 @@ export class SubagentChildView {
     this.stopBtn = button;
   }
 
-  /** The child's own timeline: its text and one line per tool call, then its report. */
+  /** The child's own timeline: one line per tool call, then its Report ↓ link. */
   private renderLog(): void {
     const child = this.child as SubagentChildStatus;
     const log = this.log;
+    this.metaEl.setText(subagentModelLine(child.model, child.effort));
     const entries = child.transcript ?? [];
     const rendered = Number(log.dataset.rendered ?? "0");
     for (let i = rendered; i < entries.length; i++) appendLogEntry(log, entries[i]);
     if (entries.length > rendered) log.dataset.rendered = String(entries.length);
-    log.querySelector(".agentic-chat-subagent-report")?.remove();
     if (!this.isRunning) {
       const outcome = child.status === "done" ? "done" : "error";
       for (const line of Array.from(log.querySelectorAll<HTMLElement>(".agentic-chat-subagent-tool.is-running"))) {
         settleToolLine(line, outcome);
       }
     }
-    if (!this.isRunning && child.summary) {
-      const el = acHook(log.createDiv({ cls: "agentic-chat-subagent-report" }), "subagent-report");
-      el.createDiv({ cls: "agentic-chat-step-section-label", text: child.status === "done" ? "Report" : "Result" });
-      const artifactId = child.artifactId;
-      el.createEl("pre", { text: artifactId ? truncateText(child.summary, 4_000) : child.summary });
-      if (artifactId && this.options.onOpenReport) {
-        createOpenReportButton(el, artifactId, `${child.agent} report`, this.options.onOpenReport);
-      }
-    }
     if (log.childElementCount === 0 && this.isRunning) {
       log.createDiv({ cls: "agentic-chat-subagent-empty", text: "Starting…" });
-    } else if (log.childElementCount > 1) {
+    } else if (!this.isRunning || log.childElementCount > 1) {
+      // A settled child with no tool lines keeps no "Starting…" placeholder.
       log.querySelector(".agentic-chat-subagent-empty")?.remove();
     }
+    this.renderStopReason();
+    this.renderReportLink();
+  }
+
+  /** A stopped child keeps its stop reason visible on the row after a reload (#578 SC-4). */
+  private renderStopReason(): void {
+    const reason = this.child?.status === "aborted" ? (this.child.summary ?? "") : "";
+    if (!reason) {
+      this.stopReasonEl?.remove();
+      this.stopReasonEl = null;
+      return;
+    }
+    if (!this.stopReasonEl) {
+      this.stopReasonEl = createDiv({ cls: "agentic-chat-subagent-stop-reason" });
+      this.log.after(this.stopReasonEl);
+    }
+    this.stopReasonEl.setText(reason);
+  }
+
+  /** S2: a settled child's row links to its reported-back block; running rows have none. */
+  private renderReportLink(): void {
+    const child = this.child;
+    if (!child) return;
+    if (this.isRunning) {
+      this.reportLink?.remove();
+      this.reportLink = null;
+      return;
+    }
+    if (this.reportLink) return;
+    const link = acHook(
+      createEl("button", { cls: "agentic-chat-subagent-report-link", text: "Report ↓", attr: { type: "button" } }),
+      "subagent-report-link",
+    );
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const child = this.child;
+      this.options.onScrollToReport?.({
+        childId: child?.childId,
+        toolCallId: this.slots.toolCallId,
+        agent: child?.agent,
+        summary: child?.summary,
+        artifactId: child?.artifactId,
+      });
+    });
+    this.slots.detail.appendChild(link);
+    this.reportLink = link;
   }
 }
 
 function appendLogEntry(log: HTMLElement, entry: SubagentTranscriptEntry): void {
+  // S1: the row shows tool lines only; old stored timelines may still carry text entries.
+  if (entry.type === "text") return;
   log.querySelector(".agentic-chat-subagent-empty")?.remove();
-  if (entry.type === "text") {
-    if (entry.text.trim()) log.createDiv({ cls: "agentic-chat-subagent-text", text: entry.text });
-    return;
-  }
   if (entry.status === "end") {
     // The newest still-running line for this tool settles.
     const open = Array.from(log.querySelectorAll<HTMLElement>(".agentic-chat-subagent-tool.is-running")).filter(

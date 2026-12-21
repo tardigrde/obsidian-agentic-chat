@@ -28,6 +28,17 @@ describe("persistedSnapshot", () => {
     expect(persisted.children[0].usage).toEqual({ input: 100, output: 200, totalTokens: 300, costUsd: 0.01 });
   });
 
+  it("keeps the resolved model and effort on the child's run data (S5)", () => {
+    const child: SubagentChildStatus = {
+      agent: "explorer",
+      task: "t",
+      status: "done",
+      model: "vendor/model",
+      effort: "low",
+    };
+    expect(persistedSnapshot([child]).children[0]).toMatchObject({ model: "vendor/model", effort: "low" });
+  });
+
   it("redacts high-entropy and task/agent", () => {
     const child: SubagentChildStatus = {
       agent: "explorer",

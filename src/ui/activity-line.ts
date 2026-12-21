@@ -8,7 +8,7 @@ import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText 
 import { callPath, formatElapsed, formatShortElapsed, HIDE_RESULT_TOOLS, safeJson, truncateText } from "./format";
 import { failedCount, runningLabel, stepRowParts, summarizeSteps, type StepStatus } from "./activity-summary";
 import { renderAskUserStep, renderCallSection } from "./step-card";
-import { SubagentChildView, subagentChildren } from "./subagent-tree";
+import { SubagentChildView, subagentChildren, type SubagentReportTarget } from "./subagent-tree";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { acHook } from "./test-hooks";
 import { ReasoningEntry } from "./reasoning-entry";
@@ -29,8 +29,8 @@ export interface ActivityLineOptions {
   /** A folder path renders as plain text with a folder icon, never as a note link. */
   isFolder?: (path: string) => boolean;
   onStopSubagentChild?: (stopId: string) => void;
-  /** Open a subagent report kept as an artifact (U5 #13). */
-  onOpenSubagentReport?: (artifactId: string, title: string) => void;
+  /** Open and scroll to a child's matching reported-back block (S2). */
+  onScrollToReport?: (target: SubagentReportTarget) => void;
   /** Load a stored child timeline (U5 #12). */
   loadSubagentTimeline?: (artifactId: string) => Promise<SubagentTranscriptEntry[]>;
   /** Called after the line changes height (scroll pinning). */
@@ -384,11 +384,11 @@ export class ActivityLine {
     let view = this.childViews.get(step.id);
     if (!view) {
       view = new SubagentChildView(
-        { row: step.row, icon: step.icon, head: step.head, time: step.time, detail: step.detail },
+        { row: step.row, icon: step.icon, head: step.head, time: step.time, detail: step.detail, toolCallId: step.id },
         {
           live: this.options.live,
           onStopSubagentChild: this.options.onStopSubagentChild,
-          onOpenReport: this.options.onOpenSubagentReport,
+          onScrollToReport: this.options.onScrollToReport,
           loadTimeline: this.options.loadSubagentTimeline,
           onChange: () => this.options.onChange?.(),
         },

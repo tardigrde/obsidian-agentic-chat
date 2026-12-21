@@ -31,7 +31,7 @@ import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
-import { renderSubagentReportEvent } from "./subagent-report-event";
+import { openSubagentReport, renderSubagentReportEvent } from "./subagent-report-event";
 import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
@@ -134,7 +134,7 @@ export class TranscriptView {
       onOpenNote: (path) => openVaultPath(this.host.app, path),
       isFolder: (path) => isVaultFolder(this.host.app, path),
       onStopSubagentChild: (id) => this.host.abortSubagentChild(id),
-      onOpenSubagentReport: (artifactId, title) => this.host.openSubagentReport?.(artifactId, title),
+      onScrollToReport: (target) => openSubagentReport(this.messagesEl, target, this.host),
       loadSubagentTimeline: (artifactId) => this.host.loadSubagentTimeline?.(artifactId) ?? Promise.resolve([]),
       onChange: () => this.scrollToBottom(),
     });

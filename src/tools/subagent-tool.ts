@@ -4,12 +4,17 @@ export { lastAssistantText };
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
-import { sumAssistantUsage, toChildUsage, type ChildUsage } from "../agent/usage";
+import type { ChildModelRequest, ResolvedChildModel } from "../agent/child-model";
+import { sumAssistantUsage, toChildUsage } from "../agent/usage";
 import { redactText } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
 import { toolResult, untrustedToolResult } from "./result";
-import { keepTimeline, type SubagentTranscriptEntry } from "./subagent-timeline";
+import { keepTimeline } from "./subagent-timeline";
 export type { SubagentTranscriptEntry } from "./subagent-timeline";
+import { MAX_CHILD_SOURCES, persistedSnapshot } from "./subagent-persist";
+import type { SubagentChildStatus, SubagentDetails } from "./subagent-types";
+export type { SubagentChildStatus, SubagentDetails } from "./subagent-types";
+export { persistedSnapshot, toPersistedChild } from "./subagent-persist";
 import { discardPrecheckForCall, refusal, type ToolPrecheck } from "./precheck";
 import { errorMessage } from "../utils/errors";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
@@ -18,8 +23,6 @@ import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 export const SUBAGENT_TOOL_NAME = "subagent";
 /** Finished children kept per chat tab for `action: "continue"`; the oldest is dropped. */
 export const MAX_RETAINED_CHILDREN = 10;
-/** At most this many files a child read are cited under the parent's answer. */
-const MAX_CHILD_SOURCES = 20;
 /** Child tools whose `path` is a note the child read (its sources). */
 const CHILD_SOURCE_TOOLS = new Set(["read"]);
 /** Per-child summary cap (characters) fed into the parent's context. */
@@ -28,41 +31,7 @@ const PER_CHILD_SUMMARY_CHARS = 8_000;
  * How much of a long report the chat shows the user. The model gets none of
  * it, only the artifact pointer, so it never pays for the same text twice.
  */
-const REPORT_PREVIEW_CHARS = 3_500; // under the row's 4,000-char cut (subagent-tree.ts)
-
-
-/** Live status of one dispatched child, streamed to the UI and returned as details. */
-export interface SubagentChildStatus {
-  agent: string;
-  task: string;
-  status: "queued" | "running" | "done" | "error" | "aborted";
-  /** Final summary text (or the error message) once the child settles. */
-  summary?: string;
-  /** Id used to abort just this child (its child id). */
-  stopId?: string;
-  /** The child id the model uses for continue/stop (`sa-3`). */
-  childId?: string;
-  /** A long report kept whole: the artifact id the user can open. */
-  artifactId?: string;
-  /** Vault files the child read (U5 #14): the parent's answer cites them. */
-  sources?: string[];
-  /** The child read more files than `sources` holds. */
-  sourcesCut?: boolean;
-  /** The child's compact timeline, kept as an artifact so the row shows it after a reload (U5 #12). */
-  timelineArtifactId?: string;
-  /** Live transcript accumulated while the child runs. */
-  transcript?: SubagentTranscriptEntry[];
-  /** Wall-clock runtime of the child session, set once it settles. */
-  durationMs?: number;
-  /** Token/cost usage of the child session, set when the provider reports it. */
-  usage?: ChildUsage;
-}
-
-/** Structured details payload for the subagent tool result, consumed by the UI. */
-export interface SubagentDetails {
-  kind: "subagent";
-  children: SubagentChildStatus[];
-}
+const REPORT_PREVIEW_CHARS = 3_500;
 
 /** A finished child kept for a follow-up (`action: "continue"`). */
 export interface RetainedChild {
@@ -229,35 +198,13 @@ export class SubagentRegistry {
   }
 }
 
-/**
- * Persisted shape: redacted, and without the volatile live fields (`transcript`,
- * `stopId`). It lands in `toolResult.details` for reload, with the child id and
- * the "Open full report" link kept (U5 #13); an allowlist stops new live fields.
- */
-export function toPersistedChild(status: SubagentChildStatus): SubagentChildStatus {
-  return {
-    agent: redactText(String(status.agent ?? ""), { redactHighEntropy: true, maxLength: 120 }),
-    task: redactText(String(status.task ?? ""), { redactHighEntropy: true, maxLength: 400 }),
-    status: status.status,
-    ...(status.summary ? { summary: redactText(status.summary, { redactHighEntropy: true, maxLength: 9000 }) } : {}),
-    ...(typeof status.durationMs === "number" ? { durationMs: status.durationMs } : {}),
-    ...(status.usage ? { usage: status.usage } : {}),
-    ...(status.childId ? { childId: String(status.childId).slice(0, 40) } : {}),
-    ...(status.artifactId ? { artifactId: String(status.artifactId).slice(0, 120) } : {}),
-    ...(status.timelineArtifactId ? { timelineArtifactId: String(status.timelineArtifactId).slice(0, 120) } : {}),
-    ...(status.sources?.length ? { sources: status.sources.slice(0, MAX_CHILD_SOURCES).map((path) => String(path).slice(0, 300)) } : {}),
-  };
-}
-
-export function persistedSnapshot(statuses: SubagentChildStatus[]): SubagentDetails {
-  return { kind: "subagent", children: statuses.map(toPersistedChild) };
-}
-
 export interface SubagentToolDeps {
   /** The subagent roles available to dispatch right now. */
   getSubagents: () => Subagent[];
   /** Build a ready-to-run child Agent for a role (tools/model/stream wired by the caller). */
-  createChildAgent: (subagent: Subagent) => Agent;
+  createChildAgent: (subagent: Subagent, selection?: ResolvedChildModel) => Agent;
+  /** Resolve and validate a start's optional model/effort against the chat's own provider (S6). */
+  resolveChildModel?: (request: ChildModelRequest) => ResolvedChildModel;
   /**
    * Report a child's token usage for session cost accounting, once per child
    * model call, so the spend cap sees a running fan-out (U4 #9).
@@ -303,7 +250,7 @@ export interface SubagentBackgroundHooks {
   recordLateReport?: (report: SubagentReport, sessionPath: string) => void;
 }
 
-type SubagentParams = { agent?: string; task?: string; action?: string; id?: string };
+type SubagentParams = { agent?: string; task?: string; action?: string; id?: string; model?: string; effort?: string };
 
 const SubagentParameters = Type.Object({
   action: Type.Optional(
@@ -314,6 +261,8 @@ const SubagentParameters = Type.Object({
   agent: Type.Optional(Type.String({ description: "role name (start)" })),
   task: Type.Optional(Type.String({ description: "task (start), or the follow-up (continue)" })),
   id: Type.Optional(Type.String({ description: "child id (continue, stop)" })),
+  model: Type.Optional(Type.String()),
+  effort: Type.Optional(Type.String()),
 });
 
 /**
@@ -343,6 +292,7 @@ export function createSubagentTool(
     let agent = params.agent?.trim();
     let retained: RetainedChild | undefined;
     let subagent: Subagent | undefined;
+    let selection: ResolvedChildModel | undefined;
     if (continuing) {
       const id = params.id?.trim() ?? "";
       if (id && registry.isRunning(id)) {
@@ -366,6 +316,14 @@ export function createSubagentTool(
       }
     }
     if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
+    if (continuing) {
+      selection = deps.resolveChildModel?.({});
+    } else {
+      if (!deps.resolveChildModel && (params.model?.trim() || params.effort?.trim())) {
+        throw new Error("subagent: model and effort are not available for this dispatch.");
+      }
+      selection = deps.resolveChildModel?.({ model: params.model, effort: params.effort });
+    }
     const capReason = deps.spendCapReason?.();
     if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);
     const max = limit();
@@ -375,16 +333,16 @@ export function createSubagentTool(
           'Wait for a report, or stop one with {action: "stop", id}.',
       );
     }
-    return { agent, task, retained, subagent };
+    return { agent, task, retained, subagent, selection };
   };
   return {
     name: SUBAGENT_TOOL_NAME,
     label: "Dispatch subagent",
     description:
-      "Start a specialist subagent in the background (isolated context). It returns a child id at once; " +
-      "its report arrives later as a <subagent_report> message: do not wait, poll, or repeat the task. " +
+      "Start a background subagent. Returns a child id; its report arrives as a <subagent_report> message: do not wait or poll. " +
       `One call = one subagent {agent, task}; up to ${limit()} run at once. ` +
-      'Follow up: {action: "continue", id, task}. Stop: {action: "stop", id}. List: {action: "status"}.',
+      "Keep the default model and effort; set only when the user asks. " +
+      'Follow up: {action: "continue", id, task}; stop/status.',
     parameters: SubagentParameters,
     precheck: (args) => {
       const params = (args ?? {}) as SubagentParams;
@@ -395,11 +353,18 @@ export function createSubagentTool(
       const action = params.action ?? "start";
       if (action === "status") return statusResult(registry);
       if (action === "stop") return stopResult(registry, params.id);
-      const { agent, task, retained, subagent } = startable(params);
+      const { agent, task, retained, subagent, selection } = startable(params);
 
       const childId = retained?.id ?? registry.nextChildId(deps.history?.());
-      const child = retained?.child ?? deps.createChildAgent(subagent as Subagent);
-      const status: SubagentChildStatus = { agent, task, status: "running", childId, stopId: childId };
+      const child = retained?.child ?? deps.createChildAgent(subagent as Subagent, selection);
+      const status: SubagentChildStatus = {
+        agent,
+        task,
+        status: "running",
+        childId,
+        stopId: childId,
+        ...(selection ? { model: selection.modelId, effort: selection.effort } : {}),
+      };
       registry.markRunning(childId, status);
       const running = runInBackground(deps, registry, {
         childId, agent, task, toolCallId, child, status, sessionPath: deps.getSessionPath?.() ?? null,
@@ -596,13 +561,7 @@ async function runSingleChild(
       else if (callUsage) deps.recordLateUsage?.(callUsage);
     }
     if (!status.transcript) return;
-    if (event.type === "message_update") {
-      const e = event.assistantMessageEvent;
-      if (e.type === "text_delta") {
-        status.transcript.push({ type: "text", text: e.delta });
-        scheduleEmit();
-      }
-    } else if (event.type === "tool_execution_start") {
+    if (event.type === "tool_execution_start") {
       status.transcript.push({ type: "tool", name: event.toolName, status: "start", args: event.args });
       scheduleEmit();
     } else if (event.type === "tool_execution_end") {

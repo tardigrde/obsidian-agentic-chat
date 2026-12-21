@@ -27,6 +27,8 @@ export interface StoppedChildProblem {
   agent: string;
   usage?: ChildUsage;
   summary?: string;
+  model?: string;
+  effort?: string;
   durationMs?: number;
   timelineArtifactId?: string;
 }
@@ -42,6 +44,8 @@ export function stoppedChildProblem(report: SubagentReport): StoppedChildProblem
     agent: report.agent,
     ...(child.usage ? { usage: child.usage } : {}),
     ...(child.summary ? { summary: child.summary } : {}),
+    ...(child.model ? { model: child.model } : {}),
+    ...(child.effort ? { effort: child.effort } : {}),
     ...(child.durationMs !== undefined ? { durationMs: child.durationMs } : {}),
     ...(child.timelineArtifactId ? { timelineArtifactId: child.timelineArtifactId } : {}),
   };
@@ -157,6 +161,8 @@ export function stoppedChildDetails(problem: StoppedChildProblem): SubagentDetai
         status: "aborted",
         childId: problem.childId,
         summary: problem.summary ?? "Stopped before it finished.",
+        ...(problem.model ? { model: problem.model } : {}),
+        ...(problem.effort ? { effort: problem.effort } : {}),
         // Stored JSONL is not validated: a malformed number reaches the row as 0, never as text or Infinity.
         ...(problem.usage ? { usage: toChildUsage(fromChildUsage(problem.usage)) } : {}),
         ...(Number.isFinite(problem.durationMs) ? { durationMs: problem.durationMs } : {}),

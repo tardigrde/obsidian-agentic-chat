@@ -723,17 +723,18 @@ describe("agentic-chat mobile viewport", function () {
       block.open = true;
       const summary = document.createElement("summary");
       summary.textContent = "Subagent explorer (sa-783) reported back";
-      const pre = document.createElement("pre");
-      pre.textContent = "x".repeat(600);
-      block.append(summary, pre);
+      const body = document.createElement("div");
+      body.className = "agentic-chat-subagent-event-body";
+      body.textContent = "x".repeat(600);
+      block.append(summary, body);
       messages.appendChild(block);
     });
     try {
-      await expectUserSees('[data-ac="subagent-event"] pre');
+      await expectUserSees('[data-ac="subagent-event"] .agentic-chat-subagent-event-body');
       const fit = await browser.execute((width) => {
         const messages = document.querySelector<HTMLElement>('[data-ac="messages"]');
         const block = document.querySelector<HTMLElement>('[data-ac="subagent-event"]');
-        const pre = block?.querySelector<HTMLElement>("pre");
+        const pre = block?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
         const chat = document.querySelector<HTMLElement>('[data-ac="view"]');
         if (!messages || !block || !pre || !chat) return null;
         const blockRect = block.getBoundingClientRect();

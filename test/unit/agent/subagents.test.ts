@@ -175,6 +175,22 @@ function makeChild(streamFn: StreamFn, tools: AgentTool[] = []): Agent {
   });
 }
 
+/** A child that calls read, then answers, driven by scripted turns. */
+function toolAndTextChild(turns: Parameters<typeof createReplayStreamController>[0]): Agent {
+  const controller = createReplayStreamController(turns);
+  const read = {
+    name: "read",
+    label: "Read",
+    description: "read a note",
+    parameters: { type: "object", properties: { path: { type: "string" } } },
+    execute: async () => ({ content: [{ type: "text" as const, text: "body" }], details: {} }),
+  };
+  return new Agent({
+    streamFn: controller.streamFn,
+    initialState: { systemPrompt: "child", model: TEST_MODEL, thinkingLevel: "off", tools: [read as never], messages: [] },
+  });
+}
+
 /** Arbitrary dispatch fixture — the name is test data, not a built-in role. */
 const RESEARCHER: Subagent = {
   name: "researcher",
@@ -376,7 +392,7 @@ describe("createSubagentTool (background, U5 #1)", () => {
     expect(child.artifactId).toBe("art-1");
   });
 
-  it("U5 #12: keeps the child's timeline as an artifact, so the row can show it after a reload", async () => {
+  it("U5 #12/S1: keeps the child's tool-only timeline as an artifact, so the row can show it after a reload", async () => {
     const stored: Array<{ id: string; text: string; label: string; contentType?: string }> = [];
     const artifactStore = {
       writeArtifact: async (input: { label: string; text: string; sourceToolName: string; contentType?: string }) => {
@@ -388,12 +404,24 @@ describe("createSubagentTool (background, U5 #1)", () => {
         throw new Error("unused");
       },
     };
-    const h = harness({ createChildAgent: () => makeChild(streamingChildStreamFn("short answer")), artifactStore });
-    const { report, child } = await h.run("call-t", { agent: "researcher", task: "t" });
-    expect(child.timelineArtifactId).toBe("art-1");
+    const child = toolAndTextChild([
+      replayToolCallTurn("c1", "read", { path: "Inbox/A.md" }),
+      replayTextTurn("short answer", { emitUpdates: true }),
+    ]);
+    const h = harness({ createChildAgent: () => child, artifactStore });
+    const { report, child: settled } = await h.run("call-t", { agent: "researcher", task: "t" });
+    expect(settled.timelineArtifactId).toBe("art-1");
     expect(stored[0]).toMatchObject({ label: "researcher subagent timeline", contentType: "application/json" });
-    // Merged text, not one entry per streamed chunk.
-    expect(JSON.parse(stored[0].text)).toEqual([{ type: "text", text: "short answer" }]);
+    // Tool lines only: the child's streamed text never enters the row timeline.
+    const entries = JSON.parse(stored[0].text) as Array<{ type: string }>;
+    expect(entries).toEqual([
+      { type: "tool", name: "read", status: "start", args: { path: "Inbox/A.md" } },
+      { type: "tool", name: "read", status: "end" },
+    ]);
+    expect(JSON.stringify(entries)).not.toContain("short answer");
+    const liveTranscript = h.updates.flatMap((update) => update.details.children[0].transcript ?? []);
+    expect(liveTranscript.some((entry) => entry.type === "text")).toBe(false);
+    expect(liveTranscript.some((entry) => entry.type === "tool")).toBe(true);
     // The header reference keeps it alive in the artifact prune scan.
     expect(collectArtifactIdsFromText(formatSubagentReport(report))).toEqual(new Set(["art-1"]));
   });
@@ -413,13 +441,13 @@ describe("createSubagentTool (background, U5 #1)", () => {
     expect(h.registry.isRunning("sa-1")).toBe(false);
   });
 
-  it("streams a live transcript with the child id as its stop id", async () => {
+  it("streams a live transcript with the child id as its stop id and no streamed text", async () => {
     const h = harness({ createChildAgent: () => makeChild(streamingChildStreamFn("live result")) });
     await h.run("call-1", { agent: "researcher", task: "stream" });
-    const live = h.updates.map((update) => update.details.children[0]).find((child) => (child.transcript?.length ?? 0) > 0);
+    const live = h.updates.map((update) => update.details.children[0]).find((child) => child.stopId === "sa-1");
     expect(live?.stopId).toBe("sa-1");
-    const text = (live?.transcript ?? []).filter((entry) => entry.type === "text").map((entry) => (entry as { text: string }).text).join("");
-    expect("live result".startsWith(text) && text.length > 0).toBe(true);
+    const entries = h.updates.flatMap((update) => update.details.children[0].transcript ?? []);
+    expect(entries.some((entry) => entry.type === "text")).toBe(false);
   });
 
   it("stops one child by id without stopping its sibling", async () => {
@@ -496,6 +524,8 @@ describe("createSubagentTool (background, U5 #1)", () => {
   it("enforces a hard per-chat limit: a start over maxParallelSubagents fails and names the limit", async () => {
     const h = harness({ createChildAgent: () => makeChild(hangingStreamFn()), maxParallel: () => 2 });
     expect(h.tool.description).toContain("up to 2 run at once");
+    expect(h.tool.description).toMatch(/keep the default/i);
+    expect(h.tool.description).toMatch(/only when the user asks/i);
     await h.tool.execute("p-0", { agent: "researcher", task: "t0" }, undefined);
     await h.tool.execute("p-1", { agent: "researcher", task: "t1" }, undefined);
     await expect(h.tool.execute("p-2", { agent: "researcher", task: "t2" }, undefined)).rejects.toThrow(
