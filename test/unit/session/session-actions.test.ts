@@ -130,7 +130,7 @@ class FakeSessionRuntime implements AgentSessionActionsRuntime {
     this.seed(path, [summary]);
   }
 
-  async appendCompactionUsage(): Promise<void> {}
+  async appendCompactionUsages(): Promise<void> {}
 
   refreshInfoIfActive(): SessionInfo | undefined {
     this.refreshed += 1;

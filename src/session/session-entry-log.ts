@@ -52,18 +52,10 @@ export class SessionEntryLog {
   constructor(private readonly host: SessionEntryLogHost) {}
 
   /**
-   * Persist one billed summary call a discarded compaction pass will not carry
-   * in a summary (#669). Bound to the pass's session path, never the active one
-   * after a swap; a gone file is skipped (the spend ledger still has the cost).
+   * Persist all billed calls of one discarded pass in one serialized operation
+   * (#669). Bound to the pass's session path, never the active one after a
+   * swap; a gone file is skipped (the spend ledger still has the cost).
    */
-  appendCompactionUsage(
-    usage: CompactionUsageSessionEntry["usage"],
-    options: { expectedPath?: string | null } = {},
-  ): Promise<string> {
-    return this.appendCompactionUsages([usage], options).then((ids) => ids[0] ?? "");
-  }
-
-  /** Persist all billed calls of one discarded pass in one serialized operation (#669). */
   appendCompactionUsages(
     usages: readonly CompactionUsageSessionEntry["usage"][],
     options: { expectedPath?: string | null } = {},

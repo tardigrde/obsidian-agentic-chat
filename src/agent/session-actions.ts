@@ -31,8 +31,7 @@ export interface AgentSessionActionsRuntime {
     firstKeptIndex: number,
     options?: { expectedPath?: string | null; expectedGeneration?: number },
   ): Promise<void>;
-  appendCompactionUsage(usage: Usage, options?: { expectedPath?: string | null }): Promise<void>;
-  appendCompactionUsages?(usages: readonly Usage[], options?: { expectedPath?: string | null }): Promise<void>;
+  appendCompactionUsages(usages: readonly Usage[], options?: { expectedPath?: string | null }): Promise<void>;
   refreshInfoIfActive(): SessionInfo | undefined;
 }
 
@@ -397,14 +396,9 @@ export class AgentSessionActions {
     try { this.options.notifyChange(); } catch (error) { throw new CompactionNotLiveError(error); }
   }
 
-  /** Persist a discarded compaction summary call's usage on the session the pass belonged to. */
-  async appendCompactionUsage(usage: Usage, binding: SessionBinding): Promise<void> { await this.appendCompactionUsages([usage], binding); }
-
-  /** Persist all billed calls of one discarded compaction pass in one write. */
+  /** Persist all billed calls of one discarded compaction pass on the session it belonged to, in one write. */
   async appendCompactionUsages(usages: readonly Usage[], binding: SessionBinding): Promise<void> {
-    const sessions = this.options.sessions;
-    if (sessions.appendCompactionUsages) return sessions.appendCompactionUsages(usages, { expectedPath: binding.expectedPath });
-    for (const usage of usages) await sessions.appendCompactionUsage(usage, { expectedPath: binding.expectedPath });
+    await this.options.sessions.appendCompactionUsages(usages, { expectedPath: binding.expectedPath });
   }
 
   /** Re-read the active session file onto a fresh agent. Runs inside a queue operation. */

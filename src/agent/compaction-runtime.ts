@@ -77,10 +77,8 @@ export interface CompactionTarget {
    * message entry retained verbatim; nothing before it is rewritten.
    */
   commitCompaction(messages: AgentMessage[], firstKeptIndex: number, binding: SessionBinding): Promise<void>;
-  /** Persist a billed summary call whose cost a discarded pass will not carry in a summary. */
-  appendCompactionUsage(usage: Usage, binding: SessionBinding): Promise<void>;
-  /** Persist all billed calls of one discarded pass in one write, when supported. */
-  appendCompactionUsages?(usages: readonly Usage[], binding: SessionBinding): Promise<void>;
+  /** Persist all billed calls of one discarded pass, whose cost no summary carries, in one write. */
+  appendCompactionUsages(usages: readonly Usage[], binding: SessionBinding): Promise<void>;
 }
 
 export type AgentCompactionSkipReason =
@@ -331,23 +329,13 @@ export class AgentCompactionRuntime {
   /** Keep billed calls of a discarded pass in its session, once per call (#669). */
   private async recordDiscardedSummaryUsage(usages: readonly Usage[], binding: SessionBinding): Promise<void> {
     if (usages.length === 0) return;
-    if (this.session.appendCompactionUsages) {
-      try {
-        await this.session.appendCompactionUsages(usages, binding);
-        return;
-      } catch (error) {
-        console.warn("Agentic Chat: could not save compaction spend; the conversation total may be low after a reload.", error);
-        return;
-      }
-    }
-    for (const usage of usages) {
-      try {
-        await this.session.appendCompactionUsage(usage, binding);
-      } catch (error) {
-        console.warn("Agentic Chat: could not save compaction spend; the conversation total may be low after a reload.", error);
-      }
+    try {
+      await this.session.appendCompactionUsages(usages, binding);
+    } catch (error) {
+      console.warn("Agentic Chat: could not save compaction spend; the conversation total may be low after a reload.", error);
     }
   }
+
 
   /**
    * Produce summary text for compaction. Tests inject a summarizer; production

@@ -14,8 +14,6 @@ export function managerCompactionTarget(manager: ObsidianSessionManager): Compac
     }),
     commitCompaction: (messages, firstKeptIndex, binding) =>
       manager.appendCompaction(messages[0], firstKeptIndex, binding),
-    appendCompactionUsage: (usage, binding) =>
-      manager.appendCompactionUsages([usage], { expectedPath: binding.expectedPath }).then(() => undefined),
     appendCompactionUsages: (usages, binding) =>
       manager.appendCompactionUsages(usages, { expectedPath: binding.expectedPath }).then(() => undefined),
   };

@@ -83,7 +83,7 @@ class FakeRuntime implements AgentSessionActionsRuntime {
     return this.snapshot(this.activePath ?? "sessions/current.jsonl");
   }
   async appendCompaction(): Promise<void> {}
-  async appendCompactionUsage(): Promise<void> {}
+  async appendCompactionUsages(): Promise<void> {}
   refreshInfoIfActive(): SessionInfo | undefined {
     return this.activePath ? sessionInfo(this.activePath) : undefined;
   }

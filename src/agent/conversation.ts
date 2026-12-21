@@ -243,10 +243,6 @@ export class AgentConversation {
     await this.options.sessionManager.appendCompaction(summary, firstKeptIndex, options);
   }
 
-  async appendCompactionUsage(usage: Usage, options: { expectedPath?: string | null } = {}): Promise<void> {
-    await this.options.sessionManager.appendCompactionUsages([usage], options);
-  }
-
   async appendCompactionUsages(usages: readonly Usage[], options: { expectedPath?: string | null } = {}): Promise<void> {
     await this.options.sessionManager.appendCompactionUsages(usages, options);
   }

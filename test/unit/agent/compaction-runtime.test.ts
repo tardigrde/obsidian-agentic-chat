@@ -990,8 +990,8 @@ describe("AgentCompactionRuntime", () => {
           firstKeptIndex: number,
           options?: { expectedPath?: string | null; expectedGeneration?: number },
         ) => manager.appendCompaction(summary, firstKeptIndex, options),
-        appendCompactionUsage: (u: Usage, options?: { expectedPath?: string | null }) =>
-          manager.appendCompactionUsages([u], options).then(() => undefined),
+        appendCompactionUsages: (u: readonly Usage[], options?: { expectedPath?: string | null }) =>
+          manager.appendCompactionUsages(u, options).then(() => undefined),
         refreshInfoIfActive: () => manager.getActiveSessionInfo(),
       } as unknown as AgentSessionActionsRuntime,
       activation: {
@@ -1014,7 +1014,7 @@ describe("AgentCompactionRuntime", () => {
           expectedGeneration: manager.getActiveSessionGeneration(),
         }),
         commitCompaction: (messages, firstKeptIndex, binding) => actions.commitCompaction(messages, firstKeptIndex, binding),
-        appendCompactionUsage: (u, binding) => actions.appendCompactionUsage(u, binding),
+        appendCompactionUsages: (u, binding) => actions.appendCompactionUsages(u, binding),
       },
       buildStreamFn: () => streamFn,
       summarize: undefined,
