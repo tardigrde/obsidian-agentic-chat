@@ -430,10 +430,11 @@ function renderArtifactPreview(text: string, artifact: ToolArtifactMetadata): st
   );
 }
 
+/** The one string field of a structured result. Servers often mirror their text in it, under any key. */
 function extractStructuredResultText(value: unknown): string {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "";
-  const result = (value as { result?: unknown }).result;
-  return typeof result === "string" ? result : "";
+  const fields = Object.values(value);
+  return fields.length === 1 && typeof fields[0] === "string" ? fields[0] : "";
 }
 
 function renderMcpContent(item: unknown): string {
