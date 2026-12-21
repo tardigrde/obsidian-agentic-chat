@@ -1,4 +1,5 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Usage } from "@earendil-works/pi-ai";
 import type {
   LoadSessionOptions,
   ObsidianSessionManager,
@@ -240,6 +241,10 @@ export class AgentConversation {
     options: { expectedPath?: string | null; expectedGeneration?: number } = {},
   ): Promise<void> {
     await this.options.sessionManager.appendCompaction(summary, firstKeptIndex, options);
+  }
+
+  async appendCompactionUsage(usage: Usage, options: { expectedPath?: string | null } = {}): Promise<void> {
+    await this.options.sessionManager.appendCompactionUsage(usage, options);
   }
 
   async ensureConfiguration(): Promise<SessionInfo> {

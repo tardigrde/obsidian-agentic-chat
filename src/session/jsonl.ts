@@ -147,6 +147,7 @@ export interface SubagentUsageSessionEntry {
   childId: string;
   usage: ChildUsage;
 }
+export type CompactionUsageSessionEntry = { type: "compaction_usage"; id: string; parentId: string | null; timestamp: string; usage: import("@earendil-works/pi-ai").Usage };
 
 /**
  * Append-only compaction record. The summary replaces every message before
@@ -239,7 +240,7 @@ export type SessionEntry =
   | TabLabelSessionEntry
   | ActionAuditSessionEntry
   | FileCheckpointSessionEntry
-  | SubagentUsageSessionEntry
+  | SubagentUsageSessionEntry | CompactionUsageSessionEntry
   | CompactionSessionEntry
   | DiagnosticsSessionEntry
   | AgentProblemSessionEntry

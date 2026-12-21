@@ -21,13 +21,14 @@ import {
   SESSION_BACKUP_SUFFIX,
   SESSION_TEMP_MARKER,
 } from "./session-paths";
-import { SessionEntryLog } from "./session-entry-log";
+import { SessionEntryLog, compactionUsageEntriesOnBranch, subagentUsageEntriesOnBranch } from "./session-entry-log";
 import { buildRewrittenEntries, preservedPrefix } from "./session-rewrite";
 import { referencedArtifactIdsInSessions } from "./session-references";
 import {
   type ActionAuditSessionEntry,
   type AgentProblemSessionEntry,
   type CompactionSessionEntry,
+  type CompactionUsageSessionEntry,
   type DiagnosticsSessionEntry,
   type FileCheckpointSessionEntry,
   assertSessionVersion,
@@ -326,15 +327,14 @@ export class ObsidianSessionManager {
   }
   /** Billed subagent calls recorded on the active branch. */
   subagentUsageEntries(): Array<{ toolCallId: string; childId: string; usage: SubagentUsageSessionEntry["usage"] }> {
-    const records: Array<{ toolCallId: string; childId: string; usage: SubagentUsageSessionEntry["usage"] }> = [];
-    for (const entry of getSessionPath(this.entries, this.leafId)) {
-      if (entry.type !== "subagent_usage") continue;
-      if (typeof entry.toolCallId !== "string" || typeof entry.childId !== "string") continue;
-      if (!entry.usage || typeof entry.usage !== "object") continue;
-      records.push({ toolCallId: entry.toolCallId, childId: entry.childId, usage: entry.usage });
-    }
-    return records;
+    return subagentUsageEntriesOnBranch(this.entries, this.leafId);
   }
+  /** Persist one billed summary call a discarded compaction pass will not carry in a summary (#669). */
+  appendCompactionUsage(
+    usage: CompactionUsageSessionEntry["usage"], options: { expectedPath?: string | null } = {},
+  ): Promise<string> { return this.entryLog.appendCompactionUsage(usage, options); }
+  /** Billed summary calls kept after discarded compaction passes on the active branch. */
+  compactionUsageEntries(): CompactionUsageSessionEntry["usage"][] { return compactionUsageEntriesOnBranch(this.entries, this.leafId); }
   async appendModelChange(provider: string, modelId: string): Promise<string> {
     return this.appendEntry<ModelChangeSessionEntry>((base) => ({ type: "model_change", ...base, provider, modelId }));
   }

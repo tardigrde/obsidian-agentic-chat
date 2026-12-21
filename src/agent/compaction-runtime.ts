@@ -10,7 +10,7 @@ import {
   DEFAULT_REQUEST_TIMEOUT_MS,
 } from "../settings-schema";
 import { resolveTurnModel, type AgentModel } from "../llm/models";
-import type { SessionBinding } from "./session-actions";
+import { CompactionNotLiveError, type SessionBinding } from "./session-actions";
 import {
   DEFAULT_COMPACTION_CONFIG,
   buildSummaryMessage,
@@ -81,6 +81,8 @@ export interface CompactionTarget {
    * message entry retained verbatim; nothing before it is rewritten.
    */
   commitCompaction(messages: AgentMessage[], firstKeptIndex: number, binding: SessionBinding): Promise<void>;
+  /** Persist a billed summary call whose cost a discarded pass will not carry in a summary. */
+  appendCompactionUsage(usage: Usage, binding: SessionBinding): Promise<void>;
 }
 
 export type AgentCompactionSkipReason =
@@ -254,11 +256,17 @@ export class AgentCompactionRuntime {
       options.model,
       options.thinkingLevel,
     );
+    const discard = (): Promise<void> => this.recordDiscardedSummaryUsage(summary.usages, binding);
     if (options.signal?.aborted) {
+      await discard();
       return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
     }
-    if (!summary.ok) return { status: "skipped", reason: summary.reason, message: summary.message };
+    if (!summary.ok) {
+      await discard();
+      return { status: "skipped", reason: summary.reason, message: summary.message };
+    }
     if (!summary.summary.trim()) {
+      await discard();
       return {
         status: "skipped",
         reason: "summary_empty",
@@ -278,6 +286,7 @@ export class AgentCompactionRuntime {
     // A summary that is as large as what it replaces would not free context;
     // leave the transcript untouched instead of reporting an unchanged load.
     if (afterTokens >= beforeTokens) {
+      await discard();
       return {
         status: "skipped",
         reason: "no_gain",
@@ -289,8 +298,27 @@ export class AgentCompactionRuntime {
     // The captured binding stops a swap, rewind, or rewrite during
     // summarization from landing this transcript on a different one. The session
     // appends a compaction record and never rewrites the old messages.
-    await this.session.commitCompaction(newMessages, messages.length - plan.keep.length, binding);
+    try {
+      await this.session.commitCompaction(newMessages, messages.length - plan.keep.length, binding);
+    } catch (error) {
+      // A session change or a failed write leaves the summary uncommitted: its
+      // billed calls must still reach the conversation total. CompactionNotLiveError
+      // means the record landed and its usage is already carried on the summary.
+      if (!(error instanceof CompactionNotLiveError)) await discard();
+      throw error;
+    }
     return { status: "compacted", messages: newMessages };
+  }
+
+  /** Keep billed calls of a discarded pass in its session, once per call (#669). */
+  private async recordDiscardedSummaryUsage(usages: readonly Usage[], binding: SessionBinding): Promise<void> {
+    for (const usage of usages) {
+      try {
+        await this.session.appendCompactionUsage(usage, binding);
+      } catch (error) {
+        console.warn("Agentic Chat: could not save compaction spend; the conversation total may be low after a reload.", error);
+      }
+    }
   }
 
   /**
@@ -306,34 +334,40 @@ export class AgentCompactionRuntime {
     signal?: AbortSignal,
     plannedModel?: AgentModel,
     thinkingLevel?: ThinkingLevel,
-  ): Promise<SummaryResult> {
+  ): Promise<SummaryResult & { usages: Usage[] }> {
     const queue = [...messages];
+    const usages: Usage[] = [];
     let previousSummary: string | undefined;
     let usage: Usage | undefined;
     while (queue.length > 0) {
       if (signal?.aborted) {
-        return { ok: false, reason: "summary_failed", message: "Nothing compacted. Summarization aborted.", usage };
+        return { ok: false, reason: "summary_failed", message: "Nothing compacted. Summarization aborted.", usage, usages };
       }
       const capReason = this.spendCapReason(usage?.cost.total ?? 0);
-      if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}`, usage };
+      if (capReason) return { ok: false, reason: "spend_cap", message: `Nothing compacted. ${capReason}`, usage, usages };
       const budget = summaryInputBudget(contextWindow, customInstructions, previousSummary);
       const chunk = nextSummaryChunk(queue, budget);
       const result = this.injectedSummarize
         ? await this.summarizeInjectedChunk(chunk, customInstructions, previousSummary, signal)
         : await this.summarizeModelChunk(chunk, customInstructions, previousSummary, signal, plannedModel, thinkingLevel);
-      if (result.usage) addUsage((usage ??= emptyUsage()), result.usage);
-      if (!result.ok) return { ...result, usage };
+      if (result.usage) {
+        usage ??= emptyUsage();
+        addUsage(usage, result.usage);
+        usages.push(result.usage);
+      }
+      if (!result.ok) return { ...result, usage, usages };
       if (!result.summary.trim()) {
         return {
           ok: false,
           reason: "summary_empty",
           message: "Nothing compacted. The summary request returned no text, so the transcript was left unchanged.",
           usage,
+          usages,
         };
       }
       previousSummary = capSummaryForWindow(result.summary, contextWindow);
     }
-    return { ok: true, summary: previousSummary ?? "", usage };
+    return { ok: true, summary: previousSummary ?? "", usage, usages };
   }
 
   private async summarizeInjectedChunk(
@@ -454,7 +488,6 @@ function compactionNoPlanMessage(
 function compactionTimeoutMs(): number {
   return Math.max(MIN_COMPACTION_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS);
 }
-
 
 /** Map the persisted (percent-based) compaction settings to a {@link CompactionConfig}. */
 export function automaticCompactionConfig(settings: AgenticChatSettings): CompactionConfig {

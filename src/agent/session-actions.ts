@@ -1,4 +1,5 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
+import type { Usage } from "@earendil-works/pi-ai";
 import { tryShowNotice } from "../ui/notifications";
 import type { LoadSessionOptions, SessionInfo } from "../session/session-manager";
 import type { ActivateSessionOptions, ActiveSessionSnapshot } from "./conversation";
@@ -30,6 +31,7 @@ export interface AgentSessionActionsRuntime {
     firstKeptIndex: number,
     options?: { expectedPath?: string | null; expectedGeneration?: number },
   ): Promise<void>;
+  appendCompactionUsage(usage: Usage, options?: { expectedPath?: string | null }): Promise<void>;
   refreshInfoIfActive(): SessionInfo | undefined;
 }
 
@@ -386,6 +388,11 @@ export class AgentSessionActions {
     // Notify once the queue reports live again: a listener that reads the swap
     // state during the operation would see it as still loading.
     this.options.notifyChange();
+  }
+
+  /** Persist a discarded compaction summary call's usage on the session the pass belonged to. */
+  async appendCompactionUsage(usage: Usage, binding: SessionBinding): Promise<void> {
+    await this.options.sessions.appendCompactionUsage(usage, { expectedPath: binding.expectedPath });
   }
 
   /** Re-read the active session file onto a fresh agent. Runs inside a queue operation. */

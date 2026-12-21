@@ -138,6 +138,7 @@
     "MONEY-627-reasoning-not-summed",
     "MONEY-627-report-header-drops-reasoning",
     "MONEY-627-summary-ignores-spend-cap",
+    "MONEY-669-discarded-summary-cost-not-in-session",
     "MONEY-cap-below-one-dollar",
     "MONEY-cap-cuts-tool-batch",
     "MONEY-cap-exact",

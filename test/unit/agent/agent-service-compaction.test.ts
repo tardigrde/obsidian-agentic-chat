@@ -101,6 +101,48 @@ describe("AgentService", () => {
     expect(reloaded.service.getSessionUsage().totalTokens).toBe(3 * 110_100 + 2_300);
   });
 
+  it("counts a discarded summary call in the conversation total and cap, also after reload (#669)", async () => {
+    const SUMMARY_USAGE = { prompt_tokens: 2_000, completion_tokens: 300 };
+    const { service, adapter, settings, gateway } = await compactionService({
+      turns: [
+        text("ok", { usage: BIG_USAGE }),
+        text("ok", { usage: BIG_USAGE }),
+        text("", { usage: SUMMARY_USAGE }),
+        text("ok", { usage: BIG_USAGE }),
+      ],
+      provider: "openai-compatible",
+      settings: { openaiCompatibleContextWindow: 128_000 },
+    });
+    settings.spendLedger = { days: {} };
+    settings.notifications.costCapUsd = 2 * costOf(BIG_USAGE) + costOf(SUMMARY_USAGE) / 2;
+
+    await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
+    await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
+    const result = await service.compactNow();
+
+    expect(result).toMatchObject({ compacted: false, message: expect.stringContaining("Nothing compacted") });
+    expect(gateway.chatRequests).toHaveLength(3);
+    const expected = 2 * costOf(BIG_USAGE) + costOf(SUMMARY_USAGE);
+    expect(service.getSessionUsage().cost?.total).toBeCloseTo(expected, 6);
+    await service.sendPrompt("blocked by cap");
+    expect(gateway.chatRequests).toHaveLength(3);
+    expect(service.getError()).toMatch(/spend cap/i);
+
+    const path = service.getSessionInfo()?.path as string;
+    const reloaded = await compactionService({
+      provider: "openai-compatible",
+      turns: [],
+      sharedGateway: gateway,
+      adapter,
+      settings,
+    });
+    await reloaded.service.loadSession(path);
+    expect(reloaded.service.getSessionUsage().cost?.total).toBeCloseTo(expected, 6);
+    await reloaded.service.sendPrompt("blocked after reload");
+    expect(gateway.chatRequests).toHaveLength(3);
+    expect(reloaded.service.getError()).toMatch(/spend cap/i);
+  });
+
   it("does not run the pending turn when the summary call crosses the spend cap (#627)", async () => {
     const SUMMARY_USAGE = { prompt_tokens: 2_000, completion_tokens: 300 };
     const { service, settings, gateway } = await compactionService({

@@ -130,6 +130,8 @@ class FakeSessionRuntime implements AgentSessionActionsRuntime {
     this.seed(path, [summary]);
   }
 
+  async appendCompactionUsage(): Promise<void> {}
+
   refreshInfoIfActive(): SessionInfo | undefined {
     this.refreshed += 1;
     return this.activePath ? sessionInfo(this.activePath, this.messagesByPath.get(this.activePath)?.length ?? 0) : undefined;
