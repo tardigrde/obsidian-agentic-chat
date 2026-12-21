@@ -215,7 +215,7 @@ describe("automatic compaction saved audit", () => {
     return { role: "user", content: [{ type: "text", text }], timestamp } as AgentMessage;
   }
 
-  async function harness(result: Record<string, unknown>) {
+  async function harness(result: Record<string, unknown>, options: { swapDuringPass?: boolean } = {}) {
     const adapter = new MemoryAdapter();
     const manager = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());
     const info = await manager.createSession({ provider: "openrouter", modelId: "x/y", thinkingLevel: "off" });
@@ -224,14 +224,19 @@ describe("automatic compaction saved audit", () => {
     const audit = new AgentActionAuditRecorder({ sessionManager: manager, getContext: () => ({}) });
     const messages = [user("first ".repeat(200)), user("second")];
     let notifyCalls = 0;
+    let sessionToken = 1;
     const compaction = new AgentConversationCompaction({
       getAgent: () => ({ state: { messages, model: { contextWindow: 1000 }, thinkingLevel: "off" } }) as unknown as Agent,
       getSettings: () => DEFAULT_SETTINGS,
-      session: { getSessionToken: () => 1, getBinding: () => ({ expectedPath: info.path, expectedGeneration: 1 }) },
+      session: { getSessionToken: () => sessionToken, getBinding: () => ({ expectedPath: info.path, expectedGeneration: 1 }) },
       runtime: {
         compact: async () => null,
         compactWithResult: async () => result as never,
-        compactFor: async () => result as never,
+        compactFor: async () => {
+          // The user switched conversations while the summary ran.
+          if (options.swapDuringPass) sessionToken = 2;
+          return result as never;
+        },
       },
       audit,
       getOverheadTokens: () => 0,
@@ -270,6 +275,18 @@ describe("automatic compaction saved audit", () => {
     expect(notifyCalls()).toBeGreaterThan(0);
     const notice = manager.transcriptView.chatTranscript().items.find((item) => item.kind === "notice");
     expect(notice?.kind === "notice" && notice.text).toContain("Try cost $0.01.");
+  });
+
+  it("saves no card when the session changed while the pass ran", async () => {
+    const { entries, notifyCalls } = await harness(
+      { status: "skipped", reason: "no_gain", message: "Nothing compacted.", costUsd: 0.01 },
+      { swapDuringPass: true },
+    );
+    const ends = entries.filter(
+      (entry) => entry.type === "action_audit" && entry.event.category === "compaction" && entry.event.action === "end",
+    );
+    expect(ends).toEqual([]);
+    expect(notifyCalls()).toBe(0);
   });
 
   it("saves failed and empty automatic passes", async () => {

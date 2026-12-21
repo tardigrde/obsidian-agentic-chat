@@ -29,6 +29,7 @@
     "CHILD-guard-shared",
     "CHILD-guard-streak-kept",
     "CHILD-no-loop-guard",
+    "CMD-13-auto-audit-after-session-swap",
     "CMD-13-compaction-hides-old-chat-history",
     "COMMAND-pause-resume-before-accept",
     "COMPACT-any-summary",

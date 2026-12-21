@@ -297,6 +297,8 @@ export class AgentConversationCompaction {
       this.backOff(token, messages, overheadTokens, contextWindow, "failed");
       return undefined;
     }
+    // A pass that ends after the user switched conversations records nothing in the new one.
+    if (this.options.session.getSessionToken() !== token) return undefined;
     if (result.status === "compacted") {
       this.clearAutoBackoff();
       await this.recordAudit({

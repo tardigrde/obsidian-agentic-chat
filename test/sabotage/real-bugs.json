@@ -4264,5 +4264,14 @@
     "path": "src/agent/subagent-runtime.ts",
     "old": "      child.state.model = next.model;\n",
     "new": ""
+  },
+  {
+    "id": "CMD-13-auto-audit-after-session-swap",
+    "claim": "CMD-13",
+    "fix": "#789 review (BLOCKS)",
+    "bug": "An automatic compaction pass that ends after the user switched conversations saves its card in the new conversation.",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (this.options.session.getSessionToken() !== token) return undefined;\n    if (result.status === \"compacted\") {",
+    "new": "    if (result.status === \"compacted\") {"
   }
 ]
