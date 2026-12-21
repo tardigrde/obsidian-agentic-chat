@@ -101,8 +101,10 @@ the 8 cases and needs no key.
 The suite caps cost with `maxUsd`, `maxModelCalls`, and `maxTokens`.
 `expected.maxToolCalls` is a budget, not a check: a run over it with a right
 answer still passes, and the reports show it in an "Over budget" column (#541).
-Set it at about twice the calls of a correct run. The model is never told the
-budget. For "use no tool", use `tool_not_called` with name `*`. The suite names
+Set it at about twice the calls of a correct run. The calls of a subagent child
+count too (read from its stored timeline, last 200 entries), and so do its
+tokens and cost (#554); a child's cache tokens are not recorded. The model is
+never told the budget. For "use no tool", use `tool_not_called` with name `*`. The suite names
 the model (`deepseek/deepseek-v4.1-flash`). A run needs `AGENTIC_CHAT_API_KEY`
 and a display; it runs locally only, never in CI.
 

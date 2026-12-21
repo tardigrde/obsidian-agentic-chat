@@ -159,7 +159,8 @@ export function gradeRecord(evalCase: ToolUseCase, record: RunRecord, prices: Ru
     ms: record.ms,
     usage: record.usage,
     modelCalls: record.modelCalls,
-    toolCalls: record.observed.toolCalls.length,
+    // A subagent child's calls count too: a loop inside a child must reach maxToolCalls (#554).
+    toolCalls: record.observed.toolCalls.length + (record.observed.childToolCalls?.length ?? 0),
     partialScore: grade.score,
     usd: costUsd(record.usage, prices),
     usdSource: (record.usage.billedUsd ?? 0) > 0 ? "billed" : "table",
