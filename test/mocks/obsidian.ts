@@ -103,6 +103,7 @@ export function setIcon(): void {
 export const Platform = {
   isDesktopApp: true,
   isMobile: false,
+  isMobileApp: false,
 };
 
 /** Obsidian's bundled pdf.js. Tests pass pdfjs-dist through `createDocumentTools` instead. */

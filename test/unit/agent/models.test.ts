@@ -15,6 +15,7 @@ import {
   type AgentModel,
   type ModelConfig,
 } from "../../../src/llm/models";
+import { NO_API_KEY_PLACEHOLDER } from "../../../src/constants";
 import { clearPricingCacheForTests, seedPricingCacheForTests, type CompactModelInfo } from "../../../src/llm/pricing-cache";
 
 function catalogRow(id: string, overrides: Partial<CompactModelInfo> = {}): CompactModelInfo {
@@ -247,6 +248,22 @@ describe("clampThinkingChoice", () => {
     expect(agentThinkingLevel("default")).toBe("off");
     expect(agentThinkingLevel("off")).toBe("off");
     expect(agentThinkingLevel("high")).toBe("high");
+  });
+});
+
+describe("the no-key placeholder never becomes an Authorization header", () => {
+  it("a model listing for a local server without a key sends no Authorization header", async () => {
+    let sent: Record<string, string> | undefined;
+    const fetcher = async (request: { headers?: Record<string, string> }) => {
+      sent = request.headers;
+      return { status: 200, text: JSON.stringify({ data: [{ id: "local-model" }] }), headers: {} };
+    };
+    const base = { baseUrl: "http://192.168.1.5:8000/v1", apiFormat: "chat-completions" as const, fetcher: fetcher as never };
+    await listOpenAICompatibleModels(NO_API_KEY_PLACEHOLDER, base);
+    expect(sent ?? {}).not.toHaveProperty("Authorization");
+
+    await listOpenAICompatibleModels("real-key", base);
+    expect(sent).toMatchObject({ Authorization: "Bearer real-key" });
   });
 });
 

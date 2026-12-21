@@ -50,7 +50,7 @@ import {
   mcpAuthProblem,
   mcpEndpointProblem,
   mcpKnownToolLocalName, mcpLegacyApprovalForTool, mcpToolApprovalDescription, mcpToolApprovalTools,
-  isSoleServerPackage,
+  hasStoredMcpOAuthToken, isSoleServerPackage,
   mcpTestButtonState,
   noMcpServersText,
 } from "./settings-mcp-state";
@@ -597,7 +597,7 @@ export class McpSettingsSection {
           .addButton((button) =>
             button
               .setButtonText("Forget token")
-              .setDisabled(!server.oauth.accessToken && !hasRefreshableMcpOAuthToken(server))
+              .setDisabled(!hasStoredMcpOAuthToken(server))
               .onClick(async () => {
                 forgetMcpOAuthTokens(server);
                 server.knownTools = [];

@@ -86,6 +86,11 @@ export function mcpAuthProblem(server: McpServerSettings): string {
   return mcpServerAuthProblem(server);
 }
 
+/** Forget token stays available while any token is stored, also a refresh token that cannot refresh. */
+export function hasStoredMcpOAuthToken(server: McpServerSettings): boolean {
+  return Boolean(server.oauth.accessToken || server.oauth.refreshToken);
+}
+
 export function mcpTestButtonState(server: McpServerSettings): McpTestButtonState {
   const hasPendingOAuth = Boolean(server.pendingOAuthChallenge && server.pendingOAuthResourceUrl);
   const canRefresh = hasRefreshableMcpOAuthToken(server);

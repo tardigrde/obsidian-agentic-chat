@@ -7,6 +7,7 @@ import {
   formatMcpServerSummary,
   formatMcpToolApprovalDescription,
   formatMcpToolSample,
+  hasStoredMcpOAuthToken,
   isSoleServerPackage,
   mcpKnownToolLocalName,
   mcpSecretIds,
@@ -126,6 +127,17 @@ describe("MCP settings state helpers", () => {
     server.oauth.clientId = "client-id";
     expect(formatMcpAuthType(server)).toMatch(/expired|refresh/i);
     expect(mcpTestButtonState(server)).toMatchObject({ needsOAuthSignIn: false, label: "Test connection" });
+  });
+
+  it("Forget token stays available for a stored refresh token that cannot refresh", () => {
+    const server = createMcpServerSettings({ id: "docs", url: "https://mcp.example.com/mcp", authType: "oauth" });
+    expect(hasStoredMcpOAuthToken(server)).toBe(false);
+    // Only a refresh token, no endpoint or client id: it cannot refresh, yet it is stored and must be removable.
+    server.oauth.refreshToken = "stale-refresh";
+    expect(hasStoredMcpOAuthToken(server)).toBe(true);
+    server.oauth.refreshToken = "";
+    server.oauth.accessToken = "access";
+    expect(hasStoredMcpOAuthToken(server)).toBe(true);
   });
 
   it("normalizes credential resource comparisons and secret ids", () => {

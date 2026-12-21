@@ -4100,7 +4100,7 @@
     "fix": "v1.4.2 (RW-8)",
     "bug": "On a phone, a proxy URL makes every MCP request fail with status 0 (no Node networking).",
     "path": "src/mcp/fetcher.ts",
-    "old": "fallback: WebFetcher = createObsidianFetcher(),\n): WebFetcher {\n  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);\n  if (Platform.isMobile || !proxyUrl) return fallback;",
+    "old": "fallback: WebFetcher = createObsidianFetcher(),\n): WebFetcher {\n  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);\n  if (Platform.isMobileApp || !proxyUrl) return fallback;",
     "new": "fallback: WebFetcher = createObsidianFetcher(),\n): WebFetcher {\n  const proxyUrl = urlWithUserinfo(settings.proxyUrl, settings.proxyCredentials);\n  if (!proxyUrl) return fallback;"
   },
   {
@@ -4147,5 +4147,23 @@
     "path": "src/tools/subagent-tool.ts",
     "old": "    if (event.type === \"tool_execution_end\") discardPrecheckForCall(child.state.tools, event.toolName, event.toolCallId);\n",
     "new": ""
+  },
+  {
+    "id": "RW15-model-list-no-key-header",
+    "claim": "NONE",
+    "fix": "v1.4.2 (RW-15, review of #772)",
+    "bug": "A model listing for a local server without a key sends \"Authorization: Bearer no-key\".",
+    "path": "src/llm/model-catalog.ts",
+    "old": "headers: apiKey === NO_API_KEY_PLACEHOLDER ? {} : { Authorization: `Bearer ${apiKey}` } }",
+    "new": "headers: { Authorization: `Bearer ${apiKey}` } }"
+  },
+  {
+    "id": "MCP-forget-token-refresh-only",
+    "claim": "NONE",
+    "fix": "v1.4.2 (review of #772)",
+    "bug": "Forget token is disabled when only a refresh token that cannot refresh is stored, so the user cannot remove it.",
+    "path": "src/settings-mcp-state.ts",
+    "old": "return Boolean(server.oauth.accessToken || server.oauth.refreshToken);",
+    "new": "return Boolean(server.oauth.accessToken || hasRefreshableMcpOAuthToken(server));"
   }
 ]

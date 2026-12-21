@@ -1,5 +1,6 @@
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
+import { NO_API_KEY_PLACEHOLDER } from "../constants";
 import { withTimeout } from "../utils/async";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -96,7 +97,7 @@ export async function fetchModelListCatalog(
   let text: string;
   try {
     const response = await withTimeout(
-      fetcher({ url, method: "GET", headers: { Authorization: `Bearer ${apiKey}` } }, controller.signal),
+      fetcher({ url, method: "GET", headers: apiKey === NO_API_KEY_PLACEHOLDER ? {} : { Authorization: `Bearer ${apiKey}` } }, controller.signal),
       timeoutMs,
       () => {
         controller.abort();
