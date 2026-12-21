@@ -4,8 +4,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  addChildUsage,
   BudgetTracker,
+  childrenFromSession,
+  childToolCallsFromTimeline,
   splitSessionTurns,
+  type ObservedChild,
   type ObservedRun,
   type RunUsage,
   type ToolUseCase,
@@ -36,7 +40,7 @@ const PLUGIN_ID = "agentic-chat";
 /** The metadata cache and the session file settle shortly after the turn. */
 const SETTLE_TIMEOUT_MS = 5_000;
 
-type SessionObservation = Pick<ObservedRun, "toolCalls" | "answer" | "turns"> & {
+type SessionObservation = Pick<ObservedRun, "toolCalls" | "answer" | "turns" | "childToolCalls"> & {
   usage: RunUsage;
   modelCalls: number;
   observedThinkingLevel?: string;
@@ -218,7 +222,8 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
       const raw = await readNewSession(sessionBaseline);
       // `eval:explain` reads the trace for tool arguments (#393 T21).
       writeSessionTrace(planned, raw);
-      session = observeSession(raw);
+      const children = childrenFromSession(raw);
+      session = observeSession(raw, children, await readChildTimelines(children));
       const apiError = sessionApiError(raw);
       if (apiError) error ??= `model request failed: ${apiError}`;
     } catch (caught) {
@@ -238,6 +243,7 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
       toolCalls: session.toolCalls,
       answer: session.answer,
       turns: session.turns,
+      ...(session.childToolCalls ? { childToolCalls: session.childToolCalls } : {}),
       ...(approvalDecisions.length > 0 ? { approvals: [...approvalDecisions] } : {}),
     },
     ...(error ? { error } : {}),
@@ -636,7 +642,25 @@ function emptySessionObservation(): SessionObservation {
   return { toolCalls: [], answer: "", turns: [], usage: {}, modelCalls: 0 };
 }
 
-function observeSession(raw: string): SessionObservation {
+/** The stored timeline text of each child that has one, by artifact id. A missing file is skipped. */
+async function readChildTimelines(children: readonly ObservedChild[]): Promise<Record<string, string>> {
+  const ids = [...new Set(children.flatMap((child) => (child.timelineArtifactId ? [child.timelineArtifactId] : [])))];
+  if (ids.length === 0) return {};
+  return await browser.executeObsidian(async ({ app }, pluginId, wanted) => {
+    const plugin = (app as unknown as {
+      plugins?: { plugins?: Record<string, { manifest?: { dir?: string } }> };
+    }).plugins?.plugins?.[pluginId];
+    const pluginDir = plugin?.manifest?.dir ?? `${app.vault.configDir}/plugins/${pluginId}`;
+    const found: Record<string, string> = {};
+    for (const id of wanted) {
+      const file = `${pluginDir}/artifacts/${id}.txt`;
+      if (await app.vault.adapter.exists(file)) found[id] = await app.vault.adapter.read(file);
+    }
+    return found;
+  }, PLUGIN_ID, ids);
+}
+
+function observeSession(raw: string, children: readonly ObservedChild[] = [], timelines: Record<string, string> = {}): SessionObservation {
   const analysis = analyzer.analyzeSessionText(raw);
   const file = analysis.files[0];
   const observedLevel = observedThinkingLevel(raw);
@@ -646,12 +670,16 @@ function observeSession(raw: string): SessionObservation {
   // the analyzer list is only a cross-check now.
   const splitCalls = turns.flatMap((turn) => turn.toolCalls);
   const toolCalls = splitCalls.length > 0 ? splitCalls : (file?.toolCalls ?? []);
+  const childToolCalls = children.flatMap((child) =>
+    child.timelineArtifactId && timelines[child.timelineArtifactId] ? childToolCallsFromTimeline(timelines[child.timelineArtifactId]) : [],
+  );
   return {
     toolCalls,
     answer: file?.finalAssistantText ?? "",
     turns,
-    usage: { ...(analysis.aggregate.usage ?? {}), ...(billedUsd > 0 ? { billedUsd } : {}) },
+    usage: addChildUsage({ ...(analysis.aggregate.usage ?? {}), ...(billedUsd > 0 ? { billedUsd } : {}) }, children),
     modelCalls: analysis.aggregate.messages?.assistant ?? 0,
+    ...(childToolCalls.length > 0 ? { childToolCalls } : {}),
     ...(observedLevel ? { observedThinkingLevel: observedLevel } : {}),
   };
 }

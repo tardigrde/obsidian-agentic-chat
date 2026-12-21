@@ -11,6 +11,7 @@
 
 import { THINKING_CHOICE_ORDER } from "../../src/constants";
 import { MUTATING_TOOLS } from "../../src/tools/tool-contracts";
+import { parseSubagentReport } from "../../src/agent/subagent-reports";
 import type { VaultSize } from "./vault-generator";
 
 export const TOOL_USE_SUITE_VERSION = 1;
@@ -311,6 +312,12 @@ export interface ObservedRun {
   answer: string;
   /** Per user message, in order. A record without it reads as one turn: the whole run. */
   turns?: ObservedTurn[];
+  /**
+   * Tool calls made by subagent children, read from each child's stored
+   * timeline (capped at its last 200 entries). Checks grade `toolCalls` only;
+   * the count of a run (`maxToolCalls`) includes these. Absent on old records.
+   */
+  childToolCalls?: ObservedToolCall[];
   /** Approval-card answers the driver gave, in order ("allow" / "deny"). */
   approvals?: string[];
 }
@@ -397,6 +404,126 @@ function isInjectedReport(content: unknown): boolean {
           .join("")
       : undefined;
   return typeof text === "string" && text.trimStart().startsWith("<subagent_report");
+}
+
+/** One subagent child as the session records it: its summed usage and its stored timeline. */
+export interface ObservedChild {
+  childId?: string;
+  usage?: { input: number; output: number; totalTokens: number; costUsd: number };
+  timelineArtifactId?: string;
+}
+
+/**
+ * The children a session knows: from each `subagent` tool result (`details.children`)
+ * and from each injected `<subagent_report>`. A child seen in both (same child
+ * id) counts once; the report is the later and fuller record.
+ */
+export function childrenFromSession(raw: string): ObservedChild[] {
+  const byId = new Map<string, ObservedChild>();
+  const anonymous: ObservedChild[] = [];
+  const keep = (child: ObservedChild): void => {
+    if (!child.usage && !child.timelineArtifactId) return;
+    if (child.childId) byId.set(child.childId, { ...byId.get(child.childId), ...child });
+    else anonymous.push(child);
+  };
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    let message: { role?: unknown; content?: unknown; details?: unknown } | undefined;
+    try {
+      message = (JSON.parse(line) as { type?: unknown; message?: typeof message }).message;
+    } catch {
+      continue;
+    }
+    if (!message) continue;
+    if (message.role === "toolResult") {
+      const details = message.details as { kind?: unknown; children?: unknown } | undefined;
+      if (details?.kind !== "subagent" || !Array.isArray(details.children)) continue;
+      for (const entry of details.children as Array<Record<string, unknown> | null>) {
+        if (!entry || typeof entry !== "object") continue;
+        keep({
+          ...(typeof entry.childId === "string" ? { childId: entry.childId } : {}),
+          ...(childUsage(entry.usage) ? { usage: childUsage(entry.usage) } : {}),
+          ...(typeof entry.timelineArtifactId === "string" ? { timelineArtifactId: entry.timelineArtifactId } : {}),
+        });
+      }
+    } else if (message.role === "user") {
+      const text = messageContentText(message.content);
+      const report = text ? parseSubagentReport(text) : null;
+      if (!report) continue;
+      keep({
+        childId: report.childId,
+        ...(childUsage(report.usage) ? { usage: childUsage(report.usage) } : {}),
+        ...(report.timelineArtifactId ? { timelineArtifactId: report.timelineArtifactId } : {}),
+      });
+    }
+  }
+  return [...byId.values(), ...anonymous];
+}
+
+function childUsage(value: unknown): ObservedChild["usage"] {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const num = (field: unknown): number => (typeof field === "number" && Number.isFinite(field) && field > 0 ? field : 0);
+  return { input: num(raw.input), output: num(raw.output), totalTokens: num(raw.totalTokens), costUsd: num(raw.costUsd) };
+}
+
+function messageContentText(content: unknown): string | undefined {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return undefined;
+  return (content as Array<{ type?: unknown; text?: unknown }>)
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text as string)
+    .join("");
+}
+
+/** Add the children's usage to the parent's. A child's cache tokens are not recorded; its cost is. */
+export function addChildUsage(usage: RunUsage, children: readonly ObservedChild[]): RunUsage {
+  const used = children.filter((child) => child.usage);
+  if (used.length === 0) return usage;
+  const sum = (field: "input" | "output" | "totalTokens" | "costUsd"): number =>
+    used.reduce((total, child) => total + (child.usage?.[field] ?? 0), 0);
+  const next: RunUsage = {
+    ...usage,
+    input: finite(usage.input) + sum("input"),
+    output: finite(usage.output) + sum("output"),
+    totalTokens: tokenCount(usage) + sum("totalTokens"),
+  };
+  // Billed cost is all or nothing, as for the parent: one child with tokens and
+  // no cost makes a sum too low, so the price table prices the whole run.
+  const unbilled = used.some((child) => (child.usage?.totalTokens ?? 0) > 0 && (child.usage?.costUsd ?? 0) <= 0);
+  if (unbilled) delete next.billedUsd;
+  else if (finite(usage.billedUsd) > 0) next.billedUsd = finite(usage.billedUsd) + sum("costUsd");
+  return next;
+}
+
+/**
+ * The tool calls in a child's stored timeline (JSON entries): one per "start",
+ * with its error flag taken from the next "end" of the same tool. Text that is
+ * not a timeline reads as no calls.
+ */
+export function childToolCallsFromTimeline(text: string): ObservedToolCall[] {
+  let entries: unknown;
+  try {
+    entries = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(entries)) return [];
+  const calls: ObservedToolCall[] = [];
+  const open = new Map<string, ObservedToolCall[]>();
+  for (const entry of entries as Array<{ type?: unknown; name?: unknown; status?: unknown; args?: unknown; isError?: unknown }>) {
+    if (!entry || entry.type !== "tool" || typeof entry.name !== "string") continue;
+    if (entry.status === "start") {
+      const call: ObservedToolCall = { name: entry.name };
+      if (entry.args !== undefined) call.args = JSON.stringify(entry.args).slice(0, 8000);
+      calls.push(call);
+      open.set(entry.name, [...(open.get(entry.name) ?? []), call]);
+    } else if (entry.status === "end") {
+      const call = open.get(entry.name)?.shift();
+      if (call && entry.isError === true) call.isError = true;
+    }
+  }
+  return calls;
 }
 
 export interface ToolUseCheckResult {

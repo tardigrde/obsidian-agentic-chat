@@ -288,6 +288,7 @@ export function parseRunRecord(input: unknown, at: string): RunRecord {
       links: linkMap(observed.links),
       unresolvedLinks: linkMap(observed.unresolvedLinks),
       toolCalls: toolCalls(observed.toolCalls),
+      ...(Array.isArray(observed.childToolCalls) ? { childToolCalls: toolCalls(observed.childToolCalls) } : {}),
       answer: typeof observed.answer === "string" ? observed.answer : "",
       ...(Array.isArray(observed.approvals)
         ? { approvals: stringList(observed.approvals).filter((entry) => entry === "allow" || entry === "deny") }
