@@ -34,6 +34,8 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
     ctx.renderErrorMessage(`Set your ${modelProviderLabel(provider)} API key in settings first.`);
     return;
   }
+  // The pick is for the chat shown now; a swap during the fetch refuses it.
+  const binding = ctx.service.chatBinding();
   const controller = new AbortController();
   // A closed view cancels its fetch; the request timeout also bounds it.
   ctx.register(() => controller.abort());
@@ -69,7 +71,7 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
     new ModelSuggestModal(ctx.app, models, (model) => {
       // The list was fetched for this chat's provider; a later settings default
       // change must not move this chat to another provider's model.
-      void ctx.service.setActiveModel(provider, model.id).then(
+      void ctx.service.setActiveModel(provider, model.id, binding).then(
         () => ctx.syncChrome(),
         (error) => ctx.renderErrorMessage(errorMessage(error)),
       );

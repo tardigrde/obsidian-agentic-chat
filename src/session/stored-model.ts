@@ -8,23 +8,16 @@ export interface StoredModelSelection {
 }
 
 /**
- * The stored model and reasoning effort on the active branch. A `model_change`
- * entry wins over the model an assistant message names (the user changed the
- * model during that turn); a chat with no stored model/effort follows the
- * current settings default.
+ * The stored model and reasoning effort on the active branch. Only
+ * `model_change` / `thinking_level_change` entries count: a new chat writes
+ * both when it is created, so it keeps its model. An old session with only
+ * assistant replies has no stored model and follows the current default.
  */
 export function getStoredModelSelection(entries: SessionEntry[], leafId?: string | null): StoredModelSelection {
   const path = getSessionPath(entries, leafId);
-  let assistantModel: StoredModelSelection["model"] = null;
   let modelChange: StoredModelSelection["model"] = null;
   let thinkingLevel: ThinkingChoice | undefined;
   for (const entry of path) {
-    if (entry.type === "message" && entry.message.role === "assistant") {
-      const message = entry.message as { provider?: unknown; model?: unknown };
-      if (typeof message.provider === "string" && typeof message.model === "string") {
-        assistantModel = { provider: message.provider, modelId: message.model };
-      }
-    }
     if (entry.type === "model_change" && typeof entry.provider === "string" && typeof entry.modelId === "string") {
       modelChange = { provider: entry.provider, modelId: entry.modelId };
     }
@@ -33,7 +26,7 @@ export function getStoredModelSelection(entries: SessionEntry[], leafId?: string
     }
   }
   return {
-    model: modelChange ?? assistantModel,
+    model: modelChange,
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
   };
 }

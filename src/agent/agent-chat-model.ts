@@ -1,3 +1,4 @@
+import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
 import type { ProviderId } from "../llm/models";
@@ -11,8 +12,16 @@ import {
 } from "./chat-model";
 import type { AgentTurnConfiguration } from "./turn-configuration";
 
+type ObservabilityModel = { provider: string; modelId: string; thinkingLevel: ThinkingChoice };
+
 const STALE_CHAT_PICK_MESSAGE =
   "The chat changed before the model was saved. Pick the model again.";
+
+/** The chat a write is aimed at: its session file and conversation generation. */
+export interface ChatBinding {
+  sessionPath: string | null;
+  conversationGeneration: number;
+}
 
 export interface AgentChatModelOptions {
   sessionManager: ObsidianSessionManager;
@@ -29,6 +38,8 @@ export class AgentChatModel {
   private readonly fallbackNoticed = new Set<string>();
   /** A model/effort change arrived mid-turn; apply it once the turn ends. */
   private configurationPending = false;
+  /** The model the running turn started with; audit, compaction, and subagents read it. */
+  private turnSnapshot: { context: ActiveChatModelContext; observability: ObservabilityModel } | null = null;
 
   constructor(private readonly options: AgentChatModelOptions) {}
 
@@ -56,8 +67,34 @@ export class AgentChatModel {
     return this.options.turns.getActiveThinkingLevels();
   }
 
-  /** The chat's model wiring for the next turn. */
+  /** A turn started: freeze its model until the turn ends, so a pick mid-turn waits for the next turn. */
+  noteAgentEvent(event: AgentEvent): void {
+    if (event.type === "agent_start") {
+      this.turnSnapshot = { context: this.nextContext(), observability: this.nextObservability() };
+    }
+  }
+
+  /** The running turn's model wiring, else the chat's model for the next turn. */
   activeContext(): ActiveChatModelContext {
+    return this.runningTurn()?.context ?? this.nextContext();
+  }
+
+  observabilityContext(): ObservabilityModel {
+    return this.runningTurn()?.observability ?? this.nextObservability();
+  }
+
+  /** The chat this tab shows now; pass it to a write that waits (a model list fetch). */
+  chatBinding(): ChatBinding {
+    const manager = this.options.sessionManager;
+    return { sessionPath: manager.getActiveSessionPath(), conversationGeneration: manager.getConversationGeneration() };
+  }
+
+  private runningTurn(): { context: ActiveChatModelContext; observability: ObservabilityModel } | null {
+    if (this.turnSnapshot && !this.options.isTurnInFlight()) this.turnSnapshot = null;
+    return this.turnSnapshot;
+  }
+
+  private nextContext(): ActiveChatModelContext {
     return {
       provider: this.getActiveProvider(),
       modelConfig: this.options.turns.modelConfigForTurn(),
@@ -65,7 +102,7 @@ export class AgentChatModel {
     };
   }
 
-  observabilityContext(): { provider: string; modelId: string; thinkingLevel: string } {
+  private nextObservability(): ObservabilityModel {
     return {
       provider: this.getActiveProvider(),
       modelId: this.getActiveModelId(),
@@ -77,8 +114,13 @@ export class AgentChatModel {
    * Change only this chat's provider/model. A running turn keeps the model it
    * started with; the next turn reads the new `model_change` entry.
    */
-  async setActiveModel(provider: ProviderId, modelId: string, initialize: () => Promise<void>): Promise<void> {
-    await this.initializeForWrite(initialize);
+  async setActiveModel(
+    provider: ProviderId,
+    modelId: string,
+    initialize: () => Promise<void>,
+    binding: ChatBinding = this.chatBinding(),
+  ): Promise<void> {
+    await this.initializeForWrite(initialize, binding);
     const current = this.options.sessionManager.storedModelSelection().model;
     if (current?.provider !== provider || current.modelId !== modelId) {
       await this.options.sessionManager.appendModelChange(provider, modelId);
@@ -90,7 +132,7 @@ export class AgentChatModel {
 
   /** Change only this chat's reasoning effort (`thinking_level_change`). */
   async setActiveThinkingLevel(level: ThinkingChoice, initialize: () => Promise<void>): Promise<void> {
-    await this.initializeForWrite(initialize);
+    await this.initializeForWrite(initialize, this.chatBinding());
     if (this.options.sessionManager.storedModelSelection().thinkingLevel !== level) {
       await this.options.sessionManager.appendThinkingLevelChange(level);
     }
@@ -103,10 +145,9 @@ export class AgentChatModel {
    * that was active before the wait if a swap changed it. A fresh tab with no
    * session yet has nothing to compare, so its pick goes to the new session.
    */
-  private async initializeForWrite(initialize: () => Promise<void>): Promise<void> {
+  private async initializeForWrite(initialize: () => Promise<void>, binding: ChatBinding): Promise<void> {
     const manager = this.options.sessionManager;
-    const sessionPath = manager.getActiveSessionPath();
-    const conversationGeneration = manager.getConversationGeneration();
+    const { sessionPath, conversationGeneration } = binding;
     await initialize();
     if (sessionPath === null) return;
     if (
@@ -119,6 +160,8 @@ export class AgentChatModel {
 
   /** Hook for AgentService.notifyChange: apply a pending change and show any fallback notice. */
   beforeNotifyChange(): void {
+    // A turn that ended drops its frozen model, so the next turn's preparation reads the chat's model.
+    this.runningTurn();
     if (this.configurationPending && this.options.hasAgent() && !this.options.isTurnInFlight()) {
       this.configurationPending = false;
       this.options.applyConfiguration();

@@ -28,6 +28,22 @@ describe("StoredModelReader (#782)", () => {
 });
 
 describe("per-chat model edge cases (#782 review)", () => {
+  it("an old session with only assistant replies stores no model, so it follows the current default", () => {
+    const reply = {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: "2026-12-21T00:00:02.000Z",
+      message: { role: "assistant", provider: "openrouter", model: "old/model", content: [], timestamp: 0 },
+    } as unknown as SessionEntry;
+    const stored = getStoredModelSelection([header, reply], "m1");
+    expect(stored.model).toBeNull();
+    const settings = { ...DEFAULT_SETTINGS, provider: "openrouter" as const, openrouterApiKey: "k", openrouterModel: "new/default" };
+    expect(resolveChatModel(settings, stored).modelId).toBe("new/default");
+    // A model_change on the branch is the chat's own model again.
+    expect(getStoredModelSelection([header, change("c", null, "picked/model"), { ...reply, parentId: "c" } as SessionEntry], "m1").model?.modelId).toBe("picked/model");
+  });
+
   it("shows no fallback when the stored model is the default itself", () => {
     const settings = { ...DEFAULT_SETTINGS, provider: "openrouter" as const, openrouterApiKey: "", openrouterModel: "default/model" };
     const resolved = resolveChatModel(settings, { model: { provider: "openrouter", modelId: "default/model" } });

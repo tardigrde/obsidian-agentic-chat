@@ -30,7 +30,7 @@ import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
 import { AgentContextReadoutRuntime } from "./context-readout-runtime";
 import { normalizeSteeringText, spendCapAbortReason, spendCapBlockReason, type SpendCapInput } from "./turn-control";
 import { CapStopGate } from "./cap-stop";
-import { AgentChatModel } from "./agent-chat-model";
+import { AgentChatModel, type ChatBinding } from "./agent-chat-model";
 import { AgentTurnConfiguration } from "./turn-configuration";
 import { AgentConversation } from "./conversation";
 import { AgentParentConfigurationRuntime } from "./parent-agent-configuration";
@@ -175,14 +175,7 @@ export class AgentService {
       getSettings: this.getSettings,
       getStoredModel: () => this.sessionManager.storedModelSelection(),
     });
-    this.actionAudit = new AgentActionAuditRecorder({
-      sessionManager,
-      getContext: () => ({
-        provider: this.getActiveProvider(),
-        modelId: this.getActiveModelId(),
-        thinkingLevel: this.getActiveThinkingLevel(),
-      }),
-    });
+    this.actionAudit = new AgentActionAuditRecorder({ sessionManager, getContext: () => this.chatModel.observabilityContext() });
     this.fileCheckpoints = new AgentFileCheckpointRecorder({ sessionManager });
     this.runtimeResources = new AgentRuntimeResourceState({
       app: this.app,
@@ -459,9 +452,12 @@ export class AgentService {
   getActiveModelId(): string { return this.chatModel.getActiveModelId(); }
 
   /** Change only this chat's provider/model; a running turn keeps its own. */
-  setActiveModel(provider: ProviderId, modelId: string): Promise<void> {
-    return this.chatModel.setActiveModel(provider, modelId, () => this.initialize());
+  setActiveModel(provider: ProviderId, modelId: string, binding?: ChatBinding): Promise<void> {
+    return this.chatModel.setActiveModel(provider, modelId, () => this.initialize(), binding);
   }
+
+  /** The chat this tab shows now; a picker that waits for a fetch passes it back to setActiveModel. */
+  chatBinding(): ChatBinding { return this.chatModel.chatBinding(); }
 
   /** Change only this chat's reasoning effort (`thinking_level_change`). */
   setActiveThinkingLevel(level: ThinkingChoice): Promise<void> {
@@ -910,6 +906,7 @@ export class AgentService {
   }
 
   private async handleAgentEvent(event: AgentEvent): Promise<void> {
+    this.chatModel.noteAgentEvent(event);
     this.recentEvents.push(summarizeAgentEvent(event));
     if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
     // A call that ended without executing must not leave its write preview (SON-5).

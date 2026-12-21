@@ -1813,8 +1813,8 @@
     "claim": "NONE",
     "bug": "A continued child keeps the tools it was created with, so it still sends web_search/fetch_url after Web access is turned off (A07-M2).",
     "path": "src/agent/subagent-runtime.ts",
-    "old": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
-    "new": "    const prompt = child.prompt.bind(child);\n    child.prompt = (async (input: string, images?: ImageContent[]) => {\n      await prompt(input, images);\n    }) as Agent[\"prompt\"];\n",
+    "old": "      child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;\n",
+    "new": "",
     "fix": "68c7a422 (A07-M2)"
   },
   {
@@ -4037,8 +4037,8 @@
     "fix": "v4.1 (A10-M11)",
     "bug": "a model fetched for one provider is applied to whatever provider is current when it is picked.",
     "path": "src/ui/slash/model.ts",
-    "old": "      void ctx.service.setActiveModel(provider, model.id).then(",
-    "new": "      void ctx.service.setActiveModel(ctx.service.getActiveProvider(), model.id).then("
+    "old": "      void ctx.service.setActiveModel(provider, model.id, binding).then(",
+    "new": "      void ctx.service.setActiveModel(ctx.service.getActiveProvider(), model.id, binding).then("
   },
   {
     "id": "CAP-empty-answer-replaces-good",
@@ -4228,5 +4228,32 @@
     "path": "src/agent/compaction-runtime.ts",
     "old": "      const provider = plannedModel?.provider ?? active.provider;",
     "new": "      const provider = active.provider;"
+  },
+  {
+    "id": "MODEL-mid-turn-pick-rewrites-running-turn-records",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A model picked while a turn runs shows up in that turn's audit end event, compaction, and subagents, though the turn still runs on the old model.",
+    "path": "src/agent/agent-chat-model.ts",
+    "old": "    if (event.type === \"agent_start\") {",
+    "new": "    if (event.type === \"agent_start\" && event.type !== \"agent_start\") {"
+  },
+  {
+    "id": "MODEL-picker-binding-taken-after-fetch",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A /model pick made after the chat changed during the model list fetch is saved to the new chat.",
+    "path": "src/agent/agent-chat-model.ts",
+    "old": "    const { sessionPath, conversationGeneration } = binding;",
+    "new": "    const { sessionPath, conversationGeneration } = this.chatBinding();"
+  },
+  {
+    "id": "MODEL-continued-child-keeps-build-model",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A continued subagent runs on the model it was built with, not the parent turn's model.",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "      child.state.model = next.model;\n",
+    "new": ""
   }
 ]

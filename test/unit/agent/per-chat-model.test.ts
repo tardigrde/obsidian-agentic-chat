@@ -179,6 +179,46 @@ describe("per-chat model selection", () => {
     await Promise.all([reloadedA.dispose(), reloadedB.dispose(), old.dispose()]);
   });
 
+  it("audit and subagents keep the running turn's model after a pick mid-turn (#782 review)", async () => {
+    seedOpenRouterWindow("default/model", "model/a");
+    const adapter = new MemoryAdapter();
+    const a = controlledStreamFn(["reply"]);
+    const service = serviceOn(settingsFor(), a.streamFn, adapter);
+    await service.initialize();
+    const path = service.getSessionInfo()?.path as string;
+    const running = service.sendPrompt("hello");
+    await waitFor(() => a.runs.length === 1, "the turn's request");
+    await service.setActiveModel("openrouter", "model/a");
+    // The chip shows the next turn's model; the running turn's records keep the old one.
+    expect(service.getActiveModelId()).toBe("model/a");
+    a.runs[0].finish();
+    await running;
+    const audits = parseSessionEntries(adapter.files.get(path) ?? "")
+      .filter((entry): entry is Extract<SessionEntry, { type: "action_audit" }> => entry.type === "action_audit")
+      .map((entry) => entry.event as { category: string; action: string; modelId?: string })
+      .filter((event) => event.category === "turn")
+      .map((event) => `${event.action}:${event.modelId}`);
+    expect(audits).toEqual(["agent_start:default/model", "agent_end:default/model"]);
+    await service.dispose();
+  });
+
+  it("refuses a /model pick when the chat changed while the model list loaded (#782 review)", async () => {
+    seedOpenRouterWindow("default/model", "model/a");
+    const adapter = new MemoryAdapter();
+    const service = serviceOn(settingsFor(), controlledStreamFn([]).streamFn, adapter);
+    await service.initialize();
+    const pathA = service.getSessionInfo()?.path as string;
+    const binding = service.chatBinding();
+    await service.newSession();
+    const pathB = service.getSessionInfo()?.path as string;
+    await expect(service.setActiveModel("openrouter", "model/a", binding)).rejects.toThrow(
+      "The chat changed before the model was saved. Pick the model again.",
+    );
+    expect(storedModelChanges(adapter, pathA)).toEqual([{ provider: "openrouter", modelId: "default/model" }]);
+    expect(storedModelChanges(adapter, pathB)).toEqual([{ provider: "openrouter", modelId: "default/model" }]);
+    await service.dispose();
+  });
+
   it("does not apply a model picked while another chat loads", async () => {
     seedOpenRouterWindow("default/model", "model/a", "model/b");
     const adapter = new MemoryAdapter();

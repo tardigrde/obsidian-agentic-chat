@@ -140,12 +140,7 @@ export class AgentSubagentRuntime {
     const settings = this.getSettings();
     const childNamespace = this.nextChildNamespace();
     const { tools, denied } = this.buildChildTools(subagent, settings);
-    const active = this.getActiveModel?.() ?? {
-      provider: settings.provider,
-      modelConfig: activeModelConfig(settings),
-      thinkingLevel: settings.thinkingLevel,
-    };
-    const turn = resolveTurnModel(childModelConfig(active.modelConfig, subagent.model), active.thinkingLevel);
+    const turn = this.childTurnModel(subagent);
     const child: Agent = new Agent({
       streamFn: this.buildStreamFn(),
       initialState: {
@@ -177,9 +172,24 @@ export class AgentSubagentRuntime {
     const prompt = child.prompt.bind(child);
     child.prompt = (async (input: string, images?: ImageContent[]) => {
       child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
+      // A continued child follows the parent turn's model, as a new child does.
+      const next = this.childTurnModel(subagent);
+      child.state.model = next.model;
+      child.state.thinkingLevel = next.level;
       await prompt(input, images);
     }) as Agent["prompt"];
     return child;
+  }
+
+  /** The parent turn's model (the running turn's, else the chat's), with the role's model override. */
+  private childTurnModel(subagent: Subagent): ReturnType<typeof resolveTurnModel> {
+    const settings = this.getSettings();
+    const active = this.getActiveModel?.() ?? {
+      provider: settings.provider,
+      modelConfig: activeModelConfig(settings),
+      thinkingLevel: settings.thinkingLevel,
+    };
+    return resolveTurnModel(childModelConfig(active.modelConfig, subagent.model), active.thinkingLevel);
   }
 
   private nextChildNamespace(): string {

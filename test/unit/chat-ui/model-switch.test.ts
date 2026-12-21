@@ -44,6 +44,7 @@ function contextFor(
     service: {
       getActiveProvider: () => activeProvider.current,
       getActiveModelId: () => activeModelId.current,
+      chatBinding: () => ({ sessionPath: "chat-a.jsonl", conversationGeneration: 1 }),
       setActiveModel: async (nextProvider: string, modelId: string) => {
         picked.push({ provider: nextProvider, modelId });
         activeProvider.current = nextProvider as AgenticChatSettings["provider"];

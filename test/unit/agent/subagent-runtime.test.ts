@@ -172,6 +172,23 @@ describe("AgentSubagentRuntime", () => {
     expect(pinned.state.model.provider).toBe(child.state.model.provider);
   });
 
+  it("a continued child runs on the parent turn's model, not the model it was built with (#782)", async () => {
+    const base = { ...settings(), provider: "openrouter" as const, openrouterModel: "default/model", thinkingLevel: "off" as const };
+    let chat: ActiveChatModelContext = { provider: "openrouter", modelConfig: chatModelConfig(base, "openrouter", "model/a"), thinkingLevel: "off" };
+    const seen: string[] = [];
+    const inner = cannedChildStream("ok");
+    const streamFn = ((model: { id: string }, ...rest: unknown[]) => {
+      seen.push(model.id);
+      return (inner as unknown as (...args: unknown[]) => unknown)(model, ...rest);
+    }) as unknown as StreamFn;
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn });
+    const child = runtime.createChildAgent({ ...SUBAGENT, model: undefined });
+    await child.prompt("first");
+    chat = { provider: "openrouter", modelConfig: chatModelConfig(base, "openrouter", "model/b"), thinkingLevel: "off" };
+    await child.prompt("continue");
+    expect(seen).toEqual(["model/a", "model/b"]);
+  });
+
   it("records a child write preview in the shared store from the runtime options (A02-M3)", async () => {
     const fake = new FakeApp();
     await fake.vault.create("Notes/Note.md", "v1");
