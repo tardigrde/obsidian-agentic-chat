@@ -9,7 +9,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { AgentCompactionRuntime, type SummarizeFn } from "../../../src/agent/compaction-runtime";
-import { AgentSessionActions, CompactionNotLiveError, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
+import { AgentSessionActions, type AgentSessionActionsRuntime } from "../../../src/agent/session-actions";
 import type { AgentModel } from "../../../src/llm/models";
 import { AgentStreamRuntime } from "../../../src/agent/stream-runtime";
 import { buildSummaryMessage, estimateContextUsage, getCompactedUsage, isSummaryMessage } from "../../../src/agent/compaction";
@@ -1022,9 +1022,11 @@ describe("AgentCompactionRuntime", () => {
       spendCapReason: () => undefined,
     });
 
-    await expect(runtime.compactWithResult(largeTranscript(), 128_000, { force: true })).rejects.toBeInstanceOf(
-      CompactionNotLiveError,
-    );
+    // The compaction is saved and live: a listener failure must not report it as
+    // not live (that drops the pending prompt) or as discarded (double count).
+    await expect(runtime.compactWithResult(largeTranscript(), 128_000, { force: true })).resolves.toMatchObject({
+      status: "compacted",
+    });
     const entries = parseSessionEntries(adapter.files.get(info.path) ?? "");
     expect(entries.filter((entry) => entry.type === "compaction_usage")).toHaveLength(0);
     const reloaded = new ObsidianSessionManager(adapter.asDataAdapter(), "sessions", "vault:test", new SessionWriteRegistry());

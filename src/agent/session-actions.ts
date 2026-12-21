@@ -378,22 +378,21 @@ export class AgentSessionActions {
     if (!summary) throw new Error("A compaction must carry a summary message.");
     await this.sessionSwaps.enqueue(async () => {
       await this.options.sessions.appendCompaction(summary, firstKeptIndex, binding);
-      // The record landed. Any failure from here on must still mean "landed" so
-      // the caller does not record the summary calls a second time as discarded.
+      // The record landed: no failure from here on may look like "not committed",
+      // or the caller would count the summary calls a second time (#669).
+      // Only a live transcript that could not be replaced is CompactionNotLiveError.
       try {
-        try {
-          this.options.activation.installTranscript(messages);
-        } catch (error) {
-          if (!(await this.reloadPersistedTranscript())) throw new CompactionNotLiveError(error);
-        }
-        this.options.sessions.refreshInfoIfActive();
+        this.options.activation.installTranscript(messages);
       } catch (error) {
-        throw error instanceof CompactionNotLiveError ? error : new CompactionNotLiveError(error);
+        const reloaded = await this.reloadPersistedTranscript().catch(() => false);
+        if (!reloaded) throw new CompactionNotLiveError(error);
       }
+      try { this.options.sessions.refreshInfoIfActive(); } catch (error) { console.warn("Agentic Chat: session info refresh failed after compaction.", error); }
     });
     // Notify once the queue reports live again: a listener that reads the swap
-    // state during the operation would see it as still loading.
-    try { this.options.notifyChange(); } catch (error) { throw new CompactionNotLiveError(error); }
+    // state during the operation would see it as still loading. A listener
+    // failure does not undo a compaction that is saved and live.
+    try { this.options.notifyChange(); } catch (error) { console.warn("Agentic Chat: a listener failed after compaction.", error); }
   }
 
   /** Persist all billed calls of one discarded compaction pass on the session it belonged to, in one write. */

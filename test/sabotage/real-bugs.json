@@ -284,7 +284,7 @@
     "fix": "#669 review round",
     "bug": "a compaction record that landed before a post-commit listener threw is counted twice: once on the summary and once as discarded usage",
     "path": "src/agent/session-actions.ts",
-    "old": "    try { this.options.notifyChange(); } catch (error) { throw new CompactionNotLiveError(error); }",
+    "old": "    try { this.options.notifyChange(); } catch (error) { console.warn(\"Agentic Chat: a listener failed after compaction.\", error); }",
     "new": "    this.options.notifyChange();"
   },
   {
