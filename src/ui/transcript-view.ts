@@ -7,7 +7,8 @@ import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
 import { FOLDER_PREFIX } from "./autocomplete";
 import type { ContextAttachment } from "./context-attachments";
-import { addCompactionResult, renderCompactionPanel } from "./info-panel-renderer";
+import { renderCompactionPanel } from "./info-panel-renderer";
+import { placeLastCompactionCardAtEnd, showCompactionResult } from "./chat-transcript-renderer";
 import {
   assistantUsage,
   collectToolResults,
@@ -65,40 +66,38 @@ export interface TranscriptViewHost {
  * switch re-renders the transcript.
  */
 export class TranscriptView {
-  private bubble: AssistantBubble | null = null;
-  // The open segment of the current turn: one activity line per run of steps
-  // between two texts (U4 #1). A turn reads `[steps] text [steps] text`.
-  private activity: ActivityLine | null = null;
+  bubble: AssistantBubble | null = null;
+  activity: ActivityLine | null = null;
   private retryNotice: string | undefined;
   private waitingBubble: AssistantBubble | null = null; // mounted by a redraw, before its message_start
   private turnSegments: ActivityLine[] = [];
   /** Files a child read, from its report: cited under the answer of the turn it lands in (U5 #14). */
-  private readonly reportSources = new Set<string>();
+  readonly reportSources = new Set<string>();
   /** Every segment on screen: a background child's row may sit in an earlier turn (U5 #1). */
-  private readonly allSegments = new Set<ActivityLine>();
+  readonly allSegments = new Set<ActivityLine>();
   // Bubbles created in the open segment: once one has text, the next step opens a new segment.
-  private segmentBubbles: AssistantBubble[] = [];
+  segmentBubbles: AssistantBubble[] = [];
   private turnLive = false;
-  private turnBubbles: AssistantBubble[] = [];
+  turnBubbles: AssistantBubble[] = [];
   // Settled approvals by tool call id, so a re-render (tab switch) keeps the record line.
-  private approvalOutcomes = new Map<string, ApprovalRecord>();
+  approvalOutcomes = new Map<string, ApprovalRecord>();
   private turnError = false;
-  private readonly pendingUserSlots = new PendingUserSlots();
+  readonly pendingUserSlots = new PendingUserSlots();
   // Usage of the current turn (every assistant message since the last user
   // message), shown as the per-answer meta. A live run also times itself.
-  private turnUsage: Usage | null = null;
+  turnUsage: Usage | null = null;
   // Text the message in flight wrote after a tool call: shown below that call's row once it starts.
   private textAfter: { texts: Map<string, string>; canRetry: boolean; live: boolean; copyText: string; messageId?: number } | null = null;
   private runStartedAt: number | null = null;
   /** Set while a redraw rebuilds the turn in flight: its activity keeps the turn's clock. */
-  private turnClock: number | undefined;
+  turnClock: number | undefined;
   /** Notes attached to the turn's prompts: source chips, like the notes it read. */
   private readonly attachedSources = new Set<string>();
-  private readonly pin: ScrollPin;
+  readonly pin: ScrollPin;
 
   constructor(
-    private readonly messagesEl: HTMLElement,
-    private readonly host: TranscriptViewHost,
+    readonly messagesEl: HTMLElement,
+    readonly host: TranscriptViewHost,
   ) {
     this.pin = new ScrollPin(messagesEl);
   }
@@ -147,7 +146,7 @@ export class TranscriptView {
   }
 
   /** The turn is over: settle its segments and put its sources under the answer. */
-  private finishTurn(): void {
+  finishTurn(): void {
     const segments = this.turnSegments;
     if (segments.length === 0 && !this.activity) return;
     // A call that never started (stopped first) still shows the text after it, at the end.
@@ -264,7 +263,7 @@ export class TranscriptView {
    * starts (#593 R1). `settleRow` also gives the row its final state (history
    * replay; live, the row already settled through `updateSubagent`).
    */
-  private renderSubagentReport(text: string, settleRow: boolean): boolean {
+  renderSubagentReport(text: string, settleRow: boolean): boolean {
     const report = parseSubagentReport(text);
     if (!report) return false;
     this.finishTurn(); this.turnUsage = null; // a report starts the next turn's meta (A02-M20)
@@ -288,7 +287,7 @@ export class TranscriptView {
   }
 
   /** The attachments a stored prompt names, for its label; the notes among them become sources. */
-  private collectAttached(message: AgentMessage): string[] {
+  collectAttached(message: AgentMessage): string[] {
     return attachedPaths(messageText(message)).map(({ path, folder }) => {
       if (folder) return `${FOLDER_PREFIX}${path}`;
       this.attachedSources.add(path);
@@ -314,7 +313,7 @@ export class TranscriptView {
   }
 
   /** Drop every bubble and activity segment (a redraw or the view closing). */
-  private resetSegments(): void {
+  resetSegments(): void {
     this.destroyMountedBubbles();
     for (const segment of this.allSegments) segment.dispose();
     this.allSegments.clear();
@@ -327,19 +326,19 @@ export class TranscriptView {
   }
 
   /** The Compact card of the last redraw, for the `/compact` result line. */
-  private compactionCard: HTMLElement | null = null;
+  compactionCard: HTMLElement | null = null;
+  /** The newest compaction card or saved notice, to place below a live `/compact` bubble. */
+  lastCompactionCard: HTMLElement | null = null;
 
-  /**
-   * Move the Compact card below the `/compact` bubble and add the result to
-   * it. False when the redraw showed no summary.
+  /** Move the Compact card below the `/compact` bubble and add its result; false when none.
    */
   showCompactionResult(result: string): boolean {
-    const card = this.compactionCard;
-    if (!card?.isConnected) return false;
-    addCompactionResult(card, result);
-    this.messagesEl.appendChild(card);
-    this.scrollToBottom({ force: true });
-    return true;
+    return showCompactionResult(this, result);
+  }
+
+  /** Move the newest saved notice/card below a just-rendered `/compact` bubble. */
+  placeLastCompactionCardAtEnd(): boolean {
+    return placeLastCompactionCardAtEnd(this);
   }
 
   /** Every bubble whose DOM is in `messagesEl`; destroyed when that DOM is cleared. */
@@ -376,6 +375,7 @@ export class TranscriptView {
     const lastAssistant = lastIndex(messages, (message) => message.role === "assistant");
     let rendered = 0;
     this.compactionCard = null;
+    this.lastCompactionCard = null;
     // The model reads the summary first, but the reader sees it where the
     // compaction ran: before the first turn that is newer than the summary.
     let summary: AgentMessage | null = null;
@@ -428,7 +428,7 @@ export class TranscriptView {
     this.scrollToBottom();
   }
 
-  private resumeClock(prompt: AgentMessage): void { // after a redraw mid-turn, the wait goes on from the prompt
+  resumeClock(prompt: AgentMessage): void { // after a redraw mid-turn, the wait goes on from the prompt
     const sentAt = (prompt as { timestamp?: number }).timestamp;
     if (!sentAt) return;
     this.turnClock = performance.now() - Math.max(0, Date.now() - sentAt);
@@ -436,7 +436,7 @@ export class TranscriptView {
   }
 
   /** The turn waits for the model (a tab switch mid-run): mount the bubble its answer lands in. */
-  private showWaiting(snapshot?: { text: string; reasoning: string }): void {
+  showWaiting(snapshot?: { text: string; reasoning: string }): void {
     this.bubble = this.newBubble();
     this.bubble.beginThinking();
     if (snapshot?.reasoning) this.bubble.appendReasoning(snapshot.reasoning);
@@ -444,7 +444,7 @@ export class TranscriptView {
     this.waitingBubble = this.bubble;
   }
 
-  private renderAssistantMessage(
+  renderAssistantMessage(
     message: AgentMessage,
     toolResults: Map<string, ToolResultLite>,
     isLast: boolean,
@@ -541,7 +541,7 @@ export class TranscriptView {
     const next = this.placeTextAfter(id, bubble);
     if (next) this.bubble = next;
   }
-  private renderUserMessage(
+  renderUserMessage(
     text: string,
     attachments: ContextAttachment[],
     editIndex?: number,

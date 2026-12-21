@@ -5,6 +5,8 @@ import { collectArtifactIdsFromText } from "../artifacts/artifact-references";
 import { textContent } from "../tools/result";
 import { messageText, parseSubagentReport, subagentRunKey } from "./subagent-reports";
 
+export { formatUsd } from "../utils/format-usd";
+
 /**
  * Auto-compaction configuration. Fractions are of the model's context window.
  * Kept separate from the persisted settings shape (which stores percents) so this

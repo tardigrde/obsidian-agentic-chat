@@ -90,11 +90,25 @@ export type AgentCompactionSkipReason =
   | "summary_empty"
   | "summary_failed"
   | "already_summarized"
-  | "no_gain";
+  | "no_gain"
+  | "aborted";
 
 export type AgentCompactionRunResult =
   | { status: "compacted"; messages: AgentMessage[] }
-  | { status: "skipped"; reason: AgentCompactionSkipReason; message: string };
+  | {
+      status: "skipped";
+      reason: AgentCompactionSkipReason;
+      message: string;
+      costUsd?: number;
+      beforeTokens?: number;
+      afterTokens?: number;
+    };
+
+function costOfUsages(usages: readonly Usage[]): number {
+  return usages.reduce((total, usage) => total + (usage.cost?.total ?? 0), 0);
+}
+
+const ABORTED_RESULT = { status: "skipped", reason: "aborted", message: "Compaction stopped. Nothing changed." } as const;
 
 export interface AgentCompactionRuntimeOptions {
   getSettings: () => AgenticChatSettings;
@@ -219,7 +233,7 @@ export class AgentCompactionRuntime {
     options: AgentCompactionRuntimeOptionsForRun,
   ): Promise<AgentCompactionRunResult> {
     if (options.signal?.aborted) {
-      return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
+      return { ...ABORTED_RESULT, costUsd: 0 };
     }
     // Summarization can take seconds and the user can switch sessions meanwhile.
     // Callers that captured a session with their messages pass it in so a swap
@@ -271,11 +285,11 @@ export class AgentCompactionRuntime {
       );
       if (options.signal?.aborted) {
         await discard();
-        return { status: "skipped", reason: "summary_failed", message: "Nothing compacted. Summarization aborted." };
+        return { ...ABORTED_RESULT, costUsd: costOfUsages(usages) };
       }
       if (!summary.ok) {
         await discard();
-        return { status: "skipped", reason: summary.reason, message: summary.message };
+        return { status: "skipped", reason: summary.reason, message: summary.message, costUsd: costOfUsages(usages) };
       }
       if (!summary.summary.trim()) {
         await discard();
@@ -283,6 +297,7 @@ export class AgentCompactionRuntime {
           status: "skipped",
           reason: "summary_empty",
           message: "Nothing compacted. The summary request returned no text, so the transcript was left unchanged.",
+          costUsd: costOfUsages(usages),
         };
       }
       // Carry the dropped turns' usage onto the summary message so the session
@@ -308,6 +323,9 @@ export class AgentCompactionRuntime {
           message:
             `Nothing compacted. The summary is not smaller than the conversation it would replace ` +
             `(${beforeTokens} → ${afterTokens} estimated tokens), so the transcript was left unchanged.`,
+          costUsd: costOfUsages(usages),
+          beforeTokens,
+          afterTokens,
         };
       }
       firstKeptIndex = messages.length - plan.keep.length;

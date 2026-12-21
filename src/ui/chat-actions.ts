@@ -18,6 +18,7 @@ import { createSessionWorkflow, exportSession, newSession, runCompact, runSessio
 import type { SessionWorkflowController } from "./session-workflow-controller";
 import type { WorkflowRenderer } from "./workflow-renderer";
 import { errorMessage } from "../utils/errors";
+import { chatMessages } from "./chat-history";
 
 export interface ChatActionsDeps {
   slashCtx: () => SlashContext;
@@ -197,7 +198,7 @@ export class ChatActions {
       const current = this.deps.service();
       const swapState = current.getSessionSwapState?.() ?? "live";
       const isEmpty =
-        current.getMessages().length === 0 &&
+        chatMessages(current).length === 0 &&
         !current.isStreaming() &&
         (swapState === "idle" || swapState === "live");
       if (isEmpty) {

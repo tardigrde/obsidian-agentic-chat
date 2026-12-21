@@ -37,13 +37,13 @@ describe("/compact", () => {
     // The rewrite landed, so the redraw that would have wiped the bubble ran.
     expect(ui.root.textContent).toContain("Compacted.");
 
-    // The summary lives in the one Compact card below the kept turn and the
+    // Full history stays in the window; the one Compact card lives below the
     // command, not in a block at the top of the transcript.
     const order = () =>
       ui.$$(".agentic-chat-user, .agentic-chat-info").map((el) =>
         el.classList.contains("agentic-chat-info") ? "card" : (el.textContent ?? "").trim().split(" ")[0],
       );
-    expect(order()).toEqual(["second", "/compact", "card"]);
+    expect(order()).toEqual(["first", "second", "/compact", "card"]);
     const card = ui.$(".agentic-chat-info");
     expect(card?.textContent).toContain("Compacted.");
     expect(card?.textContent).toContain("Summarized earlier conversation");

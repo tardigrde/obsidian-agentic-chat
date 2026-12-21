@@ -35,6 +35,8 @@ export interface SlashContext {
   renderTranscript(messages: AgentMessage[]): void;
   /** Add the `/compact` result to the Compact card; false when there is none. */
   showCompactionResult(result: string): boolean;
+  /** Move the newest saved compaction notice/card below the `/compact` bubble. */
+  placeCompactionCard(): boolean;
   syncChrome(): void;
   setComposerValue(text: string): void;
   inputEl: HTMLTextAreaElement;

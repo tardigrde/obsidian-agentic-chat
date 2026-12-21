@@ -58,6 +58,7 @@ import {
 } from "./jsonl";
 import { StoredModelReader, type StoredModelSelection } from "./stored-model";
 import { liveEntryIdAt } from "./live-context";
+import { SessionTranscriptView } from "./session-transcript-view";
 
 import { SessionWriteRegistry, type SessionWriteOwnership } from "./session-write-registry";
 export { SessionWriteRegistry, type SessionWriteOwnership };
@@ -92,6 +93,7 @@ export interface RewriteMessagesOptions {
   expectedPath?: string | null;
   /** Generation captured with {@link ObsidianSessionManager.getActiveSessionGeneration}. */
   expectedGeneration?: number;
+  dropCompaction?: boolean;
 }
 
 export interface LoadSessionOptions {
@@ -139,6 +141,7 @@ export class ObsidianSessionManager {
   private readonly entryLog: SessionEntryLog;
   /** Damaged lines skipped by the most recent load, for the user notice. */
   private lastLoadSkippedLines = 0;
+  readonly transcriptView = new SessionTranscriptView(() => this.entries, () => this.leafId);
 
   constructor(
     adapter: DataAdapter,
@@ -499,7 +502,7 @@ export class ObsidianSessionManager {
     if (!header || header.type !== "session") throw new Error("Session file is missing a session header.");
     assertSessionVersion(header);
     const context = this.buildSessionContext();
-    const lastCompaction = getLastCompactionEntry(this.entries, this.leafId);
+    const lastCompaction = options.dropCompaction ? undefined : getLastCompactionEntry(this.entries, this.leafId);
     const preserved = lastCompaction ? preservedPrefix(this.entries, this.leafId, lastCompaction) : [];
     // Another tab may have appended a rename or label: rewrite from the latest disk copy (A03-M8).
     const diskEntries = await this.readSessionContent(sessionFile).then(parseSessionEntries).catch(() => this.entries);
@@ -573,6 +576,7 @@ export class ObsidianSessionManager {
     if (this.sessionFile !== sessionFile) return;
     this.entries.push(entry);
     this.leafId = entry.id;
+    this.transcriptView.note(entry);
   }
 
   /** One approval record per tool call, from this session's audit events. */
@@ -821,6 +825,7 @@ export class ObsidianSessionManager {
     if (this.sessionFile !== file) return entry.id;
     this.entries.push(entry);
     this.leafId = entry.id;
+    this.transcriptView.note(entry);
     return entry.id;
   }
 

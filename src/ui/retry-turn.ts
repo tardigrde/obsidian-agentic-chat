@@ -7,6 +7,7 @@ import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState } from "./chat-tab-state";
 import type { ContextAttachment } from "./context-attachments";
+import { chatMessages, truncateChatHistory } from "./chat-history";
 
 interface RetryTurnDeps {
   activeTab(): ChatTab;
@@ -31,7 +32,7 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
     return;
   }
   const sessionToken = service.getSessionToken();
-  const messages = service.getMessages();
+  const messages = chatMessages(service);
   const failedIndex = failedLastTurnIndex(messages);
   if (messageId !== undefined && !isRetryTarget(messages, messageId)) {
     // An older answer: re-sending the newest prompt from it would duplicate that turn (CH-140-1).
@@ -50,7 +51,7 @@ export async function retryLastTurn(deps: RetryTurnDeps, isPreparing: () => bool
   deps.clearEmptyState();
   deps.scrollToBottom({ force: true });
   await service.sendPrompt(prompt, images, sessionToken, (waitingReports = 0) => {
-    if (deps.isLiveTab(tab)) deps.renderOutgoingUserMessage(display, [], images, service.getMessages().length + waitingReports);
+    if (deps.isLiveTab(tab)) deps.renderOutgoingUserMessage(display, [], images, chatMessages(service).length + waitingReports);
   });
   if (deps.isLiveTab(tab)) deps.showServiceError();
 }
@@ -83,7 +84,7 @@ async function rewindFailedTurn(
   failedIndex: number,
 ): Promise<number | null> {
   try {
-    const nextToken = await service.truncateMessages(failedIndex);
+    const nextToken = await truncateChatHistory(service, failedIndex);
     if (service.getSessionToken() !== nextToken) {
       service.reportSessionChanged();
       deps.showServiceError();

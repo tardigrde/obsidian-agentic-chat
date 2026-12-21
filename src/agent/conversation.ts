@@ -235,6 +235,19 @@ export class AgentConversation {
     };
   }
 
+  /** Branch from a full-history message index: keep raw branch messages before it, drop later ones and compaction. */
+  async truncateChatHistory(
+    index: number,
+    options: { expectedPath?: string | null; expectedGeneration?: number } = {},
+  ): Promise<ActiveSessionSnapshot> {
+    const messages = this.options.sessionManager.branchMessages().slice(0, Math.max(0, index));
+    await this.options.sessionManager.rewriteMessages(messages, { ...options, dropCompaction: true });
+    return {
+      ...this.snapshot(this.options.sessionManager.getActiveSessionInfo()),
+      retainedMessages: this.options.sessionManager.branchMessages(),
+    };
+  }
+
   async appendCompaction(
     summary: AgentMessage,
     firstKeptIndex: number,

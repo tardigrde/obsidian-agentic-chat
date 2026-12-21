@@ -17,6 +17,7 @@ import { autoGrow } from "./chat-layout";
 import { retryLastTurn } from "./retry-turn";
 import { unsentImageChips } from "./unsent-image-chips";
 import { turnImages } from "./edit-attachments";
+import { chatMessages, truncateChatHistory } from "./chat-history";
 
 /** True for empty text or only bare @ mention tokens (CH-140-2). */
 function isBareMention(text: string): boolean {
@@ -232,7 +233,7 @@ export class ChatTurn {
       this.deps.renderErrorMessage(blocked);
       return null;
     }
-    const nextToken = await service.truncateMessages(rewind.index);
+    const nextToken = await truncateChatHistory(service, rewind.index);
     // A tab switch or session change during the rewind must not send the edit into another conversation (A01-M6c).
     if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {
       service.reportSessionChanged(); this.deps.showServiceError(); return null;
@@ -288,7 +289,7 @@ export class ChatTurn {
     const supportsImages = service.supportsImages();
     const added = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
     if (!stillBound()) return null;
-    const original = keepMessages === undefined ? [] : turnImages(service.getMessages()[keepMessages]);
+    const original = keepMessages === undefined ? [] : turnImages(chatMessages(service)[keepMessages]);
     const images = supportsImages ? [...original, ...added.filter((image) => !original.some((kept) => kept.data === image.data))] : added;
     const unsent = supportsImages ? [] : [...original.map(() => "an image of the edited message"), ...unsentImageChips(app, staged.attachments)];
     return { prompt, images, sessionToken, unsent };
@@ -340,7 +341,7 @@ export class ChatTurn {
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
         // Render before marking acceptance: a render failure leaves the send unaccepted, so the
         // text restores in the finally below instead of vanishing with a turn that never ran.
-        if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);
+        if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length + waitingReports);
         // The retry snapshot is what was really sent, so only an accepted send records it, and only
         // after the render above: a send that restores its text must not leave a snapshot behind.
         tab.state.lastSentPrompt = prepared.prompt;
@@ -433,7 +434,7 @@ export class ChatTurn {
       case "message_end": {
         if (event.message.role === "user") transcript.endUserMessage(event.message);
         if (event.message.role === "assistant") {
-          const index = this.deps.service().getMessages().lastIndexOf(event.message);
+          const index = chatMessages(this.deps.service()).lastIndexOf(event.message);
           transcript.finalizeBubble(event.message, index >= 0 ? index : undefined);
         }
         break;

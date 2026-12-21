@@ -26,6 +26,11 @@ export interface AgentSessionActionsRuntime {
     messages: AgentMessage[],
     options?: { expectedPath?: string | null; expectedGeneration?: number },
   ): Promise<ActiveSessionSnapshot>;
+  /** Branch from a full-history message index (old messages above a compaction included). */
+  truncateChatHistory?(
+    index: number,
+    options?: { expectedPath?: string | null; expectedGeneration?: number },
+  ): Promise<ActiveSessionSnapshot>;
   appendCompaction(
     summary: AgentMessage,
     firstKeptIndex: number,
@@ -318,34 +323,33 @@ export class AgentSessionActions {
     this.options.notifyChange();
   }
 
-  /**
-   * Rewind the transcript to just before conversation message `index`. Resolves
-   * with the session token of the rewound conversation, so the caller can bind
-   * its resend to it.
-   */
   async truncateMessages(index: number): Promise<number> {
-    // Captured at click time: a queued swap or a concurrent rewrite must fail
-    // this rewind instead of applying it to a different transcript.
+    return this.rewindTranscript(index, (agent, options) =>
+      this.options.sessions.rewriteMessages(conversationMessages(agent.state.messages).slice(0, Math.max(0, index)), options),
+    );
+  }
+  async truncateChatHistory(index: number): Promise<number> {
+    return this.rewindTranscript(index, (agent, options) => {
+      const sessions = this.options.sessions;
+      if (sessions.truncateChatHistory) return sessions.truncateChatHistory(index, options);
+      return sessions.rewriteMessages(conversationMessages(agent.state.messages).slice(0, Math.max(0, index)), options);
+    });
+  }
+  private rewindTranscript(
+    index: number,
+    write: (agent: Agent, options: { expectedPath: string | null; expectedGeneration: number }) => Promise<ActiveSessionSnapshot>,
+  ): Promise<number> {
     const { expectedPath, expectedGeneration } = this.getBinding();
-    const stale = (): boolean =>
-      this.options.sessions.activePath !== expectedPath || this.options.sessions.generation !== expectedGeneration;
+    const stale = (): boolean => this.options.sessions.activePath !== expectedPath || this.options.sessions.generation !== expectedGeneration;
     return this.sessionSwaps.enqueue(async (setPhase) => {
       if (stale()) throw new Error("The session changed before the transcript could be rewound.");
       const agent = this.options.activation.currentAgent;
       if (!agent || agent.state.isStreaming) return this.getSessionToken();
-      // `index` addresses the conversation transcript the UI renders, which excludes
-      // pi's system-context message. Rewind the persisted conversation to that
-      // index; the replacement agent re-seeds its own system message from the
-      // current system prompt.
-      const conversation = conversationMessages(agent.state.messages).slice(0, Math.max(0, index));
       await this.options.activation.prepareResources();
       if (stale()) throw new Error("The session changed before the transcript could be rewound.");
       const committed = this.commitSessionChange();
       setPhase("loading");
-      const snapshot = await this.options.sessions.rewriteMessages(conversation, {
-        expectedPath,
-        expectedGeneration: committed,
-      });
+      const snapshot = await write(agent, { expectedPath, expectedGeneration: committed });
       setPhase("activating");
       this.options.activation.detachAgent();
       await this.options.activation.activate(snapshot.messages, {

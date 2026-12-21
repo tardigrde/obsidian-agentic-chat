@@ -270,13 +270,22 @@
     "new": "        \"\"\n"
   },
   {
+    "id": "CMD-13-compaction-hides-old-chat-history",
+    "claim": "CMD-13",
+    "fix": "1.5.0-rc.2 PR B",
+    "bug": "the chat window is drawn from the model context, so older turns vanish after /compact and after a reload",
+    "path": "src/agent/agent-service.ts",
+    "old": "  getChatMessages(): AgentMessage[] { return this.transcript.messages(); }",
+    "new": "  getChatMessages(): AgentMessage[] { return this.getMessages(); }"
+  },
+  {
     "id": "MONEY-669-discarded-summary-cost-not-in-session",
     "claim": "NONE",
     "fix": "#669",
     "bug": "a failed or discarded compaction summary call is left out of the conversation total, so the per-conversation cap and /usage undercount after a reload",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "      if (!summary.ok) {\n        await discard();\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }",
-    "new": "      if (!summary.ok) {\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }"
+    "old": "      if (!summary.ok) {\n        await discard();\n        return { status: \"skipped\", reason: summary.reason, message: summary.message, costUsd: costOfUsages(usages) };\n      }",
+    "new": "      if (!summary.ok) {\n        return { status: \"skipped\", reason: summary.reason, message: summary.message, costUsd: costOfUsages(usages) };\n      }"
   },
   {
     "id": "MONEY-669-post-commit-throw-double-count",
@@ -2003,8 +2012,8 @@
     "fix": "281c83e7",
     "bug": "editing a sent turn drops the attachments it carried instead of restoring them as chips (A06-M11)",
     "path": "src/ui/composer-controller.ts",
-    "old": "    const message = service.getMessages()[index];\n    if (message) {",
-    "new": "    const message = service.getMessages()[index];\n    if (false && message) {"
+    "old": "    const message = chatMessages(service)[index];\n    if (message) {",
+    "new": "    const message = chatMessages(service)[index];\n    if (false && message) {"
   },
   {
     "id": "P2-live-edit-index",
@@ -2012,8 +2021,8 @@
     "fix": "281c83e7",
     "bug": "a just-sent message has no edit index, so clicking it does nothing until a redraw (A01-M24)",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);",
-    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);"
+    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length + waitingReports);",
+    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length);"
   },
   {
     "id": "P2-queued-chip-recall",
@@ -2479,9 +2488,9 @@
     "claim": "NONE",
     "fix": "69faa313 (P3)",
     "bug": "Switching tabs destroys a waiting ask_user card (A02-M9).",
-    "path": "src/ui/chat-view.ts",
-    "old": "    this.mountPendingAsk();\n  }",
-    "new": "    // pending ask not remounted\n  }"
+    "path": "src/ui/chat-transcript-refresh.ts",
+    "old": "  view.mountPendingAsk();\n}",
+    "new": "  // pending ask not remounted\n}"
   },
   {
     "id": "P3-a02-m11-old-retry",

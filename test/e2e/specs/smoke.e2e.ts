@@ -222,7 +222,8 @@ describe("agentic-chat smoke", function () {
         el.classList.contains("agentic-chat-compaction") ? "card" : (el.innerText.trim().split(/\s/)[0] ?? ""),
       ),
     );
-    expect(order).toEqual(["bravo", "/compact", "card"]);
+    expect(order).toEqual(["alpha", "bravo", "/compact", "card"]);
+    await expectUserSees(".agentic-chat-context-cut");
     if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
       await browser.saveScreenshot(`${process.env.AGENTIC_CHAT_SCREENSHOT_DIR}/compaction-card.png`);
     }
