@@ -56,7 +56,7 @@ import {
   type TabLabelSessionEntry,
   type ThinkingLevelChangeSessionEntry,
 } from "./jsonl";
-import { getStoredModelSelection, type StoredModelSelection } from "./stored-model";
+import { StoredModelReader, type StoredModelSelection } from "./stored-model";
 import { liveEntryIdAt } from "./live-context";
 
 import { SessionWriteRegistry, type SessionWriteOwnership } from "./session-write-registry";
@@ -589,14 +589,10 @@ export class ObsidianSessionManager {
     return buildSessionContext(this.entries, this.leafId);
   }
 
-  /**
-   * The provider/model and reasoning effort stored on the active branch, if any.
-   * Missing fields follow the settings default; a stored provider that is not set
-   * up falls back when the turn resolves. Reporting what the session holds lets a
-   * late reply from an older-model turn keep an explicit model_change on top.
-   */
+  private readonly storedModel = new StoredModelReader();
+  /** The provider/model and effort stored on the active branch; missing fields follow the settings default. */
   storedModelSelection(): StoredModelSelection {
-    return getStoredModelSelection(this.entries, this.leafId);
+    return this.storedModel.read(this.entries, this.leafId);
   }
 
   /** Usage carried from before a rewind: read from the session header, without walking the entries. */

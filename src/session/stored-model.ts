@@ -37,3 +37,19 @@ export function getStoredModelSelection(entries: SessionEntry[], leafId?: string
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
   };
 }
+
+/**
+ * One session manager's reader: the chrome asks on every render, so the branch
+ * is walked again only after an append, a rewrite, or a leaf move.
+ */
+export class StoredModelReader {
+  private last: { entries: SessionEntry[]; length: number; leafId: string | null | undefined; value: StoredModelSelection } | null = null;
+
+  read(entries: SessionEntry[], leafId?: string | null): StoredModelSelection {
+    const last = this.last;
+    if (last && last.entries === entries && last.length === entries.length && last.leafId === leafId) return last.value;
+    const value = getStoredModelSelection(entries, leafId);
+    this.last = { entries, length: entries.length, leafId, value };
+    return value;
+  }
+}

@@ -5,6 +5,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { AgentSubagentRuntime } from "../../../src/agent/subagent-runtime";
+import { chatModelConfig, type ActiveChatModelContext } from "../../../src/agent/chat-model";
 import type { AgentRuntimeResources } from "../../../src/agent/runtime-resources";
 import { loadSubagents, type Subagent } from "../../../src/agent/subagents";
 import type { ToolArtifactStoreLike } from "../../../src/artifacts/tool-artifact-store";
@@ -136,10 +137,12 @@ function makeRuntime(options: {
   app?: App;
   /** Read on every resources call, so a test can swap in a new matcher like a settings edit does. */
   ignoreMatcher?: () => (path: string) => boolean;
+  getActiveModel?: () => ActiveChatModelContext;
 } = {}): AgentSubagentRuntime {
   return new AgentSubagentRuntime({
     app: options.app ?? ({ vault: {}, workspace: {} } as unknown as App),
     getSettings: () => options.settings ?? settings(),
+    getActiveModel: options.getActiveModel,
     getResources: () => ({ ...resources(options.subagents), ...(options.ignoreMatcher ? { ignoreMatcher: options.ignoreMatcher() } : {}) }),
     buildStreamFn: () => options.streamFn ?? cannedChildStream("ok"),
     recordUsage: (usage) => options.recordUsage?.(usage),
@@ -151,6 +154,24 @@ function makeRuntime(options: {
 }
 
 describe("AgentSubagentRuntime", () => {
+  it("builds a child on the parent chat's own provider, model and effort, not the settings default (#782)", () => {
+    const base = { ...settings(), provider: "openrouter" as const, openrouterModel: "default/model", thinkingLevel: "off" as const };
+    const chat: ActiveChatModelContext = {
+      provider: "openai-compatible",
+      modelConfig: chatModelConfig(base, "openai-compatible", "chat/model"),
+      thinkingLevel: "high",
+    };
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat });
+
+    const child = runtime.createChildAgent({ ...SUBAGENT, model: undefined });
+    expect(child.state.model.id).toBe("chat/model");
+    expect(child.state.model.provider).not.toBe("openrouter");
+    const pinned = runtime.createChildAgent({ ...SUBAGENT, model: "role/model" });
+    // A role's own model overrides only the model id; the provider stays the chat's.
+    expect(pinned.state.model.id).toBe("role/model");
+    expect(pinned.state.model.provider).toBe(child.state.model.provider);
+  });
+
   it("records a child write preview in the shared store from the runtime options (A02-M3)", async () => {
     const fake = new FakeApp();
     await fake.vault.create("Notes/Note.md", "v1");
