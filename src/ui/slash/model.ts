@@ -19,7 +19,12 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
       ctx.renderErrorMessage("This chat uses the Ollama model from settings. Change it in plugin settings, then run /model here again.");
       return;
     }
-    await ctx.service.setActiveModel("ollama", modelId);
+    try {
+      await ctx.service.setActiveModel("ollama", modelId);
+    } catch (error) {
+      ctx.renderErrorMessage(errorMessage(error));
+      return;
+    }
     ctx.syncChrome();
     ctx.renderInfoMessage("Model", [["This chat", `Ollama · ${modelId}`]]);
     return;

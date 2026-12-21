@@ -4210,5 +4210,14 @@
     "path": "src/agent/turn-configuration.ts",
     "old": "  getActiveModelSelection(): ResolvedChatModel {\n    const settings = this.getSettings();\n    return resolveChatModel(settings, this.getStoredModel?.());\n  }",
     "new": "  getActiveModelSelection(): ResolvedChatModel {\n    const settings = this.getSettings();\n    return resolveChatModel(settings, null);\n  }"
+  },
+  {
+    "id": "MODEL-pick-during-swap-lands-in-new-chat",
+    "claim": "NONE",
+    "fix": "#782 review",
+    "bug": "A model or effort picked while another chat loads is written to whichever chat is active when the load finishes instead of being refused.",
+    "path": "src/agent/agent-chat-model.ts",
+    "old": "    if (sessionPath === null) return;\n    if (\n      manager.getActiveSessionPath() !== sessionPath ||\n      manager.getConversationGeneration() !== conversationGeneration\n    ) {\n      throw new Error(STALE_CHAT_PICK_MESSAGE);\n    }",
+    "new": "    if (sessionPath === null) return;"
   }
 ]

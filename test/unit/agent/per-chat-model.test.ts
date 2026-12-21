@@ -61,6 +61,26 @@ function storedModelChanges(adapter: MemoryAdapter, path: string): Array<{ provi
     .map((entry) => ({ provider: entry.provider, modelId: entry.modelId }));
 }
 
+function fallbackSessionFile(id: string): string {
+  const header = { type: "session", version: 1, id, timestamp: "2026-01-01T00:00:00.000Z", cwd: "vault:test" };
+  const modelChange = {
+    type: "model_change",
+    id: "c1",
+    parentId: null,
+    timestamp: "2026-01-01T00:00:01.000Z",
+    provider: "openai-compatible",
+    modelId: "stored/model",
+  };
+  const thinking = {
+    type: "thinking_level_change",
+    id: "c2",
+    parentId: "c1",
+    timestamp: "2026-01-01T00:00:02.000Z",
+    thinkingLevel: "low",
+  };
+  return [header, modelChange, thinking].map((entry) => JSON.stringify(entry)).join("\n") + "\n";
+}
+
 afterEach(() => {
   clearPricingCacheForTests();
   (Notice as unknown as { instances: unknown[] }).instances.length = 0;
@@ -159,6 +179,44 @@ describe("per-chat model selection", () => {
     await Promise.all([reloadedA.dispose(), reloadedB.dispose(), old.dispose()]);
   });
 
+  it("does not apply a model picked while another chat loads", async () => {
+    seedOpenRouterWindow("default/model", "model/a", "model/b");
+    const adapter = new MemoryAdapter();
+    const settings = settingsFor();
+    const service = serviceOn(settings, controlledStreamFn([]).streamFn, adapter);
+    await service.initialize();
+    const pathA = service.getSessionInfo()?.path as string;
+    await service.setActiveModel("openrouter", "model/a");
+    await service.newSession();
+    const pathB = service.getSessionInfo()?.path as string;
+    await service.loadSession(pathA);
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    adapter.delayNextRead(pathB, gate);
+    const swap = service.loadSession(pathB);
+    await waitFor(() => service.getSessionSwapState() === "loading", "swap to B loading");
+    const pick = service.setActiveModel("openrouter", "model/b");
+    const pickResult = expect(pick).rejects.toThrow(
+      "The chat changed before the model was saved. Pick the model again.",
+    );
+    release();
+    await swap;
+    await pickResult;
+
+    expect(storedModelChanges(adapter, pathA)).toEqual([
+      { provider: "openrouter", modelId: "default/model" },
+      { provider: "openrouter", modelId: "model/a" },
+    ]);
+    expect(storedModelChanges(adapter, pathB)).toEqual([
+      { provider: "openrouter", modelId: "default/model" },
+    ]);
+    expect(service.getActiveModelId()).toBe("default/model");
+    await service.dispose();
+  });
+
   it("falls back to the default and shows a notice when the stored provider is not set up", async () => {
     seedOpenRouterWindow("fallback/model");
     const adapter = new MemoryAdapter();
@@ -199,6 +257,34 @@ describe("per-chat model selection", () => {
     expect(messages.some((message) => message.includes("stored/model") && /default/i.test(message) && /not set up|API key/i.test(message))).toBe(true);
     // The fallback is runtime-only: the stored model stays in the session.
     expect(storedModelChanges(adapter, "sessions/fallback.jsonl").map((entry) => entry.modelId)).toEqual(["stored/model"]);
+    await service.dispose();
+  });
+
+  it("notices a fallback once per chat, not once per tab", async () => {
+    seedOpenRouterWindow("fallback/model");
+    const adapter = new MemoryAdapter();
+    adapter.seed("sessions/fallback-one.jsonl", fallbackSessionFile("s1"));
+    adapter.seed("sessions/fallback-two.jsonl", fallbackSessionFile("s2"));
+    const settings = settingsFor({
+      provider: "openrouter",
+      openrouterModel: "fallback/model",
+      openaiCompatibleBaseUrl: "https://gateway.example.com/v1",
+      openaiCompatibleApiKey: "",
+    });
+    ;(Notice as unknown as { instances: unknown[] }).instances.length = 0;
+    const service = serviceLoading(settings, adapter, controlledStreamFn([]).streamFn);
+    const fallbackNotices = () =>
+      (Notice as unknown as { instances: Array<{ message: string }> }).instances
+        .map((notice) => notice.message)
+        .filter((message) => message.includes("stored/model"));
+
+    await service.loadSession("sessions/fallback-one.jsonl");
+    await service.loadSession("sessions/fallback-two.jsonl");
+    expect(fallbackNotices()).toHaveLength(2);
+
+    // Redrawing the same chat does not repeat its fallback notice.
+    await service.loadSession("sessions/fallback-two.jsonl");
+    expect(fallbackNotices()).toHaveLength(2);
     await service.dispose();
   });
 

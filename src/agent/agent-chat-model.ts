@@ -11,6 +11,9 @@ import {
 } from "./chat-model";
 import type { AgentTurnConfiguration } from "./turn-configuration";
 
+const STALE_CHAT_PICK_MESSAGE =
+  "The chat changed before the model was saved. Pick the model again.";
+
 export interface AgentChatModelOptions {
   sessionManager: ObsidianSessionManager;
   turns: AgentTurnConfiguration;
@@ -75,7 +78,7 @@ export class AgentChatModel {
    * started with; the next turn reads the new `model_change` entry.
    */
   async setActiveModel(provider: ProviderId, modelId: string, initialize: () => Promise<void>): Promise<void> {
-    await initialize();
+    await this.initializeForWrite(initialize);
     const current = this.options.sessionManager.storedModelSelection().model;
     if (current?.provider !== provider || current.modelId !== modelId) {
       await this.options.sessionManager.appendModelChange(provider, modelId);
@@ -87,12 +90,31 @@ export class AgentChatModel {
 
   /** Change only this chat's reasoning effort (`thinking_level_change`). */
   async setActiveThinkingLevel(level: ThinkingChoice, initialize: () => Promise<void>): Promise<void> {
-    await initialize();
+    await this.initializeForWrite(initialize);
     if (this.options.sessionManager.storedModelSelection().thinkingLevel !== level) {
       await this.options.sessionManager.appendThinkingLevelChange(level);
     }
     this.applyConfigurationIfIdle();
     this.options.notifyChange();
+  }
+
+  /**
+   * Wait for the session to be live, then refuse a write aimed at the chat
+   * that was active before the wait if a swap changed it. A fresh tab with no
+   * session yet has nothing to compare, so its pick goes to the new session.
+   */
+  private async initializeForWrite(initialize: () => Promise<void>): Promise<void> {
+    const manager = this.options.sessionManager;
+    const sessionPath = manager.getActiveSessionPath();
+    const conversationGeneration = manager.getConversationGeneration();
+    await initialize();
+    if (sessionPath === null) return;
+    if (
+      manager.getActiveSessionPath() !== sessionPath ||
+      manager.getConversationGeneration() !== conversationGeneration
+    ) {
+      throw new Error(STALE_CHAT_PICK_MESSAGE);
+    }
   }
 
   /** Hook for AgentService.notifyChange: apply a pending change and show any fallback notice. */
@@ -118,9 +140,10 @@ export class AgentChatModel {
     const selection: ResolvedChatModel = this.options.turns.getActiveModelSelection();
     const text = modelFallbackNotice(selection);
     if (!text || !selection.fallback) return;
+    const sessionKey = this.options.sessionManager.getActiveSessionPath() ?? "";
     noticeOnce(
       this.fallbackNoticed,
-      `${selection.fallback.provider}|${selection.fallback.modelId}|${selection.provider}|${selection.modelId}`,
+      `${sessionKey}|${selection.fallback.provider}|${selection.fallback.modelId}|${selection.provider}|${selection.modelId}`,
       text,
     );
   }

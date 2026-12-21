@@ -82,6 +82,22 @@ describe("/model", () => {
     expect(settings.provider).toBe("openrouter");
   });
 
+  it("shows the Ollama /model save error instead of throwing (#782)", async () => {
+    const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, provider: "openrouter", ollamaModel: "llama-new" };
+    const errors: string[] = [];
+    const infos: string[] = [];
+    const ctx = contextFor(settings, errors, [], { current: "ollama" }, { current: "llama-old" }, infos);
+    ctx.service.setActiveModel = async () => {
+      throw new Error("The chat changed before the model was saved. Pick the model again.");
+    };
+
+    await switchModel(ctx);
+
+    expect(errors).toEqual(["The chat changed before the model was saved. Pick the model again."]);
+    expect(infos).toEqual([]);
+    expect(ctx.picked).toEqual([]);
+  });
+
   it("tells an Ollama chat that already uses the settings model where to change it (#782)", async () => {
     const settings: AgenticChatSettings = { ...DEFAULT_SETTINGS, ollamaModel: "llama-new" };
     const errors: string[] = [];
