@@ -133,7 +133,7 @@ const codemodeWorkerSource = {
         write: false,
         format: "iife",
         platform: "browser",
-        // psychoscript needs Chrome 140 / Safari 18.2 at runtime anyway (codemode/availability.ts).
+        // psychoscript asks for Chrome 140 / Safari 18.2; worker-main.ts and codemode/availability.ts handle older engines.
         target: "es2022",
         minify: production,
         legalComments: "eof",

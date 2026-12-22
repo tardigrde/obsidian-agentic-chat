@@ -206,5 +206,14 @@
     "path": "src/codemode/run-script-tool.ts",
     "old": "if (!Array.isArray(tools) || tools.length > MAX_DECLARED_TOOLS",
     "new": "if (!Array.isArray(tools) || tools.length === 0 || tools.length > MAX_DECLARED_TOOLS"
+  },
+  {
+    "id": "CODE-r17-old-installer-has-no-float16array",
+    "claim": "NONE",
+    "fix": "#804",
+    "bug": "On an Obsidian with an installer from before Chrome 135, every script fails with an Internal error.",
+    "path": "src/codemode/worker/worker-main.ts",
+    "old": "  standInForFloat16Array(self);\n",
+    "new": ""
   }
 ]

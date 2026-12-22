@@ -15,6 +15,22 @@ interface WorkerScope {
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
 }
 
+/**
+ * The engine reads every typed array class when it starts. An Obsidian with an
+ * installer from before Chrome 135 has no Float16Array, and then no program
+ * ran. The stand-in lets the engine start; only a program that uses it fails.
+ */
+function standInForFloat16Array(scope: object): void {
+  if ("Float16Array" in scope) return;
+  class Float16Array {
+    static readonly BYTES_PER_ELEMENT = 2;
+    constructor() {
+      throw new TypeError("Float16Array is not available in this app; use Float32Array.");
+    }
+  }
+  Object.defineProperty(scope, "Float16Array", { value: Float16Array, configurable: true, writable: true });
+}
+
 /** One worker runs one program; the state lives in this call, not in the module. */
 function startWorker(scope: WorkerScope): void {
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -60,6 +76,7 @@ function startWorker(scope: WorkerScope): void {
   });
 
   dropAmbientAuthority(self);
+  standInForFloat16Array(self);
   const missing = missingEngineGlobals(self);
   scope.postMessage(missing.length > 0 ? { type: "unavailable", reason: `this app lacks ${missing.join(", ")}.` } : { type: "ready" });
 }
