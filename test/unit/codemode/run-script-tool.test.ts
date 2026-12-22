@@ -122,7 +122,7 @@ describe("run_script before the run", () => {
   it.each([
     ["an empty summary", { summary: " ", tools: ["read"], source: "return 1" }, "BadSummary"],
     ["a long summary", { summary: "x".repeat(MAX_SUMMARY_CHARS + 1), tools: ["read"], source: "return 1" }, "BadSummary"],
-    ["no tools", { summary: "s", tools: [], source: "return 1" }, "BadTools"],
+    ["a tool list that is not a list", { summary: "s", tools: "read", source: "return 1" }, "BadTools"],
     ["too many tools", { summary: "s", tools: Array.from({ length: MAX_DECLARED_TOOLS + 1 }, (_, index) => `t${index}`), source: "return 1" }, "BadTools"],
     ["a tool twice", { summary: "s", tools: ["read", "read"], source: "return 1" }, "BadTools"],
     ["a long source", { summary: "s", tools: ["read"], source: "x".repeat(MAX_SOURCE_CHARS + 1) }, "BadSource"],
@@ -135,6 +135,21 @@ describe("run_script before the run", () => {
 });
 
 describe("run_script approval", () => {
+  it("runs a script that only calculates and names no tool", async () => {
+    const run = harness();
+    const result = await run.run(script("return [1.25, 2.5].reduce((sum, value) => sum + value, 0)", []));
+    expect(result.details).toMatchObject({ status: "ok", tools: [], calls: 0 });
+    expect(unwrapToolOutput(result.text)).toBe("3.75");
+    expect(run.cards).toEqual([]);
+  });
+
+  it("still asks for a script with no tool when the run_script row asks", async () => {
+    const run = harness({ decisions: { run_script: { kind: "ask" } } });
+    await run.run(script("return 1", []));
+    expect(run.cards.map((card) => card.script?.tools)).toEqual([[]]);
+    expect(run.cardGrants).toEqual([["run_script"]]);
+  });
+
   it("runs with no card when every declared tool is allowed", async () => {
     const run = harness();
     const result = await run.run(script('const r = await tools.read({ path: "A.md" }); return r.text', ["read"]));

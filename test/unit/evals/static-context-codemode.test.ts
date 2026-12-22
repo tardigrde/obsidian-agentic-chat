@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { getCurrentSystemPrompt, getCurrentTools, type Context, type Tool } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import { replayTextTurn } from "../../../src/agent/replay-stream";
@@ -62,6 +63,17 @@ describe("the codemode experiment in the request", () => {
   it("keeps both texts inside their budgets", () => {
     expect(tokens(SCRIPTS_PROMPT_SECTION)).toBeLessThanOrEqual(MAX_SECTION_TOKENS);
     expect(tokens(RUN_SCRIPT_DESCRIPTION)).toBeLessThanOrEqual(MAX_DESCRIPTION_TOKENS);
+  });
+
+  it("shows an example that no orchestration eval case asks for", () => {
+    // The model copies the example. A case with the same task then measures the example, not the feature.
+    const suite = JSON.parse(readFileSync("test/evals/tool-use/orchestration.eval.json", "utf8")) as { cases: Array<{ id: string; prompt: string }> };
+    const example = RUN_SCRIPT_DESCRIPTION.slice(RUN_SCRIPT_DESCRIPTION.indexOf("Example"));
+    const fields = [["tags", /\btags?\b/i], ["status", /\bstatus\b/i], ["unresolved", /does not exist/i], ["split", /\bwords\b/i]] as const;
+    expect(suite.cases.length).toBeGreaterThan(0);
+    for (const [field, asks] of fields) {
+      if (suite.cases.some((entry) => asks.test(entry.prompt))) expect(example, field).not.toContain(field);
+    }
   });
 
   it("writes the example with the real vault_inspect arguments", () => {
