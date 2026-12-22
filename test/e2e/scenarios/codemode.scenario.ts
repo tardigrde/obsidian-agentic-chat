@@ -99,6 +99,34 @@ export const cardDenies: Scenario = {
   },
 };
 
+const LINT = `const graph = await tools.vault_inspect({ action: "local_graph", path: "Codemode/Links.md" });
+const hits = await tools.vault_inspect({ action: "search", kind: "content", path: "Codemode/Links.md", query: "thimble" });
+return "broken=" + graph.data.unresolved.join(",") + " zones=" + hits.data.matches.map((m) => m.zone ?? "body").join(",");`;
+
+/** The real metadata cache gives the links that have no note; the unit tests fake it. */
+export const brokenLinks: Scenario = {
+  id: "CODE-broken-links",
+  claims: [],
+  settings: ON,
+  vault: { ...NOTES, "Codemode/Links.md": "See [[A]] and [[Old Spec]].\nthimble\n```\nthimble\n```\n" },
+  turns: [tool("run_script", { summary: "Find broken links", tools: ["vault_inspect"], source: LINT }, { id: "call_c13" }), text("One broken link.")],
+  act: async () => {
+    // Obsidian resolves links in the background after a note appears.
+    await browser.waitUntil(
+      () => browser.executeObsidian(({ app }) => Object.keys(app.metadataCache.unresolvedLinks["Codemode/Links.md"] ?? {}).join() === "Old Spec"),
+      { timeout: 15_000, timeoutMsg: "the metadata cache never resolved Codemode/Links.md" },
+    );
+    await sendPrompt("find broken links in Codemode/Links.md");
+    await waitForTranscript("One broken link.", 30_000);
+  },
+  expect: {
+    sees: ["One broken link."],
+    vault: {},
+    session: { toolResults: { call_c13: { isError: false } } },
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "broken=Old Spec zones=body,code block" }] },
+  },
+};
+
 export const undeclaredCall: Scenario = {
   id: "CODE-undeclared-call",
   claims: ["APPR-16"],

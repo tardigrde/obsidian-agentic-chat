@@ -30,6 +30,7 @@ describe("the script card rows", () => {
   });
 
   it("says how many tools the script uses and that it cannot change the vault", () => {
+    expect(scriptCardLine([])).toBe("This script uses no tools. It cannot change your vault.");
     expect(scriptCardLine([{ name: "read" }])).toBe("This script wants to use 1 tool. It cannot change your vault.");
     expect(scriptCardLine([{ name: "read" }, { name: "vault_inspect" }, { name: "web_search" }])).toBe("This script wants to use 3 tools. It cannot change your vault.");
   });

@@ -11,7 +11,7 @@ import { getVisibleVaultFile, normalizeMutablePath, textResult, untrustedTextRes
 
 type ToolResult = AgentToolResult<Record<string, unknown>>;
 
-/** Map a note's inbound and outbound links (`vault_inspect` action `local_graph`). */
+/** Map a note's inbound and outbound links, and the links that have no note (`vault_inspect` action `local_graph`). */
 export function inspectLocalGraph(app: App, isIgnored: IgnoreMatcher, notePath: string): Promise<ToolResult> {
   const { path, file } = getVisibleVaultFile(app, isIgnored, notePath);
   // No backlink data at all means the metadata cache has not resolved the file
@@ -23,9 +23,16 @@ export function inspectLocalGraph(app: App, isIgnored: IgnoreMatcher, notePath: 
   const none = indexing ? "  (none yet: Obsidian may still be indexing this vault)" : "  (none)";
   const inboundLines = inbound.length === 0 ? [none] : inbound.map((entry) => `  ${entry.path}`);
   const outboundLines = outbound.length === 0 ? [none] : outbound.map((entry) => `  ${entry.path}`);
-  const text = [`Inbound (${inbound.length}):`, ...inboundLines, `Outbound (${outbound.length}):`, ...outboundLines].join("\n");
-  const links = { inbound: inbound.map((entry) => entry.path), outbound: outbound.map((entry) => entry.path) };
-  return Promise.resolve(withScriptData(textResult(truncateToolOutput(text), { path, ...links }), {
+  const unresolved = getUnresolvedLinks(app, file.path).filter((link) => !isIgnored(link) && !isIgnored(`${link}.md`));
+  const unresolvedLines = unresolved.length === 0 ? [none] : unresolved.map((link) => `  ${link}`);
+  const text = [
+    `Inbound (${inbound.length}):`, ...inboundLines,
+    `Outbound (${outbound.length}):`, ...outboundLines,
+    `Unresolved (${unresolved.length}):`, ...unresolvedLines,
+  ].join("\n");
+  const links = { inbound: inbound.map((entry) => entry.path), outbound: outbound.map((entry) => entry.path), unresolved };
+  // An unresolved link is text from the note, not a file name of this vault.
+  return Promise.resolve(withScriptData(untrustedTextResult(truncateToolOutput(text), { path, ...links }, "vault_inspect"), {
     path,
     paths: [...new Set([...links.inbound, ...links.outbound])],
     ...links,
@@ -131,6 +138,11 @@ function getOutboundLinks(app: App, sourcePath: string): Array<{ path: string; c
     .map(([targetPath, count]) => ({ path: targetPath, count: typeof count === "number" ? count : 0 }))
     .filter((entry) => entry.path !== sourcePath)
     .sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/** The link targets in `sourcePath` that no file matches, as the note writes them. */
+function getUnresolvedLinks(app: App, sourcePath: string): string[] {
+  return Object.keys(app.metadataCache.unresolvedLinks[sourcePath] ?? {}).sort((left, right) => left.localeCompare(right));
 }
 
 /**

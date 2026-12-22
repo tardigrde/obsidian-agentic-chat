@@ -15,7 +15,7 @@ export const RUN_SCRIPT_LABEL = "Run script";
 
 const RunScriptParameters = Type.Object({
   summary: Type.String({ description: `One sentence: what the script does (max ${MAX_SUMMARY_CHARS} characters).` }),
-  tools: Type.Array(Type.String(), { description: `The real name of every tool the program calls (1-${MAX_DECLARED_TOOLS}).` }),
+  tools: Type.Array(Type.String(), { description: `The real name of every tool the program calls (max ${MAX_DECLARED_TOOLS}); [] when it only calculates.` }),
   source: Type.String({ description: "Plain JavaScript. The top-level return value is the result." }),
 });
 
@@ -151,9 +151,9 @@ function scriptToolMap(declared: readonly string[], options: RunScriptToolOption
 function limitProblem(params: RunScriptParams): Rejection | undefined {
   const summary = typeof params.summary === "string" ? params.summary.trim() : "";
   if (!summary || summary.length > MAX_SUMMARY_CHARS) return { kind: "BadSummary", message: `summary must be one sentence of 1-${MAX_SUMMARY_CHARS} characters.` };
-  const tools = Array.isArray(params.tools) ? params.tools : [];
-  if (tools.length === 0 || tools.length > MAX_DECLARED_TOOLS || tools.some((name) => typeof name !== "string" || !name)) {
-    return { kind: "BadTools", message: `tools must list 1-${MAX_DECLARED_TOOLS} tool names.` };
+  const tools: unknown = params.tools;
+  if (!Array.isArray(tools) || tools.length > MAX_DECLARED_TOOLS || tools.some((name) => typeof name !== "string" || !name)) {
+    return { kind: "BadTools", message: `tools must be a list of at most ${MAX_DECLARED_TOOLS} tool names.` };
   }
   if (new Set(tools).size !== tools.length) return { kind: "BadTools", message: "tools must not list a name twice." };
   if (typeof params.source !== "string" || !params.source.trim()) return { kind: "BadSource", message: "source is empty." };

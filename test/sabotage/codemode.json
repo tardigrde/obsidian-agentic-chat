@@ -179,5 +179,32 @@
     "path": "src/codemode/script-card.ts",
     "old": "const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))",
     "new": "const vault = tools.length < 0"
+  },
+  {
+    "id": "CODE-r14-search-zone-dropped",
+    "claim": "NONE",
+    "fix": "#802",
+    "bug": "A script gets search hits without the frontmatter or code block mark, so it counts a hit in a code block or parses the notes again.",
+    "path": "src/tools/vault/search-tools.ts",
+    "old": ", ...(match.zone ? { zone: match.zone } : {})",
+    "new": ""
+  },
+  {
+    "id": "CODE-r15-unresolved-links-dropped",
+    "claim": "NONE",
+    "fix": "#802",
+    "bug": "local_graph leaves out the links that have no note, so a check for broken links finds none.",
+    "path": "src/tools/vault/graph-tools.ts",
+    "old": "const unresolved = getUnresolvedLinks(app, file.path)",
+    "new": "const unresolved = ([] as string[])"
+  },
+  {
+    "id": "CODE-r16-calculation-needs-a-tool",
+    "claim": "NONE",
+    "fix": "#802",
+    "bug": "A script that only calculates is rejected until it names a tool it does not use.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": "if (!Array.isArray(tools) || tools.length > MAX_DECLARED_TOOLS",
+    "new": "if (!Array.isArray(tools) || tools.length === 0 || tools.length > MAX_DECLARED_TOOLS"
   }
 ]
