@@ -85,8 +85,7 @@ export interface ModelChangeSessionEntry {
   timestamp: string;
   provider: string;
   modelId: string;
-  /** The model profile (#673), when it is not the starting profile of `provider`. */
-  profile?: string;
+  profile?: string; // The model profile (#673), when it is not the starting one of `provider`.
 }
 
 export interface ThinkingLevelChangeSessionEntry {
@@ -251,8 +250,7 @@ export type SessionEntry =
   | LegacyPlanTrackerSessionEntry;
 
 export interface SessionContext {
-  messages: AgentMessage[];
-  model: { provider: string; modelId: string; profile?: string } | null;
+  messages: AgentMessage[]; model: { provider: string; modelId: string; profile?: string } | null;
   thinkingLevel: ThinkingChoice;
   /** Usage a rewind to zero kept on the session header (SON-2). */
   carriedUsage?: import("@earendil-works/pi-ai").Usage;

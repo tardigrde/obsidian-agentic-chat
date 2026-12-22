@@ -16,7 +16,7 @@ import { pickProfile } from "./profile";
  * key, a server that does not answer), the profiles are the choice.
  */
 export async function switchModel(ctx: SlashContext): Promise<void> {
-  const profileId = ctx.service.getActiveProfileId();
+  const profileId = ctx.service.getActiveProfile().id;
   const settings = settingsForProfile(ctx.plugin.settings, profileId);
   if (!settings || settings.provider === "ollama") {
     pickProfile(ctx);

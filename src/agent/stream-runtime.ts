@@ -6,7 +6,6 @@ import {
   type AssistantMessageEventStream,
   type Model,
   type SimpleStreamOptions,
-  type StopReason,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import {
@@ -18,6 +17,7 @@ import {
   type AgenticChatSettings,
 } from "../settings-schema";
 import { apiKeyForModel } from "../profile-settings";
+import { failedStream, NO_PROFILE_KEY_MESSAGE, pushStreamError } from "./stream-errors";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
 import { markRejectedField, rejectedFields, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
@@ -36,8 +36,6 @@ import { classifyStreamTimeout, createAttemptTimer, hasUsableContent, StreamTime
 
 const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
 const X_TITLE = "Obsidian Agentic Chat";
-const NO_PROFILE_KEY_MESSAGE =
-  "Nothing was sent: the model profile of this request was deleted, changed to another server, or has no API key. Check Settings → Models, or pick a profile with /model.";
 
 const CONTENT_EVENT_TYPES = new Set([
   "text_start",
@@ -245,11 +243,7 @@ export class AgentStreamRuntime {
       // Parent, subagents, and compaction all send through here: the key comes
       // from the profile the model was built from (#673).
       const apiKey = options?.apiKey ?? apiKeyForModel(settings, model);
-      if (!apiKey) {
-        const refused = createAssistantMessageEventStream();
-        this.pushStreamError(refused, model, "error", NO_PROFILE_KEY_MESSAGE);
-        return refused;
-      }
+      if (!apiKey) return failedStream(model, NO_PROFILE_KEY_MESSAGE);
       const streamOptions: SimpleStreamOptions = {
         ...options,
         apiKey,
@@ -315,7 +309,7 @@ export class AgentStreamRuntime {
   ): Promise<void> {
     // A stop that came before the request (the spend cap stops a turn between model calls) sends nothing.
     if (signal?.aborted) {
-      this.pushStreamError(outer, model, "aborted", "aborted");
+      pushStreamError(outer, model, "aborted", "aborted");
       return;
     }
     let attempt = 0;
@@ -461,7 +455,7 @@ export class AgentStreamRuntime {
       return;
     }
     const reason = signal?.aborted || outcome.classified.class === "aborted" ? "aborted" : "error";
-    this.pushStreamError(outer, model, reason, outcome.errorMessage);
+    pushStreamError(outer, model, reason, outcome.errorMessage);
   }
 
   private async delayBeforeRetry(
@@ -489,24 +483,8 @@ export class AgentStreamRuntime {
       // Stop during the wait: do not replay the buffered provider error; end
       // as the user's stop (A09-M18).
       buffered.length = 0;
-      this.pushStreamError(outer, model, "aborted", "aborted");
+      pushStreamError(outer, model, "aborted", "aborted");
       return false;
     }
-  }
-
-  private pushStreamError(outer: AssistantMessageEventStream, model: Model<Api>, reason: StopReason, errorMessage: string): void {
-    const dummy: import("@earendil-works/pi-ai").AssistantMessage = {
-      role: "assistant",
-      content: [],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      stopReason: reason,
-      errorMessage,
-      timestamp: Date.now(),
-    };
-    outer.push({ type: "error", reason: reason as never, error: dummy } as never);
-    outer.end(dummy);
   }
 }

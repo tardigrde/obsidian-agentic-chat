@@ -440,10 +440,8 @@ export class ChatView extends ItemView {
     this.registerEvent(this.app.vault.on("create", invalidate));
     this.registerEvent(this.app.vault.on("delete", invalidate));
     this.registerEvent(this.app.vault.on("rename", invalidate));
-    // A gateway probe can change the effort levels the knob offers.
-    this.register(onCapabilitiesChanged(() => this.syncChrome()));
-    // A profile renamed, deleted, or given a key in settings shows in the open chat (#673).
-    this.register(this.plugin.settingsStore.onChange(() => this.syncChrome()));
+    // A gateway probe can change the effort levels the knob offers; settings can change the chat's profile (#673).
+    for (const listen of [onCapabilitiesChanged, (sync: () => void) => this.plugin.settingsStore.onChange(sync)]) this.register(listen(() => this.syncChrome()));
     this.registerEvent(this.app.vault.on("modify", invalidate));
     // Keep the active-note pointer target in sync as the focused leaf/file changes.
     this.registerEvent(

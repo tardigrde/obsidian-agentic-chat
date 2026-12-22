@@ -8,7 +8,7 @@ import type { SlashContext } from "./context";
 /** Let the user move this chat, and only this chat, to another saved profile (#673). */
 export function pickProfile(ctx: SlashContext, binding: ChatBinding = ctx.service.chatBinding()): void {
   const settings = ctx.plugin.settings;
-  const current = ctx.service.getActiveProfileId();
+  const current = ctx.service.getActiveProfile().id;
   const choices = listProfiles(settings).map((profile) => {
     const model = profileModelConfig(settings, profile.id)?.modelId.trim();
     const problem = !apiKeyForProfile(settings, profile.id) ? "no API key" : !model ? "no model set" : undefined;

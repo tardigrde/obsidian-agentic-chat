@@ -8,8 +8,8 @@
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Default profile <!-- key: provider --> <!-- key: defaultProfile --> | OpenRouter | The profile of new chats. |
-| Edit profile <!-- key: profiles --> | the default profile | Chooses the profile that the provider fields below belong to. **Add profile** asks for the provider; it cannot be changed later. **Manage profile** duplicates or deletes. A profile you add also has an **Effort** for new chats. |
+| Default profile <!-- key: provider --> | OpenRouter (`openrouter`) | The profile of new chats. |
+| Edit profile | the default profile | Chooses the profile that the provider fields below belong to. **Add profile** asks for the provider; it cannot be changed later. **Manage profile** duplicates or deletes. A profile you add also has an **Effort** for new chats. |
 | OpenRouter model <!-- key: openrouterModel --> | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL <!-- key: ollamaBaseUrl --> | `http://localhost:11434` | No API key needed. A trailing `/v1` is accepted and not doubled. |
 | Ollama model <!-- key: ollamaModel --> | `llama3.1` | The tag must support tools. |

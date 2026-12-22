@@ -116,14 +116,9 @@ export interface AgenticChatSettings {
    * the only choice offered, so it meant "send nothing" and became `default`.
    */
   thinkingDefaultMigrated: boolean;
-  /**
-   * Model profiles besides the three starting ones, by id (#673). The flat keys
-   * above stay the starting profiles, so an older build keeps working on them.
-   * Read and edit through profile-settings.ts.
-   */
+  /** Model profiles by id (#673); the flat keys above stay the starting ones. Use profile-settings.ts. */
   profiles: StoredProfiles;
-  /** The profile new chats use, when it is not a starting one. Empty: the starting profile of `provider`. */
-  defaultProfile: string;
+  defaultProfile: string; // The profile of new chats; empty is the starting profile of `provider`.
   privacy: PrivacySettings;
   approval: ApprovalSettings;
   /** Agent Plugins packages loaded from a vault folder. */

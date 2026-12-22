@@ -55,7 +55,7 @@ function harness(opts: Opts = {}) {
     sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as ((n?: number) => void) | undefined)?.(opts.waitingReports); }),
     steerPrompt: vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
-    lostProfileReason: opts.lostProfile ?? (() => undefined),
+    getActiveProfile: () => ({ id: "work", lost: opts.lostProfile?.() }),
     promptBlockReason: opts.blockReason ?? (() => undefined),
     abort: vi.fn(),
     continueTurn: vi.fn(async () => {}),

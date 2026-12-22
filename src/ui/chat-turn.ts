@@ -395,7 +395,7 @@ export class ChatTurn {
       if (!accepted) {
         this.restoreUnsentText(tab, text);
         // The chat's profile is gone or has no key: offer the others at once (#673).
-        if (kind === "send" && this.deps.isLiveTab(tab) && service.lostProfileReason()) this.deps.pickProfile();
+        if (kind === "send" && this.deps.isLiveTab(tab) && service.getActiveProfile().lost) this.deps.pickProfile();
       }
     }
     this.deps.showServiceError();

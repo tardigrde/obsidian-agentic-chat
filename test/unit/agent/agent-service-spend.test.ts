@@ -33,25 +33,28 @@ describe("AgentService", () => {
   });
 
   it("counts every profile toward the same caps (#673)", async () => {
-    const work = { name: "Work", provider: "openai-compatible" as const, baseUrl: "https://work.example.com/v1", baseUrlCredentials: "", apiFormat: "chat-completions" as const, apiKey: "work-key", model: "fake-model", contextWindow: 0, thinkingLevel: "default" as const };
-    for (const [first, second] of [["openai-compatible", "work"], ["work", "openai-compatible"]]) {
-      for (const cap of [{ ...TOTAL_CAP(0), costCapUsd: 0.01 }, TOTAL_CAP(0.01)]) {
-        const { service, gateway } = await makeGatewayService({
-          turns: [text("paid", { usage: USAGE }), text("must not run")],
-          settings: { profiles: { work }, notifications: cap },
-        });
-        await refreshCapabilities("openai-compatible", work.baseUrl, "fake-model");
-        await service.setActiveModel(first, "fake-model");
-        await service.sendPrompt("one");
-        expect(service.getSessionUsage().cost?.total, first).toBeCloseTo(SPENT, 6);
-        await service.setActiveModel(second, "fake-model");
-        await service.sendPrompt("two");
-        expect(service.promptBlockReason(), `${first} then ${second}`).toMatch(/Spend cap of .* reached/);
-        expect(gateway.chatRequests).toHaveLength(1);
-        await service.dispose();
-      }
+    for (const kind of ["conversation", "total"]) {
+      await spendsAcrossProfiles(kind, "openai-compatible", "work");
+      await spendsAcrossProfiles(kind, "work", "openai-compatible");
     }
   });
+
+  async function spendsAcrossProfiles(kind: string, first: string, second: string): Promise<void> {
+    const work = { name: "Work", provider: "openai-compatible" as const, baseUrl: "https://work.example.com/v1", baseUrlCredentials: "", apiFormat: "chat-completions" as const, apiKey: "work-key", model: "fake-model", contextWindow: 0, thinkingLevel: "default" as const };
+    const cap = kind === "total" ? TOTAL_CAP(0.01) : { ...TOTAL_CAP(0), costCapUsd: 0.01 };
+    const { service, gateway } = await makeGatewayService({
+      turns: [text("paid", { usage: USAGE }), text("must not run")],
+      settings: { profiles: { work }, notifications: cap, spendLedger: { days: {} } },
+    });
+    await refreshCapabilities("openai-compatible", work.baseUrl, "fake-model");
+    await service.setActiveModel(first, "fake-model");
+    await service.sendPrompt("one");
+    expect(service.getSessionUsage().cost?.total).toBeCloseTo(SPENT, 6);
+    await service.setActiveModel(second, "fake-model");
+    await service.sendPrompt("two");
+    expect(service.promptBlockReason(), `${kind}: ${first} then ${second}`).toMatch(/Spend cap of .* reached/);
+    expect(gateway.chatRequests).toHaveLength(1);
+  }
 
   it("SON-2: a rewind to zero keeps the conversation cost and the spend cap, across a reload", async () => {
     const tab = await makeGatewayService({ turns: [text("ok", { usage: USAGE }), text("must not run")] });

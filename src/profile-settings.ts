@@ -27,7 +27,7 @@ export interface ProfileSummary {
 
 function startingEntry(settings: AgenticChatSettings, id: ProviderId): StartingProfileEntry {
   const entry = Object.prototype.hasOwnProperty.call(settings.profiles, id) ? settings.profiles[id] : undefined;
-  return isRecord(entry) ? (entry as StartingProfileEntry) : {};
+  return isRecord(entry) ? entry : {};
 }
 
 function customProfile(settings: AgenticChatSettings, id: string): ModelProfile | undefined {

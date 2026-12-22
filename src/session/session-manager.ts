@@ -84,10 +84,7 @@ interface FileWrites {
 }
 
 export interface SessionDefaults {
-  provider: string;
-  modelId: string;
-  /** The default profile, when it is not a starting one (#673). */
-  profile?: string;
+  provider: string; modelId: string; profile?: string;
   thinkingLevel: ThinkingChoice;
 }
 

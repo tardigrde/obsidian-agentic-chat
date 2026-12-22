@@ -8,8 +8,8 @@ import type { ProviderId } from "../llm/models";
 import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
 import { recordSpendUsd, spendCapInputFor } from "./service-spend";
 import type { AgenticChatSettings } from "../settings-schema";
-import { apiKeyForProfile, profileName } from "../profile-settings";
-import { defaultChatModel, lostProfileMessage, storedModelFor } from "./chat-model";
+import { apiKeyForProfile } from "../profile-settings";
+import { newSessionDefaults } from "./chat-model";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { effectiveProxy, type ProxySettings } from "../network/proxy";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
@@ -32,7 +32,7 @@ import { CachedContextOverheadCounter, type ContextReadout } from "./readouts";
 import { AgentContextReadoutRuntime } from "./context-readout-runtime";
 import { normalizeSteeringText, spendCapAbortReason, spendCapBlockReason, type SpendCapInput } from "./turn-control";
 import { CapStopGate } from "./cap-stop";
-import { AgentChatModel, type ChatBinding } from "./agent-chat-model";
+import { AgentChatModel, type ActiveProfile, type ChatBinding } from "./agent-chat-model";
 import { AgentTurnConfiguration } from "./turn-configuration";
 import { AgentConversation } from "./conversation";
 import { AgentParentConfigurationRuntime } from "./parent-agent-configuration";
@@ -294,11 +294,7 @@ export class AgentService {
     });
     this.conversation = new AgentConversation({
       sessionManager,
-      getDefaults: () => {
-        const settings = this.getSettings();
-        const { profileId, modelId, thinkingLevel } = defaultChatModel(settings);
-        return { ...storedModelFor(settings, profileId, modelId), thinkingLevel };
-      },
+      getDefaults: () => newSessionDefaults(this.getSettings()),
       // Deferred: the configuration runtime is constructed next and reads this conversation's session id.
       buildConfiguration: () => this.parentConfiguration.build(),
       sessionEvents: this.sessionEvents,
@@ -392,7 +388,7 @@ export class AgentService {
       getActiveModelId: () => this.getActiveModelId(),
       getActiveProvider: () => this.getActiveProvider(),
       hasApiKey: () => this.hasApiKey(),
-      getLostProfile: () => this.lostProfileReason(),
+      getLostProfile: () => this.getActiveProfile().lost,
       getSessionCostUsd: () => this.getSessionUsage().cost?.total ?? 0,
       maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
       sessionToken: () => this.sessionActions.getSessionToken(),
@@ -477,16 +473,9 @@ export class AgentService {
   /** The model id the next prompt will use (the chat's own, else the default). */
   getActiveModelId(): string { return this.chatModel.getActiveModelId(); }
 
-  /** The model profile the next prompt will use (the chat's own, else the default). */
-  getActiveProfileId(): string { return this.chatModel.getActiveProfileId(); }
-
-  getActiveProfileName(): string | undefined { return profileName(this.getSettings(), this.getActiveProfileId()); }
-
-  /** Why this chat cannot send with the profile it saved, or undefined. */
-  lostProfileReason(): string | undefined {
-    const lost = this.chatModel.getLostProfile();
-    return lost && lostProfileMessage(lost);
-  }
+  /** The model profile the next prompt will use, and why it cannot when it is lost. */
+  getActiveProfile(): ActiveProfile { return this.chatModel.getActiveProfile(); }
+  private hasApiKey(): boolean { return !!apiKeyForProfile(this.getSettings(), this.getActiveProfile().id); }
 
   /** Change only this chat's profile and model; a running turn keeps its own. */
   setActiveModel(profileId: string, modelId: string, binding?: ChatBinding): Promise<void> {
@@ -1040,10 +1029,6 @@ export class AgentService {
   private effectiveObservabilityProxySettings(): ProxySettings {
     const settings = this.getSettings();
     return effectiveProxy(settings.observability, settings.network);
-  }
-
-  private hasApiKey(): boolean {
-    return !!apiKeyForProfile(this.getSettings(), this.getActiveProfileId());
   }
 
   private requireAgent(): Agent {

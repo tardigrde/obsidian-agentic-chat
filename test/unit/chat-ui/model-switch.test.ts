@@ -54,7 +54,7 @@ function contextFor(
   const picked: Array<{ profile: string; modelId: string }> = [];
   return {
     service: {
-      getActiveProfileId: () => activeProfile.current,
+      getActiveProfile: () => ({ id: activeProfile.current }),
       chatBinding: () => ({ sessionPath: "chat-a.jsonl", conversationGeneration: 1 }),
       setActiveModel: async (profile: string, modelId: string) => {
         picked.push({ profile, modelId });

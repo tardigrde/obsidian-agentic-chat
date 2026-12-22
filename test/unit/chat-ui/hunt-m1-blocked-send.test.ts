@@ -24,7 +24,7 @@ describe("M1 blocked send loses text typed during preparation", () => {
       queuedUserTexts: () => [],
       supportsImages: () => false,
       reportSessionChanged: vi.fn(),
-      lostProfileReason: () => undefined,
+      getActiveProfile: () => ({ id: "openrouter" }),
       // Blocked: resolves without the acceptance callback.
       sendPrompt: vi.fn(async () => {}),
     };

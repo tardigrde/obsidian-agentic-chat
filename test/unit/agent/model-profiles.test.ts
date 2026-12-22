@@ -192,7 +192,7 @@ describe("what a chat stores (#673)", () => {
 
     // Changing the default moves new chats only.
     settings.defaultProfile = "";
-    expect(service.getActiveProfileId()).toBe("work");
+    expect(service.getActiveProfile().id).toBe("work");
     await service.setActiveModel("openai-compatible", "home-model");
     expect(changes().at(-1)).toEqual({ provider: "openai-compatible", modelId: "home-model", profile: undefined });
   });

@@ -6,7 +6,7 @@ import { pricingCatalogVersion } from "../llm/pricing-cache";
 import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type AgentModel, type ModelConfig } from "../llm/models";
 import type { ModelCapabilities } from "../llm/capabilities";
 import type { StoredModelSelection } from "../session/stored-model";
-import { chatModelConfig, resolveChatModel, type LostProfile, type ResolvedChatModel } from "./chat-model";
+import { chatModelConfig, resolveChatModel, type ResolvedChatModel } from "./chat-model";
 import { resolveThinkingLevelForTurn } from "./turn-control";
 
 export interface AgentTurnConfigurationOptions {
@@ -42,14 +42,6 @@ export class AgentTurnConfiguration {
 
   getActiveProvider(): ResolvedChatModel["provider"] {
     return this.getActiveModelSelection().provider;
-  }
-
-  getActiveProfileId(): string {
-    return this.getActiveModelSelection().profileId;
-  }
-
-  getLostProfile(): LostProfile | undefined {
-    return this.getActiveModelSelection().lost;
   }
 
   getActiveModelId(): string {

@@ -2,6 +2,7 @@ import type { AgentEvent, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
 import { resolveTurnModel, type AgentModel, type ProviderId } from "../llm/models";
+import { profileName } from "../profile-settings";
 import type { ObsidianSessionManager } from "../session/session-manager";
 import type { AgenticChatSettings } from "../settings-schema";
 import { noticeOnce } from "../ui/notifications";
@@ -9,7 +10,6 @@ import {
   lostProfileMessage,
   storedModelFor,
   type ActiveChatModelContext,
-  type LostProfile,
   type ResolvedChatModel,
 } from "./chat-model";
 import type { AgentTurnConfiguration } from "./turn-configuration";
@@ -23,6 +23,14 @@ const STALE_CHAT_PICK_MESSAGE =
 export interface ChatBinding {
   sessionPath: string | null;
   conversationGeneration: number;
+}
+
+/** The model profile a chat uses (#673). */
+export interface ActiveProfile {
+  id: string;
+  name?: string;
+  /** Why the chat cannot send with it, for the user. Undefined when it works. */
+  lost?: string;
 }
 
 export interface AgentChatModelOptions {
@@ -53,12 +61,9 @@ export class AgentChatModel {
     return this.options.turns.getActiveModelId();
   }
 
-  getActiveProfileId(): string {
-    return this.options.turns.getActiveProfileId();
-  }
-
-  getLostProfile(): LostProfile | undefined {
-    return this.options.turns.getLostProfile();
+  getActiveProfile(): ActiveProfile {
+    const { profileId, lost } = this.options.turns.getActiveModelSelection();
+    return { id: profileId, name: profileName(this.options.getSettings(), profileId), lost: lost && lostProfileMessage(lost) };
   }
 
   getActiveThinkingLevel(): ThinkingChoice {

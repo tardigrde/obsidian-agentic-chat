@@ -3,6 +3,7 @@ import type { ModelConfig, ProviderId } from "../llm/models";
 import { apiKeyForProfile, defaultProfileId, profileModelConfig, profileName, settingsForProfile } from "../profile-settings";
 import { isStartingProfileId } from "../profiles";
 import { activeModelConfig, activeModelId, type AgenticChatSettings } from "../settings-schema";
+import type { SessionDefaults } from "../session/session-manager";
 import type { StoredModelSelection } from "../session/stored-model";
 
 /** Why a chat cannot use the profile it saved. It must not send before the user picks one. */
@@ -32,6 +33,12 @@ export function defaultChatModel(settings: AgenticChatSettings): ResolvedChatMod
   const profileId = defaultProfileId(settings);
   const view = settingsForProfile(settings, profileId) ?? settings;
   return { profileId, provider: view.provider, modelId: activeModelId(view), thinkingLevel: view.thinkingLevel };
+}
+
+/** What a new session stores: the default profile's model and effort. */
+export function newSessionDefaults(settings: AgenticChatSettings): SessionDefaults {
+  const { profileId, modelId, thinkingLevel } = defaultChatModel(settings);
+  return { ...storedModelFor(settings, profileId, modelId), thinkingLevel };
 }
 
 export function defaultChatModelContext(settings: AgenticChatSettings): ActiveChatModelContext {

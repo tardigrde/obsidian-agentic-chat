@@ -454,7 +454,7 @@ export class AgentCompactionRuntime {
         return {
           ok: false,
           reason: "missing_api_key",
-          message: `Nothing compacted. No API key is available for ${profileName(settings, active.modelConfig.profileId ?? active.provider) ?? "this chat's profile"}.`,
+          message: `Nothing compacted. No API key is available for ${profileName(settings, resolved.model.profileId ?? resolved.model.provider) ?? "this chat's profile"}.`,
         };
       }
       // The stream runtime owns per-attempt timeouts and retries; no outer
