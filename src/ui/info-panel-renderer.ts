@@ -1,7 +1,8 @@
 import { acHook } from "./test-hooks";
-import { setIcon } from "obsidian";
+import { setIcon, type App, type Component } from "obsidian";
 import type { ActionRow } from "./workflow-renderer";
 import { doctorProblemLine, doctorStatusLine, type DoctorReport } from "../agent/doctor-report";
+import { renderAssistantMarkdown } from "./assistant-markdown";
 
 export function renderInfoPanel(parent: HTMLElement, title: string, entries: Array<[string, string]>): HTMLElement {
   const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-info"] }), "info");
@@ -57,11 +58,19 @@ export function renderDoctorPanel(parent: HTMLElement, report: DoctorReport): HT
   return el;
 }
 
+export interface CompactionPanelOptions {
+  app?: App;
+  component?: Component;
+  allowRemoteImages?: boolean;
+  /** The result line (manual `/compact` or reloaded audit). */
+  result?: string;
+}
+
 /**
  * The one card for a compaction: titled like the `/compact` result, with the
- * summary folded inside. It sits where the compaction ran, not at the top.
+ * summary folded inside as Markdown. It sits where the compaction ran.
  */
-export function renderCompactionPanel(parent: HTMLElement, text: string): HTMLElement {
+export function renderCompactionPanel(parent: HTMLElement, text: string, options: CompactionPanelOptions = {}): HTMLElement {
   const inner = /<conversation-summary>\n?([\s\S]*?)\n?<\/conversation-summary>/.exec(text);
   const summary = (inner ? inner[1] : text).trim();
   const el = acHook(parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-info", "agentic-chat-compaction"] }), "info");
@@ -69,18 +78,42 @@ export function renderCompactionPanel(parent: HTMLElement, text: string): HTMLEl
   details.open = true;
   details.createEl("summary", { text: "Compact" });
   const body = details.createDiv({ cls: "agentic-chat-info-body" });
+  if (options.result) body.createDiv({ cls: "agentic-chat-compaction-result", text: options.result });
   const fold = body.createEl("details", { cls: "agentic-chat-compaction-summary" });
   fold.createEl("summary", { text: "Summarized earlier conversation" });
-  fold.createDiv({ text: summary });
+  const content = fold.createDiv({ cls: "agentic-chat-compaction-summary-body" });
+  if (options.app && options.component) {
+    content.addClass("markdown-rendered");
+    void renderAssistantMarkdown(content, options.app, options.component, summary, {
+      allowRemoteImages: options.allowRemoteImages,
+    });
+  } else {
+    content.setText(summary);
+  }
   return el;
 }
 
-/** Put the result of a manual `/compact` above the folded summary. */
+/** Put the result of a manual `/compact` above the folded summary, once. */
 export function addCompactionResult(card: HTMLElement, result: string): void {
   const body = card.querySelector<HTMLElement>(".agentic-chat-info-body");
   if (!body) return;
+  const existing = body.querySelector<HTMLElement>(".agentic-chat-compaction-result");
+  if (existing) {
+    existing.setText(result);
+    return;
+  }
   const line = body.createDiv({ cls: "agentic-chat-compaction-result", text: result });
   body.prepend(line);
+}
+
+/** A small saved card for a skipped or stopped compaction. */
+export function renderCompactionNoticePanel(parent: HTMLElement, text: string): HTMLElement {
+  const el = acHook(
+    parent.createDiv({ cls: ["agentic-chat-message", "agentic-chat-info", "agentic-chat-compaction-notice"] }),
+    "info",
+  );
+  el.createDiv({ cls: "agentic-chat-compaction-notice-text", text });
+  return el;
 }
 
 export function renderActionPanel(parent: HTMLElement, title: string, subtitle: string, items: ActionRow[]): HTMLElement {

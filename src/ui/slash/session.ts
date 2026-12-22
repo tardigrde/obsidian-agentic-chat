@@ -62,21 +62,36 @@ export async function runCompact(ctx: SlashContext, instructions = ""): Promise<
   if (result.compacted) {
     ctx.renderTranscript(service.getMessages());
     // renderTranscript rebuilds the pane and drops the command bubble rendered
-    // before compaction; put it back above the compacted transcript.
+    // before compaction; put it back above the compact card.
     ctx.renderOutgoingUserMessage(display, [], undefined, false);
     ctx.syncChrome();
     const line = formatCompactionSummary(result);
     if (!ctx.showCompactionResult(line)) ctx.renderInfoMessage("Compact", [["result", line]]);
     return;
   }
+  if (result.reason && isSavedCardReason(result.reason)) {
+    // A skipped/stopped pass leaves a saved card in the history; redraw and put
+    // the command bubble above it.
+    ctx.renderTranscript(service.getMessages());
+    ctx.renderOutgoingUserMessage(display, [], undefined, false);
+    ctx.placeCompactionCard();
+    ctx.syncChrome();
+    if (result.reason !== "aborted") ctx.showServiceError();
+    return;
+  }
   ctx.renderInfoMessage("Compact", [["result", result.message]]);
   ctx.showServiceError();
+}
+
+function isSavedCardReason(reason: string): boolean {
+  return reason === "no_gain" || reason === "summary_failed" || reason === "summary_empty" || reason === "aborted";
 }
 
 /** `/export`: write the active conversation to a Markdown note without changing active-note context. */
 export async function exportSession(ctx: SlashContext): Promise<void> {
   ctx.clearEmptyState();
-  const messages = ctx.service.getMessages();
+  // The whole chat, also what a compaction no longer sends to the model (CMD-13).
+  const messages = ctx.service.getChatMessages();
   if (!hasExportableTurns(messages)) {
     ctx.renderInfoMessage("Export", [["Export", "Nothing to export yet — send a message first."]]);
     return;

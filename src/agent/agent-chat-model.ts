@@ -1,7 +1,7 @@
-import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import type { AgentEvent, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
-import type { ProviderId } from "../llm/models";
+import { resolveTurnModel, type AgentModel, type ProviderId } from "../llm/models";
 import type { ObsidianSessionManager } from "../session/session-manager";
 import type { AgenticChatSettings } from "../settings-schema";
 import { noticeOnce } from "../ui/notifications";
@@ -69,9 +69,33 @@ export class AgentChatModel {
 
   /** A turn started: freeze its model until the turn ends, so a pick mid-turn waits for the next turn. */
   noteAgentEvent(event: AgentEvent): void {
-    if (event.type === "agent_start") {
+    if (event.type === "agent_start" && !this.turnSnapshot) {
       this.turnSnapshot = { context: this.nextContext(), observability: this.nextObservability() };
     }
+  }
+
+  /** The running turn's model/effort bits for the live parent agent configuration. */
+  buildModelForTurn(settings: AgenticChatSettings = this.options.getSettings()): AgentModel {
+    const turn = this.runningTurn();
+    return turn
+      ? resolveTurnModel(turn.context.modelConfig, turn.context.thinkingLevel).model
+      : this.options.turns.buildModelForTurn(settings);
+  }
+
+  thinkingLevelForTurn(settings: AgenticChatSettings = this.options.getSettings()): ThinkingLevel {
+    const turn = this.runningTurn();
+    return turn
+      ? resolveTurnModel(turn.context.modelConfig, turn.context.thinkingLevel).level
+      : this.options.turns.thinkingLevelForTurn(settings);
+  }
+
+  /** Parent-agent configuration view that keeps a running turn on its starting model and effort. */
+  turnConfiguration(): Pick<AgentTurnConfiguration, "buildModelForTurn" | "getActiveModelId" | "thinkingLevelForTurn"> {
+    return {
+      buildModelForTurn: (settings) => this.buildModelForTurn(settings),
+      getActiveModelId: () => this.activeContext().modelConfig.modelId,
+      thinkingLevelForTurn: (settings) => this.thinkingLevelForTurn(settings),
+    };
   }
 
   /** The running turn's model wiring, else the chat's model for the next turn. */
@@ -90,7 +114,11 @@ export class AgentChatModel {
   }
 
   private runningTurn(): { context: ActiveChatModelContext; observability: ObservabilityModel } | null {
-    if (this.turnSnapshot && !this.options.isTurnInFlight()) this.turnSnapshot = null;
+    if (!this.options.isTurnInFlight()) {
+      this.turnSnapshot = null;
+      return null;
+    }
+    this.turnSnapshot ??= { context: this.nextContext(), observability: this.nextObservability() };
     return this.turnSnapshot;
   }
 

@@ -17,6 +17,25 @@ import { autoGrow } from "./chat-layout";
 import { retryLastTurn } from "./retry-turn";
 import { unsentImageChips } from "./unsent-image-chips";
 import { turnImages } from "./edit-attachments";
+import { chatMessages } from "./chat-history";
+
+/**
+ * The user text the model still holds, for context dedupe. An edit keeps the
+ * history before `keepMessages`. A cut above the compaction line drops that
+ * summary: with no older one the model reads all kept messages again, else
+ * nothing is known to stay. A due automatic compaction folds the copies away.
+ */
+function sentTextFor(service: ChatTab["service"], keepMessages: number | undefined): string | undefined {
+  if (service.isAutoCompactionDue?.()) return undefined;
+  if (keepMessages === undefined) return sentUserText(service.getMessages(), service.queuedUserTexts());
+  const transcript = service.getChatTranscript?.();
+  let from = transcript?.contextStartIndex ?? 0;
+  if (keepMessages < from) {
+    if (transcript?.items.filter((item) => item.kind === "compaction").length !== 1) return undefined;
+    from = 0;
+  }
+  return sentUserText(chatMessages(service).slice(from, keepMessages), service.queuedUserTexts());
+}
 
 /** True for empty text or only bare @ mention tokens (CH-140-2). */
 function isBareMention(text: string): boolean {
@@ -279,7 +298,7 @@ export class ChatTurn {
       attachments: staged.attachments,
       activeNotePath: staged.autoPath,
       isPathIgnored: (path) => service.isPathIgnored(path),
-      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages().slice(0, keepMessages ?? Number.MAX_SAFE_INTEGER), service.queuedUserTexts()),
+      sentText: sentTextFor(service, keepMessages),
     });
     if (!stillBound()) return null;
     const prompt = assemblePrompt(context, text);
@@ -288,7 +307,7 @@ export class ChatTurn {
     const supportsImages = service.supportsImages();
     const added = await loadContextImageAttachments({ app, attachments: staged.attachments, supportsImages });
     if (!stillBound()) return null;
-    const original = keepMessages === undefined ? [] : turnImages(service.getMessages()[keepMessages]);
+    const original = keepMessages === undefined ? [] : turnImages(chatMessages(service)[keepMessages]);
     const images = supportsImages ? [...original, ...added.filter((image) => !original.some((kept) => kept.data === image.data))] : added;
     const unsent = supportsImages ? [] : [...original.map(() => "an image of the edited message"), ...unsentImageChips(app, staged.attachments)];
     return { prompt, images, sessionToken, unsent };
@@ -340,7 +359,7 @@ export class ChatTurn {
         // Only what the user attached shows in the bubble; the active-note pointer is not an attachment.
         // Render before marking acceptance: a render failure leaves the send unaccepted, so the
         // text restores in the finally below instead of vanishing with a turn that never ran.
-        if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);
+        if (kind === "send" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length + waitingReports);
         // The retry snapshot is what was really sent, so only an accepted send records it, and only
         // after the render above: a send that restores its text must not leave a snapshot behind.
         tab.state.lastSentPrompt = prepared.prompt;
@@ -433,7 +452,7 @@ export class ChatTurn {
       case "message_end": {
         if (event.message.role === "user") transcript.endUserMessage(event.message);
         if (event.message.role === "assistant") {
-          const index = this.deps.service().getMessages().lastIndexOf(event.message);
+          const index = chatMessages(this.deps.service()).lastIndexOf(event.message);
           transcript.finalizeBubble(event.message, index >= 0 ? index : undefined);
         }
         break;

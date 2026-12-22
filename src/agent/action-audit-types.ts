@@ -76,6 +76,12 @@ export interface ActionAuditCompactionEvent extends ActionAuditEventBase {
   userTurns: number;
   estimatedTokens: number;
   contextWindow: number;
+  /** Transcript tokens after a committed rewrite; saved for the reloaded result line. */
+  conversationAfterTokens?: number;
+  /** Fixed request overhead; saved for the reloaded result line. */
+  overheadTokens?: number;
+  /** Billed cost of a discarded/stopped summary pass, saved for its card. */
+  costUsd?: number;
   replacementMessageCount?: number;
   hasInstructions?: boolean;
 }

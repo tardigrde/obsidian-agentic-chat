@@ -79,7 +79,7 @@ class FakeRuntime implements AgentSessionActionsRuntime {
   async delete(): Promise<void> {}
   async rename(): Promise<void> {}
   async setTabLabel(): Promise<void> {}
-  async rewriteMessages(): Promise<ActiveSessionSnapshot> {
+  async rewindMessages(): Promise<ActiveSessionSnapshot> {
     return this.snapshot(this.activePath ?? "sessions/current.jsonl");
   }
   async appendCompaction(): Promise<void> {}

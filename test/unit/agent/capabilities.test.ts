@@ -9,7 +9,9 @@ import {
   parseOllamaShow,
   readEffortList,
 } from "../../../src/llm/capabilities";
-import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForTests } from "../../../src/llm/capability-store";
+import { configureCapabilityProbe, gatewayCapabilities, gatewayModelListed, refreshCapabilities, resetCapabilityStoreForTests } from "../../../src/llm/capability-store";
+import { fnv1a32 } from "../../../src/utils/hash";
+import { FakeAdapter as MemoryAdapter } from "../../support/fake-adapter";
 import { NO_API_KEY_PLACEHOLDER } from "../../../src/settings-schema";
 
 function fixture(name: string): unknown {
@@ -241,5 +243,146 @@ describe("capability probe auth", () => {
     const sent = await probeWith("sk-test");
     expect(sent.length).toBeGreaterThan(0);
     expect(sent.every((headers) => headers.Authorization === "Bearer sk-test")).toBe(true);
+  });
+});
+
+describe("gateway model list cache (F5)", () => {
+  const BASE = "https://gateway.example/v1";
+  const ok = (body: unknown) => ({ status: 200, text: JSON.stringify(body), headers: {} });
+  const missing = { status: 404, text: "", headers: {} };
+
+  afterEach(() => resetCapabilityStoreForTests());
+
+  it("persists the list with its env and time, survives a reload", async () => {
+    const adapter = new MemoryAdapter();
+    const path = "cache.json";
+    let network = 0;
+    const fetcher = async (request: { url: string }) => {
+      network += 1;
+      if (new URL(request.url).pathname === "/v1/models") {
+        return ok({ data: [{ id: "model-a", context_length: 128_000 }, { id: "model-b" }] });
+      }
+      return missing;
+    };
+    configureCapabilityProbe({
+      fetcher: () => fetcher as never,
+      apiKey: () => "key",
+      adapter: adapter.asDataAdapter(),
+      path,
+    });
+    await refreshCapabilities("openai-compatible", BASE, "model-a");
+    expect(gatewayModelListed("openai-compatible", BASE, "model-a")).toBe(true);
+    const saved = JSON.parse(adapter.files.get(path) ?? "{}") as {
+      entries: Record<string, { fetchedAt: number; env: number }>;
+      modelLists?: Record<string, { fetchedAt: number; env: number; ids: string[] }>;
+    };
+    const [entry] = Object.values(saved.entries);
+    const [list] = Object.values(saved.modelLists ?? {});
+    expect(list?.ids).toEqual(["model-a", "model-b"]);
+    expect(list?.fetchedAt).toBe(entry?.fetchedAt);
+    expect(list?.env).toBe(entry?.env);
+    expect(list?.env).toBe(fnv1a32("key\u0000"));
+
+    resetCapabilityStoreForTests();
+    const callsBefore = network;
+    configureCapabilityProbe({
+      fetcher: () => (async () => {
+        throw new Error("network must not be used while the fresh entry is cached");
+      }) as never,
+      apiKey: () => "key",
+      adapter: adapter.asDataAdapter(),
+      path,
+    });
+    await refreshCapabilities("openai-compatible", BASE, "model-a");
+    expect(network).toBe(callsBefore);
+    expect(gatewayModelListed("openai-compatible", BASE, "model-a")).toBe(true);
+    expect(gatewayModelListed("openai-compatible", BASE, "model-b")).toBe(true);
+  });
+
+  it("loads an old cache file without model lists", async () => {
+    const adapter = new MemoryAdapter();
+    const path = "cache.json";
+    const key = "openai-compatible|https://gateway.example/v1|old-model";
+    adapter.seed(
+      path,
+      JSON.stringify({
+        version: 4,
+        entries: {
+          [key]: {
+            fetchedAt: Date.now(),
+            found: true,
+            capabilities: { reasoning: "no", sources: {} },
+            env: fnv1a32("key\u0000"),
+          },
+        },
+      }),
+    );
+    configureCapabilityProbe({
+      fetcher: () => (async () => {
+        throw new Error("network must not be used");
+      }) as never,
+      apiKey: () => "key",
+      adapter: adapter.asDataAdapter(),
+      path,
+    });
+    await refreshCapabilities("openai-compatible", BASE, "old-model");
+    expect(gatewayCapabilities("openai-compatible", BASE, "old-model")).toMatchObject({ reasoning: "no" });
+    expect(gatewayModelListed("openai-compatible", BASE, "old-model")).toBeUndefined();
+  });
+
+  it("ignores a list whose probe environment changed before the probe landed", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const began = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const adapter = new MemoryAdapter();
+    const fetcher = async (request: { url: string }) => {
+      if (new URL(request.url).pathname === "/v1/models") {
+        started();
+        await gate;
+        return ok({ data: [{ id: "old-model" }] });
+      }
+      return missing;
+    };
+    configureCapabilityProbe({
+      fetcher: () => fetcher as never,
+      apiKey: () => "key-1",
+      adapter: adapter.asDataAdapter(),
+      path: "cache.json",
+    });
+    const probe = refreshCapabilities("openai-compatible", BASE, "old-model");
+    await began;
+    configureCapabilityProbe({
+      fetcher: () => fetcher as never,
+      apiKey: () => "key-2",
+      adapter: adapter.asDataAdapter(),
+      path: "cache.json",
+    });
+    release();
+    await probe;
+    expect(gatewayModelListed("openai-compatible", BASE, "old-model")).toBeUndefined();
+    expect(adapter.files.has("cache.json")).toBe(false);
+  });
+
+  it("a new probe replaces the old list and combines the two endpoints of that probe", async () => {
+    let phase = 1;
+    const fetcher = async (request: { url: string }) => {
+      const pathname = new URL(request.url).pathname;
+      if (phase === 1 && pathname === "/v1/models") return ok({ data: [{ id: "old-a" }, { id: "old-b" }] });
+      if (phase === 2 && pathname === "/v1/models") return ok({ data: [{ id: "new-b" }] });
+      if (phase === 2 && pathname === "/api/v1/models") return ok({ models: [{ key: "new-c" }] });
+      return missing;
+    };
+    configureCapabilityProbe({ fetcher: () => fetcher as never, apiKey: () => "key" });
+    await refreshCapabilities("openai-compatible", BASE, "model-one");
+    phase = 2;
+    await refreshCapabilities("openai-compatible", BASE, "model-two");
+    expect(gatewayModelListed("openai-compatible", BASE, "new-b")).toBe(true);
+    expect(gatewayModelListed("openai-compatible", BASE, "new-c")).toBe(true);
+    expect(gatewayModelListed("openai-compatible", BASE, "old-a")).toBe(false);
   });
 });

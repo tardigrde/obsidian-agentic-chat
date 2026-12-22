@@ -33,6 +33,7 @@ import { messageText } from "../agent/message-content";
 import { EditChips } from "./edit-attachments";
 import { autoGrow } from "./chat-layout";
 import { showNotice } from "./notifications";
+import { chatMessages } from "./chat-history";
 
 /** Minimal shape of Obsidian's internal (undocumented) drag manager. */
 interface ObsidianDragManager {
@@ -200,7 +201,7 @@ export class ChatComposer {
     el.addClass("is-editing");
     this.setComposerValue(displayText);
     // Editing a turn restores the attachments that went with it as chips.
-    const message = service.getMessages()[index];
+    const message = chatMessages(service)[index];
     if (message) {
       this.editChips.restore(state.attachments, messageText(message));
       this.deps.renderChips();

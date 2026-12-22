@@ -306,13 +306,13 @@ describe("AgentConversation: session file", () => {
     expect(conversation.info?.path).toBe(first.info.path);
   });
 
-  it("rewrites messages and refreshes the cached session info", async () => {
+  it("rewinds messages and refreshes the cached session info", async () => {
     const { conversation, manager } = makeConversation();
     await conversation.create();
     await manager.appendMessage(userMessage("first"));
     await manager.appendMessage(userMessage("second"));
 
-    const snapshot = await conversation.rewriteMessages([userMessage("first")]);
+    const snapshot = await conversation.rewindMessages(1);
 
     expect(snapshot.messages.map(messageText)).toEqual(["first"]);
     expect(snapshot.info.messageCount).toBe(1);

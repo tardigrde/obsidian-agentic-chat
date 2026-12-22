@@ -270,13 +270,22 @@
     "new": "        \"\"\n"
   },
   {
+    "id": "CMD-13-compaction-hides-old-chat-history",
+    "claim": "CMD-13",
+    "fix": "1.5.0-rc.2 PR B",
+    "bug": "the chat window is drawn from the model context, so older turns vanish after /compact and after a reload",
+    "path": "src/agent/agent-service.ts",
+    "old": "  getChatMessages(): AgentMessage[] { return this.transcript.messages(); }",
+    "new": "  getChatMessages(): AgentMessage[] { return this.getMessages(); }"
+  },
+  {
     "id": "MONEY-669-discarded-summary-cost-not-in-session",
     "claim": "NONE",
     "fix": "#669",
     "bug": "a failed or discarded compaction summary call is left out of the conversation total, so the per-conversation cap and /usage undercount after a reload",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "      if (!summary.ok) {\n        await discard();\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }",
-    "new": "      if (!summary.ok) {\n        return { status: \"skipped\", reason: summary.reason, message: summary.message };\n      }"
+    "old": "      if (!summary.ok) {\n        await discard();\n        return { status: \"skipped\", reason: summary.reason, message: summary.message, costUsd: costOfUsages(usages) };\n      }",
+    "new": "      if (!summary.ok) {\n        return { status: \"skipped\", reason: summary.reason, message: summary.message, costUsd: costOfUsages(usages) };\n      }"
   },
   {
     "id": "MONEY-669-post-commit-throw-double-count",
@@ -2003,8 +2012,8 @@
     "fix": "281c83e7",
     "bug": "editing a sent turn drops the attachments it carried instead of restoring them as chips (A06-M11)",
     "path": "src/ui/composer-controller.ts",
-    "old": "    const message = service.getMessages()[index];\n    if (message) {",
-    "new": "    const message = service.getMessages()[index];\n    if (false && message) {"
+    "old": "    const message = chatMessages(service)[index];\n    if (message) {",
+    "new": "    const message = chatMessages(service)[index];\n    if (false && message) {"
   },
   {
     "id": "P2-live-edit-index",
@@ -2012,8 +2021,8 @@
     "fix": "281c83e7",
     "bug": "a just-sent message has no edit index, so clicking it does nothing until a redraw (A01-M24)",
     "path": "src/ui/chat-turn.ts",
-    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length + waitingReports);",
-    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, service.getMessages().length);"
+    "old": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length + waitingReports);",
+    "new": "        if (kind === \"send\" && this.deps.isLiveTab(tab)) this.deps.renderOutgoingUserMessage(text, staged.attachments, prepared.images, chatMessages(service).length);"
   },
   {
     "id": "P2-queued-chip-recall",
@@ -2048,8 +2057,8 @@
     "fix": "281c83e7",
     "bug": "a re-attached note is sent as an unchanged stub on the turn whose auto-compaction folds the old copy (A06-M5)",
     "path": "src/ui/chat-turn.ts",
-    "old": "      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages().slice(0, keepMessages ?? Number.MAX_SAFE_INTEGER), service.queuedUserTexts()),",
-    "new": "      sentText: sentUserText(service.getMessages().slice(0, keepMessages ?? Number.MAX_SAFE_INTEGER), service.queuedUserTexts()),"
+    "old": "  if (service.isAutoCompactionDue?.()) return undefined;",
+    "new": ""
   },
   {
     "id": "P2-report-resume",
@@ -2479,9 +2488,9 @@
     "claim": "NONE",
     "fix": "69faa313 (P3)",
     "bug": "Switching tabs destroys a waiting ask_user card (A02-M9).",
-    "path": "src/ui/chat-view.ts",
-    "old": "    this.mountPendingAsk();\n  }",
-    "new": "    // pending ask not remounted\n  }"
+    "path": "src/ui/chat-transcript-refresh.ts",
+    "old": "  view.mountPendingAsk();\n}",
+    "new": "  // pending ask not remounted\n}"
   },
   {
     "id": "P3-a02-m11-old-retry",
@@ -2533,9 +2542,9 @@
     "claim": "NONE",
     "fix": "69faa313 (P3)",
     "bug": "The scroll pin carries over to a freshly loaded transcript (A02-M15).",
-    "path": "src/ui/transcript-view.ts",
-    "old": "    this.pin.reset();\n    this.resetSegments();",
-    "new": "    this.resetSegments();"
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": "  view.pin.reset();\n  view.resetSegments();",
+    "new": "  view.resetSegments();"
   },
   {
     "id": "P3-a02-m16-reasoning-redraw",
@@ -4235,8 +4244,8 @@
     "fix": "#782 review",
     "bug": "A model picked while a turn runs shows up in that turn's audit end event, compaction, and subagents, though the turn still runs on the old model.",
     "path": "src/agent/agent-chat-model.ts",
-    "old": "    if (event.type === \"agent_start\") {",
-    "new": "    if (event.type === \"agent_start\" && event.type !== \"agent_start\") {"
+    "old": "    this.turnSnapshot ??= { context: this.nextContext(), observability: this.nextObservability() };",
+    "new": "    this.turnSnapshot = { context: this.nextContext(), observability: this.nextObservability() };"
   },
   {
     "id": "MODEL-picker-binding-taken-after-fetch",
@@ -4255,5 +4264,212 @@
     "path": "src/agent/subagent-runtime.ts",
     "old": "      child.state.model = next.model;\n",
     "new": ""
+  },
+  {
+    "id": "CMD-13-auto-audit-after-session-swap",
+    "claim": "CMD-13",
+    "fix": "#789 review (BLOCKS)",
+    "bug": "An automatic compaction pass that ends after the user switched conversations saves its card in the new conversation.",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (this.options.session.getSessionToken() !== token) return undefined;\n    if (result.status === \"compacted\") {",
+    "new": "    if (result.status === \"compacted\") {"
+  },
+  {
+    "id": "RC2-skip-after-swap",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a skipped /compact whose chat was switched records its card in the other chat.",
+    "path": "src/agent/conversation-compaction.ts",
+    "old": "    if (this.options.session.getSessionToken() !== sessionToken) {\n      return { compacted: false, message: \"Nothing compacted. The active session changed while compacting.\" };\n    }\n    if (result.status === \"skipped\") return await this.finishManualSkip(result, stats, overheadTokens);",
+    "new": "    if (result.status === \"skipped\") return await this.finishManualSkip(result, stats, overheadTokens);\n    if (this.options.session.getSessionToken() !== sessionToken) {\n      return { compacted: false, message: \"Nothing compacted. The active session changed while compacting.\" };\n    }"
+  },
+  {
+    "id": "RC2-stop-at-commit",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a Stop while the compaction record waits for the write still compacts.",
+    "path": "src/session/session-manager.ts",
+    "old": "    if (options.signal?.aborted) throw new CompactionStoppedError();\n",
+    "new": ""
+  },
+  {
+    "id": "RC2-stop-compact-pauses-reports",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "Stop on /compact also pauses the subagent reports.",
+    "path": "src/agent/agent-service.ts",
+    "old": "    if (this.manualCompaction.abort()) return;",
+    "new": "    this.manualCompaction.abort();"
+  },
+  {
+    "id": "RC2-report-turn-under-compact",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a subagent report starts a turn while /compact runs.",
+    "path": "src/agent/agent-service.ts",
+    "old": "isTurnStarting: () => this.promptTurns.isInFlight() || this.manualCompaction.isRunning",
+    "new": "isTurnStarting: () => this.promptTurns.isInFlight()"
+  },
+  {
+    "id": "RC2-rewind-drops-summary",
+    "claim": "CMD-13",
+    "fix": "#789",
+    "bug": "an edit or Ask again after a compaction drops the summary.",
+    "path": "src/session/history-path.ts",
+    "old": "    return result ? [...kept, entry, result] : [...kept, entry];",
+    "new": "    return kept;"
+  },
+  {
+    "id": "RC2-old-rewrite-duplicates",
+    "claim": "CMD-13",
+    "fix": "#789",
+    "bug": "a chat rewound by rc.1 after a compaction shows the kept turns twice.",
+    "path": "src/session/history-path.ts",
+    "old": "  return path.filter((entry) => !superseded.has(entry));",
+    "new": "  return [...path];"
+  },
+  {
+    "id": "RC2-redraw-loses-live-text",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a redraw while the model streams loses the text shown so far.",
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": "  const liveSnapshot = streaming ? view.bubble?.liveSnapshot() : undefined;\n  resetHistoryView(view, approvals);",
+    "new": "  resetHistoryView(view, approvals);\n  const liveSnapshot = streaming ? view.bubble?.liveSnapshot() : undefined;"
+  },
+  {
+    "id": "RC2-export-after-compaction",
+    "claim": "CMD-13",
+    "fix": "#789",
+    "bug": "/export after a compaction writes only what the model still sees.",
+    "path": "src/ui/slash/session.ts",
+    "old": "const messages = ctx.service.getChatMessages();",
+    "new": "const messages = ctx.service.getMessages();"
+  },
+  {
+    "id": "RC2-rewind-pins-reply-model",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a rewind pins a reply-only chat to the model of its last reply.",
+    "path": "src/session/session-rewrite.ts",
+    "old": "if (context.model && sources.oldByType(\"model_change\")) {",
+    "new": "if (context.model) {"
+  },
+  {
+    "id": "RC2-gateway-model-prefix",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a gateway model name such as ollama/llama3 is refused for a subagent.",
+    "path": "src/agent/child-model.ts",
+    "old": "    if (active.provider !== \"openai-compatible\") {",
+    "new": "    if (active.provider) {"
+  },
+  {
+    "id": "RC2-continue-drops-model",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a continued subagent silently drops a model or effort.",
+    "path": "src/agent/child-model.ts",
+    "old": "  if (request.model?.trim() || request.effort?.trim()) {\n    throw",
+    "new": "  if (request.model === \"never\" && request.effort === \"never\") {\n    throw"
+  },
+  {
+    "id": "RC2-legacy-report-empty",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "an old long report shows an empty block.",
+    "path": "src/ui/subagent-report-event.ts",
+    "old": "return { preview: summary || STORED_ONLY };",
+    "new": "return { preview: summary };"
+  },
+  {
+    "id": "RC2-model-list-not-saved",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "the gateway model list is lost on reload.",
+    "path": "src/llm/capability-store.ts",
+    "old": ", modelLists: Object.fromEntries(lists) };",
+    "new": " };"
+  },
+  {
+    "id": "RC2-pick-during-auto-compaction",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a model picked during automatic compaction reaches the running turn.",
+    "path": "src/agent/agent-service.ts",
+    "old": "turns: this.chatModel.turnConfiguration(),",
+    "new": "turns: this.turns,"
+  },
+  {
+    "id": "RC2-old-compaction-hides-turns",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a chat compacted twice by 1.4.x loses turns from the chat.",
+    "path": "src/session/history-path.ts",
+    "old": "(rewind || copies.has(copyKey(other.message)))",
+    "new": "(rewind || copies.size >= 0)"
+  },
+  {
+    "id": "RC2-result-from-later-pass",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a kept compaction card shows the result of a later, removed pass.",
+    "path": "src/session/history-path.ts",
+    "old": ".slice(0, next < 0 ? later.length : next)",
+    "new": ".slice(0)"
+  },
+  {
+    "id": "RC2-old-skip-card-moved",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a skipped pass saved before 1.5.0 shows a card at the end of an edited chat.",
+    "path": "src/session/chat-transcript.ts",
+    "old": "if (!reason || event.overheadTokens === undefined) return undefined;",
+    "new": "if (!reason) return undefined;"
+  },
+  {
+    "id": "RC2-edit-above-line-resends",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "an edit above the compaction line sends a note the model still reads again.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    from = 0;\n  }",
+    "new": "    return undefined;\n  }"
+  },
+  {
+    "id": "RC2-report-rejects-queued-prompt",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a queued prompt bounces back when a report waited for /compact.",
+    "path": "src/agent/manual-compaction.ts",
+    "old": "      this.settled();\n      this.notify();",
+    "new": "      this.notify();\n      this.settled();"
+  },
+  {
+    "id": "RC2-report-link-older-run",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "Report on a waiting run opens the block of an older run.",
+    "path": "src/ui/subagent-report-event.ts",
+    "old": "      ? events.find((event) => event.dataset.toolCallId === target.toolCallId)\n",
+    "new": "      ? (events.find((event) => event.dataset.toolCallId === target.toolCallId) ?? events.find((event) => event.dataset.childId === target.childId))\n"
+  },
+  {
+    "id": "RC2-report-turn-old-model",
+    "claim": "NONE",
+    "fix": "#789 review",
+    "bug": "a model picked during /compact is ignored by the turn of a waiting report.",
+    "path": "src/agent/agent-service.ts",
+    "old": "        this.chatModel.beforeNotifyChange(); // drop the pass's frozen model before a waiting report starts its turn\n",
+    "new": ""
+  },
+  {
+    "id": "RC2-equal-summaries-hide-turns",
+    "claim": "CMD-13",
+    "fix": "#789 review",
+    "bug": "two compactions with the same summary text hide turns after an edit.",
+    "path": "src/session/history-path.ts",
+    "old": " && !(target >= 0 && target < position);",
+    "new": ";"
   }
 ]

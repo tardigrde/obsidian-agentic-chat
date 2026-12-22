@@ -51,6 +51,7 @@ import { persistEffortLevel } from "./slash/model";
 import { acHook } from "./test-hooks";
 import { deletePreviousWord } from "./composer-keys";
 import { resolveModeToggle } from "./yolo-mode";
+import { refreshTranscriptOnCompactionRecord, renderChatTranscript as renderChatTranscriptView } from "./chat-transcript-refresh";
 
 /** What a click must leave alone: controls, links, fields, and the approval card. */
 const INTERACTIVE_SELECTOR =
@@ -69,11 +70,12 @@ export class ChatView extends ItemView {
   private actionsOwner?: ChatActions;
   private activationOwner?: SessionActivationCoordinator;
   private tabHeader?: TabHeaderElements;
+  readonly transcriptRevisionSeen = new WeakMap<ChatTab, number>();
   // The active note's path: it follows the focused leaf; each tab decides whether it is suppressed.
   private activeNotePath: string | null = null;
 
-  private messagesEl!: HTMLElement;
-  private transcript!: TranscriptView;
+  messagesEl!: HTMLElement;
+  transcript!: TranscriptView;
   private emptyStateEl: HTMLElement | null = null;
   private chipsEl!: HTMLElement;
   private fieldEl!: HTMLElement;
@@ -93,7 +95,7 @@ export class ChatView extends ItemView {
   private sessionCostEl!: HTMLElement;
   /** A pointer press in this view is being handled; its click decides focus. */
   private pointerActivation = false;
-  private closed = true;
+  closed = true;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -263,7 +265,7 @@ export class ChatView extends ItemView {
       renderErrorMessage: (message) => this.renderErrorMessage(message),
       renderOutgoingUserMessage: (text, attachments, images, editIndex) =>
         editIndex === undefined ? this.renderOutgoingUserMessage(text, attachments, images) : this.renderOutgoingUserMessage(text, attachments, images, true, editIndex),
-      renderTranscript: (messages) => this.renderTranscript(messages),
+      renderTranscript: () => renderChatTranscriptView(this),
       showServiceError: () => this.showServiceError(),
       scrollToBottom: (options) => this.scrollToBottom(options),
       renderChips: () => this.renderChips(),
@@ -387,11 +389,11 @@ export class ChatView extends ItemView {
   }
 
   /** The active tab's agent service. Tabs are created before any service access. */
-  private get service(): AgentService {
+  get service(): AgentService {
     return this.chatTabs.service;
   }
 
-  private get activeTab(): ChatTab {
+  get activeTab(): ChatTab {
     return this.chatTabs.activeTab;
   }
 
@@ -812,6 +814,7 @@ export class ChatView extends ItemView {
   private syncChrome(): void {
     this.chrome.syncChrome();
     this.transcript.setRetryNotice(this.service.getRetryNotice());
+    refreshTranscriptOnCompactionRecord(this);
   }
 
   private syncEffortKnob(): void {
@@ -881,8 +884,9 @@ export class ChatView extends ItemView {
       showServiceError: () => view.showServiceError(),
       renderOutgoingUserMessage: (text, attachments, images, pendingMessageEnd) =>
         view.renderOutgoingUserMessage(text, attachments, images, pendingMessageEnd),
-      renderTranscript: (messages) => view.renderTranscript(messages),
+      renderTranscript: () => renderChatTranscriptView(view),
       showCompactionResult: (result) => view.transcript.showCompactionResult(result),
+      placeCompactionCard: () => view.transcript.placeLastCompactionCardAtEnd(),
       syncChrome: () => view.syncChrome(),
       setComposerValue: (text) => view.setComposerValue(text),
       createSessionWorkflow: () => view.actions.createSessionWorkflow(),
@@ -905,12 +909,12 @@ export class ChatView extends ItemView {
       },
       resetUsageNotifications: (muteExisting) => this.chrome.resetUsageNotifications(muteExisting),
       resetUiState: (options) => this.resetSessionUiState(options),
-      messages: () => this.service.getMessages(),
-      renderTranscript: (messages) => this.renderTranscript(messages),
+      messages: () => this.service.getChatMessages(),
+      renderTranscript: () => renderChatTranscriptView(this),
       syncActiveNote: () => this.syncActiveNote(),
       syncTabStrip: () => this.syncTabStrip(),
       syncChrome: () => this.syncChrome(),
-      flushQueuedPromptIfReady: () => this.flushQueuedPromptIfReady(), seedHistory: () => this.state.history.seed(sentHistoryFromMessages(this.service.getMessages())),
+      flushQueuedPromptIfReady: () => this.flushQueuedPromptIfReady(), seedHistory: () => this.state.history.seed(sentHistoryFromMessages(this.service.getChatMessages())),
     });
   }
 
@@ -992,14 +996,14 @@ export class ChatView extends ItemView {
   }
 
   // --- transcript entry points (the TranscriptView owns the pane) ---
-
+  // The app draws the session's history; the UI tests draw a given message list here.
   private renderTranscript(messages: AgentMessage[]): void {
     this.transcript.renderTranscript(messages, this.service.approvalRecords(), this.service.agentProblems());
     this.mountPendingAsk();
   }
 
   /** Put the active tab's waiting ask_user card back after a rebuild. */
-  private mountPendingAsk(): void {
+  mountPendingAsk(): void {
     const pending = this.activeTab?.pendingAsk;
     if (!pending || pending.el.isConnected) return;
     this.messagesEl.appendChild(pending.el);

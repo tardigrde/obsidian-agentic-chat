@@ -47,9 +47,16 @@ interface Entry {
   env?: number;
 }
 
+interface SavedModelList {
+  fetchedAt: number;
+  env: number;
+  ids: string[];
+}
+
 interface CacheFile {
   version: number;
   entries: Record<string, Entry>;
+  modelLists?: Record<string, SavedModelList>;
 }
 
 /** Bumped when {@link ModelCapabilities} changes shape or the meaning of an answer (3: an on/off list now sets canDisable; 4: v3 answers kept the pre-#612 LM Studio/llama.cpp meanings); an older file is ignored. */
@@ -158,17 +165,6 @@ function modelIdsFromList(payload: unknown): string[] | undefined {
   return ids;
 }
 
-function recordModelList(provider: ProbedProvider, baseUrl: string, payload: unknown): void {
-  const ids = modelIdsFromList(payload);
-  if (!ids || ids.length === 0) return;
-  // One probe reads two list endpoints: keep the union, so the second never hides the first.
-  const key = listKey(provider, baseUrl);
-  const envHash = environmentHash(provider);
-  const known = gatewayModelLists.get(key);
-  const fresh = known && known.env === envHash && Date.now() - known.fetchedAt <= HIT_TTL_MS;
-  gatewayModelLists.set(key, { fetchedAt: Date.now(), ids: new Set([...(fresh ? known.ids : []), ...ids]), env: envHash });
-}
-
 function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: string): void {
   if (!env) return;
   void probe(provider, baseUrl, modelId);
@@ -196,16 +192,26 @@ function probe(provider: ProbedProvider, baseUrl: string, modelId: string): Prom
     await loaded;
     const fresh = entryForEnvironment(provider, key);
     if (fresh && !isExpired(fresh)) return;
-    const answers = env ? await probeSources(env, provider, baseUrl, modelId) : [];
+    const listIds = new Set<string>();
+    let listCacheKey: string | undefined;
+    const recordList = (cacheKey: string, ids: string[]): void => {
+      listCacheKey = cacheKey;
+      for (const id of ids) listIds.add(id);
+    };
+    const answers = env ? await probeSources(env, provider, baseUrl, modelId, recordList) : [];
     // The key or proxy changed while this probe ran: its answer says nothing about the new setup.
     if (envHash !== environmentHash(provider)) return;
+    const fetchedAt = Date.now();
     const merged = mergeCapabilities(answers);
     // An answer with only undefined fields says nothing: judge by what it taught us.
     const found = Object.keys(merged.sources).length > 0 || merged.mandatory === true;
     // A probe that gets nothing (offline, gateway down) keeps the last good
     // answer and asks again after the shorter miss interval.
     const capabilities = found || !fresh?.found ? merged : fresh.capabilities;
-    entries.set(key, { fetchedAt: Date.now(), found, capabilities, env: envHash });
+    entries.set(key, { fetchedAt, found, capabilities, env: envHash });
+    if (listCacheKey !== undefined && listIds.size > 0) {
+      gatewayModelLists.set(listCacheKey, { fetchedAt, ids: listIds, env: envHash });
+    }
     await writeFile();
     changed();
   })().finally(() => inFlight.delete(flightKey));
@@ -220,7 +226,13 @@ type Answer = { source: CapabilitySource; answer: CapabilityAnswer | undefined }
  * own host, so the key never goes anywhere else. The first answer wins per
  * field, in this order.
  */
-async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvider, baseUrl: string, modelId: string): Promise<Answer[]> {
+async function probeSources(
+  probeEnv: CapabilityProbeEnv,
+  provider: ProbedProvider,
+  baseUrl: string,
+  modelId: string,
+  recordModelList: (key: string, ids: string[]) => void,
+): Promise<Answer[]> {
   const fetcher = probeEnv.fetcher();
   const key = probeEnv.apiKey(provider);
   const headers: Record<string, string> = key && key !== NO_API_KEY_PLACEHOLDER ? { Authorization: `Bearer ${key}` } : {};
@@ -237,8 +249,12 @@ async function probeSources(probeEnv: CapabilityProbeEnv, provider: ProbedProvid
     getJson(joinUrlPath(root, "/api/v1/models")),
     getJson(joinUrlPath(root, "/props")),
   ]);
-  recordModelList(provider, base, list);
-  recordModelList(provider, base, lmStudio);
+  const record = (payload: unknown): void => {
+    const ids = modelIdsFromList(payload);
+    if (ids?.length) recordModelList(listKey(provider, base), ids);
+  };
+  record(list);
+  record(lmStudio);
   return [
     { source: "LiteLLM /model_group/info", answer: parseLiteLLMModelGroup(group, modelId) },
     { source: "gateway /models", answer: parseModelList(list, modelId) },
@@ -364,6 +380,12 @@ async function loadFile(): Promise<number> {
         count += 1;
       }
     }
+    for (const [key, list] of Object.entries(isRecord(parsed.modelLists) ? parsed.modelLists : {})) {
+      if (isSavedModelList(list) && !gatewayModelLists.has(key)) {
+        gatewayModelLists.set(key, { fetchedAt: list.fetchedAt, env: list.env, ids: new Set(list.ids) });
+        count += 1;
+      }
+    }
   } catch {
     // A missing or broken file is a cold cache.
   }
@@ -378,6 +400,16 @@ function isEntry(value: unknown): value is Entry {
     isRecord(value.capabilities) &&
     typeof value.capabilities.reasoning === "string" &&
     isRecord(value.capabilities.sources)
+  );
+}
+
+function isSavedModelList(value: unknown): value is SavedModelList {
+  return (
+    isRecord(value) &&
+    typeof value.fetchedAt === "number" &&
+    typeof value.env === "number" &&
+    Array.isArray(value.ids) &&
+    value.ids.every((id) => typeof id === "string")
   );
 }
 
@@ -399,7 +431,8 @@ async function writeFileNow(): Promise<void> {
   // Only answers go to disk: a miss (a half-typed base URL, a server that
   // was down) is retried within the hour anyway and would only pile up.
   const saved = [...entries].filter(([, entry]) => entry.found || Object.keys(entry.capabilities.sources).length > 0);
-  const file: CacheFile = { version: CACHE_VERSION, entries: Object.fromEntries(saved) };
+  const lists = [...gatewayModelLists].map(([key, list]): [string, SavedModelList] => [key, { fetchedAt: list.fetchedAt, env: list.env, ids: [...list.ids] }]);
+  const file: CacheFile = { version: CACHE_VERSION, entries: Object.fromEntries(saved), modelLists: Object.fromEntries(lists) };
   try {
     await adapter.write(path, JSON.stringify(file));
   } catch {

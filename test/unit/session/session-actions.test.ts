@@ -31,7 +31,7 @@ class FakeSessionRuntime implements AgentSessionActionsRuntime {
   deleted: string[] = [];
   renamed: Array<{ path: string; name: string }> = [];
   refreshed = 0;
-  rewrites: AgentMessage[][] = [];
+  rewinds: number[] = [];
   compactions: Array<{ summary: AgentMessage; firstKeptIndex: number }> = [];
   continued = 0;
   recentPath: string | null = null;
@@ -113,12 +113,12 @@ class FakeSessionRuntime implements AgentSessionActionsRuntime {
     this.renamed.push({ path, name });
   }
 
-  async rewriteMessages(messages: AgentMessage[]): Promise<ActiveSessionSnapshot> {
+  async rewindMessages(index: number): Promise<ActiveSessionSnapshot> {
     const path = this.activePath ?? "sessions/current.jsonl";
-    this.events.push("rewrite");
+    this.events.push("rewind");
     this.activePath = path;
-    this.rewrites.push(messages);
-    this.seed(path, messages);
+    this.rewinds.push(index);
+    this.seed(path, (this.messagesByPath.get(path) ?? []).slice(0, index));
     return this.snapshot(path);
   }
 
@@ -597,34 +597,17 @@ describe("AgentSessionActions", () => {
     expect(events).toEqual(["notify"]);
   });
 
-  it("rewinds persisted messages and replaces the live agent", async () => {
+  it("rewinds the session to the chat index and replaces the live agent", async () => {
     const messages = [userMessage("one"), userMessage("two"), userMessage("three")];
     const sessions = new FakeSessionRuntime();
     await sessions.create();
+    sessions.seed(sessions.activePath ?? "", messages);
     const { actions, events } = makeActions({ sessions, agent: agentWith(messages) });
 
     await actions.truncateMessages(2);
 
-    expect(sessions.rewrites).toEqual([[messages[0], messages[1]]]);
-    expect(events).toEqual(["prepare", "rewrite", "detach", "activate:2:no-reload", "notify"]);
-  });
-
-  // pi 1.0.0 keeps the system prompt as a leading transcript message, but the
-  // UI indexes the conversation only. Rewinding to index N must therefore drop
-  // N conversation messages and never persist the system context.
-  it("rewinds by conversation index without persisting pi's system message", async () => {
-    const one = userMessage("one");
-    const two = userMessage("two");
-    const three = userMessage("three");
-    const system = { role: "system", content: "prompt", timestamp: 0 } as unknown as AgentMessage;
-    const sessions = new FakeSessionRuntime();
-    await sessions.create();
-    const { actions, events } = makeActions({ sessions, agent: agentWith([system, one, two, three]) });
-
-    await actions.truncateMessages(2);
-
-    expect(sessions.rewrites).toEqual([[one, two]]);
-    expect(events).toEqual(["prepare", "rewrite", "detach", "activate:2:no-reload", "notify"]);
+    expect(sessions.rewinds).toEqual([2]);
+    expect(events).toEqual(["prepare", "rewind", "detach", "activate:2:no-reload", "notify"]);
   });
 
   it("does not rewind while the live agent is streaming", async () => {
@@ -634,7 +617,7 @@ describe("AgentSessionActions", () => {
 
     await actions.truncateMessages(0);
 
-    expect(sessions.rewrites).toEqual([]);
+    expect(sessions.rewinds).toEqual([]);
     expect(events).toEqual([]);
   });
   describe("commitCompaction", () => {

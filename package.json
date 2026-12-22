@@ -1,6 +1,6 @@
 {
   "name": "obsidian-agentic-chat",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Agent-led AI chat in the Obsidian right sidebar, powered by OpenRouter, Ollama, or OpenAI-compatible gateways.",
   "main": "main.js",
   "scripts": {
@@ -157,19 +157,19 @@
     "wdio-obsidian-service": "3.5.0"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.10.0",
-    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
     "typebox": "1.4.11"
   },
   "overrides": {
     "vitepress": {
-      "vite": "8.4.4"
+      "vite": "8.4.5"
     },
     "minimatch@>=7 <11.0.1": "^11.0.1",
     "tar": "^8.0.2",
     "css-what": "^8.1.0",
     "mocha": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.0"
     }
   },
   "allowScripts": {

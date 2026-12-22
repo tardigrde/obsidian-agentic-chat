@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
 export const TEAR_DIR = path.join("test", "tear");
 const DEFAULT_RUNS = 100;
 /** Seeded runs per model, kept so that the whole set stays near one minute. */
-const RUNS = { session: 200, steering: 60 };
+const RUNS = { session: 200, steering: 60, "compaction-rewind": 40 };
 
 /** The model files to run: all of them, or those named. */
 export function selectModels(files, names = []) {

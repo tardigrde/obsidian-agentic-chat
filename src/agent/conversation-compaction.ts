@@ -4,7 +4,7 @@ import { errorMessage } from "../utils/errors";
 import type { AgentActionAuditRecorder } from "./action-audit-log";
 import { checkCompactionDue, estimateContextUsage } from "./compaction";
 import { automaticCompactionConfig } from "./compaction-runtime";
-import type { AgentCompactionRuntime, AgentCompactionRunResult } from "./compaction-runtime";
+import type { AgentCompactionRuntime, AgentCompactionRunResult, AgentCompactionSkipReason } from "./compaction-runtime";
 import type { AgentModel } from "../llm/models";
 import { conversationMessages } from "./conversation-messages";
 import { CompactionNotLiveError, type AgentSessionActions } from "./session-actions";
@@ -19,7 +19,14 @@ export type ManualCompactionResult =
       overheadTokens: number;
       contextWindow: number;
     }
-  | { compacted: false; message: string };
+  | {
+      compacted: false;
+      message: string;
+      /** Why the pass was skipped, when it reached the runtime. */
+      reason?: AgentCompactionSkipReason;
+      /** Billed cost of the discarded summary calls of this pass. */
+      costUsd?: number;
+    };
 
 const NOT_LIVE_HINT = "Reload the session to continue from the compacted transcript.";
 
@@ -36,6 +43,8 @@ export interface AgentConversationCompactionOptions {
   setError: (message: string) => void;
   /** One-time user notice when automatic compaction backs off (A06-M8). */
   notify?: (message: string) => void;
+  /** Ask the UI to refresh after an automatic compaction saved a card/result. */
+  notifyChange?: () => void;
 }
 
 /**
@@ -53,7 +62,7 @@ export class AgentConversationCompaction {
   constructor(private readonly options: AgentConversationCompactionOptions) {}
 
   /** User-triggered compaction of an idle conversation, optionally guided by instructions. */
-  async runManual(customInstructions?: string): Promise<ManualCompactionResult> {
+  async runManual(customInstructions?: string, signal?: AbortSignal): Promise<ManualCompactionResult> {
     const agent = this.options.getAgent();
     if (!agent) return { compacted: false, message: "Nothing compacted. No active conversation is loaded." };
     if (this.isClosed()) {
@@ -103,6 +112,7 @@ export class AgentConversationCompaction {
         overheadTokens,
         customInstructions: instructions,
         binding,
+        signal,
         model: agent.state.model as AgentModel | undefined,
         thinkingLevel: agent.state.thinkingLevel,
       });
@@ -127,47 +137,70 @@ export class AgentConversationCompaction {
         message: result.status === "skipped" ? result.message : "Nothing compacted. The active session changed while compacting.",
       };
     }
-    if (result.status === "skipped") {
-      await this.recordAudit({
-        category: "compaction",
-        action: "end",
-        trigger: "manual",
-        timestamp: new Date().toISOString(),
-        status: "skipped",
-        reason: result.reason,
-        message: result.message,
-        ...stats,
-      });
-      return { compacted: false, message: result.message };
-    }
-    // The audit pair belongs to the session it started in. A swap that queued
-    // behind the commit has already moved on; do not record the end there.
+    // The audit pair belongs to the session it started in. After a swap, a
+    // skipped or a landed pass records its end nowhere else.
     if (this.options.session.getSessionToken() !== sessionToken) {
-      return {
-        compacted: false,
-        message: "Nothing compacted. The active session changed while compacting.",
-      };
+      return { compacted: false, message: "Nothing compacted. The active session changed while compacting." };
     }
+    if (result.status === "skipped") return await this.finishManualSkip(result, stats, overheadTokens);
     this.clearAutoBackoff();
+    return await this.finishManualCompacted(result.messages, stats, overheadTokens);
+  }
+
+  private async finishManualSkip(
+    result: Extract<AgentCompactionRunResult, { status: "skipped" }>,
+    stats: { messageCount: number; userTurns: number; estimatedTokens: number; contextWindow: number; hasInstructions: boolean },
+    overheadTokens: number,
+  ): Promise<ManualCompactionResult> {
+    await this.recordAudit({
+      category: "compaction",
+      action: "end",
+      trigger: "manual",
+      timestamp: new Date().toISOString(),
+      status: "skipped",
+      reason: result.reason,
+      message: result.message,
+      ...stats,
+      ...(result.beforeTokens !== undefined ? { estimatedTokens: result.beforeTokens } : {}),
+      ...(result.afterTokens !== undefined ? { conversationAfterTokens: result.afterTokens } : {}),
+      overheadTokens,
+      ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}),
+    });
+    return {
+      compacted: false,
+      message: result.message,
+      reason: result.reason,
+      ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}),
+    };
+  }
+
+  private async finishManualCompacted(
+    messages: AgentMessage[],
+    stats: { messageCount: number; userTurns: number; estimatedTokens: number; contextWindow: number; hasInstructions: boolean },
+    overheadTokens: number,
+  ): Promise<ManualCompactionResult> {
     // The rewrite carries existing audit entries over, so the start event
     // recorded above survives; record only the matching end event.
+    const conversationAfterTokens = estimateContextUsage(messages);
     await this.recordAudit({
       category: "compaction",
       action: "end",
       trigger: "manual",
       timestamp: new Date().toISOString(),
       status: "compacted",
-      replacementMessageCount: result.messages.length,
+      replacementMessageCount: messages.length,
       ...stats,
+      conversationAfterTokens,
+      overheadTokens,
     });
     return {
       compacted: true,
       // The transcript numbers are what compaction can change; the fixed part
       // is reported separately so `23,678 -> 23,678` cannot hide in the total.
       conversationBeforeTokens: stats.estimatedTokens,
-      conversationAfterTokens: estimateContextUsage(result.messages),
+      conversationAfterTokens,
       overheadTokens,
-      contextWindow,
+      contextWindow: stats.contextWindow,
     };
   }
 
@@ -234,6 +267,12 @@ export class AgentConversationCompaction {
       model: agent.state.model as AgentModel | undefined,
       thinkingLevel: agent.state.thinkingLevel,
     };
+    const stats = {
+      messageCount: messages.length,
+      userTurns: messages.filter((message) => message.role === "user").length,
+      estimatedTokens: estimateContextUsage(messages),
+      contextWindow,
+    };
     let result: AgentCompactionRunResult;
     try {
       if (this.options.runtime.compactFor) {
@@ -258,9 +297,40 @@ export class AgentConversationCompaction {
       this.backOff(token, messages, overheadTokens, contextWindow, "failed");
       return undefined;
     }
+    // A pass that ends after the user switched conversations records nothing in the new one.
+    if (this.options.session.getSessionToken() !== token) return undefined;
     if (result.status === "compacted") {
       this.clearAutoBackoff();
+      await this.recordAudit({
+        category: "compaction",
+        action: "end",
+        trigger: "auto",
+        timestamp: new Date().toISOString(),
+        status: "compacted",
+        replacementMessageCount: result.messages.length,
+        ...stats,
+        conversationAfterTokens: estimateContextUsage(result.messages),
+        overheadTokens,
+      });
+      this.options.notifyChange?.();
       return undefined;
+    }
+    if (autoAuditSkip(result.reason)) {
+      await this.recordAudit({
+        category: "compaction",
+        action: "end",
+        trigger: "auto",
+        timestamp: new Date().toISOString(),
+        status: "skipped",
+        reason: result.reason,
+        message: result.message,
+        ...stats,
+        ...(result.beforeTokens !== undefined ? { estimatedTokens: result.beforeTokens } : {}),
+        ...(result.afterTokens !== undefined ? { conversationAfterTokens: result.afterTokens } : {}),
+        overheadTokens,
+        ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}),
+      });
+      if (!signal?.aborted && result.reason !== "aborted") this.options.notifyChange?.();
     }
     const kind = backoffKind(result.reason);
     if (kind && !signal?.aborted) this.backOff(token, messages, overheadTokens, contextWindow, kind);
@@ -318,4 +388,9 @@ export class AgentConversationCompaction {
 function backoffKind(reason: string): "failed" | "no_gain" | undefined {
   if (reason === "no_gain") return "no_gain";
   return reason === "summary_failed" || reason === "summary_empty" || reason === "missing_api_key" ? "failed" : undefined;
+}
+
+/** Automatic passes whose outcome is worth a saved chat card (or its audit record). */
+function autoAuditSkip(reason: string): boolean {
+  return reason === "no_gain" || reason === "summary_failed" || reason === "summary_empty" || reason === "aborted";
 }

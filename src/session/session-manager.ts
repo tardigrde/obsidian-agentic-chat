@@ -22,7 +22,8 @@ import {
   SESSION_TEMP_MARKER,
 } from "./session-paths";
 import { SessionEntryLog, compactionUsageEntriesOnBranch, subagentUsageEntriesOnBranch } from "./session-entry-log";
-import { buildRewrittenEntries, preservedPrefix } from "./session-rewrite";
+import { buildRewrittenEntries, CompactionStoppedError, preservedPrefix, type RewriteMessagesOptions } from "./session-rewrite";
+export type { RewriteMessagesOptions };
 import { referencedArtifactIdsInSessions } from "./session-references";
 import {
   type ActionAuditSessionEntry,
@@ -58,6 +59,7 @@ import {
 } from "./jsonl";
 import { StoredModelReader, type StoredModelSelection } from "./stored-model";
 import { liveEntryIdAt } from "./live-context";
+import { SessionTranscriptView } from "./session-transcript-view";
 
 import { SessionWriteRegistry, type SessionWriteOwnership } from "./session-write-registry";
 export { SessionWriteRegistry, type SessionWriteOwnership };
@@ -85,13 +87,6 @@ export interface SessionDefaults {
   provider: string;
   modelId: string;
   thinkingLevel: ThinkingChoice;
-}
-
-export interface RewriteMessagesOptions {
-  /** Session file the caller read before its long-running work started. */
-  expectedPath?: string | null;
-  /** Generation captured with {@link ObsidianSessionManager.getActiveSessionGeneration}. */
-  expectedGeneration?: number;
 }
 
 export interface LoadSessionOptions {
@@ -139,6 +134,7 @@ export class ObsidianSessionManager {
   private readonly entryLog: SessionEntryLog;
   /** Damaged lines skipped by the most recent load, for the user notice. */
   private lastLoadSkippedLines = 0;
+  readonly transcriptView = new SessionTranscriptView(() => this.entries, () => this.leafId);
 
   constructor(
     adapter: DataAdapter,
@@ -514,6 +510,7 @@ export class ObsidianSessionManager {
       sessionName: getSessionName(latestEntries),
       tabLabel: getTabLabel(latestEntries),
       messages,
+      rewindTo: options.rewindTo,
       pendingToKeep: (cleaned, preservedMessages) =>
         this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...cleaned, ...preservedMessages]),
     });
@@ -566,6 +563,7 @@ export class ObsidianSessionManager {
       summary,
       firstKeptEntryId,
     };
+    if (options.signal?.aborted) throw new CompactionStoppedError();
     await this.appendEntryLine(sessionFile, entry);
     this.writesFor(sessionFile).leaf = entry.id;
     // A swap can land while the append is in flight; never splice this record
@@ -573,6 +571,7 @@ export class ObsidianSessionManager {
     if (this.sessionFile !== sessionFile) return;
     this.entries.push(entry);
     this.leafId = entry.id;
+    this.transcriptView.note(entry);
   }
 
   /** One approval record per tool call, from this session's audit events. */
@@ -821,6 +820,7 @@ export class ObsidianSessionManager {
     if (this.sessionFile !== file) return entry.id;
     this.entries.push(entry);
     this.leafId = entry.id;
+    this.transcriptView.note(entry);
     return entry.id;
   }
 

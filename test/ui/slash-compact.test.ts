@@ -4,6 +4,9 @@ import { mountChatView, settle, type MountedChatView } from "./support/mount-cha
 import { seedOpenRouterWindow } from "../support/agent-service-harness";
 import { clearPricingCacheForTests } from "../../src/llm/pricing-cache";
 import { DEFAULT_SETTINGS } from "../../src/settings-schema";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { renderChatTranscript, type ChatTranscriptView } from "../../src/ui/chat-transcript-refresh";
+import { renderChatTranscriptHistory, type TranscriptHistoryView } from "../../src/ui/chat-transcript-renderer";
 
 /** `/compact` keeps its command bubble after the transcript redraw. */
 
@@ -22,6 +25,7 @@ describe("/compact", () => {
         replayTextTurn("first answer"),
         replayTextTurn("second answer"),
         replayTextTurn("summary text"),
+        replayTextTurn("third answer"),
       ],
     });
     await ui.send("first question ".repeat(200));
@@ -37,13 +41,13 @@ describe("/compact", () => {
     // The rewrite landed, so the redraw that would have wiped the bubble ran.
     expect(ui.root.textContent).toContain("Compacted.");
 
-    // The summary lives in the one Compact card below the kept turn and the
+    // Full history stays in the window; the one Compact card lives below the
     // command, not in a block at the top of the transcript.
     const order = () =>
       ui.$$(".agentic-chat-user, .agentic-chat-info").map((el) =>
         el.classList.contains("agentic-chat-info") ? "card" : (el.textContent ?? "").trim().split(" ")[0],
       );
-    expect(order()).toEqual(["second", "/compact", "card"]);
+    expect(order()).toEqual(["first", "second", "/compact", "card"]);
     const card = ui.$(".agentic-chat-info");
     expect(card?.textContent).toContain("Compacted.");
     expect(card?.textContent).toContain("Summarized earlier conversation");
@@ -51,14 +55,11 @@ describe("/compact", () => {
 
     // A redraw (reopen, tab switch) keeps the card where the compaction ran,
     // before any later turn.
-    const redraw = () =>
-      (ui.view as unknown as { renderTranscript(messages: unknown[]): void }).renderTranscript([
-        ...(ui.view as unknown as { service: { getMessages(): unknown[] } }).service.getMessages(),
-        { role: "user", content: [{ type: "text", text: "third question" }], timestamp: Date.now() + 60_000 },
-      ]);
-    redraw();
+    await ui.send("third question");
+    await ui.idle();
+    renderChatTranscript(ui.view as unknown as ChatTranscriptView);
     await settle();
-    expect(order()).toEqual(["second", "card", "third"]);
+    expect(order()).toEqual(["first", "second", "card", "third"]);
 
     // A user message delivered outside the composer (a steer drained after the
     // rewrite) must still render; the redraw reset the pending local-render slot.
@@ -99,18 +100,49 @@ describe("/compact", () => {
   });
 });
 
+describe("a queued prompt and a subagent report after /compact", () => {
+  it("sends both: the report turn first, then the queued prompt", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const ui = await mountChatView({
+      turns: [
+        replayTextTurn("First answer."),
+        replayTextTurn("Second answer."),
+        replayTextTurn("Short summary.", { hold: true }),
+        replayTextTurn("Report read."),
+        replayTextTurn("Queued answer."),
+      ],
+      waitForRelease: () => gate,
+    });
+    await ui.send(`alpha question ${"plan detail ".repeat(60)}`);
+    await ui.idle();
+    await ui.send(`bravo question ${"plan detail ".repeat(60)}`);
+    await ui.idle();
+    await ui.send("/compact");
+    await expect.poll(() => ui.calls()).toBe(3);
+    const service = (ui.view as unknown as { service: { reports: { deliver(report: unknown): void } } }).service;
+    service.reports.deliver({ childId: "sa-1", agent: "explorer", toolCallId: "call-1", text: "findings", details: { children: [{ status: "done" }] } });
+    await settle(5);
+    await ui.queue("queued prompt");
+
+    release();
+    await expect.poll(() => ui.calls()).toBe(5);
+    await ui.idle();
+    expect(ui.root.textContent).toContain("Queued answer.");
+    expect(ui.$<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value).toBe("");
+    expect(ui.$('[data-ac="error"]')?.textContent ?? "").toBe("");
+    await ui.close();
+  });
+});
+
 describe("compaction card during a running turn", () => {
   it("does not close the turn in flight when no newer user message exists", async () => {
     ui = await mountChatView({ turns: [] });
-    const view = ui.view as unknown as {
-      service: { isStreaming(): boolean };
-      renderTranscript(messages: unknown[]): void;
-    };
+    const view = ui.view as unknown as { service: { isStreaming(): boolean } };
     view.service.isStreaming = () => true;
 
-    // A retry after a compaction: the running turn's user message is older than the summary.
-    view.renderTranscript([
-      { role: "user", content: [{ type: "text", text: "<conversation-summary>\nearlier\n</conversation-summary>" }], timestamp: 100 },
+    // A retry after a compaction: the card sits between the running turn's prompt and its answer.
+    const messages = [
       { role: "user", content: [{ type: "text", text: "kept question" }], timestamp: 1 },
       {
         role: "assistant",
@@ -118,7 +150,16 @@ describe("compaction card during a running turn", () => {
         timestamp: 200,
         stopReason: "toolUse",
       },
-    ]);
+    ] as unknown as AgentMessage[];
+    renderChatTranscriptHistory((ui.view as unknown as { transcript: TranscriptHistoryView }).transcript, {
+      messages,
+      items: [
+        { kind: "message", message: messages[0]!, index: 0 },
+        { kind: "compaction", id: "c1", summary: "earlier" },
+        { kind: "message", message: messages[1]!, index: 1 },
+      ],
+      contextStartIndex: 0,
+    });
     await settle();
 
     const transcript = (ui.view as unknown as { transcript: { currentActivity: unknown } }).transcript;

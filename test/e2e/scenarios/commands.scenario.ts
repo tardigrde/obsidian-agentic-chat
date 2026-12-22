@@ -195,7 +195,7 @@ export const compactCardBelowKeptTurn: Scenario = {
         el.classList.contains("agentic-chat-compaction") ? "card" : (el.innerText.trim().split(/\s/)[0] ?? ""),
       ),
     );
-    expect(order).toEqual(["bravo", "/compact", "card"]);
+    expect(order).toEqual(["alpha", "bravo", "/compact", "card"]);
   },
   expect: {
     sees: ["Summarized earlier conversation", "Compacted."],

@@ -224,11 +224,12 @@ export class AgentConversation {
     return { ...snapshot, skippedLines: this.options.sessionManager.getLastLoadSkippedLines() };
   }
 
-  async rewriteMessages(
-    messages: AgentMessage[],
+  /** Cut the branch before history message `index` (edit and resend, retry). */
+  async rewindMessages(
+    index: number,
     options: { expectedPath?: string | null; expectedGeneration?: number } = {},
   ): Promise<ActiveSessionSnapshot> {
-    await this.options.sessionManager.rewriteMessages(messages, options);
+    await this.options.sessionManager.rewriteMessages([], { ...options, rewindTo: index });
     return {
       ...this.snapshot(this.options.sessionManager.getActiveSessionInfo()),
       retainedMessages: this.options.sessionManager.branchMessages(),
@@ -238,7 +239,7 @@ export class AgentConversation {
   async appendCompaction(
     summary: AgentMessage,
     firstKeptIndex: number,
-    options: { expectedPath?: string | null; expectedGeneration?: number } = {},
+    options: { expectedPath?: string | null; expectedGeneration?: number; signal?: AbortSignal } = {},
   ): Promise<void> {
     await this.options.sessionManager.appendCompaction(summary, firstKeptIndex, options);
   }

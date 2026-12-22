@@ -78,7 +78,7 @@ describe("AgentConversationCompaction", () => {
 
       await expect(compaction.runAutomatic()).resolves.toBeUndefined();
 
-      expect(events).toEqual(["compact:2:1000:40"]);
+      expect(events).toEqual(["compact:2:1000:40", "audit:compaction:end"]);
     });
 
     it("skips compaction when there is no live conversation", async () => {
@@ -95,7 +95,7 @@ describe("AgentConversationCompaction", () => {
 
       await compaction.runAutomatic();
 
-      expect(events).toEqual(["compact:1:1000:40"]);
+      expect(events).toEqual(["compact:1:1000:40", "audit:compaction:end"]);
     });
 
     it("swallows compaction errors so a pending prompt can continue", async () => {
