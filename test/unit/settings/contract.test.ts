@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import AgenticChatPlugin from "../../../src/main";
 import { DEPRECATIONS } from "../../../src/deprecations";
+import { experimentalToolNames } from "../../../src/experiments";
 import { PluginService } from "../../../src/plugins/service";
 import { DEFAULT_SETTINGS, mergeSettings } from "../../../src/settings-schema";
 import { TOOL_CATALOG } from "../../../src/tools/tool-catalog";
@@ -71,7 +72,8 @@ async function currentContract(): Promise<Contract> {
   return {
     // The plugin id prefixes every command ID (hotkeys) and names the data folder.
     pluginId: [JSON.parse(readFileSync("manifest.json", "utf8")).id as string],
-    tools: sorted(TOOL_CATALOG.map((tool) => tool.name)),
+    // An experiment's tools are outside the contract until it graduates (ADR 0018).
+    tools: sorted(TOOL_CATALOG.filter((tool) => !experimentalToolNames().has(tool.name)).map((tool) => tool.name)),
     slashCommands: sorted(SLASH_COMMANDS.map((command) => command.name)),
     commandIds: sorted(registered.commandIds),
     viewTypes: sorted(registered.viewTypes),

@@ -103,14 +103,14 @@ describe("built-in tool contracts", () => {
 });
 
 describe("tool catalog", () => {
-  it("lists every tool the real parent build registers, with its real label", () => {
+  function parentTools(experimentOn: boolean): AgentTool[] {
     const subagentTool = createSubagentTool({
       getSubagents: () => [],
       createChildAgent: () => {
         throw new Error("n/a");
       },
     }) as unknown as AgentTool;
-    const { all } = buildAgentParentTools({
+    return buildAgentParentTools({
       mode: "safe",
       app: { vault: {}, workspace: {} } as unknown as App,
       settings: { ...DEFAULT_SETTINGS, web: { ...DEFAULT_SETTINGS.web, enabled: true } },
@@ -128,8 +128,18 @@ describe("tool catalog", () => {
       artifactStore: noopArtifactStore,
       askUser: async () => "answer",
       subagentTool,
-    });
+      scriptGate: () => ({
+        gateScriptCall: async () => undefined,
+        afterToolCall: async () => undefined,
+        declaredToolDecision: () => ({ kind: "allow", by: "settings" }),
+        confirmScriptRun: async () => undefined,
+      }),
+      experimentOn: () => experimentOn,
+    }).all;
+  }
 
+  it("lists every tool the real parent build registers, with its real label", () => {
+    const all = parentTools(true);
     // If a built-in tool is registered without a catalog row, this fails.
     expect(TOOL_CATALOG.map((entry) => entry.name).sort()).toEqual(all.map((tool) => tool.name).sort());
     for (const tool of all) {
@@ -137,5 +147,10 @@ describe("tool catalog", () => {
       expect(entry?.label, tool.name).toBe(tool.label);
       expect(entry?.mutating, tool.name).toBe(MUTATING_TOOLS.has(tool.name));
     }
+  });
+
+  it("builds no experimental tool while its experiment is off", () => {
+    const names = parentTools(false).map((tool) => tool.name);
+    expect(names.sort()).toEqual(TOOL_CATALOG.filter((entry) => !entry.experiment).map((entry) => entry.name).sort());
   });
 });

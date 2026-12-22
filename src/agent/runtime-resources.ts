@@ -19,7 +19,7 @@ import { createSkillTool } from "../tools/skill-tool";
 import { createCurrentTimeTool } from "../tools/current-time-tool";
 import { createDynamicProxiedBinaryFetcher, createMcpFetcher } from "../mcp/fetcher";
 import { effectiveProxy } from "../network/proxy";
-import { createMcpToolsWithDiagnostics, mcpToolPolicyFacts, type McpServerDiagnostic } from "../mcp/tools";
+import { createMcpToolsWithDiagnostics, mcpToolCardFacts, mcpToolPolicyFacts, type McpServerDiagnostic } from "../mcp/tools";
 import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/settings";
 import { reconcileMovedMcpServers } from "../mcp/server-state";
 import { createArtifactTool } from "../artifacts/tool-artifact-tools";
@@ -42,6 +42,11 @@ import type { AgentMode } from "./modes";
 import { unavailableToolsNotice } from "./unavailable-tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { SKILL_TOOL_NAME } from "../tools/skill-tool";
+import { createRunScriptTool, type ScriptGate } from "../codemode/run-script-tool";
+import { SCRIPTS_PROMPT_SECTION } from "../codemode/prompt";
+import { isExperimentOn } from "../experiments-availability";
+import type { ExperimentId } from "../experiments";
+import { WEB_SEARCH_PROVIDER_LABELS } from "../tools/web-search";
 import {
   LoadedToolSet,
   createSearchToolsTool,
@@ -206,6 +211,8 @@ export function composeAgentSystemPrompt(
   deferredTools: readonly AgentTool[] = [],
   /** Tools the user's approval settings deny; they are not in the tool list. */
   deniedTools: readonly string[] = [],
+  /** True when `run_script` is in the tool list (the codemode experiment). */
+  scripts = false,
 ): string {
   const overlays = [
     selfAwarenessOverlay,
@@ -214,6 +221,7 @@ export function composeAgentSystemPrompt(
     deniedTools.includes(SUBAGENT_TOOL_NAME) ? "" : formatSubagentsForSystemPrompt(resources.subagents),
     pluginSkillTrustBoundary(resources.plugins, settings.plugins.folder),
     formatDeferredToolsOverlay(deferredTools, resources.mcpDiagnostics),
+    scripts ? SCRIPTS_PROMPT_SECTION : "",
     unavailableToolsNotice(
       settings,
       deniedTools,
@@ -283,6 +291,10 @@ export interface BuildAgentParentToolsOptions {
   loadedTools?: LoadedToolSet;
   /** Clock for `current_time`; tests inject a fixed one. */
   now?: () => Date;
+  /** The approval gate for script runs; without it there is no `run_script`. */
+  scriptGate?: () => ScriptGate;
+  /** Tests turn experiments on here; the default reads the settings and the device. */
+  experimentOn?: (id: ExperimentId) => boolean;
 }
 
 export interface AgentParentTools {
@@ -318,6 +330,23 @@ export function buildAgentParentTools(options: BuildAgentParentToolsOptions): Ag
     ...createDocumentTools(options.app, options.artifactStore, options.resources.ignoreMatcher),
     ...options.resources.mcpTools,
   ];
+  const experimentOn = options.experimentOn ?? ((id: ExperimentId) => isExperimentOn(options.settings, id));
+  if (options.scriptGate && experimentOn("codemode")) {
+    built.push(
+      createRunScriptTool({
+        gate: options.scriptGate,
+        activeTools: () => partitionTools(allowed, loaded).active,
+        hiddenTools: () => ({ deferred: new Set(partitionTools(allowed, loaded).deferred.map((tool) => tool.name)), denied: new Set(denied) }),
+        // A script's reads must not mark the chat's read memo, or a later read in the chat would get "unchanged".
+        scriptTools: createVaultTools(options.app, options.resources.ignoreMatcher, undefined, options.settings.plugins.folder).filter((tool) => tool.name === "read"),
+        cardFacts: (tool) => {
+          const mcp = mcpToolCardFacts(tool);
+          if (mcp) return { mcp };
+          return tool.name === "web_search" ? { webProvider: WEB_SEARCH_PROVIDER_LABELS[options.settings.web.searchProvider].split(" (")[0] } : {};
+        },
+      }),
+    );
+  }
   // A denied tool never runs, so it is not sent: no tokens for it, no wasted
   // step (#541). The gate uses the same rule; it still catches a call made
   // with a tool list from before a settings change. A call to a hidden name

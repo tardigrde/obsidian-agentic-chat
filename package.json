@@ -122,6 +122,7 @@
   "devDependencies": {
     "@anomaly/tear": "0.4.0",
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/server-filesystem": "2.5.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "^24.19.5",
     "@typescript-eslint/parser": "^8.72.2",
@@ -159,6 +160,7 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.11.0",
     "@earendil-works/pi-ai": "1.11.0",
+    "psychoscript": "0.20.0",
     "typebox": "1.4.11"
   },
   "overrides": {

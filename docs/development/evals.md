@@ -394,6 +394,33 @@ for loopback hosts, so the fixture needs no eval-only SSRF hook. `fetch_url`
 differs: its gate blocks loopback unless the spec installs
 `__AGENTIC_CHAT_EVAL_FIXTURE_ORIGIN__`.
 
+#### A folder outside the vault: the filesystem MCP server
+
+`seed.external` gives the files of a folder outside the vault, for a task over
+a user's own folder through MCP. The case also needs `"mcp.enabled": true`.
+
+```json
+{
+  "id": "fs.example",
+  "prompt": "My server logs are shared through the filesystem MCP server. How many lines start with ERROR?",
+  "seed": { "files": {}, "external": { "api/2026-12-01.log": "ERROR timeout\nINFO ok\n" } },
+  "settings": { "mcp.enabled": true },
+  "checks": [{ "type": "answer_contains", "text": "1" }]
+}
+```
+
+The runner starts the official server (`@modelcontextprotocol/server-filesystem`,
+a dev dependency) once per shard: `--transport streamable-http --read-only` on a
+temp folder, on loopback. It lists only read tools, so a run cannot change the
+folder. The spec loads it as the plugin package `eval-files` and writes the
+case's files into the folder before each run. The tool names are
+`evalMcpToolName("files", <tool>)` in `scripts/eval/eval-mcp-packages.ts`.
+
+A shard that needs both servers gives both to every case. A case turns off the
+one it does not use with `"plugins.mcpState.<serverId>.enabled": false`. The
+fixture's stub tools (for example `list_files`) answer any call, so a model that
+finds them first loses rounds on a folder they do not have.
+
 ### Responses endpoints
 
 When `AGENTIC_CHAT_BASE_URL` ends in `/responses` (for example

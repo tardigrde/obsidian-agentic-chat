@@ -64,3 +64,27 @@ a ref (a `src/deprecations.ts` id or `#<pr>`); a row that matches nothing fails
 too. Capture a release with
 `npm run capture:release-fixtures -- <version> --requests` (it runs
 `npm ci` in a checkout of the tag, so it needs the network).
+
+## Experimental features
+
+An experiment (`src/experiments.ts`) is off by default. The user turns it on in
+Settings → Agent → Experimental. Until it graduates it is outside the contract
+([ADR 0018](../adr/0018-experimental-features-are-outside-the-contract.md)).
+
+Outside the contract, so a minor release may change or remove them:
+
+- the tools the experiment adds (its `tools` list), and their per-tool
+  approval values;
+- the experiment's stored value (`experiments.<id>`);
+- the `details` shape of its tool results.
+
+Inside the contract:
+
+- the `experiments` settings key itself;
+- an unknown experiment id never breaks a load: it is kept, and a value that
+  is not a boolean is dropped.
+
+The contract test leaves the experiment tools out of the `tools` group. To
+remove an experiment, delete its entry and its code: no `src/deprecations.ts`
+entry, one line in the release notes. Old sessions still open: the step row
+shows the stored tool name (ADR 0006).

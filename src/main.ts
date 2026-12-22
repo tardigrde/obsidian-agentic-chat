@@ -25,7 +25,7 @@ import {
 import { AgentService, type ToolApprovalRequest } from "./agent/agent-service";
 import type { UserApprovalChoice } from "./agent/tool-call-controller";
 import type { AskUserHandler } from "./tools/ask-user-tool";
-import { e2eAgentWiring } from "./agent/e2e-stream";
+import { e2eAgentWiring, installE2ECodemodeProbe } from "./agent/e2e-stream";
 import { ToolArtifactStore } from "./artifacts/tool-artifact-store";
 import {
   MCP_OAUTH_OBSIDIAN_PROTOCOL_ACTION,
@@ -106,6 +106,7 @@ export default class AgenticChatPlugin extends Plugin {
     initPricingCache(this.app, this, () =>
       createDynamicProxiedFetcher(() => this.settings.network, createObsidianFetcher()),
     );
+    installE2ECodemodeProbe({ enabled: typeof __AGENTIC_CHAT_ENABLE_E2E_STREAM__ !== "undefined" && __AGENTIC_CHAT_ENABLE_E2E_STREAM__ });
     // Ask the user's own gateway what the model can do (levels, context), in the background.
     configureCapabilityProbe({
       fetcher: () => (this.settings.network.proxyUrl ? createProxiedFetcher(this.settings.network) : createObsidianFetcher()),

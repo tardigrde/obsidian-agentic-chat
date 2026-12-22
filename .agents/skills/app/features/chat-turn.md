@@ -20,6 +20,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | TURN-13 | An OpenAI-compatible stream with no `finish_reason` ends as a normal answer, not an error. | agreed 2026-12-08 | `test/acceptance/provider-contract.test.ts#L4: a gateway that streams anyway, without finish_reason, gives a normal answer` |
 | TURN-14 | While you wait for the model, the chat shows how long you have waited. When a request fails and is retried, it says so, with the attempt number and a short reason. | agreed 2026-12-14 | `test/e2e/specs/waiting-and-tabs.e2e.ts#says a failed request is being retried, and shows the time waited`, `test/unit/agent/stream-runtime.test.ts#says it is retrying, with the attempt and the reason, and clears that when the answer starts` |
 | TURN-15 | If a change did not run because you stopped, denied, or reloaded, the activity headline is not plain green, and it says how many did not run. | agreed 2026-12-14 | `test/e2e/specs/waiting-and-tabs.e2e.ts#does not show a finished turn as plain green when a write did not run`, `test/ui/denied-and-stopped-calls.test.ts#does not show a plain green headline when a write was stopped, and no Error label` |
+| TURN-16 | A script step shows its summary and tools; open, it shows the source and each call it made. While a script runs, the chat stays usable, and Stop ends it. | agreed 2026-12-21 | `test/ui/step-script.test.ts#shows the summary, the tools, the folded source, and each call`, `test/e2e/specs/codemode-worker.e2e.ts#ends a catastrophic regular expression by terminate while a main-thread timer ticks (P0-2)` |
 
 ## Sub-features
 
@@ -37,6 +38,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - A vault path link on a tool step.
 - Click a sent user turn to edit and resend it.
 - A context-window bar, a usage readout, and a background-tab completion notice.
+- A `run_script` step: the summary as its label, the declared tools, the
+  folded source, and the call list with failures (experiment `codemode`).
 
 ## How to get to it (user view)
 
@@ -129,6 +132,8 @@ await browser.waitUntil(async () =>
 | Background-tab completion notice | `src/ui/chat-tabs.ts#handleTabEvent` | no committed check | `NONE` |
 | Attached chips clear when the message is sent | `src/ui/chat-turn.ts#dispatchPrompt` | `test/e2e/specs/composer-queue.e2e.ts#clears an attached chip when the message is sent`; `test/ui/composer-attachments.test.ts#puts the chips back when a steered message comes back unsent` | `covered` |
 | A message queued during a queued turn still sends | `src/ui/chat-turn.ts#flushQueuedPromptIfReady` | `test/e2e/specs/composer-queue.e2e.ts#sends a message queued while an earlier queued message runs` | `covered` |
+| Script step row and its call list | `src/ui/step-card.ts#renderScriptRunStep` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-stats-script`; `test/e2e/scenarios/codemode.scenario.ts#CODE-off-mid-chat`; `test/ui/step-script.test.ts` | `covered` |
+| Stop ends a frozen script; the composer still types | `src/codemode/script-runner.ts#runScript` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-stop-frozen`; `test/e2e/specs/codemode-worker.e2e.ts` | `covered` |
 
 ## Gotchas
 

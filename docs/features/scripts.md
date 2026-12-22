@@ -1,0 +1,78 @@
+# Scripts (experimental)
+
+A script lets the agent do a task that needs many tool calls in one step. The
+agent writes a short program. The program reads your vault, the web, or MCP
+tools, and gives back only the answer.
+
+Use it for tasks such as:
+
+- "How many notes in `Projects/` have each tag?"
+- "List the open tasks in my journal notes, sorted by due date."
+- "Which of my project notes have open tickets?" (with an MCP server)
+
+Scripts are an [experiment](../adr/0018-experimental-features-are-outside-the-contract.md):
+they can change or go away in any release.
+
+## Turn it on
+
+1. Open **Settings → Agentic Chat → Agent → Experimental**.
+2. Turn on **Scripts (run_script)**.
+
+The next turn has the `run_script` tool. If the toggle is off and you cannot
+change it, the text under it says why (for example, the app has no Web
+Worker).
+
+## What a script can do
+
+- Read notes and list, search, and inspect the vault (`read`, `vault_inspect`).
+- Get the time (`current_time`).
+- Search the web and fetch pages, when web access is on.
+- Call MCP tools that the agent loaded with `search_tools`.
+
+A script **cannot change your vault**. To change notes, the agent uses the
+normal tools after the script, and you approve each change as before.
+
+A script cannot read a [private note](../guide/privacy.md#private-notes), and it
+can call only the tools that it named before the run.
+
+## The card
+
+Before a run, the agent names the tools the script will use. If one of them
+asks under your approval rows, or the **Run script** row asks, one card shows:
+
+- the summary of the script,
+- one row per tool, with what it can reach (for example, "Sends search
+  queries to Tavily", or "may change anything its server can reach" for an
+  MCP tool that is not marked read-only),
+- a warning, when the script can read notes and also use the web or an MCP
+  tool: it can then send text from your notes to that service,
+- the source, folded.
+
+**Allow** runs the script. **Allow in this chat** also skips the card for those
+tools for the rest of the chat. **Deny** stops the script before any tool
+runs. If every tool is allowed, no card shows.
+
+A Deny row for a tool always wins: the script does not run.
+
+## In the chat
+
+The script shows as one step with its summary. Open it to see the tools, the
+source, and each call it made, with the calls that failed.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Run time | 120 seconds |
+| Tool calls | 200 per run |
+| Web searches | 10 per run |
+| Page fetches | 20 per run |
+| Result to the model | 20,000 characters |
+
+**Stop** ends a script at once. The chat stays usable while a script runs,
+because the program runs in a separate worker.
+
+## Phone
+
+Scripts can run in Obsidian Mobile. The pilot tested a phone-size window on a
+desktop; a test on real phones is still to come.

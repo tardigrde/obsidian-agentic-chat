@@ -54,6 +54,8 @@ export interface DoctorInput {
   deprecations?: ReadonlyArray<{ id?: string; what: string; replacement?: string; removeIn: string }>;
   /** What is known about the active model and who said it (gateway probe, catalog, settings). */
   capabilities?: ModelCapabilities;
+  /** Labels of the experimental features that are on. */
+  experimentsOn?: readonly string[];
   now?: number;
 }
 
@@ -173,6 +175,7 @@ export function buildDoctorReport(input: DoctorInput): DoctorReport {
     ["Thinking", d.thinkingLevel],
     ["Context", d.state.contextPercent === null ? "unknown" : `${d.state.contextPercent}%`],
     ["Cost", costText],
+    ...(input.experimentsOn?.length ? [["Experimental", input.experimentsOn.join(", ")] as [string, string]] : []),
   ];
 
   const overridden = input.plugins

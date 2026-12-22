@@ -9,7 +9,7 @@ import {
   type SourceTextExtractor,
 } from "../retrieval/source-artifacts";
 import { isHostAllowedByAllowlist } from "./web-allowlist";
-import { untrustedToolResult } from "./result";
+import { untrustedToolResult, withScriptData } from "./result";
 import { throwIfAborted, request } from "../utils/async";
 import { DEFAULT_FETCH_TIMEOUT_MS } from "./obsidian-fetcher";
 export {
@@ -165,7 +165,7 @@ export function createWebFetchTool(config: WebFetchConfig): AgentTool<typeof Fet
       const artifactText = artifact
         ? `${rendered.text}\n\nSource artifact: ${artifact.artifactCitation}${duplicateHint}`
         : rendered.text;
-      return untrustedToolResult(
+      const result = untrustedToolResult(
         artifactText,
         {
           url,
@@ -187,6 +187,8 @@ export function createWebFetchTool(config: WebFetchConfig): AgentTool<typeof Fet
         },
         "fetch_url",
       );
+      const { title, content, totalChars, nextOffset, truncated } = rendered;
+      return withScriptData(result, { url, title, content, totalChars, nextOffset, truncated });
     },
   };
 }
@@ -211,6 +213,8 @@ export function detectWall(text: string): string | null {
 interface RenderedPage {
   title: string;
   text: string;
+  /** The window of the page text that `text` shows, without the header and the notes. */
+  content: string;
   sourceText: string;
   extractor: SourceTextExtractor;
   sourceKind: SourceImportKind;
@@ -240,6 +244,7 @@ function renderFetched(
     return {
       title: "",
       text: `Source: ${url}\n\n[Skipped: "${contentType}" is not text. fetch_url only returns readable text.${downloadHint ? binaryHint(contentType) : ""}]`,
+      content: "",
       sourceText: "",
       extractor: "plain-text",
       sourceKind: "web",
@@ -293,6 +298,7 @@ function renderFetched(
   return {
     title: extracted.title,
     text: `${header}${range}\n\n${sliced || "(no readable text)"}${note}`,
+    content: sliced,
     sourceText: body,
     extractor: extracted.extractor,
     sourceKind: extracted.sourceKind,

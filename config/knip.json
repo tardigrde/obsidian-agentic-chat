@@ -3,6 +3,7 @@
   "entry": [
     "src/main.ts",
     "src/agent/e2e-stream-disabled.ts",
+    "src/codemode/worker/worker-main.ts",
     "src/types/obsidian-history-handler.ts",
     "scripts/**/*.{ts,mjs}",
     "test/**/*.test.ts",
@@ -29,6 +30,7 @@
     "Xephyr"
   ],
   "ignoreDependencies": [
+    "@modelcontextprotocol/server-filesystem",
     "@stryker-mutator/vitest-runner",
     "@wdio/cli",
     "typescript-7"

@@ -1,5 +1,5 @@
 /** The detail of one activity-line step row: per-tool extras and ask-user state. */
-import { formatCallBody, truncateText } from "./format";
+import { formatCallBody, formatElapsed, truncateText } from "./format";
 import { type EditPair, isStringEditPair, readRangeText, renderStepEditDiff } from "./assistant-markdown";
 import type { AskUserDetails } from "../tools/ask-user-tool";
 
@@ -32,6 +32,10 @@ export function renderCallSection(body: HTMLElement, name: string, rawArgs: stri
     return;
   }
   if (name === "write") return; // title carries the path; success result is hidden
+  if (name === "run_script") {
+    renderScriptCall(body, args);
+    return;
+  }
   const text = formatCallBody(name, rawArgs);
   if (text) body.createDiv({ cls: "agentic-chat-step-call-args", text });
 }
@@ -39,6 +43,45 @@ export function renderCallSection(body: HTMLElement, name: string, rawArgs: stri
 /** Render a compact oldText(−)/newText(+) diff, capped so it can't dominate the step. */
 export function renderEditDiff(call: HTMLElement, edits: EditPair[]): void {
   renderStepEditDiff(call, edits);
+}
+
+/** A script call: the tools it declared, and its source folded. The row head holds the summary. */
+function renderScriptCall(body: HTMLElement, args: Record<string, unknown>): void {
+  const tools = Array.isArray(args.tools) ? args.tools.filter((name): name is string => typeof name === "string") : [];
+  if (tools.length) body.createDiv({ cls: "agentic-chat-step-call-args", text: `tools: ${tools.join(", ")}` });
+  if (typeof args.source !== "string" || !args.source) return;
+  const source = body.createEl("details", { cls: "agentic-chat-step-script" });
+  source.createEl("summary", { text: "Script" });
+  source.createEl("pre", { text: truncateText(args.source, 20_000) });
+}
+
+/**
+ * The end of a script run, from its step record: the call counts, the time,
+ * and each call with its error kind. A record from another version adds nothing.
+ */
+export function renderScriptRunStep(detail: HTMLElement, details: unknown): void {
+  const run = details as { v?: unknown; calls?: unknown; failedCalls?: unknown; durationMs?: unknown; callLog?: unknown } | undefined;
+  if (run?.v !== 1 || typeof run.calls !== "number") return;
+  const section = detail.createDiv({ cls: "agentic-chat-step-script-run" });
+  section.createDiv({ cls: "agentic-chat-step-call-args", text: scriptRunSummary(run.calls, run.failedCalls, run.durationMs) });
+  const log = Array.isArray(run.callLog) ? (run.callLog as Array<{ tool?: unknown; ok?: unknown; kind?: unknown } | null>) : [];
+  if (log.length === 0) return;
+  const list = section.createEl("ol", { cls: "agentic-chat-step-script-calls" });
+  for (const call of log) list.createEl("li", { text: scriptCallText(call) });
+  if (run.calls > log.length) section.createDiv({ cls: "agentic-chat-step-call-args", text: `and ${run.calls - log.length} more` });
+}
+
+function scriptRunSummary(calls: number, failedCalls: unknown, durationMs: unknown): string {
+  const parts = [`${calls} ${calls === 1 ? "call" : "calls"}`];
+  if (typeof failedCalls === "number" && failedCalls > 0) parts.push(`${failedCalls} failed`);
+  if (typeof durationMs === "number" && durationMs > 0) parts.push(formatElapsed(durationMs));
+  return parts.join(" · ");
+}
+
+function scriptCallText(call: { tool?: unknown; ok?: unknown; kind?: unknown } | null): string {
+  const tool = typeof call?.tool === "string" ? call.tool : "?";
+  if (call?.ok === true) return tool;
+  return `${tool}: ${typeof call?.kind === "string" ? call.kind : "failed"}`;
 }
 
 export function renderAskUserStep(card: HTMLElement, details: AskUserDetails): void {

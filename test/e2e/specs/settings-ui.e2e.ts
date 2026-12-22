@@ -42,6 +42,7 @@ interface SettingsSnapshot {
   openaiCompatibleApiKey: string;
   openaiCompatibleModel: string;
   approval: { perTool: Record<string, string> };
+  experiments: Record<string, boolean>;
   web: { enabled: boolean; searchProvider: string; searchApiKey: string; searxngUrl: string };
   observability: {
     enabled: boolean;
@@ -208,8 +209,8 @@ describe("agentic-chat settings UI", function () {
         (section) => section.dataset.settingsSection,
       ),
     );
-    expect(agentSections).toEqual(["ignored-files", "approval", "notifications", "agent"]);
-    for (const heading of ["Ignored files", "Approval gates", "Spend limits", "Agent"]) {
+    expect(agentSections).toEqual(["ignored-files", "approval", "notifications", "agent", "experimental"]);
+    for (const heading of ["Ignored files", "Approval gates", "Spend limits", "Agent", "Experimental"]) {
       await waitForSetting(heading);
     }
 
@@ -364,7 +365,9 @@ describe("agentic-chat settings UI", function () {
     await selectSettingsTab("Agent");
     await waitForSetting("Search tools");
 
-    const labels = TOOL_CATALOG.map((entry) => entry.label);
+    // An experimental tool has no row while its experiment is off (the default here).
+    const catalog = TOOL_CATALOG.filter((entry) => !entry.experiment);
+    const labels = catalog.map((entry) => entry.label);
     const rows = await browser.execute((toolLabels: string[]) => {
       const root =
         document.querySelector(".agentic-chat-settings-tabbody") ??
@@ -388,7 +391,7 @@ describe("agentic-chat settings UI", function () {
     }, labels);
 
     expect(rows.map((row) => row.name).sort()).toEqual([...labels].sort());
-    for (const tool of TOOL_CATALOG) {
+    for (const tool of catalog) {
       const row = rows.find((candidate) => candidate.name === tool.label);
       expect(row?.value).toBe("default");
       expect(row?.label).toBe(`Default (${tool.mutating ? "ask" : "allow"})`);
@@ -567,6 +570,24 @@ describe("agentic-chat settings UI", function () {
       const storedState = storedPlugins.mcpState?.["plugin_docs_docs_889dfa93cd1a"] ?? {};
       expect("authHeaderValue" in storedState).toBe(false);
     }
+  });
+
+  it("turns on an experiment in the Experimental section, and its tool row shows at once (#597)", async function () {
+    await selectSettingsTab("Agent");
+    await waitForSetting("Scripts (run_script)", "experimental");
+    await expectUserSees('.agentic-chat-settings-section[data-settings-section="experimental"]');
+    expect(await readSettingsBodyText()).toContain("not part of the stable 1.x contract");
+    const approvalNames = async () =>
+      await browser.execute(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('.agentic-chat-settings-section[data-settings-section="approval"] .setting-item-name')).map((el) => el.innerText.trim()),
+      );
+    expect(await approvalNames()).not.toContain("Run script");
+    await setSettingToggle("Scripts (run_script)", true);
+    await waitForAgenticChatSetting((settings) => (settings as unknown as SettingsSnapshot).experiments.codemode === true, "turning Scripts on was not saved");
+    await waitForSetting("Run script", "approval");
+    await setSettingToggle("Scripts (run_script)", false);
+    await waitForAgenticChatSetting((settings) => (settings as unknown as SettingsSnapshot).experiments.codemode === false, "turning Scripts off was not saved");
+    await browser.waitUntil(async () => !(await approvalNames()).includes("Run script"), { timeout: 5_000, timeoutMsg: "the Run script row stayed after Scripts was turned off" });
   });
 
   it("shows the built-in skills as a builtins plugin row that turns them off (#498)", async function () {
@@ -787,7 +808,8 @@ describe("agentic-chat settings UI", function () {
     await setSettingText("Langfuse base URL", "https://langfuse.corp.example");
     await setSettingSelect("Payload detail", "redacted-previews");
     await setSettingRange("Sample rate", 25);
-    await setSettingText("HTTP proxy", "http://192.0.2.10:3128", "observability");
+    // The canonical form: a reload of data.json (Obsidian can take our own save for an external change) adds the slash.
+    await setSettingText("HTTP proxy", "http://192.0.2.10:3128/", "observability");
     await setSettingText("No proxy", "localhost,*.corp.example", "observability");
     await setSettingText("Langfuse public key", "pk-lf-e2e");
     await setSettingText("Langfuse secret key", "sk-lf-e2e");
@@ -800,7 +822,7 @@ describe("agentic-chat settings UI", function () {
         snapshot.observability.endpoint === "https://langfuse.corp.example" &&
         snapshot.observability.payloadMode === "redacted-previews" &&
         snapshot.observability.sampleRate === 25 &&
-        snapshot.observability.proxyUrl === "http://192.0.2.10:3128" &&
+        snapshot.observability.proxyUrl === "http://192.0.2.10:3128/" &&
         snapshot.observability.noProxy === "localhost,*.corp.example" &&
         snapshot.observability.langfusePublicKey === "pk-lf-e2e" &&
         snapshot.observability.langfuseSecretKey === "sk-lf-e2e"
@@ -823,24 +845,24 @@ describe("agentic-chat settings UI", function () {
     await selectSettingsTab("Advanced");
     await setSettingToggle("Enable observability", true);
     await waitForSetting("HTTP proxy", "observability");
-    await setSettingText("HTTP proxy", "http://proxyuser:e2e-proxy-pass@192.0.2.10:3128", "observability");
+    await setSettingText("HTTP proxy", "http://proxyuser:e2e-proxy-pass@192.0.2.10:3128/", "observability");
 
     // The redraw runs only after the save resolves, so once the field shows the
     // stored state, data.json and the secret store hold this write.
     await browser.waitUntil(
       async () => {
         const row = await readSectionRow("observability", "HTTP proxy");
-        return row.value === "http://192.0.2.10:3128" && row.desc.includes("Proxy credentials are stored");
+        return row.value === "http://192.0.2.10:3128/" && row.desc.includes("Proxy credentials are stored");
       },
       { timeout: 5_000, timeoutMsg: "The HTTP proxy field did not show the stored-credentials state" },
     );
     expect(
       ((await readAgenticChatSettings()) as unknown as SettingsSnapshot).observability.proxyUrl,
-    ).toBe("http://192.0.2.10:3128");
+    ).toBe("http://192.0.2.10:3128/");
     expect(await readSecret(OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID)).toBe("proxyuser:e2e-proxy-pass");
     const stored = await readStoredData();
     expect(JSON.stringify(stored)).not.toContain("e2e-proxy-pass");
-    expect((stored.observability as { proxyUrl?: string }).proxyUrl).toBe("http://192.0.2.10:3128");
+    expect((stored.observability as { proxyUrl?: string }).proxyUrl).toBe("http://192.0.2.10:3128/");
     if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
       await browser.saveScreenshot(`${process.env.AGENTIC_CHAT_SCREENSHOT_DIR}/settings-proxy-credentials.png`);
     }

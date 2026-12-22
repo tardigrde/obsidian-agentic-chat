@@ -21,6 +21,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | SET-13 | For an OpenAI-compatible gateway I can choose the API format (Chat Completions or Responses); pasting a `/responses` or `/chat/completions` base URL switches it, and the choice is saved. | draft | `test/e2e/specs/settings-ui.e2e.ts#shows the API format only for OpenAI-compatible, persists Responses, and a pasted endpoint switches it (#587)`; `test/unit/settings/settings.test.ts#defaults the API format to chat-completions and keeps responses (#587)` |
 | SET-14 | A stored allowed-hosts or ignored-paths value the plugin cannot read is kept as stored, never widened to "every host" or "nothing hidden", and a notice at start names it. | draft | `test/e2e/specs/settings-migration.e2e.ts#keeps an allowlist it cannot read and tells the user, instead of allowing every host`; `test/unit/settings/settings-schema.test.ts#names a kept allowlist and too-long ignored paths in the load notice` |
 | SET-15 | A data.json that allowed every change automatically loads as Ask, and a notice at start, once, says how to allow a tool on purpose. No other settings show this notice. | agreed 2026-12-11 | `test/unit/settings/global-approval-policy.test.ts#shows the notice once, only for a stored allow`, `test/e2e/specs/settings-migration.e2e.ts#asks again after a stored global allow, and says once how to allow a tool on purpose` |
+| SET-16 | Experimental features are off by default and have their own section in the Agent tab. Turning one on shows its tool rows at once. Without a worker, the toggle is off with the reason. | agreed 2026-12-21 | `test/e2e/specs/settings-ui.e2e.ts#turns on an experiment in the Experimental section, and its tool row shows at once (#597)`, `test/ui/settings-experimental.test.ts#an experiment that cannot run here has a disabled toggle and says why, and keeps the stored value` |
 
 ## Sub-features
 
@@ -37,6 +38,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Advanced: web access, agent plugins, MCP, observability. The subagents
   section was removed with its fixed limit.
 - The plugin stores secrets in Obsidian secret storage, not in `data.json`.
+- Agent: an Experimental section with one toggle per experiment (ADR 0018);
+  an experiment that cannot run on the device shows a disabled toggle.
 
 ## How to get to it (user view)
 
@@ -111,6 +114,7 @@ await closeAgenticChatSettings();
 | Models: Context window (tokens) | `src/settings-tab-models.ts#name: "Context window (tokens)"` | no committed check | `NONE` |
 | Ignored files: Ignored paths | `src/settings-tab-ignored-files.ts#name: "Ignored paths"` | `test/e2e/specs/settings-ui.e2e.ts#persists plugin folder (Advanced) and ignored globs (Agent)` | `covered` |
 | Retired settings keys drop on load (sampling, timeout, retries, prompt, thresholds, web limits, mode) | `src/settings-schema.ts#RETIRED_SETTINGS` | `test/acceptance/upgrade-fixtures.test.ts#loads data.json without losing a secret or a retired-setting notice` (unit only) | `partial` |
+| Experimental section toggles an experiment | `src/settings-tab-agent.ts#experimentalDefinitions` | `test/e2e/specs/settings-ui.e2e.ts#turns on an experiment in the Experimental section, and its tool row shows at once (#597)` | `covered` |
 
 ## Gotchas
 

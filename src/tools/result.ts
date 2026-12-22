@@ -29,3 +29,22 @@ export function untrustedToolResult<TDetails = Record<string, unknown>>(
     details,
   };
 }
+
+/**
+ * Structured output for a script (`run_script`), next to the normal result. A
+ * symbol key: JSON and structured clone skip it, so the model, the session
+ * file, and the audit never see it, and a discrete call stays as it was.
+ */
+export const SCRIPT_DATA: unique symbol = Symbol("agentic-chat.scriptData");
+
+export function withScriptData<T extends object>(result: T, data: Record<string, unknown>): T {
+  (result as Record<symbol, unknown>)[SCRIPT_DATA] = data;
+  return result;
+}
+
+/** The structured output a tool gave for scripts, if any. */
+export function scriptDataOf(result: unknown): Record<string, unknown> | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const data = (result as Record<symbol, unknown>)[SCRIPT_DATA];
+  return data && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
+}

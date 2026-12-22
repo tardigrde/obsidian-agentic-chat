@@ -7,6 +7,7 @@ import type { SettingsTabHost } from "../../../src/settings-tab-host";
 import { DEFAULT_SETTINGS } from "../../../src/settings-schema";
 import { SETTINGS_TABS } from "../../../src/settings-tabs";
 import { TOOL_CATALOG } from "../../../src/tools/tool-catalog";
+import { EXPERIMENTS } from "../../../src/experiments";
 
 function makeHarness(mutate?: (settings: typeof DEFAULT_SETTINGS) => void) {
   const settings = structuredClone(DEFAULT_SETTINGS);
@@ -125,8 +126,10 @@ describe("declarative settings definitions", () => {
       id: page.id,
       sections: groups(page).map((group) => group.id),
     }));
+    // The Experimental section shows only when the build has an experiment (ADR 0018).
+    const shown = (section: string): boolean => section !== "experimental" || EXPERIMENTS.length > 0;
     expect(actual).toEqual(
-      SETTINGS_TABS.map((definition) => ({ id: definition.id, sections: [...definition.sections] })),
+      SETTINGS_TABS.map((definition) => ({ id: definition.id, sections: definition.sections.filter(shown) })),
     );
   });
 
@@ -150,10 +153,11 @@ describe("declarative settings definitions", () => {
     );
     expect(names("approval")).not.toContain("Before mutating tools");
     // One row for every tool in the one catalog, so no built-in tool is missing
-    // an approval override.
+    // an approval override. An experimental tool has a row only while its experiment is on.
     expect(names("approval")).toEqual(
-      expect.arrayContaining(TOOL_CATALOG.map((entry) => entry.label)),
+      expect.arrayContaining(TOOL_CATALOG.filter((entry) => !entry.experiment).map((entry) => entry.label)),
     );
+    expect(names("approval")).not.toContain("Run script");
     expect(names("mcp")).toEqual(
       expect.arrayContaining(["Enable MCP", "HTTP proxy", "No proxy", "Add MCP server"]),
     );
@@ -168,8 +172,9 @@ describe("declarative settings definitions", () => {
 
   it("keys every per-tool approval row by a real catalog tool and shows its real default", () => {
     const catalogNames = new Set(TOOL_CATALOG.map((entry) => entry.name));
-    const rows = perToolApprovalRows();
+    const rows = perToolApprovalRows({ experiments: {} }, () => true);
     expect(rows.map((row) => row.toolName)).toEqual(TOOL_CATALOG.map((entry) => entry.name));
+    expect(perToolApprovalRows().map((row) => row.toolName)).toEqual(TOOL_CATALOG.filter((entry) => !entry.experiment).map((entry) => entry.name));
     for (const row of rows) {
       expect(catalogNames.has(row.toolName), row.toolName).toBe(true);
       const entry = TOOL_CATALOG.find((candidate) => candidate.name === row.toolName);

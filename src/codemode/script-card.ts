@@ -1,0 +1,69 @@
+import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
+import { SCRIPT_VAULT_TOOLS } from "./scriptable-tools";
+
+/** What the pre-run card shows for a script: one row per declared tool. */
+
+export interface ScriptToolRow {
+  name: string;
+  label: string;
+  note: string;
+  /** The tool may change things outside the vault. */
+  warn: boolean;
+  /** Why the card does not ask for it: settings or a chat grant allow it already. */
+  allowedBy?: "settings" | "chat";
+}
+
+export interface ScriptApprovalPreview {
+  summary: string;
+  source: string;
+  tools: ScriptToolRow[];
+  /** The `run_script` row asks too, so "Allow in this chat" also covers the script tool itself. */
+  asksItself?: boolean;
+}
+
+export interface ScriptToolFacts {
+  name: string;
+  label: string;
+  allowedBy?: "settings" | "chat";
+  /** For `web_search`: the configured search provider. */
+  webProvider?: string;
+  /** For an MCP tool. The read-only mark is the server's claim; it never changes a decision. */
+  mcp?: { serverName: string; readOnlyHint: boolean };
+}
+
+/** The tools that carry data off the device: what a script puts in their arguments leaves the vault. */
+function sendsOut(name: string): boolean {
+  return name === "web_search" || name === "fetch_url" || name.startsWith(MCP_TOOL_PREFIX);
+}
+
+/** A script joins its tools without a card in between, so the card says when notes and a way out meet in one run. */
+export function sendsNotesLine(tools: readonly ScriptToolRow[]): string | null {
+  const out = tools.filter((tool) => sendsOut(tool.name));
+  if (out.length === 0 || !tools.some((tool) => SCRIPT_VAULT_TOOLS.has(tool.name))) return null;
+  return `It can send text from your notes out through: ${out.map((tool) => tool.label).join(", ")}.`;
+}
+
+export function scriptToolRow(facts: ScriptToolFacts): ScriptToolRow {
+  const { note, warn } = riskNote(facts);
+  return { name: facts.name, label: facts.label, note, warn, ...(facts.allowedBy ? { allowedBy: facts.allowedBy } : {}) };
+}
+
+export function allowedNote(allowedBy: "settings" | "chat"): string {
+  return allowedBy === "settings" ? "Allowed by your settings or YOLO mode." : "Allowed in this chat.";
+}
+
+export function scriptCardLine(toolCount: number): string {
+  return `This script wants to use ${toolCount} ${toolCount === 1 ? "tool" : "tools"}. It cannot change your vault.`;
+}
+
+function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {
+  if (facts.mcp) {
+    return facts.mcp.readOnlyHint
+      ? { note: `${facts.mcp.serverName}: server says read-only (not verified).`, warn: false }
+      : { note: `${facts.mcp.serverName}: may change anything its server can reach.`, warn: true };
+  }
+  if (SCRIPT_VAULT_TOOLS.has(facts.name)) return { note: "Reads your vault (private notes stay hidden).", warn: false };
+  if (facts.name === "web_search") return { note: `Sends search queries to ${facts.webProvider ?? "the search provider"}.`, warn: false };
+  if (facts.name === "fetch_url") return { note: "Downloads web pages.", warn: false };
+  return { note: "Reads only.", warn: false };
+}

@@ -50,6 +50,7 @@
     "approval.perMcpTool",
     "approval.perTool",
     "compaction.enabled",
+    "experiments",
     "ignoredGlobs",
     "mcp.enabled",
     "mcp.noProxy",

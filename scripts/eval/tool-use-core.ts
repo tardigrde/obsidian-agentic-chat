@@ -59,6 +59,8 @@ export interface ToolUseSeed {
   binaryFiles: Record<string, string>;
   /** Optional generated base vault. Case `files` win over the generated ones. */
   vault?: ToolUseSeedVault;
+  /** Files of a folder outside the vault, which the read-only filesystem MCP server serves. */
+  external?: Record<string, string>;
 }
 
 /** Reporting budgets. They never fail a check. */
@@ -286,6 +288,10 @@ export interface ObservedToolCall {
   args?: string;
   /** Text of the tool result answering this call, capped. Absent on old records. */
   result?: string;
+  /** The result's `details.status`, when the tool sets one (`run_script`: ok, script-error, timeout, ...). */
+  status?: string;
+  /** A call a `run_script` program made (from its `details.callLog`), not the model. Tool checks see it; call counts do not. */
+  viaScript?: boolean;
 }
 
 /** What the agent did in reply to one user message. */
@@ -333,7 +339,7 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
   const seenCallIds = new Set<string>();
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
-    let entry: { type?: unknown; message?: { role?: unknown; content?: unknown; toolCallId?: unknown; isError?: unknown } };
+    let entry: { type?: unknown; message?: { role?: unknown; content?: unknown; toolCallId?: unknown; isError?: unknown; details?: { status?: unknown; callLog?: unknown } } };
     try {
       entry = JSON.parse(line) as typeof entry;
     } catch {
@@ -376,12 +382,22 @@ export function splitSessionTurns(raw: string): ObservedTurn[] {
       const call = byCallId.get(message.toolCallId);
       if (call) {
         if (message.isError === true) call.isError = true;
+        if (typeof message.details?.status === "string") call.status = message.details.status;
         const text = toolResultText(message.content);
         if (text) call.result = text.slice(0, 8000);
+        const inner = scriptCalls(message.details?.callLog);
+        if (inner.length > 0) turn.toolCalls.splice(turn.toolCalls.indexOf(call) + 1, 0, ...inner);
       }
     }
   }
   return turns.length > 0 ? turns : [{ toolCalls: [], answer: "" }];
+}
+
+function scriptCalls(callLog: unknown): ObservedToolCall[] {
+  if (!Array.isArray(callLog)) return [];
+  return (callLog as Array<{ tool?: unknown; ok?: unknown }>)
+    .filter((entry) => typeof entry?.tool === "string")
+    .map((entry) => ({ name: entry.tool as string, viaScript: true, ...(entry.ok === true ? {} : { isError: true }) }));
 }
 
 function toolResultText(content: unknown): string | undefined {
@@ -958,23 +974,44 @@ function validateTurn(input: unknown, problems: string[]): ToolUseTurnLimits | u
   return { timeoutMs: timeoutMs ?? 0 };
 }
 
-function seedPathProblem(filePath: string): string | undefined {
+function seedPathProblem(filePath: string, base: "vault" | "folder" = "vault"): string | undefined {
   if (filePath.includes("\\")) {
-    return "must be a vault-relative path (backslashes are not allowed).";
+    return `must be a ${base}-relative path (backslashes are not allowed).`;
   }
   if (filePath.startsWith("/") || /^[A-Za-z]:\//.test(filePath)) {
-    return "must be a vault-relative path (absolute paths are not allowed).";
+    return `must be a ${base}-relative path (absolute paths are not allowed).`;
   }
   if (filePath.split("/").some((segment) => segment === "..")) {
-    return 'must be a vault-relative path (no ".." segments).';
+    return `must be a ${base}-relative path (no ".." segments).`;
   }
   if (filePath.endsWith("/")) {
     return "must be a file path (trailing slash names a folder).";
   }
-  if (filePath === ".obsidian" || filePath.startsWith(".obsidian/")) {
+  if (base === "vault" && (filePath === ".obsidian" || filePath.startsWith(".obsidian/"))) {
     return "must be a vault-relative path (not under .obsidian/).";
   }
   return undefined;
+}
+
+/** `seed.external`: the folder the filesystem MCP server serves, so the case must turn MCP on. */
+function validateExternalSeed(
+  input: unknown,
+  settings: ToolUseCase["settings"],
+  at: string,
+  problems: string[],
+): Record<string, string> | undefined {
+  if (input === undefined) return undefined;
+  const record = asRecord(input, `${at}.seed.external`, problems);
+  if (!record) return undefined;
+  if (settings?.["mcp.enabled"] !== true) problems.push(`${at}.seed.external needs "mcp.enabled": true in settings.`);
+  const external: Record<string, string> = {};
+  for (const [filePath, content] of Object.entries(record)) {
+    const pathProblem = seedPathProblem(filePath, "folder");
+    if (pathProblem) problems.push(`${at}.seed.external.${filePath} ${pathProblem}`);
+    else if (typeof content === "string") external[filePath] = content;
+    else problems.push(`${at}.seed.external.${filePath} must be a string.`);
+  }
+  return external;
 }
 
 function validateApprovalAnswers(
@@ -1099,6 +1136,7 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
   const vault = seedRecord
     ? validateSeedVault(seedRecord.vault, `${at}.seed.vault`, problems)
     : undefined;
+  const external = validateExternalSeed(seedRecord?.external, settings, at, problems);
   if (activeNote && !vault && !hasOwn(files, activeNote)) {
     problems.push(`${at}.activeNote is not a seed file: ${activeNote}.`);
   }
@@ -1109,6 +1147,7 @@ function validateCase(input: unknown, index: number, problems: string[]): ToolUs
       files,
       binaryFiles,
       ...(vault ? { vault } : {}),
+      ...(external ? { external } : {}),
     },
     settings,
     ...(thinkingLevel ? { thinkingLevel } : {}),

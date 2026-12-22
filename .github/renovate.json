@@ -44,6 +44,11 @@
       "separateMultipleMajor": false
     },
     {
+      "description": "psychoscript runs the scripts of the codemode experiment (#597). It is 0.x with frequent breaking minors: every bump is its own PR, never automerged, and must pass the codemode unit tests, the worker e2e spec, and the eval canary before merge.",
+      "matchPackageNames": ["psychoscript"],
+      "automerge": false
+    },
+    {
       "description": "pi-agent-core nests its own pi-ai copy; a lone bump splits the AssistantMessageEventStream class (#154/#156)",
       "groupName": "earendil-works",
       "matchPackageNames": ["@earendil-works/**"],

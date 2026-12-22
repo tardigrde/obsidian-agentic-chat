@@ -40,6 +40,7 @@ These load on every turn:
 | `web_search` / `fetch_url` / `download_file` | Opt-in web tools; see [Web, MCP, and observability](../features/web-mcp-observability.md). |
 | `current_time` | Local date, time, weekday, and time zone; the system prompt has no date. Read-only. |
 | `search_tools` | Load deferred tools (below) by task or name. Read-only. |
+| `run_script` | Experimental, off by default. Runs a program that calls read-only tools and returns only its answer; one card per run. See [Scripts](../features/scripts.md). |
 
 ## Deferred tools
 

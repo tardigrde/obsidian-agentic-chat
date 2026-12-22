@@ -1,4 +1,5 @@
 import { deprecationsInUse } from "../../deprecations";
+import { experimentsOn } from "../../experiments-availability";
 import type { LoadedPlugin } from "../../plugins/loader";
 import { buildDoctorReport, doctorDiagnosticsSummary, type DoctorInput } from "../../agent/doctor-report";
 import { modelCatalogStatus } from "../../llm/pricing-cache";
@@ -40,6 +41,7 @@ export async function runDoctor(ctx: SlashContext): Promise<void> {
     builtinSkillNames: BUILTIN_SKILL_NAMES,
     deprecations: deprecationsInUse(),
     capabilities: ctx.service.getActiveModelCapabilities(),
+    experimentsOn: experimentsOn(ctx.plugin.settings).map((experiment) => experiment.label),
   };
   const report = buildDoctorReport(input);
   ctx.renderDoctorReport(report);

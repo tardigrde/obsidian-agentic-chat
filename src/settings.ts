@@ -14,7 +14,8 @@ import { packageFolder, type LoadedPlugin } from "./plugins/loader";
 import { normalizeWrite } from "./settings-engine";
 import { secretInputDef } from "./settings-definition-kit";
 import { McpSettingsSection } from "./settings-mcp-section";
-import { agentDefinitions, approvalDefinitions, notificationDefinitions } from "./settings-tab-agent";
+import { agentDefinitions, approvalDefinitions, experimentalDefinitions, notificationDefinitions } from "./settings-tab-agent";
+import { EXPERIMENTS } from "./experiments";
 import type { SettingsTabHost } from "./settings-tab-host";
 import { modelsDefinitions } from "./settings-tab-models";
 import { pluginDefinitions } from "./settings-tab-plugins";
@@ -42,6 +43,7 @@ const SECTION_HEADINGS: Record<SettingsSectionId, string> = {
   notifications: "Spend limits",
   plugins: "Agent plugins",
   "ignored-files": "Ignored files",
+  experimental: "Experimental",
 };
 
 export class AgenticChatSettingTab extends PluginSettingTab {
@@ -92,7 +94,10 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         type: "page",
         id: tab.id,
         name: tab.label,
-        items: tab.sections.map((section) => this.sectionDefinition(tab.id, section, settings)),
+        // The Experimental section shows only when this build has an experiment.
+        items: tab.sections
+          .filter((section) => section !== "experimental" || EXPERIMENTS.length > 0)
+          .map((section) => this.sectionDefinition(tab.id, section, settings)),
       };
       return page;
     });
@@ -195,6 +200,9 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         break;
       case "ignored-files":
         items.push(...ignoredFileDefinitions(settings, this.host));
+        break;
+      case "experimental":
+        items.push(...experimentalDefinitions(settings, this.host));
         break;
     }
     return {

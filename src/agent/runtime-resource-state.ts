@@ -24,6 +24,8 @@ import { LoadedToolSet, isDeferredToolName, partitionTools } from "./tool-loadin
 import { DEFAULT_MODE, type AgentMode } from "./modes";
 import { isToolDenied } from "./approval-policy";
 import { SKILL_TOOL_NAME } from "../tools/skill-tool";
+import type { ScriptGate } from "../codemode/run-script-tool";
+import { RUN_SCRIPT_TOOL_NAME } from "../codemode/scriptable-tools";
 
 export interface AgentRuntimeResourceStateOptions {
   app: App;
@@ -41,6 +43,8 @@ export interface AgentRuntimeResourceStateOptions {
   now?: () => Date;
   /** Safe or YOLO; with the approval settings it decides which tools are hidden. */
   getMode?: () => AgentMode;
+  /** The approval gate for script runs (the parent's tool-call controller). */
+  scriptGate?: () => ScriptGate;
 }
 
 /** What one turn sends: the system prompt and the tools, from one build. */
@@ -141,6 +145,7 @@ export class AgentRuntimeResourceState {
       // when search_tools loads a tool, or every load would break the prompt cache.
       build.all.filter((tool) => isDeferredToolName(tool.name)),
       build.denied,
+      build.all.some((tool) => tool.name === RUN_SCRIPT_TOOL_NAME),
     );
   }
 
@@ -191,6 +196,7 @@ export class AgentRuntimeResourceState {
       subagentTool,
       loadedTools: this.loadedTools,
       now: this.options.now,
+      scriptGate: this.options.scriptGate,
     });
   }
 

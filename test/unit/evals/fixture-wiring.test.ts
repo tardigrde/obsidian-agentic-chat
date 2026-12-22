@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -156,7 +156,7 @@ describe("fixture wiring in the tool-use runner", () => {
 });
 
 describe("per-shard MCP fixture", () => {
-  const planWithMcp = { cases: [{ settings: { "mcp.enabled": true } }] } as unknown as ToolUsePlan;
+  const planWithMcp = { cases: [{ settings: { "mcp.enabled": true }, seed: { files: {}, binaryFiles: {} } }] } as unknown as ToolUsePlan;
 
   it("passes a plan without MCP cases through unchanged", async () => {
     const plain = { cases: [] } as unknown as ToolUsePlan;
@@ -177,4 +177,13 @@ describe("per-shard MCP fixture", () => {
     expect(urls[0]).toBeTruthy();
     expect(new Set(urls).size).toBe(2);
   });
+
+  it("gives a shard with an external folder its own filesystem server, and removes the folder after it", async () => {
+    const planWithFiles = {
+      cases: [{ settings: { "mcp.enabled": true }, seed: { files: {}, binaryFiles: {}, external: { "a.log": "x" } } }],
+    } as unknown as ToolUsePlan;
+    const seen = await withShardMcpFixture(planWithFiles, async (plan) => plan.filesMcp);
+    expect(seen?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    expect(existsSync(seen?.root ?? "")).toBe(false);
+  }, 30_000);
 });

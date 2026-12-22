@@ -45,6 +45,7 @@ export default defineConfig({
           { text: "Agent workflows", link: "/features/agent-workflows" },
           { text: "Agent plugins", link: "/features/agent-plugins" },
           { text: "Web, MCP, and observability", link: "/features/web-mcp-observability" },
+          { text: "Scripts (experimental)", link: "/features/scripts" },
         ],
       },
       {

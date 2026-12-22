@@ -1,0 +1,344 @@
+import { $, $$, browser, expect } from "@wdio/globals";
+import { allowApproval, denyApproval, openChat, PENDING_APPROVAL, sendPrompt, submitComposer, waitForApproval, waitForIdle, waitForRestoredTabs, waitForTranscript } from "../support/chat";
+import { addServerInSettings, removeStubPackage } from "../support/mcp-scenario";
+import { startMcpStub, stopMcpStub } from "../support/mcp-stub";
+import type { Scenario } from "../support/scenario";
+import { expectUserSees } from "../support/visible";
+import { text, tool } from "../../support/fake-gateway";
+
+/** Scripts (the codemode experiment): one run in the real worker, one card at most, read-only. */
+
+const ON = { experiments: { codemode: true } };
+const NOTES = {
+  "Codemode/Projects/A.md": "---\ntags: [x]\n---\nAlpha",
+  "Codemode/Projects/B.md": "---\ntags: [x, y]\n---\nBeta",
+  "Codemode/Projects/C.md": "---\ntags: [y]\n---\nGamma",
+};
+const TAG_COUNT = `const list = await tools.vault_inspect({ action: "list", path: "Codemode/Projects" });
+const counts = {};
+for (const path of list.data.paths.filter((p) => p.endsWith(".md"))) {
+  const note = await tools.vault_inspect({ action: "properties", path });
+  for (const tag of [].concat(note.data.properties.tags ?? [])) counts[tag] = (counts[tag] ?? 0) + 1;
+}
+return "tags " + Object.keys(counts).sort().map((tag) => tag + "=" + counts[tag]).join(",");`;
+const tagScript = (id: string) => tool("run_script", { summary: "Count notes per tag", tools: ["vault_inspect"], source: TAG_COUNT }, { id });
+
+export const statsScript: Scenario = {
+  id: "CODE-stats-script",
+  claims: ["TURN-16"],
+  phone: true,
+  settings: ON,
+  vault: NOTES,
+  turns: [tagScript("call_c1"), text("Two notes per tag.")],
+  act: async () => {
+    await sendPrompt("count notes per tag in Codemode/Projects");
+    await waitForTranscript("Two notes per tag.", 30_000);
+    // The row names the script by its summary, and it ran without a card.
+    await $('[data-ac="activity-head"]').click();
+    await expectUserSees('[data-ac="step"] .agentic-chat-step-arg');
+    expect(await $('[data-ac="step"] .agentic-chat-step-arg').getText()).toBe("Count notes per tag");
+    expect(await $('[data-ac="approval"]').isExisting()).toBe(false);
+    // The open row lists the calls the script made: one list, three properties.
+    // Tap the row's name: on a phone, a tap on the summary also shows it in a bubble that covers the row for 4 s.
+    await $('[data-ac="step"] .agentic-chat-step-name').click();
+    await expectUserSees('[data-ac="step"] .agentic-chat-step-script-run');
+    expect(await $('[data-ac="step"] .agentic-chat-step-script-run').getText()).toContain("4 calls");
+    expect(await $$('[data-ac="step"] .agentic-chat-step-script-calls li').length).toBe(4);
+  },
+  expect: {
+    sees: ["Two notes per tag."],
+    vault: {},
+    session: { toolResults: { call_c1: { isError: false } }, contains: ["tags x=2,y=2"] },
+    wire: { requests: 2, toolsOffered: ["run_script"], bodyContains: [{ request: 1, text: "tags x=2,y=2" }] },
+  },
+};
+
+export const cardAllows: Scenario = {
+  id: "CODE-card-allow",
+  claims: ["APPR-15"],
+  phone: true,
+  settings: { ...ON, approval: { perTool: { vault_inspect: "ask" } } },
+  vault: NOTES,
+  turns: [tagScript("call_c2"), text("Counted after the card.")],
+  act: async () => {
+    await sendPrompt("count notes per tag");
+    await waitForApproval(30_000);
+    // One card for the whole run: its title is the summary, one row per declared tool.
+    await expectUserSees(`${PENDING_APPROVAL} .agentic-chat-approval-title`);
+    expect(await $(`${PENDING_APPROVAL} .agentic-chat-approval-title`).getText()).toBe("Count notes per tag");
+    expect(await $$(`${PENDING_APPROVAL} [data-ac="script-tool"]`).length).toBe(1);
+    await allowApproval();
+    await waitForTranscript("Counted after the card.", 30_000);
+    expect(await $$(PENDING_APPROVAL).length).toBe(0);
+  },
+  expect: {
+    sees: ["Counted after the card."],
+    vault: {},
+    session: { toolResults: { call_c2: { isError: false } } },
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "tags x=2,y=2" }] },
+  },
+};
+
+export const cardDenies: Scenario = {
+  id: "CODE-card-deny",
+  claims: ["APPR-15"],
+  settings: { ...ON, approval: { perTool: { vault_inspect: "ask" } } },
+  vault: NOTES,
+  turns: [tagScript("call_c3"), text("The script did not run.")],
+  act: async () => {
+    await sendPrompt("count notes per tag");
+    await waitForApproval(30_000);
+    await denyApproval();
+    await waitForTranscript("The script did not run.", 30_000);
+  },
+  expect: {
+    sees: ["The script did not run."],
+    vault: {},
+    session: { toolResults: { call_c3: { isError: true } }, absent: ["tags x=2"] },
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "The user declined this action." }], bodyAbsent: ["tags x=2"] },
+  },
+};
+
+export const undeclaredCall: Scenario = {
+  id: "CODE-undeclared-call",
+  claims: ["APPR-16"],
+  settings: ON,
+  vault: NOTES,
+  turns: [
+    tool("run_script", { summary: "Call a tool it did not declare", tools: ["read"], source: 'try { await tools.vault_inspect({ action: "list" }); return "ran"; } catch (error) { return error.message; }' }, { id: "call_c4" }),
+    text("The call was refused."),
+  ],
+  act: async () => {
+    await sendPrompt("try an undeclared call");
+    await waitForTranscript("The call was refused.", 30_000);
+  },
+  expect: {
+    sees: ["The call was refused."],
+    vault: {},
+    session: { toolResults: { call_c4: { isError: false } } },
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "NotDeclared: tools.vault_inspect is not in this script" }] },
+  },
+};
+
+const MARKER = "SCRIPT-PRIVATE-4417";
+
+export const privateNoteBlocked: Scenario = {
+  id: "CODE-private-blocked",
+  claims: ["APPR-16"],
+  settings: ON,
+  vault: { "Codemode/Private/Secret.md": `The code is ${MARKER}.` },
+  ignoredGlobs: "Codemode/Private/*",
+  turns: [
+    tool("run_script", { summary: "Read a private note", tools: ["read"], source: 'try { return (await tools.read({ path: "Codemode/Private/Secret.md" })).text; } catch (error) { return error.message.split(":")[0]; }' }, { id: "call_c5" }),
+    text("That note is private."),
+  ],
+  act: async () => {
+    await sendPrompt("read the secret with a script");
+    await waitForTranscript("That note is private.", 30_000);
+  },
+  expect: {
+    sees: ["That note is private."],
+    notSees: [MARKER],
+    vault: {},
+    session: { absent: [MARKER] },
+    wire: { requests: 2, bodyContains: [{ request: 1, text: "PrivatePath" }], bodyAbsent: [MARKER] },
+  },
+};
+
+export const stopFrozenScript: Scenario = {
+  id: "CODE-stop-frozen",
+  claims: ["TURN-16"],
+  phone: true,
+  settings: ON,
+  vault: {},
+  turns: [tool("run_script", { summary: "Freeze in a regular expression", tools: ["read"], source: 'return /(a+)+$/.test("a".repeat(34) + "b");' }, { id: "call_c6" }), text("never sent")],
+  act: async () => {
+    await sendPrompt("run the slow script");
+    await $('[data-ac="step"][data-ac-state="running"]').waitForExist({ timeout: 30_000 });
+    // The program runs in the worker: the composer still takes typing (I-6).
+    const input = await $('[data-ac="composer-input"]');
+    await input.setValue("still typing");
+    expect(await input.getValue()).toBe("still typing");
+    await browser.execute(() => {
+      const textarea = document.querySelector<HTMLTextAreaElement>('[data-ac="composer-input"]');
+      if (textarea) {
+        textarea.value = "";
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    const stop = $('[data-ac="stop"]');
+    await stop.waitForClickable({ timeout: 5_000, timeoutMsg: "Stop never came back after the composer was cleared" });
+    await stop.click();
+    await waitForIdle(10_000);
+    expect(await $('[data-ac="step"]').getAttribute("data-ac-state")).not.toBe("running");
+  },
+  expect: {
+    notSees: ["never sent"],
+    vault: {},
+    wire: { requests: 1 },
+  },
+};
+
+export const experimentOff: Scenario = {
+  id: "CODE-experiment-off",
+  claims: [],
+  vault: {},
+  turns: [text("No scripts here.")],
+  act: async () => {
+    await sendPrompt("hello");
+    await waitForTranscript("No scripts here.", 30_000);
+  },
+  expect: {
+    sees: ["No scripts here."],
+    vault: {},
+    wire: { requests: 1, toolsAbsent: ["run_script"], bodyAbsent: ["run_script"] },
+  },
+};
+
+/** The first script row of the chat, opened: how many calls it lists. */
+async function openedScriptCalls(): Promise<number> {
+  await $('[data-ac="activity-head"]').click();
+  await $('[data-ac="step"] .agentic-chat-step-name').click();
+  await expectUserSees('[data-ac="step"] .agentic-chat-step-script-run');
+  return await $$('[data-ac="step"] .agentic-chat-step-script-calls li').length;
+}
+
+export const offAfterARun: Scenario = {
+  id: "CODE-off-mid-chat",
+  claims: ["TURN-16"],
+  settings: ON,
+  vault: NOTES,
+  turns: [tagScript("call_c13"), text("Two notes per tag."), text("No script this time."), text("SUMMARY-OF-THE-CHAT"), text("Still a normal chat.")],
+  act: async () => {
+    await sendPrompt("count notes per tag in Codemode/Projects");
+    await waitForTranscript("Two notes per tag.", 30_000);
+    await browser.executeObsidian(async ({ app }) => {
+      const plugin = (app as unknown as { plugins: { plugins: Record<string, { settings: { experiments: Record<string, boolean> }; saveSettings(): Promise<void> }> } }).plugins.plugins["agentic-chat"];
+      plugin.settings.experiments.codemode = false;
+      await plugin.saveSettings();
+    });
+    await sendPrompt("and now without");
+    await waitForTranscript("No script this time.", 30_000);
+    await submitComposer("/compact");
+    await waitForTranscript("Compacted.", 30_000);
+    await browser.executeObsidian(async ({ app }) => {
+      const plugins = (app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
+      await plugins.disablePlugin("agentic-chat");
+      await plugins.enablePlugin("agentic-chat");
+    });
+    await openChat();
+    await waitForTranscript("No script this time.", 30_000);
+    await waitForRestoredTabs();
+    // The old run keeps its record after the switch, the compaction, and the reload.
+    expect(await openedScriptCalls()).toBe(4);
+    await sendPrompt("one more question");
+    await waitForTranscript("Still a normal chat.", 30_000);
+  },
+  expect: {
+    sees: ["Two notes per tag.", "Still a normal chat."],
+    vault: {},
+    session: { toolResults: { call_c13: { isError: false } } },
+    wire: {
+      requests: 5,
+      custom: (requests) =>
+        requests.flatMap(({ body }, index) => {
+          const names = ((body?.tools as Array<{ function?: { name?: string } }> | undefined) ?? []).map((entry) => entry.function?.name);
+          if (index < 2) return names.includes("run_script") ? [] : [`wire: request ${index} does not offer run_script while the experiment is on`];
+          return names.includes("run_script") ? [`wire: request ${index} still offers run_script after the experiment was turned off`] : [];
+        }),
+    },
+  },
+};
+
+/** The stub server added in Settings as "e2e-mcp" (the MCP scenario package): its echo tool has this stable local name. */
+const ECHO = "mcp__plugin_e2e_mcp_e2e_27f2ba99c3ba__echo";
+
+export const mcpToolInScript: Scenario = {
+  id: "CODE-mcp-script",
+  claims: ["APPR-15"],
+  settings: { ...ON, mcp: { enabled: true } },
+  vault: {},
+  // MCP tools are deferred: the model loads echo first, then declares it in the script.
+  turns: [
+    tool("search_tools", { query: "echo" }, { id: "call_c8" }),
+    tool("run_script", { summary: "Echo through the MCP server", tools: [ECHO], source: `const r = await tools.${ECHO}({ text: "from a script" });\nreturn "said " + r.text;` }, { id: "call_c9" }),
+    text("The server echoed."),
+  ],
+  act: async () => {
+    const stub = await startMcpStub();
+    try {
+      await addServerInSettings(stub.url);
+      await sendPrompt("echo through the server in a script");
+      await waitForApproval(30_000);
+      // An MCP tool asks: the card names its server and warns that it may change what the server can reach.
+      await expectUserSees(`${PENDING_APPROVAL} [data-ac="script-tool"]`);
+      expect(await $(`${PENDING_APPROVAL} [data-ac="script-tool"]`).getText()).toContain("may change anything its server can reach");
+      await allowApproval();
+      await waitForTranscript("The server echoed.", 30_000);
+    } finally {
+      await removeStubPackage();
+      await stopMcpStub(stub.server);
+    }
+  },
+  expect: {
+    sees: ["The server echoed."],
+    vault: {},
+    session: { toolResults: { call_c9: { isError: false } }, contains: ["said echo: from a script"] },
+    wire: { requests: 3, bodyContains: [{ request: 2, text: "said echo: from a script" }] },
+  },
+};
+
+export const yoloMcpScript: Scenario = {
+  id: "CODE-yolo-mcp-script",
+  claims: ["APPR-15"],
+  mode: "yolo",
+  settings: { ...ON, mcp: { enabled: true } },
+  vault: {},
+  turns: [
+    tool("search_tools", { query: "echo" }, { id: "call_c10" }),
+    tool("run_script", { summary: "Echo through the MCP server", tools: [ECHO], source: `const r = await tools.${ECHO}({ text: "in YOLO" });\nreturn "said " + r.text;` }, { id: "call_c11" }),
+    text("Echoed without a card."),
+  ],
+  act: async () => {
+    const stub = await startMcpStub();
+    try {
+      await addServerInSettings(stub.url);
+      await sendPrompt("echo through the server in a script");
+      // In Safe mode this script asks (CODE-mcp-script); YOLO lifts the server's ask.
+      await waitForTranscript("Echoed without a card.", 30_000);
+      expect(await $(PENDING_APPROVAL).isExisting()).toBe(false);
+    } finally {
+      await removeStubPackage();
+      await stopMcpStub(stub.server);
+    }
+  },
+  expect: {
+    sees: ["Echoed without a card."],
+    vault: {},
+    session: { toolResults: { call_c11: { isError: false } }, contains: ["said echo: in YOLO"] },
+    wire: { requests: 3, bodyContains: [{ request: 2, text: "said echo: in YOLO" }] },
+  },
+};
+
+export const yoloAskRow: Scenario = {
+  id: "CODE-yolo-ask-row",
+  claims: ["APPR-15"],
+  mode: "yolo",
+  settings: { ...ON, approval: { perTool: { vault_inspect: "ask" } } },
+  vault: NOTES,
+  turns: [tagScript("call_c12"), text("Not counted.")],
+  act: async () => {
+    await sendPrompt("count notes per tag");
+    // A per-tool Ask wins over YOLO: the one script card shows, and Deny stops the run.
+    await waitForApproval(30_000);
+    expect(await $(`${PENDING_APPROVAL} .agentic-chat-approval-title`).getText()).toBe("Count notes per tag");
+    await denyApproval();
+    await waitForTranscript("Not counted.", 30_000);
+  },
+  expect: {
+    sees: ["Not counted."],
+    vault: {},
+    session: { toolResults: { call_c12: { isError: true } }, absent: ["tags x=2"] },
+    wire: { requests: 2, bodyAbsent: ["tags x=2"] },
+  },
+};

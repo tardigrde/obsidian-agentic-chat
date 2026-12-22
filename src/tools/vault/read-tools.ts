@@ -28,6 +28,7 @@ import {
 } from "../vault-tool-definitions";
 import { inspectLocalGraph, inspectProperties } from "./graph-tools";
 import { searchVault } from "./search-tools";
+import { withScriptData } from "../result";
 import {
   normalizeVisibleVaultPath,
   textResult,
@@ -195,13 +196,7 @@ export function createReadTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMe
       // a later indexed read cannot be poisoned by this fallback slice.
       const slice = sliceTextByLines(content, window);
       memo?.mark(readKey);
-      return untrustedTextResult(formatTextSlice(path, slice), {
-        path,
-        startLine: slice.startLine,
-        endLine: slice.endLine,
-        totalLines: slice.totalLines,
-        truncated: slice.truncated,
-      }, "read");
+      return sliceResult(path, slice);
     },
   };
 }
@@ -225,13 +220,13 @@ function finishRead(
     mtime,
     slice.startLine === 1 && slice.endLine === slice.totalLines && !slice.truncated,
   );
-  return untrustedTextResult(formatTextSlice(path, slice), {
-    path,
-    startLine: slice.startLine,
-    endLine: slice.endLine,
-    totalLines: slice.totalLines,
-    truncated: slice.truncated,
-  }, "read");
+  return sliceResult(path, slice);
+}
+
+/** A read slice; a script also gets the raw lines, without the header line. */
+function sliceResult(path: string, slice: ReturnType<typeof sliceTextByLines>): AgentToolResult<Record<string, unknown>> {
+  const position = { startLine: slice.startLine, endLine: slice.endLine, totalLines: slice.totalLines, truncated: slice.truncated };
+  return withScriptData(untrustedTextResult(formatTextSlice(path, slice), { path, ...position }, "read"), { path, content: slice.text, ...position });
 }
 
 /**
@@ -239,10 +234,18 @@ function finishRead(
  * folder whose children are all private must not read "(empty folder)", or
  * the model reports "confirmed empty".
  */
-function listingResult(rows: string[], hidden: number, path: string): ToolResult {
+function listingResult(entries: ReadonlyArray<{ kind: "file" | "folder"; path: string }>, hidden: number, path: string): ToolResult {
+  const rows = entries.map((entry) => `${entry.kind}\t${entry.path}`);
   const note = hidden > 0 ? `${hidden} private ${hidden === 1 ? "item" : "items"} hidden (Ignored paths setting or built-in protection).` : "";
   const body = rows.length === 0 ? (note ? note : "(empty folder)") : truncateToolOutput(note ? `${rows.join("\n")}\n${note}` : rows.join("\n"));
-  return textResult(body, { path, count: rows.length, ...(hidden > 0 ? { hidden } : {}) });
+  const hiddenCount = hidden > 0 ? { hidden } : {};
+  // The text is cut at a size limit; a script gets every visible path.
+  return withScriptData(textResult(body, { path, count: rows.length, ...hiddenCount }), {
+    path,
+    ...hiddenCount,
+    paths: entries.map((entry) => entry.path),
+    folders: entries.filter((entry) => entry.kind === "folder").map((entry) => entry.path),
+  });
 }
 
 /** List a vault folder (`vault_inspect` action `list`). Ignored children stay hidden. */
@@ -255,11 +258,11 @@ export async function listFolder(app: App, isIgnored: IgnoreMatcher, folder: str
   }
   if (entry instanceof TFolder) {
     const visible = entry.children.filter((child) => !isIgnored(child.path));
-    const rows = visible
+    const entries = visible
       .slice()
       .sort((left, right) => left.path.localeCompare(right.path))
-      .map((child) => `${child instanceof TFolder ? "folder" : "file"}\t${child.path}`);
-    return listingResult(rows, entry.children.length - visible.length, path);
+      .map((child) => ({ kind: child instanceof TFolder ? ("folder" as const) : ("file" as const), path: child.path }));
+    return listingResult(entries, entry.children.length - visible.length, path);
   }
   // Stale tree: dot-folders (e.g. .agentic-plugins) created outside the
   // session are on disk but missing from the vault index — fall back to
@@ -270,14 +273,13 @@ export async function listFolder(app: App, isIgnored: IgnoreMatcher, folder: str
     // Sort by path like the tree branch (which sorts child.path), not by
     // rendered row — "file\t" sorts before "folder\t" and would regroup.
     const all = [
-      ...(listing?.folders ?? []).map((entry) => ({ kind: "folder", path: trimSlashes(entry) })),
-      ...(listing?.files ?? []).map((entry) => ({ kind: "file", path: trimSlashes(entry) })),
+      ...(listing?.folders ?? []).map((entry) => ({ kind: "folder" as const, path: trimSlashes(entry) })),
+      ...(listing?.files ?? []).map((entry) => ({ kind: "file" as const, path: trimSlashes(entry) })),
     ].filter((entry) => entry.path);
     const entries = all
       .filter((entry) => !isIgnored(entry.path))
       .sort((left, right) => left.path.localeCompare(right.path));
-    const rows = entries.map((entry) => `${entry.kind}\t${entry.path}`);
-    return listingResult(rows, all.length - entries.length, path);
+    return listingResult(entries, all.length - entries.length, path);
   } catch {
     throw new Error(folderNotFoundMessage(app, path, isIgnored));
   }
@@ -310,8 +312,8 @@ async function inspectActiveNote(
   // When content is included, file body is untrusted vault data
   const useUntrusted = !!params.includeContent;
   return useUntrusted
-    ? untrustedTextResult(lines.join("\n"), { path: file.path, hasSelection: selection.length > 0 }, "vault_inspect")
-    : textResult(lines.join("\n"), { path: file.path, hasSelection: selection.length > 0 });
+    ? withScriptData(untrustedTextResult(lines.join("\n"), { path: file.path, hasSelection: selection.length > 0 }, "vault_inspect"), { path: file.path, paths: [file.path] })
+    : withScriptData(textResult(lines.join("\n"), { path: file.path, hasSelection: selection.length > 0 }), { path: file.path, paths: [file.path] });
 }
 
 /**

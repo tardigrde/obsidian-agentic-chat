@@ -1,0 +1,78 @@
+import { getCurrentSystemPrompt, getCurrentTools, type Context, type Tool } from "@earendil-works/pi-ai";
+import { describe, expect, it, vi } from "vitest";
+import { replayTextTurn } from "../../../src/agent/replay-stream";
+import { TOOL_SCHEMA_CHARS_PER_TOKEN } from "../../../src/agent/tool-schema-tokens";
+import { RUN_SCRIPT_DESCRIPTION, SCRIPTS_PROMPT_SECTION } from "../../../src/codemode/prompt";
+import { VaultInspectParameters } from "../../../src/tools/vault-tool-definitions";
+import { runAgentReplay } from "../../helpers/agent-replay";
+
+/**
+ * The codemode experiment and the default request (PLAN 6.2, I-9). Node has no
+ * Web Worker, so the device check is replaced; `device.available` says what it answers.
+ */
+const device = vi.hoisted(() => ({ available: true }));
+vi.mock("../../../src/codemode/availability", () => ({
+  codemodeAvailability: () => (device.available ? { available: true } : { available: false, reason: "no worker." }),
+  missingEngineGlobals: () => [],
+}));
+
+const MAX_SECTION_TOKENS = 120;
+const MAX_DESCRIPTION_TOKENS = 400;
+
+async function firstRequest(experiments: Record<string, boolean>): Promise<{ systemPrompt: string; tools: Tool[] }> {
+  let first: Context | undefined;
+  await runAgentReplay({
+    prompt: "How many notes per tag are in Projects?",
+    settings: { experiments },
+    onRequest: (context) => {
+      first ??= context as Context;
+    },
+    turns: [replayTextTurn("ok")],
+  });
+  if (!first) throw new Error("the agent sent no request");
+  return { systemPrompt: getCurrentSystemPrompt(first.messages), tools: getCurrentTools(first.messages) };
+}
+
+const tokens = (text: string): number => Math.ceil(text.length / TOOL_SCHEMA_CHARS_PER_TOKEN);
+
+describe("the codemode experiment in the request", () => {
+  it("sends the same prompt and tools as the default when it is off, or on but unavailable", async () => {
+    device.available = true;
+    const off = await firstRequest({});
+    device.available = false;
+    const unavailable = await firstRequest({ codemode: true });
+    device.available = true;
+
+    expect(off.tools.map((tool) => tool.name)).not.toContain("run_script");
+    expect(off.systemPrompt).not.toContain("run_script");
+    expect(JSON.stringify(unavailable)).toBe(JSON.stringify(off));
+  });
+
+  it("adds only the tool and the prompt section when it is on", async () => {
+    device.available = true;
+    const off = await firstRequest({});
+    const on = await firstRequest({ codemode: true });
+
+    expect(on.tools.find((tool) => tool.name === "run_script")?.description).toBe(RUN_SCRIPT_DESCRIPTION);
+    expect(JSON.stringify(on.tools.filter((tool) => tool.name !== "run_script"))).toBe(JSON.stringify(off.tools));
+    expect(on.systemPrompt).toContain(SCRIPTS_PROMPT_SECTION);
+    expect(on.systemPrompt.replace(`\n\n${SCRIPTS_PROMPT_SECTION}`, "")).toBe(off.systemPrompt);
+  });
+
+  it("keeps both texts inside their budgets", () => {
+    expect(tokens(SCRIPTS_PROMPT_SECTION)).toBeLessThanOrEqual(MAX_SECTION_TOKENS);
+    expect(tokens(RUN_SCRIPT_DESCRIPTION)).toBeLessThanOrEqual(MAX_DESCRIPTION_TOKENS);
+  });
+
+  it("writes the example with the real vault_inspect arguments", () => {
+    const actions = ((VaultInspectParameters.properties.action as { description?: string }).description ?? "").split("|");
+    const keys = new Set(Object.keys(VaultInspectParameters.properties));
+    const calls = [...RUN_SCRIPT_DESCRIPTION.matchAll(/tools\.vault_inspect\(\{([^}]*)\}\)/g)].map((match) => match[1] ?? "");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) {
+      const action = /action: "([a-z_]+)"/.exec(call)?.[1];
+      expect(actions, call).toContain(action);
+      for (const key of call.split(",").map((part) => part.trim().split(":")[0]?.trim() ?? "")) expect(keys, call).toContain(key);
+    }
+  });
+});

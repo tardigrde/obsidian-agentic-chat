@@ -10,6 +10,7 @@ import {
 } from "../../../src/agent/approval";
 import { resolveNamedToolPolicy } from "../../../src/agent/approval-policy";
 import { AgentToolCallController } from "../../../src/agent/tool-call-controller";
+import { HostCalls } from "../../../src/codemode/host-calls";
 import { createMcpTools, mcpToolPolicyFacts } from "../../../src/mcp/tools";
 import { mcpKnownToolLocalName, mcpLegacyApprovalForTool, mcpToolApprovalDescription } from "../../../src/settings-mcp-state";
 import { createMcpServerSettings, createMcpServerState } from "../../../src/mcp/settings";
@@ -357,6 +358,7 @@ describe("the server -> remote tool map", () => {
     };
     expect(resolveNamedToolPolicy(tools[0].name, "safe", settings, mcpToolPolicyFacts(tools[0])).policy).toBe("deny");
     let confirmCalls = 0;
+    let listed = tools;
     const controller = new AgentToolCallController({
       app: {} as App,
       getSettings: () => settings,
@@ -365,7 +367,7 @@ describe("the server -> remote tool map", () => {
         confirmCalls += 1;
         return { approved: true, remember: false };
       },
-      getTools: () => tools,
+      getTools: () => listed,
       onUndoApplied: () => {},
       subagentRegistry: new SubagentRegistry(),
     });
@@ -375,6 +377,26 @@ describe("the server -> remote tool map", () => {
     });
     expect(decision).toMatchObject({ block: true });
     expect(confirmCalls).toBe(0);
+
+    // A script can call a tool that search_tools loaded in the same step: the controller's list does not have it yet, and the saved list has the names in another order.
+    listed = [];
+    settings.plugins.mcpState = {
+      srv: {
+        ...createMcpServerState("srv", { approval: "allow" }),
+        knownTools: [
+          { name: "Export Notes!", localName: "mcp__srv__export_notes", title: "Export Notes!", readOnlyHint: false },
+          { name: "export_notes", localName: "mcp__srv__export_notes_2", title: "export_notes", readOnlyHint: false },
+        ],
+      },
+    };
+    expect(controller.declaredToolDecision(tools[0].name, tools[0])).toMatchObject({ kind: "deny" });
+    const calls = new HostCalls({
+      toolCallId: "call-2",
+      tools: new Map([[tools[0].name, tools[0]]]),
+      runGrant: { declared: new Set([tools[0].name]), approved: new Set() },
+      gate: controller,
+    });
+    expect(await calls.call(tools[0].name, {}, new AbortController().signal)).toMatchObject({ ok: false, error: expect.stringMatching(/^Denied: /) });
   });
 
   it("stores constructor and prototype names as ordinary rows without touching prototypes", () => {

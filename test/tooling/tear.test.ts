@@ -17,6 +17,7 @@ describe("tear runner", () => {
       "oauth-callback.tear.ts",
       "report-delivery.tear.ts",
       "rewind.tear.ts",
+      "script-run.tear.ts",
       "session-concurrent.tear.ts",
       "session.tear.ts",
       "settings-store.tear.ts",

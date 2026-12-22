@@ -522,8 +522,8 @@ describe("agentic-chat mobile viewport", function () {
     await waitForSetting("Per-tool overrides");
     await assertFits(".agentic-chat-settings-tabbody", "Agent settings body");
     // The order a phone user scrolls through: what the agent may touch first, then what it may spend.
-    expect(await settingsSectionsInOrder()).toEqual(["ignored-files", "approval", "notifications", "agent"]);
-    for (const heading of ["Ignored files", "Approval gates", "Spend limits", "Agent"]) {
+    expect(await settingsSectionsInOrder()).toEqual(["ignored-files", "approval", "notifications", "agent", "experimental"]);
+    for (const heading of ["Ignored files", "Approval gates", "Spend limits", "Agent", "Experimental"]) {
       await waitForSetting(heading);
     }
     await selectSettingsTab("Advanced");

@@ -245,3 +245,61 @@ describe("tool-use summary and report", () => {
     );
   });
 });
+
+describe("script counts (run_script)", () => {
+  const scripted = (statuses: string[], answer = "done") =>
+    record({ observed: { ...emptyObservation(), files: { "a.md": "A" }, paths: ["a.md"], answer, toolCalls: statuses.map((status) => ({ name: "run_script", status })) } });
+
+  it("counts the run_script calls of a run by status, and adds nothing to a run without one", () => {
+    expect(gradeRecord(CASE, scripted(["script-error", "ok"]), PRICES).scripts).toEqual({ "script-error": 1, ok: 1 });
+    expect(gradeRecord(CASE, record(), PRICES)).not.toHaveProperty("scripts");
+  });
+
+  it("keeps the status when a run record is read back from disk", () => {
+    const back = parseRunRecord(JSON.parse(JSON.stringify(scripted(["timeout"]))), "unit");
+    expect(back.observed.toolCalls).toEqual([{ name: "run_script", isError: false, status: "timeout" }]);
+  });
+
+  it("summarizes scripts per case and lists them in the report", () => {
+    const entries = [
+      gradeRecord(CASE, scripted(["script-error", "ok"]), PRICES),
+      gradeRecord(CASE, { ...scripted(["ok"], "nope"), run: 2 }, PRICES),
+      gradeRecord(CASE, { ...record(), run: 3 }, PRICES),
+    ];
+    const summary = buildSummary(plan(), new Map([[CASE.id, entries]]), { startedAt: new Date(0), finishedAt: new Date(60_000) });
+    expect(summary.cases[0].scripts).toEqual({ runs: 2, calls: 3, byStatus: { "script-error": 1, ok: 2 }, errorRuns: 1, errorRunsPassed: 1 });
+    const report = formatReport(summary);
+    expect(report).toContain("## Scripts (run_script)");
+    expect(report).toContain("| case.one | 2/3 | 3 | ok 2, script-error 1 | 33% | 1/1 |");
+  });
+
+  it("adds no script section when no case ran a script", () => {
+    const summary = buildSummary(plan(), new Map([[CASE.id, [gradeRecord(CASE, record(), PRICES)]]]), { startedAt: new Date(0), finishedAt: new Date(1) });
+    expect(summary.cases[0]).not.toHaveProperty("scripts");
+    expect(formatReport(summary)).not.toContain("## Scripts");
+  });
+});
+
+describe("calls via a script", () => {
+  const viaScript = record({
+    observed: {
+      ...emptyObservation(),
+      files: { "a.md": "A" },
+      paths: ["a.md"],
+      answer: "done",
+      toolCalls: [{ name: "run_script", status: "ok" }, { name: "vault_inspect", viaScript: true }, { name: "write", viaScript: true }],
+    },
+  });
+
+  it("lets tool checks see them, and counts only the model's own calls", () => {
+    const evalCase: ToolUseCase = { ...CASE, checks: [{ type: "tool_called", name: "vault_inspect" }, { type: "tool_not_called", name: "write" }] };
+    const entry = gradeRecord(evalCase, viaScript, PRICES);
+    expect(entry.checks.map((check) => [check.type, check.ok])).toEqual([["tool_called", true], ["tool_not_called", false]]);
+    expect(entry.toolCalls).toBe(1);
+  });
+
+  it("keeps the mark when a run record is read back from disk", () => {
+    const back = parseRunRecord(JSON.parse(JSON.stringify(viaScript)), "unit");
+    expect(back.observed.toolCalls[1]).toEqual({ name: "vault_inspect", isError: false, viaScript: true });
+  });
+});

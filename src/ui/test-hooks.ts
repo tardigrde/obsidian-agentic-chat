@@ -41,6 +41,8 @@ export const AC_HOOKS = [
   "approval-always",
   "approval-deny",
   "approval-deny-cancel",
+  "script-sends-notes",
+  "script-tool",
   "turn-actions",
   "turn-meta",
   "composer",

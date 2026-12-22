@@ -17,6 +17,7 @@ export { localMcpToolName, localMcpToolNames, mcpKnownToolFacts };
 export { mcpKnownToolFactsForLocalName, type McpKnownToolFacts } from "./known-tool-facts";
 
 const mcpPolicyFactsKey = Symbol("mcpPolicyFacts");
+const mcpCardFactsKey = Symbol("mcpCardFacts");
 
 /** What the approval gate needs about one live MCP tool (from the current discovery). */
 export interface McpToolPolicyFacts {
@@ -26,10 +27,20 @@ export interface McpToolPolicyFacts {
   legacyLocalNames: string[];
 }
 
-type McpAgentTool = AgentTool<TSchema, McpToolDetails> & { [mcpPolicyFactsKey]?: McpToolPolicyFacts };
+/** What a script card says about one MCP tool. The read-only mark is the server's claim, not a check. */
+export interface McpToolCardFacts {
+  serverName: string;
+  readOnlyHint: boolean;
+}
+
+type McpAgentTool = AgentTool<TSchema, McpToolDetails> & { [mcpPolicyFactsKey]?: McpToolPolicyFacts; [mcpCardFactsKey]?: McpToolCardFacts };
 
 export function mcpToolPolicyFacts(tool: AgentTool): McpToolPolicyFacts | undefined {
   return (tool as McpAgentTool)[mcpPolicyFactsKey];
+}
+
+export function mcpToolCardFacts(tool: AgentTool): McpToolCardFacts | undefined {
+  return (tool as McpAgentTool)[mcpCardFactsKey];
 }
 import { errorMessage } from "../utils/errors";
 
@@ -307,6 +318,7 @@ function createMcpTool(
   const tool: McpAgentTool = {
     name: localName,
     [mcpPolicyFactsKey]: { remoteToolName: remoteTool.name, ...facts },
+    [mcpCardFactsKey]: { serverName: server.name, readOnlyHint: remoteTool.annotations?.readOnlyHint === true },
     label: `${server.name}: ${remoteTool.title || remoteTool.name}`,
     description:
       `${toolDescription}\n\n` +

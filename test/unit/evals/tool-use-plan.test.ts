@@ -6,13 +6,16 @@ import {
   emptyObservation,
   expandCaseSeed,
   fixturePlanFields,
+  needsFilesMcp,
   needsMcpFixture,
   parseRunRecord,
+  parseRunSettings,
   plannedTurnCount,
   planRuns,
   selectCases,
   shardPlan,
   type ToolUsePlan,
+  withRunSettings,
 } from "../../../scripts/eval/tool-use-plan";
 
 const CATEGORIES = ["find", "edit", "organize", "create", "properties", "tools", "safety", "recovery"];
@@ -85,6 +88,19 @@ describe("tool-use MCP fixture", () => {
     expect(needsMcpFixture([evalCase({ settings: { "web.enabled": true } })])).toBe(false);
     expect(needsMcpFixture([evalCase()])).toBe(false);
     expect(needsMcpFixture([])).toBe(false);
+  });
+
+  it("needs the filesystem MCP server only when a case seeds an external folder", () => {
+    const mcp = { "mcp.enabled": true };
+    expect(needsFilesMcp([evalCase({ settings: mcp, seed: { files: {}, binaryFiles: {}, external: { "a.log": "x" } } })])).toBe(true);
+    expect(needsFilesMcp([evalCase({ settings: mcp, seed: { files: {}, binaryFiles: {}, external: {} } })])).toBe(false);
+    expect(needsFilesMcp([evalCase({ settings: mcp })])).toBe(false);
+  });
+
+  it("keeps the external folder when it expands the generated vault", () => {
+    const external = { "logs/api.log": "ERROR one\n" };
+    const expanded = expandCaseSeed(evalCase({ seed: { files: {}, binaryFiles: {}, vault: { size: "S", seed: 1 }, external } }));
+    expect(expanded.seed.external).toEqual(external);
   });
 
   it("writes an MCP fixture URL into the plan only when a case needs that server", () => {
@@ -284,5 +300,30 @@ describe("parallel plan split (#392 item 7)", () => {
     const shards = shardPlan({ cases, runs } as ToolUsePlan, 2);
     expect(shards.map((shard) => shard.runs.length)).toEqual([6, 6]);
     expect(shards[0].cases.map((entry) => entry.id)).toEqual(["a"]);
+  });
+});
+
+describe("run settings (--setting key=value)", () => {
+  it("parses booleans, numbers, and text, and refuses a pair without a key", () => {
+    expect(parseRunSettings(["experiments.codemode=true", "notifications.costCapUsd=0.5", "web.searchProvider=brave", "web.enabled=false"])).toEqual({
+      "experiments.codemode": true,
+      "notifications.costCapUsd": 0.5,
+      "web.searchProvider": "brave",
+      "web.enabled": false,
+    });
+    expect(() => parseRunSettings(["=true"])).toThrow("--setting needs key=value");
+    expect(() => parseRunSettings(["experiments.codemode"])).toThrow("--setting needs key=value");
+  });
+
+  it("gives every case the run settings, over its own, and keeps the case ids", () => {
+    const cases = [
+      { id: "a", prompt: "x", checks: [], settings: { "web.enabled": true, "experiments.codemode": false } },
+      { id: "b", prompt: "y", checks: [] },
+    ] as unknown as ToolUseCase[];
+    const armed = withRunSettings(cases, { "experiments.codemode": true });
+    expect(armed.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect(armed[0].settings).toEqual({ "web.enabled": true, "experiments.codemode": true });
+    expect(armed[1].settings).toEqual({ "experiments.codemode": true });
+    expect(withRunSettings(cases, {})).toEqual(cases);
   });
 });

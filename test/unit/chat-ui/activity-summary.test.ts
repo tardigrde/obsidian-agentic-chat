@@ -37,6 +37,8 @@ describe("activity line summary", () => {
     expect(summarizeSteps([step("mcp__notion__search"), step("mcp__notion__fetch"), step("subagent"), step("read", { path: "a" })])).toBe(
       "Used notion ×2, ran 1 subagent, read 1 note",
     );
+    expect(summarizeSteps([step("run_script"), step("read", { path: "a" })])).toBe("Ran a script, read 1 note");
+    expect(summarizeSteps([step("run_script"), step("run_script")])).toBe("Ran 2 scripts");
     expect(summarizeSteps([step("read", { path: "a" }, "running")])).toBe("");
   });
 
@@ -47,6 +49,7 @@ describe("activity line summary", () => {
     expect(runningLabel("fetch_url", JSON.stringify({ url: "https://vendors.example.com/pricing" }))).toBe("Fetching vendors.example.com");
     expect(runningLabel("vault_inspect", JSON.stringify({ action: "search" }))).toBe("Searching the vault…");
     expect(runningLabel("mcp__github__issues", "{}")).toBe("Using github…");
+    expect(runningLabel("run_script", "{}")).toBe("Running a script…");
   });
 
   it("splits a compact row into a short verb, the argument, and a clickable vault path", () => {

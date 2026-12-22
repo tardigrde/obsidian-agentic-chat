@@ -195,7 +195,7 @@ export class AgentService {
       saveSettings: options.saveSettings,
       artifactStore: options.artifactStore,
       plugins: options.pluginService,
-      getMode: this.getMode,
+      getMode: this.getMode, scriptGate: () => this.toolCalls,
     });
     this.readouts = new AgentContextReadoutRuntime({
       getSettings: this.getSettings,

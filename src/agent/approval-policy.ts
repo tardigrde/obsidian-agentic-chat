@@ -52,7 +52,7 @@ export interface ApprovalPolicyDecision {
 const MCP_DENIED_REASON = (toolName: string): string =>
   `The "${toolName}" MCP tool is disabled by your MCP approval settings.`;
 
-const SUBAGENT_DENIED_REASON = "Subagent dispatch is denied by your per-tool approval setting.";
+export const SUBAGENT_DENIED_REASON = "Subagent dispatch is denied by your per-tool approval setting.";
 
 export function resolveToolPolicy(query: ApprovalPolicyQuery): ApprovalPolicyDecision {
   switch (query.family) {

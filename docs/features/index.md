@@ -34,3 +34,4 @@ Agentic Chat is a sidebar chat panel (`ItemView`): streaming answers, one activi
 - Built-in self-knowledge skill and a read-only Explorer subagent.
 - Optional web search, URL fetch, Streamable HTTP MCP tools, and OTLP or Langfuse export.
 - Artifacts hold large tool outputs; `skill` reads full skill content; `search_tools` loads deferred tools (MCP, `import_document`).
+- [Scripts](scripts.md) (experimental, off by default): one read-only program calls many tools and returns only the answer, with one card per run.

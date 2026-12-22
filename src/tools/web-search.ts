@@ -1,7 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { throwIfAborted, type WebFetcher, type WebHttpRequest, type WebHttpResponse } from "./web-fetch";
-import { untrustedToolResult } from "./result";
+import { untrustedToolResult, withScriptData } from "./result";
 import { asRecord, isRecord } from "../utils/records";
 import { plainTextFromHtml } from "../utils/html-entities";
 import { retryTransientStatus } from "../agent/error-classifier";
@@ -232,10 +232,9 @@ export function createWebSearchTool(config: WebSearchConfig): AgentTool<typeof S
         .slice(0, maxResults)
         // Providers mark matches with <strong> and escape text: plain text only.
         .map((result) => ({ ...result, title: plainTextFromHtml(result.title), snippet: plainTextFromHtml(result.snippet) }));
-      return untrustedToolResult(
-        formatResults(query, results),
-        { provider: config.provider, query, count: results.length, results },
-        "web_search",
+      return withScriptData(
+        untrustedToolResult(formatResults(query, results), { provider: config.provider, query, count: results.length, results }, "web_search"),
+        { query, results },
       );
     },
   };
