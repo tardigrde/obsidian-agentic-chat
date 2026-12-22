@@ -37,12 +37,13 @@ export class ModelSuggestModal extends SuggestModal<BrowsableModel | ProfileSwit
 
   getSuggestions(query: string): Array<BrowsableModel | ProfileSwitchRow> {
     const needle = query.trim().toLowerCase();
-    const first = this.profileSwitch && SWITCH_LABEL.toLowerCase().includes(needle) ? [this.profileSwitch] : [];
+    const switchRow = this.profileSwitch && SWITCH_LABEL.toLowerCase().includes(needle) ? [this.profileSwitch] : [];
     const matches = this.models.filter(
       (model) =>
         model.id.toLowerCase().includes(needle) || (model.name?.toLowerCase().includes(needle) ?? false),
     );
-    return [...first, ...matches];
+    // A typed search is for a model: "pro" must not put "Switch profile" above gemini-pro.
+    return needle ? [...matches, ...switchRow] : [...switchRow, ...matches];
   }
 
   renderSuggestion(item: BrowsableModel | ProfileSwitchRow, el: HTMLElement): void {

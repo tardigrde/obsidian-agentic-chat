@@ -57,6 +57,8 @@ describe("ModelSuggestModal", () => {
     expect(instance.getSuggestions("").map(idOf)[0]).toBe("switch");
     expect(instance.getSuggestions("gpt-5").map(idOf)).toEqual(["openai/gpt-5"]);
     expect(instance.getSuggestions("profile").map(idOf)).toEqual(["switch"]);
+    // "o" is in both: a typed search puts the model on top, so Enter picks it.
+    expect(instance.getSuggestions("o").map(idOf)).toEqual(["openai/gpt-5", "anthropic/claude", "switch"]);
     instance.onChooseSuggestion(instance.getSuggestions("")[0], { shiftKey: false } as MouseEvent);
     expect(open).toHaveBeenCalledOnce();
     expect(onChoose).not.toHaveBeenCalled();
