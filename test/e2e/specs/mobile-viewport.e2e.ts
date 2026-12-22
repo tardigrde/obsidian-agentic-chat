@@ -469,7 +469,15 @@ describe("agentic-chat mobile viewport", function () {
     await openAgenticChatSettings();
     await selectSettingsTab("Models");
     await waitForSetting("Default profile");
-    // #673: the profile rows keep every control inside a phone screen.
+    // #673: the profile rows keep every control inside a phone screen. The page
+    // slides in on a phone, so measure it only once it has stopped moving.
+    let lastLeft = Number.NaN;
+    await browser.waitUntil(async () => {
+      const left = await browser.execute(() => document.querySelector(".agentic-chat-settings-tabbody .setting-item")?.getBoundingClientRect().left ?? -1);
+      const still = left === lastLeft;
+      lastLeft = left;
+      return still;
+    }, { timeout: 5_000, interval: 150, timeoutMsg: "the Models settings page did not stop moving" });
     const outside = await browser.execute(() => {
       const names = ["Default profile", "Edit profile", "Profile name", "Manage profile"];
       const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-tabbody .setting-item"));
