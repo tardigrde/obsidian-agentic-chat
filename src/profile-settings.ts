@@ -165,10 +165,13 @@ function nameTaken(settings: AgenticChatSettings, name: string, exceptId?: strin
 
 /** `base`, or `base 2`, `base 3`, ... when a profile already has that name. */
 function freeName(settings: AgenticChatSettings, base: string): string {
-  let name = cleanProfileName(base);
-  for (let count = 2; nameTaken(settings, name); count += 1) {
+  const cleaned = cleanProfileName(base);
+  let name = cleaned;
+  let count = 1;
+  while (nameTaken(settings, name)) {
+    count += 1;
     const suffix = ` ${count}`;
-    name = `${cleanProfileName(base).slice(0, MAX_PROFILE_NAME - suffix.length)}${suffix}`;
+    name = `${cleaned.slice(0, MAX_PROFILE_NAME - suffix.length)}${suffix}`;
   }
   return name;
 }
@@ -204,11 +207,11 @@ export function duplicateProfile(settings: AgenticChatSettings, sourceId: string
   const name = `${profileName(settings, sourceId) ?? "Profile"} copy`;
   const id = addProfile(settings, source.provider);
   const copy = settings.profiles[id] as ModelProfile;
+  const baseUrls: Record<ProviderId, string> = { openrouter: "", ollama: source.ollamaBaseUrl, "openai-compatible": source.openaiCompatibleBaseUrl };
   settings.profiles[id] = {
     ...copy,
     name: freeName(settings, name),
-    baseUrl:
-      source.provider === "ollama" ? source.ollamaBaseUrl : source.provider === "openai-compatible" ? source.openaiCompatibleBaseUrl : "",
+    baseUrl: baseUrls[source.provider],
     apiFormat: source.openaiCompatibleApiFormat,
     model: activeModelId(source),
     contextWindow: source.provider === "openai-compatible" ? source.openaiCompatibleContextWindow : 0,

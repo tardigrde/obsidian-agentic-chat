@@ -11,10 +11,10 @@ export function pickProfile(ctx: SlashContext, binding: ChatBinding = ctx.servic
   const current = ctx.service.getActiveProfile().id;
   const choices = listProfiles(settings).map((profile) => {
     const model = profileModelConfig(settings, profile.id)?.modelId.trim();
-    const problem = !apiKeyForProfile(settings, profile.id) ? "no API key" : !model ? "no model set" : undefined;
+    const missing = apiKeyForProfile(settings, profile.id) ? undefined : "no API key";
     return {
       title: profile.name,
-      detail: [modelProviderLabel(profile.provider), model, problem].filter(Boolean).join(" · "),
+      detail: [modelProviderLabel(profile.provider), model || "no model set", missing].filter(Boolean).join(" · "),
       badges: [...(profile.isDefault ? ["default"] : []), ...(profile.id === current ? ["this chat"] : [])],
       value: profile.id,
     };
