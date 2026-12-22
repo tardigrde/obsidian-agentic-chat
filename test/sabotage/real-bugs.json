@@ -4374,15 +4374,6 @@
     "new": "  if (request.model === \"never\" && request.effort === \"never\") {\n    throw"
   },
   {
-    "id": "RC2-report-link-first-run",
-    "claim": "NONE",
-    "fix": "#789",
-    "bug": "Report on a continued child opens its first run.",
-    "path": "src/ui/subagent-report-event.ts",
-    "old": "    byCall ??\n",
-    "new": ""
-  },
-  {
     "id": "RC2-legacy-report-empty",
     "claim": "NONE",
     "fix": "#789",
@@ -4408,5 +4399,59 @@
     "path": "src/agent/agent-service.ts",
     "old": "turns: this.chatModel.turnConfiguration(),",
     "new": "turns: this.turns,"
+  },
+  {
+    "id": "RC2-old-compaction-hides-turns",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a chat compacted twice by 1.4.x loses turns from the chat.",
+    "path": "src/session/history-path.ts",
+    "old": "(rewind || copies.has(copyKey(other.message)))",
+    "new": "(rewind || copies.size >= 0)"
+  },
+  {
+    "id": "RC2-result-from-later-pass",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a kept compaction card shows the result of a later, removed pass.",
+    "path": "src/session/history-path.ts",
+    "old": ".slice(0, next < 0 ? later.length : next)",
+    "new": ".slice(0)"
+  },
+  {
+    "id": "RC2-old-skip-card-moved",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a skipped pass saved before 1.5.0 shows a card at the end of an edited chat.",
+    "path": "src/session/chat-transcript.ts",
+    "old": "if (!reason || event.overheadTokens === undefined) return undefined;",
+    "new": "if (!reason) return undefined;"
+  },
+  {
+    "id": "RC2-edit-above-line-resends",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "an edit above the compaction line sends a note the model still reads again.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "    from = 0;\n  }",
+    "new": "    return undefined;\n  }"
+  },
+  {
+    "id": "RC2-report-rejects-queued-prompt",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "a queued prompt bounces back when a report waited for /compact.",
+    "path": "src/agent/manual-compaction.ts",
+    "old": "      this.settled();\n      this.notify();",
+    "new": "      this.notify();\n      this.settled();"
+  },
+  {
+    "id": "RC2-report-link-older-run",
+    "claim": "NONE",
+    "fix": "#789",
+    "bug": "Report on a waiting run opens the block of an older run.",
+    "path": "src/ui/subagent-report-event.ts",
+    "old": "      ? events.find((event) => event.dataset.toolCallId === target.toolCallId)\n",
+    "new": "      ? (events.find((event) => event.dataset.toolCallId === target.toolCallId) ?? events.find((event) => event.dataset.childId === target.childId))\n"
   }
 ]

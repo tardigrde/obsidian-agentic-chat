@@ -31,6 +31,7 @@ function compactionAudit(
       userTurns: 2,
       estimatedTokens: 5324,
       contextWindow: 128000,
+      overheadTokens: 4628,
       ...event,
     },
   } as unknown as SessionEntry;
@@ -149,40 +150,13 @@ describe("chat transcript", () => {
     expect(notice.text).toContain("Try cost $0.0002.");
   });
 
-  it("falls back to compaction_usage cost and message sizes for an older saved no-gain audit", () => {
+  it("draws no card for a skipped pass saved before 1.5.0: a rewind may have moved it", () => {
     const entries: SessionEntry[] = [
       ...baseEntries(),
-      compactionAudit("start", { action: "start" }, "m4"),
-      {
-        type: "compaction_usage",
-        id: "u1",
-        parentId: "start",
-        timestamp: "t",
-        usage: {
-          input: 1,
-          output: 1,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 2,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000225 },
-        },
-      },
-      compactionAudit(
-        "end",
-        {
-          status: "skipped",
-          reason: "no_gain",
-          message: "Nothing compacted. The summary is not smaller than the conversation it would replace (5324 → 5454 estimated tokens), so the transcript was left unchanged.",
-          estimatedTokens: undefined,
-        },
-        "u1",
-      ),
+      compactionAudit("end", { status: "skipped", reason: "no_gain", message: "Nothing compacted.", overheadTokens: undefined }, "m4"),
     ] as unknown as SessionEntry[];
 
-    const transcript = buildChatTranscript(entries, "end");
-    const notice = transcript.items.find((item) => item.kind === "notice");
-    expect(notice?.kind === "notice" && notice.text).toContain("5,324 → 5,454 estimated tokens");
-    expect(notice?.kind === "notice" && notice.text).toContain("Try cost $0.0002.");
+    expect(buildChatTranscript(entries, "end").items.filter((item) => item.kind === "notice")).toHaveLength(0);
   });
 
   it("renders saved failed and stopped cards, and no stop card for automatic compaction", () => {

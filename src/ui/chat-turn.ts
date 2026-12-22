@@ -21,14 +21,19 @@ import { chatMessages } from "./chat-history";
 
 /**
  * The user text the model still holds, for context dedupe. An edit keeps the
- * history before `keepMessages`; nothing is known to stay when that cut is above
- * the compaction line, and a due automatic compaction folds the copies away.
+ * history before `keepMessages`. A cut above the compaction line drops that
+ * summary: with no older one the model reads all kept messages again, else
+ * nothing is known to stay. A due automatic compaction folds the copies away.
  */
 function sentTextFor(service: ChatTab["service"], keepMessages: number | undefined): string | undefined {
   if (service.isAutoCompactionDue?.()) return undefined;
   if (keepMessages === undefined) return sentUserText(service.getMessages(), service.queuedUserTexts());
-  const from = service.getChatTranscript?.().contextStartIndex ?? 0;
-  if (keepMessages < from) return undefined;
+  const transcript = service.getChatTranscript?.();
+  let from = transcript?.contextStartIndex ?? 0;
+  if (keepMessages < from) {
+    if (transcript?.items.filter((item) => item.kind === "compaction").length !== 1) return undefined;
+    from = 0;
+  }
   return sentUserText(chatMessages(service).slice(from, keepMessages), service.queuedUserTexts());
 }
 

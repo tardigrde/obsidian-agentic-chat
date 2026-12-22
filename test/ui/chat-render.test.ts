@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openSubagentReportEvent } from "../../src/ui/subagent-report-event";
 import { formatSubagentReport } from "../../src/agent/subagent-reports";
 import { mountChatView, seedFile, settle, type MountedChatView } from "./support/mount-chat-view";
 
@@ -251,7 +252,7 @@ const childUpdate = (id: string, child: Child): void =>
 const running: Child = { agent: "explorer", task: "map the vault", status: "running", childId: "sa-1", stopId: "sa-1", transcript: [] };
 
 /** A delivered report message for a child whose full report is stored as an artifact (#783). */
-function storedReportMessage(childId: string, artifactId: string, timestamp = 1, text = "report head") {
+function storedReportMessage(childId: string, artifactId: string, timestamp = 1, text = "report head", toolCallId = `t-${childId}`) {
   return {
     role: "user",
     content: [
@@ -261,7 +262,7 @@ function storedReportMessage(childId: string, artifactId: string, timestamp = 1,
           childId,
           agent: "explorer",
           task: "write the long report",
-          toolCallId: `t-${childId}`,
+          toolCallId,
           text,
           details: {
             kind: "subagent",
@@ -462,9 +463,9 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     const link = last<HTMLButtonElement>('[data-ac="subagent-report-link"]');
     expect(() => link?.click()).not.toThrow();
 
-    // Two report blocks: the link opens the one for its child id.
+    // Two report blocks: the link opens the one for its call.
     ui.emit({ type: "message_end", message: storedReportMessage("sa-1", "art-1", 1, "first report") });
-    ui.emit({ type: "message_end", message: storedReportMessage("sa-2", "art-2", 2, "second report") });
+    ui.emit({ type: "message_end", message: storedReportMessage("sa-2", "art-2", 2, "second report", "t-link") });
     await settle();
     const events = ui.$$<HTMLDetailsElement>('[data-ac="subagent-event"]');
     expect(events).toHaveLength(2);
@@ -527,6 +528,16 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(blocks).toHaveLength(2);
     expect(blocks.map((block) => block.open)).toEqual([false, true]);
     expect(text(blocks[1]?.querySelector(".agentic-chat-subagent-event-body"))).toContain("SECOND-RUN-BODY");
+  });
+
+  it("Report on a run with no block yet does not open an earlier run's block", () => {
+    const messagesEl = document.createElement("div");
+    const block = messagesEl.appendChild(document.createElement("details"));
+    block.setAttribute("data-ac", "subagent-event");
+    block.dataset.childId = "sa-cont";
+    block.dataset.toolCallId = "call-1";
+    expect(openSubagentReportEvent(messagesEl, { childId: "sa-cont", toolCallId: "call-2" })).toBe(false);
+    expect(block.open).toBe(false);
   });
 
   it("F4: a legacy long-report block with only the artifact pointer text says where the report is, not an empty body", async () => {

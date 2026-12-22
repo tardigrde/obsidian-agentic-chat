@@ -46,15 +46,11 @@ export function openSubagentReportEvent(
   target: { childId?: string; toolCallId?: string },
 ): boolean {
   const events = Array.from(messagesEl.querySelectorAll<HTMLDetailsElement>('[data-ac="subagent-event"]'));
-  const byCall =
+  // A child id spans its `continue` runs: a call with no block yet must not open an older run.
+  const match =
     target.toolCallId !== undefined
       ? events.find((event) => event.dataset.toolCallId === target.toolCallId)
-      : undefined;
-  const match =
-    byCall ??
-    (target.childId !== undefined
-      ? events.find((event) => event.dataset.childId === target.childId)
-      : undefined);
+      : events.find((event) => target.childId !== undefined && event.dataset.childId === target.childId);
   if (!match) return false;
   match.open = true;
   if (typeof match.scrollIntoView === "function") match.scrollIntoView({ block: "nearest" });

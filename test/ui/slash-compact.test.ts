@@ -100,6 +100,41 @@ describe("/compact", () => {
   });
 });
 
+describe("a queued prompt and a subagent report after /compact", () => {
+  it("sends both: the report turn first, then the queued prompt", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const ui = await mountChatView({
+      turns: [
+        replayTextTurn("First answer."),
+        replayTextTurn("Second answer."),
+        replayTextTurn("Short summary.", { hold: true }),
+        replayTextTurn("Report read."),
+        replayTextTurn("Queued answer."),
+      ],
+      waitForRelease: () => gate,
+    });
+    await ui.send(`alpha question ${"plan detail ".repeat(60)}`);
+    await ui.idle();
+    await ui.send(`bravo question ${"plan detail ".repeat(60)}`);
+    await ui.idle();
+    await ui.send("/compact");
+    await expect.poll(() => ui.calls()).toBe(3);
+    const service = (ui.view as unknown as { service: { reports: { deliver(report: unknown): void } } }).service;
+    service.reports.deliver({ childId: "sa-1", agent: "explorer", toolCallId: "call-1", text: "findings", details: { children: [{ status: "done" }] } });
+    await settle(5);
+    await ui.queue("queued prompt");
+
+    release();
+    await expect.poll(() => ui.calls()).toBe(5);
+    await ui.idle();
+    expect(ui.root.textContent).toContain("Queued answer.");
+    expect(ui.$<HTMLTextAreaElement>('[data-ac="composer-input"]')?.value).toBe("");
+    expect(ui.$('[data-ac="error"]')?.textContent ?? "").toBe("");
+    await ui.close();
+  });
+});
+
 describe("compaction card during a running turn", () => {
   it("does not close the turn in flight when no newer user message exists", async () => {
     ui = await mountChatView({ turns: [] });

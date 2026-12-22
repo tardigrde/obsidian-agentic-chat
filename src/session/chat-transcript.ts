@@ -46,7 +46,8 @@ const NOTICE_REASONS = new Set<ChatCompactionNoticeReason>(["no_gain", "summary_
 
 function noticeReason(event: ActionAuditCompactionEvent): ChatCompactionNoticeReason | undefined {
   const reason = event.reason as ChatCompactionNoticeReason | undefined;
-  if (!reason) return undefined;
+  // Records before 1.5.0 have no overhead. They never drew a card, and an old rewind moved them to the end.
+  if (!reason || event.overheadTokens === undefined) return undefined;
   if (NOTICE_REASONS.has(reason)) return reason;
   // Automatic compaction Stop stays quiet inside a turn; a manual Stop leaves a card.
   if (reason === "aborted" && event.trigger === "manual") return reason;
@@ -63,9 +64,8 @@ function stripNothingCompacted(message: string | undefined): string {
 }
 
 function noGainSizes(event: ActionAuditCompactionEvent): string {
-  const saved = /\((\d+) → (\d+) estimated tokens\)/.exec(event.message ?? "");
-  const before = event.estimatedTokens ?? (saved ? Number(saved[1]) : undefined);
-  const after = event.conversationAfterTokens ?? (saved ? Number(saved[2]) : undefined);
+  const before = event.estimatedTokens;
+  const after = event.conversationAfterTokens;
   if (typeof before !== "number" || typeof after !== "number") return "";
   return ` (${formatTokens(before)} → ${formatTokens(after)} estimated tokens)`;
 }

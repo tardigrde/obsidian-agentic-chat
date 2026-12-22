@@ -891,7 +891,7 @@ export class AgentService {
   }
 
   private async runPrompt(run: PromptTurnRun, expectedSessionToken?: number): Promise<void> {
-    await this.initialize();
+    if (!this.agent || this.getSessionSwapState() !== "live") await this.initialize(); // else in flight this tick, before a queued prompt flushes
     this.noticePriceUnknownCaps();
     // A fresh prompt starts a new epoch: the identical-batch streak of a
     // previous user turn does not carry into this one.

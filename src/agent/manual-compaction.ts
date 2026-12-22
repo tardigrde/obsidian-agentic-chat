@@ -29,8 +29,9 @@ export class AgentManualCompaction {
       return await this.compact(instructions, controller.signal);
     } finally {
       if (this.controller === controller) this.controller = null;
-      this.notify();
+      // First what waited: a report turn starts here, so the composer keeps its queued prompt for after it.
       this.settled();
+      this.notify();
     }
   }
 

@@ -36,7 +36,7 @@ function textOf(message: AgentMessage): string {
 
 const step = fc.oneof(
   { weight: 4, arbitrary: fc.record({ op: fc.constant("turn" as const) }) },
-  { weight: 3, arbitrary: fc.record({ op: fc.constant("compact" as const), keep: fc.nat(5) }) },
+  { weight: 3, arbitrary: fc.record({ op: fc.constant("compact" as const), keep: fc.nat(5), audit: fc.boolean() }) },
   { weight: 1, arbitrary: fc.record({ op: fc.constant("stopped" as const), keep: fc.nat(5) }) },
   { weight: 1, arbitrary: fc.record({ op: fc.constant("skipped" as const) }) },
   { weight: 3, arbitrary: fc.record({ op: fc.constant("rewind" as const), to: fc.nat(12) }) },
@@ -89,10 +89,11 @@ describe("session: compaction and rewind keep one history", () => {
             } else {
               await sm.appendCompaction(summary, firstKept);
               covered.push(history.length - keptNow);
-              await sm.appendActionAuditEvent({ category: "compaction", action: "end", trigger: "manual", timestamp: "2026-12-22T10:00:00.000Z", status: "compacted" } as never);
+              // The audit write is best effort: a record can have no result line.
+              if (item.op === "compact" && item.audit) await sm.appendActionAuditEvent({ category: "compaction", action: "end", trigger: "manual", timestamp: "2026-12-22T10:00:00.000Z", status: "compacted" } as never);
             }
           } else if (item.op === "skipped") {
-            await sm.appendActionAuditEvent({ category: "compaction", action: "end", trigger: "manual", timestamp: "2026-12-22T10:00:00.000Z", status: "skipped", reason: "no_gain" } as never);
+            await sm.appendActionAuditEvent({ category: "compaction", action: "end", trigger: "manual", timestamp: "2026-12-22T10:00:00.000Z", status: "skipped", reason: "no_gain", overheadTokens: 0 } as never);
             notices?.push(history.length);
           } else if (item.op === "old-rewind") {
             const summarized = contextBefore.filter(isSummaryMessage).length;
