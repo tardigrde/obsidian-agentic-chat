@@ -23,7 +23,7 @@ export function inspectLocalGraph(app: App, isIgnored: IgnoreMatcher, notePath: 
   const none = indexing ? "  (none yet: Obsidian may still be indexing this vault)" : "  (none)";
   const inboundLines = inbound.length === 0 ? [none] : inbound.map((entry) => `  ${entry.path}`);
   const outboundLines = outbound.length === 0 ? [none] : outbound.map((entry) => `  ${entry.path}`);
-  const unresolved = getUnresolvedLinks(app, file.path);
+  const unresolved = getUnresolvedLinks(app, file.path).filter((link) => !isIgnored(link) && !isIgnored(`${link}.md`));
   const unresolvedLines = unresolved.length === 0 ? [none] : unresolved.map((link) => `  ${link}`);
   const text = [
     `Inbound (${inbound.length}):`, ...inboundLines,

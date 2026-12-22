@@ -8,8 +8,8 @@ export const SCRIPTS_PROMPT_SECTION = `Scripts: for more than three tool calls, 
 export const RUN_SCRIPT_DESCRIPTION = `Run a JavaScript program that calls tools; only its return value comes back.
 Declare each tool it calls in \`tools\` (others fail); call \`await tools.<name>(args)\`, MCP names too.
 A call returns { text, data? }; take values from data:
-read { content, totalLines }; vault_inspect list { paths, folders } (no subfolders), search { paths, matches: [{ path, line, text, zone?: "frontmatter" | "code block" }] }, local_graph { inbound, outbound, unresolved, indexing? }, properties { properties }; current_time { date, weekday, iso }; web_search { results: [{ title, url, snippet }] }; fetch_url { content, nextOffset }; MCP: text, data if the server has it.
-truncated, hidden or skipped data is incomplete: read on or say so.
+read { content, totalLines }; vault_inspect list { paths, folders } (not recursive), search { paths, matches: [{ path, line, text, zone?: "frontmatter" | "code block" }] }, local_graph { inbound, outbound, unresolved, indexing? }, properties { properties }; current_time { date, weekday, iso }; web_search { results: [{ title, url, snippet }] }; fetch_url { content, nextOffset }; MCP: text, data if sent.
+truncated, hidden, skipped or indexing data is incomplete: read on or say so.
 Limits: ${MAX_HOST_CALLS} calls, ${MAX_WEB_SEARCHES} web searches, ${MAX_FETCHES} fetches, ${TIMEOUT_MS / 1000} s. A failed call throws ("PrivatePath: ..."); catch it to go on.
 Cover every condition in one script. Return short JSON: the answer, plus counts and sample lines that prove it.
 Example, most linked notes in Recipes/:

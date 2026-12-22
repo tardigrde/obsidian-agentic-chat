@@ -68,7 +68,9 @@ describe("the codemode experiment in the request", () => {
   it("shows an example that no orchestration eval case asks for", () => {
     // The model copies the example. A case with the same task then measures the example, not the feature.
     const suite = JSON.parse(readFileSync("test/evals/tool-use/orchestration.eval.json", "utf8")) as { cases: Array<{ id: string; prompt: string }> };
-    const example = RUN_SCRIPT_DESCRIPTION.slice(RUN_SCRIPT_DESCRIPTION.indexOf("Example"));
+    const start = RUN_SCRIPT_DESCRIPTION.indexOf("Example");
+    expect(start).toBeGreaterThan(0);
+    const example = RUN_SCRIPT_DESCRIPTION.slice(start);
     const fields = [["tags", /\btags?\b/i], ["status", /\bstatus\b/i], ["unresolved", /does not exist/i], ["split", /\bwords\b/i]] as const;
     expect(suite.cases.length).toBeGreaterThan(0);
     for (const [field, asks] of fields) {

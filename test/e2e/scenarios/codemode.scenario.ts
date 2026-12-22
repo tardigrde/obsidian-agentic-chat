@@ -113,7 +113,7 @@ export const brokenLinks: Scenario = {
   act: async () => {
     // Obsidian resolves links in the background after a note appears.
     await browser.waitUntil(
-      () => browser.executeObsidian(({ app }) => Object.keys(app.metadataCache.unresolvedLinks["Codemode/Links.md"] ?? {}).length > 0),
+      () => browser.executeObsidian(({ app }) => Object.keys(app.metadataCache.unresolvedLinks["Codemode/Links.md"] ?? {}).join() === "Old Spec"),
       { timeout: 15_000, timeoutMsg: "the metadata cache never resolved Codemode/Links.md" },
     );
     await sendPrompt("find broken links in Codemode/Links.md");

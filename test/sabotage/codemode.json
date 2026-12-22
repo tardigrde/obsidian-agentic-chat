@@ -195,8 +195,8 @@
     "fix": "#802",
     "bug": "local_graph leaves out the links that have no note, so a check for broken links finds none.",
     "path": "src/tools/vault/graph-tools.ts",
-    "old": "const unresolved = getUnresolvedLinks(app, file.path);",
-    "new": "const unresolved: string[] = [];"
+    "old": "const unresolved = getUnresolvedLinks(app, file.path)",
+    "new": "const unresolved = ([] as string[])"
   },
   {
     "id": "CODE-r16-calculation-needs-a-tool",
