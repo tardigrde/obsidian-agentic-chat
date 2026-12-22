@@ -3,6 +3,7 @@ import type { App } from "obsidian";
 import { mergeSettings, DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
 import {
   addProfile,
+  apiKeyForGateway,
   apiKeyForModel,
   apiKeyForProfile,
   defaultProfileId,
@@ -16,6 +17,7 @@ import {
   setDefaultProfile,
 } from "../../../src/profile-settings";
 import type { ModelProfile } from "../../../src/profiles";
+import { NO_API_KEY_PLACEHOLDER } from "../../../src/constants";
 import { buildModel } from "../../../src/llm/models";
 import { clearProfileSecrets, hydrateSettingsSecrets, settingsForStorage } from "../../../src/secrets/secret-store";
 import { AgenticChatSettingTab } from "../../../src/settings";
@@ -192,5 +194,36 @@ describe("the settings rows edit only the shown profile (#673)", () => {
     expect(tab.getControlValue("ollamaModel")).toBe("");
     delete settings.profiles[id];
     expect(tab.getControlValue("ollamaModel")).toBe("llama-x");
+  });
+});
+
+describe("which key a request gets (#806 review)", () => {
+  it("a new path on the same host does not get the profile's new key for a request to the old path", () => {
+    const settings = fresh();
+    const id = addProfile(settings, "openai-compatible");
+    Object.assign(custom(settings, id), { baseUrl: "https://gw.example/api/v1", apiKey: "old-key", model: "m" });
+    const running = buildModel(profileModelConfig(settings, id)!);
+    expect(apiKeyForModel(settings, running)).toBe("old-key");
+    Object.assign(custom(settings, id), { baseUrl: "https://gw.example/v1", apiKey: "new-key" });
+    expect(apiKeyForModel(settings, running)).toBeUndefined();
+    expect(apiKeyForModel(settings, buildModel(profileModelConfig(settings, id)!))).toBe("new-key");
+  });
+
+  it("a trailing slash or a changed URL sign-in is still the same server", () => {
+    const settings = fresh();
+    const id = addProfile(settings, "openai-compatible");
+    Object.assign(custom(settings, id), { baseUrl: "https://gw.example/v1", apiKey: "k", model: "m" });
+    const running = buildModel(profileModelConfig(settings, id)!);
+    Object.assign(custom(settings, id), { baseUrl: "https://gw.example/v1/", baseUrlCredentials: "user:pass" });
+    expect(apiKeyForModel(settings, running)).toBe("k");
+  });
+
+  it("a background question uses the real key when a keyless profile has the same local URL", () => {
+    const url = "http://localhost:4000/v1";
+    const settings = fresh({ openaiCompatibleBaseUrl: url });
+    expect(apiKeyForGateway(settings, "openai-compatible", url)).toBe(NO_API_KEY_PLACEHOLDER);
+    const id = addProfile(settings, "openai-compatible");
+    Object.assign(custom(settings, id), { baseUrl: url, apiKey: "real-key" });
+    expect(apiKeyForGateway(settings, "openai-compatible", url)).toBe("real-key");
   });
 });

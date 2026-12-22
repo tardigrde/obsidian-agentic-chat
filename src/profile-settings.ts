@@ -1,3 +1,4 @@
+import { NO_API_KEY_PLACEHOLDER } from "./constants";
 import { modelBaseUrl, type ModelConfig, type ProfiledModel, type ProviderId, PROVIDERS } from "./llm/models";
 import {
   cleanProfileName,
@@ -10,7 +11,7 @@ import {
 } from "./profiles";
 import { activeModelConfig, activeModelId, apiKeyForProvider, PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
 import { isRecord } from "./utils/records";
-import { sameUrlOrigin, splitUrlUserinfo, trimTrailingChar } from "./utils/url";
+import { splitUrlUserinfo, trimTrailingChar } from "./utils/url";
 
 /**
  * Reading and editing model profiles (#673). Code that needs "the settings" of
@@ -118,7 +119,7 @@ export function apiKeyForProfile(settings: AgenticChatSettings, id: string): str
 
 /**
  * The key for one request. It belongs to the profile the model was built from,
- * and only while that profile still points at the server the model points at: a
+ * and only while that profile still has the base URL the model points at: a
  * deleted or moved profile gets no key, never another profile's.
  */
 export function apiKeyForModel(
@@ -127,7 +128,7 @@ export function apiKeyForModel(
 ): string | undefined {
   const id = model.profileId ?? model.provider;
   const config = profileModelConfig(settings, id);
-  if (!config || config.provider !== model.provider || !sameUrlOrigin(modelBaseUrl(config), model.baseUrl)) return undefined;
+  if (!config || config.provider !== model.provider || plainBaseUrl(modelBaseUrl(config)) !== plainBaseUrl(model.baseUrl)) return undefined;
   return apiKeyForProfile(settings, id);
 }
 
@@ -135,17 +136,19 @@ function plainBaseUrl(url: string): string {
   return trimTrailingChar(splitUrlUserinfo(url).url, "/");
 }
 
-/** The key for a background question to a gateway: of a profile with exactly that base URL. */
+/** The key for a background question to a gateway: of a profile with exactly that base URL, a real key first. */
 export function apiKeyForGateway(settings: AgenticChatSettings, provider: ProviderId, baseUrl: string): string | undefined {
   // Ollama is asked at its root, and streams through `<root>/v1`.
   const target = plainBaseUrl(provider === "ollama" ? `${trimTrailingChar(baseUrl, "/").replace(/\/v1$/i, "")}/v1` : baseUrl);
+  let keyless: string | undefined;
   for (const id of profileIds(settings)) {
     const config = profileModelConfig(settings, id);
     if (config?.provider !== provider || plainBaseUrl(modelBaseUrl(config)) !== target) continue;
     const key = apiKeyForProfile(settings, id);
-    if (key) return key;
+    if (key && key !== NO_API_KEY_PLACEHOLDER) return key;
+    keyless ??= key;
   }
-  return undefined;
+  return keyless;
 }
 
 // ── Edits. Callers save through SettingsStore.update. ────────────────────────

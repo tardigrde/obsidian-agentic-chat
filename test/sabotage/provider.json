@@ -122,8 +122,17 @@
     "claim": "SET-20",
     "bug": "A profile whose URL changed during a turn still gives its key to the old server.",
     "path": "src/profile-settings.ts",
-    "old": " || !sameUrlOrigin(modelBaseUrl(config), model.baseUrl)) return undefined;",
+    "old": " || plainBaseUrl(modelBaseUrl(config)) !== plainBaseUrl(model.baseUrl)) return undefined;",
     "new": ") return undefined;"
+  },
+  {
+    "id": "PROFILE-same-host-new-path-gets-key",
+    "claim": "SET-20",
+    "fix": "#806 review",
+    "bug": "A profile moved to another path on the same host gives its new key to the old endpoint.",
+    "path": "src/profile-settings.ts",
+    "old": "plainBaseUrl(modelBaseUrl(config)) !== plainBaseUrl(model.baseUrl)",
+    "new": "new URL(modelBaseUrl(config)).origin !== new URL(model.baseUrl).origin"
   },
   {
     "id": "PROFILE-probe-any-key",
@@ -132,5 +141,14 @@
     "path": "src/profile-settings.ts",
     "old": "config?.provider !== provider || plainBaseUrl(modelBaseUrl(config)) !== target",
     "new": "config?.provider !== provider"
+  },
+  {
+    "id": "PROFILE-placeholder-hides-real-key",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A keyless profile on the same local URL hides the real key, so the gateway probe goes out without it.",
+    "path": "src/profile-settings.ts",
+    "old": "    if (key && key !== NO_API_KEY_PLACEHOLDER) return key;",
+    "new": "    if (key) return key;"
   }
 ]

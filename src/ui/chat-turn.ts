@@ -392,13 +392,15 @@ export class ChatTurn {
       return;
     } finally {
       if (owner && prep.owner === owner) prep.owner = null;
-      if (!accepted) {
-        this.restoreUnsentText(tab, text);
-        // The chat's profile is gone or has no key: offer the others at once (#673).
-        if (kind === "send" && this.deps.isLiveTab(tab) && service.getActiveProfile().lost) this.deps.pickProfile();
-      }
+      if (!accepted) this.handBackUnsent(tab, text, kind);
     }
     this.deps.showServiceError();
+  }
+
+  /** Nothing was sent: the text goes back, and a chat whose profile is gone or has no key offers the others (#673). */
+  private handBackUnsent(tab: ChatTab, text: string, kind: "send" | "steer"): void {
+    this.restoreUnsentText(tab, text);
+    if (kind === "send" && this.deps.isLiveTab(tab) && tab.service.getActiveProfile().lost) this.deps.pickProfile();
   }
 
   /** A send that did not start (no key, spend cap, session changed) keeps its chips and its text too. */
