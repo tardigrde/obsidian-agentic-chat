@@ -125,6 +125,8 @@ export class ChatChrome {
     const modelPill = buildModelPillState({
       provider: service.getActiveProvider(),
       activeModelId: service.getActiveModelId(),
+      profileName: service.getActiveProfileName(),
+      lostProfile: service.lostProfileReason(),
     });
     // Full slug in the tooltip; the pill shows a short label since OpenRouter ids are long.
     el.setAttr("title", modelPill.title);

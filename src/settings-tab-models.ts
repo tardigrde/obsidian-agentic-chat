@@ -19,8 +19,10 @@ import {
   urlCredentialsNote,
   validatedControlRow,
 } from "./settings-definition-kit";
+import { settingsForProfile } from "./profile-settings";
+import { profileDefinitions } from "./settings-tab-profiles";
 import { sameUrlOrigin } from "./utils/url";
-import { PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
+import type { AgenticChatSettings } from "./settings-schema";
 import { ModelSuggestModal } from "./ui/model-suggest-modal";
 import { errorMessage } from "./utils/errors";
 import type { SettingsTabHost } from "./settings-tab-host";
@@ -101,7 +103,6 @@ export function openAICompatiblePresetForBaseUrl(baseUrl: string): OpenAICompati
 export function applyOpenAICompatiblePreset(settings: AgenticChatSettings, presetId: string): boolean {
   const preset = OPENAI_COMPATIBLE_PRESETS.find((candidate) => candidate.id === presetId);
   if (!preset) return false;
-  settings.provider = "openai-compatible";
   // A preset on another server must not carry the stored user:pass@ there (RW-13).
   if (!sameUrlOrigin(settings.openaiCompatibleBaseUrl, preset.baseUrl)) settings.openaiCompatibleBaseUrlCredentials = "";
   settings.openaiCompatibleBaseUrl = preset.baseUrl;
@@ -117,19 +118,18 @@ const API_FORMAT_LABELS: Record<OpenAICompatibleApiFormat, string> = {
   responses: "Responses",
 };
 
-export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
-  const items: SettingDefinitionItem[] = [
-    controlDef(
-      "Model provider",
-      fieldControl("provider", { labels: PROVIDER_LABELS }),
-      "Default provider for new chats. OpenRouter with privacy routing, local Ollama, or any OpenAI-compatible gateway.",
-    ),
-  ];
+/** The settings with the edited profile's setup in the provider keys. Read-only; write through the host. */
+type ProfileSetup = () => AgenticChatSettings;
 
-  if (settings.provider === "openrouter") {
-    items.push(...openRouterDefinitions(settings, host));
-  } else if (settings.provider === "openai-compatible") {
-    items.push(...openAICompatibleDefinitions(settings, host));
+export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
+  const items: SettingDefinitionItem[] = [...profileDefinitions(settings, host)];
+  // Read again on every use: the rows stay mounted while the profile changes.
+  const setup: ProfileSetup = () => settingsForProfile(host.plugin.settings, host.editedProfileId()) ?? host.plugin.settings;
+  const { provider } = setup();
+  if (provider === "openrouter") {
+    items.push(...openRouterDefinitions(setup, host));
+  } else if (provider === "openai-compatible") {
+    items.push(...openAICompatibleDefinitions(setup, host));
   } else {
     items.push(...ollamaDefinitions(host));
   }
@@ -152,36 +152,37 @@ export function modelsDefinitions(settings: AgenticChatSettings, host: SettingsT
   return items;
 }
 
-export function openRouterDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
+export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost): SettingDefinitionItem[] {
   return [
     apiKeyWarning(),
     host.secretInputDef({
       name: "OpenRouter API key",
       desc: "Create one at openrouter.ai/keys.",
       placeholder: "sk-or-...",
-      hasValue: () => Boolean(settings.openrouterApiKey),
-      onSet: async (value) => {
-        settings.openrouterApiKey = value;
-        await host.save();
-      },
-      onForget: async () => {
-        settings.openrouterApiKey = "";
-        await host.save();
-      },
+      hasValue: () => Boolean(setup().openrouterApiKey),
+      onSet: (value) =>
+        host.editProfile((target) => {
+          target.openrouterApiKey = value;
+        }),
+      onForget: () =>
+        host.editProfile((target) => {
+          target.openrouterApiKey = "";
+        }),
     }),
     row("Model", (setting) => {
       setting
-        .setDesc('Default OpenRouter model id for new chats. "Browse" lists models that support tool calling.')
+        .setDesc('OpenRouter model id for new chats with this profile. "Browse" lists models that support tool calling.')
         .addText((text) =>
           text
             .setPlaceholder("deepseek/deepseek-v4.1-flash")
-            .setValue(settings.openrouterModel)
+            .setValue(setup().openrouterModel)
             .onChange(async (value) => {
               await host.setControlValue("openrouterModel", value);
             }),
         )
         .addButton((button) =>
           button.setButtonText("Browse").onClick(async () => {
+            const settings = setup();
             if (!settings.openrouterApiKey) {
               showErrorNotice("Set your OpenRouter API key first.");
               return;
@@ -240,15 +241,16 @@ export function ollamaDefinitions(host: SettingsTabHost): SettingDefinitionItem[
     controlDef(
       "Model",
       fieldControl("ollamaModel", { placeholder: "llama3.1" }),
-      "Default model for new chats. An installed Ollama model tag, e.g. llama3.1 or qwen2.5-coder.",
+      "Model for new chats with this profile. An installed Ollama model tag, e.g. llama3.1 or qwen2.5-coder.",
     ),
   ];
 }
 
 export function openAICompatibleDefinitions(
-  settings: AgenticChatSettings,
+  setup: ProfileSetup,
   host: SettingsTabHost,
 ): SettingDefinitionItem[] {
+  const settings = setup();
   const activePreset = openAICompatiblePresetForBaseUrl(settings.openaiCompatibleBaseUrl);
   return [
     apiKeyWarning(),
@@ -266,8 +268,9 @@ export function openAICompatibleDefinitions(
           }
           dropdown.setValue(activePreset?.id ?? "").onChange(async (value) => {
             if (!value) return;
-            applyOpenAICompatiblePreset(settings, value);
-            await host.save();
+            await host.editProfile((target) => {
+              applyOpenAICompatiblePreset(target, value);
+            });
             host.redraw();
           });
         });
@@ -292,20 +295,20 @@ export function openAICompatibleDefinitions(
       name: "API key",
       desc: "Bearer token for the configured OpenAI-compatible gateway.",
       placeholder: activePreset?.apiKeyPlaceholder ?? "sk-...",
-      hasValue: () => Boolean(settings.openaiCompatibleApiKey),
-      onSet: async (value) => {
-        settings.openaiCompatibleApiKey = value;
-        await host.save();
-      },
-      onForget: async () => {
-        settings.openaiCompatibleApiKey = "";
-        await host.save();
-      },
+      hasValue: () => Boolean(setup().openaiCompatibleApiKey),
+      onSet: (value) =>
+        host.editProfile((target) => {
+          target.openaiCompatibleApiKey = value;
+        }),
+      onForget: () =>
+        host.editProfile((target) => {
+          target.openaiCompatibleApiKey = "";
+        }),
     }),
     controlDef(
       "Model",
       fieldControl("openaiCompatibleModel", { placeholder: activePreset?.modelPlaceholder ?? "qwen2.5-coder" }),
-      "Default model for new chats. Model id exposed by the configured gateway.",
+      "Model for new chats with this profile. Model id exposed by the configured gateway.",
     ),
     fieldNumberRow(host, "openaiCompatibleContextWindow", {
       name: "Context window (tokens)",

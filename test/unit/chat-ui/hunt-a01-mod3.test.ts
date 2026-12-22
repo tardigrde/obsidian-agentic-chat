@@ -51,6 +51,7 @@ function harness(opts: HarnessOpts = {}) {
     sendPrompt: opts.sendPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     steerPrompt: opts.steerPrompt ?? vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
+    lostProfileReason: () => undefined,
     promptBlockReason: () => undefined,
     abort: vi.fn(() => { streaming = false; }),
     continueTurn: vi.fn(async () => {}),

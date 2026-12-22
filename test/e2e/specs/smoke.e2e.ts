@@ -331,7 +331,7 @@ describe("agentic-chat smoke", function () {
     try {
       await openAgenticChatSettings();
       await selectSettingsTab("Models");
-      await setSettingSelect("Model provider", "openai-compatible");
+      await setSettingSelect("Default profile", "openai-compatible");
       await waitForSetting("Base URL");
       await setSettingText("Base URL", SMOKE_BASE_URL);
       await setSettingText("API key", SMOKE_KEY);
@@ -346,7 +346,7 @@ describe("agentic-chat smoke", function () {
       await closeAgenticChatSettings();
       await openAgenticChatSettings();
       await selectSettingsTab("Models");
-      expect(await readSettingSelect("Model provider")).toBe("openai-compatible");
+      expect(await readSettingSelect("Default profile")).toBe("openai-compatible");
       expect(await readSettingText("Base URL")).toBe(SMOKE_BASE_URL);
     } finally {
       await closeAgenticChatSettings();

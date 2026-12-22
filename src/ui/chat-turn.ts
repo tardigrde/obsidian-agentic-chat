@@ -81,6 +81,8 @@ export interface ChatTurnDeps {
   renderOutgoingUserMessage: (text: string, attachments: ContextAttachment[], images?: ImageContent[], editIndex?: number) => (() => void) | void;
   renderTranscript: (messages: AgentMessage[]) => void;
   showServiceError: () => void;
+  /** Offer the saved profiles for the chat on screen. */
+  pickProfile: () => void;
   scrollToBottom: (options?: { force?: boolean }) => void;
   renderChips: () => void;
   syncChrome: () => void;
@@ -390,7 +392,11 @@ export class ChatTurn {
       return;
     } finally {
       if (owner && prep.owner === owner) prep.owner = null;
-      if (!accepted) this.restoreUnsentText(tab, text);
+      if (!accepted) {
+        this.restoreUnsentText(tab, text);
+        // The chat's profile is gone or has no key: offer the others at once (#673).
+        if (kind === "send" && this.deps.isLiveTab(tab) && service.lostProfileReason()) this.deps.pickProfile();
+      }
     }
     this.deps.showServiceError();
   }

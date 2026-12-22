@@ -266,7 +266,7 @@ describe("per-chat model selection", () => {
     await service.dispose();
   });
 
-  it("#673: a chat whose profile has no key sends nothing, keeps its profile, and says what to do", async () => {
+  it("a chat whose profile has no key sends nothing, keeps its profile, and says what to do (#673)", async () => {
     seedOpenRouterWindow("fallback/model");
     const adapter = new MemoryAdapter();
     adapter.seed("sessions/lost.jsonl", fallbackSessionFile("s1"));

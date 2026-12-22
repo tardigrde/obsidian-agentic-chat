@@ -8,7 +8,7 @@ import type { ProviderId } from "../llm/models";
 import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
 import { recordSpendUsd, spendCapInputFor } from "./service-spend";
 import type { AgenticChatSettings } from "../settings-schema";
-import { apiKeyForProfile } from "../profile-settings";
+import { apiKeyForProfile, profileName } from "../profile-settings";
 import { defaultChatModel, lostProfileMessage, storedModelFor } from "./chat-model";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { effectiveProxy, type ProxySettings } from "../network/proxy";
@@ -479,6 +479,8 @@ export class AgentService {
 
   /** The model profile the next prompt will use (the chat's own, else the default). */
   getActiveProfileId(): string { return this.chatModel.getActiveProfileId(); }
+
+  getActiveProfileName(): string | undefined { return profileName(this.getSettings(), this.getActiveProfileId()); }
 
   /** Why this chat cannot send with the profile it saved, or undefined. */
   lostProfileReason(): string | undefined {

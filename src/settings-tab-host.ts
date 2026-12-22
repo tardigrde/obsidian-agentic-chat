@@ -1,6 +1,7 @@
 import type { App, SettingDefinitionRender } from "obsidian";
 import type { AgenticChatHost } from "./plugin-host";
 import type { LoadedPlugin } from "./plugins/loader";
+import type { AgenticChatSettings } from "./settings-schema";
 import type { secretInputDef } from "./settings-definition-kit";
 
 /**
@@ -14,6 +15,12 @@ export interface SettingsTabHost {
   save(): Promise<void>;
   getControlValue(key: string): unknown;
   setControlValue(key: string, value: unknown): Promise<void>;
+  /** The model profile whose fields the Models section shows. */
+  editedProfileId(): string;
+  /** Show another profile's fields, and redraw. */
+  showProfile(id: string): void;
+  /** Change the shown profile's setup through the flat provider keys, and save. */
+  editProfile(edit: (target: AgenticChatSettings) => void): Promise<void>;
   redraw(): void;
   refresh(): void;
   ensurePluginsLoaded(): void;

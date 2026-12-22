@@ -468,7 +468,21 @@ describe("agentic-chat mobile viewport", function () {
   it("keeps the settings tab UI usable at phone width", async function () {
     await openAgenticChatSettings();
     await selectSettingsTab("Models");
-    await waitForSetting("Model provider");
+    await waitForSetting("Default profile");
+    // #673: the profile rows keep every control inside a phone screen.
+    const outside = await browser.execute(() => {
+      const names = ["Default profile", "Edit profile", "Profile name", "Manage profile"];
+      const rows = Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-settings-tabbody .setting-item"));
+      return names.flatMap((name) => {
+        const controls = rows.find((row) => row.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() === name)?.querySelectorAll<HTMLElement>("button, select, input");
+        if (!controls?.length) return [`${name}: no controls`];
+        return Array.from(controls).flatMap((control) => {
+          const rect = control.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth ? [] : [`${name}: ${control.tagName} ${Math.round(rect.left)}-${Math.round(rect.right)}`];
+        });
+      });
+    });
+    expect(outside).toEqual([]);
     await selectSettingsTab("Advanced");
     await waitForSetting("Enable MCP");
     await waitForSetting("demo");

@@ -226,5 +226,21 @@
     "path": "src/session/live-context.ts",
     "old": "    while (aligned.length < live.length && live[aligned.length] !== message) aligned.push(undefined);",
     "new": "    // no skip"
+  },
+  {
+    "id": "PROFILE-lost-falls-to-default",
+    "claim": "SESS-14",
+    "bug": "A chat whose profile was deleted moves to the default profile by itself, so a local-only chat can go to a cloud provider.",
+    "path": "src/agent/chat-model.ts",
+    "old": "modelId: model.modelId, thinkingLevel, lost: { reason: \"deleted\" } };",
+    "new": "modelId: model.modelId, thinkingLevel };"
+  },
+  {
+    "id": "PROFILE-dropped-by-rewrite",
+    "claim": "SESS-13",
+    "bug": "A rewind or compaction forgets the chat's profile.",
+    "path": "src/session/stored-model.ts",
+    "old": "modelId: entry.modelId, ...profile };",
+    "new": "modelId: entry.modelId };"
   }
 ]

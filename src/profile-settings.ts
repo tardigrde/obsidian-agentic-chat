@@ -4,6 +4,7 @@ import {
   defaultProfileBaseUrl,
   isModelProfile,
   isStartingProfileId,
+  MAX_PROFILE_NAME,
   type ModelProfile,
   type StartingProfileEntry,
 } from "./profiles";
@@ -167,7 +168,7 @@ function freeName(settings: AgenticChatSettings, base: string): string {
   let name = cleanProfileName(base);
   for (let count = 2; nameTaken(settings, name); count += 1) {
     const suffix = ` ${count}`;
-    name = `${cleanProfileName(base).slice(0, 60 - suffix.length)}${suffix}`;
+    name = `${cleanProfileName(base).slice(0, MAX_PROFILE_NAME - suffix.length)}${suffix}`;
   }
   return name;
 }
@@ -214,6 +215,59 @@ export function duplicateProfile(settings: AgenticChatSettings, sourceId: string
     thinkingLevel: source.thinkingLevel,
   };
   return id;
+}
+
+/** The flat keys that hold one profile's setup; {@link editProfileSetup} moves them for a custom profile. */
+const PROFILE_SETUP_KEYS: ReadonlySet<string> = new Set([
+  "openrouterApiKey",
+  "openrouterModel",
+  "ollamaBaseUrl",
+  "ollamaBaseUrlCredentials",
+  "ollamaModel",
+  "openaiCompatibleBaseUrl",
+  "openaiCompatibleBaseUrlCredentials",
+  "openaiCompatibleApiFormat",
+  "openaiCompatibleApiKey",
+  "openaiCompatibleModel",
+  "openaiCompatibleContextWindow",
+]);
+
+export function isProfileSetupKey(key: string): boolean {
+  return PROFILE_SETUP_KEYS.has(key);
+}
+
+/**
+ * Edit one profile's setup through the flat keys, the way the settings rows
+ * name them. A starting profile is edited in place; for a custom one the flat
+ * keys of its view are copied back into its own entry.
+ */
+export function editProfileSetup(settings: AgenticChatSettings, id: string, edit: (target: AgenticChatSettings) => void): boolean {
+  if (!hasProfile(settings, id)) return false;
+  if (isStartingProfileId(id)) {
+    edit(settings);
+    return true;
+  }
+  const view = settingsForProfile(settings, id);
+  const profile = customProfile(settings, id);
+  if (!view || !profile) return false;
+  edit(view);
+  profile.thinkingLevel = view.thinkingLevel;
+  if (profile.provider === "openrouter") {
+    profile.apiKey = view.openrouterApiKey;
+    profile.model = view.openrouterModel;
+  } else if (profile.provider === "ollama") {
+    profile.baseUrl = view.ollamaBaseUrl;
+    profile.baseUrlCredentials = view.ollamaBaseUrlCredentials;
+    profile.model = view.ollamaModel;
+  } else {
+    profile.baseUrl = view.openaiCompatibleBaseUrl;
+    profile.baseUrlCredentials = view.openaiCompatibleBaseUrlCredentials;
+    profile.apiFormat = view.openaiCompatibleApiFormat;
+    profile.apiKey = view.openaiCompatibleApiKey;
+    profile.model = view.openaiCompatibleModel;
+    profile.contextWindow = view.openaiCompatibleContextWindow;
+  }
+  return true;
 }
 
 export function renameProfile(settings: AgenticChatSettings, id: string, name: string): boolean {

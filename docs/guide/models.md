@@ -27,11 +27,36 @@ For a company gateway, choose **OpenAI-compatible** with the gateway's model id.
 
 In **Settings → Models → Model → Browse**, the list shows only tool-capable
 models, and with zero-data-retention routing on, only models with a compliant
-endpoint. Those model fields set the default for new chats. Inside a chat,
-click the model pill or run `/model` to change that chat's model (within its provider); the choice is
+endpoint. Those model fields set the model for new chats. Inside a chat,
+click the model pill or run `/model` to change that chat's model; the choice is
 saved with the chat, so reopening it keeps that model and other chats are not
-affected. If a chat's saved provider has no API key or is not set up, the chat
-uses the default and shows a notice.
+affected.
+
+## Profiles
+
+A **profile** is one saved setup: provider, server URL, API key, and model. Use
+profiles to keep, for example, a local server, a company gateway, and
+OpenRouter side by side, and to switch without typing a URL or key again.
+
+- **Start.** You have three profiles from the beginning: OpenRouter, Ollama, and
+  OpenAI-compatible. After an update they hold the settings you had.
+- **Manage.** In **Settings → Models**, **Edit profile** chooses the profile that
+  the fields below it belong to, and **Add profile** makes a new one. You can
+  rename, duplicate, and delete a profile. A copy does not include the API key.
+- **Default.** New chats start with the **Default profile**. Changing it does not
+  change existing chats. The default profile cannot be deleted.
+- **Switch a chat.** Click the model pill or run `/model`, then **Switch
+  profile…**. The chat takes the profile's model and keeps its effort. Its next
+  message sends the conversation so far to the new provider. Other chats do not
+  change.
+- **Subagents and `/compact`** use the chat's profile. If you ask for it in the
+  chat ("use my Work profile for this subagent"), the agent can start a subagent
+  on another saved profile.
+- **A profile is gone or has no key.** The chat stays readable, but it sends
+  nothing until you pick another profile. Your text stays in the composer.
+
+An API key goes only to the server of its own profile. The OpenRouter privacy
+switches, the proxy, and the spend caps are shared by all profiles.
 
 ## Privacy and model choice
 

@@ -278,7 +278,8 @@ describe("settings — OpenAI-compatible provider", () => {
     const settings = { ...DEFAULT_SETTINGS, openaiCompatibleApiFormat: "responses" as const };
     expect(applyOpenAICompatiblePreset(settings, "llama-cpp")).toBe(true);
     expect(settings).toMatchObject({
-      provider: "openai-compatible",
+      // A preset fills the edited profile; it does not change the default one (#673).
+      provider: DEFAULT_SETTINGS.provider,
       openaiCompatibleBaseUrl: "http://localhost:8080/v1",
       // Every preset is a chat-completions gateway (#587 S3).
       openaiCompatibleApiFormat: "chat-completions",

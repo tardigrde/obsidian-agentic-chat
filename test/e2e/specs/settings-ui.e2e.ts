@@ -265,7 +265,7 @@ describe("agentic-chat settings UI", function () {
 
   it("persists provider, API key, base URL, and model through the Models tab", async function () {
     await selectSettingsTab("Models");
-    await setSettingSelect("Model provider", "openrouter");
+    await setSettingSelect("Default profile", "openrouter");
     await waitForSetting("OpenRouter API key");
     await setSettingText("OpenRouter API key", OPENROUTER_KEY);
 
@@ -280,7 +280,7 @@ describe("agentic-chat settings UI", function () {
       expect("openrouterApiKey" in storedAfter).toBe(false);
     }
 
-    await setSettingSelect("Model provider", "openai-compatible");
+    await setSettingSelect("Default profile", "openai-compatible");
     await waitForSetting("Base URL");
     await setSettingText("Base URL", "https://llm.example/api");
     await setSettingText("API key", OPENAI_COMPATIBLE_KEY);
@@ -306,11 +306,11 @@ describe("agentic-chat settings UI", function () {
 
   it("shows the API format only for OpenAI-compatible, persists Responses, and a pasted endpoint switches it (#587)", async function () {
     await selectSettingsTab("Models");
-    await setSettingSelect("Model provider", "openrouter");
+    await setSettingSelect("Default profile", "openrouter");
     await waitForSetting("OpenRouter API key");
     expect(await readSettingsBodyText()).not.toContain("API format");
 
-    await setSettingSelect("Model provider", "openai-compatible");
+    await setSettingSelect("Default profile", "openai-compatible");
     await waitForSetting("API format");
     await setSettingSelect("API format", "chat-completions");
     await waitForAgenticChatSetting((settings) => {
@@ -356,7 +356,7 @@ describe("agentic-chat settings UI", function () {
     });
     expect((await readStoredData()).openaiCompatibleApiFormat).toBe("responses");
 
-    await setSettingSelect("Model provider", "openrouter");
+    await setSettingSelect("Default profile", "openrouter");
     await waitForSetting("OpenRouter API key");
   });
 
@@ -412,7 +412,7 @@ describe("agentic-chat settings UI", function () {
 
   it("shows a stored secret as dots instead of an empty field", async function () {
     await selectSettingsTab("Models");
-    await setSettingSelect("Model provider", "openrouter");
+    await setSettingSelect("Default profile", "openrouter");
     await waitForSetting("OpenRouter API key");
 
     expect(await readSettingPlaceholder("OpenRouter API key")).toBe("••••••••");
@@ -422,7 +422,7 @@ describe("agentic-chat settings UI", function () {
     }
 
     // Leave the provider state the later persistence tests expect.
-    await setSettingSelect("Model provider", "openai-compatible");
+    await setSettingSelect("Default profile", "openai-compatible");
     await waitForSetting("Base URL");
   });
 
@@ -955,7 +955,7 @@ describe("agentic-chat settings UI", function () {
   it("keeps one changed setting per tab after close and reopen", async function () {
     // Set the values here, so the test also passes alone (--grep) and not only after the tests above.
     await selectSettingsTab("Models");
-    await setSettingSelect("Model provider", "openai-compatible");
+    await setSettingSelect("Default profile", "openai-compatible");
     await waitForSetting("Base URL");
     await setSettingText("Base URL", "https://llm.example/api");
     await selectSettingsTab("Agent");

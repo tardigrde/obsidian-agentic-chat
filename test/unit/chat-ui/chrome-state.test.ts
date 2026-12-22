@@ -23,6 +23,13 @@ describe("chrome state helpers", () => {
     });
   });
 
+  it("names the chat's profile, and asks for one when it is lost (#673)", () => {
+    const input = { provider: "openai-compatible" as const, activeModelId: "qwen3" };
+    expect(buildModelPillState({ ...input, profileName: "Work" }).title).toBe("Work · qwen3");
+    const lost = buildModelPillState({ ...input, profileName: "Work", lostProfile: "It is gone." });
+    expect(lost).toMatchObject({ shortModel: "Pick a profile", title: "It is gone." });
+  });
+
 });
 
 describe("composerSendState (U3 #12, U4: one round button)", () => {

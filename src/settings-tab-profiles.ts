@@ -1,0 +1,132 @@
+import type { SettingDefinitionItem } from "obsidian";
+import { THINKING_CHOICE_ORDER, type ThinkingChoice } from "./constants";
+import { PROVIDERS, type ProviderId } from "./llm/models";
+import {
+  addProfile,
+  defaultProfileId,
+  deleteProfile,
+  duplicateProfile,
+  listProfiles,
+  profileNameProblem,
+  renameProfile,
+  setDefaultProfile,
+  settingsForProfile,
+} from "./profile-settings";
+import { cleanProfileName, isStartingProfileId } from "./profiles";
+import { clearProfileSecrets, ObsidianSecretStore } from "./secrets/secret-store";
+import { row, validatedTextRow } from "./settings-definition-kit";
+import { PROVIDER_LABELS, type AgenticChatSettings } from "./settings-schema";
+import type { SettingsTabHost } from "./settings-tab-host";
+import { ChoiceModal } from "./ui/choice-modal";
+import { confirmWithModal } from "./ui/confirm-modal";
+
+const PROVIDER_DETAILS: Record<ProviderId, string> = {
+  openrouter: "Many hosted models with one key, with privacy routing",
+  ollama: "Models on your own computer or network",
+  "openai-compatible": "Any other gateway or server, by its base URL",
+};
+
+/** The rows that choose, name, copy and delete a profile (#673). The provider's own rows follow them. */
+export function profileDefinitions(settings: AgenticChatSettings, host: SettingsTabHost): SettingDefinitionItem[] {
+  const profiles = listProfiles(settings);
+  const edited = profiles.find((profile) => profile.id === host.editedProfileId()) ?? profiles[0];
+  const items: SettingDefinitionItem[] = [
+    row("Default profile", (setting) => {
+      setting
+        .setDesc("New chats start with this profile. Existing chats keep their own; change one with /model or the model name in the chat.")
+        .addDropdown((dropdown) => {
+          for (const profile of profiles) dropdown.addOption(profile.id, profile.name);
+          dropdown.setValue(defaultProfileId(settings)).onChange(async (id) => {
+            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));
+            host.showProfile(id);
+          });
+        });
+    }),
+    row("Edit profile", (setting) => {
+      setting
+        .setDesc("A profile is one saved setup: provider, server, key, and model. The fields below belong to this profile only.")
+        .addDropdown((dropdown) => {
+          for (const profile of profiles) dropdown.addOption(profile.id, profile.isDefault ? `${profile.name} (default)` : profile.name);
+          dropdown.setValue(edited.id).onChange((id) => host.showProfile(id));
+        })
+        .addButton((button) => button.setButtonText("Add profile").onClick(() => pickNewProvider(host)));
+    }),
+    validatedTextRow({
+      name: "Profile name",
+      desc: `Provider: ${PROVIDER_LABELS[edited.provider]}.`,
+      // The save redraws the tab, because both lists above show the name.
+      commitOn: "change",
+      get: () => edited.name,
+      canonical: cleanProfileName,
+      validate: (raw) => {
+        const message = profileNameProblem(host.plugin.settings, edited.id, raw);
+        return message ? { ok: false, message } : { ok: true };
+      },
+      set: async (raw) => {
+        await host.plugin.settingsStore.update((live) => renameProfile(live, edited.id, raw));
+        host.redraw();
+      },
+    }),
+    row("Manage profile", (setting) => {
+      setting
+        .setDesc(`A copy does not include the API key.${edited.isDefault ? " To delete this profile, make another one the default first." : ""}`)
+        .addButton((button) =>
+          button.setButtonText("Duplicate").onClick(async () => {
+            let copy: string | undefined;
+            await host.plugin.settingsStore.update((live) => {
+              copy = duplicateProfile(live, edited.id);
+              return copy !== undefined;
+            });
+            if (copy) host.showProfile(copy);
+          }),
+        )
+        .addButton((button) =>
+          button
+            .setButtonText("Delete")
+            .setDestructive()
+            .setDisabled(edited.isDefault)
+            .onClick(() => removeProfile(host, edited.id, edited.name)),
+        );
+    }),
+  ];
+  if (!isStartingProfileId(edited.id)) items.push(effortDefinition(host, edited.id));
+  return items;
+}
+
+function effortDefinition(host: SettingsTabHost, id: string): SettingDefinitionItem {
+  return row("Effort", (setting) => {
+    setting.setDesc("Reasoning effort of new chats with this profile. \"default\" lets the provider decide.").addDropdown((dropdown) => {
+      for (const level of THINKING_CHOICE_ORDER) dropdown.addOption(level, level);
+      dropdown.setValue(settingsForProfile(host.plugin.settings, id)?.thinkingLevel ?? "default").onChange(async (level) => {
+        await host.editProfile((target) => {
+          target.thinkingLevel = level as ThinkingChoice;
+        });
+      });
+    });
+  });
+}
+
+function pickNewProvider(host: SettingsTabHost): void {
+  const choices = PROVIDERS.map((provider) => ({ title: PROVIDER_LABELS[provider], detail: PROVIDER_DETAILS[provider], value: provider }));
+  new ChoiceModal(host.app, "Which provider does the new profile use?", choices, (provider) => {
+    let added = "";
+    void host.plugin.settingsStore
+      .update((live) => {
+        added = addProfile(live, provider);
+      })
+      .then(() => host.showProfile(added));
+  }).open();
+}
+
+async function removeProfile(host: SettingsTabHost, id: string, name: string): Promise<void> {
+  const confirmed = await confirmWithModal(host.app, {
+    title: `Delete "${name}"?`,
+    message: "This deletes the profile and its stored API key. Chats that use it stay readable, but you must pick another profile before they can send again.",
+    confirmText: "Delete profile",
+    destructive: true,
+  });
+  if (!confirmed) return;
+  const deleted = await host.plugin.settingsStore.update((live) => deleteProfile(live, id));
+  if (deleted && !isStartingProfileId(id)) clearProfileSecrets(id, new ObsidianSecretStore(host.app));
+  host.showProfile(defaultProfileId(host.plugin.settings));
+}

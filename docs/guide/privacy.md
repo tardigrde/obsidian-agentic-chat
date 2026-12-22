@@ -71,7 +71,8 @@ sends it to the model only when the agent reads them.
 Per the [Obsidian Developer Policies](https://docs.obsidian.md/Developer+policies):
 
 - **Network use.** Requests go to the model provider you configure, under the
-  routing settings above; opt-in features send data only when enabled. The
+  routing settings above: the one of the chat's
+  [profile](./models.md#profiles), or of the saved profile a subagent was started on; opt-in features send data only when enabled. The
   pricing and capability requests have no vault content.
 - **Account and payment.** OpenRouter needs your account and API key and bills
   hosted models to it. The plugin is free. Ollama needs no account.

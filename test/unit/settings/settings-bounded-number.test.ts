@@ -105,10 +105,10 @@ describe("boundedNumberRow emptyValue (clearing a field turns the limit off)", (
 
 describe("Models tab order (owner 2026-12-04)", () => {
   it("puts the network proxy group last, after the provider's own settings", () => {
-    const host = { save: async () => undefined, secretInputDef: () => ({ name: "key" }), app: {} as App };
     for (const provider of ["openrouter", "ollama", "openai-compatible"] as const) {
       const settings = structuredClone(DEFAULT_SETTINGS);
       settings.provider = provider;
+      const host = { secretInputDef: () => ({ name: "key" }), app: {} as App, plugin: { settings }, editedProfileId: () => provider };
       const items = modelsDefinitions(settings, host as never) as Array<{ name?: string }>;
       const heading = items.findIndex((item) => item.name === "Network proxy (advanced)");
       expect(heading, provider).toBeGreaterThan(0);
