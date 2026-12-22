@@ -163,7 +163,7 @@
   },
   "overrides": {
     "vitepress": {
-      "vite": "8.4.4"
+      "vite": "8.4.5"
     },
     "minimatch@>=7 <11.0.1": "^11.0.1",
     "tar": "^8.0.2",
