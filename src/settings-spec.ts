@@ -47,6 +47,7 @@ import {
 import { normalizeAllowedHosts } from "./tools/web-allowlist";
 import { WEB_SEARCH_PROVIDERS } from "./tools/web-search";
 import { deprecated } from "./deprecations";
+import { healExperiments } from "./experiments";
 
 /** The data.json format this build reads and writes. */
 export const CURRENT_SETTINGS_VERSION = 1;
@@ -309,6 +310,7 @@ export const SETTINGS_SPEC = {
     authHeaderValueSecretId: { kind: "secretId", default: OBSERVABILITY_AUTH_HEADER_VALUE_SECRET_ID },
     authHeaderValue: { kind: "secret", idKey: "authHeaderValueSecretId" },
   },
+  experiments: { kind: "map", heal: healExperiments, default: () => ({}) },
 } as const satisfies SettingsGroupSpec;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

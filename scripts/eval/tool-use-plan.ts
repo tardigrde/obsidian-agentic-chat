@@ -15,6 +15,7 @@ import {
   type ThinkingLevelSource,
   type ToolUseBudgetCaps,
   type ToolUseCase,
+  type ToolUseSettingValue,
   type ToolUseSuite,
   type ToolUseThinkingLevel,
   type ToolUseTurnLimits,
@@ -62,6 +63,8 @@ export interface ToolUsePlan {
   fixtureBaseUrl?: string;
   /** MCP endpoint of the local fake MCP server; absent when no case needs it. Its state resets per run (`MCP_FIXTURE_RESET_PATH`). */
   mcpFixtureUrl?: string;
+  /** MCP endpoint of the filesystem server and the folder it serves; absent when no case has `seed.external`. */
+  filesMcp?: { url: string; root: string };
   /** Responses endpoint (origin + path, no key) the product calls through its openai-compatible provider; absent = OpenRouter. */
   responsesEndpoint?: string;
   /**
@@ -130,6 +133,26 @@ export function selectCases(suite: ToolUseSuite, selection: CaseSelection = {}):
   return [...selected.values()];
 }
 
+/** Parses `--setting key=value` pairs: settings every case of one run gets, for example one arm of an A/B. */
+export function parseRunSettings(pairs: readonly string[]): Record<string, ToolUseSettingValue> {
+  const settings: Record<string, ToolUseSettingValue> = {};
+  for (const pair of pairs) {
+    const index = pair.indexOf("=");
+    const key = index > 0 ? pair.slice(0, index).trim() : "";
+    if (!key) throw new Error(`--setting needs key=value, got ${JSON.stringify(pair)}.`);
+    const raw = pair.slice(index + 1).trim();
+    if (raw === "true" || raw === "false") settings[key] = raw === "true";
+    else settings[key] = raw !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw;
+  }
+  return settings;
+}
+
+/** The run settings win over a case's own, so both arms differ only in them; the ids stay, so `--compare` pairs the arms. */
+export function withRunSettings(cases: readonly ToolUseCase[], settings: Readonly<Record<string, ToolUseSettingValue>>): ToolUseCase[] {
+  if (Object.keys(settings).length === 0) return [...cases];
+  return cases.map((evalCase) => ({ ...evalCase, settings: { ...evalCase.settings, ...settings } }));
+}
+
 export function planRuns(cases: readonly ToolUseCase[], runsPerCase: number): PlannedRun[] {
   return cases.flatMap((evalCase) =>
     Array.from({ length: runsPerCase }, (_, index) => ({ caseId: evalCase.id, run: index + 1 })),
@@ -193,6 +216,7 @@ export function expandCaseSeed(evalCase: ToolUseCase): ToolUseCase {
     seed: {
       files,
       binaryFiles: evalCase.seed.binaryFiles,
+      ...(evalCase.seed.external ? { external: evalCase.seed.external } : {}),
     },
   };
 }
@@ -220,6 +244,11 @@ export function needsFixture(cases: readonly ToolUseCase[]): boolean {
  */
 export function needsMcpFixture(cases: readonly ToolUseCase[]): boolean {
   return cases.some((evalCase) => evalCase.settings?.["mcp.enabled"] === true);
+}
+
+/** True when a case seeds a folder for the filesystem MCP server (`seed.external`). */
+export function needsFilesMcp(cases: readonly ToolUseCase[]): boolean {
+  return cases.some((evalCase) => Object.keys(evalCase.seed.external ?? {}).length > 0);
 }
 
 /**
@@ -335,6 +364,8 @@ function toolCalls(input: unknown): ObservedToolCall[] {
     isError: call.isError === true,
     ...(typeof call.args === "string" ? { args: call.args.slice(0, 8000) } : {}),
     ...(typeof call.result === "string" ? { result: call.result.slice(0, 8000) } : {}),
+    ...(typeof call.status === "string" ? { status: call.status } : {}),
+    ...(call.viaScript === true ? { viaScript: true } : {}),
   }));
 }
 

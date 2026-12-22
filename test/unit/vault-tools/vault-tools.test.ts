@@ -7,6 +7,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { createIgnoreMatcher, type IgnoreMatcher } from "../../../src/vault/ignore";
 import { ReadMemo } from "../../../src/vault/read-memo";
 import { unwrapToolOutput } from "../../../src/tools/tool-output-wrapper";
+import { scriptDataOf } from "../../../src/tools/result";
 import { createPrivateMatcher } from "../../../src/vault/private-rules";
 import { FakeApp } from "../../helpers/fake-vault";
 
@@ -646,6 +647,13 @@ describe("local_graph", () => {
     expect(text).toMatch(/may still be indexing/);
     expect(text).not.toMatch(/Inbound \(0\):\n {2}\(none\)/);
   });
+
+  it("tells a script that the links are not known yet, instead of an empty list it would trust", async () => {
+    const app = makeApp(spec);
+    (app.metadataCache as unknown as { getBacklinksForFile: () => undefined }).getBacklinksForFile = () => undefined;
+    const result = await getTool(app, "local_graph").execute("call-1", { path: "Hub.md" } as never);
+    expect(scriptDataOf(result)).toMatchObject({ inbound: [], indexing: true });
+  });
 });
 
 describe("get_properties", () => {
@@ -1248,5 +1256,50 @@ describe("canonical NFC paths", () => {
     await run(tools.rename!, { path: nfd, newPath: "Moved.md" });
     expect(fake.vault.contentOf("Moved.md")).toContain("alpha");
     await expect(run(tools.read!, { path: nfc })).rejects.toThrow(/not found/i);
+  });
+});
+
+describe("script data on read-only results", () => {
+  const app = () =>
+    makeApp({
+      files: {
+        "Notes/A.md": { content: "alpha needle\nsecond", frontmatter: { status: "draft", tags: ["x"] }, links: { "Notes/B.md": 1 } },
+        "Notes/B.md": { content: "beta", links: { "Notes/A.md": 1 } },
+      },
+      folders: ["Notes", "Notes/Sub"],
+      activeFile: "Notes/A.md",
+    });
+
+  async function call(name: string, params: Record<string, unknown>) {
+    const result = await createVaultTools(app()).find((tool) => tool.name === name)!.execute("call-1", params as never);
+    return { result, data: scriptDataOf(result) };
+  }
+
+  it("gives a script the raw values behind each text result", async () => {
+    expect((await call("read", { path: "Notes/A.md" })).data).toEqual({
+      path: "Notes/A.md", content: "alpha needle\nsecond", startLine: 1, endLine: 2, totalLines: 2, truncated: false,
+    });
+    expect((await call("vault_inspect", { action: "list", path: "Notes" })).data).toEqual({
+      path: "Notes", paths: ["Notes/A.md", "Notes/B.md", "Notes/Sub"], folders: ["Notes/Sub"],
+    });
+    expect((await call("vault_inspect", { action: "search", query: "needle" })).data).toEqual({
+      paths: ["Notes/A.md"], files: [], matches: [{ path: "Notes/A.md", line: 1, text: "alpha needle" }], truncated: false,
+    });
+    expect((await call("vault_inspect", { action: "local_graph", path: "Notes/A.md" })).data).toEqual({
+      path: "Notes/A.md", paths: ["Notes/B.md"], inbound: ["Notes/B.md"], outbound: ["Notes/B.md"],
+    });
+    expect((await call("vault_inspect", { action: "properties", path: "Notes/A.md" })).data).toEqual({
+      path: "Notes/A.md", paths: ["Notes/A.md"], properties: { status: "draft", tags: ["x"] },
+    });
+    expect((await call("vault_inspect", { action: "active_note" })).data).toEqual({ path: "Notes/A.md", paths: ["Notes/A.md"] });
+  });
+
+  it("keeps the data out of the details, JSON, and a structured clone", async () => {
+    const { result } = await call("read", { path: "Notes/A.md" });
+    expect(result.details).toEqual({ path: "Notes/A.md", startLine: 1, endLine: 2, totalLines: 2, truncated: false });
+    expect(scriptDataOf(JSON.parse(JSON.stringify(result)))).toBeUndefined();
+    expect(scriptDataOf(structuredClone(result))).toBeUndefined();
+    const graph = await call("vault_inspect", { action: "local_graph", path: "Notes/A.md" });
+    expect(graph.result.details).toEqual({ path: "Notes/A.md", inbound: ["Notes/B.md"], outbound: ["Notes/B.md"], inspectAction: "local_graph" });
   });
 });

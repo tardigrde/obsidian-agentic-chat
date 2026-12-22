@@ -4,6 +4,8 @@ import { controlDef, fieldControl, fieldNumberRow, headingRow, row } from "./set
 import type { AgenticChatSettings } from "./settings-schema";
 import { TOOL_CATALOG } from "./tools/tool-catalog";
 import type { SettingsTabHost } from "./settings-tab-host";
+import { EXPERIMENTS, experimentIssueUrl, isExperimentStoredOn, type Availability, type ExperimentDefinition, type ExperimentId, type ExperimentSettings } from "./experiments";
+import { experimentAvailability, isExperimentOn } from "./experiments-availability";
 
 export interface PerToolApprovalRow {
   toolName: string;
@@ -18,9 +20,12 @@ export function defaultApprovalOptionLabel(mutating: boolean): string {
   return mutating ? "Default (ask)" : "Default (allow)";
 }
 
-/** One approval row per catalog tool, keyed by the tool name the gate reads. */
-export function perToolApprovalRows(): PerToolApprovalRow[] {
-  return TOOL_CATALOG.map((tool) => ({
+/** One approval row per catalog tool, keyed by the tool name the gate reads. An experimental tool has a row only while its experiment is on. */
+export function perToolApprovalRows(
+  settings: ExperimentSettings = { experiments: {} },
+  experimentOn: (id: ExperimentId) => boolean = (id) => isExperimentOn(settings, id),
+): PerToolApprovalRow[] {
+  return TOOL_CATALOG.filter((tool) => !tool.experiment || experimentOn(tool.experiment)).map((tool) => ({
     toolName: tool.name,
     label: tool.label,
     mutating: tool.mutating,
@@ -51,7 +56,7 @@ export function approvalDefinitions(settings: AgenticChatSettings, host: Setting
         .setHeading();
     }),
   ];
-  for (const tool of perToolApprovalRows()) {
+  for (const tool of perToolApprovalRows(settings)) {
     items.push(
       row(tool.label, (setting) => {
         const detail =
@@ -108,4 +113,46 @@ export function notificationDefinitions(_settings: AgenticChatSettings, host: Se
         "Applies only to models with known pricing.",
     }),
   ];
+}
+
+export const EXPERIMENTAL_SECTION_TEXT =
+  "Experimental features can change or be removed in any release. Turn one on only to try it. " +
+  "Their names and settings are not part of the stable 1.x contract until they graduate.";
+
+/** One toggle per experiment. An experiment that cannot run here shows a disabled toggle and the reason. */
+export function experimentalDefinitions(
+  settings: AgenticChatSettings,
+  host: SettingsTabHost,
+  experiments: readonly ExperimentDefinition[] = EXPERIMENTS,
+  availability: (id: ExperimentId) => Availability = experimentAvailability,
+): SettingDefinitionItem[] {
+  if (experiments.length === 0) return [];
+  const items: SettingDefinitionItem[] = [row("", (setting) => void setting.setDesc(EXPERIMENTAL_SECTION_TEXT))];
+  for (const experiment of experiments) {
+    const status = availability(experiment.id);
+    items.push(
+      row(experiment.label, (setting) => {
+        setting.setDesc(
+          createFragment((fragment) => {
+            fragment.appendText(`${experiment.description} `);
+            fragment.createEl("a", { text: `Issue #${experiment.issue}`, href: experimentIssueUrl(experiment.issue) });
+            fragment.appendText(".");
+            if (!status.available) fragment.appendText(` Not available on this device: ${status.reason}`);
+          }),
+        );
+        setting.addToggle((toggle) => {
+          toggle
+            .setValue(status.available && isExperimentStoredOn(settings, experiment.id))
+            .setDisabled(!status.available)
+            .onChange(async (value) => {
+              settings.experiments[experiment.id] = value;
+              await host.save();
+              // The approval section has a row for each tool of an experiment that is on.
+              host.redraw();
+            });
+        });
+      }),
+    );
+  }
+  return items;
 }

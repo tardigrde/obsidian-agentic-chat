@@ -25,5 +25,7 @@ Bun.plugin({
       contents: `export * from ${JSON.stringify(mockUrl)};`,
       loader: "js",
     }));
+    // The build embeds the worker bundle; the models play the worker themselves.
+    build.module("codemode-worker-source", () => ({ contents: 'export default "";', loader: "js" }));
   },
 });

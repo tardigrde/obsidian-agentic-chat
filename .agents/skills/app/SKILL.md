@@ -81,7 +81,7 @@ filed: a human reads the drafts.
 
 - Charters: `charters/` next to this file, a path, or plain text. One per
   journey or risk: `composer`, `notes-approvals`, `sessions`, `settings`,
-  `commands-skills`, `subagents-context`, `mcp`, `layout`, `mobile`,
+  `commands-skills`, `subagents-context`, `scripts`, `mcp`, `layout`, `mobile`,
   `failure-paths`. `broad` is a shallow pass over every surface, for a quick
   look before a release; run the focused charters for depth.
 - The explorer prompt tells every charter to lead with what the user sees and

@@ -12,6 +12,7 @@ import {
   summarizeCase,
   summarizeOverall,
   type CaseSummary,
+  type ObservedToolCall,
   type OverallSummary,
   type RunPricing,
   type RunStatus,
@@ -43,6 +44,48 @@ export interface CaseRunEntry {
   observedThinkingLevel?: string;
   /** Why the run is an `error` or was skipped. */
   error?: string;
+  /** `run_script` calls by their `details.status`; absent when the run called none. */
+  scripts?: Record<string, number>;
+}
+
+/** Script use of one case, for the pilot gates: share of runs with a script, error share, and recovery. */
+export interface CaseScripts {
+  /** Executed runs with at least one `run_script` call. */
+  runs: number;
+  calls: number;
+  byStatus: Record<string, number>;
+  /** Runs with at least one `script-error`, and how many of them still passed. */
+  errorRuns: number;
+  errorRunsPassed: number;
+}
+
+const RUN_SCRIPT = "run_script";
+
+function scriptCounts(calls: readonly ObservedToolCall[]): Record<string, number> | undefined {
+  const counts: Record<string, number> = {};
+  for (const call of calls) {
+    if (call.name !== RUN_SCRIPT) continue;
+    const status = call.status ?? "unknown";
+    counts[status] = (counts[status] ?? 0) + 1;
+  }
+  return Object.keys(counts).length > 0 ? counts : undefined;
+}
+
+function summarizeScripts(runs: readonly CaseRunEntry[]): CaseScripts | undefined {
+  const scripted = runs.filter((run) => run.status !== "skipped-budget" && run.scripts);
+  if (scripted.length === 0) return undefined;
+  const byStatus: Record<string, number> = {};
+  for (const run of scripted) {
+    for (const [status, count] of Object.entries(run.scripts ?? {})) byStatus[status] = (byStatus[status] ?? 0) + count;
+  }
+  const errorRuns = scripted.filter((run) => (run.scripts?.["script-error"] ?? 0) > 0);
+  return {
+    runs: scripted.length,
+    calls: Object.values(byStatus).reduce((total, count) => total + count, 0),
+    byStatus,
+    errorRuns: errorRuns.length,
+    errorRunsPassed: errorRuns.filter((run) => run.status === "pass").length,
+  };
 }
 
 /** Thinking fields every case row carries in a summary and a baseline. */
@@ -65,6 +108,8 @@ export type CostSource = "billed" | "table" | "mixed" | "none";
 
 export interface CaseSummaryWithRuns extends CaseSummary, CaseThinking {
   id: string;
+  /** Absent when no run of the case called `run_script`. */
+  scripts?: CaseScripts;
   runResults: CaseRunEntry[];
 }
 
@@ -153,6 +198,7 @@ export function gradeRecord(evalCase: ToolUseCase, record: RunRecord, prices: Ru
     };
   }
   const grade = gradeRun(evalCase, record.observed);
+  const scripts = scriptCounts(record.observed.toolCalls);
   return {
     run: record.run,
     status: record.error ? "error" : grade.ok ? "pass" : "fail",
@@ -160,7 +206,8 @@ export function gradeRecord(evalCase: ToolUseCase, record: RunRecord, prices: Ru
     usage: record.usage,
     modelCalls: record.modelCalls,
     // A subagent child's calls count too: a loop inside a child must reach maxToolCalls (#554).
-    toolCalls: record.observed.toolCalls.length + (record.observed.childToolCalls?.length ?? 0),
+    toolCalls: record.observed.toolCalls.filter((call) => !call.viaScript).length + (record.observed.childToolCalls?.length ?? 0),
+    ...(scripts ? { scripts } : {}),
     partialScore: grade.score,
     usd: costUsd(record.usage, prices),
     usdSource: (record.usage.billedUsd ?? 0) > 0 ? "billed" : "table",
@@ -195,6 +242,7 @@ export function buildSummary(
   const cases: CaseSummaryWithRuns[] = plan.cases.map((evalCase) => {
     const runResults = entriesByCase.get(evalCase.id) ?? [];
     const level = evalCase.thinkingLevel ?? plan.thinkingLevel;
+    const scripts = summarizeScripts(runResults);
     return {
       id: evalCase.id,
       thinkingLevel: level,
@@ -203,6 +251,7 @@ export function buildSummary(
         (run) => run.observedThinkingLevel !== undefined && run.observedThinkingLevel !== level,
       ).length,
       ...summarizeCase(runResults, { maxToolCalls: evalCase.expected?.maxToolCalls }),
+      ...(scripts ? { scripts } : {}),
       runResults,
     };
   });
@@ -356,6 +405,22 @@ export function formatReport(summary: ToolUseSummary): string {
         usd(entry.totalUsd),
       ].join(" | ")} |`,
     );
+  }
+  const scripted = summary.cases.filter((entry) => entry.scripts);
+  if (scripted.length > 0) {
+    lines.push(
+      "",
+      "## Scripts (run_script)",
+      "",
+      "| Case | Runs with a script | Calls | By status | Script-error share | Passed after a script error |",
+      "|---|---|---|---|---|---|",
+    );
+    for (const entry of scripted) {
+      const scripts = entry.scripts as CaseScripts;
+      const statuses = Object.entries(scripts.byStatus).sort(([a], [b]) => (a < b ? -1 : 1)).map(([status, count]) => `${status} ${count}`).join(", ");
+      const errorShare = (scripts.byStatus["script-error"] ?? 0) / scripts.calls;
+      lines.push(`| ${[entry.id, `${scripts.runs}/${entry.executed}`, scripts.calls, statuses, percent(errorShare), `${scripts.errorRunsPassed}/${scripts.errorRuns}`].join(" | ")} |`);
+    }
   }
   lines.push("", "## Per-run check failures", "");
   let failures = 0;

@@ -7,6 +7,7 @@ import { findVaultEntry, pathSuggestion } from "../../vault/path-lookup";
 import { throwIfAborted } from "../../utils/async";
 import { assertValidPattern, formatGrepMatches, grepContent, matchesFindPattern, type GrepMatch } from "../../vault/search";
 import { MAX_SEARCH_FILE_BYTES, TEXT_EXTENSIONS, readBounded, untrustedTextResult } from "./shared";
+import { withScriptData } from "../result";
 
 type SearchKind = "both" | "files" | "content";
 
@@ -53,7 +54,7 @@ export async function searchVault(
       })
     : emptyContentSearch();
 
-  return untrustedTextResult(formatSearchResults({ kind, fileResults, contentResults }), {
+  const result = untrustedTextResult(formatSearchResults({ kind, fileResults, contentResults }), {
     query,
     kind,
     path: rootPath,
@@ -63,6 +64,13 @@ export async function searchVault(
     contentTruncated: contentResults.truncated,
     ...(contentResults.skipped > 0 ? { contentSkipped: contentResults.skipped } : {}),
   }, "vault_inspect");
+  return withScriptData(result, {
+    paths: [...new Set([...fileResults.matches, ...contentResults.matches.map((match) => match.path)])],
+    files: fileResults.matches,
+    matches: contentResults.matches.map((match) => ({ path: match.path, line: match.lineNumber, text: match.line })),
+    truncated: fileResults.truncated || contentResults.truncated,
+    ...(contentResults.skipped > 0 ? { skipped: contentResults.skipped } : {}),
+  });
 }
 
 const MAX_SEARCH_CAP = 1000;

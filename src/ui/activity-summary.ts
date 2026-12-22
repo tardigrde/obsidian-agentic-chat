@@ -84,6 +84,8 @@ export function stepVerb(name: string, rawArgs: string): Verb | null {
     }
     case "current_time":
       return { key: "time", phrase: () => "checked the time" };
+    case "run_script":
+      return { key: "script", phrase: (n) => (n === 1 ? "ran a script" : `ran ${n} scripts`) };
     case "vault_inspect": {
       const action = text(parseArgs(rawArgs).action);
       if (action === "search") return { key: "search", phrase: (n) => (n === 1 ? "searched vault" : `searched vault ×${n}`) };
@@ -174,6 +176,8 @@ export function runningLabel(name: string, rawArgs: string): string {
       return "Searching the web…";
     case "subagent":
       return "Running subagents…";
+    case "run_script":
+      return "Running a script…";
     case "ask_user":
       return "Waiting for your answer…";
     case "vault_inspect":
@@ -236,6 +240,8 @@ function stepRowPartsRaw(name: string, rawArgs: string): { verb: string; arg: st
     }
     case "ask_user":
       return { verb: "Ask", arg: text(args.question), path: "" };
+    case "run_script":
+      return { verb: "Script", arg: text(args.summary), path: "" };
     case "skill":
       return { verb: "Skill", arg: text(args.name), path: "" };
     case "import_document":

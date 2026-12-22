@@ -17,7 +17,7 @@ export default defineConfig({
     projects: [
       {
         // Logic, against the plain Obsidian mock. No DOM: rendering lives in the `ui` project.
-        resolve: { alias: { obsidian: here("../test/mocks/obsidian.ts") } },
+        resolve: { alias: { obsidian: here("../test/mocks/obsidian.ts"), "codemode-worker-source": here("../test/mocks/codemode-worker-source.ts") } },
         test: {
           name: "unit",
           environment: "node",
@@ -29,7 +29,7 @@ export default defineConfig({
       {
         // Rendering: a real DOM (happy-dom) with Obsidian's element helpers
         // (createDiv, addClass, setIcon, Modal, ItemView). See test/ui/support/.
-        resolve: { alias: { obsidian: here("../test/ui/support/obsidian-dom.ts") } },
+        resolve: { alias: { obsidian: here("../test/ui/support/obsidian-dom.ts"), "codemode-worker-source": here("../test/mocks/codemode-worker-source.ts") } },
         test: {
           name: "ui",
           environment: "happy-dom",
@@ -40,7 +40,7 @@ export default defineConfig({
       },
       {
         // Gate scripts and eval graders: tooling, not product. Product runs (sabotage, witness, `change`) skip them.
-        resolve: { alias: { obsidian: here("../test/mocks/obsidian.ts") } },
+        resolve: { alias: { obsidian: here("../test/mocks/obsidian.ts"), "codemode-worker-source": here("../test/mocks/codemode-worker-source.ts") } },
         test: {
           name: "tooling",
           environment: "node",

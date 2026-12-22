@@ -86,6 +86,7 @@
         "test/unit/settings/**/*.test.ts"
       ],
       "triggers": [
+        "src/experiments*.ts",
         "src/settings*.ts",
         "src/secrets/**",
         "src/deprecations.ts",
@@ -169,6 +170,28 @@
       "why": "Vault reads and edits, tool contracts and schemas, web and document tools."
     },
     {
+      "id": "unit-codemode",
+      "tier": "T1",
+      "runner": "vitest",
+      "globs": [
+        "test/unit/codemode/**/*.test.ts"
+      ],
+      "triggers": [
+        "src/codemode/**",
+        "src/experiments*.ts",
+        "scripts/build.mjs",
+        "package.json"
+      ],
+      "needs": {
+        "display": false,
+        "key": false,
+        "network": false
+      },
+      "budgetSeconds": 8,
+      "command": "npm run verify -- change <file>",
+      "why": "Scripts (run_script, experiment codemode): the worker protocol, the engine, the runner, the bridge to the tool gate, and the pre-run card."
+    },
+    {
       "id": "unit-ui",
       "tier": "T1",
       "runner": "vitest",
@@ -196,6 +219,8 @@
         "test/ui/**/*.test.ts"
       ],
       "triggers": [
+        "src/codemode/**",
+        "src/experiments*.ts",
         "src/ui/**",
         "src/agent/**",
         "src/session/**",
@@ -267,6 +292,8 @@
         "test/acceptance/**/*.test.ts"
       ],
       "triggers": [
+        "src/codemode/**",
+        "src/experiments*.ts",
         "src/agent/**",
         "src/llm/**",
         "src/main.ts",
@@ -322,6 +349,8 @@
         "test/e2e/specs/mobile-viewport.e2e.ts"
       ],
       "triggers": [
+        "src/codemode/**",
+        "src/experiments*.ts",
         "src/ui/**",
         "src/main.ts",
         "src/settings*.ts",

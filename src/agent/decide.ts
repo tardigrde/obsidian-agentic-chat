@@ -1,9 +1,10 @@
 import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
 import { DECLINED_MCP_REASON, DECLINED_REASON } from "./denied-results";
-import { chatGrantCovers, resolveNamedToolPolicy, type PolicySettings, type ToolCallFacts } from "./approval-policy";
+import { chatGrantCovers, resolveNamedToolPolicy, SUBAGENT_DENIED_REASON, type PolicySettings, type ToolCallFacts } from "./approval-policy";
 import type { AgentMode } from "./modes";
 import { isMcpToolName } from "../mcp/tools";
 import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
+import { RUN_SCRIPT_TOOL_NAME } from "../codemode/scriptable-tools";
 
 /**
  * The one decision for a tool call. Pure: the controller looks up the facts
@@ -34,6 +35,15 @@ export interface DecisionState {
   chatGrants: ReadonlySet<string>;
   /** A Stop on a card latched for this turn: every later call ends the turn. */
   stopLatched: boolean;
+  /** Set for a call that a script run makes. */
+  runGrant?: RunGrant;
+}
+
+/** What the user approved for one script run. It lives in memory for that run only. */
+export interface RunGrant {
+  declared: ReadonlySet<string>;
+  /** The declared tools the user approved: on the script card, or with a chat grant before the run. */
+  approved: ReadonlySet<string>;
 }
 
 export type BlockCause = "stopped" | "bad-path" | "private-path" | "refused" | "impossible" | "policy" | "cannot-ask";
@@ -52,16 +62,27 @@ export type Decision =
   | { kind: "block"; reason: string; audit: "denied" | "none"; labeled: boolean; terminate?: true; cause: BlockCause };
 
 export const CHAT_GRANT_REASON = "Allowed in this chat.";
-const SUBAGENT_DENIED_REASON = "Subagent dispatch is denied by your per-tool approval setting.";
+export const SCRIPT_CARD_REASON = "Approved on the script card.";
 
 /** A child agent cannot reach the user, so an `ask` becomes a denial. */
-export function subagentApprovalDeniedReason(toolName: string): string {
+function subagentApprovalDeniedReason(toolName: string): string {
   return `The "${toolName}" tool call was denied because a subagent cannot ask you for approval.`;
 }
 
-/** True when the call comes from a caller that cannot show a card. */
-function cannotAsk(toolCallId: string): boolean {
-  return toolCallId.startsWith("subagent:");
+/** A script shows its only card before the run, so an `ask` during the run becomes a denial. */
+export function scriptApprovalDeniedReason(toolName: string): string {
+  return `The "${toolName}" tool call was denied because a script cannot ask you for approval.`;
+}
+
+/** The denial for a call from a caller that cannot show a card, or null. */
+function cannotAskReason(toolCallId: string, toolName: string): string | null {
+  if (toolCallId.startsWith("subagent:")) return subagentApprovalDeniedReason(toolName);
+  if (toolCallId.startsWith(`${RUN_SCRIPT_TOOL_NAME}:`)) return scriptApprovalDeniedReason(toolName);
+  return null;
+}
+
+function disabledReason(toolName: string): string {
+  return `The "${toolName}" tool is disabled by your approval settings.`;
 }
 
 /**
@@ -79,8 +100,8 @@ export function policyDeniesCall(toolName: string, args: unknown, mode: AgentMod
  * 1. A Stop latched in this turn: block and end the turn.
  * 2. A bad path, then a private path: block before any card.
  * 3. Unless the tool is set to Deny: a refused change, then an impossible call.
- * 4. The ladder (ADR 0017); an Ask is covered by a chat grant, or blocked for a
- *    caller that cannot ask, or shown on a card.
+ * 4. The ladder (ADR 0017); an Ask is covered by a chat grant or a script's
+ *    run grant, or blocked for a caller that cannot ask, or shown on a card.
  */
 export function decide(call: CallFacts, state: DecisionState): Decision {
   if (state.stopLatched) return block(STOPPED_APPROVAL_REASON, "stopped", "none", { terminate: true });
@@ -90,7 +111,21 @@ export function decide(call: CallFacts, state: DecisionState): Decision {
     if (call.refused) return block(call.refused, "refused", "denied");
     if (call.impossible) return block(call.impossible, "impossible", "none");
   }
-  return call.toolName === SUBAGENT_TOOL_NAME ? decideDispatch(call, state) : decideToolCall(call, state);
+  if (call.toolName === SUBAGENT_TOOL_NAME) return decideDispatch(call, state);
+  if (call.toolName === RUN_SCRIPT_TOOL_NAME) return decideScriptRun(state);
+  return decideToolCall(call, state);
+}
+
+/**
+ * The script itself starts only the calls it declares. An Ask on its row
+ * shows the script card after the pre-run checks, not a card for the raw call.
+ */
+function decideScriptRun(state: DecisionState): Decision {
+  const decision = resolveNamedToolPolicy(RUN_SCRIPT_TOOL_NAME, state.mode, state.settings);
+  if (decision.policy === "deny") return block(disabledReason(RUN_SCRIPT_TOOL_NAME), "policy", "denied", { labeled: true });
+  if (decision.policy === "allow") return { kind: "allow", audit: "auto-approved", labeled: true };
+  if (chatGrantCovers(state.chatGrants, RUN_SCRIPT_TOOL_NAME, undefined)) return { kind: "allow", audit: "auto-approved", reason: CHAT_GRANT_REASON, labeled: true };
+  return { kind: "allow", audit: "none", labeled: true };
 }
 
 /**
@@ -117,14 +152,32 @@ function decideToolCall(call: CallFacts, state: DecisionState): Decision {
   if (decision.policy === "allow") return { kind: "allow", audit: "auto-approved", labeled: true };
   if (decision.policy === "deny") {
     // An MCP deny always carries its reason from the policy; a vault tool's has none.
-    const reason = decision.reason ?? `The "${call.toolName}" tool is disabled by your approval settings.`;
-    return block(reason, "policy", "denied", { labeled: true });
+    return block(decision.reason ?? disabledReason(call.toolName), "policy", "denied", { labeled: true });
   }
   if (chatGrantCovers(state.chatGrants, call.toolName, call.args)) {
     return { kind: "allow", audit: "auto-approved", reason: CHAT_GRANT_REASON, labeled: true };
   }
-  if (cannotAsk(call.toolCallId)) return block(subagentApprovalDeniedReason(call.toolName), "cannot-ask", "denied", { labeled: true });
+  if (state.runGrant?.approved.has(call.toolName)) {
+    return { kind: "allow", audit: "auto-approved", reason: SCRIPT_CARD_REASON, labeled: true };
+  }
+  const cannotAsk = cannotAskReason(call.toolCallId, call.toolName);
+  if (cannotAsk) return block(cannotAsk, "cannot-ask", "denied", { labeled: true });
   return { kind: "ask", declined: isMcpToolName(call.toolName) ? DECLINED_MCP_REASON : DECLINED_REASON };
+}
+
+export type DeclaredToolDecision = { kind: "allow"; by: "settings" | "chat" } | { kind: "ask" } | { kind: "deny"; reason: string };
+
+/** The ladder for a tool a script declares: before the run, so without call arguments. */
+export function decideDeclaredTool(
+  toolName: string,
+  policyFacts: CallFacts["policyFacts"],
+  state: Pick<DecisionState, "mode" | "settings" | "chatGrants">,
+): DeclaredToolDecision {
+  const decision = resolveNamedToolPolicy(toolName, state.mode, state.settings, { ...policyFacts });
+  if (decision.policy === "deny") return { kind: "deny", reason: decision.reason ?? disabledReason(toolName) };
+  if (decision.policy === "allow") return { kind: "allow", by: "settings" };
+  if (chatGrantCovers(state.chatGrants, toolName, undefined)) return { kind: "allow", by: "chat" };
+  return { kind: "ask" };
 }
 
 function block(

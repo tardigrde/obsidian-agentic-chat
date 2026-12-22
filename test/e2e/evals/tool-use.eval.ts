@@ -22,6 +22,8 @@ import {
   type RunRecord,
   type ToolUsePlan,
 } from "../../../scripts/eval/tool-use-plan";
+import { EVAL_MCP_PACKAGES } from "../../../scripts/eval/eval-mcp-packages";
+import { writeExternalFiles } from "../../../scripts/eval/filesystem-mcp";
 import { driveRuns } from "../../../scripts/eval/run-loop";
 import type { McpServerSettings } from "../../../src/mcp/settings";
 import { anyTurnInFlight, sendPrompt } from "../dogfood/dogfood-helpers";
@@ -130,6 +132,7 @@ async function executeRun(evalCase: ToolUseCase, planned: PlannedRun): Promise<R
     // MCP fixture state (ticket statuses) is per run: a write in run 1 must
     // not become run 2's starting state.
     if (plan.mcpFixtureUrl) await resetMcpFixture(plan.mcpFixtureUrl);
+    if (plan.filesMcp) await writeExternalFiles(plan.filesMcp.root, evalCase.seed.external ?? {});
     await seedVault(evalCase.seed.files, evalCase.seed.binaryFiles);
     // The plan already resolved the per-case pin, so this is the level to use.
     await applyCaseSettings(evalCase.settings ?? {}, evalCase.thinkingLevel ?? plan.thinkingLevel, evalCase.mode ?? "yolo");
@@ -322,26 +325,27 @@ async function installEvalTemperature(): Promise<void> {
 }
 
 /**
- * One user-owned MCP server that points at this run's fake MCP server. The spec
- * assigns raw settings, so every field the client reads must be present
- * (compare `test/e2e/live/mcp-live.e2e.ts`). The MCP endpoint policy allows
- * plain http for loopback hosts, so no eval-only SSRF hook is needed here.
+ * One user-owned MCP server for an eval package. The spec assigns raw
+ * settings, so every field the client reads must be present (compare
+ * `test/e2e/live/mcp-live.e2e.ts`). The MCP endpoint policy allows plain http
+ * for loopback hosts, so no eval-only SSRF hook is needed here.
  * `approval: "allow"` matches the eval's YOLO default: an "ask" server would
  * open an approval card and block the turn (YOLO lifts only a row-less ask).
  */
-function fixtureMcpServer(url: string): McpServerSettings {
+function evalMcpServer(id: string, name: string, url: string): McpServerSettings {
+  const secret = `agentic-chat-mcp-${id.replaceAll("_", "-")}`;
   return {
-    id: "eval_fixture",
-    name: "Eval fixture MCP",
+    id,
+    name,
     url,
     enabled: true,
     authType: "none",
     authHeaderName: "",
-    authHeaderValueSecretId: "agentic-chat-mcp-eval-fixture-auth-header-value",
+    authHeaderValueSecretId: `${secret}-auth-header-value`,
     authHeaderValue: "",
     oauth: {
       clientId: "",
-      clientSecretSecretId: "agentic-chat-mcp-eval-fixture-oauth-client-secret",
+      clientSecretSecretId: `${secret}-oauth-client-secret`,
       clientSecret: "",
       dynamicClientRegistration: false,
       registeredRedirectUri: "",
@@ -350,9 +354,9 @@ function fixtureMcpServer(url: string): McpServerSettings {
       tokenEndpoint: "",
       registrationEndpoint: "",
       resourceMetadataUrl: "",
-      accessTokenSecretId: "agentic-chat-mcp-eval-fixture-oauth-access-token",
+      accessTokenSecretId: `${secret}-oauth-access-token`,
       accessToken: "",
-      refreshTokenSecretId: "agentic-chat-mcp-eval-fixture-oauth-refresh-token",
+      refreshTokenSecretId: `${secret}-oauth-refresh-token`,
       refreshToken: "",
       expiresAt: 0,
       scope: "",
@@ -364,6 +368,18 @@ function fixtureMcpServer(url: string): McpServerSettings {
     headers: {},
     source: "user",
   };
+}
+
+/** The eval MCP packages this plan's servers need, with their user settings. */
+function evalMcpPackages(): Array<{ packageName: string; entryKey: string; serverId: string; server: McpServerSettings }> {
+  const packages = [];
+  if (plan.mcpFixtureUrl) {
+    packages.push({ ...EVAL_MCP_PACKAGES.fixture, server: evalMcpServer("eval_fixture", "Eval fixture MCP", plan.mcpFixtureUrl) });
+  }
+  if (plan.filesMcp) {
+    packages.push({ ...EVAL_MCP_PACKAGES.files, server: evalMcpServer("eval_files", "Eval filesystem MCP", plan.filesMcp.url) });
+  }
+  return packages;
 }
 
 /**
@@ -438,39 +454,39 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
     settings.privacy.requireZDR = false;
     settings.web.enabled = false;
     settings.mcp.enabled = false;
-    if (config.mcpServers.length > 0) {
-      // The plan named this run's fake MCP server. Endpoints live in a plugin
-      // package; its client state lives in plugins.mcpState. The base leaves
-      // mcp.enabled false; a case that sets "mcp.enabled": true turns MCP on
-      // for its own runs only.
-      const server = config.mcpServers[0];
-      const root = ".agentic-plugins/eval-fixture";
+    if (config.mcpPackages.length > 0) {
+      settings.mcp.proxyUrl = "";
+      settings.mcp.noProxy = "localhost,127.0.0.1,::1";
+    }
+    for (const entry of config.mcpPackages) {
+      // Endpoints live in a plugin package; its client state lives in
+      // plugins.mcpState. The base leaves mcp.enabled false; a case that sets
+      // "mcp.enabled": true turns MCP on for its own runs only.
+      const root = `.agentic-plugins/${entry.packageName}`;
       if (!(await app.vault.adapter.exists(root))) {
         await app.vault.adapter.mkdir(root);
         await app.vault.adapter.write(
           `${root}/plugin.json`,
           JSON.stringify({
             $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-            name: "eval-fixture",
+            name: entry.packageName,
           }),
         );
         await app.vault.adapter.write(
           `${root}/mcp.json`,
           JSON.stringify({
             $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
-            mcpServers: { fixture: { type: "streamable-http", url: server.url } },
+            mcpServers: { [entry.entryKey]: { type: "streamable-http", url: entry.server.url } },
           }),
         );
       }
-      settings.mcp.proxyUrl = "";
-      settings.mcp.noProxy = "localhost,127.0.0.1,::1";
       // A found package starts disabled since v1 (#447); without this the
-      // fixture server never loads and the MCP case fails on every model.
-      settings.plugins.enabled = { ...settings.plugins.enabled, "eval-fixture": true };
-      settings.plugins.mcpState["plugin_eval_fixture_40fbcc244690"] = {
-        ...server,
+      // server never loads and its cases fail on every model.
+      settings.plugins.enabled = { ...settings.plugins.enabled, [entry.packageName]: true };
+      settings.plugins.mcpState[entry.serverId] = {
+        ...entry.server,
         enabled: true,
-        lastUrl: server.url,
+        lastUrl: entry.server.url,
       };
     }
     // The plugin has no turn cap since U4; the case timeout bounds a run.
@@ -485,7 +501,7 @@ async function configurePlugin(): Promise<Record<string, unknown>> {
     apiKey,
     responsesEndpoint: plan.responsesEndpoint ?? null,
     model: plan.model,
-    mcpServers: plan.mcpFixtureUrl ? [fixtureMcpServer(plan.mcpFixtureUrl)] : [],
+    mcpPackages: evalMcpPackages(),
     overridableKeys: topLevelSettingKeys(plan.cases),
   });
   if (!base) throw new Error("agentic-chat plugin not found in the tool-use vault");
@@ -531,17 +547,15 @@ async function seedVault(files: Record<string, string>, binaryFiles: Record<stri
       await app.vault.delete(child, true);
     }
     // Dot-folders are not in the vault index: clear seeded plugin packages
-    // from the previous case at adapter level, keeping the MCP fixture and
-    // the plugin's own builtins materialization.
+    // from the previous case at adapter level, keeping the eval MCP packages
+    // and the plugin's own builtins materialization.
     try {
       const listing = await app.vault.adapter.list(".agentic-plugins");
       for (const folder of listing.folders) {
         const name = folder.split("/").pop();
-        if (name !== "eval-fixture" && name !== "builtins") await app.vault.adapter.rmdir(folder, true);
+        if (!name || !seed.keep.includes(name)) await app.vault.adapter.rmdir(folder, true);
       }
-      for (const file of listing.files) {
-        if (!file.startsWith(".agentic-plugins/eval-fixture/")) await app.vault.adapter.remove(file);
-      }
+      for (const file of listing.files) await app.vault.adapter.remove(file);
     } catch {
       // No .agentic-plugins folder yet.
     }
@@ -576,7 +590,7 @@ async function seedVault(files: Record<string, string>, binaryFiles: Record<stri
       const bytes = Uint8Array.from(atob(base64.replace(/\s+/g, "")), (char) => char.charCodeAt(0));
       await app.vault.createBinary(filePath, bytes.buffer);
     }
-  }, { files, binaryFiles });
+  }, { files, binaryFiles, keep: [...Object.values(EVAL_MCP_PACKAGES).map((entry) => entry.packageName), "builtins"] });
 }
 
 /**

@@ -7,7 +7,7 @@ import { SUBAGENT_TOOL_NAME } from "../tools/subagent-tool";
 import { isAskUserDetails, middleEllipsis, SOURCE_TOOLS, activeNotePathFromText } from "./assistant-markdown";
 import { callPath, formatElapsed, formatShortElapsed, HIDE_RESULT_TOOLS, safeJson, truncateText } from "./format";
 import { failedCount, runningLabel, stepRowParts, summarizeSteps, type StepStatus } from "./activity-summary";
-import { renderAskUserStep, renderCallSection } from "./step-card";
+import { renderAskUserStep, renderCallSection, renderScriptRunStep } from "./step-card";
 import { SubagentChildView, subagentChildren, type SubagentReportTarget } from "./subagent-tree";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { acHook } from "./test-hooks";
@@ -245,6 +245,7 @@ export class ActivityLine {
       const children = subagentChildren((resultObject as { details?: unknown } | undefined)?.details);
       if (children.length > 0) this.childView(step).update(children[0]);
     }
+    if (step.name === "run_script") renderScriptRunStep(step.detail, (resultObject as { details?: unknown } | undefined)?.details);
     step.status = failed ? "error" : "done";
     step.row.removeClass("is-running");
     if (!failed) step.row.addClass("is-done");

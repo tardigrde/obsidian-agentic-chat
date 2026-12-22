@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { startFixtureServer, type FixtureServer } from "./eval/fixture-server";
 import { startFixtureMcpServer } from "./eval/fixture-mcp-server";
+import { startFilesystemMcpServer } from "./eval/filesystem-mcp";
 import { BASELINE_DIR, writeBaselineFiles, writeBaselineFromSummary } from "./eval/baseline-files";
 import { inhibitSleep } from "./eval/run-loop";
 import { CANARY_RUNS, formatCanary } from "./eval/canary";
@@ -32,14 +33,17 @@ import {
   expandCaseSeed,
   expandFixturePlaceholders,
   fixturePlanFields,
+  needsFilesMcp,
   needsMcpFixture,
   needsFixture,
   parseRunRecord,
+  parseRunSettings,
   plannedTurnCount,
   planRuns,
   shardPlan,
   selectCases,
   type ToolUsePlan,
+  withRunSettings,
 } from "./eval/tool-use-plan";
 import {
   baselineFileName,
@@ -88,7 +92,7 @@ const MIN_SPEC_TIMEOUT_MS = 10 * 60 * 1000;
 const USAGE = `Usage:
   npm run eval:tool-use -- [--suite path] [--case id[,id] | --smoke | --canary] [--runs n] [--run-id id]
       [--out-dir dir] [--env-file path] [--max-usd usd] [--thinking-level level]
-      [--parallel n] [--dry-run] [--write-baseline]
+      [--parallel n] [--setting key=value ...] [--dry-run] [--write-baseline]
   npm run eval:tool-use -- --compare <base.json> <head.json> [--significance [--exclude id[,id]]]
   npm run eval:significance -- <base.json> <head.json>
   npm run eval:tool-use -- --write-baseline-from <run>/summary.json [--git-head sha] [--suite path]
@@ -102,6 +106,9 @@ const USAGE = `Usage:
   --thinking-level  wins over AGENTIC_CHAT_THINKING_LEVEL, the suite field, and the low default.
   --product-defaults  runs at product defaults: thinking off and no eval temperature pin.
   --model <id>        overrides the suite model (one suite, several models).
+  --setting key=value gives every case this setting, over its own (repeat it for more).
+                    Two runs that differ only in --setting are the two arms of an A/B;
+                    --compare pairs them by case id.
   --compare         reads two summary.json or baseline files and prints the differences.
   --significance    adds a case-level bootstrap section to --compare; --exclude drops
                     cases from that section only.
@@ -122,6 +129,7 @@ interface CliArgs {
   maxUsd?: number;
   thinkingLevel?: string;
   productDefaults: boolean;
+  settings: string[];
   model?: string;
   dryRun: boolean;
   writeBaseline: boolean;
@@ -168,6 +176,7 @@ function parseCliArgs(argv: string[]): CliArgs {
       "thinking-level": { type: "string" },
       "product-defaults": { type: "boolean" },
       model: { type: "string" },
+      setting: { type: "string", multiple: true },
       "dry-run": { type: "boolean" },
       "write-baseline": { type: "boolean" },
       compare: { type: "boolean" },
@@ -208,6 +217,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     thinkingLevel: values["thinking-level"],
     productDefaults: values["product-defaults"] === true,
     model: values.model,
+    settings: values.setting ?? [],
     dryRun: values["dry-run"] === true,
     writeBaseline: values["write-baseline"] === true,
     compare: values.compare ? [positionals[0], positionals[1]] : undefined,
@@ -290,7 +300,9 @@ async function main(): Promise<void> {
   });
   // A case pin wins over the run level. Store the effective level on every case,
   // so the plan, summary, and baseline need no second resolution step.
-  const cases = selectCases(suite, { caseIds: args.caseIds, smoke: args.smoke, canary: args.canary })
+  const runSettings = parseRunSettings(args.settings);
+  if (Object.keys(runSettings).length > 0) console.log(`Settings for every case: ${JSON.stringify(runSettings)}`);
+  const cases = withRunSettings(selectCases(suite, { caseIds: args.caseIds, smoke: args.smoke, canary: args.canary }), runSettings)
     .map(expandCaseSeed)
     // Product-defaults runs ignore case pins: off means off.
     .map((evalCase) => ({
@@ -558,17 +570,25 @@ async function assertFreshResultsDir(resultsDir: string): Promise<void> {
 }
 
 /**
- * Run one shard against its own MCP fixture server. Ticket state is per
- * server, and the spec resets it before every MCP run; with one shared
- * server, a parallel shard's reset would wipe this shard's ticket writes.
+ * Run one shard against its own MCP servers. Ticket state is per server, and
+ * the spec resets it before every MCP run; with one shared server, a parallel
+ * shard's reset would wipe this shard's ticket writes. The filesystem server's
+ * folder is per shard for the same reason.
  */
 export async function withShardMcpFixture<T>(plan: ToolUsePlan, run: (plan: ToolUsePlan) => Promise<T>): Promise<T> {
-  if (!needsMcpFixture(plan.cases)) return run(plan);
-  const server = await startFixtureMcpServer();
+  const fixture = needsMcpFixture(plan.cases) ? await startFixtureMcpServer() : undefined;
+  let files: Awaited<ReturnType<typeof startFilesystemMcpServer>> | undefined;
   try {
-    return await run({ ...plan, mcpFixtureUrl: server.url });
+    if (needsFilesMcp(plan.cases)) files = await startFilesystemMcpServer();
+    if (!fixture && !files) return await run(plan);
+    return await run({
+      ...plan,
+      ...(fixture ? { mcpFixtureUrl: fixture.url } : {}),
+      ...(files ? { filesMcp: { url: files.url, root: files.root } } : {}),
+    });
   } finally {
-    await server.close();
+    await files?.close();
+    await fixture?.close();
   }
 }
 

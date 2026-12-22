@@ -310,6 +310,13 @@ describe("AgentSubagentRuntime", () => {
     expect(names).not.toContain("skill");
   });
 
+  it("never gives a child run_script, even when its role names it and the experiment is on", () => {
+    const role = { ...SUBAGENT, toolAllowlist: ["run_script", "read"] };
+    const runtime = makeRuntime({ settings: settings({ experiments: { codemode: true } }), subagents: [role] });
+
+    expect(runtime.createChildAgent(role).state.tools.map((tool) => tool.name)).toEqual(["read"]);
+  });
+
   it("exposes enabled web and artifact lookup tools to allowlisted research children", () => {
     const subagent: Subagent = {
       name: "researcher",

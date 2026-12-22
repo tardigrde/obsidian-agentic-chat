@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 
 /**
  * A minimal MCP server over HTTP on a free loopback port: initialize, one tool
- * ("echo") in tools/list, and nothing else. Specs and scenarios that need a
+ * ("echo") in tools/list that answers tools/call with its text, and nothing else. Specs and scenarios that need a
  * real server to connect to share it.
  *
  * With `oauth: true` it is also its own authorization server, so a sign-in
@@ -117,9 +117,9 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
         });
         return;
       }
-      let message: { id?: number | string; method?: string };
+      let message: { id?: number | string; method?: string; params?: { arguments?: { text?: unknown } } };
       try {
-        message = JSON.parse(body) as { id?: number | string; method?: string };
+        message = JSON.parse(body) as typeof message;
       } catch {
         response.writeHead(400);
         response.end();
@@ -148,7 +148,9 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
                   },
                 ],
               }
-            : {};
+            : message.method === "tools/call"
+              ? { content: [{ type: "text", text: `echo: ${String(message.params?.arguments?.text ?? "")}` }] }
+              : {};
       json(response, 200, { jsonrpc: "2.0", id: message.id, result });
     });
   });

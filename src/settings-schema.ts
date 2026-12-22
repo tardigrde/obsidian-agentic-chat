@@ -138,6 +138,8 @@ export interface AgenticChatSettings {
   mcp: McpSettings;
   /** Optional opt-in OTLP/Langfuse observability export. */
   observability: ObservabilitySettings;
+  /** Experimental features by id (`src/experiments.ts`); unknown ids are kept. */
+  experiments: Record<string, boolean>;
 }
 
 /**

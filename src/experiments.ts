@@ -1,0 +1,67 @@
+/**
+ * Experimental features (ADR 0018): off by default, turned on in Settings →
+ * Agent → Experimental, and outside the 1.x contract until they graduate.
+ * Pure: whether an experiment can run on this device is in
+ * `experiments-availability.ts`.
+ */
+
+export type ExperimentId = "codemode";
+
+export type Availability = { available: true } | { available: false; reason: string };
+
+export interface ExperimentDefinition {
+  id: ExperimentId;
+  label: string;
+  description: string;
+  /** The GitHub issue that tracks it. */
+  issue: number;
+  /** Built-in tool names it adds. */
+  tools: readonly string[];
+}
+
+export const EXPERIMENTS: readonly ExperimentDefinition[] = Object.freeze([
+  {
+    id: "codemode",
+    label: "Scripts (run_script)",
+    description:
+      "The agent can write a short program that calls several read-only tools and returns only the answer. " +
+      "One card before the run lists the tools it will use. Scripts cannot change your vault.",
+    issue: 597,
+    tools: ["run_script"],
+  },
+]);
+
+/** The stored part of the settings an experiment check reads. */
+export interface ExperimentSettings {
+  experiments: Readonly<Record<string, boolean>>;
+}
+
+export function experimentIssueUrl(issue: number): string {
+  return `https://github.com/tardigrde/obsidian-agentic-chat/issues/${issue}`;
+}
+
+/** True when the user turned the experiment on. It runs only when it is also available. */
+export function isExperimentStoredOn(settings: ExperimentSettings, id: ExperimentId): boolean {
+  return Object.prototype.hasOwnProperty.call(settings.experiments, id) && settings.experiments[id] === true;
+}
+
+/** Every built-in tool an experiment adds: outside the contract until it graduates. */
+export function experimentalToolNames(experiments: readonly ExperimentDefinition[] = EXPERIMENTS): ReadonlySet<string> {
+  return new Set(experiments.flatMap((experiment) => experiment.tools));
+}
+
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Load heal: keep every boolean entry, also for an id this build does not
+ * know (an experiment from a newer build, or one that was removed), and drop
+ * any other value.
+ */
+export function healExperiments(raw: unknown): Record<string, boolean> {
+  const healed: Record<string, boolean> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return healed;
+  for (const [id, value] of Object.entries(raw)) {
+    if (typeof value === "boolean" && !UNSAFE_KEYS.has(id)) healed[id] = value;
+  }
+  return healed;
+}

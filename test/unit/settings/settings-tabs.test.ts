@@ -13,6 +13,7 @@ describe("settings tab groups", () => {
       "approval",
       "notifications",
       "agent",
+      "experimental",
     ]);
   });
 

@@ -3,6 +3,8 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { WebFetcher, WebHttpRequest, WebHttpResponse } from "../../../src/tools/web-fetch";
 import { createWebSearchTool, type WebSearchConfig } from "../../../src/tools/web-search";
 import { plainTextFromHtml } from "../../../src/utils/html-entities";
+import { scriptDataOf } from "../../../src/tools/result";
+import { createCurrentTimeTool } from "../../../src/tools/current-time-tool";
 
 function stubFetcher(
   response: Partial<WebHttpResponse>,
@@ -322,5 +324,18 @@ describe("plainTextFromHtml leaves no markup", () => {
     expect(plainTextFromHtml("&lt;img src=x onerror=alert(1)&gt;hi")).toBe("hi");
     expect(plainTextFromHtml("<scr<b>ipt>alert(1)</script> ok")).not.toMatch(/<\s*script/i);
     expect(plainTextFromHtml("<strong>Tom &amp; Jerry</strong> &sect;2, a &lt; b")).toBe("Tom & Jerry §2, a < b");
+  });
+});
+
+describe("script data for web_search and current_time", () => {
+  it("gives a script the parsed search results", async () => {
+    const fetcher = stubFetcher({ text: JSON.stringify({ results: [{ title: "First", url: "https://a.example/1", content: "one" }] }) });
+    const result = await createWebSearchTool(baseConfig({ fetcher })).execute("call-1", { query: "q" } as never);
+    expect(scriptDataOf(result)).toEqual({ query: "q", results: [{ title: "First", url: "https://a.example/1", snippet: "one" }] });
+  });
+
+  it("gives a script the clock fields", async () => {
+    const result = await createCurrentTimeTool(() => new Date(2026, 11, 18, 9, 30, 0)).execute("call-1", {} as never);
+    expect(scriptDataOf(result)).toMatchObject({ date: "2026-12-18", time: "09:30:00", weekday: "Friday", iso: expect.stringMatching(/^2026-12-18T09:30:00[+-]\d\d:\d\d$/) });
   });
 });

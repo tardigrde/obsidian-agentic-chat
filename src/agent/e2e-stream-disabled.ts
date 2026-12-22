@@ -14,3 +14,5 @@ export function createWindowE2EStreamFn(_options: E2EStreamOptions): StreamFn | 
 export function e2eAgentWiring(_options: E2EStreamOptions): { streamFn: StreamFn | undefined; loopGuardDisabled: boolean } {
   return { streamFn: undefined, loopGuardDisabled: false };
 }
+
+export function installE2ECodemodeProbe(_options: { enabled: boolean }): void {}

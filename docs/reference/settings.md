@@ -1,6 +1,6 @@
 # Settings reference
 
-**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, Spend limits, and Auto-compaction (under its Context window heading). The Context window (tokens) override is on Models. Defaults below are plugin defaults.
+**Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, Spend limits, Auto-compaction (under its Context window heading), and Experimental features. The Context window (tokens) override is on Models. Defaults below are plugin defaults.
 
 The provider and model fields on **Models** set the default for new chats. A chat changes only its own model with `/model` or the composer model pill, and keeps it when reopened; its reasoning effort is saved with the chat too. If a chat's saved provider has no API key or is not set up, the chat falls back to the default and shows a notice.
 
@@ -48,6 +48,14 @@ The master switch controls background toasts; errors always show. **Cost alert (
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Auto-compaction <!-- key: compaction.enabled --> | on | Starts at 80% context fill (fixed). The composer Safe/YOLO toggle is runtime-only and starts Safe at every launch. |
+
+### Experimental
+
+One toggle per experiment, off by default. An experiment can change or go away in any release, and it is outside the 1.x contract ([ADR 0018](../adr/0018-experimental-features-are-outside-the-contract.md)). A toggle that cannot run on the device is disabled and says why.
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Scripts (run_script) | off | Adds the `run_script` tool and its approval row. See [Scripts](../features/scripts.md). |
 
 ### Thinking level and system prompt
 

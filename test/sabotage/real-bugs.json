@@ -1848,7 +1848,7 @@
     "id": "APPROVAL-args-truncated",
     "claim": "NONE",
     "bug": "A non-preview approval card cuts its JSON arguments at 2,000 characters, hiding later arguments (A02-M8).",
-    "path": "src/ui/approval-card.ts",
+    "path": "src/ui/approval-card-parts.ts",
     "old": "    return JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n",
     "new": "    const text = JSON.stringify(args, null, 2) ?? \"(no arguments)\";\n    return text.length > 2_000 ? `${text.slice(0, 2_000)}\\n…` : text;\n",
     "fix": "b3e59b52 (A02-M8)"

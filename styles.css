@@ -1286,6 +1286,28 @@ body.is-mobile,
   font-size: var(--ac-font-small);
 }
 
+.agentic-chat-step-script > summary {
+  cursor: pointer;
+  color: var(--ac-link);
+  font-size: var(--ac-font-small);
+}
+
+.agentic-chat-step-script-calls {
+  margin: 0;
+  padding-left: var(--ac-space-4);
+  font-size: var(--ac-font-small);
+}
+
+.agentic-chat-script-tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .agentic-chat-approval-preview {
   display: flex;
   flex-direction: column;
@@ -1411,6 +1433,7 @@ body.is-mobile,
 .agentic-chat-approval-outcome {
   color: var(--ac-text-muted);
   font-size: var(--ac-font-small);
+  overflow-wrap: anywhere;
 }
 
 .agentic-chat-approval.is-resolved .agentic-chat-approval-actions {

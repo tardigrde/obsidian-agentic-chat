@@ -5,6 +5,7 @@ import { refusal, type PrecheckableTool } from "../precheck";
 import { splitFrontmatter } from "../../vault/frontmatter";
 import type { IgnoreMatcher } from "../../vault/ignore";
 import { truncateToolOutput } from "../../vault/truncate";
+import { withScriptData } from "../result";
 import { SetPropertiesParameters, vaultToolDefinition } from "../vault-tool-definitions";
 import { getVisibleVaultFile, normalizeMutablePath, textResult, untrustedTextResult } from "./shared";
 
@@ -23,10 +24,12 @@ export function inspectLocalGraph(app: App, isIgnored: IgnoreMatcher, notePath: 
   const inboundLines = inbound.length === 0 ? [none] : inbound.map((entry) => `  ${entry.path}`);
   const outboundLines = outbound.length === 0 ? [none] : outbound.map((entry) => `  ${entry.path}`);
   const text = [`Inbound (${inbound.length}):`, ...inboundLines, `Outbound (${outbound.length}):`, ...outboundLines].join("\n");
-  return Promise.resolve(textResult(truncateToolOutput(text), {
+  const links = { inbound: inbound.map((entry) => entry.path), outbound: outbound.map((entry) => entry.path) };
+  return Promise.resolve(withScriptData(textResult(truncateToolOutput(text), { path, ...links }), {
     path,
-    inbound: inbound.map((entry) => entry.path),
-    outbound: outbound.map((entry) => entry.path),
+    paths: [...new Set([...links.inbound, ...links.outbound])],
+    ...links,
+    ...(indexing ? { indexing: true } : {}),
   }));
 }
 
@@ -36,7 +39,8 @@ export async function inspectProperties(app: App, isIgnored: IgnoreMatcher, note
   const frontmatter = await readFrontmatter(app, file);
   const keys = Object.keys(frontmatter);
   const text = keys.length === 0 ? "(no frontmatter properties)" : JSON.stringify(frontmatter, null, 2);
-  return untrustedTextResult(truncateToolOutput(text), { path, keys }, "vault_inspect");
+  // A script gets the values themselves; the text is cut at a size limit.
+  return withScriptData(untrustedTextResult(truncateToolOutput(text), { path, keys }, "vault_inspect"), { path, paths: [path], properties: frontmatter });
 }
 
 export function createSetPropertiesTool(

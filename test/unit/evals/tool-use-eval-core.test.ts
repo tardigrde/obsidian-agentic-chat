@@ -289,6 +289,28 @@ describe("tool-use eval core", () => {
     }
   });
 
+  it("validates an external folder seed, which needs MCP on for the filesystem server", () => {
+    const suite = cloneSuite();
+    const entry = (suite.cases as Array<Record<string, unknown>>)[0];
+    (entry.seed as Record<string, unknown>).external = { "logs/api.log": "ERROR one\n" };
+    entry.settings = { ...(entry.settings as Record<string, unknown>), "mcp.enabled": true };
+    expect(validateToolUseSuite(suite).cases[0].seed.external).toEqual({ "logs/api.log": "ERROR one\n" });
+
+    const invalid: Array<{ external: unknown; mcp: boolean; pattern: RegExp }> = [
+      { external: { "../escape.log": "x" }, mcp: true, pattern: /seed\.external\..* must be a folder-relative path/ },
+      { external: { "/abs.log": "x" }, mcp: true, pattern: /seed\.external\..* must be a folder-relative path/ },
+      { external: { "a.log": 42 }, mcp: true, pattern: /seed\.external\.a\.log must be a string/ },
+      { external: { "a.log": "x" }, mcp: false, pattern: /seed\.external needs "mcp\.enabled": true/ },
+    ];
+    for (const bad of invalid) {
+      const copy = cloneSuite();
+      const badCase = (copy.cases as Array<Record<string, unknown>>)[0];
+      (badCase.seed as Record<string, unknown>).external = bad.external;
+      badCase.settings = { ...(badCase.settings as Record<string, unknown>), "mcp.enabled": bad.mcp };
+      expect(() => validateToolUseSuite(copy)).toThrow(bad.pattern);
+    }
+  });
+
   it("validates expected.maxToolCalls as a reporting budget", () => {
     const suite = cloneSuite();
     (suite.cases as Array<Record<string, unknown>>)[0].expected = { maxToolCalls: 3 };
@@ -1538,6 +1560,32 @@ describe("splitSessionTurns", () => {
     expect(splitSessionTurns(raw)).toEqual([
       { toolCalls: [{ name: "vault_inspect" }], answer: "a, b" },
       { toolCalls: [{ name: "read", isError: true }], answer: "b says hi" },
+    ]);
+  });
+
+  it("keeps the details status of a result, such as a run_script outcome", () => {
+    const raw = [
+      line({ role: "user", content: [{ type: "text", text: "count" }] }),
+      line({ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "run_script" }] }),
+      line({ role: "toolResult", toolCallId: "c1", isError: true, content: [], details: { v: 1, status: "script-error" } }),
+      line({ role: "assistant", content: [{ type: "toolCall", id: "c2", name: "run_script" }] }),
+      line({ role: "toolResult", toolCallId: "c2", isError: false, content: [], details: { v: 1, status: "ok" } }),
+      line({ role: "assistant", content: [{ type: "text", text: "3 notes" }] }),
+    ].join("\n");
+    expect(splitSessionTurns(raw)).toEqual([
+      { toolCalls: [{ name: "run_script", isError: true, status: "script-error" }, { name: "run_script", status: "ok" }], answer: "3 notes" },
+    ]);
+  });
+
+  it("records the calls a script made as calls via the script, after the run_script call", () => {
+    const raw = [
+      line({ role: "user", content: [{ type: "text", text: "find" }] }),
+      line({ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "run_script" }] }),
+      line({ role: "toolResult", toolCallId: "c1", content: [], details: { v: 1, status: "ok", callLog: [{ tool: "vault_inspect", ok: true }, { tool: "read", ok: false, kind: "PrivatePath" }] } }),
+      line({ role: "assistant", content: [{ type: "text", text: "a" }] }),
+    ].join("\n");
+    expect(splitSessionTurns(raw)).toEqual([
+      { toolCalls: [{ name: "run_script", status: "ok" }, { name: "vault_inspect", viaScript: true }, { name: "read", viaScript: true, isError: true }], answer: "a" },
     ]);
   });
 

@@ -116,11 +116,44 @@ const piAiModelsStub = {
   },
 };
 
+/**
+ * The script worker (src/codemode/worker/worker-main.ts, with psychoscript and
+ * acorn) is bundled on its own and embedded as text, because the community
+ * installer ships only main.js, manifest.json, and styles.css. The plugin
+ * starts it from a Blob URL. Watch mode rebuilds it when a worker file changes.
+ */
+const codemodeWorkerSource = {
+  name: "codemode-worker-source",
+  setup(build) {
+    build.onResolve({ filter: /^codemode-worker-source$/ }, () => ({ path: "codemode-worker-source", namespace: "codemode-worker" }));
+    build.onLoad({ filter: /.*/, namespace: "codemode-worker" }, async () => {
+      const result = await esbuild.build({
+        entryPoints: ["src/codemode/worker/worker-main.ts"],
+        bundle: true,
+        write: false,
+        format: "iife",
+        platform: "browser",
+        // psychoscript needs Chrome 140 / Safari 18.2 at runtime anyway (codemode/availability.ts).
+        target: "es2022",
+        minify: production,
+        legalComments: "eof",
+        metafile: true,
+        logLevel: "warning",
+      });
+      return {
+        loader: "js",
+        contents: `export default ${JSON.stringify(result.outputFiles[0].text)};`,
+        watchFiles: Object.keys(result.metafile.inputs).map((file) => path.resolve(file)),
+      };
+    });
+  },
+};
+
 const context = await esbuild.context({
   banner: { js: banner },
   entryPoints: ["src/main.ts"],
   bundle: true,
-  plugins: [piAiMobileEntry, piAiProviderEnvStub, piAiModelsStub, e2eStreamBuildGate],
+  plugins: [piAiMobileEntry, piAiProviderEnvStub, piAiModelsStub, e2eStreamBuildGate, codemodeWorkerSource],
   external: [
     "obsidian",
     "electron",

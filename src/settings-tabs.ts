@@ -15,6 +15,7 @@ export const SETTINGS_SECTION_IDS = [
   "notifications",
   "plugins",
   "ignored-files",
+  "experimental",
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
@@ -33,7 +34,7 @@ export interface SettingsTabDefinition {
  */
 export const SETTINGS_TABS: readonly SettingsTabDefinition[] = [
   { id: "models", label: "Models", sections: ["models"] },
-  { id: "agent", label: "Agent", sections: ["ignored-files", "approval", "notifications", "agent"] },
+  { id: "agent", label: "Agent", sections: ["ignored-files", "approval", "notifications", "agent", "experimental"] },
   {
     id: "advanced",
     label: "Advanced",

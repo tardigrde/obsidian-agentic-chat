@@ -8,6 +8,7 @@ import { inspectDeleteScope, type DeleteScope } from "../vault/delete-guard";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, sectionAbove, type CompactDiffWindow, type DiffLine } from "../vault/diff";
 import { disallowedToolPath, normalizeVaultPath } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
+import { grantedToolNames, previewArgs, renderScriptApproval } from "./approval-card-parts";
 import { acHook } from "./test-hooks";
 import { isVaultFolder } from "./vault-open";
 
@@ -121,15 +122,18 @@ export class ApprovalCard {
     const head = this.el.createDiv({ cls: "agentic-chat-approval-head" });
     this.headIcon = head.createSpan({ cls: ["agentic-chat-status-icon", "is-needs-you"], attr: { "aria-hidden": "true" } });
     setIcon(this.headIcon, "hand");
-    this.titleEl = head.createSpan({ cls: "agentic-chat-approval-title", text: this.request.label });
+    this.titleEl = head.createSpan({ cls: "agentic-chat-approval-title", text: this.request.script?.summary ?? this.request.label });
     this.bodyEl = this.el.createDiv({ cls: "agentic-chat-approval-body" });
-    this.descEl = this.bodyEl.createDiv({ cls: "agentic-chat-approval-desc", text: toolApprovalDescription(this.request.toolName) });
-    const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
-    preview.createEl("pre", { cls: "agentic-chat-approval-args", text: previewArgs(this.request.args) });
-    const blocked = disallowedToolPath(this.request.toolName, this.request.args);
-    this.blocked = blocked !== null;
-    if (blocked) preview.createEl("p", { cls: "agentic-chat-approval-blocked", text: `This path is not allowed. ${blocked}` });
-    else void this.renderPreview(preview);
+    if (this.request.script) this.descEl = renderScriptApproval(this.bodyEl, this.request.script);
+    else {
+      this.descEl = this.bodyEl.createDiv({ cls: "agentic-chat-approval-desc", text: toolApprovalDescription(this.request.toolName) });
+      const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
+      preview.createEl("pre", { cls: "agentic-chat-approval-args", text: previewArgs(this.request.args) });
+      const blocked = disallowedToolPath(this.request.toolName, this.request.args);
+      this.blocked = blocked !== null;
+      if (blocked) preview.createEl("p", { cls: "agentic-chat-approval-blocked", text: `This path is not allowed. ${blocked}` });
+      else void this.renderPreview(preview);
+    }
 
     this.reasonWrap = this.bodyEl.createDiv({ cls: "agentic-chat-deny-reason" });
     this.reasonWrap.hide();
@@ -164,7 +168,7 @@ export class ApprovalCard {
     const allow = acHook(this.button("Allow", ["mod-cta"]), "approval-allow");
     allow.addEventListener("click", () => this.finish({ approved: true, remember: false }, "allowed"));
     const always = acHook(this.button("Allow in this chat", []), "approval-always");
-    always.setAttr("title", `Allow now and stop asking for ${this.request.toolName} in this chat. Settings keep their own per-tool rules.`);
+    always.setAttr("title", `Allow now and stop asking for ${grantedToolNames(this.request)} in this chat. Settings keep their own per-tool rules.`);
     always.addEventListener("click", () => this.finish({ approved: true, remember: true }, "always"));
     this.denyButton = acHook(this.button("Deny", ["agentic-chat-approval-deny"]), "approval-deny");
     this.denyButton.addEventListener("click", () => {
@@ -270,7 +274,7 @@ export class ApprovalCard {
     this.actionsEl.empty();
     const text: Record<ApprovalOutcome, string> = {
       allowed: "Allowed once",
-      always: `Allowed in this chat: ${this.request.toolName}`,
+      always: `Allowed in this chat: ${grantedToolNames(this.request)}`,
       denied: "Denied",
       stopped: "Stopped",
       interrupted: "Interrupted (reload)",
@@ -465,14 +469,6 @@ export class ApprovalCard {
 }
 
 type EditPreviewEdit = NonNullable<Extract<EditPreview, { kind: "diff" }>["edits"]>[number];
-
-function previewArgs(args: unknown): string {
-  try {
-    return JSON.stringify(args, null, 2) ?? "(no arguments)";
-  } catch {
-    return String(args);
-  }
-}
 
 /** Render approval diff lines with their own scoped class. */
 export function renderApprovalDiffLines(container: HTMLElement, lines: readonly DiffLine[]): void {

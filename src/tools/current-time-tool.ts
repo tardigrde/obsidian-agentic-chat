@@ -1,6 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
-import { toolResult } from "./result";
+import { toolResult, withScriptData } from "./result";
 
 export const CURRENT_TIME_TOOL_NAME = "current_time";
 
@@ -25,7 +25,8 @@ export function createCurrentTimeTool(now: () => Date = () => new Date()): Agent
         `Local time: ${clock.date} ${clock.time} (${clock.weekday})\n` +
         `Time zone: ${clock.timeZone} (UTC${clock.utcOffset})\n` +
         `ISO 8601: ${clock.iso}`;
-      return toolResult(text, { ...clock, epochMs: date.getTime() });
+      const details = { ...clock, epochMs: date.getTime() };
+      return withScriptData(toolResult(text, details), details);
     },
   };
 }

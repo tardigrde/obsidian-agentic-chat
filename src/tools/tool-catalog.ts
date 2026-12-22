@@ -1,4 +1,5 @@
 import { BUILTIN_TOOL_NAMES, MUTATING_TOOLS, builtinToolContract } from "./tool-contracts";
+import type { ExperimentId } from "../experiments";
 
 /** One row per built-in tool the agent can call. */
 export interface ToolCatalogEntry {
@@ -6,10 +7,12 @@ export interface ToolCatalogEntry {
   label: string;
   /** True when the tool changes the vault (or writes a downloaded file into it). */
   mutating: boolean;
+  /** The experiment that adds the tool: it is built, and has a settings row, only while that experiment is on. */
+  experiment?: ExperimentId;
 }
 
 /** Labels owned by their tool definitions; the vault labels come from the contracts. */
-const EXTRA_TOOLS: ReadonlyArray<Pick<ToolCatalogEntry, "name" | "label">> = [
+const EXTRA_TOOLS: ReadonlyArray<Pick<ToolCatalogEntry, "name" | "label" | "experiment">> = [
   { name: "download_file", label: "Download file" },
   { name: "web_search", label: "Web search" },
   { name: "fetch_url", label: "Fetch web page" },
@@ -20,6 +23,7 @@ const EXTRA_TOOLS: ReadonlyArray<Pick<ToolCatalogEntry, "name" | "label">> = [
   { name: "ask_user", label: "Ask user" },
   { name: "current_time", label: "Current time" },
   { name: "search_tools", label: "Search tools" },
+  { name: "run_script", label: "Run script", experiment: "codemode" },
 ];
 
 /**

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_GRANT_REASON, decide, policyDeniesCall, PRE_GATE_CAUSES, type CallFacts, type Decision, type DecisionState } from "../../../src/agent/decide";
+import {
+  CHAT_GRANT_REASON,
+  decide,
+  decideDeclaredTool,
+  policyDeniesCall,
+  PRE_GATE_CAUSES,
+  SCRIPT_CARD_REASON,
+  type CallFacts,
+  type Decision,
+  type DecisionState,
+} from "../../../src/agent/decide";
 import type { ApprovalPolicy } from "../../../src/agent/approval";
 import type { AgentMode } from "../../../src/agent/modes";
 import { STOPPED_APPROVAL_REASON } from "../../../src/agent/approval-outcomes";
@@ -24,6 +34,8 @@ interface Row {
   server?: ApprovalPolicy;
   grants?: string[];
   stopLatched?: boolean;
+  /** A call from a script run: declared tools, and the ones the user approved. */
+  runGrant?: { declared: string[]; approved: string[] };
   expected: Decision;
 }
 
@@ -105,13 +117,42 @@ const ROWS: Row[] = [
   { name: "dispatch with an Ask row → ask", perTool: { subagent: "ask" }, call: { toolName: "subagent", args: { agent: "explorer", task: "t" } }, expected: askVault },
   { name: "dispatch with an Ask row and a chat grant → allow", perTool: { subagent: "ask" }, grants: ["subagent"], call: { toolName: "subagent", args: { agent: "explorer", task: "t" } }, expected: granted },
   { name: "YOLO does not lift a dispatch Ask row", mode: "yolo", perTool: { subagent: "ask" }, call: { toolName: "subagent", args: { agent: "explorer", task: "t" } }, expected: askVault },
+
+  // 4e. A script run: its own row never shows a card for the raw call; the script card does that.
+  { name: "run_script → allow, labeled audit", call: { toolName: "run_script", args: {} }, expected: allowLabeled },
+  { name: "run_script with an Ask row → allow without audit (the script card asks)", perTool: { run_script: "ask" }, call: { toolName: "run_script", args: {} },
+    expected: { kind: "allow", audit: "none", labeled: true } },
+  { name: "run_script with an Ask row and a chat grant → allow with the chat reason", perTool: { run_script: "ask" }, grants: ["run_script"], call: { toolName: "run_script", args: {} },
+    expected: { kind: "allow", audit: "auto-approved", reason: CHAT_GRANT_REASON, labeled: true } },
+  { name: "run_script with a Deny row → denied", perTool: { run_script: "deny" }, call: { toolName: "run_script", args: {} },
+    expected: { kind: "block", reason: 'The "run_script" tool is disabled by your approval settings.', audit: "denied", labeled: true, cause: "policy" } },
+
+  // 4f. A call a script makes: the same ladder; an Ask needs the run grant, and never shows a card.
+  { name: "script call that asks, approved on the script card → allow with the card reason", runGrant: { declared: [MCP_TOOL], approved: [MCP_TOOL] },
+    call: { toolCallId: "run_script:call-1:1", toolName: MCP_TOOL, args: {} },
+    expected: { kind: "allow", audit: "auto-approved", reason: SCRIPT_CARD_REASON, labeled: true } },
+  { name: "script call that asks, declared but not approved → denied, no card", runGrant: { declared: [MCP_TOOL], approved: [] },
+    call: { toolCallId: "run_script:call-1:1", toolName: MCP_TOOL, args: {} },
+    expected: { kind: "block", reason: `The "${MCP_TOOL}" tool call was denied because a script cannot ask you for approval.`, audit: "denied", labeled: true, cause: "cannot-ask" } },
+  { name: "script call: the run grant does not cover another asking tool", runGrant: { declared: ["mcp__docs__other", MCP_TOOL], approved: ["mcp__docs__other"] },
+    call: { toolCallId: "run_script:call-1:2", toolName: MCP_TOOL, args: {} },
+    expected: { kind: "block", reason: `The "${MCP_TOOL}" tool call was denied because a script cannot ask you for approval.`, audit: "denied", labeled: true, cause: "cannot-ask" } },
+  { name: "script call: a Deny row beats the run grant", perTool: { read: "deny" }, runGrant: { declared: ["read"], approved: ["read"] },
+    call: { toolCallId: "run_script:call-1:1", toolName: "read" },
+    expected: { kind: "block", reason: 'The "read" tool is disabled by your approval settings.', audit: "denied", labeled: true, cause: "policy" } },
+  { name: "script call: a private path beats the run grant", runGrant: { declared: ["read"], approved: ["read"] },
+    call: { toolCallId: "run_script:call-1:1", toolName: "read", privatePath: "Diary is private." },
+    expected: { kind: "block", reason: "Diary is private.", audit: "denied", labeled: false, cause: "private-path" } },
+  { name: "script call: an allowed read needs no grant", runGrant: { declared: ["read"], approved: [] },
+    call: { toolCallId: "run_script:call-1:1", toolName: "read" }, expected: allowLabeled },
 ];
 
 function stateFor(row: Row): DecisionState {
   const settings = structuredClone(DEFAULT_SETTINGS);
   settings.approval = { perTool: { ...row.perTool } };
   if (row.server) settings.plugins.mcpState = { docs: createMcpServerState("docs", { approval: row.server }) };
-  return { mode: row.mode ?? "safe", settings, chatGrants: new Set(row.grants), stopLatched: row.stopLatched === true };
+  const runGrant = row.runGrant ? { runGrant: { declared: new Set(row.runGrant.declared), approved: new Set(row.runGrant.approved) } } : {};
+  return { mode: row.mode ?? "safe", settings, chatGrants: new Set(row.grants), stopLatched: row.stopLatched === true, ...runGrant };
 }
 
 function callFor(row: Row): CallFacts {
@@ -137,5 +178,20 @@ describe("decide: one decision per tool call", () => {
     expect(policyDeniesCall("subagent", { action: "stop" }, "safe", settings)).toBe(false);
     settings.plugins.mcpState = { docs: createMcpServerState("docs", { approval: "deny" }) };
     expect(policyDeniesCall(MCP_TOOL, {}, "safe", settings)).toBe(false);
+  });
+
+  it("decideDeclaredTool: the ladder for a declared tool before the run, without call arguments", () => {
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.approval = { perTool: { web_search: "deny" } };
+    const state = { mode: "safe" as const, settings, chatGrants: new Set<string>() };
+    expect(decideDeclaredTool("read", undefined, state)).toEqual({ kind: "allow", by: "settings" });
+    expect(decideDeclaredTool(MCP_TOOL, undefined, state)).toEqual({ kind: "ask" });
+    expect(decideDeclaredTool(MCP_TOOL, undefined, { ...state, chatGrants: new Set([MCP_TOOL]) })).toEqual({ kind: "allow", by: "chat" });
+    expect(decideDeclaredTool(MCP_TOOL, undefined, { ...state, mode: "yolo" })).toEqual({ kind: "allow", by: "settings" });
+    expect(decideDeclaredTool("web_search", undefined, state)).toEqual({ kind: "deny", reason: 'The "web_search" tool is disabled by your approval settings.' });
+    settings.approval = { perTool: { run_script: "ask" } };
+    expect(decideDeclaredTool("run_script", undefined, state)).toEqual({ kind: "ask" });
+    settings.approval = { perTool: { vault_inspect: "ask" } };
+    expect(decideDeclaredTool("vault_inspect", undefined, { ...state, mode: "yolo" })).toEqual({ kind: "ask" });
   });
 });
