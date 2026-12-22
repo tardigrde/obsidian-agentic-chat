@@ -61,6 +61,22 @@ function toolFunction(run: EngineRun, name: string): Host.Fn {
   );
 }
 
+/**
+ * The engine reads every typed array class when it starts. An Obsidian with an
+ * installer from before Chrome 135 has no Float16Array, and then no program
+ * ran. The stand-in lets the engine start; only a program that uses it fails.
+ */
+export function standInForFloat16Array(scope: object): void {
+  if ("Float16Array" in scope) return;
+  class Float16Array {
+    static readonly BYTES_PER_ELEMENT = 2;
+    constructor() {
+      throw new TypeError("Float16Array is not available in this app; use Float32Array.");
+    }
+  }
+  Object.defineProperty(scope, "Float16Array", { value: Float16Array, configurable: true, writable: true });
+}
+
 export async function runProgram(run: EngineRun): Promise<EngineResult> {
   const declared = new Set(run.toolNames);
   const runtime = Runtime.make({

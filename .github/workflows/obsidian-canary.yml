@@ -4,6 +4,10 @@ name: Obsidian canary
 # commit's result does not change when Obsidian ships a release. This nightly
 # run tries `latest`. Red here means: a new Obsidian release breaks us; fix it,
 # then move the pin. It is not a PR check.
+#
+# Obsidian updates its app by itself, but not its installer (Electron). So the
+# last step runs the script worker on an old installer: its engine needs the
+# newest JavaScript features of all our code.
 
 permissions:
   contents: read
@@ -37,6 +41,12 @@ jobs:
 
       - name: Full e2e suite on latest Obsidian (xvfb)
         run: xvfb-run -a npm run verify -- app
+
+      - name: Script worker on an old installer (xvfb)
+        if: ${{ !cancelled() }}
+        env:
+          OBSIDIAN_VERSIONS: latest/1.8.10
+        run: xvfb-run -a npm run verify -- app codemode-worker
 
       - name: Upload e2e failure artifacts
         if: failure()

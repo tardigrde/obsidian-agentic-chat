@@ -1,6 +1,6 @@
 import { missingEngineGlobals } from "../availability";
 import type { HostMessage, WorkerMessage } from "../protocol";
-import { runProgram } from "./engine";
+import { runProgram, standInForFloat16Array } from "./engine";
 import { dropAmbientAuthority } from "./lockdown";
 
 /**
@@ -60,6 +60,7 @@ function startWorker(scope: WorkerScope): void {
   });
 
   dropAmbientAuthority(self);
+  standInForFloat16Array(self);
   const missing = missingEngineGlobals(self);
   scope.postMessage(missing.length > 0 ? { type: "unavailable", reason: `this app lacks ${missing.join(", ")}.` } : { type: "ready" });
 }
