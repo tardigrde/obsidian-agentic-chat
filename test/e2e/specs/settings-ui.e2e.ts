@@ -808,7 +808,8 @@ describe("agentic-chat settings UI", function () {
     await setSettingText("Langfuse base URL", "https://langfuse.corp.example");
     await setSettingSelect("Payload detail", "redacted-previews");
     await setSettingRange("Sample rate", 25);
-    await setSettingText("HTTP proxy", "http://192.0.2.10:3128", "observability");
+    // The canonical form: a reload of data.json (Obsidian can take our own save for an external change) adds the slash.
+    await setSettingText("HTTP proxy", "http://192.0.2.10:3128/", "observability");
     await setSettingText("No proxy", "localhost,*.corp.example", "observability");
     await setSettingText("Langfuse public key", "pk-lf-e2e");
     await setSettingText("Langfuse secret key", "sk-lf-e2e");
@@ -821,7 +822,7 @@ describe("agentic-chat settings UI", function () {
         snapshot.observability.endpoint === "https://langfuse.corp.example" &&
         snapshot.observability.payloadMode === "redacted-previews" &&
         snapshot.observability.sampleRate === 25 &&
-        snapshot.observability.proxyUrl === "http://192.0.2.10:3128" &&
+        snapshot.observability.proxyUrl === "http://192.0.2.10:3128/" &&
         snapshot.observability.noProxy === "localhost,*.corp.example" &&
         snapshot.observability.langfusePublicKey === "pk-lf-e2e" &&
         snapshot.observability.langfuseSecretKey === "sk-lf-e2e"
@@ -844,24 +845,24 @@ describe("agentic-chat settings UI", function () {
     await selectSettingsTab("Advanced");
     await setSettingToggle("Enable observability", true);
     await waitForSetting("HTTP proxy", "observability");
-    await setSettingText("HTTP proxy", "http://proxyuser:e2e-proxy-pass@192.0.2.10:3128", "observability");
+    await setSettingText("HTTP proxy", "http://proxyuser:e2e-proxy-pass@192.0.2.10:3128/", "observability");
 
     // The redraw runs only after the save resolves, so once the field shows the
     // stored state, data.json and the secret store hold this write.
     await browser.waitUntil(
       async () => {
         const row = await readSectionRow("observability", "HTTP proxy");
-        return row.value === "http://192.0.2.10:3128" && row.desc.includes("Proxy credentials are stored");
+        return row.value === "http://192.0.2.10:3128/" && row.desc.includes("Proxy credentials are stored");
       },
       { timeout: 5_000, timeoutMsg: "The HTTP proxy field did not show the stored-credentials state" },
     );
     expect(
       ((await readAgenticChatSettings()) as unknown as SettingsSnapshot).observability.proxyUrl,
-    ).toBe("http://192.0.2.10:3128");
+    ).toBe("http://192.0.2.10:3128/");
     expect(await readSecret(OBSERVABILITY_PROXY_CREDENTIALS_SECRET_ID)).toBe("proxyuser:e2e-proxy-pass");
     const stored = await readStoredData();
     expect(JSON.stringify(stored)).not.toContain("e2e-proxy-pass");
-    expect((stored.observability as { proxyUrl?: string }).proxyUrl).toBe("http://192.0.2.10:3128");
+    expect((stored.observability as { proxyUrl?: string }).proxyUrl).toBe("http://192.0.2.10:3128/");
     if (process.env.AGENTIC_CHAT_SCREENSHOT_DIR) {
       await browser.saveScreenshot(`${process.env.AGENTIC_CHAT_SCREENSHOT_DIR}/settings-proxy-credentials.png`);
     }
