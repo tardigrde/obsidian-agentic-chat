@@ -37,7 +37,8 @@ An MCP tool is different: its server runs outside the plugin. If that server can
 reach your vault folder, it can read or change your notes, private notes too.
 The card says when a script uses an MCP tool.
 
-A script can call only the tools that it named before the run.
+A script can call only the tools that it named before the run. A script that only
+calculates names no tool.
 
 ## The card
 

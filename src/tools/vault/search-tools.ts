@@ -67,7 +67,7 @@ export async function searchVault(
   return withScriptData(result, {
     paths: [...new Set([...fileResults.matches, ...contentResults.matches.map((match) => match.path)])],
     files: fileResults.matches,
-    matches: contentResults.matches.map((match) => ({ path: match.path, line: match.lineNumber, text: match.line })),
+    matches: contentResults.matches.map((match) => ({ path: match.path, line: match.lineNumber, text: match.line, ...(match.zone ? { zone: match.zone } : {}) })),
     truncated: fileResults.truncated || contentResults.truncated,
     ...(contentResults.skipped > 0 ? { skipped: contentResults.skipped } : {}),
   });

@@ -54,6 +54,7 @@ export function allowedNote(allowedBy: "settings" | "chat"): string {
 
 /** The vault promise covers the plugin's own tools: an MCP server can reach the vault folder outside the plugin (APPR-16). */
 export function scriptCardLine(tools: readonly { name: string }[]): string {
+  if (tools.length === 0) return "This script uses no tools. It cannot change your vault.";
   const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))
     ? "Built-in tools cannot change your vault. An MCP tool can, if its server can reach it."
     : "It cannot change your vault.";
