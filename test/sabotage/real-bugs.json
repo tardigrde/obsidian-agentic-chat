@@ -4453,5 +4453,23 @@
     "path": "src/ui/subagent-report-event.ts",
     "old": "      ? events.find((event) => event.dataset.toolCallId === target.toolCallId)\n",
     "new": "      ? (events.find((event) => event.dataset.toolCallId === target.toolCallId) ?? events.find((event) => event.dataset.childId === target.childId))\n"
+  },
+  {
+    "id": "RC2-report-turn-old-model",
+    "claim": "NONE",
+    "fix": "#789 review",
+    "bug": "a model picked during /compact is ignored by the turn of a waiting report.",
+    "path": "src/agent/agent-service.ts",
+    "old": "        this.chatModel.beforeNotifyChange(); // drop the pass's frozen model before a waiting report starts its turn\n",
+    "new": ""
+  },
+  {
+    "id": "RC2-equal-summaries-hide-turns",
+    "claim": "CMD-13",
+    "fix": "#789 review",
+    "bug": "two compactions with the same summary text hide turns after an edit.",
+    "path": "src/session/history-path.ts",
+    "old": " && !(target >= 0 && target < position);",
+    "new": ";"
   }
 ]

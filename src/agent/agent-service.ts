@@ -372,7 +372,10 @@ export class AgentService {
     this.manualCompaction = new AgentManualCompaction(
       (instructions, signal) => this.conversationCompaction.runManual(instructions, signal),
       () => this.notifyChange(),
-      () => this.reports.afterTurn(true),
+      () => {
+        this.chatModel.beforeNotifyChange(); // drop the pass's frozen model before a waiting report starts its turn
+        this.reports.afterTurn(true);
+      },
     );
     this.transcript = new AgentChatTranscript({
       messages: () => this.getMessages(),

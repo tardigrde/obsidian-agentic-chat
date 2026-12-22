@@ -17,7 +17,9 @@ export function historyEntries(path: readonly PathEntry[]): PathEntry[] {
   path.forEach((entry, position) => {
     const next = path[position + 1];
     if (entry.type !== "compaction" || next?.type !== "compaction") return;
-    const rewind = messageText(entry.summary) === messageText(next.summary);
+    // An old copy of the record points at a copy, at the first record, or at nothing; a later pass of today points at an earlier original.
+    const target = path.findIndex((other) => other.id === next.firstKeptEntryId);
+    const rewind = messageText(entry.summary) === messageText(next.summary) && !(target >= 0 && target < position);
     if (rewind) superseded.add(entry);
     const kept = path.findIndex((other) => other.id === entry.firstKeptEntryId);
     if (kept < 0) return;
