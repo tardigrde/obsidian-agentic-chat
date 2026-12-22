@@ -170,5 +170,14 @@
     "path": "src/codemode/worker/engine.ts",
     "old": "if ((jsonBytes(args) ?? Infinity) > MAX_MESSAGE_BYTES - 1_000)",
     "new": "if ((jsonBytes(args) ?? Infinity) < 0)"
+  },
+  {
+    "id": "CODE-r13-vault-promise-with-mcp",
+    "claim": "APPR-16",
+    "fix": "#801",
+    "bug": "The card of a script with an MCP tool still promises that the script cannot change the vault.",
+    "path": "src/codemode/script-card.ts",
+    "old": "const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))",
+    "new": "const vault = tools.length < 0"
   }
 ]

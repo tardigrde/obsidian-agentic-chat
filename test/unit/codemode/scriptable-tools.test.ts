@@ -30,7 +30,14 @@ describe("the script card rows", () => {
   });
 
   it("says how many tools the script uses and that it cannot change the vault", () => {
-    expect(scriptCardLine(1)).toBe("This script wants to use 1 tool. It cannot change your vault.");
-    expect(scriptCardLine(3)).toBe("This script wants to use 3 tools. It cannot change your vault.");
+    expect(scriptCardLine([{ name: "read" }])).toBe("This script wants to use 1 tool. It cannot change your vault.");
+    expect(scriptCardLine([{ name: "read" }, { name: "vault_inspect" }, { name: "web_search" }])).toBe("This script wants to use 3 tools. It cannot change your vault.");
+  });
+
+  it("limits the vault promise to the built-in tools when the script uses an MCP tool", () => {
+    // A server that reaches the vault folder can change it, also one that says it is read-only.
+    expect(scriptCardLine([{ name: "read" }, { name: "mcp__files__write" }])).toBe(
+      "This script wants to use 2 tools. Built-in tools cannot change your vault. An MCP tool can, if its server can reach it.",
+    );
   });
 });

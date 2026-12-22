@@ -29,11 +29,15 @@ Worker).
 - Search the web and fetch pages, when web access is on.
 - Call MCP tools that the agent loaded with `search_tools`.
 
-A script **cannot change your vault**. To change notes, the agent uses the
-normal tools after the script, and you approve each change as before.
+With the built-in tools, a script **cannot change your vault** and cannot read a
+[private note](../guide/privacy.md#private-notes). To change notes, the agent
+uses the normal tools after the script, and you approve each change as before.
 
-A script cannot read a [private note](../guide/privacy.md#private-notes), and it
-can call only the tools that it named before the run.
+An MCP tool is different: its server runs outside the plugin. If that server can
+reach your vault folder, it can read or change your notes, private notes too.
+The card says when a script uses an MCP tool.
+
+A script can call only the tools that it named before the run.
 
 ## The card
 
