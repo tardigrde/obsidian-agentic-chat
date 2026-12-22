@@ -1,5 +1,5 @@
 import { $, browser, expect } from "@wdio/globals";
-import { openChat, sendPrompt, submitComposer, waitForIdle, waitForTranscript } from "../support/chat";
+import { openChat, sendPrompt, submitComposer, waitForIdle, waitForRestoredTabs, waitForTranscript } from "../support/chat";
 import { expectUserSees } from "../support/visible";
 import type { Scenario } from "../support/scenario";
 import { held, text } from "../../support/fake-gateway";
@@ -60,6 +60,7 @@ export const compactKeepsFullHistoryAndCutLine: Scenario = {
     text("First answer."),
     text("Second answer."),
     text("## Goal\n\n- keep the earlier plan"),
+    text("Third answer."),
   ],
   act: async () => {
     await sendPrompt(`alpha question ${"plan detail ".repeat(60)}`);
@@ -86,11 +87,26 @@ export const compactKeepsFullHistoryAndCutLine: Scenario = {
     await expectUserSees(".agentic-chat-compaction-summary-body h2");
     await expectUserSees(".agentic-chat-compaction-summary-body li");
 
+    // An edit of the newest turn keeps the summary and the cut line, and no turn shows twice.
+    await $('[data-e2e-user="bravo"]').click();
+    await submitComposer("bravo edited");
+    await waitForTranscript("Third answer.", 30_000);
+    await waitForIdle();
+    await expectUserSees(".agentic-chat-context-cut");
+    await expectUserSees(".agentic-chat-compaction");
+    const shown = await browser.execute(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-user")).map((bubble) =>
+        (bubble.innerText ?? "").trim().split(/\s+/).slice(0, 2).join(" "),
+      ),
+    );
+    expect(shown).toEqual(["alpha question", "bravo edited"]);
+
     // After a plugin reload the same messages, card, cut line, and Markdown summary show.
     await reloadPlugin();
     await waitForTranscript("First answer.", 30_000);
+    await waitForRestoredTabs();
     await markUserBubble("alpha question", "alpha");
-    await markUserBubble("bravo question", "bravo");
+    await markUserBubble("bravo edited", "bravo");
     await expectUserSees(".agentic-chat-context-cut");
     await expectUserSees(".agentic-chat-compaction");
     await browser.execute(() => {
@@ -99,9 +115,12 @@ export const compactKeepsFullHistoryAndCutLine: Scenario = {
     await expectUserSees(".agentic-chat-compaction-summary-body h2");
   },
   expect: {
-    sees: ["First answer.", "Second answer.", "Compacted.", "Summarized earlier conversation"],
+    sees: ["First answer.", "Third answer.", "Compacted.", "Summarized earlier conversation"],
     vault: {},
-    wire: { requests: 3 },
+    wire: {
+      requests: 4,
+      bodyContains: [{ request: 3, text: "keep the earlier plan" }, { request: 3, text: "bravo edited" }],
+    },
   },
 };
 

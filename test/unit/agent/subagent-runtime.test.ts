@@ -6,6 +6,7 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { AgentSubagentRuntime } from "../../../src/agent/subagent-runtime";
 import { chatModelConfig, type ActiveChatModelContext } from "../../../src/agent/chat-model";
+import { resolveChildModel } from "../../../src/agent/child-model";
 import { normalizeOpenAICompatibleApiBaseUrl } from "../../../src/llm/models";
 import { clearPricingCacheForTests, seedPricingCacheForTests, type CompactModelInfo } from "../../../src/llm/pricing-cache";
 import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForTests } from "../../../src/llm/capability-store";
@@ -481,6 +482,42 @@ describe("AgentSubagentRuntime: per-call model and effort (S6, SUB-11)", () => {
 
     expect(runtime.registry.runningCount).toBe(0);
     expect(seen).toEqual([]);
+  });
+
+  it("F1: accepts free-form provider-prefixed ids on an openai-compatible gateway, but keeps the check elsewhere", async () => {
+    const base = {
+      ...settings(),
+      provider: "openai-compatible" as const,
+      openaiCompatibleBaseUrl: "https://gateway.example/v1",
+      openaiCompatibleApiKey: "key",
+      openaiCompatibleModel: "known-model",
+      thinkingLevel: "low" as const,
+    };
+    const chat: ActiveChatModelContext = {
+      provider: "openai-compatible",
+      modelConfig: chatModelConfig(base, "openai-compatible", "known-model"),
+      thinkingLevel: "low",
+    };
+    const seen: Array<{ model: string; reasoning: unknown }> = [];
+    const runtime = makeRuntime({ settings: base, getActiveModel: () => chat, streamFn: recordingStream("ok", seen) });
+    for (const model of ["ollama/llama3", "openrouter/auto"]) {
+      const started = await runtime.createTool().execute(
+        `call-${model}`,
+        { agent: "editor", task: "t", model } as never,
+        undefined,
+      );
+      expect((started.details as { children: Array<Record<string, unknown>> }).children[0]).toMatchObject({ model });
+      await vi.waitFor(() => expect(runtime.registry.runningCount).toBe(0));
+    }
+    expect(seen.map((entry) => entry.model)).toEqual(["ollama/llama3", "openrouter/auto"]);
+
+    const ollamaBase = { ...base, provider: "ollama" as const, ollamaBaseUrl: "http://127.0.0.1:11434" };
+    const ollamaChat: ActiveChatModelContext = {
+      provider: "ollama",
+      modelConfig: chatModelConfig(ollamaBase, "ollama", "llama3"),
+      thinkingLevel: "low",
+    };
+    expect(() => resolveChildModel(ollamaChat, { model: "openrouter/auto" })).toThrow(/provider|openrouter/i);
   });
 
   it("rejects an unknown OpenRouter model when the local catalog is loaded", async () => {

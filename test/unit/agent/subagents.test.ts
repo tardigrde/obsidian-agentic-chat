@@ -675,6 +675,25 @@ describe("subagent: no turn cap, continue, live usage (U4)", () => {
     await expect(h.tool.execute("call-3", { action: "continue", id: "sa-9", task: "x" }, undefined)).rejects.toThrow(/no child with id "sa-9"/);
   });
 
+  it("F2: rejects model and effort on continue, saying they are for start only, and runs nothing", async () => {
+    const child = scriptedChild([replayTextTurn("First answer.", { usage: COST })]);
+    const h = harness({ createChildAgent: () => child });
+    await h.run("call-1", { agent: "researcher", task: "first task" });
+    const before = child.state.messages.length;
+    await expect(
+      h.tool.execute("call-2", { action: "continue", id: "sa-1", task: "more", model: "other/model" }, undefined),
+    ).rejects.toThrow(/only.*start/i);
+    await expect(
+      h.tool.execute("call-3", { action: "continue", id: "sa-1", task: "more", effort: "high" }, undefined),
+    ).rejects.toThrow(/only.*start/i);
+    expect(h.registry.runningCount).toBe(0);
+    expect(h.reports).toHaveLength(1);
+    expect(child.state.messages).toHaveLength(before);
+    const schema = h.tool.parameters as { properties: Record<string, { description?: string }> };
+    expect(schema.properties.model?.description).toMatch(/start/i);
+    expect(schema.properties.effort?.description).toMatch(/start/i);
+  });
+
   it("continuing a finished child counts against the running limit", async () => {
     const children = [scriptedChild([replayTextTurn("First answer.", { usage: COST })]), makeChild(hangingStreamFn())];
     const h = harness({ createChildAgent: () => children.shift()!, maxParallel: () => 1 });

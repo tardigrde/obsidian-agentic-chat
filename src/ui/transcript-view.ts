@@ -1,17 +1,14 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import { type App, type Component } from "obsidian";
-import { lastIndex } from "../utils/last-index";
 import { AssistantBubble } from "./assistant-bubble";
 import { ActivityLine, type ApprovalRecord } from "./activity-line";
 import type { ApprovalCard } from "./approval-card";
 import { FOLDER_PREFIX } from "./autocomplete";
 import type { ContextAttachment } from "./context-attachments";
-import { renderCompactionPanel } from "./info-panel-renderer";
-import { placeLastCompactionCardAtEnd, showCompactionResult } from "./chat-transcript-renderer";
+import { placeLastCompactionCardAtEnd, renderChatTranscriptHistory, showCompactionResult } from "./chat-transcript-renderer";
 import {
   assistantUsage,
-  collectToolResults,
   messageImages,
   messageText,
   textAroundToolCalls,
@@ -25,18 +22,16 @@ import { renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta } from "./format";
-import { isSubagentReportMessage, parseSubagentReport, reportChildDetails } from "../agent/subagent-reports";
+import { parseSubagentReport, reportChildDetails } from "../agent/subagent-reports";
 import { attachedPaths } from "../agent/prompt-context";
-import { stoppedChildDetails, unreportedStoppedChildren, type AgentProblem } from "../agent/agent-problems";
+import type { AgentProblem } from "../agent/agent-problems";
 import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
 import { openSubagentReport, renderSubagentReportEvent } from "./subagent-report-event";
-import { isSummaryMessage } from "../agent/compaction";
 import { isVaultFolder, openVaultPath } from "./vault-open";
 import { promptDisplayText } from "./prompt-display";
-import { stripContextPreamble } from "../agent/prompt-context";
 /** Settled approvals kept for a re-render: a long session does not grow this map without end. */
 const MAX_APPROVAL_OUTCOMES = 200;
 
@@ -356,75 +351,8 @@ export class TranscriptView {
    * The session holds every record, so it replaces the live cache, uncapped.
    */
   renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>, problems: readonly AgentProblem[] = []): void {
-    if (approvals) this.approvalOutcomes = new Map(approvals);
-    const streaming = this.host.isStreaming?.() ?? false;
-    const liveSnapshot = streaming ? this.bubble?.liveSnapshot() : undefined;
-    this.pin.reset();
-    this.resetSegments();
-    // The DOM is rebuilt, so no earlier local render is pending its message_end.
-    // Leaving the count here makes a later externally delivered user message
-    // reuse the skipped-render slot and disappear from the transcript.
-    this.pendingUserSlots.clear();
-    this.segmentBubbles = [];
-    this.turnBubbles = [];
-    this.messagesEl.empty();
-    this.reportSources.clear();
-    this.turnUsage = null;
-    const toolResults = collectToolResults(messages);
-    const lastPrompt = streaming ? lastIndex(messages, (message) => message.role === "user" && !isSubagentReportMessage(message)) : -1;
-    const lastAssistant = lastIndex(messages, (message) => message.role === "assistant");
-    let rendered = 0;
-    this.compactionCard = null;
-    this.lastCompactionCard = null;
-    // The model reads the summary first, but the reader sees it where the
-    // compaction ran: before the first turn that is newer than the summary.
-    let summary: AgentMessage | null = null;
-    const placeSummary = (): void => {
-      if (!summary) return;
-      this.compactionCard = renderCompactionPanel(this.messagesEl, messageText(summary));
-      summary = null;
-    };
-    messages.forEach((message, index) => {
-      if (summary && message.role === "user" && (message.timestamp ?? 0) > (summary.timestamp ?? 0)) {
-        // The turns above the card are over; close the last one above it.
-        this.finishTurn();
-        placeSummary();
-      }
-      if (message.role === "user" && isSummaryMessage(message)) {
-        // A compaction summary isn't a user turn: it is a non-editable card.
-        this.finishTurn();
-        placeSummary();
-        summary = message;
-        rendered += 1;
-      } else if (message.role === "user" && this.renderSubagentReport(messageText(message), true)) {
-        rendered += 1;
-      } else if (message.role === "user") {
-        this.finishTurn();
-        // Hide the attachment <context> preamble so history reads like the
-        // live transcript (which renders the user's text, not the prompt).
-        // Vision attachments persist as image blocks — render them as thumbnails.
-        const attached = this.collectAttached(message);
-        const rawPrompt = messageText(message);
-        this.renderUserMessage(promptDisplayText(rawPrompt), attached, index, { historyImages: messageImages(message), editText: stripContextPreamble(rawPrompt) });
-        if (index === lastPrompt) this.resumeClock(message);
-        rendered += 1;
-      } else if (message.role === "assistant") {
-        const lastTurn = index === lastAssistant && !messages.slice(index + 1).some((next) => next.role === "user");
-        this.renderAssistantMessage(message, toolResults, lastTurn, index);
-        rendered += 1;
-      }
-    });
-    for (const stopped of unreportedStoppedChildren(problems, messages)) this.updateSubagent(stopped.toolCallId, stoppedChildDetails(stopped));
-    // A replayed "running" row whose child no longer runs can never settle.
-    const isRunning = (childId: string) => this.host.isSubagentRunning?.(childId) ?? false;
-    for (const segment of this.allSegments) segment.settleOrphanedChildren(isRunning);
-    // A turn still in flight (a tab switch mid-run) keeps its activity open,
-    // so the live steps that follow land in it.
-    if (!streaming) this.finishTurn();
-    else if (!this.activity || messages.at(-1)?.role !== "assistant") this.showWaiting(liveSnapshot);
-    this.turnClock = undefined;
-    placeSummary();
-    if (rendered === 0) this.host.renderEmptyState();
+    const items = messages.map((message, index) => ({ kind: "message" as const, message, index }));
+    renderChatTranscriptHistory(this, { items, messages }, approvals, problems);
     this.scrollToBottom();
   }
 

@@ -4,6 +4,9 @@ import { mountChatView, settle, type MountedChatView } from "./support/mount-cha
 import { seedOpenRouterWindow } from "../support/agent-service-harness";
 import { clearPricingCacheForTests } from "../../src/llm/pricing-cache";
 import { DEFAULT_SETTINGS } from "../../src/settings-schema";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { renderChatTranscript, type ChatTranscriptView } from "../../src/ui/chat-transcript-refresh";
+import { renderChatTranscriptHistory, type TranscriptHistoryView } from "../../src/ui/chat-transcript-renderer";
 
 /** `/compact` keeps its command bubble after the transcript redraw. */
 
@@ -22,6 +25,7 @@ describe("/compact", () => {
         replayTextTurn("first answer"),
         replayTextTurn("second answer"),
         replayTextTurn("summary text"),
+        replayTextTurn("third answer"),
       ],
     });
     await ui.send("first question ".repeat(200));
@@ -51,14 +55,11 @@ describe("/compact", () => {
 
     // A redraw (reopen, tab switch) keeps the card where the compaction ran,
     // before any later turn.
-    const redraw = () =>
-      (ui.view as unknown as { renderTranscript(messages: unknown[]): void }).renderTranscript([
-        ...(ui.view as unknown as { service: { getMessages(): unknown[] } }).service.getMessages(),
-        { role: "user", content: [{ type: "text", text: "third question" }], timestamp: Date.now() + 60_000 },
-      ]);
-    redraw();
+    await ui.send("third question");
+    await ui.idle();
+    renderChatTranscript(ui.view as unknown as ChatTranscriptView);
     await settle();
-    expect(order()).toEqual(["second", "card", "third"]);
+    expect(order()).toEqual(["first", "second", "card", "third"]);
 
     // A user message delivered outside the composer (a steer drained after the
     // rewrite) must still render; the redraw reset the pending local-render slot.
@@ -102,15 +103,11 @@ describe("/compact", () => {
 describe("compaction card during a running turn", () => {
   it("does not close the turn in flight when no newer user message exists", async () => {
     ui = await mountChatView({ turns: [] });
-    const view = ui.view as unknown as {
-      service: { isStreaming(): boolean };
-      renderTranscript(messages: unknown[]): void;
-    };
+    const view = ui.view as unknown as { service: { isStreaming(): boolean } };
     view.service.isStreaming = () => true;
 
-    // A retry after a compaction: the running turn's user message is older than the summary.
-    view.renderTranscript([
-      { role: "user", content: [{ type: "text", text: "<conversation-summary>\nearlier\n</conversation-summary>" }], timestamp: 100 },
+    // A retry after a compaction: the card sits between the running turn's prompt and its answer.
+    const messages = [
       { role: "user", content: [{ type: "text", text: "kept question" }], timestamp: 1 },
       {
         role: "assistant",
@@ -118,7 +115,16 @@ describe("compaction card during a running turn", () => {
         timestamp: 200,
         stopReason: "toolUse",
       },
-    ]);
+    ] as unknown as AgentMessage[];
+    renderChatTranscriptHistory((ui.view as unknown as { transcript: TranscriptHistoryView }).transcript, {
+      messages,
+      items: [
+        { kind: "message", message: messages[0]!, index: 0 },
+        { kind: "compaction", id: "c1", summary: "earlier" },
+        { kind: "message", message: messages[1]!, index: 1 },
+      ],
+      contextStartIndex: 0,
+    });
     await settle();
 
     const transcript = (ui.view as unknown as { transcript: { currentActivity: unknown } }).transcript;

@@ -24,6 +24,17 @@ export interface ChildModelRequest {
   effort?: string;
 }
 
+/** A `continue` carries no per-call model or effort; the child keeps the chat's model. */
+export function resolveContinuedChildModel(
+  resolve: ((request: ChildModelRequest) => ResolvedChildModel) | undefined,
+  request: ChildModelRequest,
+): ResolvedChildModel | undefined {
+  if (request.model?.trim() || request.effort?.trim()) {
+    throw new Error('subagent: model and effort work only for {action: "start"}, not "continue". Nothing was run.');
+  }
+  return resolve?.({});
+}
+
 /** The resolved child model and effort: display data plus the config to build it. */
 export interface ResolvedChildModel {
   modelId: string;
@@ -50,11 +61,13 @@ export function resolveChildModel(active: ChildModelContext, request: ChildModel
   const requestedEffort = request.effort?.trim().toLowerCase() || undefined;
   let config = active.modelConfig;
   if (requestedModel) {
-    const other = otherProviderPrefix(requestedModel, active.provider);
-    if (other) {
-      throw new Error(
-        `subagent: model "${requestedModel}" belongs to provider "${other}", not this chat's provider "${active.provider}". Use a model from ${active.provider}.`,
-      );
+    if (active.provider !== "openai-compatible") {
+      const other = otherProviderPrefix(requestedModel, active.provider);
+      if (other) {
+        throw new Error(
+          `subagent: model "${requestedModel}" belongs to provider "${other}", not this chat's provider "${active.provider}". Use a model from ${active.provider}.`,
+        );
+      }
     }
     config = { ...active.modelConfig, modelId: requestedModel };
     if (active.provider === "openrouter" && modelCatalogLoaded() && !findCatalogModel("openrouter", requestedModel)) {

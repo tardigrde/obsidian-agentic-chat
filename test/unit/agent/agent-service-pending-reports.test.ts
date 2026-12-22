@@ -209,7 +209,8 @@ describe("G7: a waiting subagent report survives a reload (A02-M5)", () => {
     await tab.service.loadSession(info.path);
     expect(reportQueue(tab.service).pendingCount).toBe(1);
 
-    await tab.service.truncateMessages(1);
+    // History index 3: the dispatch stays (summarized), the latest prompt goes.
+    await tab.service.truncateMessages(3);
 
     expect(reportQueue(tab.service).pendingCount).toBe(1);
     await tab.service.dispose();

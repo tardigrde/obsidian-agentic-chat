@@ -224,24 +224,12 @@ export class AgentConversation {
     return { ...snapshot, skippedLines: this.options.sessionManager.getLastLoadSkippedLines() };
   }
 
-  async rewriteMessages(
-    messages: AgentMessage[],
-    options: { expectedPath?: string | null; expectedGeneration?: number } = {},
-  ): Promise<ActiveSessionSnapshot> {
-    await this.options.sessionManager.rewriteMessages(messages, options);
-    return {
-      ...this.snapshot(this.options.sessionManager.getActiveSessionInfo()),
-      retainedMessages: this.options.sessionManager.branchMessages(),
-    };
-  }
-
-  /** Branch from a full-history message index: keep raw branch messages before it, drop later ones and compaction. */
-  async truncateChatHistory(
+  /** Cut the branch before history message `index` (edit and resend, retry). */
+  async rewindMessages(
     index: number,
     options: { expectedPath?: string | null; expectedGeneration?: number } = {},
   ): Promise<ActiveSessionSnapshot> {
-    const messages = this.options.sessionManager.branchMessages().slice(0, Math.max(0, index));
-    await this.options.sessionManager.rewriteMessages(messages, { ...options, dropCompaction: true });
+    await this.options.sessionManager.rewriteMessages([], { ...options, rewindTo: index });
     return {
       ...this.snapshot(this.options.sessionManager.getActiveSessionInfo()),
       retainedMessages: this.options.sessionManager.branchMessages(),
@@ -251,7 +239,7 @@ export class AgentConversation {
   async appendCompaction(
     summary: AgentMessage,
     firstKeptIndex: number,
-    options: { expectedPath?: string | null; expectedGeneration?: number } = {},
+    options: { expectedPath?: string | null; expectedGeneration?: number; signal?: AbortSignal } = {},
   ): Promise<void> {
     await this.options.sessionManager.appendCompaction(summary, firstKeptIndex, options);
   }

@@ -7,7 +7,7 @@ import type { AgentService } from "../agent/agent-service";
 import type { ChatTab } from "./chat-tabs";
 import type { ChatTabWorkingState } from "./chat-tab-state";
 import type { ContextAttachment } from "./context-attachments";
-import { chatMessages, truncateChatHistory } from "./chat-history";
+import { chatMessages } from "./chat-history";
 
 interface RetryTurnDeps {
   activeTab(): ChatTab;
@@ -84,7 +84,7 @@ async function rewindFailedTurn(
   failedIndex: number,
 ): Promise<number | null> {
   try {
-    const nextToken = await truncateChatHistory(service, failedIndex);
+    const nextToken = await service.truncateMessages(failedIndex);
     if (service.getSessionToken() !== nextToken) {
       service.reportSessionChanged();
       deps.showServiceError();

@@ -377,4 +377,34 @@ describe("per-chat model selection", () => {
     // The summary request uses the chat's new model, not the settings default.
     expect(gateway.chatRequests.at(-1)?.body?.model).toBe("model/b");
   });
+
+  it("F6: a model and effort picked during automatic compaction wait for the next turn", async () => {
+    const BIG_USAGE = { prompt_tokens: 110_000, completion_tokens: 100 };
+    const pick = { run: async (): Promise<void> => {} };
+    const { service, gateway } = await makeGatewayService({
+      provider: "openai-compatible",
+      turns: Array.from({ length: 6 }, () => text("ok", { usage: BIG_USAGE })),
+      settings: {
+        openaiCompatibleModel: "model/a",
+        openaiCompatibleContextWindow: 128_000,
+        thinkingLevel: "low",
+      },
+      summarize: async () => {
+        await pick.run();
+        return "Summary of earlier turns.";
+      },
+    });
+    pick.run = async () => {
+      await service.setActiveModel("openai-compatible", "model/b");
+      await service.setActiveThinkingLevel("high");
+    };
+    await service.sendPrompt(`first ${"word ".repeat(50_000)}`);
+    await service.sendPrompt(`second ${"word ".repeat(50_000)}`);
+    await service.sendPrompt("third");
+    const third = gateway.chatRequests[2]?.body;
+    expect(third?.model).toBe("model/a");
+    expect(third?.reasoning_effort).toBe("low");
+    expect(service.getActiveModelId()).toBe("model/b");
+    expect(service.getActiveThinkingLevel()).toBe("high");
+  });
 });

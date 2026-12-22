@@ -189,9 +189,10 @@ export function renderChatTranscriptHistory(
   problems: readonly AgentProblem[] = [],
 ): void {
   const messages = transcript.messages;
-  resetHistoryView(view, approvals);
   const streaming = view.host.isStreaming?.() ?? false;
+  // Read the text in flight before the reset destroys its bubble.
   const liveSnapshot = streaming ? view.bubble?.liveSnapshot() : undefined;
+  resetHistoryView(view, approvals);
   const context: RenderContext = {
     messages,
     toolResults: collectToolResults(messages),

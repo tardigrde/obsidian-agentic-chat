@@ -90,7 +90,8 @@ function isSavedCardReason(reason: string): boolean {
 /** `/export`: write the active conversation to a Markdown note without changing active-note context. */
 export async function exportSession(ctx: SlashContext): Promise<void> {
   ctx.clearEmptyState();
-  const messages = ctx.service.getMessages();
+  // The whole chat, also what a compaction no longer sends to the model (CMD-13).
+  const messages = ctx.service.getChatMessages();
   if (!hasExportableTurns(messages)) {
     ctx.renderInfoMessage("Export", [["Export", "Nothing to export yet — send a message first."]]);
     return;

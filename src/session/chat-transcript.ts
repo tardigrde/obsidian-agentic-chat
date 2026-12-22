@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { formatCompactionSummary, formatUsd, isSummaryMessage } from "../agent/compaction";
 import type { ActionAuditCompactionEvent } from "../agent/action-audit-types";
 import { messageText } from "../agent/message-content";
+import { historyEntries, historyMessages, summarizedCount, type PathEntry } from "./history-path";
 import { getSessionPath, type CompactionSessionEntry, type SessionEntry } from "./jsonl";
 
 /** A skipped or stopped compaction that stays in the chat as a saved card. */
@@ -93,20 +94,11 @@ function compactionResult(event: ActionAuditCompactionEvent): string {
   });
 }
 
-function messageCountBefore(path: readonly SessionEntry[], position: number): number {
-  let count = 0;
-  for (let index = 0; index < position && index < path.length; index += 1) {
-    if (path[index]?.type === "message") count += 1;
-  }
-  return count;
-}
-
 interface WalkState {
   items: ChatTranscriptItem[];
   messageIndex: number;
   openCompaction: ChatTranscriptCompactionCard | null;
   passCostUsd: number;
-  latestCompaction?: CompactionSessionEntry;
   latestCompactionPathIndex: number;
 }
 
@@ -117,7 +109,6 @@ function addMessage(state: WalkState, message: AgentMessage): void {
 }
 
 function addCompaction(state: WalkState, entry: CompactionSessionEntry, pathIndex: number): void {
-  state.latestCompaction = entry;
   state.latestCompactionPathIndex = pathIndex;
   const card: ChatTranscriptCompactionCard = {
     kind: "compaction",
@@ -156,14 +147,18 @@ function addPathEntry(state: WalkState, entry: SessionEntry, pathIndex: number):
     state.passCostUsd += entry.usage.cost?.total ?? 0;
   } else if (entry.type === "compaction") {
     addCompaction(state, entry, pathIndex);
-  } else if (entry.type === "action_audit" && entry.event.category === "compaction") {
+  } else if (entry.type === "action_audit" && entry.event.category === "compaction" && !entry.rewound) {
     addAudit(state, entry.id, entry.event);
   }
 }
 
-function mergeMessages(path: readonly SessionEntry[], extraMessages: readonly AgentMessage[]): AgentMessage[] {
-  const branchMessages = path.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
-  const seen = new Set<AgentMessage>(branchMessages);
+function mergeMessages(
+  history: readonly PathEntry[],
+  extraMessages: readonly AgentMessage[],
+  branch: readonly PathEntry[],
+): AgentMessage[] {
+  const branchMessages = historyMessages(history);
+  const seen = new Set<AgentMessage>(historyMessages(branch));
   const messages = [...branchMessages];
   for (const message of extraMessages) {
     if (isSummaryMessage(message) || seen.has(message)) continue;
@@ -171,20 +166,6 @@ function mergeMessages(path: readonly SessionEntry[], extraMessages: readonly Ag
     messages.push(message);
   }
   return messages;
-}
-
-function contextStartIndexFor(path: readonly SessionEntry[], state: WalkState, messageCount: number): number | undefined {
-  if (!state.latestCompaction) return undefined;
-  const compaction = state.latestCompaction;
-  const keptPosition = path.findIndex(
-    (entry, index) => index < state.latestCompactionPathIndex && entry.id === compaction.firstKeptEntryId,
-  );
-  if (keptPosition >= 0 && path[keptPosition]?.type === "message") {
-    return messageCountBefore(path, keptPosition);
-  }
-  const from = keptPosition >= 0 ? keptPosition : state.latestCompactionPathIndex + 1;
-  const nextMessage = path.findIndex((entry, index) => index >= from && entry.type === "message");
-  return nextMessage >= 0 ? messageCountBefore(path, nextMessage) : messageCount;
 }
 
 /**
@@ -198,9 +179,10 @@ export function buildChatTranscript(
   leafId: string | null,
   extraMessages: readonly AgentMessage[] = [],
 ): ChatTranscript {
-  const path = getSessionPath(entries, leafId);
-  const messages = mergeMessages(path, extraMessages);
-  const branchCount = path.filter((entry) => entry.type === "message").length;
+  const path = historyEntries(getSessionPath(entries, leafId));
+  // Superseded copies are still on the branch: a live message equal to one of them is not new.
+  const messages = mergeMessages(path, extraMessages, getSessionPath(entries, leafId));
+  const branchCount = historyMessages(path).length;
   const state: WalkState = {
     items: [],
     messageIndex: 0,
@@ -212,7 +194,7 @@ export function buildChatTranscript(
   for (let index = branchCount; index < messages.length; index += 1) {
     state.items.push({ kind: "message", message: messages[index], index });
   }
-  const contextStartIndex = contextStartIndexFor(path, state, messages.length);
+  const contextStartIndex = state.latestCompactionPathIndex < 0 ? undefined : summarizedCount(path, state.latestCompactionPathIndex);
   return {
     items: state.items,
     messages,

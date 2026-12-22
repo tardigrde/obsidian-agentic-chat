@@ -266,7 +266,7 @@ export class AgentService {
       sessionManager: this.sessionManager,
       settleSubagentUsage: (childId) => this.sessionState.settleSubagentUsage(childId),
       isDisposed: () => this.conversation.isDisposed,
-      isTurnStarting: () => this.promptTurns.isInFlight(),
+      isTurnStarting: () => this.promptTurns.isInFlight() || this.manualCompaction.isRunning, // a report turn must not run under a /compact
       startTurn: () => this.runPrompt((agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : Promise.resolve())),
       trackWrite: (write) => this.trackStopRecord(write),
     });
@@ -336,7 +336,7 @@ export class AgentService {
     this.parentConfiguration = new AgentParentConfigurationRuntime({
       getSettings: this.getSettings,
       streams: this.streams,
-      turns: this.turns,
+      turns: this.chatModel.turnConfiguration(),
       runtimeResources: this.runtimeResources,
       subagents: this.subagents,
       toolCalls: this.toolCalls,
@@ -372,6 +372,7 @@ export class AgentService {
     this.manualCompaction = new AgentManualCompaction(
       (instructions, signal) => this.conversationCompaction.runManual(instructions, signal),
       () => this.notifyChange(),
+      () => this.reports.afterTurn(true),
     );
     this.transcript = new AgentChatTranscript({
       messages: () => this.getMessages(),
@@ -787,7 +788,7 @@ export class AgentService {
 
   abort(): void {
     this.promptTurns.cancelPreparation();
-    this.manualCompaction.abort();
+    if (this.manualCompaction.abort()) return; // Stop during /compact stops only the compaction (C5)
     const agent = this.agent; if (!agent) return;
     this.reports.pauseAfterStop();
     this.steering.stop(agent);
@@ -848,10 +849,6 @@ export class AgentService {
     return this.sessionActions.truncateMessages(index);
   }
 
-  async truncateChatHistory(index: number): Promise<number> {
-    this.resetTurnGuards();
-    return this.sessionActions.truncateChatHistory(index);
-  }
   /** Remember a stopped-child record until it lands, so dispose can wait for it. */
   private trackStopRecord(record: Promise<void>): void {
     this.pendingStopRecords.add(record);

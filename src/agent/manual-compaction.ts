@@ -7,6 +7,8 @@ export class AgentManualCompaction {
   constructor(
     private readonly compact: (instructions: string | undefined, signal: AbortSignal) => Promise<ManualCompactionResult>,
     private readonly notify: () => void,
+    /** The pass ended: what waited for it (a subagent report) may go on. */
+    private readonly settled: () => void,
   ) {}
 
   get isRunning(): boolean {
@@ -28,10 +30,13 @@ export class AgentManualCompaction {
     } finally {
       if (this.controller === controller) this.controller = null;
       this.notify();
+      this.settled();
     }
   }
 
-  abort(): void {
+  /** Stop the pass in flight; false when there is none. */
+  abort(): boolean {
     this.controller?.abort();
+    return this.controller !== null;
   }
 }

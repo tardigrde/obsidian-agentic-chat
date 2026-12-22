@@ -11,6 +11,7 @@ import {
 import { resolveTurnModel, type AgentModel } from "../llm/models";
 import type { ActiveChatModelContext } from "./chat-model";
 import { CompactionNotLiveError, type SessionBinding } from "./session-actions";
+import { CompactionStoppedError } from "../session/session-rewrite";
 import {
   DEFAULT_COMPACTION_CONFIG,
   buildSummaryMessage,
@@ -338,12 +339,12 @@ export class AgentCompactionRuntime {
     // summarization from landing this transcript on a different one. The session
     // appends a compaction record and never rewrites the old messages.
     try {
-      await this.session.commitCompaction(newMessages, firstKeptIndex, binding);
+      await this.session.commitCompaction(newMessages, firstKeptIndex, { ...binding, signal: options.signal });
     } catch (error) {
-      // A session change or a failed write leaves the summary uncommitted: its
-      // billed calls must still reach the conversation total. CompactionNotLiveError
-      // means the record landed and its usage is already carried on the summary.
+      // An uncommitted summary (a Stop, a session change, a failed write) is still billed.
+      // CompactionNotLiveError means the record landed, with its usage on the summary.
       if (!(error instanceof CompactionNotLiveError)) await discard();
+      if (error instanceof CompactionStoppedError) return { ...ABORTED_RESULT, costUsd: costOfUsages(usages) };
       throw error;
     }
     return { status: "compacted", messages: newMessages };

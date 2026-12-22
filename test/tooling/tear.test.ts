@@ -13,6 +13,7 @@ describe("tear runner", () => {
     const files = readdirSync(TEAR_DIR);
     expect(selectModels(files)).toEqual([
       "approval.tear.ts",
+      "compaction-rewind.tear.ts",
       "oauth-callback.tear.ts",
       "report-delivery.tear.ts",
       "rewind.tear.ts",

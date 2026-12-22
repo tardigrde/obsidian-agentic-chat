@@ -17,6 +17,9 @@ export interface SubagentReportEventHost {
   openSubagentReport?(artifactId: string, title: string): void;
 }
 
+/** A report saved before 1.5.0-rc.2 kept only a note for the model: tell the user where the text is. */
+const STORED_ONLY = "This long report is stored in full. Open it below.";
+
 const PREVIEW_MARKER = /\n\n\[Showing the first [\d,]+ of ([\d,]+) characters\. The full report is artifact "[^"]*"\.\]\s*$/u;
 
 /**
@@ -34,7 +37,7 @@ function reportPreview(report: ParsedSubagentReport, body: string): { preview: s
     const remaining = total - preview.length;
     return { preview, ...(Number.isFinite(remaining) && remaining > 0 ? { remaining } : {}) };
   }
-  return { preview: summary };
+  return { preview: summary || STORED_ONLY };
 }
 
 /** S2: Report ↓ opens and scrolls to the reported-back block for this child or dispatch call. */
@@ -43,11 +46,15 @@ export function openSubagentReportEvent(
   target: { childId?: string; toolCallId?: string },
 ): boolean {
   const events = Array.from(messagesEl.querySelectorAll<HTMLDetailsElement>('[data-ac="subagent-event"]'));
-  const match = events.find(
-    (event) =>
-      (target.childId !== undefined && event.dataset.childId === target.childId) ||
-      (target.toolCallId !== undefined && event.dataset.toolCallId === target.toolCallId),
-  );
+  const byCall =
+    target.toolCallId !== undefined
+      ? events.find((event) => event.dataset.toolCallId === target.toolCallId)
+      : undefined;
+  const match =
+    byCall ??
+    (target.childId !== undefined
+      ? events.find((event) => event.dataset.childId === target.childId)
+      : undefined);
   if (!match) return false;
   match.open = true;
   if (typeof match.scrollIntoView === "function") match.scrollIntoView({ block: "nearest" });

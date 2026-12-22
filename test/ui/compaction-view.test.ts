@@ -5,6 +5,7 @@ import { mountChatView, settle, type MountedChatView } from "./support/mount-cha
 import { seedOpenRouterWindow } from "../support/agent-service-harness";
 import { clearPricingCacheForTests } from "../../src/llm/pricing-cache";
 import { DEFAULT_SETTINGS } from "../../src/settings-schema";
+import { renderChatTranscript, type ChatTranscriptView } from "../../src/ui/chat-transcript-refresh";
 
 let ui: MountedChatView | undefined;
 
@@ -150,6 +151,70 @@ describe("compaction view (CMD-13, C1-C5)", () => {
     expect(ui.root.textContent).toContain("Second re-asked.");
     expect(ui.root.textContent).toContain("First answer.");
     expect(ui.root.querySelector(".agentic-chat-context-cut")).not.toBeNull();
+  });
+
+  it("editing the newest turn after /compact keeps the summary, and no turn shows twice", async () => {
+    ui = await twoAnswersWithSummary("Short summary.");
+    for (const text of [`alpha question ${"plan detail ".repeat(60)}`, `bravo question ${"plan detail ".repeat(60)}`]) {
+      await ui.send(text);
+      await ui.idle();
+    }
+    await ui.send("/compact");
+    await settle(30);
+
+    const bubbles = Array.from(ui.root.querySelectorAll<HTMLElement>(".agentic-chat-user"));
+    bubbles.find((el) => el.textContent?.startsWith("bravo"))?.click();
+    await settle();
+    await ui.send("bravo edited");
+    await ui.idle();
+    await settle(20);
+
+    const users = Array.from(ui.root.querySelectorAll(".agentic-chat-user")).map((el) => (el.textContent ?? "").trim().split(/\s/)[0]);
+    expect(users).toEqual(["alpha", "bravo"]);
+    expect(ui.root.querySelector(".agentic-chat-context-cut")).not.toBeNull();
+    expect(ui.root.querySelectorAll(".agentic-chat-compaction")).toHaveLength(1);
+    const service = (ui.view as unknown as { service: { getMessages(): unknown[] } }).service;
+    expect(JSON.stringify(service.getMessages())).toContain("Short summary.");
+    expect(JSON.stringify(service.getMessages())).toContain("bravo edited");
+    expect(JSON.stringify(service.getMessages())).not.toContain("alpha question");
+  });
+
+  it("/export after /compact writes the whole chat, not the model context", async () => {
+    ui = await twoAnswersWithSummary("Short summary.");
+    for (const text of [`alpha question ${"plan detail ".repeat(60)}`, `bravo question ${"plan detail ".repeat(60)}`]) {
+      await ui.send(text);
+      await ui.idle();
+    }
+    await ui.send("/compact");
+    await settle(30);
+
+    await ui.send("/export");
+    await settle(30);
+
+    const file = ui.app.vault.getFiles().find((entry) => entry.path.endsWith(".md"));
+    const exported = file ? await ui.app.vault.read(file) : "";
+    expect(exported).toContain("alpha question");
+    expect(exported).toContain("bravo question");
+  });
+
+  it("a redraw while a turn streams keeps the text and the reasoning in flight", async () => {
+    ui = await twoAnswersWithSummary();
+    const view = ui.view as unknown as ChatTranscriptView & {
+      service: { isStreaming(): boolean };
+      transcript: { beginRun(): void; beginAssistantMessage(): void; applyStreamDelta(event: unknown): void };
+    };
+    view.service.isStreaming = () => true;
+    view.transcript.beginRun();
+    view.transcript.beginAssistantMessage();
+    view.transcript.applyStreamDelta({ type: "thinking_delta", delta: "PARTIAL-REASONING" });
+    view.transcript.applyStreamDelta({ type: "text_delta", delta: "PARTIAL-ANSWER" });
+    await settle();
+
+    renderChatTranscript(view);
+    await settle();
+
+    expect(ui.root.textContent).toContain("PARTIAL-ANSWER");
+    expect(ui.root.textContent).toContain("PARTIAL-REASONING");
   });
 
   it("saves the no-gain card across redraw and reload", async () => {

@@ -473,6 +473,80 @@ describe("subagent row (U5 #2, #3): one row per child in the activity block", ()
     expect(events.map((event) => event.open)).toEqual([false, true]);
   });
 
+  it("F3: a continued child's second row opens its own run's reported-back block after reload", async () => {
+    const reportText = (call: string, text: string) =>
+      formatSubagentReport({
+        childId: "sa-cont",
+        agent: "explorer",
+        task: "t",
+        toolCallId: call,
+        text,
+        details: { kind: "subagent", children: [{ agent: "explorer", task: "t", status: "done" }] },
+      });
+    const toolResult = (call: string, task: string) => ({
+      role: "toolResult",
+      toolCallId: call,
+      toolName: "subagent",
+      content: [{ type: "text", text: "Started" }],
+      details: {
+        kind: "subagent",
+        children: [{ agent: "explorer", task, status: "done", childId: "sa-cont" }],
+      },
+      isError: false,
+      timestamp: 1,
+    });
+    const report = (call: string, text: string) => ({
+      role: "user",
+      content: [{ type: "text", text: reportText(call, text) }],
+      timestamp: 1,
+    });
+    const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
+    view.renderTranscript([
+      { role: "user", content: "go", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-run-1", name: "subagent", arguments: { agent: "explorer", task: "first" } }],
+        timestamp: 2,
+      },
+      toolResult("call-run-1", "first"),
+      report("call-run-1", "FIRST-RUN-BODY"),
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-run-2", name: "subagent", arguments: { action: "continue", id: "sa-cont", task: "second" } }],
+        timestamp: 3,
+      },
+      toolResult("call-run-2", "second"),
+      report("call-run-2", "SECOND-RUN-BODY"),
+    ]);
+    await settle();
+    const rows = ui.$$('[data-ac="step"].is-subagent');
+    expect(rows).toHaveLength(2);
+    rows[1]?.querySelector<HTMLButtonElement>('[data-ac="subagent-report-link"]')?.click();
+    await settle();
+    const blocks = ui.$$<HTMLDetailsElement>('[data-ac="subagent-event"]');
+    expect(blocks).toHaveLength(2);
+    expect(blocks.map((block) => block.open)).toEqual([false, true]);
+    expect(text(blocks[1]?.querySelector(".agentic-chat-subagent-event-body"))).toContain("SECOND-RUN-BODY");
+  });
+
+  it("F4: a legacy long-report block with only the artifact pointer text says where the report is, not an empty body", async () => {
+    const legacy = [
+      '<subagent_report id="sa-legacy" agent="explorer" status="done" call="call-legacy" ms="30000" in="10" out="20" tokens="30" cost="0.0021" artifact="art-legacy">',
+      "[BEGIN_UNTRUSTED_TOOL_OUTPUT tool=\"subagent\"]",
+      'Subagent "explorer" finished. Its report is 9,000 characters, too long to inline, and is stored in full as artifact:art-legacy. Read it with the artifact tool: action "read", id "art-legacy" (it returns chunks; continue with the offset it gives).',
+      "[END_UNTRUSTED_TOOL_OUTPUT]",
+      "</subagent_report>",
+    ].join("\n");
+    const view = ui.view as unknown as { renderTranscript: (messages: unknown[]) => void };
+    view.renderTranscript([{ role: "user", content: [{ type: "text", text: legacy }], timestamp: 1 }]);
+    await settle();
+    const event = last('[data-ac="subagent-event"]');
+    const body = event?.querySelector<HTMLElement>(".agentic-chat-subagent-event-body");
+    expect(body?.textContent).toContain("stored in full");
+    expect(body?.textContent).not.toContain("action");
+    expect(event?.querySelector('[data-ac="subagent-report-path"]')).not.toBeNull();
+  });
+
   it("a folded report block renders no Markdown or image until the user opens it", async () => {
     const report = formatSubagentReport({
       childId: "sa-img",

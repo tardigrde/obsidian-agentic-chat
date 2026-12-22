@@ -4,7 +4,7 @@ export { lastAssistantText };
 import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { findSubagent, type Subagent } from "../agent/subagents";
-import type { ChildModelRequest, ResolvedChildModel } from "../agent/child-model";
+import { resolveContinuedChildModel, type ChildModelRequest, type ResolvedChildModel } from "../agent/child-model";
 import { sumAssistantUsage, toChildUsage } from "../agent/usage";
 import { redactText } from "../privacy/redaction";
 import { truncateToolOutput } from "../vault/truncate";
@@ -258,11 +258,11 @@ const SubagentParameters = Type.Object({
       description: "default start",
     }),
   ),
-  agent: Type.Optional(Type.String({ description: "role name (start)" })),
-  task: Type.Optional(Type.String({ description: "task (start), or the follow-up (continue)" })),
-  id: Type.Optional(Type.String({ description: "child id (continue, stop)" })),
-  model: Type.Optional(Type.String()),
-  effort: Type.Optional(Type.String()),
+  agent: Type.Optional(Type.String({ description: "role (start)" })),
+  task: Type.Optional(Type.String({ description: "task (start/continue)" })),
+  id: Type.Optional(Type.String({ description: "child id (continue/stop)" })),
+  model: Type.Optional(Type.String({ description: "start only" })),
+  effort: Type.Optional(Type.String({ description: "start only" })),
 });
 
 /**
@@ -317,7 +317,7 @@ export function createSubagentTool(
     }
     if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
     if (continuing) {
-      selection = deps.resolveChildModel?.({});
+      selection = resolveContinuedChildModel(deps.resolveChildModel, params);
     } else {
       if (!deps.resolveChildModel && (params.model?.trim() || params.effort?.trim())) {
         throw new Error("subagent: model and effort are not available for this dispatch.");
@@ -339,9 +339,9 @@ export function createSubagentTool(
     name: SUBAGENT_TOOL_NAME,
     label: "Dispatch subagent",
     description:
-      "Start a background subagent. Returns a child id; its report arrives as a <subagent_report> message: do not wait or poll. " +
-      `One call = one subagent {agent, task}; up to ${limit()} run at once. ` +
-      "Keep the default model and effort; set only when the user asks. " +
+      "Start a background subagent; returns a child id. Its report arrives as <subagent_report>: do not wait or poll. " +
+      `One subagent {agent, task}; up to ${limit()} run at once. ` +
+      "Keep the default model/effort; set only when the user asks. " +
       'Follow up: {action: "continue", id, task}; stop/status.',
     parameters: SubagentParameters,
     precheck: (args) => {

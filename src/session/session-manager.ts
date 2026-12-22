@@ -22,7 +22,8 @@ import {
   SESSION_TEMP_MARKER,
 } from "./session-paths";
 import { SessionEntryLog, compactionUsageEntriesOnBranch, subagentUsageEntriesOnBranch } from "./session-entry-log";
-import { buildRewrittenEntries, preservedPrefix } from "./session-rewrite";
+import { buildRewrittenEntries, CompactionStoppedError, preservedPrefix, type RewriteMessagesOptions } from "./session-rewrite";
+export type { RewriteMessagesOptions };
 import { referencedArtifactIdsInSessions } from "./session-references";
 import {
   type ActionAuditSessionEntry,
@@ -86,14 +87,6 @@ export interface SessionDefaults {
   provider: string;
   modelId: string;
   thinkingLevel: ThinkingChoice;
-}
-
-export interface RewriteMessagesOptions {
-  /** Session file the caller read before its long-running work started. */
-  expectedPath?: string | null;
-  /** Generation captured with {@link ObsidianSessionManager.getActiveSessionGeneration}. */
-  expectedGeneration?: number;
-  dropCompaction?: boolean;
 }
 
 export interface LoadSessionOptions {
@@ -502,7 +495,7 @@ export class ObsidianSessionManager {
     if (!header || header.type !== "session") throw new Error("Session file is missing a session header.");
     assertSessionVersion(header);
     const context = this.buildSessionContext();
-    const lastCompaction = options.dropCompaction ? undefined : getLastCompactionEntry(this.entries, this.leafId);
+    const lastCompaction = getLastCompactionEntry(this.entries, this.leafId);
     const preserved = lastCompaction ? preservedPrefix(this.entries, this.leafId, lastCompaction) : [];
     // Another tab may have appended a rename or label: rewrite from the latest disk copy (A03-M8).
     const diskEntries = await this.readSessionContent(sessionFile).then(parseSessionEntries).catch(() => this.entries);
@@ -517,6 +510,7 @@ export class ObsidianSessionManager {
       sessionName: getSessionName(latestEntries),
       tabLabel: getTabLabel(latestEntries),
       messages,
+      rewindTo: options.rewindTo,
       pendingToKeep: (cleaned, preservedMessages) =>
         this.entryLog.pendingToKeep(this.entries, this.leafId, header.id, [...cleaned, ...preservedMessages]),
     });
@@ -569,6 +563,7 @@ export class ObsidianSessionManager {
       summary,
       firstKeptEntryId,
     };
+    if (options.signal?.aborted) throw new CompactionStoppedError();
     await this.appendEntryLine(sessionFile, entry);
     this.writesFor(sessionFile).leaf = entry.id;
     // A swap can land while the append is in flight; never splice this record

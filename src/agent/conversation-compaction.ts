@@ -137,12 +137,12 @@ export class AgentConversationCompaction {
         message: result.status === "skipped" ? result.message : "Nothing compacted. The active session changed while compacting.",
       };
     }
-    if (result.status === "skipped") return await this.finishManualSkip(result, stats, overheadTokens);
-    // The audit pair belongs to the session it started in. A swap that queued
-    // behind the commit has already moved on; do not record the end there.
+    // The audit pair belongs to the session it started in. After a swap, a
+    // skipped or a landed pass records its end nowhere else.
     if (this.options.session.getSessionToken() !== sessionToken) {
       return { compacted: false, message: "Nothing compacted. The active session changed while compacting." };
     }
+    if (result.status === "skipped") return await this.finishManualSkip(result, stats, overheadTokens);
     this.clearAutoBackoff();
     return await this.finishManualCompacted(result.messages, stats, overheadTokens);
   }

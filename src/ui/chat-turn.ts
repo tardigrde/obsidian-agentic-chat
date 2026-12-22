@@ -17,7 +17,20 @@ import { autoGrow } from "./chat-layout";
 import { retryLastTurn } from "./retry-turn";
 import { unsentImageChips } from "./unsent-image-chips";
 import { turnImages } from "./edit-attachments";
-import { chatMessages, truncateChatHistory } from "./chat-history";
+import { chatMessages } from "./chat-history";
+
+/**
+ * The user text the model still holds, for context dedupe. An edit keeps the
+ * history before `keepMessages`; nothing is known to stay when that cut is above
+ * the compaction line, and a due automatic compaction folds the copies away.
+ */
+function sentTextFor(service: ChatTab["service"], keepMessages: number | undefined): string | undefined {
+  if (service.isAutoCompactionDue?.()) return undefined;
+  if (keepMessages === undefined) return sentUserText(service.getMessages(), service.queuedUserTexts());
+  const from = service.getChatTranscript?.().contextStartIndex ?? 0;
+  if (keepMessages < from) return undefined;
+  return sentUserText(chatMessages(service).slice(from, keepMessages), service.queuedUserTexts());
+}
 
 /** True for empty text or only bare @ mention tokens (CH-140-2). */
 function isBareMention(text: string): boolean {
@@ -233,7 +246,7 @@ export class ChatTurn {
       this.deps.renderErrorMessage(blocked);
       return null;
     }
-    const nextToken = await truncateChatHistory(service, rewind.index);
+    const nextToken = await service.truncateMessages(rewind.index);
     // A tab switch or session change during the rewind must not send the edit into another conversation (A01-M6c).
     if (this.deps.activeTab() !== tab || service.getSessionToken() !== nextToken) {
       service.reportSessionChanged(); this.deps.showServiceError(); return null;
@@ -280,7 +293,7 @@ export class ChatTurn {
       attachments: staged.attachments,
       activeNotePath: staged.autoPath,
       isPathIgnored: (path) => service.isPathIgnored(path),
-      sentText: service.isAutoCompactionDue?.() ? undefined : sentUserText(service.getMessages().slice(0, keepMessages ?? Number.MAX_SAFE_INTEGER), service.queuedUserTexts()),
+      sentText: sentTextFor(service, keepMessages),
     });
     if (!stillBound()) return null;
     const prompt = assemblePrompt(context, text);

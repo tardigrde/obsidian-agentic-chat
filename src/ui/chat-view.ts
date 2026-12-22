@@ -996,7 +996,7 @@ export class ChatView extends ItemView {
   }
 
   // --- transcript entry points (the TranscriptView owns the pane) ---
-
+  // The app draws the session's history; the UI tests draw a given message list here.
   private renderTranscript(messages: AgentMessage[]): void {
     this.transcript.renderTranscript(messages, this.service.approvalRecords(), this.service.agentProblems());
     this.mountPendingAsk();
