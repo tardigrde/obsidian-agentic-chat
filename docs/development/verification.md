@@ -27,23 +27,23 @@ Check the observation method before you trust the result:
 
 ## Real Obsidian runs
 
-`app`, `eval --suite core`, and dogfood open real Obsidian windows that steal the
-cursor. Run them on a nested Xephyr display:
+`check`, `app`, `eval`, and dogfood drive a real Obsidian. On Linux each run
+starts its own invisible display (Xvfb), so no window takes your cursor and no
+desktop is needed. It is a real GUI Obsidian, not `AGENTIC_CHAT_E2E_HEADLESS=1`
+(headless has no accessibility tree). Without `xvfb` installed the run says so
+and uses your desktop; macOS and Windows always do.
+
+To watch a run:
 
 ```bash
-npm run nested -- npm run verify -- app smoke
+npm run nested -- npm run verify -- app smoke                # in one Xephyr window
+AGENTIC_CHAT_E2E_HEADED=1 npm run verify -- app smoke        # on your desktop; takes the focus
 ```
 
-`npm run nested` starts Xephyr on a free display, passes `DISPLAY` to the
-command, and stops Xephyr on exit. It is a real GUI Obsidian, not
-`AGENTIC_CHAT_E2E_HEADLESS=1` (headless has no accessibility tree). Use
-`--display :N` to reuse a running Xephyr and `--screen 390x844` for a narrow
-viewport. Probes and chaos own their display.
+`nested` takes `--display :N` to reuse a running Xephyr and `--screen 390x844`
+for a narrow viewport. Probes and chaos own their display.
 
-A Linux container can run the real app under xvfb:
-`xvfb-run -a npm run verify -- app settings-ui` passed (24 tests) in a
-`node:24-bookworm` container. A sandbox with no display server and no xvfb
-cannot start Obsidian: run `npm run verify -- check --no-app` there and let CI
+A sandbox with no display server and no xvfb cannot start Obsidian: run `npm run verify -- check --no-app` there and let CI
 run the app jobs. Do not make a UI claim from a run that did not start the real
 app; name the CI `e2e` or local run that would prove it. `scripts/run-e2e.ts` starts
 the matching `obsidian-launcher` chromedriver on a fixed low localhost port

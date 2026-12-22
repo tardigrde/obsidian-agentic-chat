@@ -7,7 +7,7 @@ describe("eval:ab arguments (#392 item 1)", () => {
     expect(args).toMatchObject({ cases: ["a", "b", "c"], runs: 5, base: "origin/main", suite: "test/evals/tool-use/core.eval.json", dryRun: false, nested: false });
   });
 
-  it("runs nested under a desktop DISPLAY unless --no-nested", () => {
+  it("runs each side on a hidden display when there is a desktop DISPLAY, unless --no-nested", () => {
     expect(parseAbArgs(["--case", "a"], { DISPLAY: ":0" }).nested).toBe(true);
     expect(parseAbArgs(["--case", "a", "--no-nested"], { DISPLAY: ":0" }).nested).toBe(false);
   });
@@ -31,7 +31,7 @@ describe("eval:ab plan", () => {
       ["head", "/repo", "/repo/logs/eval-runs/ab-S/head"],
     ]);
     const [base] = plan.sides;
-    expect(base.command.slice(0, 2)).toEqual(["node", "/repo/scripts/run-nested.mjs"]);
+    expect(base.command.slice(0, 4)).toEqual(["node", "/repo/scripts/run-nested.mjs", "--hidden", "--"]);
     expect(base.command.join(" ")).toContain("--case x,y --runs 3 --run-id ab-S-base --out-dir /repo/logs/eval-runs/ab-S/base --max-usd 0.2");
   });
 

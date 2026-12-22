@@ -4,15 +4,15 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { displayEnv, startXServer, startXvfb } from "./lib/x-server.mjs";
 
 /**
- * Run a headed Obsidian command on a nested Xephyr display.
+ * Run an Obsidian command on a nested Xephyr display, to watch it.
  *
- * The e2e, eval, and dogfood lanes open real Electron windows. On a desktop
- * session, every new window asks the window manager to activate it, which steals
- * the cursor from the user. Xephyr is a second X server in a normal window: the
- * app is still a real GUI (not `--ozone-platform=headless`), but its windows
- * never touch the host display's focus.
+ * The e2e, eval, and dogfood lanes run on a hidden display by default
+ * (scripts/run-e2e.ts). Xephyr is a second X server in a normal window: you see
+ * the run, and only the Xephyr window itself can take the focus, once.
+ * `--hidden` uses Xvfb instead, for a tree whose runner has no hidden default.
  *
  *   npm run nested -- npm run verify -- app test/e2e/specs/smoke.e2e.ts
  *   npm run nested -- npm run eval:tool-use -- --suite ... --runs 3 --env-file .env
@@ -34,6 +34,7 @@ export function parseArgs(argv) {
     screen: DEFAULT_SCREEN,
     title: DEFAULT_TITLE,
     display: undefined,
+    hidden: false,
     command: [],
     help: false,
   };
@@ -46,6 +47,10 @@ export function parseArgs(argv) {
     }
     if (arg === "--help" || arg === "-h") {
       args.help = true;
+      continue;
+    }
+    if (arg === "--hidden") {
+      args.hidden = true;
       continue;
     }
     if (isOption(arg)) {
@@ -79,63 +84,28 @@ export function normalizeDisplay(value) {
 }
 
 /**
- * Start Xephyr and let it choose the display with `-displayfd 3`, so two
- * wrappers cannot both pick the same number. With `--display`, only check that
- * the server is already there; the caller owns its lifetime.
+ * Start Xephyr, or Xvfb with `--hidden`. With `--display`, only check that the
+ * server is already there; the caller owns its lifetime.
  */
-function startXephyr(args) {
-  return new Promise((resolve, reject) => {
-    if (args.display !== undefined) {
-      if (!existsSync(displaySocket(args.display))) {
-        reject(new Error(`No X server on :${args.display}. Start Xephyr first or drop --display.`));
-        return;
-      }
-      resolve({ child: undefined, display: args.display });
-      return;
+async function startServer(args) {
+  if (args.display !== undefined) {
+    if (!existsSync(displaySocket(args.display))) {
+      throw new Error(`No X server on :${args.display}. Start Xephyr first or drop --display.`);
     }
-
-    const child = spawn(
-      "Xephyr", // NOSONAR:S4036 -- fixed developer binary resolved from PATH; local tooling, not a privileged service.
-      ["-displayfd", "3", "-screen", args.screen, "-ac", "-noreset", "-title", args.title],
-      { stdio: ["ignore", "ignore", "ignore", "pipe"] },
-    );
-    let settled = false;
-    let buffer = "";
-    const finish = (callback, value) => {
-      if (settled) return;
-      settled = true;
-      callback(value);
-    };
-    child.once("error", (error) => {
-      if (error?.code === "ENOENT") {
-        finish(
-          reject,
-          new Error("Xephyr is not on PATH. Install xserver-xephyr, or use `xvfb-run -a` for an invisible run."),
-        );
-        return;
-      }
-      finish(reject, error);
-    });
-    child.once("exit", (code, signal) => {
-      finish(reject, new Error(`Xephyr exited before choosing a display (${code ?? signal}).`));
-    });
-    child.stdio[3]?.on("data", (data) => {
-      buffer += data.toString();
-      const line = buffer.split("\n")[0]?.trim();
-      if (!line) return;
-      const display = Number(line);
-      if (!Number.isInteger(display) || display < 1) {
-        finish(reject, new Error(`Xephyr wrote an invalid display number: ${JSON.stringify(line)}`));
-        return;
-      }
-      finish(resolve, { child, display });
-    });
-  });
+    return { child: undefined, display: args.display };
+  }
+  try {
+    if (args.hidden) return await startXvfb();
+    return await startXServer("Xephyr", ["-screen", args.screen, "-ac", "-noreset", "-title", args.title]);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+    throw new Error(args.hidden ? "Xvfb is not on PATH. Install xvfb." : "Xephyr is not on PATH. Install xserver-xephyr.", { cause: error });
+  }
 }
 
 function usage() {
   return [
-    "Usage: npm run nested -- [--screen WxH] [--title text] [--display :N] -- <command...>",
+    "Usage: npm run nested -- [--screen WxH] [--title text] [--display :N] [--hidden] -- <command...>",
     "",
     "Examples:",
     "  npm run nested -- npm run verify -- app test/e2e/specs/smoke.e2e.ts",
@@ -156,26 +126,26 @@ async function main() {
     return;
   }
   if (process.platform !== "linux") {
-    throw new Error("The nested display helper is Linux-only. Use the CI xvfb-run lane on other platforms.");
+    throw new Error("The nested display helper is Linux-only.");
   }
 
-  const { child: xephyr, display } = await startXephyr(args);
+  const { child: server, display } = await startServer(args);
   console.log(
-    xephyr
-      ? `[nested] Xephyr :${display} (${args.screen}); the host display keeps focus.`
+    server
+      ? `[nested] ${args.hidden ? "hidden display" : `Xephyr (${args.screen})`} :${display}; the host display keeps focus.`
       : `[nested] reusing display :${display}.`,
   );
 
   let commandChild;
-  const stopXephyr = () => {
-    if (xephyr && !xephyr.killed) xephyr.kill("SIGTERM");
+  const stopServer = () => {
+    if (server && !server.killed) server.kill("SIGTERM");
   };
   const onSignal = (signal) => {
     commandChild?.kill(signal);
-    stopXephyr();
+    stopServer();
     process.exit(signal === "SIGINT" ? 130 : 143);
   };
-  process.on("exit", stopXephyr);
+  process.on("exit", stopServer);
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
 
@@ -183,7 +153,7 @@ async function main() {
     const [command, ...commandArgs] = args.command;
     commandChild = spawn(command, commandArgs, {
       stdio: "inherit",
-      env: { ...process.env, DISPLAY: `:${display}` },
+      env: displayEnv(process.env, display),
     });
     const code = await new Promise((resolve) => {
       commandChild.on("error", (error) => {
@@ -194,8 +164,8 @@ async function main() {
     });
     process.exitCode = code;
   } finally {
-    stopXephyr();
-    process.removeListener("exit", stopXephyr);
+    stopServer();
+    process.removeListener("exit", stopServer);
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
   }

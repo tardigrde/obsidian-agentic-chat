@@ -106,7 +106,7 @@ count too (read from its stored timeline, last 200 entries), and so do its
 tokens and cost (#554); a child's cache tokens are not recorded. The model is
 never told the budget. For "use no tool", use `tool_not_called` with name `*`. The suite names
 the model (`deepseek/deepseek-v4.1-flash`). A run needs `AGENTIC_CHAT_API_KEY`
-and a display; it runs locally only, never in CI.
+and, on Linux, `xvfb`; it runs locally only, never in CI.
 
 A case has a `prompt` (one turn) or `turns`, a list of `{ "say", "checks" }`.
 The runner sends each `say` after the agent is idle. A turn check sees only that
@@ -252,7 +252,7 @@ missing `passRate` falls back to `passAllK`, and no usable case exits 1.
 The interval covers the choice of cases, not run variance, and few cases make it
 wide. `not significant` means this suite cannot separate the change from noise;
 it does not prove the change does nothing. Live runs need `AGENTIC_CHAT_API_KEY`
-and a display, and run locally only.
+and, on Linux, `xvfb`, and run locally only.
 
 ### The A/B loop: canary, eval:ab, explain, baselines
 

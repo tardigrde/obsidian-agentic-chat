@@ -9,8 +9,8 @@ for a first change.
 | Command | Needs |
 | --- | --- |
 | `npm ci`, `npm run verify -- check --no-app` | git, Node 24+, npm 11+. Nothing else. |
-| `npm run verify -- app <spec>` | A display (or `xvfb-run -a`). The first run downloads Obsidian and chromedriver into `.obsidian-cache` (network needed). |
-| `npm run verify -- eval --canary` (or other eval args; bare `eval` only prints the plan) | Your provider key as `AGENTIC_CHAT_API_KEY`, in the environment or in `.env` passed with `--env-file .env`. It drives real Obsidian, so it also needs a display or `xvfb-run -a`. |
+| `npm run verify -- app <spec>` | On Linux: `xvfb` (the run uses a hidden display). The first run downloads Obsidian and chromedriver into `.obsidian-cache` (network needed). |
+| `npm run verify -- eval --canary` (or other eval args; bare `eval` only prints the plan) | Your provider key as `AGENTIC_CHAT_API_KEY`, in the environment or in `.env` passed with `--env-file .env`. It drives real Obsidian, so it also needs `xvfb` on Linux. |
 | `npm run delegate -- ...` | A local `opencode` install. `work` and `sandbox` also need bubblewrap (`bwrap`); `work` also needs `OPENCODE_GO_API_KEY`, in the environment or in the main checkout's `.env`. Optional: maintainers use it; contributors can skip it. |
 | `gh` commands in the docs | The GitHub CLI, logged in. Optional. |
 
@@ -49,7 +49,7 @@ Debian 13 and newer, install (older releases use the same names without `t64`):
 sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 libxss1 \
   libxtst6 libxrandr2 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libdrm2 \
   libsecret-1-0 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
-xvfb-run -a npm run verify -- app   # no display? xvfb-run gives it one
+npm run verify -- app   # on a hidden display; no window takes your cursor
 ```
 
 The chromedriver uses ports 9515 to 9520. If they are taken, set

@@ -2,6 +2,7 @@ export interface NestedArgs {
   screen: string;
   title: string;
   display: number | undefined;
+  hidden: boolean;
   command: string[];
   help: boolean;
 }

@@ -16,9 +16,9 @@ npm run verify -- app --record <scenario> [--live]       # video + keyframes + m
 npm run verify -- explore [--mode explore --live] [--charter c]   # leads, not proof
 ```
 
-On a desktop, wrap headed runs: `npm run nested -- <command>` (a nested Xephyr,
-so Obsidian windows do not steal the cursor). `--record` and `explore` own their
-display already.
+On Linux every run is on a hidden display, so no window takes the cursor. To
+watch one, wrap it: `npm run nested -- <command>`. `--record` and `explore` own
+their display already.
 
 | Need | Mode |
 |---|---|

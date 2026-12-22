@@ -17,8 +17,8 @@ vi.mock("../../../src/codemode/availability", () => ({
   missingEngineGlobals: () => [],
 }));
 
-const MAX_SECTION_TOKENS = 120;
-const MAX_DESCRIPTION_TOKENS = 400;
+const MAX_SECTION_TOKENS = 160;
+const MAX_DESCRIPTION_TOKENS = 450;
 
 async function firstRequest(experiments: Record<string, boolean>): Promise<{ systemPrompt: string; tools: Tool[] }> {
   let first: Context | undefined;
@@ -63,6 +63,13 @@ describe("the codemode experiment in the request", () => {
   it("keeps both texts inside their budgets", () => {
     expect(tokens(SCRIPTS_PROMPT_SECTION)).toBeLessThanOrEqual(MAX_SECTION_TOKENS);
     expect(tokens(RUN_SCRIPT_DESCRIPTION)).toBeLessThanOrEqual(MAX_DESCRIPTION_TOKENS);
+  });
+
+  it("offers scripts for calculation, not only for tool calls, and shows where a result keeps its values", () => {
+    expect(SCRIPTS_PROMPT_SECTION).toMatch(/calculator[\s\S]*not your head[\s\S]*Let the script read the data/);
+    expect(RUN_SCRIPT_DESCRIPTION.split("\n")[0]).toMatch(/calculate/);
+    // Shorter wordings of these two rules made the model forget a tool or read `result.content` in the evals.
+    expect(RUN_SCRIPT_DESCRIPTION).toMatch(/\nDeclare each tool it calls in [\s\S]*take values from data:\n/);
   });
 
   it("shows an example that no orchestration eval case asks for", () => {

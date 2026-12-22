@@ -305,6 +305,7 @@ async function runProbe(options: Options, ffmpegPath: string, xvfbPath: string |
         },
         env: {
           DISPLAY: display,
+          AGENTIC_CHAT_E2E_HEADED: "1",
           AGENTIC_CHAT_PROBE: "1",
           AGENTIC_CHAT_PROBE_OUT: options.outDir,
           AGENTIC_CHAT_PROBE_LIVE: options.live ? "1" : "0",

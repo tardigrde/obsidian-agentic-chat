@@ -9,6 +9,11 @@ Use it for tasks such as:
 - "How many notes in `Projects/` have each tag?"
 - "List the open tasks in my journal notes, sorted by due date."
 - "Which of my project notes have open tickets?" (with an MCP server)
+- "What did I spend per category from March to May?"
+- "How many days are left until each deadline in this table?"
+
+It is also the agent's calculator: a program adds up a long list exactly, and a
+language model does not.
 
 Scripts are an [experiment](../adr/0018-experimental-features-are-outside-the-contract.md):
 they can change or go away in any release.
@@ -79,5 +84,4 @@ because the program runs in a separate worker.
 
 ## Phone
 
-Scripts can run in Obsidian Mobile. The pilot tested a phone-size window on a
-desktop; a test on real phones is still to come.
+Scripts also run in Obsidian Mobile, on a real phone.

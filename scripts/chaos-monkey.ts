@@ -656,6 +656,7 @@ async function main(): Promise<void> {
           env: {
             ...process.env,
             DISPLAY: display,
+            AGENTIC_CHAT_E2E_HEADED: "1",
             AGENTIC_CHAT_CHAOS: "1",
             AGENTIC_CHAT_CHAOS_PLAN: planPath,
             AGENTIC_CHAT_CHAOS_OUT: options.outDir,
