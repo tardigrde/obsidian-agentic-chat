@@ -12,9 +12,9 @@ This runs `git worktree add -b wt/fix-settings` from `main` at
 `<repo-parent>/<repo-name>-worktrees/fix-settings`. Then it links each
 `config/worktree-links` entry from the main checkout: `node_modules`,
 `.obsidian-cache`, `.env`, `.env.local`. `.env` is symlinked, never copied.
-`node_modules` is linked, so it does not run `npm ci`; if a package named in the
-new worktree's `package.json` is missing from the main `node_modules` or has
-another version than the lockfile says, `node_modules` is not linked and reported
+`node_modules` is linked, so it does not run `npm ci`; if a package of the
+new worktree's lockfile is missing from the main `node_modules` or has
+another version, `node_modules` is not linked and reported
 under `skipped` with `npm ci --ignore-scripts` as the fix. `--base`, `--path`,
 `--branch`, and `--json` set other values.
 
