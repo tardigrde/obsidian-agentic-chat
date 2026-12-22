@@ -5,7 +5,7 @@ import { INTERRUPTED_APPROVAL_REASON } from "../agent/approval-outcomes";
 import { buildEditPreview, buildExactEditPreviewWindow, type EditPreview } from "../agent/edit-preview";
 import { approvalPreviewNeedsContent, toolApprovalDescription } from "../tools/tool-contracts";
 import { inspectDeleteScope, type DeleteScope } from "../vault/delete-guard";
-import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, type CompactDiffWindow, type DiffLine } from "../vault/diff";
+import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, sectionAbove, type CompactDiffWindow, type DiffLine } from "../vault/diff";
 import { disallowedToolPath, normalizeVaultPath } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
 import { acHook } from "./test-hooks";
@@ -462,23 +462,6 @@ export class ApprovalCard {
       onClick();
     });
   }
-}
-
-/**
- * The nearest Markdown heading above the first changed text, or undefined.
- * Code fences are not parsed: a `#` line inside a fence can be taken as a
- * heading, which only affects this one-line hint.
- */
-export function sectionAbove(content: string, changedText: string | undefined): string | undefined {
-  if (!changedText) return undefined;
-  const at = content.indexOf(changedText);
-  if (at < 0) return undefined;
-  const lines = content.slice(0, at).split("\n");
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(lines[i]);
-    if (heading) return heading[1].length > 40 ? `${heading[1].slice(0, 39)}…` : heading[1];
-  }
-  return undefined;
 }
 
 type EditPreviewEdit = NonNullable<Extract<EditPreview, { kind: "diff" }>["edits"]>[number];

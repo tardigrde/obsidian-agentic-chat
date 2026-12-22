@@ -98,7 +98,7 @@ function makeService(
   return { service, confirmCalls };
 }
 
-describe("approval matrix: end-to-end cross-checks through gateToolCall", () => {
+describe("approval matrix: end-to-end cross-checks through decide", () => {
   it("safe + per-tool allow on write auto-runs without a prompt", async () => {
     const streamFn = scriptedStreamFn([
       { content: [{ type: "toolCall", id: "c1", name: "write", arguments: { path: "Notes/x.md", content: "hi" } }], stopReason: "toolUse" },
@@ -131,7 +131,7 @@ describe("approval matrix: end-to-end cross-checks through gateToolCall", () => 
   });
 });
 
-describe("subagent dispatch matrix (gateSubagentDispatch × dispatchCanMutate × mode)", () => {
+describe("subagent dispatch matrix (decideDispatch × mode)", () => {
   // Single built-in Explorer role (read-only recon).
   const dispatch = (agent: string) => ({
     content: [{ type: "toolCall", id: "c1", name: "subagent", arguments: { agent, task: "do it" } } as AssistantMessage["content"][number]],

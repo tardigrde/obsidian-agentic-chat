@@ -478,6 +478,30 @@ describe("MCP tools", () => {
     });
   });
 
+  it("sends a file once when the server mirrors its text in structured content", async () => {
+    // The filesystem server answers a read with the text and with { content: <the same text> }.
+    const body = "2026-12-01 ERROR job failed\n2026-12-01 INFO ok\n";
+    const call = async (structuredContent: Record<string, unknown>) => {
+      const tools = await createMcpTools(
+        mcpSettings(),
+        queuedFetcher([
+          rpc(1, { protocolVersion: "2025-11-25" }),
+          { status: 202, text: "", headers: {} },
+          rpc(2, { tools: [{ name: "read_text_file" }] }),
+          rpc(3, { content: [{ type: "text", text: body }], structuredContent }),
+        ]),
+      );
+      const result = await tools[0].execute("call-1", { path: "/logs/a.log" });
+      return result.content[0].type === "text" ? result.content[0].text : "";
+    };
+
+    const mirrored = await call({ content: body });
+    expect(mirrored.split("ERROR job failed")).toHaveLength(2);
+    expect(mirrored).not.toContain("Structured content");
+    // A structure with more than the text still reaches the model.
+    expect(await call({ content: body, lines: 2 })).toContain("Structured content");
+  });
+
   it("materializes large MCP results as artifacts and keeps full structured content out of details", async () => {
     const artifacts = memoryArtifactStore();
     const body = JSON.stringify({ issues: Array.from({ length: 10 }, (_, index) => ({ key: `TEST-${index}` })) }, null, 2);

@@ -3254,8 +3254,8 @@
     "fix": "P5 (#755)",
     "bug": "a parent approval Stop latches the shared controller and blocks a background child's next tool call, ending it early (SON-9/A07-M5).",
     "path": "src/agent/tool-call-controller.ts",
-    "old": "    if (!isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn) {",
-    "new": "    if (this.stopTurn === this.currentTurn) {"
+    "old": "    const stopLatched = !isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn;",
+    "new": "    const stopLatched = this.stopTurn === this.currentTurn;"
   },
   {
     "id": "P5-a07-m11-skill-nfc",
@@ -4471,5 +4471,23 @@
     "path": "src/session/history-path.ts",
     "old": " && !(target >= 0 && target < position);",
     "new": ";"
+  },
+  {
+    "id": "APPROVAL-section-regex-backtracks",
+    "claim": "NONE",
+    "fix": "#799",
+    "bug": "The section hint uses a backtracking heading regex, so a heading line with many spaces freezes the app for seconds when an edit card opens.",
+    "path": "src/vault/diff.ts",
+    "old": "    const heading = headingText(lines[i]);\n",
+    "new": "    const heading = /^#{1,6}\\s+(.+?)\\s*#*\\s*$/.exec(lines[i])?.[1];\n"
+  },
+  {
+    "id": "MCP-structured-mirror-repeated",
+    "claim": "NONE",
+    "fix": "#799",
+    "bug": "Only the key `result` counts as a mirror of the text, so a filesystem MCP read reaches the model and a script twice.",
+    "path": "src/mcp/tools.ts",
+    "old": "  const fields = Object.values(value);\n  return fields.length === 1 && typeof fields[0] === \"string\" ? fields[0] : \"\";\n",
+    "new": "  const result = (value as { result?: unknown }).result;\n  return typeof result === \"string\" ? result : \"\";\n"
   }
 ]

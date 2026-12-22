@@ -52,9 +52,9 @@
     "id": "APPR-subagent-stop",
     "claim": "NONE",
     "bug": "With subagent dispatch set to Ask or Deny, a stop is gated like a dispatch, so the user or model cannot stop a runaway child.",
-    "path": "src/agent/tool-call-controller.ts",
-    "old": "    if (action === \"status\" || action === \"stop\") return undefined;",
-    "new": "    if (action === \"status\") return undefined;"
+    "path": "src/agent/decide.ts",
+    "old": "  if (action === \"status\" || action === \"stop\") return { kind: \"allow\", audit: \"none\", labeled: false };",
+    "new": "  if (action === \"status\") return { kind: \"allow\", audit: \"none\", labeled: false };"
   },
   {
     "id": "PRECHECK-delete-recursive",
@@ -93,9 +93,9 @@
     "claim": "NONE",
     "fix": "2ba7da45 (#577 G3)",
     "bug": "A tool set to Deny that targets the plugins folder answers with the plugins-folder reason instead of its deny reason, so the model reports the folder as the cause and the user's Deny setting is never named (#577 G3).",
-    "path": "src/agent/tool-call-controller.ts",
-    "old": "    const refused = this.isDeniedByPolicy(context.toolCall.name, context.args)\n      ? null\n      : await this.refusedChange(context.toolCall.name, context.args);",
-    "new": "    const refused = await this.refusedChange(context.toolCall.name, context.args);"
+    "path": "src/agent/decide.ts",
+    "old": "  return resolveNamedToolPolicy(toolName, mode, settings, { args }).policy === \"deny\";",
+    "new": "  return false;"
   },
   {
     "id": "APPR-global-deny-overwrites-rows",
@@ -118,8 +118,8 @@
     "claim": "NONE",
     "fix": "1.3.0 group G",
     "bug": "A denied subagent call still runs its precheck, which leaks the agent roster and spend-cap figures to the model and writes no denied audit record.",
-    "path": "src/agent/tool-call-controller.ts",
-    "old": "    const action = toolName === SUBAGENT_TOOL_NAME ? (args as { action?: unknown } | null)?.action : undefined;\n    if (isMcpToolName(toolName) || action === \"status\" || action === \"stop\") return false;",
-    "new": "    if (toolName === SUBAGENT_TOOL_NAME || isMcpToolName(toolName)) return false;"
+    "path": "src/agent/decide.ts",
+    "old": "  const action = toolName === SUBAGENT_TOOL_NAME ? (args as { action?: unknown } | null)?.action : undefined;\n  if (isMcpToolName(toolName) || action === \"status\" || action === \"stop\") return false;",
+    "new": "  if (toolName === SUBAGENT_TOOL_NAME || isMcpToolName(toolName)) return false;"
   }
 ]

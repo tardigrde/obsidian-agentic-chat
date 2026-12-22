@@ -1,5 +1,5 @@
 import { STOPPED_APPROVAL_REASON } from "./approval-outcomes";
-import { DECLINED_MCP_REASON, DECLINED_REASON, DENIED_WITH_REASON_PREFIX } from "./denied-results";
+import { DENIED_WITH_REASON_PREFIX } from "./denied-results";
 import { assertDeletableTree, DeleteRefusedError } from "../vault/delete-guard";
 import { disallowedToolPath, pluginsFolderHit } from "../vault/path";
 import { pluginsFolderMessage } from "../vault/private-rules";
@@ -9,15 +9,14 @@ import type { AgenticChatSettings } from "../settings-schema";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import type { ApprovalAuditInput, CheckpointAuditInput } from "./action-audit-log";
 import { createFileCheckpointFromUndo, refreshFileCheckpoint, restoreFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
-import { chatGrantCovers, resolveNamedToolPolicy } from "./approval-policy";
-import { isMcpToolName, mcpToolPolicyFacts } from "../mcp/tools";
+import { mcpToolPolicyFacts } from "../mcp/tools";
 import {
   persistedSnapshot,
-  SUBAGENT_TOOL_NAME,
   type SubagentChildStatus,
   type SubagentRegistry,
 } from "../tools/subagent-tool";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
+import { decide, policyDeniesCall, PRE_GATE_CAUSES, type CallFacts, type Decision, type DecisionState } from "./decide";
 import { UNDOABLE_TOOLS, captureUndo, undoBarrierLabel } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { normalizedPathArgs } from "../vault/path";
@@ -45,16 +44,10 @@ export interface ToolApprovalRequest {
   toolCallId?: string;
 }
 
-/** Audit reason for a call a chat grant allowed without a card. */
-const CHAT_GRANT_REASON = "Allowed in this chat.";
-
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
 
 export { STOPPED_APPROVAL_REASON };
-/** A child agent cannot reach the user, so an `ask` becomes a denial. */
-export function subagentApprovalDeniedReason(toolName: string): string {
-  return `The "${toolName}" tool call was denied because a subagent cannot ask you for approval.`;
-}
+export { subagentApprovalDeniedReason } from "./decide";
 
 function isSubagentToolCall(toolCallId: string): boolean {
   return toolCallId.startsWith("subagent:");
@@ -209,45 +202,14 @@ export class AgentToolCallController {
   async beforeToolCall(context: BeforeToolCallContext, signal?: AbortSignal): Promise<ToolGateDecision> {
     // A stop latched by a sibling call in this batch must terminate every
     // remaining call before approval or execution.
-    if (!isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn) {
-      return { block: true, reason: STOPPED_APPROVAL_REASON, terminate: true };
-    }
-    // A path the file tools refuse (`..`, absolute, empty) fails here, before
-    // any card, with the real path error (chaos A4, A13). No approval record:
-    // it is the model's mistake, so the row counts it as failed.
-    const badPath = disallowedToolPath(context.toolCall.name, context.args);
-    if (badPath) return { block: true, reason: `This path is not allowed. ${badPath}` };
-    // A private path is blocked before the approval card and the undo
-    // checkpoint: the user is never asked to approve a call that must fail (U4 #11).
-    const privatePath = this.privateTarget(context.toolCall.name, context.args);
-    if (privatePath) {
-      const reason = privatePathMessage(privatePath, this.isPathIgnored);
-      await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason });
-      return { block: true, reason };
-    }
-    // Same rule for writes: no approval card for a change the tool would refuse.
-    // A tool set to Deny answers with its policy, never with the plugins-folder
-    // reason (#577 G3), so the refusal check is skipped for it; the gate below
-    // returns the deny reason.
-    const refused = this.isDeniedByPolicy(context.toolCall.name, context.args)
-      ? null
-      : await this.refusedChange(context.toolCall.name, context.args);
-    if (refused) {
-      await this.auditApproval({ decision: "denied", toolCallId: context.toolCall.id, toolName: context.toolCall.name, args: context.args, reason: refused });
-      return { block: true, reason: refused };
-    }
-    // The tool itself says the call cannot work (target exists, nothing to delete, no edit matches).
-    // A tool set to Deny answers with its policy, never with what exists in the vault.
-    // No approval record: like a bad path, it is the model's mistake, so the row counts it as failed
-    // and does not say "Blocked by your settings".
-    if (!this.isDeniedByPolicy(context.toolCall.name, context.args)) {
-      const impossible = await precheckFor(this.getTools(), context.toolCall.name)?.(context.args, context.originToolCallId ?? context.toolCall.id);
-      if (impossible) return { block: true, reason: impossible };
-    }
-    const decision = await this.gateToolCall(context.toolCall.id, context.toolCall.name, context.args, signal);
+    const stopLatched = !isSubagentToolCall(context.toolCall.id) && this.stopTurn === this.currentTurn;
+    const facts = await this.callFacts(context, stopLatched);
+    const decision = decide(facts, this.decisionState(stopLatched));
+    const gate = await this.applyDecision(decision, facts, signal);
+    if (decision.kind === "block" && PRE_GATE_CAUSES.has(decision.cause)) return gate;
     // Capture the inverse only for allowed mutating calls; a blocked call never
     // runs, so it has nothing to undo. A blocked call also drops its recorded preview.
-    if (decision?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args, context.originToolCallId ?? context.toolCall.id); else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
+    if (gate?.block) discardPrecheckFor(this.getTools(), context.toolCall.name, context.args, context.originToolCallId ?? context.toolCall.id); else if (UNDOABLE_TOOLS.has(context.toolCall.name)) {
       const entry = await captureUndo(this.app, context.toolCall.name, context.args);
       if (!entry) {
         // A recursive delete can fail halfway, with entries already gone.
@@ -272,7 +234,67 @@ export class AgentToolCallController {
       // A change /undo cannot revert (a download) must stop it from reverting the one before (A03-M24).
       this.pendingBarriers.set(context.toolCall.id, { label: undoBarrierLabel(context.toolCall.name, context.args), partial: false });
     }
-    return decision;
+    return gate;
+  }
+
+  /**
+   * The facts `decide` reads, looked up in its order. A lookup stops at the
+   * first fact that blocks, so a later one (the async refusal walk, the tool's
+   * precheck, which records per-call state) runs only when it can matter.
+   */
+  private async callFacts(context: BeforeToolCallContext, stopLatched: boolean): Promise<CallFacts> {
+    const toolName = context.toolCall.name;
+    const args = context.args;
+    const facts: CallFacts = { toolCallId: context.toolCall.id, toolName, args, badPath: null, privatePath: null, refused: null, impossible: null };
+    if (stopLatched) return facts;
+    // A path the file tools refuse (`..`, absolute, empty) fails before any card,
+    // with the real path error (chaos A4, A13).
+    facts.badPath = disallowedToolPath(toolName, args);
+    if (facts.badPath) return facts;
+    // The user is never asked to approve a call that must fail (U4 #11).
+    const privatePath = this.privateTarget(toolName, args);
+    if (privatePath) {
+      facts.privatePath = privatePathMessage(privatePath, this.isPathIgnored);
+      return facts;
+    }
+    // `decide` ignores both for a tool set to Deny, so they are not looked up.
+    if (!policyDeniesCall(toolName, args, this.getMode(), this.getSettings())) {
+      facts.refused = await this.refusedChange(toolName, args);
+      if (facts.refused) return facts;
+      facts.impossible = (await precheckFor(this.getTools(), toolName)?.(args, context.originToolCallId ?? context.toolCall.id)) ?? null;
+      if (facts.impossible) return facts;
+    }
+    // The live tool list wins over the saved MCP tool facts.
+    const policyTool = this.getTools().find((tool) => tool.name === toolName);
+    const policyFacts = policyTool ? mcpToolPolicyFacts(policyTool) : undefined;
+    if (policyFacts) facts.policyFacts = policyFacts;
+    return facts;
+  }
+
+  private decisionState(stopLatched: boolean): DecisionState {
+    return { mode: this.getMode(), settings: this.getSettings(), chatGrants: this.chatGrants, stopLatched };
+  }
+
+  /** The effects of a decision: the audit record, the card for an `ask`, and the block result. */
+  private async applyDecision(decision: Decision, facts: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+    const { toolCallId, toolName, args } = facts;
+    const label = (labeled: boolean): { label?: string } => (labeled ? { label: this.labelForTool(toolName) } : {});
+    switch (decision.kind) {
+      case "allow":
+        if (decision.audit === "auto-approved") {
+          await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, ...label(decision.labeled), args, ...(decision.reason ? { reason: decision.reason } : {}) });
+        }
+        return undefined;
+      case "block":
+        if (decision.audit === "denied") {
+          await this.auditApproval({ decision: "denied", toolCallId, toolName, ...label(decision.labeled), args, reason: decision.reason });
+        }
+        return decision.terminate ? { block: true, reason: decision.reason, terminate: true } : { block: true, reason: decision.reason };
+      case "ask": {
+        const choice = await this.confirmWithAudit({ toolName, label: this.labelForTool(toolName), args }, toolCallId, decision.declined, signal);
+        return this.decisionForChoice(choice, decision.declined);
+      }
+    }
   }
 
   async afterToolCall(
@@ -345,90 +367,6 @@ export class AgentToolCallController {
     return null;
   }
 
-  private isDeniedByPolicy(toolName: string, args: unknown): boolean { // MCP has no precheck; subagent status/stop start nothing.
-    const action = toolName === SUBAGENT_TOOL_NAME ? (args as { action?: unknown } | null)?.action : undefined;
-    if (isMcpToolName(toolName) || action === "status" || action === "stop") return false;
-    return resolveNamedToolPolicy(toolName, this.getMode(), this.getSettings(), { args }).policy === "deny";
-  }
-
-  private async gateToolCall(
-    toolCallId: string,
-    toolName: string,
-    args: unknown,
-    signal?: AbortSignal,
-  ): Promise<ToolGateDecision> {
-    const settings = this.getSettings();
-    if (toolName === SUBAGENT_TOOL_NAME) return this.gateSubagentDispatch(settings, toolCallId, args, signal);
-    // Vault and MCP tools: one ladder, the same one the tool list filters by.
-    const mcp = isMcpToolName(toolName);
-    const policyTool = this.getTools().find((tool) => tool.name === toolName);
-    const decision = resolveNamedToolPolicy(toolName, this.getMode(), settings, {
-      args,
-      ...(policyTool ? mcpToolPolicyFacts(policyTool) : undefined),
-    });
-    const declined = mcp ? DECLINED_MCP_REASON : DECLINED_REASON;
-    const label = this.labelForTool(toolName);
-    if (decision.policy === "allow") {
-      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args });
-      return undefined;
-    }
-    if (decision.policy === "deny") {
-      // An MCP deny always carries its reason from the policy; a vault tool's has none.
-      const denial = decision.reason ?? `The "${toolName}" tool is disabled by your approval settings.`;
-      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
-      return { block: true, reason: denial };
-    }
-    if (this.hasChatGrant(toolName, args)) {
-      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: CHAT_GRANT_REASON });
-      return undefined;
-    }
-    if (isSubagentToolCall(toolCallId)) {
-      const denial = subagentApprovalDeniedReason(toolName);
-      await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
-      return { block: true, reason: denial };
-    }
-    const choice = await this.confirmWithAudit({ toolName, label, args }, toolCallId, declined, signal);
-    return this.decisionForChoice(choice, declined);
-  }
-
-  /**
-   * Gate a subagent dispatch. Dispatch itself is only delegation: the child's
-   * tool calls run through the same per-call controller hooks as parent calls,
-   * so per-tool denies, approvals, checkpoints, and undo capture happen at the
-   * actual child read/write. Only an unknown agent or an explicit per-tool
-   * `subagent` deny blocks the dispatch.
-   */
-  private async gateSubagentDispatch(
-    settings: AgenticChatSettings,
-    toolCallId: string,
-    args: unknown,
-    signal?: AbortSignal,
-  ): Promise<ToolGateDecision> {
-    // `status` reads and `stop` ends a child: neither starts one, so no approval
-    // card, and a per-tool deny must never keep the model from stopping a child.
-    const action = (args as { action?: unknown } | null | undefined)?.action;
-    if (action === "status" || action === "stop") return undefined;
-    // An unknown agent never gets here when the policy is not Deny: the precheck
-    // refuses it first (#593); a Deny answers here instead, with a denied audit.
-    const decision = resolveNamedToolPolicy(SUBAGENT_TOOL_NAME, this.getMode(), settings);
-    if (decision.policy === "deny") {
-      const reason = decision.reason ?? "Subagent dispatch is denied by your per-tool approval setting.";
-      await this.auditApproval({ decision: "denied", toolCallId, toolName: SUBAGENT_TOOL_NAME, args, reason });
-      return { block: true, reason };
-    }
-    if (decision.policy === "ask") {
-      const label = this.labelForTool(SUBAGENT_TOOL_NAME);
-      if (this.hasChatGrant(SUBAGENT_TOOL_NAME, args)) {
-        await this.auditApproval({ decision: "auto-approved", toolCallId, toolName: SUBAGENT_TOOL_NAME, label, args, reason: CHAT_GRANT_REASON });
-        return undefined;
-      }
-      const choice = await this.confirmWithAudit({ toolName: SUBAGENT_TOOL_NAME, label, args }, toolCallId, DECLINED_REASON, signal);
-      return this.decisionForChoice(choice, DECLINED_REASON);
-    }
-    await this.auditApproval({ decision: "auto-approved", toolCallId, toolName: SUBAGENT_TOOL_NAME, args });
-    return undefined;
-  }
-
   private async confirmWithAudit(
     request: ToolApprovalRequest,
     toolCallId: string,
@@ -468,11 +406,6 @@ export class AgentToolCallController {
   /** A switch to Safe mode ends the chat grants: Safe means "ask" (the view calls this on the switch). */
   clearChatGrants(): void {
     this.chatGrants.clear();
-  }
-
-  /** A chat grant covers this call (the rule lives in `approval-policy.ts`). */
-  private hasChatGrant(toolName: string, args: unknown): boolean {
-    return chatGrantCovers(this.chatGrants, toolName, args);
   }
 
   private async auditApproval(input: ApprovalAuditInput): Promise<void> {

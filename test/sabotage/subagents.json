@@ -19,9 +19,9 @@
     "id": "SUBAGENT-mcp-ask-shows-card",
     "claim": "SUB-3",
     "bug": "a child's MCP call that asks shows a card",
-    "path": "src/agent/tool-call-controller.ts",
-    "old": "if (isSubagentToolCall(toolCallId)) {\n      const denial = subagentApprovalDeniedReason",
-    "new": "if (isSubagentToolCall(toolCallId) && !mcp) {\n      const denial = subagentApprovalDeniedReason"
+    "path": "src/agent/decide.ts",
+    "old": "  if (cannotAsk(call.toolCallId)) return block(",
+    "new": "  if (cannotAsk(call.toolCallId) && !isMcpToolName(call.toolName)) return block("
   },
   {
     "id": "SUBAGENT-stale-private-matcher",
