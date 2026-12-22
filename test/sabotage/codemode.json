@@ -50,7 +50,7 @@
   {
     "id": "CODE-r1-refusals-unbounded",
     "claim": "NONE",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "A program that keeps making refused calls (over the cap, or not declared) is never ended, so it runs until the timeout (I-8).",
     "path": "src/codemode/host-calls.ts",
     "old": "    if (this.refused > MAX_REFUSED_CALLS) this.options.onRunaway?.();\n",
@@ -59,7 +59,7 @@
   {
     "id": "CODE-r2-stop-text-wrapped",
     "claim": "NONE",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "A stopped or declined script comes back wrapped as untrusted tool output, so the step row shows an error and not a stop.",
     "path": "src/codemode/run-script-tool.ts",
     "old": "  return { ...toolResult(result.text, details), isError: true };",
@@ -68,7 +68,7 @@
   {
     "id": "CODE-r3-error-text-uncut",
     "claim": "NONE",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "The script error text the model gets is not cut to the error limit, so a long thrown text goes back whole.",
     "path": "src/codemode/run-script-tool.ts",
     "old": "  const result = resultText(status, { ...input, error });",
@@ -77,7 +77,7 @@
   {
     "id": "CODE-r4-too-large-ok",
     "claim": "NONE",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "A read that is too large, or an MCP result that was stored or cut, gives the script ok with no data.",
     "path": "src/codemode/host-calls.ts",
     "old": "    if (tooLarge) return this.fail(tool, \"TooLarge\", tooLarge);\n",
@@ -86,7 +86,7 @@
   {
     "id": "CODE-r5-indexing-dropped",
     "claim": "NONE",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "While the metadata cache indexes, local_graph gives a script empty link lists with no flag, so the script counts no links.",
     "path": "src/tools/vault/graph-tools.ts",
     "old": "    ...(indexing ? { indexing: true } : {}),\n",
@@ -111,7 +111,7 @@
   {
     "id": "CODE-r6-late-call-ends-as-error",
     "claim": "TURN-16",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "After Stop or the timeout, messages the worker sent before it saw the abort are still judged, so a late call or an oversized error ends the run as an internal script error.",
     "path": "src/codemode/script-runner.ts",
     "old": "      if (phase === \"ending\") {\n        // The run ends as the stop or the timeout; calls that were on their way do not run.\n        if ((event.data as { type?: unknown } | null)?.type === \"done\") finish({ status: endingAs });\n        return;\n      }\n",
@@ -120,7 +120,7 @@
   {
     "id": "CODE-r7-lockdown-skips-prototypes",
     "claim": "APPR-16",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "The worker lockdown deletes only the scope's own globals, so fetch and indexedDB stay on the prototype.",
     "path": "src/codemode/worker/lockdown.ts",
     "old": "target = Object.getPrototypeOf(target) as object | null) {",
@@ -129,7 +129,7 @@
   {
     "id": "CODE-r8-hidden-items-not-told",
     "claim": "NONE",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "A script's folder listing does not say that private items were hidden, so a count looks complete.",
     "path": "src/tools/vault/read-tools.ts",
     "old": "    path,\n    ...hiddenCount,\n",
@@ -138,7 +138,7 @@
   {
     "id": "CODE-r9-cut-mcp-result-ok",
     "claim": "NONE",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "An MCP result cut at the size limit reaches the script as a good, complete result.",
     "path": "src/codemode/host-calls.ts",
     "old": "(details?.artifactId !== undefined || details?.truncated === true)",
@@ -147,7 +147,7 @@
   {
     "id": "CODE-r10-script-grant-not-named",
     "claim": "APPR-15",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "Allow in this chat also grants run_script when its own row asks, but the card does not name it.",
     "path": "src/ui/approval-card-parts.ts",
     "old": "...(request.script.asksItself ? [request.toolName] : [])",
@@ -156,7 +156,7 @@
   {
     "id": "CODE-r11-stale-mcp-facts",
     "claim": "APPR-15",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "A script call to a tool that search_tools loaded in the same step uses the saved MCP list, so a Deny row for the live tool is missed.",
     "path": "src/agent/tool-call-controller.ts",
     "old": "const policyTool = context.tool ?? this.getTools()",
@@ -165,7 +165,7 @@
   {
     "id": "CODE-r12-huge-arguments-cross",
     "claim": "TURN-16",
-    "fix": "#PR2 review",
+    "fix": "#800",
     "bug": "A script sends huge arguments to the plugin before their size is checked, which blocks the app.",
     "path": "src/codemode/worker/engine.ts",
     "old": "if ((jsonBytes(args) ?? Infinity) > MAX_MESSAGE_BYTES - 1_000)",
