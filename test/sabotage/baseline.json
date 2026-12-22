@@ -36,6 +36,7 @@
     "CODE-r10-script-grant-not-named",
     "CODE-r11-stale-mcp-facts",
     "CODE-r12-huge-arguments-cross",
+    "CODE-r13-vault-promise-with-mcp",
     "CODE-r2-stop-text-wrapped",
     "CODE-r3-error-text-uncut",
     "CODE-r4-too-large-ok",

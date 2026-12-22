@@ -52,8 +52,12 @@ export function allowedNote(allowedBy: "settings" | "chat"): string {
   return allowedBy === "settings" ? "Allowed by your settings or YOLO mode." : "Allowed in this chat.";
 }
 
-export function scriptCardLine(toolCount: number): string {
-  return `This script wants to use ${toolCount} ${toolCount === 1 ? "tool" : "tools"}. It cannot change your vault.`;
+/** The vault promise covers the plugin's own tools: an MCP server can reach the vault folder outside the plugin (APPR-16). */
+export function scriptCardLine(tools: readonly { name: string }[]): string {
+  const vault = tools.some((tool) => tool.name.startsWith(MCP_TOOL_PREFIX))
+    ? "Built-in tools cannot change your vault. An MCP tool can, if its server can reach it."
+    : "It cannot change your vault.";
+  return `This script wants to use ${tools.length} ${tools.length === 1 ? "tool" : "tools"}. ${vault}`;
 }
 
 function riskNote(facts: ScriptToolFacts): { note: string; warn: boolean } {

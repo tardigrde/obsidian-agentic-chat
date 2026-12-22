@@ -273,6 +273,8 @@ export const mcpToolInScript: Scenario = {
       // An MCP tool asks: the card names its server and warns that it may change what the server can reach.
       await expectUserSees(`${PENDING_APPROVAL} [data-ac="script-tool"]`);
       expect(await $(`${PENDING_APPROVAL} [data-ac="script-tool"]`).getText()).toContain("may change anything its server can reach");
+      // The vault promise covers only the built-in tools (APPR-16).
+      expect(await $(`${PENDING_APPROVAL} .agentic-chat-approval-desc`).getText()).toContain("An MCP tool can, if its server can reach it.");
       await allowApproval();
       await waitForTranscript("The server echoed.", 30_000);
     } finally {

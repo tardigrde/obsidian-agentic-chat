@@ -40,7 +40,7 @@ describe("script approval card", () => {
   it("shows the summary, the vault line, one row per tool with its risk, and the source folded", () => {
     ask();
     expect($(".agentic-chat-approval-title")?.textContent).toBe("Join open tickets with project notes");
-    expect($(".agentic-chat-approval-desc")?.textContent).toBe("This script wants to use 3 tools. It cannot change your vault.");
+    expect($(".agentic-chat-approval-desc")?.textContent).toBe("This script wants to use 3 tools. Built-in tools cannot change your vault. An MCP tool can, if its server can reach it.");
     const rows = $$('[data-ac="script-tool"]');
     expect(rows.map((row) => row.querySelector("code")?.textContent)).toEqual(["vault_inspect", "mcp__tickets__list", "mcp__tickets__update"]);
     expect(rows[0]?.textContent).toContain("Reads your vault (private notes stay hidden).");

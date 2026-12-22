@@ -3,7 +3,7 @@ import { acHook } from "./test-hooks";
 
 /** A script asks once for all its tools: one row per tool with its risk, and the source folded. Returns the description line. */
 export function renderScriptApproval(body: HTMLElement, script: ScriptApprovalPreview): HTMLElement {
-  const desc = body.createDiv({ cls: "agentic-chat-approval-desc", text: scriptCardLine(script.tools.length) });
+  const desc = body.createDiv({ cls: "agentic-chat-approval-desc", text: scriptCardLine(script.tools) });
   const sends = sendsNotesLine(script.tools);
   if (sends) acHook(body.createEl("p", { cls: "agentic-chat-approval-warning", text: sends }), "script-sends-notes");
   const list = body.createEl("ul", { cls: "agentic-chat-script-tools" });
