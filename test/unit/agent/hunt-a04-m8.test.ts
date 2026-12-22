@@ -11,7 +11,7 @@ describe("M8: a stream that stalls after headers still ends at the request timeo
       releaseInner = resolve;
     });
     const runtime = new AgentStreamRuntime({
-      getSettings: () => DEFAULT_SETTINGS,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "test-key" }),
       streamSimpleFn: ((_model, _ctx, _opts) => {
         const inner = createAssistantMessageEventStream();
         void (async () => {
@@ -34,7 +34,10 @@ describe("M8: a stream that stalls after headers still ends at the request timeo
       },
     );
     try {
-      await vi.advanceTimersByTimeAsync(91_000);
+      // Still waiting before the limit: a request refused at once (no key) would prove nothing here.
+      await vi.advanceTimersByTimeAsync(80_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(11_000);
       await Promise.resolve();
       // DEFAULT_REQUEST_TIMEOUT_MS (90s) is passed to the SDK, whose timeout
       // race ends once headers parse; the wrapper must end the attempt itself.
