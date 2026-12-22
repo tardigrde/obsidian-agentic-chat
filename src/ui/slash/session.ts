@@ -1,5 +1,7 @@
 
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { formatCompactionSummary } from "../../agent/compaction";
+import { messageText, parseSubagentReport } from "../../agent/subagent-reports";
 import { EXPORT_FOLDER, exportFileName, hasExportableTurns, sessionToMarkdown } from "../../session/export";
 import { writeVaultFile } from "../../vault/storage";
 import { errorMessage } from "../../utils/errors";
@@ -7,6 +9,8 @@ import { SessionWorkflowController } from "../session-workflow-controller";
 import { SessionListModal } from "../session-list-modal";
 import type { SlashContext } from "./context";
 import { showNotice } from "../notifications";
+
+const NOTHING_TO_EXPORT = "Nothing to export yet — send a message first.";
 
 export function createSessionWorkflow(ctx: SlashContext): SessionWorkflowController {
   return new SessionWorkflowController({
@@ -87,23 +91,64 @@ function isSavedCardReason(reason: string): boolean {
   return reason === "no_gain" || reason === "summary_failed" || reason === "summary_empty" || reason === "aborted";
 }
 
-/** `/export`: write the active conversation to a Markdown note without changing active-note context. */
-export async function exportSession(ctx: SlashContext): Promise<void> {
+/** `/export [text|json]`: save the conversation as a Markdown note or its JSONL session file. */
+export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> {
   ctx.clearEmptyState();
+  const format = arg.trim().toLowerCase();
+  if (format && format !== "text" && format !== "json") {
+    ctx.renderErrorMessage(`Unknown export format "${arg.trim()}". Use /export text or /export json.`);
+    return;
+  }
   // The whole chat, also what a compaction no longer sends to the model (CMD-13).
   const messages = ctx.service.getChatMessages();
   if (!hasExportableTurns(messages)) {
-    ctx.renderInfoMessage("Export", [["Export", "Nothing to export yet — send a message first."]]);
+    ctx.renderInfoMessage("Export", [["Export", NOTHING_TO_EXPORT]]);
     return;
   }
   try {
-    const markdown = sessionToMarkdown(messages, ctx.service.getSessionInfo());
-    const path = `${EXPORT_FOLDER}/${exportFileName(ctx.service.getSessionInfo(), Date.now())}`;
+    const info = ctx.service.getSessionInfo();
+    const now = Date.now();
+    if (format === "json") {
+      const content = info ? await ctx.app.vault.adapter.read(info.path) : "";
+      if (!content) {
+        ctx.renderInfoMessage("Export", [["Export", NOTHING_TO_EXPORT]]);
+        return;
+      }
+      const path = `${EXPORT_FOLDER}/${exportFileName(info, now, ".jsonl")}`;
+      const file = await writeVaultFile(ctx.app, path, content);
+      ctx.renderInfoMessage("Export", [
+        ["Saved", file.path],
+        ["Note", 'Obsidian shows .jsonl files only when "Detect all file extensions" is on.'],
+      ]);
+      return;
+    }
+    const artifactText = await readReportArtifacts(ctx, messages);
+    const markdown = sessionToMarkdown(messages, info, artifactText);
+    const path = `${EXPORT_FOLDER}/${exportFileName(info, now)}`;
     const file = await writeVaultFile(ctx.app, path, markdown);
     ctx.renderInfoMessage("Export", [["Saved", file.path]]);
   } catch (error) {
     ctx.renderErrorMessage(`Export failed: ${errorMessage(error)}`);
   }
+}
+
+/** Long subagent report bodies by artifact id; a failed read falls back to the saved preview. */
+async function readReportArtifacts(
+  ctx: SlashContext,
+  messages: readonly AgentMessage[],
+): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const id = parseSubagentReport(messageText(message))?.artifactId;
+    if (!id || texts.has(id)) continue;
+    try {
+      texts.set(id, await ctx.service.readArtifactText(id));
+    } catch {
+      // Keep the preview from the message.
+    }
+  }
+  return texts;
 }
 
 /** `/undo`: revert the agent's most recent vault change, reported in-pane. */

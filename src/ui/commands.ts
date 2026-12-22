@@ -31,7 +31,7 @@ export const SLASH_COMMANDS = [
   { name: "effort", args: "[level]", description: "set reasoning effort for your messages (persisted)" },
   { name: "usage", description: "show token & cost totals" },
   { name: "compact", args: "[instructions]", description: "summarize older turns now; optional instructions guide the summary" },
-  { name: "export", description: "save this conversation as a Markdown note" },
+  { name: "export", args: "[text|json]", description: "save this conversation as a Markdown note or a JSONL transcript" },
   { name: "undo", description: "undo the last vault change the agent made" },
   { name: "skill", args: "[name] [args]", description: "run a vault skill; args fill $ARGUMENTS/$1", takesSkillArg: true },
   { name: "agent", args: "[name] [task]", description: "delegate a task to a subagent" },

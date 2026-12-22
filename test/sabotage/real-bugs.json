@@ -4489,5 +4489,23 @@
     "path": "src/mcp/tools.ts",
     "old": "  const fields = Object.values(value);\n  return fields.length === 1 && typeof fields[0] === \"string\" ? fields[0] : \"\";\n",
     "new": "  const result = (value as { result?: unknown }).result;\n  return typeof result === \"string\" ? result : \"\";\n"
+  },
+  {
+    "id": "SUB-report-sent-twice",
+    "claim": "SUB-12",
+    "fix": "#805",
+    "bug": "The row summary repeats the subagent report in every model request, so the user pays for the report twice.",
+    "path": "src/agent/stop-notice.ts",
+    "old": ".map((message) => messageForModel(message))",
+    "new": ""
+  },
+  {
+    "id": "EXPORT-report-as-user-turn",
+    "claim": "CMD-14",
+    "fix": "#805",
+    "bug": "/export writes a subagent report under \"You\", twice, with its internal tags.",
+    "path": "src/session/export.ts",
+    "old": "  if (report) return renderSubagentReport(report, artifactText);\n",
+    "new": ""
   }
 ]

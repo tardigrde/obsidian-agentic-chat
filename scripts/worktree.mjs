@@ -175,6 +175,41 @@ function readWorktreeLinks(root) {
   return links;
 }
 
+function readJson(filePath) {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function nodeModulesSkipReason(mainRoot, worktreeRoot) {
+  const packageJson = readJson(path.join(worktreeRoot, "package.json"));
+  const lockfile = readJson(path.join(worktreeRoot, "package-lock.json"));
+  if (!packageJson || !lockfile) return null;
+  const names = new Set();
+  // Not optionalDependencies: npm leaves those out on some platforms.
+  for (const field of ["dependencies", "devDependencies"]) {
+    for (const name of Object.keys(packageJson[field] ?? {})) names.add(name);
+  }
+  if (names.size === 0) return null;
+
+  const installed = readJson(path.join(mainRoot, "node_modules", ".package-lock.json"));
+  if (!installed || !installed.packages) {
+    return "main checkout has no node_modules/.package-lock.json; run npm ci --ignore-scripts";
+  }
+  const problems = [];
+  for (const name of [...names].sort()) {
+    const expected = lockfile.packages?.[`node_modules/${name}`]?.version;
+    if (!expected) continue;
+    const actual = installed.packages[`node_modules/${name}`]?.version;
+    if (!actual) problems.push(`${name} is missing (lockfile ${expected})`);
+    else if (actual !== expected) problems.push(`${name} is ${actual} (lockfile ${expected})`);
+  }
+  if (problems.length === 0) return null;
+  return `main checkout node_modules does not match package-lock.json: ${problems.join(", ")}; run npm ci --ignore-scripts`;
+}
+
 function linkManifestEntries(mainRoot, targetRoot) {
   const linked = [];
   const skipped = [];
@@ -182,6 +217,13 @@ function linkManifestEntries(mainRoot, targetRoot) {
   for (const entry of readWorktreeLinks(mainRoot)) {
     const source = path.join(mainRoot, entry);
     const target = path.join(targetRoot, entry);
+    if (entry === "node_modules") {
+      const reason = nodeModulesSkipReason(mainRoot, targetRoot);
+      if (reason) {
+        skipped.push(`${entry} (${reason})`);
+        continue;
+      }
+    }
     if (!lexists(source)) {
       missing.push(entry);
       continue;

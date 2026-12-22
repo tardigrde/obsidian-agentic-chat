@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -30,6 +32,59 @@ describe("worktree helper", () => {
     expect(result.stdout).toContain("SELF-TEST PASS");
   }, 120_000);
 
+  it("skips linking node_modules when the main checkout is missing a named package", () => {
+    const repo = makeDependencyRepo({});
+    try {
+      const created = runNew(repo, "missing-package");
+      expect(created.linked).not.toContain("node_modules");
+      expect(existsSync(path.join(created.path, "node_modules"))).toBe(false);
+      expect(created.skipped.join("\n")).toContain("node_modules");
+      expect(created.skipped.join("\n")).toContain("psychoscript");
+      expect(created.skipped.join("\n")).toContain("npm ci --ignore-scripts");
+    } finally {
+      rmSync(path.dirname(repo), { recursive: true, force: true });
+    }
+  });
+
+  it("skips linking node_modules when the main checkout has another version", () => {
+    const repo = makeDependencyRepo({ psychoscript: "0.19.0", typebox: "1.4.11" });
+    try {
+      const created = runNew(repo, "old-version");
+      expect(created.linked).not.toContain("node_modules");
+      expect(existsSync(path.join(created.path, "node_modules"))).toBe(false);
+      expect(created.skipped.join("\n")).toContain("psychoscript");
+      expect(created.skipped.join("\n")).toContain("0.19.0");
+      expect(created.skipped.join("\n")).toContain("0.20.0");
+      expect(created.skipped.join("\n")).toContain("npm ci --ignore-scripts");
+    } finally {
+      rmSync(path.dirname(repo), { recursive: true, force: true });
+    }
+  });
+
+  it("skips linking node_modules when a named devDependency is missing", () => {
+    const repo = makeDependencyRepo({ psychoscript: "0.20.0" });
+    try {
+      const created = runNew(repo, "missing-dev");
+      expect(created.linked).not.toContain("node_modules");
+      expect(created.skipped.join("\n")).toContain("typebox");
+      expect(created.skipped.join("\n")).toContain("npm ci --ignore-scripts");
+    } finally {
+      rmSync(path.dirname(repo), { recursive: true, force: true });
+    }
+  });
+
+  it("links node_modules when the main checkout matches the lockfile", () => {
+    const repo = makeDependencyRepo({ psychoscript: "0.20.0", typebox: "1.4.11" });
+    try {
+      const created = runNew(repo, "matching");
+      expect(created.linked).toContain("node_modules");
+      expect(created.skipped).toEqual([]);
+      expect(lstatSync(path.join(created.path, "node_modules")).isSymbolicLink()).toBe(true);
+    } finally {
+      rmSync(path.dirname(repo), { recursive: true, force: true });
+    }
+  });
+
   it("classifies cleanup buckets", async () => {
     const { classifyWorktree } = await loadWorktreeScript();
 
@@ -43,3 +98,79 @@ describe("worktree helper", () => {
     expect(classifyWorktree({})).toBe("review");
   });
 });
+
+interface NewSummary {
+  path: string;
+  linked: string[];
+  skipped: string[];
+}
+
+function makeDependencyRepo(installed: Record<string, string>): string {
+  const root = mkdtempSync(path.join(tmpdir(), "agentic-chat-worktree-deps-"));
+  const repo = path.join(root, "repo");
+  mkdirSync(path.join(repo, "config"), { recursive: true });
+  mkdirSync(path.join(repo, "node_modules"), { recursive: true });
+  writeFileSync(
+    path.join(repo, "package.json"),
+    JSON.stringify({
+      name: "worktree-deps-test",
+      version: "1.0.0",
+      dependencies: { psychoscript: "0.20.0" },
+      devDependencies: { typebox: "1.4.11" },
+    }),
+  );
+  writeFileSync(
+    path.join(repo, "package-lock.json"),
+    JSON.stringify({
+      name: "worktree-deps-test",
+      version: "1.0.0",
+      lockfileVersion: 3,
+      packages: {
+        "": {
+          name: "worktree-deps-test",
+          version: "1.0.0",
+          dependencies: { psychoscript: "0.20.0" },
+          devDependencies: { typebox: "1.4.11" },
+        },
+        "node_modules/psychoscript": { version: "0.20.0" },
+        "node_modules/typebox": { version: "1.4.11" },
+      },
+    }),
+  );
+  const installedPackages: Record<string, { version: string }> = {};
+  for (const [name, version] of Object.entries(installed)) {
+    installedPackages[`node_modules/${name}`] = { version };
+  }
+  writeFileSync(
+    path.join(repo, "node_modules", ".package-lock.json"),
+    JSON.stringify({
+      name: "worktree-deps-test",
+      version: "1.0.0",
+      lockfileVersion: 3,
+      packages: installedPackages,
+    }),
+  );
+  writeFileSync(path.join(repo, "config", "worktree-links"), "node_modules\n");
+  writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["config", "user.email", "self-test@example.invalid"],
+    ["config", "user.name", "Worktree Self Test"],
+    ["add", "package.json", "package-lock.json", "config/worktree-links", ".gitignore"],
+    ["commit", "-q", "-m", "init"],
+  ]) {
+    const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+  }
+  return repo;
+}
+
+function runNew(repo: string, name: string): NewSummary {
+  const result = spawnSync(
+    process.execPath,
+    [path.join(process.cwd(), "scripts/worktree.mjs"), "new", name, "--json"],
+    { cwd: repo, encoding: "utf8" },
+  );
+  expect(result.status, result.stderr).toBe(0);
+  return JSON.parse(result.stdout) as NewSummary;
+}

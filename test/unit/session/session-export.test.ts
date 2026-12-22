@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { exportFileName, hasExportableTurns, sessionToMarkdown } from "../../../src/session/export";
 import type { SessionInfo } from "../../../src/session/session-manager";
+import { formatSubagentReport } from "../../../src/agent/subagent-reports";
+import type { SubagentReport } from "../../../src/tools/subagent-tool";
 
 const info: SessionInfo = {
   id: "s1",
@@ -27,6 +29,40 @@ function assistant(text: string, calls: Array<{ id: string; name: string }> = []
 function toolResult(id: string, isError: boolean): AgentMessage {
   return { role: "toolResult", toolCallId: id, isError, content: [{ type: "text", text: "result" }] } as unknown as AgentMessage;
 }
+
+function reportMessage(options: {
+  status?: "done" | "error" | "aborted";
+  text: string;
+  summary?: string;
+  artifactId?: string;
+  sources?: string[];
+}): AgentMessage {
+  const status = options.status ?? "done";
+  const agent = "explorer";
+  const report: SubagentReport = {
+    childId: "sa-1",
+    agent,
+    task: "task",
+    toolCallId: "call-1",
+    text: options.text,
+    details: {
+      kind: "subagent",
+      children: [
+        {
+          agent,
+          task: "task",
+          status,
+          ...(options.summary !== undefined ? { summary: options.summary } : {}),
+          ...(options.artifactId !== undefined ? { artifactId: options.artifactId } : {}),
+          ...(options.sources !== undefined ? { sources: options.sources } : {}),
+        },
+      ],
+    },
+  };
+  return user(formatSubagentReport(report));
+}
+
+const followUp = '\n\n[To follow up with this subagent, call subagent with {action: "continue", id: "sa-1", task}.]';
 
 describe("session export", () => {
   it("renders frontmatter, user and assistant turns", () => {
@@ -80,5 +116,81 @@ describe("session export", () => {
     expect(exportFileName(messy, now)).toBe("a b c d 2026-06-16 11-00-00.md");
     const unnamed: SessionInfo = { ...info, name: undefined };
     expect(exportFileName(unnamed, now)).toBe("Agentic chat conversation 2026-06-16 11-00-00.md");
+    expect(exportFileName(info, now, ".jsonl")).toBe("Trip planning 2026-06-16 11-00-00.jsonl");
+  });
+
+  it("renders a short subagent report once under its own heading, without tags or model trailers", () => {
+    const report = reportMessage({
+      text: `Found three notes.${followUp}`,
+      summary: "Found three notes.",
+      sources: ["Notes/Plan.md"],
+    });
+    const md = sessionToMarkdown([user("Find notes"), report], info);
+    expect(md).toContain("## Subagent report: explorer\n\nFound three notes.");
+    expect(md.split("Found three notes.").length - 1).toBe(1);
+    expect(md).not.toContain("<subagent_report");
+    expect(md).not.toContain("Row summary");
+    expect(md).not.toContain("Vault files read");
+    expect(md).not.toContain("[To follow up with this subagent");
+  });
+
+  it("renders a long subagent report from the artifact map", () => {
+    const preview =
+      'Preview head\n\n[Showing the first 3,500 of 9,000 characters. The full report is artifact "art-long".]';
+    const pointer =
+      'Subagent "explorer" finished. Its report is 9,000 characters, too long to inline, and is stored in full as artifact:art-long. ' +
+      'Read it with the artifact tool: action "read", id "art-long" (it returns chunks; continue with the offset it gives).';
+    const report = reportMessage({ text: pointer, summary: preview, artifactId: "art-long" });
+    const md = sessionToMarkdown(
+      [user("Build the report"), report],
+      info,
+      new Map([["art-long", "FULL REPORT\n\nBODY TAIL-9"]]),
+    );
+    expect(md).toContain("## Subagent report: explorer\n\nFULL REPORT\n\nBODY TAIL-9");
+    expect(md).not.toContain("Showing the first");
+    expect(md).not.toContain("Read it with the artifact tool");
+    expect(md).not.toContain("Row summary");
+  });
+
+  it("renders the saved preview when a long report artifact is not in the map", () => {
+    const preview =
+      'Preview head\n\n[Showing the first 3,500 of 9,000 characters. The full report is artifact "art-long".]';
+    const pointer =
+      'Subagent "explorer" finished. Its report is 9,000 characters, too long to inline, and is stored in full as artifact:art-long. ' +
+      'Read it with the artifact tool: action "read", id "art-long" (it returns chunks; continue with the offset it gives).';
+    const report = reportMessage({ text: pointer, summary: preview, artifactId: "art-long" });
+    const md = sessionToMarkdown([user("Build the report"), report], info);
+    expect(md).toContain("## Subagent report: explorer");
+    expect(md).toContain(preview);
+    expect(md).not.toContain("Read it with the artifact tool");
+    expect(md).not.toContain("Row summary");
+  });
+
+  it("marks a failed subagent report and shows its failure text once", () => {
+    const report = reportMessage({
+      status: "error",
+      text: 'Subagent "explorer" failed: Provider returned 503',
+      summary: "Provider returned 503",
+    });
+    const md = sessionToMarkdown([user("Go"), report], info);
+    expect(md).toContain("## Subagent report: explorer (failed)");
+    expect(md.split("Provider returned 503").length - 1).toBe(1);
+    expect(md).not.toContain("Row summary");
+  });
+
+  it("marks a stopped subagent report and shows the stop reason", () => {
+    const report = reportMessage({
+      status: "aborted",
+      text: 'Subagent "explorer" was stopped before it finished. Do not start the same task again unless the user asks.',
+      summary: "Stopped by the spend cap",
+    });
+    const md = sessionToMarkdown([user("Go"), report], info);
+    expect(md).toContain("## Subagent report: explorer (stopped)");
+    expect(md).toContain("Stopped by the spend cap");
+    expect(md).not.toContain("was stopped before it finished");
+    expect(md).not.toContain("Row summary");
+
+    const noReason = reportMessage({ status: "aborted", text: "Do not start the same task again unless the user asks." });
+    expect(sessionToMarkdown([user("Go"), noReason], info)).not.toContain("Do not start the same task again");
   });
 });

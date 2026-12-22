@@ -188,18 +188,22 @@ function git(args, cwd) {
   return result.stdout;
 }
 
-/** A scratch worktree at HEAD plus this tree's uncommitted and untracked files. */
-function scratchCopy(root) {
+/** A scratch worktree at HEAD plus this tree's staged, unstaged, and untracked changes. */
+export function scratchCopy(root) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "sabotage-"));
   git(["worktree", "add", "--detach", dir, "HEAD"], root);
-  const changed = git(["ls-files", "--modified", "--others", "--exclude-standard"], root).split("\n").filter(Boolean);
-  for (const file of changed) {
+  // Against HEAD, so a staged change is in the copy too (`ls-files --modified` leaves it out).
+  const changed = git(["diff", "--name-only", "--no-renames", "HEAD"], root).split("\n").filter(Boolean);
+  const untracked = git(["ls-files", "--others", "--exclude-standard"], root).split("\n").filter(Boolean);
+  for (const file of [...changed, ...untracked]) {
     const from = path.join(root, file);
-    if (!existsSync(from)) continue;
+    if (!existsSync(from)) {
+      rmSync(path.join(dir, file), { force: true });
+      continue;
+    }
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     copyFileSync(from, path.join(dir, file));
   }
-  for (const file of git(["ls-files", "--deleted"], root).split("\n").filter(Boolean)) rmSync(path.join(dir, file), { force: true });
   symlinkSync(path.join(root, "node_modules"), path.join(dir, "node_modules"));
   // vitest's --exclude does not reach the configured projects: delete it from the copy.
   rmSync(path.join(dir, SELF_TEST), { force: true });
