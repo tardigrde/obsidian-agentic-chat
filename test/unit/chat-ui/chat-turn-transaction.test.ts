@@ -217,6 +217,13 @@ describe("ChatTurn: a bare @ is never sent", () => {
     expect(h.service.sendPrompt).not.toHaveBeenCalled();
   });
 
+  it("a bare @ during a turn is not queued, and the draft stays", async () => {
+    const h = harness({ inputValue: "@", streaming: true });
+    await h.turn.submit("enter");
+    expect(h.composer.queueComposerPrompt).not.toHaveBeenCalled();
+    expect(h.input.value).toBe("@");
+  });
+
   it("repeated bare @ tokens and a queued drain do not send", async () => {
     const repeated = harness({ inputValue: "@ @" });
     await repeated.turn.submit("enter");

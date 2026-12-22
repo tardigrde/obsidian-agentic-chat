@@ -6,7 +6,7 @@ import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
 import type { ProviderId } from "../llm/models";
 import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
-import { ledgerSpent, recordSpend as addToSpendLedger } from "./spend-ledger";
+import { recordSpendUsd, spendCapInputFor } from "./service-spend";
 import { activeModelId, apiKeyForProvider, type AgenticChatSettings } from "../settings-schema";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { effectiveProxy, type ProxySettings } from "../network/proxy";
@@ -45,6 +45,7 @@ import {
 } from "./command-dispatcher";
 import { AgentCompactionRuntime } from "./compaction-runtime";
 import { AgentConversationCompaction, type ManualCompactionResult } from "./conversation-compaction";
+import { AgentManualCompaction } from "./manual-compaction";
 import { AgentSteeringQueue } from "./steering-queue";
 import { persistChildUsage, recordStoppedChild, type AgentProblem } from "./agent-problems";
 import { createReportDelivery, retainReportsForRewind, settleMessageUsage } from "./report-delivery-runtime";
@@ -74,6 +75,8 @@ import {
 } from "./diagnostics";
 import { noticeOnce, tryShowNotice } from "../ui/notifications";
 import { StreamNotices } from "./stream-notices";
+import type { ChatTranscript } from "../session/chat-transcript";
+import { AgentChatTranscript } from "./agent-chat-transcript";
 export type { ToolApprovalRequest } from "./tool-call-controller";
 export type { AgentServiceOptions } from "./agent-service-options";
 
@@ -133,6 +136,8 @@ export class AgentService {
   private disposal: Promise<void> | null = null;
   /** Stopped-child records and waiting reports still landing in a session file, so dispose can wait for them. */
   private readonly pendingStopRecords = new Set<Promise<void>>();
+  private readonly manualCompaction: AgentManualCompaction;
+  private readonly transcript: AgentChatTranscript;
 
   private initialization: Promise<void> | null = null;
   private unsubscribePluginInvalidation?: () => void;
@@ -261,7 +266,7 @@ export class AgentService {
       sessionManager: this.sessionManager,
       settleSubagentUsage: (childId) => this.sessionState.settleSubagentUsage(childId),
       isDisposed: () => this.conversation.isDisposed,
-      isTurnStarting: () => this.promptTurns.isInFlight(),
+      isTurnStarting: () => this.promptTurns.isInFlight() || this.manualCompaction.isRunning, // a report turn must not run under a /compact
       startTurn: () => this.runPrompt((agent, waiting) => (waiting.length > 0 ? agent.prompt(waiting) : Promise.resolve())),
       trackWrite: (write) => this.trackStopRecord(write),
     });
@@ -331,7 +336,7 @@ export class AgentService {
     this.parentConfiguration = new AgentParentConfigurationRuntime({
       getSettings: this.getSettings,
       streams: this.streams,
-      turns: this.turns,
+      turns: this.chatModel.turnConfiguration(),
       runtimeResources: this.runtimeResources,
       subagents: this.subagents,
       toolCalls: this.toolCalls,
@@ -362,6 +367,17 @@ export class AgentService {
       getOverheadTokens: () => this.getContextOverheadTokens(),
       setError: (message) => this.setError(message),
       notify: (message) => tryShowNotice(message),
+      notifyChange: () => this.notifyChange(),
+    });
+    this.manualCompaction = new AgentManualCompaction(
+      (instructions, signal) => this.conversationCompaction.runManual(instructions, signal),
+      () => this.notifyChange(),
+      () => this.reports.afterTurn(true),
+    );
+    this.transcript = new AgentChatTranscript({
+      messages: () => this.getMessages(),
+      chatTranscript: (extra) => this.sessionManager.transcriptView.chatTranscript(extra),
+      revision: () => this.sessionManager.transcriptView.revisionValue,
     });
     this.promptTurns = new AgentPromptTurnRuntime({
       conversation: this.conversation,
@@ -408,6 +424,9 @@ export class AgentService {
   getMessages(): AgentMessage[] {
     return conversationMessages(this.agent?.state.messages ?? []);
   }
+  getChatTranscript(): ChatTranscript { return this.transcript.snapshot(); }
+  getChatMessages(): AgentMessage[] { return this.transcript.messages(); }
+  getTranscriptRevision(): number { return this.transcript.revision(); }
 
   /** How each tool call's approval settled in this session (cards and rules). */
   approvalRecords(): Map<string, ApprovalRecord> {
@@ -418,9 +437,9 @@ export class AgentService {
     return this.agent?.state.isStreaming ?? false;
   }
 
-  /** Whether a prompt turn is starting or running, including the pre-stream window. */
+  /** Whether a prompt turn is starting or running, including the pre-stream window and a manual /compact. */
   isTurnInFlight(): boolean {
-    return this.promptTurns.isInFlight() || this.isStreaming();
+    return this.promptTurns.isInFlight() || this.isStreaming() || this.manualCompaction.isRunning;
   }
 
   /** True while a background subagent of this tab still runs; its report starts a turn later. */
@@ -759,16 +778,17 @@ export class AgentService {
   /** User-triggered compaction, optionally guided by instructions after `/compact`. */
   async compactNow(customInstructions?: string): Promise<ManualCompactionResult> {
     await this.initialize();
-    if (this.requireAgent().state.isStreaming) {
+    if (this.requireAgent().state.isStreaming || this.promptTurns.isInFlight()) {
       const message = "Wait for the agent to finish before compacting the conversation.";
       this.setError(message);
       return { compacted: false, message };
     }
-    return this.conversationCompaction.runManual(customInstructions);
+    return this.manualCompaction.run(customInstructions);
   }
 
   abort(): void {
     this.promptTurns.cancelPreparation();
+    if (this.manualCompaction.abort()) return; // Stop during /compact stops only the compaction (C5)
     const agent = this.agent; if (!agent) return;
     this.reports.pauseAfterStop();
     this.steering.stop(agent);
@@ -871,7 +891,7 @@ export class AgentService {
   }
 
   private async runPrompt(run: PromptTurnRun, expectedSessionToken?: number): Promise<void> {
-    await this.initialize();
+    if (!this.agent || this.getSessionSwapState() !== "live") await this.initialize(); // else in flight this tick, before a queued prompt flushes
     this.noticePriceUnknownCaps();
     // A fresh prompt starts a new epoch: the identical-batch streak of a
     // previous user turn does not carry into this one.
@@ -952,26 +972,11 @@ export class AgentService {
     if (event.type === "message_end") await this.reports.markDelivered(event.message);
   }
 
-  /** Add one model call's cost to the plugin-wide ledger (all tabs share it) and save it. */
-  private recordSpend(usd: number): void {
-    if (!addToSpendLedger(this.getSettings().spendLedger, usd)) return;
-    // A failed save keeps the total in memory only; say so, once per failure, in the console.
-    void Promise.resolve(this.persistSettings?.()).catch(() => console.warn("Agentic Chat: could not save the spend ledger; the all-conversations total may reset after a restart."));
-  }
+  private recordSpend(usd: number): void { recordSpendUsd(this.getSettings(), this.persistSettings, usd); }
 
-  /**
-   * Spend cap per conversation: stop the in-flight run once this conversation's cost reaches
-   * the cap, so a long tool-use turn can't blow past it. The pre-send check in
-   * `runPrompt` stops new turns; this stops a turn already underway.
-   */
+  /** Spend cap per conversation: stop the in-flight run once this conversation's cost reaches the cap. */
   private spendCapInput(inFlightSessionCostUsd = 0): SpendCapInput {
-    const { notifications, spendLedger } = this.getSettings();
-    return {
-      spendCapUsd: notifications.costCapUsd,
-      sessionCostUsd: (this.getSessionUsage().cost?.total ?? 0) + inFlightSessionCostUsd,
-      totalCapUsd: notifications.totalCapUsd,
-      totalSpentUsd: ledgerSpent(spendLedger),
-    };
+    return spendCapInputFor(this.getSettings(), this.getSessionUsage().cost?.total ?? 0, inFlightSessionCostUsd);
   }
 
   private enforceSpendCap(): void {

@@ -15,6 +15,20 @@ export async function openChat(): Promise<void> {
   await waitForComposerReady();
 }
 
+/**
+ * After a plugin reload the restored chat is on screen while the restore still
+ * runs, and its end redraws the pane (folds close, a send is refused). Wait for it.
+ */
+export async function waitForRestoredTabs(): Promise<void> {
+  await browser.waitUntil(
+    () => browser.executeObsidian(({ app }, type) => {
+      const view = app.workspace.getLeavesOfType(type)[0]?.view as unknown as { savedTabs?: { isRestoring(): boolean } } | undefined;
+      return view?.savedTabs ? !view.savedTabs.isRestoring() : false;
+    }, VIEW_TYPE_AGENT_CHAT),
+    { timeout: 30_000, timeoutMsg: "the saved tabs did not finish restoring" },
+  );
+}
+
 /** Type into the composer and press its send control, like a user. */
 export async function sendPrompt(prompt: string): Promise<void> {
   await waitForComposerReady();

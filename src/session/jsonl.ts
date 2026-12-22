@@ -123,6 +123,7 @@ export interface ActionAuditSessionEntry {
   parentId: string | null;
   timestamp: string;
   event: ActionAuditEvent;
+  rewound?: boolean; // a rewind cut its turn: kept for the log, not drawn
 }
 
 export interface FileCheckpointSessionEntry {
@@ -152,8 +153,7 @@ export type CompactionUsageSessionEntry = { type: "compaction_usage"; id: string
 /**
  * Append-only compaction record. The summary replaces every message before
  * `firstKeptEntryId` for the model; those messages stay in the file untouched.
- * The latest compaction on the active branch wins, so a rewind can append a
- * new record without deleting the history before the previous one.
+ * The latest compaction on the active branch wins.
  */
 export interface CompactionSessionEntry {
   type: "compaction";

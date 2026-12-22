@@ -1,5 +1,5 @@
 import { browser } from "@wdio/globals";
-import { denyApproval, openChat, sendPrompt, submitComposer, waitForApproval, waitForTranscript } from "../support/chat";
+import { denyApproval, openChat, sendPrompt, submitComposer, waitForApproval, waitForTranscript, waitForRestoredTabs } from "../support/chat";
 import { setAgentMode, type Scenario } from "../support/scenario";
 import { text, tool } from "../../support/fake-gateway";
 
@@ -52,8 +52,9 @@ export const modeAppliesEverywhereAndIsNotSaved: Scenario = {
     });
     await openChat();
     // The view restores its tabs after it opens; a send before that is stopped by the restore.
-    // The restored answer on screen is the user's sign that the chat is ready.
+    // The restored answer shows while the restore still runs, so wait for the restore to end too.
     await waitForTranscript("Two written.", 30_000);
+    await waitForRestoredTabs();
     await waitForMode("Safe");
     await submitComposer("write three");
     await waitForApproval(30_000);

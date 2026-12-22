@@ -36,8 +36,8 @@
     "claim": "NONE",
     "bug": "Compaction reports success before the summary is persisted, so a reload or session switch right after can lose the summary while the live transcript already dropped the old turns.",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "      await this.session.commitCompaction(newMessages, firstKeptIndex, binding);",
-    "new": "      this.session.commitCompaction(newMessages, firstKeptIndex, binding);"
+    "old": "      await this.session.commitCompaction(newMessages, firstKeptIndex, { ...binding, signal: options.signal });",
+    "new": "      this.session.commitCompaction(newMessages, firstKeptIndex, { ...binding, signal: options.signal });"
   },
   {
     "id": "COMPACT-equal-nogain",

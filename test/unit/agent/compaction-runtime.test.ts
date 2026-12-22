@@ -513,8 +513,51 @@ describe("AgentCompactionRuntime", () => {
     const result = await pending;
 
     expect(summarizeSignal?.aborted).toBe(true);
-    expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    expect(result).toMatchObject({ status: "skipped", reason: "aborted", costUsd: 0 });
     expect(adapter.files.get(path)).toBe(before);
+  });
+
+  it("counts the billed cost of a caller-stopped summary pass and saves its usage (#669)", async () => {
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const streamFn = ((model: Model<"openai-completions">, _context: TranscriptContext, options?: SimpleStreamOptions) => {
+      const stream = createAssistantMessageEventStream();
+      const message = {
+        role: "assistant" as const,
+        content: [],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: usage(30, 0.03),
+        stopReason: "aborted" as const,
+        errorMessage: "aborted",
+        timestamp: Date.now(),
+      };
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: { ...message, content: [] } });
+        started();
+        const abort = () => {
+          stream.push({ type: "error", reason: "aborted", error: message });
+          stream.end(message);
+        };
+        if (options?.signal?.aborted) abort();
+        else options?.signal?.addEventListener("abort", abort, { once: true });
+      });
+      return stream;
+    }) as unknown as StreamFn;
+    const { manager, runtime } = await setup({ summarize: null, buildStreamFn: () => streamFn });
+    const before = sessionTotal(manager).cost?.total ?? 0;
+    const controller = new AbortController();
+    const pending = runtime.compactWithResult(largeTranscript(), 128_000, { force: true, signal: controller.signal });
+    await startedPromise;
+    controller.abort();
+    const result = await pending;
+
+    expect(result).toMatchObject({ status: "skipped", reason: "aborted", costUsd: 0.03 });
+    expect(manager.compactionUsageEntries()).toHaveLength(1);
+    expect(sessionTotal(manager).cost?.total ?? 0).toBeCloseTo(before + 0.03, 6);
   });
 
   it("makes no summary call when the caller already stopped", async () => {
@@ -528,7 +571,7 @@ describe("AgentCompactionRuntime", () => {
     const result = await runtime.compactWithResult(largeTranscript(), 1_000, { signal: AbortSignal.abort() });
 
     expect(calls).toBe(0);
-    expect(result).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    expect(result).toMatchObject({ status: "skipped", reason: "aborted", costUsd: 0 });
   });
 
   it("abort() cancels an in-flight pass and keeps the runtime closed for later starts", async () => {
@@ -559,7 +602,7 @@ describe("AgentCompactionRuntime", () => {
     const first = await inFlight;
 
     expect(summarizeSignal?.aborted).toBe(true);
-    expect(first).toMatchObject({ status: "skipped", reason: "summary_failed" });
+    expect(first).toMatchObject({ status: "skipped", reason: "aborted" });
     const later = await runtime.compactWithResult(largeTranscript(), 1_000, { force: true });
     expect(later).toMatchObject({ status: "skipped", reason: "summary_failed" });
     expect(summarizeCalls).toBe(1);

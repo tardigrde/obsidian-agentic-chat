@@ -7,7 +7,9 @@ import { addUsage } from "../agent/usage";
 import { hasUsage, remainingUsage, sumSessionUsage } from "../agent/session-usage";
 import { isCurrentPendingEntry, type PendingReportRecord } from "./pending-reports";
 export { isCurrentPendingEntry };
+import { rewoundHistory } from "./history-path";
 import {
+  buildSessionContext,
   createEntryId,
   getSessionPath,
   isCompactionSummary,
@@ -20,6 +22,25 @@ import {
 import { REBUILT_ENTRY_TYPES } from "./session-entry-kinds";
 
 type NonHeaderEntry = Exclude<SessionEntry, SessionHeaderEntry>;
+
+/** A Stop arrived before the compaction record was written: nothing changes. */
+export class CompactionStoppedError extends Error {
+  constructor() {
+    super("Compaction stopped before it was saved.");
+    this.name = "CompactionStoppedError";
+  }
+}
+
+export interface RewriteMessagesOptions {
+  /** Active session captured by the caller before preparing replacement messages. */
+  expectedPath?: string | null;
+  /** Generation captured with {@link ObsidianSessionManager.getActiveSessionGeneration}. */
+  expectedGeneration?: number;
+  /** Cut the branch before this history message; the replacement messages are ignored. */
+  rewindTo?: number;
+  /** A Stop before the write of a compaction record cancels it. */
+  signal?: AbortSignal;
+}
 
 /**
  * The compaction-preserved prefix of a transcript rewrite: pending-report
@@ -65,6 +86,7 @@ export interface RewriteInput {
   sessionName: string | undefined;
   tabLabel: string | undefined;
   messages: AgentMessage[];
+  rewindTo?: number;
   pendingToKeep: (cleaned: AgentMessage[], preservedMessages: AgentMessage[]) => PendingReportRecord[];
 }
 
@@ -75,6 +97,7 @@ export interface RewriteResult {
 
 /** Build the rewritten entries for a rewind or compaction. */
 export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
+  if (input.rewindTo !== undefined) return buildRewoundEntries(input, input.rewindTo);
   const { header, entries, leafId, context, lastCompaction, preserved, sessionName, tabLabel } = input;
   const preservedMessages = preserved.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
   // A rewind must not lower the billed total: carry usage the kept messages no longer show (A03-M11).
@@ -101,17 +124,63 @@ export function buildRewrittenEntries(input: RewriteInput): RewriteResult {
   appendTranscript(rebuilt, push, () => parentId, cleaned, lastCompaction, preserved, sources);
   appendCarriedEntries(rebuilt, push, () => parentId, entries, cleaned, coveredChildRuns(context.messages), coveredChildRuns(cleaned));
   appendMetadata(rebuilt, push, () => parentId, context, sessionName, tabLabel, sources);
-  for (const record of pendingToKeep) {
+  appendPending(rebuilt, push, () => parentId, header.id, pendingToKeep);
+  return { rebuilt, parentId };
+}
+
+/**
+ * Rewind: keep the history entries before the cut exactly as they are (ids,
+ * order, unknown fields), so no message is copied. The usage of what is cut off
+ * moves to the header: the billed total never goes down (A03-M11).
+ */
+function buildRewoundEntries(input: RewriteInput, index: number): RewriteResult {
+  const { header, entries, leafId, context, sessionName, tabLabel } = input;
+  const path = getSessionPath(entries, leafId);
+  const history = rewoundHistory(path, index).filter(
+    (entry) => !((entry.type === "pending_report" || entry.type === "pending_report_done") && isCurrentPendingEntry(entry)),
+  );
+  const linked = history.map((entry, position): NonHeaderEntry => ({ ...entry, parentId: history[position - 1]?.id ?? null }));
+  const messages = linked.length > 0 ? buildSessionContext([header, ...linked], linked.at(-1)?.id).messages : [];
+  const previous = sumSessionUsage(context.messages);
+  const carriedBefore = headerRewoundUsage(header);
+  if (carriedBefore) addUsage(previous, carriedBefore);
+  const carried = remainingUsage(previous, sumSessionUsage(messages));
+  const rebuilt: SessionEntry[] = [withHeaderRewoundUsage(header, carried)];
+  let parentId: string | null = null;
+  const push = (entry: NonHeaderEntry): void => {
+    rebuilt.push(entry);
+    parentId = entry.id;
+  };
+  for (const entry of linked) push(entry);
+  appendCarriedEntries(rebuilt, push, () => parentId, entries, messages, coveredChildRuns(context.messages), coveredChildRuns(messages), markRewound);
+  appendMetadata(rebuilt, push, () => parentId, context, sessionName, tabLabel, buildEntrySources(path));
+  const preservedMessages = linked.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+  appendPending(rebuilt, push, () => parentId, header.id, input.pendingToKeep(messages, preservedMessages));
+  return { rebuilt, parentId };
+}
+
+/** A compaction record of a cut turn stays for the audit log, but draws no card. */
+function markRewound(entry: NonHeaderEntry): NonHeaderEntry {
+  return entry.type === "action_audit" && entry.event.category === "compaction" ? { ...entry, rewound: true } : entry;
+}
+
+function appendPending(
+  rebuilt: SessionEntry[],
+  push: (entry: NonHeaderEntry) => void,
+  parentId: () => string | null,
+  sessionId: string,
+  records: readonly PendingReportRecord[],
+): void {
+  for (const record of records) {
     push({
       type: "pending_report",
       id: createEntryId(rebuilt),
-      parentId,
+      parentId: parentId(),
       timestamp: new Date().toISOString(),
-      sessionId: header.id,
+      sessionId,
       message: record.message,
     });
   }
-  return { rebuilt, parentId };
 }
 
 function headerRewoundUsage(header: SessionHeaderEntry): ReturnType<typeof sumSessionUsage> | undefined {
@@ -230,6 +299,7 @@ function appendCarriedEntries(
   cleaned: AgentMessage[],
   coveredBefore: Set<string>,
   coveredAfter: Set<string>,
+  mark: (entry: NonHeaderEntry) => NonHeaderEntry = (entry) => entry,
 ): void {
   const preservedIds = new Set(rebuilt.map((entry) => entry.id));
   const runs = transcriptChildRuns(cleaned);
@@ -242,7 +312,7 @@ function appendCarriedEntries(
       // The dropped report's usage moved into rewoundUsage; keep the bare call record only for hard-kill runs.
       if (coveredBefore.has(key) && !coveredAfter.has(key)) continue;
     }
-    push({ ...(entry as NonHeaderEntry), id: createEntryId(rebuilt), parentId: parentId() });
+    push({ ...mark(entry as NonHeaderEntry), id: createEntryId(rebuilt), parentId: parentId() });
   }
 }
 
@@ -266,10 +336,10 @@ function appendMetadata(
   sources: EntrySources,
 ): void {
   const base = () => ({ id: createEntryId(rebuilt), parentId: parentId(), timestamp: new Date().toISOString() });
-  if (context.model) {
+  // Copy a model or an effort only when the branch stored one: a reply-only chat keeps following its replies.
+  if (context.model && sources.oldByType("model_change")) {
     push(withInherited({ type: "model_change", ...base(), provider: context.model.provider, modelId: context.model.modelId }, "model_change", ["type", "id", "parentId", "timestamp", "provider", "modelId"], sources));
   }
-  // Copy an effort only when the branch stored one: "off" is just the reader's default (#782).
   if (sources.oldByType("thinking_level_change")) push(withInherited({ type: "thinking_level_change", ...base(), thinkingLevel: context.thinkingLevel }, "thinking_level_change", ["type", "id", "parentId", "timestamp", "thinkingLevel"], sources));
   if (sessionName) push(withInherited({ type: "session_info", ...base(), name: sessionName }, "session_info", ["type", "id", "parentId", "timestamp", "name"], sources));
   if (tabLabel) push(withInherited({ type: "tab_label", ...base(), label: tabLabel }, "tab_label", ["type", "id", "parentId", "timestamp", "label"], sources));

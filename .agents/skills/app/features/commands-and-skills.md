@@ -18,6 +18,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | CMD-11 | Settings > Advanced > Agent plugins shows the built-in skills as a `builtins` row; turning it off removes them from the agent. | agreed 2026-12-07 | `test/e2e/specs/settings-ui.e2e.ts#shows the built-in skills as a builtins plugin row that turns them off (#498)`, `test/unit/agent/runtime-resources.test.ts#turning the builtins package off removes the built-in skills and keeps plugin skills` |
 | CMD-12 | With the `skill` tool set to Deny, the agent gets no skill list. | agreed 2026-12-07 | `test/unit/agent/runtime-resources.test.ts#drops the skill list from the prompt when the skill tool is denied (#498)` |
 | CMD-10 | `/compact` rewrites the chat history, so the inference provider cache is lost. | agreed 2026-12-04 | `test/unit/session/session-jsonl.test.ts#builds [summary, ...kept, ...later] from the latest compaction entry` |
+| CMD-13 | `/compact` and automatic compaction change only what the model sees; every message stays in the chat, also after a reload. | agreed 2026-12-21 | `test/ui/compaction-view.test.ts#keeps the full history, card, cut line, and Markdown summary after /compact and after reload` |
 
 ## Sub-features
 

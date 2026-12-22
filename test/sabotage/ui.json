@@ -214,8 +214,8 @@
     "id": "UI-thinking-line-lost-on-tab-switch",
     "claim": "NONE",
     "bug": "a tab switch while the request waits drops the Thinking line, so the turn looks dead",
-    "path": "src/ui/transcript-view.ts",
-    "old": "else if (!this.activity || messages.at(-1)?.role !== \"assistant\") this.showWaiting(liveSnapshot);",
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": "else if (!view.activity || messages.at(-1)?.role !== \"assistant\") view.showWaiting(liveSnapshot);",
     "new": "",
     "fix": "rc.2 manual test (W3)"
   },
@@ -277,8 +277,8 @@
     "id": "UI-redraw-restarts-clock-u13",
     "claim": "TURN-14",
     "bug": "A tab switch while the model thinks starts the waiting time at zero again.",
-    "path": "src/ui/transcript-view.ts",
-    "old": "        if (index === lastPrompt) this.resumeClock(message);\n",
+    "path": "src/ui/chat-transcript-renderer.ts",
+    "old": "  if (index === context.lastPrompt) view.resumeClock(message);\n",
     "new": "",
     "fix": "post-1.3.0 U13"
   },

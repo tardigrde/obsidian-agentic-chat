@@ -83,4 +83,67 @@ describe("M5 dedupe across the triggering auto-compaction", () => {
     // once more, because the model no longer holds the old copy.
     expect(promptSeenByModel).toContain(body);
   });
+
+  it("an edit above the only compaction line does not re-send a note the kept history holds", async () => {
+    const fake = new FakeApp() as FakeApp & App;
+    const body = `UNIQUE NOTE BODY ${"detail ".repeat(40)}`;
+    await fake.vault.create("Note.md", body);
+    const history = [
+      { role: "user", content: composeContext([`Contents of note "Note.md":\n\n${body}`], null), timestamp: 1 },
+      { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 },
+      { role: "user", content: "second", timestamp: 3 },
+      { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 4 },
+    ];
+    let prompt = "";
+    const fakeService = {
+      initialize: async () => {},
+      getSessionToken: () => 1,
+      queuedUserTexts: () => [],
+      getMessages: () => [buildSummaryMessage("everything so far", 5)],
+      getChatMessages: () => history,
+      getChatTranscript: () => ({ contextStartIndex: 4, items: [{ kind: "compaction" }] }),
+      isStreaming: () => false,
+      isTurnInFlight: () => false,
+      promptBlockReason: () => undefined,
+      truncateMessages: vi.fn(async () => 1),
+      isPathIgnored: () => false,
+      supportsImages: () => false,
+      sendPrompt: vi.fn(async (sent: string, _images: unknown, _token: unknown, onAccepted?: () => void) => {
+        prompt = sent;
+        onAccepted?.();
+      }),
+    };
+    const state = freshChatTabState();
+    state.attachments = ["Note.md"];
+    const tab = { service: fakeService, unsubscribe: () => {}, state } as unknown as ChatTab;
+    const deps = {
+      app: fake,
+      service: () => fakeService as unknown as AgentService,
+      activeTab: () => tab,
+      state: () => tab.state,
+      isLiveTab: () => true,
+      isRestoring: () => false,
+      inputEl: () => ({ value: "" }) as unknown as HTMLTextAreaElement,
+      statusEl: () => ({ setText: vi.fn() }) as unknown as HTMLElement,
+      transcript: () => ({}),
+      chrome: () => ({ setRunning: vi.fn(), notifyTurnComplete: vi.fn() }),
+      composer: () => ({ queueComposerPrompt: vi.fn(), pushHistory: vi.fn(), clearQueuedPrompt: vi.fn(), endEditing: vi.fn(), setComposerValueQuiet: vi.fn(), editIndex: null }),
+      clearEmptyState: vi.fn(),
+      effectiveActiveNote: () => null,
+      handleSlashCommand: async () => false,
+      sendPrompt: vi.fn(async () => {}),
+      renderErrorMessage: vi.fn(),
+      renderOutgoingUserMessage: vi.fn(),
+      renderTranscript: vi.fn(),
+      showServiceError: vi.fn(),
+      scrollToBottom: vi.fn(),
+      renderChips: vi.fn(),
+      syncChrome: vi.fn(),
+    } as unknown as ChatTurnDeps;
+
+    await new ChatTurn(deps).editAndResend(2, "second edited", tab, ["Note.md"]);
+
+    expect(prompt).toContain("second edited");
+    expect(prompt).not.toContain(body);
+  });
 });

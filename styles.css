@@ -539,6 +539,33 @@ body.is-mobile,
   margin-top: var(--ac-space-1h);
 }
 
+/* The one thin line where the model's compacted context starts (CMD-13). */
+.agentic-chat-context-cut {
+  align-self: stretch;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-2);
+  color: var(--ac-text-muted);
+  font-size: var(--ac-font-small);
+}
+
+.agentic-chat-context-cut::before,
+.agentic-chat-context-cut::after {
+  content: "";
+  flex: 1;
+  border-top: var(--ac-line) solid var(--ac-border);
+}
+
+.agentic-chat-compaction-notice-text {
+  color: var(--ac-text-muted);
+  font-size: var(--ac-font-small);
+}
+
+.agentic-chat-compaction-summary-body {
+  margin-top: var(--ac-space-1);
+}
+
 /* /doctor (U4 #17): problems with a fix, then folded sections. */
 .agentic-chat-doctor-problems li.is-error {
   color: var(--ac-status-error);
