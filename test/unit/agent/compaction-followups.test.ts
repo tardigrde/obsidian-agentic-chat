@@ -107,6 +107,18 @@ describe("manual /compact under Stop, a report, and a chat switch", () => {
     await tab.service.dispose();
   });
 
+  it("a model picked during /compact applies to the turn of a waiting report", async () => {
+    const { tab, run, release } = await heldCompaction();
+    const before = tab.gateway.chatRequests.length;
+    reports(tab.service).deliver(report);
+    await tab.service.setActiveModel("openai-compatible", "picked/model");
+    release();
+    await run;
+    await expect.poll(() => tab.gateway.chatRequests.length).toBe(before + 1);
+    expect(tab.gateway.chatRequests.at(-1)?.body?.model).toBe("picked/model");
+    await tab.service.dispose();
+  });
+
   it("records no skipped pass in a chat that was swapped in while it ran", async () => {
     let token = 1;
     const recorded: string[] = [];

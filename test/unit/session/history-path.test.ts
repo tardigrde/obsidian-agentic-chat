@@ -18,6 +18,12 @@ describe("history path across two compactions", () => {
     expect(ids(historyEntries(path))).toEqual(["m0", "m1", "m2", "m3", "c1", "c2"]);
   });
 
+  it("keeps every turn when two real compactions have the same summary text", () => {
+    // c2 moved up behind c1 by a rewind; it points before c1, so it is no old copy.
+    const path = [message("m0", 0), message("m1", 1), message("m2", 2), compaction("c1", "m1", "same"), compaction("c2", "m2", "same")];
+    expect(ids(historyEntries(path))).toEqual(["m0", "m1", "m2", "c1", "c2"]);
+  });
+
   it("keeps the turns that an old second compaction summarized and did not copy", () => {
     // 1.4.x: c2 sits right after c1 and copies only the newest turn (m3 -> m3b).
     const path = [message("m0", 0), message("m1", 1), message("m2", 2), message("m3", 3), compaction("c1", "m2"), compaction("c2", "m3b"), message("m3b", 3, "m3")];
