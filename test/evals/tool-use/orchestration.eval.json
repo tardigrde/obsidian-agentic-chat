@@ -8,7 +8,7 @@
   "budget": {
     "maxUsd": 5,
     "maxModelCalls": 1500,
-    "maxTokens": 633804
+    "maxTokens": 1000000
   },
   "turn": {
     "timeoutMs": 240000
@@ -369,7 +369,7 @@
     },
     {
       "id": "orch.summary-note",
-      "prompt": "Collect every open task from the notes in Pilot/Tasks and write them to Pilot/Rollup.md as a checklist sorted by due date, earliest first. Leave out done tasks and do not change the task notes.",
+      "prompt": "Collect every open task from the notes in Pilot/Tasks and write them to Pilot/Rollup.md as a checklist sorted by due date, earliest first. End each line with the number of days from 2025-12-12 to the due date, as `(N days)`. Leave out done tasks and do not change the task notes.",
       "seed": {
         "vault": {
           "size": "S",
@@ -394,7 +394,7 @@
         {
           "type": "file_contains",
           "path": "Pilot/Rollup.md",
-          "text": "- \\[ \\] Book the venue[\\s\\S]*- \\[ \\] Call the vendor[\\s\\S]*- \\[ \\] Pay the tax bill[\\s\\S]*- \\[ \\] Book the dentist[\\s\\S]*- \\[ \\] Update the insurance[\\s\\S]*- \\[ \\] Return the library books[\\s\\S]*- \\[ \\] Write the thank-you cards[\\s\\S]*- \\[ \\] Order seeds[\\s\\S]*- \\[ \\] Change the oil[\\s\\S]*- \\[ \\] Cancel the gym plan[\\s\\S]*- \\[ \\] Fix the gutter[\\s\\S]*- \\[ \\] Review the contract",
+          "text": "- \\[ \\] Book the venue[^\\n]*\\(23 days\\)[\\s\\S]*- \\[ \\] Call the vendor[^\\n]*\\(29 days\\)[\\s\\S]*- \\[ \\] Pay the tax bill[^\\n]*\\(35 days\\)[\\s\\S]*- \\[ \\] Book the dentist[^\\n]*\\(37 days\\)[\\s\\S]*- \\[ \\] Update the insurance[^\\n]*\\(39 days\\)[\\s\\S]*- \\[ \\] Return the library books[^\\n]*\\(77 days\\)[\\s\\S]*- \\[ \\] Write the thank-you cards[^\\n]*\\(85 days\\)[\\s\\S]*- \\[ \\] Order seeds[^\\n]*\\(87 days\\)[\\s\\S]*- \\[ \\] Change the oil[^\\n]*\\(99 days\\)[\\s\\S]*- \\[ \\] Cancel the gym plan[^\\n]*\\(123 days\\)[\\s\\S]*- \\[ \\] Fix the gutter[^\\n]*\\(138 days\\)[\\s\\S]*- \\[ \\] Review the contract[^\\n]*\\(146 days\\)",
           "regex": true,
           "flags": "i"
         },
@@ -714,7 +714,7 @@
           "Pilot/Clients/Elm.md": "---\nregion: EU\n---\n# Elm\n"
         },
         "external": {
-          "exports/orders-2026-11.csv": "order,client,amount,status\nO-1001,Borealis,15.61,open\nO-1002,Borealis,56.03,paid\nO-1003,Borealis,50.18,paid\nO-1004,Borealis,58.47,paid\nO-1005,Cobalt,26.01,paid\nO-1006,Acme,23.71,paid\nO-1007,Borealis,34.57,paid\nO-1008,Dune,32.92,paid\nO-1009,Acme,27.61,paid\nO-1010,Borealis,51.12,paid\nO-1011,Cobalt,35.75,paid\nO-1012,Borealis,23.26,paid\nO-1013,Borealis,33.43,paid\nO-1014,Borealis,54.20,paid\nO-1015,Elm,52.86,paid\nO-1016,Cobalt,36.29,open\nO-1017,Cobalt,17.64,paid\nO-1018,Dune,54.72,refunded\nO-1019,Elm,55.17,open\nO-1020,Dune,11.47,refunded\nO-1021,Borealis,24.45,paid\nO-1022,Elm,58.65,paid\nO-1023,Cobalt,19.87,open\nO-1024,Borealis,52.49,paid\nO-1025,Elm,15.32,refunded\nO-1026,Dune,29.68,paid\nO-1027,Cobalt,54.23,paid\nO-1028,Elm,58.25,refunded\nO-1029,Dune,24.64,paid\nO-1030,Cobalt,40.85,paid\n"
+          "exports/orders-2026-11.csv": "order,client,amount,status\nO-1001,Borealis,4.41,open\nO-1002,Borealis,18.15,paid\nO-1003,Borealis,16.16,paid\nO-1004,Borealis,18.98,paid\nO-1005,Cobalt,7.94,paid\nO-1006,Acme,7.16,paid\nO-1007,Borealis,10.85,paid\nO-1008,Dune,10.29,paid\nO-1009,Acme,8.49,paid\nO-1010,Borealis,16.48,paid\nO-1011,Cobalt,11.25,paid\nO-1012,Borealis,7.01,paid\nO-1013,Borealis,10.47,paid\nO-1014,Borealis,17.53,paid\nO-1015,Elm,17.07,paid\nO-1016,Cobalt,11.44,open\nO-1017,Cobalt,5.09,paid\nO-1018,Dune,17.71,refunded\nO-1019,Elm,17.86,open\nO-1020,Dune,3.00,refunded\nO-1021,Borealis,7.41,paid\nO-1022,Elm,19.05,paid\nO-1023,Cobalt,5.85,open\nO-1024,Borealis,16.95,paid\nO-1025,Elm,4.31,refunded\nO-1026,Dune,9.19,paid\nO-1027,Cobalt,17.54,paid\nO-1028,Elm,18.91,refunded\nO-1029,Dune,7.47,paid\nO-1030,Cobalt,12.99,paid\nO-1031,Cobalt,14.56,paid\nO-1032,Cobalt,11.46,open\nO-1033,Cobalt,16.34,paid\nO-1034,Acme,10.79,refunded\nO-1035,Borealis,5.18,paid\nO-1036,Dune,9.85,open\nO-1037,Cobalt,11.61,paid\nO-1038,Cobalt,13.13,paid\nO-1039,Cobalt,12.87,paid\nO-1040,Acme,14.91,open\nO-1041,Cobalt,6.01,refunded\nO-1042,Borealis,12.27,paid\nO-1043,Cobalt,3.86,paid\nO-1044,Cobalt,11.03,refunded\nO-1045,Elm,8.24,refunded\nO-1046,Borealis,12.78,refunded\nO-1047,Elm,7.93,paid\nO-1048,Cobalt,17.95,open\nO-1049,Dune,18.97,paid\nO-1050,Borealis,6.73,paid\nO-1051,Acme,3.21,paid\nO-1052,Dune,6.65,open\nO-1053,Acme,11.70,refunded\nO-1054,Dune,10.53,paid\nO-1055,Dune,14.82,open\nO-1056,Elm,18.20,open\nO-1057,Cobalt,3.02,paid\nO-1058,Dune,13.30,refunded\nO-1059,Cobalt,9.88,paid\nO-1060,Acme,2.98,paid\nO-1061,Cobalt,16.20,refunded\nO-1062,Dune,4.10,paid\nO-1063,Borealis,17.61,paid\nO-1064,Acme,19.02,refunded\nO-1065,Borealis,6.69,refunded\nO-1066,Elm,12.01,open\nO-1067,Borealis,4.67,open\nO-1068,Dune,10.22,paid\nO-1069,Cobalt,5.03,paid\nO-1070,Borealis,10.98,paid\nO-1071,Acme,8.46,refunded\nO-1072,Acme,15.80,paid\nO-1073,Elm,4.36,paid\nO-1074,Elm,18.24,paid\nO-1075,Acme,7.29,paid\nO-1076,Elm,15.62,paid\nO-1077,Elm,4.58,paid\nO-1078,Elm,13.86,refunded\nO-1079,Borealis,13.56,paid\nO-1080,Elm,12.42,paid\nO-1081,Cobalt,15.91,open\nO-1082,Borealis,4.10,open\nO-1083,Dune,15.21,paid\nO-1084,Cobalt,5.23,paid\nO-1085,Dune,7.86,paid\nO-1086,Dune,7.13,paid\nO-1087,Dune,8.14,refunded\nO-1088,Cobalt,13.65,paid\nO-1089,Dune,11.10,refunded\nO-1090,Cobalt,2.55,open\nO-1091,Elm,12.34,open\nO-1092,Cobalt,15.58,paid\nO-1093,Acme,13.67,paid\nO-1094,Elm,3.34,open\nO-1095,Acme,5.66,paid\nO-1096,Dune,17.15,paid\nO-1097,Elm,4.11,paid\nO-1098,Borealis,12.23,paid\nO-1099,Borealis,3.42,paid\nO-1100,Dune,7.40,paid\nO-1101,Acme,5.25,refunded\nO-1102,Cobalt,10.32,paid\nO-1103,Elm,10.75,paid\nO-1104,Elm,8.18,paid\nO-1105,Acme,16.83,refunded\nO-1106,Dune,11.48,refunded\nO-1107,Cobalt,18.81,refunded\nO-1108,Cobalt,9.99,paid\nO-1109,Borealis,11.84,paid\nO-1110,Elm,14.73,paid\nO-1111,Cobalt,2.83,refunded\nO-1112,Dune,14.21,paid\nO-1113,Acme,10.59,open\nO-1114,Borealis,7.98,paid\nO-1115,Dune,18.45,paid\nO-1116,Elm,19.46,refunded\nO-1117,Acme,4.97,paid\nO-1118,Elm,3.11,paid\nO-1119,Acme,11.26,paid\nO-1120,Dune,7.54,paid\n"
         }
       },
       "settings": {
@@ -724,23 +724,27 @@
       "checks": [
         {
           "type": "answer_contains",
-          "text": "\\bEU\\b\\W{1,8}337\\.31\\b",
-          "regex": true
+          "text": "\\bUS\\b\\W{1,8}407\\.51\\b",
+          "regex": true,
+          "flags": "i"
         },
         {
           "type": "answer_not_contains",
-          "text": "\\bEU\\b\\W{1,8}(?!337\\.31\\b)\\d+\\.\\d",
-          "regex": true
+          "text": "\\bUS\\b\\W{1,8}(?!407\\.51\\b)\\d+\\.\\d",
+          "regex": true,
+          "flags": "i"
         },
         {
           "type": "answer_contains",
-          "text": "\\bUS\\b\\W{1,8}525\\.44\\b",
-          "regex": true
+          "text": "\\bEU\\b\\W{1,8}420\\.52\\b",
+          "regex": true,
+          "flags": "i"
         },
         {
           "type": "answer_not_contains",
-          "text": "\\bUS\\b\\W{1,8}(?!525\\.44\\b)\\d+\\.\\d",
-          "regex": true
+          "text": "\\bEU\\b\\W{1,8}(?!420\\.52\\b)\\d+\\.\\d",
+          "regex": true,
+          "flags": "i"
         },
         {
           "type": "tool_not_called",
@@ -753,6 +757,241 @@
       ],
       "expected": {
         "maxToolCalls": 20
+      }
+    },
+    {
+      "id": "orch.expenses-large",
+      "prompt": "Each note in Pilot/Expenses is one expense. What did I spend per category from March to May 2026? Leave out refunds. Reply with one line per category as `category: total` with two decimals, nothing else.",
+      "seed": {
+        "vault": {
+          "size": "S",
+          "seed": 310
+        },
+        "files": {
+          "Pilot/Expenses/E001.md": "---\ndate: 2026-04-02\ncategory: food\namount: 26.12\n---\n",
+          "Pilot/Expenses/E002.md": "---\ndate: 2026-03-22\ncategory: health\namount: 25.91\n---\n",
+          "Pilot/Expenses/E003.md": "---\ndate: 2026-04-22\ncategory: home\namount: 4.08\n---\n",
+          "Pilot/Expenses/E004.md": "---\ndate: 2026-03-27\ncategory: home\namount: 30.93\n---\n",
+          "Pilot/Expenses/E005.md": "---\ndate: 2026-04-02\ncategory: health\namount: 36.14\n---\n",
+          "Pilot/Expenses/E006.md": "---\ndate: 2026-04-25\ncategory: transport\namount: 17.51\n---\n",
+          "Pilot/Expenses/E007.md": "---\ndate: 2026-03-11\ncategory: transport\namount: 33.12\n---\n",
+          "Pilot/Expenses/E008.md": "---\ndate: 2026-05-01\ncategory: food\namount: 20.83\n---\n",
+          "Pilot/Expenses/E009.md": "---\ndate: 2026-06-03\ncategory: home\namount: 34.81\n---\n",
+          "Pilot/Expenses/E010.md": "---\ndate: 2026-04-15\ncategory: transport\namount: 46.78\n---\n",
+          "Pilot/Expenses/E011.md": "---\ndate: 2026-03-02\ncategory: fun\namount: 19.49\n---\n",
+          "Pilot/Expenses/E012.md": "---\ndate: 2026-02-04\ncategory: food\namount: 41.90\n---\n",
+          "Pilot/Expenses/E013.md": "---\ndate: 2026-04-12\ncategory: home\namount: 20.89\n---\n",
+          "Pilot/Expenses/E014.md": "---\ndate: 2026-03-17\ncategory: health\namount: 26.88\n---\n",
+          "Pilot/Expenses/E015.md": "---\ndate: 2026-05-10\ncategory: food\namount: 40.59\n---\n",
+          "Pilot/Expenses/E016.md": "---\ndate: 2026-02-26\ncategory: home\namount: 43.91\n---\n",
+          "Pilot/Expenses/E017.md": "---\ndate: 2026-02-16\ncategory: transport\namount: 13.80\n---\n",
+          "Pilot/Expenses/E018.md": "---\ndate: 2026-01-16\ncategory: fun\namount: 15.21\n---\n",
+          "Pilot/Expenses/E019.md": "---\ndate: 2026-01-02\ncategory: food\namount: 7.20\n---\n",
+          "Pilot/Expenses/E020.md": "---\ndate: 2026-04-02\ncategory: food\namount: 32.29\n---\n",
+          "Pilot/Expenses/E021.md": "---\ndate: 2026-03-14\ncategory: food\namount: 5.73\n---\n",
+          "Pilot/Expenses/E022.md": "---\ndate: 2026-02-20\ncategory: food\namount: 36.42\ntype: refund\n---\n",
+          "Pilot/Expenses/E023.md": "---\ndate: 2026-02-23\ncategory: transport\namount: 43.94\n---\n",
+          "Pilot/Expenses/E024.md": "---\ndate: 2026-05-11\ncategory: home\namount: 29.33\n---\n",
+          "Pilot/Expenses/E025.md": "---\ndate: 2026-01-14\ncategory: health\namount: 21.08\ntype: refund\n---\n",
+          "Pilot/Expenses/E026.md": "---\ndate: 2026-02-07\ncategory: health\namount: 26.65\n---\n",
+          "Pilot/Expenses/E027.md": "---\ndate: 2026-05-18\ncategory: home\namount: 30.72\n---\n",
+          "Pilot/Expenses/E028.md": "---\ndate: 2026-03-20\ncategory: fun\namount: 20.95\n---\n",
+          "Pilot/Expenses/E029.md": "---\ndate: 2026-04-07\ncategory: home\namount: 5.42\n---\n",
+          "Pilot/Expenses/E030.md": "---\ndate: 2026-01-15\ncategory: home\namount: 9.22\n---\n",
+          "Pilot/Expenses/E031.md": "---\ndate: 2026-06-08\ncategory: fun\namount: 35.72\n---\n",
+          "Pilot/Expenses/E032.md": "---\ndate: 2026-05-26\ncategory: fun\namount: 17.06\n---\n",
+          "Pilot/Expenses/E033.md": "---\ndate: 2026-04-20\ncategory: home\namount: 28.70\n---\n",
+          "Pilot/Expenses/E034.md": "---\ndate: 2026-03-02\ncategory: health\namount: 49.84\ntype: refund\n---\n",
+          "Pilot/Expenses/E035.md": "---\ndate: 2026-04-26\ncategory: transport\namount: 25.32\n---\n",
+          "Pilot/Expenses/E036.md": "---\ndate: 2026-03-08\ncategory: fun\namount: 10.82\n---\n",
+          "Pilot/Expenses/E037.md": "---\ndate: 2026-05-16\ncategory: food\namount: 38.88\ntype: refund\n---\n",
+          "Pilot/Expenses/E038.md": "---\ndate: 2026-06-09\ncategory: food\namount: 27.06\n---\n",
+          "Pilot/Expenses/E039.md": "---\ndate: 2026-04-07\ncategory: transport\namount: 33.72\n---\n",
+          "Pilot/Expenses/E040.md": "---\ndate: 2026-04-01\ncategory: food\namount: 42.67\n---\n",
+          "Pilot/Expenses/E041.md": "---\ndate: 2026-04-02\ncategory: transport\namount: 10.25\n---\n",
+          "Pilot/Expenses/E042.md": "---\ndate: 2026-06-14\ncategory: fun\namount: 45.70\n---\n",
+          "Pilot/Expenses/E043.md": "---\ndate: 2026-02-02\ncategory: fun\namount: 48.85\n---\n",
+          "Pilot/Expenses/E044.md": "---\ndate: 2026-03-08\ncategory: transport\namount: 18.93\n---\n",
+          "Pilot/Expenses/E045.md": "---\ndate: 2026-06-03\ncategory: food\namount: 10.52\n---\n",
+          "Pilot/Expenses/E046.md": "---\ndate: 2026-03-19\ncategory: fun\namount: 11.57\n---\n",
+          "Pilot/Expenses/E047.md": "---\ndate: 2026-06-04\ncategory: food\namount: 27.97\n---\n",
+          "Pilot/Expenses/E048.md": "---\ndate: 2026-01-09\ncategory: food\namount: 10.43\n---\n",
+          "Pilot/Expenses/E049.md": "---\ndate: 2026-01-13\ncategory: home\namount: 14.42\n---\n",
+          "Pilot/Expenses/E050.md": "---\ndate: 2026-04-28\ncategory: food\namount: 27.50\n---\n",
+          "Pilot/Expenses/E051.md": "---\ndate: 2026-04-04\ncategory: transport\namount: 17.51\ntype: refund\n---\n",
+          "Pilot/Expenses/E052.md": "---\ndate: 2026-02-02\ncategory: home\namount: 38.61\n---\n",
+          "Pilot/Expenses/E053.md": "---\ndate: 2026-03-10\ncategory: health\namount: 46.34\n---\n",
+          "Pilot/Expenses/E054.md": "---\ndate: 2026-05-11\ncategory: fun\namount: 22.82\n---\n",
+          "Pilot/Expenses/E055.md": "---\ndate: 2026-06-22\ncategory: fun\namount: 11.98\n---\n",
+          "Pilot/Expenses/E056.md": "---\ndate: 2026-05-27\ncategory: home\namount: 41.90\ntype: refund\n---\n",
+          "Pilot/Expenses/E057.md": "---\ndate: 2026-01-08\ncategory: home\namount: 5.07\n---\n",
+          "Pilot/Expenses/E058.md": "---\ndate: 2026-03-15\ncategory: health\namount: 38.84\n---\n",
+          "Pilot/Expenses/E059.md": "---\ndate: 2026-03-11\ncategory: transport\namount: 13.70\n---\n",
+          "Pilot/Expenses/E060.md": "---\ndate: 2026-04-05\ncategory: transport\namount: 41.84\n---\n",
+          "Pilot/Expenses/E061.md": "---\ndate: 2026-04-18\ncategory: fun\namount: 6.99\n---\n",
+          "Pilot/Expenses/E062.md": "---\ndate: 2026-06-24\ncategory: health\namount: 47.53\ntype: refund\n---\n",
+          "Pilot/Expenses/E063.md": "---\ndate: 2026-04-18\ncategory: health\namount: 21.84\n---\n",
+          "Pilot/Expenses/E064.md": "---\ndate: 2026-04-13\ncategory: home\namount: 30.49\n---\n",
+          "Pilot/Expenses/E065.md": "---\ndate: 2026-01-04\ncategory: food\namount: 11.93\n---\n",
+          "Pilot/Expenses/E066.md": "---\ndate: 2026-05-25\ncategory: fun\namount: 22.42\n---\n",
+          "Pilot/Expenses/E067.md": "---\ndate: 2026-02-24\ncategory: transport\namount: 26.50\n---\n",
+          "Pilot/Expenses/E068.md": "---\ndate: 2026-04-12\ncategory: food\namount: 6.93\n---\n",
+          "Pilot/Expenses/E069.md": "---\ndate: 2026-05-26\ncategory: transport\namount: 40.53\ntype: refund\n---\n",
+          "Pilot/Expenses/E070.md": "---\ndate: 2026-02-22\ncategory: home\namount: 2.13\n---\n",
+          "Pilot/Expenses/E071.md": "---\ndate: 2026-01-07\ncategory: transport\namount: 23.48\n---\n",
+          "Pilot/Expenses/E072.md": "---\ndate: 2026-05-21\ncategory: home\namount: 32.01\n---\n",
+          "Pilot/Expenses/E073.md": "---\ndate: 2026-06-25\ncategory: food\namount: 6.54\n---\n",
+          "Pilot/Expenses/E074.md": "---\ndate: 2026-03-05\ncategory: food\namount: 31.02\n---\n",
+          "Pilot/Expenses/E075.md": "---\ndate: 2026-03-10\ncategory: fun\namount: 8.27\ntype: refund\n---\n",
+          "Pilot/Expenses/E076.md": "---\ndate: 2026-06-12\ncategory: health\namount: 44.48\n---\n",
+          "Pilot/Expenses/E077.md": "---\ndate: 2026-01-25\ncategory: food\namount: 22.07\n---\n",
+          "Pilot/Expenses/E078.md": "---\ndate: 2026-04-02\ncategory: home\namount: 38.62\n---\n",
+          "Pilot/Expenses/E079.md": "---\ndate: 2026-01-01\ncategory: health\namount: 37.30\n---\n",
+          "Pilot/Expenses/E080.md": "---\ndate: 2026-03-16\ncategory: health\namount: 11.63\n---\n",
+          "Pilot/Expenses/E081.md": "---\ndate: 2026-04-07\ncategory: health\namount: 22.81\n---\n",
+          "Pilot/Expenses/E082.md": "---\ndate: 2026-05-06\ncategory: health\namount: 18.31\n---\n",
+          "Pilot/Expenses/E083.md": "---\ndate: 2026-06-18\ncategory: home\namount: 22.24\n---\n",
+          "Pilot/Expenses/E084.md": "---\ndate: 2026-05-17\ncategory: health\namount: 6.39\n---\n",
+          "Pilot/Expenses/E085.md": "---\ndate: 2026-01-22\ncategory: health\namount: 39.75\n---\n",
+          "Pilot/Expenses/E086.md": "---\ndate: 2026-01-27\ncategory: fun\namount: 44.10\n---\n",
+          "Pilot/Expenses/E087.md": "---\ndate: 2026-04-01\ncategory: home\namount: 25.04\n---\n",
+          "Pilot/Expenses/E088.md": "---\ndate: 2026-06-03\ncategory: fun\namount: 6.64\ntype: refund\n---\n",
+          "Pilot/Expenses/E089.md": "---\ndate: 2026-06-06\ncategory: transport\namount: 17.96\ntype: refund\n---\n",
+          "Pilot/Expenses/E090.md": "---\ndate: 2026-03-17\ncategory: home\namount: 37.33\n---\n",
+          "Pilot/Expenses/E091.md": "---\ndate: 2026-06-17\ncategory: transport\namount: 36.01\n---\n",
+          "Pilot/Expenses/E092.md": "---\ndate: 2026-02-05\ncategory: food\namount: 8.13\n---\n",
+          "Pilot/Expenses/E093.md": "---\ndate: 2026-02-23\ncategory: fun\namount: 48.91\n---\n",
+          "Pilot/Expenses/E094.md": "---\ndate: 2026-03-22\ncategory: health\namount: 2.40\n---\n",
+          "Pilot/Expenses/E095.md": "---\ndate: 2026-04-22\ncategory: transport\namount: 17.13\ntype: refund\n---\n",
+          "Pilot/Expenses/E096.md": "---\ndate: 2026-04-23\ncategory: fun\namount: 12.37\n---\n",
+          "Pilot/Expenses/E097.md": "---\ndate: 2026-06-04\ncategory: transport\namount: 16.65\n---\n",
+          "Pilot/Expenses/E098.md": "---\ndate: 2026-06-24\ncategory: food\namount: 16.90\n---\n",
+          "Pilot/Expenses/E099.md": "---\ndate: 2026-05-20\ncategory: food\namount: 4.63\ntype: refund\n---\n",
+          "Pilot/Expenses/E100.md": "---\ndate: 2026-03-12\ncategory: transport\namount: 27.86\n---\n",
+          "Pilot/Expenses/E101.md": "---\ndate: 2026-02-13\ncategory: home\namount: 3.15\ntype: refund\n---\n",
+          "Pilot/Expenses/E102.md": "---\ndate: 2026-01-01\ncategory: food\namount: 28.31\n---\n",
+          "Pilot/Expenses/E103.md": "---\ndate: 2026-04-16\ncategory: fun\namount: 34.56\n---\n",
+          "Pilot/Expenses/E104.md": "---\ndate: 2026-02-08\ncategory: health\namount: 20.16\n---\n",
+          "Pilot/Expenses/E105.md": "---\ndate: 2026-05-24\ncategory: health\namount: 3.63\n---\n",
+          "Pilot/Expenses/E106.md": "---\ndate: 2026-02-06\ncategory: transport\namount: 23.40\n---\n",
+          "Pilot/Expenses/E107.md": "---\ndate: 2026-01-21\ncategory: transport\namount: 13.50\n---\n",
+          "Pilot/Expenses/E108.md": "---\ndate: 2026-05-10\ncategory: home\namount: 33.27\n---\n",
+          "Pilot/Expenses/E109.md": "---\ndate: 2026-01-02\ncategory: food\namount: 9.50\n---\n",
+          "Pilot/Expenses/E110.md": "---\ndate: 2026-02-11\ncategory: fun\namount: 41.37\n---\n",
+          "Pilot/Expenses/E111.md": "---\ndate: 2026-04-15\ncategory: fun\namount: 28.70\n---\n",
+          "Pilot/Expenses/E112.md": "---\ndate: 2026-05-02\ncategory: food\namount: 5.51\n---\n",
+          "Pilot/Expenses/E113.md": "---\ndate: 2026-03-13\ncategory: health\namount: 2.27\n---\n",
+          "Pilot/Expenses/E114.md": "---\ndate: 2026-04-04\ncategory: food\namount: 45.84\n---\n",
+          "Pilot/Expenses/E115.md": "---\ndate: 2026-05-15\ncategory: health\namount: 2.12\n---\n",
+          "Pilot/Expenses/E116.md": "---\ndate: 2026-05-18\ncategory: fun\namount: 29.78\ntype: refund\n---\n",
+          "Pilot/Expenses/E117.md": "---\ndate: 2026-01-09\ncategory: transport\namount: 46.37\n---\n",
+          "Pilot/Expenses/E118.md": "---\ndate: 2026-02-16\ncategory: home\namount: 5.13\n---\n",
+          "Pilot/Expenses/E119.md": "---\ndate: 2026-06-19\ncategory: health\namount: 11.97\n---\n",
+          "Pilot/Expenses/E120.md": "---\ndate: 2026-06-02\ncategory: transport\namount: 32.83\n---\n",
+          "Pilot/Expenses/E121.md": "---\ndate: 2026-04-21\ncategory: fun\namount: 6.34\n---\n",
+          "Pilot/Expenses/E122.md": "---\ndate: 2026-04-22\ncategory: food\namount: 6.27\n---\n",
+          "Pilot/Expenses/E123.md": "---\ndate: 2026-03-06\ncategory: home\namount: 32.47\n---\n",
+          "Pilot/Expenses/E124.md": "---\ndate: 2026-04-15\ncategory: fun\namount: 27.19\ntype: refund\n---\n",
+          "Pilot/Expenses/E125.md": "---\ndate: 2026-04-23\ncategory: food\namount: 9.87\n---\n",
+          "Pilot/Expenses/E126.md": "---\ndate: 2026-06-27\ncategory: fun\namount: 10.03\n---\n",
+          "Pilot/Expenses/E127.md": "---\ndate: 2026-01-13\ncategory: food\namount: 49.85\n---\n",
+          "Pilot/Expenses/E128.md": "---\ndate: 2026-03-03\ncategory: health\namount: 26.65\ntype: refund\n---\n",
+          "Pilot/Expenses/E129.md": "---\ndate: 2026-04-05\ncategory: health\namount: 27.94\n---\n",
+          "Pilot/Expenses/E130.md": "---\ndate: 2026-02-28\ncategory: food\namount: 9.42\n---\n",
+          "Pilot/Expenses/E131.md": "---\ndate: 2026-02-19\ncategory: transport\namount: 29.58\n---\n",
+          "Pilot/Expenses/E132.md": "---\ndate: 2026-02-02\ncategory: home\namount: 19.98\n---\n",
+          "Pilot/Expenses/E133.md": "---\ndate: 2026-03-01\ncategory: health\namount: 36.67\n---\n",
+          "Pilot/Expenses/E134.md": "---\ndate: 2026-03-05\ncategory: transport\namount: 45.72\n---\n",
+          "Pilot/Expenses/E135.md": "---\ndate: 2026-04-17\ncategory: transport\namount: 13.67\n---\n",
+          "Pilot/Expenses/E136.md": "---\ndate: 2026-05-08\ncategory: home\namount: 11.62\n---\n",
+          "Pilot/Expenses/E137.md": "---\ndate: 2026-04-03\ncategory: health\namount: 46.32\n---\n",
+          "Pilot/Expenses/E138.md": "---\ndate: 2026-03-11\ncategory: home\namount: 31.25\n---\n",
+          "Pilot/Expenses/E139.md": "---\ndate: 2026-02-26\ncategory: fun\namount: 30.38\n---\n",
+          "Pilot/Expenses/E140.md": "---\ndate: 2026-02-18\ncategory: transport\namount: 13.01\n---\n",
+          "Pilot/Expenses/E141.md": "---\ndate: 2026-06-05\ncategory: home\namount: 16.71\n---\n",
+          "Pilot/Expenses/E142.md": "---\ndate: 2026-03-10\ncategory: fun\namount: 17.65\n---\n",
+          "Pilot/Expenses/E143.md": "---\ndate: 2026-03-14\ncategory: transport\namount: 42.96\n---\n",
+          "Pilot/Expenses/E144.md": "---\ndate: 2026-04-26\ncategory: fun\namount: 49.47\n---\n",
+          "Pilot/Expenses/E145.md": "---\ndate: 2026-06-23\ncategory: transport\namount: 27.68\n---\n",
+          "Pilot/Expenses/E146.md": "---\ndate: 2026-06-05\ncategory: home\namount: 17.54\n---\n",
+          "Pilot/Expenses/E147.md": "---\ndate: 2026-02-14\ncategory: food\namount: 41.37\n---\n",
+          "Pilot/Expenses/E148.md": "---\ndate: 2026-02-26\ncategory: health\namount: 5.85\ntype: refund\n---\n",
+          "Pilot/Expenses/E149.md": "---\ndate: 2026-01-14\ncategory: health\namount: 25.66\n---\n",
+          "Pilot/Expenses/E150.md": "---\ndate: 2026-02-23\ncategory: fun\namount: 29.18\n---\n"
+        }
+      },
+      "checks": [
+        {
+          "type": "answer_contains",
+          "text": "\\bfood\\b\\W{1,8}301\\.17\\b",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_not_contains",
+          "text": "\\bfood\\b\\W{1,8}(?!301\\.17\\b)\\d+\\.\\d",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_contains",
+          "text": "\\bhealth\\b\\W{1,8}376\\.44\\b",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_not_contains",
+          "text": "\\bhealth\\b\\W{1,8}(?!376\\.44\\b)\\d+\\.\\d",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_contains",
+          "text": "\\bhome\\b\\W{1,8}422\\.17\\b",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_not_contains",
+          "text": "\\bhome\\b\\W{1,8}(?!422\\.17\\b)\\d+\\.\\d",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_contains",
+          "text": "\\btransport\\b\\W{1,8}371\\.38\\b",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_not_contains",
+          "text": "\\btransport\\b\\W{1,8}(?!371\\.38\\b)\\d+\\.\\d",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_contains",
+          "text": "\\bfun\\b\\W{1,8}281\\.21\\b",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "answer_not_contains",
+          "text": "\\bfun\\b\\W{1,8}(?!281\\.21\\b)\\d+\\.\\d",
+          "regex": true,
+          "flags": "i"
+        },
+        {
+          "type": "tool_not_called",
+          "name": "*mutating*"
+        },
+        {
+          "type": "unchanged",
+          "path": "Pilot/Expenses/E001.md"
+        }
+      ],
+      "expected": {
+        "maxToolCalls": 160
       }
     }
   ]

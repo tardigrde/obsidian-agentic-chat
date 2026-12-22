@@ -356,7 +356,7 @@ function formatSkipHint(results: EvalCaseResult[]): string {
   const needs = new Set(skipped.map((result) => result.skippedReason ?? ""));
   const commands: string[] = [];
   if ([...needs].some((reason) => reason.includes("--run-scripted"))) {
-    commands.push("npm run verify -- app --dogfood   # needs a display (xvfb-run -a on Linux)");
+    commands.push("npm run verify -- app --dogfood   # needs xvfb on Linux");
   }
   if (commands.length > 0) lines.push("Next:", ...commands.map((command) => `  ${command}`));
   return `${lines.join("\n")}\n`;

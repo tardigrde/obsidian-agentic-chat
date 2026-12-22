@@ -19,7 +19,7 @@ export interface AbArgs {
   maxUsd?: number;
   envFile?: string;
   dryRun: boolean;
-  /** Run each side under `npm run nested` (a desktop DISPLAY); off with --no-nested. */
+  /** Run each side on a hidden display, also when the base has no hidden default; off with --no-nested. */
   nested: boolean;
   help: boolean;
 }
@@ -109,7 +109,7 @@ export function abPlan(args: AbArgs, options: { headRoot: string; stamp: string;
       ...(args.envFile ? ["--env-file", path.resolve(options.headRoot, args.envFile)] : []),
     ];
     // The nested helper comes from the current tree, so the base needs none.
-    const command = args.nested ? ["node", path.join(options.headRoot, "scripts/run-nested.mjs"), ...runner] : runner;
+    const command = args.nested ? ["node", path.join(options.headRoot, "scripts/run-nested.mjs"), "--hidden", "--", ...runner] : runner;
     return { label, cwd, outDir, command };
   };
   return {

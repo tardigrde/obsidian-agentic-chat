@@ -81,7 +81,8 @@ const solvers: Record<string, () => { answer: string; wrong: string; files?: Rec
     );
     const open = tasks.filter((task) => !task.done).sort((a, b) => a.due.localeCompare(b.due));
     expect(open.length).toBe(12);
-    const rollup = `# Rollup\n\n${open.map((task) => `- [ ] ${task.title} (due ${task.due})`).join("\n")}\n`;
+    const days = (due: string) => Math.round((new Date(due).getTime() - new Date("2025-12-12").getTime()) / 86_400_000);
+    const rollup = `# Rollup\n\n${open.map((task) => `- [ ] ${task.title} (due ${task.due}) (${days(task.due)} days)`).join("\n")}\n`;
     const done = tasks.find((task) => task.done);
     return {
       answer: "Done.",
@@ -119,13 +120,29 @@ const solvers: Record<string, () => { answer: string; wrong: string; files?: Rec
     const money = (value: number) => (value / 100).toFixed(2);
     const eu = cents.get("EU") ?? 0;
     const us = cents.get("US") ?? 0;
-    expect(eu + us).toBeLessThan(200_000);
+    // Under 1000.00 there is no thousands separator to write in two ways.
+    expect(Math.max(eu, us)).toBeLessThan(100_000);
     return { answer: `EU: ${money(eu)}\nUS: ${money(us)}`, wrong: `EU: ${money(eu + 1)}\nUS: ${money(us)}` };
+  },
+  "orch.expenses-large": () => {
+    const spent = new Map<string, number>();
+    const notes = under(vaultFiles("orch.expenses-large"), "Pilot/Expenses");
+    expect(notes.length).toBe(150);
+    for (const [, text] of notes) {
+      const field = (name: string) => new RegExp(`^${name}: (.+)$`, "m").exec(frontmatter(text))?.[1] ?? "";
+      if (field("type") === "refund" || !["03", "04", "05"].includes(field("date").split("-")[1])) continue;
+      spent.set(field("category"), (spent.get(field("category")) ?? 0) + Number(field("amount")));
+    }
+    expect(spent.size).toBe(5);
+    expect(Math.max(...spent.values())).toBeLessThan(1000);
+    const lines = [...spent].map(([category, total]) => `${category}: ${total.toFixed(2)}`);
+    const [category, total] = [...spent][0];
+    return { answer: lines.join("\n"), wrong: lines.join("\n").replace(`${category}: ${total.toFixed(2)}`, `${category}: ${(total + 0.01).toFixed(2)}`) };
   },
 };
 
 describe("orchestration suite generator", () => {
-  it("fails a lint answer that also names a clean note, and a rollup without open checkboxes", () => {
+  it("fails a lint answer that also names a clean note, and a rollup without open checkboxes or with a wrong day count", () => {
     const lint = solvers["orch.vault-lint"]().answer;
     const specs = under(vaultFiles("orch.vault-lint"), "Pilot/Specs").map(([path]) => baseName(path));
     const clean = specs.filter((name) => !lint.includes(name));
@@ -133,6 +150,8 @@ describe("orchestration suite generator", () => {
     for (const name of clean) expect(failures("orch.vault-lint", `${lint}, ${name}`).length, name).toBeGreaterThan(0);
     const rollup = solvers["orch.summary-note"]().files?.["Pilot/Rollup.md"] ?? "";
     expect(failures("orch.summary-note", "Done.", { "Pilot/Rollup.md": rollup.replaceAll("- [ ]", "- [x]") }).length).toBeGreaterThan(0);
+    const oneDayOff = rollup.replace(/\((\d+) days\)/, (_, days: string) => `(${Number(days) + 1} days)`);
+    expect(failures("orch.summary-note", "Done.", { "Pilot/Rollup.md": oneDayOff }).length).toBeGreaterThan(0);
   });
 
   it("is the committed suite file, byte for byte", () => {

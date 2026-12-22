@@ -20,6 +20,10 @@ describe("builtinSkills", () => {
     }
   });
 
+  it("names run_script in the tools inventory, with the setting that turns it on", () => {
+    expect(SELF_KNOWLEDGE_SKILL.content).toMatch(/Settings > Agent > Experimental > Scripts[^\n]*run_script/);
+  });
+
   it("points at Settings > Advanced > Agent plugins, not the retired Resources and MCP tabs", () => {
     expect(INSTALL_PLUGIN_SKILL.content).toContain("Settings > Advanced > Agent plugins");
     expect(INSTALL_PLUGIN_SKILL.content).toContain("MCP tools section of Advanced");

@@ -37,6 +37,13 @@ describe("nested display helper", () => {
     expect(parsed.command).toEqual(["npm", "run", "verify"]);
   });
 
+  it("reads --hidden without a value", () => {
+    const parsed = parseArgs(["--hidden", "--", "npm", "test"]);
+    expect(parsed.hidden).toBe(true);
+    expect(parsed.command).toEqual(["npm", "test"]);
+    expect(parseArgs(["npm", "test"]).hidden).toBe(false);
+  });
+
   it("stops option parsing at the first command token", () => {
     const parsed = parseArgs(["npm", "run", "verify", "--", "e2e", "--screen", "1x1"]);
 

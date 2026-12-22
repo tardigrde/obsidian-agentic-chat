@@ -53,7 +53,7 @@ For UI work, show a throwaway HTML prototype of the change before building it.
    for each changed one.
 3. Name the witness and watch it fail.
 4. Implement the smallest change that makes it pass.
-5. Run what `plan` prints. On a desktop, wrap app runs in `npm run nested --`.
+5. Run what `plan` prints.
 6. Update the feature-map row: entry points, proof, status.
 7. Report: command, exit code, counts, the `run-result.json` path.
 

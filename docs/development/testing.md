@@ -73,8 +73,9 @@ and appends to `logs/history.jsonl` (not `plan`, not a dry-run `eval`).
 | eval case or baseline | `eval:ab --case <ids>`, then `eval --suite standard --runs 5 --write-baseline` |
 | release | `release` + `sabotage` + `eval --suite core` + a real-device mobile smoke (manual); `release.yml` fails while a `release-blocker` issue is open |
 
-No display? Run `check --no-app` and let CI run the app jobs. On a desktop, run
-headed lanes on a nested display: `npm run nested -- npm run verify -- app smoke`.
+No display? Run `check --no-app` and let CI run the app jobs. On
+Linux the app lanes run on a hidden display (install `xvfb`); to watch one, see
+[Real Obsidian runs](./verification.md#real-obsidian-runs).
 
 New test? See [add-a-test.md](./add-a-test.md).
 

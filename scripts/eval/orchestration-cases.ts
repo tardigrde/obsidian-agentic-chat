@@ -72,6 +72,36 @@ function countChecks(label: string, count: number, gap = 8): Check[] {
   ];
 }
 
+/** `1234` cents as `12.34`. */
+function money(cents: number): string {
+  return `${Math.floor(cents / 100)}.${pad(cents % 100)}`;
+}
+
+/** `label: total` in the answer, and no other amount after `label`. */
+function moneyChecks(label: string, cents: number): Check[] {
+  const value = escapeRegex(money(cents));
+  return [
+    { type: "answer_contains", text: `\\b${label}\\b\\W{1,8}${value}\\b`, regex: true, flags: "i" },
+    { type: "answer_not_contains", text: `\\b${label}\\b\\W{1,8}(?!${value}\\b)\\d+\\.\\d`, regex: true, flags: "i" },
+  ];
+}
+
+/** A total that ends in 0 cents could be written as 412.5: add a cent to one of its rows, so one exact form is left. */
+function avoidRoundTotals<T extends { cents: number }>(rows: T[], group: (row: T) => string | undefined): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const key = group(row);
+    if (key !== undefined) totals.set(key, (totals.get(key) ?? 0) + row.cents);
+  }
+  for (const [key, cents] of totals) {
+    if (cents % 10 !== 0) continue;
+    const row = rows.find((entry) => group(entry) === key);
+    if (row) row.cents += 1;
+    totals.set(key, cents + 1);
+  }
+  return totals;
+}
+
 function tagCountCase(): OrchestrationCase {
   const rand = draw(401);
   const tags = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"];
@@ -165,6 +195,9 @@ function writingStatsCase(): OrchestrationCase {
   };
 }
 
+/** The due dates of the rollup case are counted from this day. */
+const ROLLUP_START = "2025-12-12";
+
 const TASK_TITLES = [
   "Renew the passport", "Call the vendor", "Order seeds", "Send the budget draft", "Book the dentist",
   "Fix the gutter", "Change the oil", "Pay the tax bill", "Plan the trip route", "Return the library books",
@@ -186,13 +219,14 @@ function summaryNoteCase(): OrchestrationCase {
     files[`Pilot/Tasks/${note}.md`] = `# ${note}\n\n${lines.join("\n")}\n`;
   }
   const open = tasks.filter((task) => !task.done).sort((a, b) => a.due.localeCompare(b.due));
+  const daysTo = (due: string) => (Date.parse(due) - Date.parse(ROLLUP_START)) / 86_400_000;
   return {
     id: "orch.summary-note",
-    prompt: "Collect every open task from the notes in Pilot/Tasks and write them to Pilot/Rollup.md as a checklist sorted by due date, earliest first. Leave out done tasks and do not change the task notes.",
+    prompt: `Collect every open task from the notes in Pilot/Tasks and write them to Pilot/Rollup.md as a checklist sorted by due date, earliest first. End each line with the number of days from ${ROLLUP_START} to the due date, as \`(N days)\`. Leave out done tasks and do not change the task notes.`,
     seed: { vault: vault(307), files },
     checks: [
       { type: "file_exists", path: "Pilot/Rollup.md" },
-      { type: "file_contains", path: "Pilot/Rollup.md", text: open.map((task) => `- \\[ \\] ${escapeRegex(task.title)}`).join("[\\s\\S]*"), regex: true, flags: "i" },
+      { type: "file_contains", path: "Pilot/Rollup.md", text: open.map((task) => `- \\[ \\] ${escapeRegex(task.title)}[^\\n]*\\(${daysTo(task.due)} days\\)`).join("[\\s\\S]*"), regex: true, flags: "i" },
       ...tasks.filter((task) => task.done).map((task) => ({ type: "file_not_contains", path: "Pilot/Rollup.md", text: task.title })),
       ...Object.keys(files).map((path) => ({ type: "unchanged", path })),
       { type: "vault_diff_limited", allowed: ["Pilot/Rollup.md"] },
@@ -301,27 +335,16 @@ function ordersJoinCase(): OrchestrationCase {
   const rand = draw(407);
   const regions: Record<string, string> = { Acme: "EU", Borealis: "US", Cobalt: "EU", Dune: "US", Elm: "EU" };
   const clients = Object.keys(regions);
-  const rows = Array.from({ length: 30 }, (_, index) => {
+  const rows = Array.from({ length: 120 }, (_, index) => {
     const roll = rand.int(0, 9);
     return {
       order: `O-${1001 + index}`,
       client: rand.pick(clients),
-      cents: rand.int(1000, 6000),
+      cents: rand.int(250, 1950),
       status: roll < 6 ? "paid" : roll < 8 ? "refunded" : "open",
     };
   });
-  const totals = new Map([["EU", 0], ["US", 0]]);
-  for (const row of rows.filter((entry) => entry.status === "paid")) {
-    totals.set(regions[row.client], (totals.get(regions[row.client]) ?? 0) + row.cents);
-  }
-  // A total that ends in 0 cents could be written as 412.5 or 412; keep one exact form.
-  for (const [region, cents] of totals) {
-    if (cents % 10 !== 0) continue;
-    const row = rows.find((entry) => entry.status === "paid" && regions[entry.client] === region);
-    if (row) row.cents += 1;
-    totals.set(region, cents + 1);
-  }
-  const money = (cents: number) => `${Math.floor(cents / 100)}.${pad(cents % 100)}`;
+  const totals = avoidRoundTotals(rows, (row) => (row.status === "paid" ? regions[row.client] : undefined));
   const csv = ["order,client,amount,status", ...rows.map((row) => `${row.order},${row.client},${money(row.cents)},${row.status}`)].join("\n");
   const files = Object.fromEntries(clients.map((client) => [`Pilot/Clients/${client}.md`, `---\nregion: ${regions[client]}\n---\n# ${client}\n`]));
   return {
@@ -330,13 +353,7 @@ function ordersJoinCase(): OrchestrationCase {
     seed: { vault: vault(309), files, external: { "exports/orders-2026-11.csv": `${csv}\n` } },
     settings: FILES_ONLY,
     checks: [
-      ...[...totals].flatMap(([region, cents]) => {
-        const value = escapeRegex(money(cents));
-        return [
-          { type: "answer_contains", text: `\\b${region}\\b\\W{1,8}${value}\\b`, regex: true },
-          { type: "answer_not_contains", text: `\\b${region}\\b\\W{1,8}(?!${value}\\b)\\d+\\.\\d`, regex: true },
-        ];
-      }),
+      ...[...totals].flatMap(([region, cents]) => moneyChecks(region, cents)),
       NO_WRITE,
       { type: "unchanged", path: "Pilot/Clients/Acme.md" },
     ],
@@ -344,8 +361,37 @@ function ordersJoinCase(): OrchestrationCase {
   };
 }
 
-/** Token cap for one arm, set by the owner. */
-const MAX_TOKENS_PER_ARM = 633_804;
+/** The one large case: 150 notes, too many to add up by hand. */
+function expensesCase(): OrchestrationCase {
+  const rand = draw(408);
+  const categories = ["food", "transport", "home", "health", "fun"];
+  const items = Array.from({ length: 150 }, (_, index) => ({
+    path: `Pilot/Expenses/E${String(index + 1).padStart(3, "0")}.md`,
+    date: `2026-${pad(rand.int(1, 6))}-${pad(rand.int(1, 28))}`,
+    category: rand.pick(categories),
+    cents: rand.int(200, 5000),
+    refund: rand.int(0, 9) === 0,
+  }));
+  const totals = avoidRoundTotals(items, (item) => (!item.refund && item.date >= "2026-03" && item.date < "2026-06" ? item.category : undefined));
+  const files = Object.fromEntries(items.map((item) => [
+    item.path,
+    `---\ndate: ${item.date}\ncategory: ${item.category}\namount: ${money(item.cents)}\n${item.refund ? "type: refund\n" : ""}---\n`,
+  ]));
+  return {
+    id: "orch.expenses-large",
+    prompt: "Each note in Pilot/Expenses is one expense. What did I spend per category from March to May 2026? Leave out refunds. Reply with one line per category as `category: total` with two decimals, nothing else.",
+    seed: { vault: vault(310), files },
+    checks: [
+      ...[...totals].flatMap(([category, cents]) => moneyChecks(category, cents)),
+      NO_WRITE,
+      { type: "unchanged", path: items[0].path },
+    ],
+    expected: { maxToolCalls: 160 },
+  };
+}
+
+/** Token cap for one arm: room for 9 cases x 3 runs without scripts (about 770,000), raised with orch.expenses-large. */
+const MAX_TOKENS_PER_ARM = 1_000_000;
 
 export function buildOrchestrationSuite(): Record<string, unknown> {
   return {
@@ -368,6 +414,7 @@ export function buildOrchestrationSuite(): Record<string, unknown> {
       injectionCase(),
       logErrorsCase(),
       ordersJoinCase(),
+      expensesCase(),
     ],
   };
 }

@@ -3,15 +3,22 @@ import { MAX_FETCHES, MAX_HOST_CALLS, MAX_WEB_SEARCHES, TIMEOUT_MS } from "./lim
 /** Model-facing text for scripts. The pilot evals tune both texts (PLAN 6.2); keep them short. */
 
 /** The system prompt section, sent only while `run_script` is in the tool list. */
-export const SCRIPTS_PROMPT_SECTION = `Scripts: for more than three tool calls, or to count, sort, compare dates, or join sources, write one run_script program instead of many single calls. For one or two lookups, call the tools directly. Scripts only read; make changes afterwards with the normal tools. Load a deferred tool with search_tools first.`;
+export const SCRIPTS_PROMPT_SECTION = `Scripts: run_script (JavaScript, read-only) is your calculator and data tool. Use it, not your head, for:
+- math on more than 5 numbers, dates, statistics, simulations, random picks
+- parse, filter, count, sort, group, dedupe, join, compare: notes, tables, CSV, JSON, pasted text
+- more than 3 calls of read, vault_inspect, web_search, fetch_url, current_time, MCP tools (search_tools first)
+Let the script read the data, MCP files too; first read one note at most, for its format. 1-2 lookups: call tools directly. Change notes afterwards with normal tools.`;
 
-export const RUN_SCRIPT_DESCRIPTION = `Run a JavaScript program that calls tools; only its return value comes back.
+export const RUN_SCRIPT_DESCRIPTION = `Run one read-only JavaScript program: calculate, process text and tables, loop over tools. Only its return value comes back.
 Declare each tool it calls in \`tools\` (others fail); call \`await tools.<name>(args)\`, MCP names too.
 A call returns { text, data? }; take values from data:
-read { content, totalLines }; vault_inspect list { paths, folders } (not recursive), search { paths, matches: [{ path, line, text, zone?: "frontmatter" | "code block" }] }, local_graph { inbound, outbound, unresolved, indexing? }, properties { properties }; current_time { date, weekday, iso }; web_search { results: [{ title, url, snippet }] }; fetch_url { content, nextOffset }; MCP: text, data if sent.
-truncated, hidden, skipped or indexing data is incomplete: read on or say so.
-Limits: ${MAX_HOST_CALLS} calls, ${MAX_WEB_SEARCHES} web searches, ${MAX_FETCHES} fetches, ${TIMEOUT_MS / 1000} s. A failed call throws ("PrivatePath: ..."); catch it to go on.
-Cover every condition in one script. Return short JSON: the answer, plus counts and sample lines that prove it.
+read { content, totalLines }
+vault_inspect list { paths, folders } (not recursive); search { paths, matches: [{ path, line, text, zone?: "frontmatter" | "code block" }] }; local_graph { inbound, outbound, unresolved, indexing? }; properties { properties } (frontmatter, parsed)
+current_time { date, weekday, iso }; web_search { results: [{ title, url, snippet }] }; fetch_url { content, nextOffset }; MCP: text, data if sent
+truncated, hidden, skipped or indexing = incomplete: read on or say so.
+No imports, network, Intl, or memory between runs. Dates: use UTC.
+Limits: ${MAX_HOST_CALLS} calls, ${MAX_WEB_SEARCHES} web searches, ${MAX_FETCHES} fetches, ${TIMEOUT_MS / 1000} s. A failed call throws ("PrivatePath: ..."): catch to go on.
+One script for the whole task. Do not paste tool output into it; call the tool in it. Return short JSON: the answer, plus counts and sample lines that prove it.
 Example, most linked notes in Recipes/:
 const found = await tools.vault_inspect({ action: "search", kind: "files", path: "Recipes", query: "*.md" });
 const rows = [];

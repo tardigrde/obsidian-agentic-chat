@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcessByStdio } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
 import process from "node:process";
@@ -8,12 +8,20 @@ import ObsidianLauncher from "obsidian-launcher";
 import { driverPortCandidates, driverStartedOn, isPortFree } from "./e2e-ports";
 import { parseObsidianVersions } from "wdio-obsidian-service";
 import { e2eObsidianVersions } from "./lib/obsidian-version.mjs";
+import { displayEnv, needsHiddenDisplay, startXvfb } from "./lib/x-server.mjs";
 
 const cacheDir = path.resolve(".obsidian-cache");
 const wdioBin = path.resolve("node_modules/@wdio/cli/bin/wdio.js");
 const wdioConfig = process.env.WDIO_CONFIG?.trim() || "./config/wdio.conf.mts";
 const driverPorts = driverPortCandidates();
 type DriverProcess = ChildProcessByStdio<null, Readable, Readable>;
+/** Stopped on every exit, also on Ctrl-C or a timeout of the caller. */
+const children: ChildProcess[] = [];
+process.on("exit", () => {
+  for (const child of children) child.kill();
+});
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
 
 void main().catch((error: unknown) => {
   console.error(error instanceof Error ? error.message : String(error));
@@ -36,10 +44,23 @@ async function main(): Promise<void> {
   const [, installerVersion] = await launcher.resolveVersion(appVersion, installerVersionRequest);
   const chromedriverPath = await launcher.downloadChromedriver(installerVersion);
 
+  await useHiddenDisplay();
   const driver = await startChromedriver(chromedriverPath);
-  const wdioExitCode = await runWdio(driver.port);
-  driver.process.kill();
-  process.exit(wdioExitCode);
+  children.push(driver.process);
+  process.exit(await runWdio(driver.port));
+}
+
+/** Real Obsidian windows take the focus from the user, so a run gets its own invisible display. */
+async function useHiddenDisplay(): Promise<void> {
+  if (!needsHiddenDisplay(process.env, process.platform)) return;
+  try {
+    const { child, display } = await startXvfb();
+    children.push(child);
+    process.env = displayEnv(process.env, display);
+    console.warn(`[e2e] hidden display :${display}; AGENTIC_CHAT_E2E_HEADED=1 shows the window.`);
+  } catch (error) {
+    console.warn(`[e2e] no hidden display (${error instanceof Error ? error.message : String(error)}); install xvfb, or the windows take the focus.`);
+  }
 }
 
 function maybeReexecWithProxySupport(): void {
@@ -175,6 +196,7 @@ function runWdio(port: number): Promise<number> {
       },
       stdio: "inherit",
     });
+    children.push(child);
     child.on("exit", (code) => resolve(code ?? 1));
   });
 }
