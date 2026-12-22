@@ -189,7 +189,15 @@ export function healApiFormat(value: unknown): OpenAICompatibleApiFormat {
 }
 
 /** The chat model this plugin streams through: Chat Completions or Responses (#587). */
-export type AgentModel = Model<"openai-completions"> | Model<"openai-responses">;
+export type AgentModel = (Model<"openai-completions"> | Model<"openai-responses">) & ProfiledModel;
+
+/**
+ * The profile a built model belongs to. It travels with the model, so the one
+ * place that sends requests (stream-runtime) picks that profile's key (#673).
+ */
+export interface ProfiledModel {
+  profileId?: string;
+}
 
 /** Every provider id, in canonical order. */
 export const PROVIDERS: ProviderId[] = ["openrouter", "ollama", "openai-compatible"];
@@ -205,6 +213,8 @@ export function healProviderId(value: unknown, fallback: ProviderId = "openroute
 
 export interface ModelConfig {
   provider: ProviderId;
+  /** The profile this setup came from (#673); absent means the provider's starting profile. */
+  profileId?: string;
   /** OpenRouter model id, Ollama tag, or OpenAI-compatible model id. */
   modelId: string;
   privacy: PrivacySettings;
@@ -331,6 +341,24 @@ function catalogAnswer(info: CompactModelInfo): CapabilityAnswer {
  * disable value for `off`.
  */
 export function buildModel(config: ModelConfig, choice: ThinkingChoice = "default"): AgentModel {
+  const model: AgentModel = buildProviderModel(config, choice);
+  if (config.profileId && config.profileId !== config.provider) model.profileId = config.profileId;
+  return model;
+}
+
+/** The base URL a setup sends its requests to, with its URL credentials. */
+export function modelBaseUrl(config: ModelConfig): string {
+  if (config.provider === "openrouter") return OPENROUTER_BASE_URL;
+  if (config.provider === "ollama") {
+    return `${urlWithUserinfo(normalizeOllamaBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials)}/v1`;
+  }
+  return urlWithUserinfo(
+    normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat),
+    config.openaiCompatibleBaseUrlCredentials,
+  );
+}
+
+function buildProviderModel(config: ModelConfig, choice: ThinkingChoice): AgentModel {
   const capabilities = modelCapabilities(config);
   const support = thinkingSupport(config.provider, capabilities);
   const shared = {
@@ -356,13 +384,7 @@ export function buildModel(config: ModelConfig, choice: ThinkingChoice = "defaul
     model.compat = { openRouterRouting: buildOpenRouterRouting(config.privacy) };
     return model;
   }
-  const baseUrl =
-    config.provider === "ollama"
-      ? `${urlWithUserinfo(normalizeOllamaBaseUrl(config.ollamaBaseUrl, DEFAULT_OLLAMA_BASE_URL), config.ollamaBaseUrlCredentials)}/v1`
-      : urlWithUserinfo(
-          normalizeOpenAICompatibleApiBaseUrl(config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat),
-          config.openaiCompatibleBaseUrlCredentials,
-        );
+  const baseUrl = modelBaseUrl(config);
   // A gateway's unknown context (0) turns compaction off; an unknown output
   // cap (0) sends no limit, so the gateway keeps its own default. Ollama
   // keeps its old guesses on both.

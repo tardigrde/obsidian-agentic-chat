@@ -44,6 +44,11 @@ export function mcpSecretId(serverId: string, kind: string): string {
   return normalizeSecretId(`agentic-chat-mcp-${serverId}-${kind}`);
 }
 
+/** The secret of one model profile. Derived, never stored: data.json cannot point a profile at another secret. */
+export function profileSecretId(profileId: string, kind: "api-key" | "base-url-credentials"): string {
+  return normalizeSecretId(`agentic-chat-profile-${profileId}-${kind}`);
+}
+
 type McpSecretSlot = {
   /** `server` is the MCP record itself; `oauth` is its `oauth` member. */
   readonly scope: "server" | "oauth";

@@ -17,6 +17,7 @@ import {
   NO_API_KEY_PLACEHOLDER,
   type AgenticChatSettings,
 } from "../settings-schema";
+import { apiKeyForModel } from "../profile-settings";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
 import { markRejectedField, rejectedFields, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
@@ -35,6 +36,8 @@ import { classifyStreamTimeout, createAttemptTimer, hasUsableContent, StreamTime
 
 const HTTP_REFERER = "https://github.com/tardigrde/obsidian-agentic-chat";
 const X_TITLE = "Obsidian Agentic Chat";
+const NO_PROFILE_KEY_MESSAGE =
+  "Nothing was sent: the model profile of this request was deleted, changed to another server, or has no API key. Check Settings → Models, or pick a profile with /model.";
 
 const CONTENT_EVENT_TYPES = new Set([
   "text_start",
@@ -239,8 +242,17 @@ export class AgentStreamRuntime {
     const report = reportRetries ? this.onRetryStatus : undefined;
     return (model, context, options) => {
       const settings = this.getSettings();
+      // Parent, subagents, and compaction all send through here: the key comes
+      // from the profile the model was built from (#673).
+      const apiKey = options?.apiKey ?? apiKeyForModel(settings, model);
+      if (!apiKey) {
+        const refused = createAssistantMessageEventStream();
+        this.pushStreamError(refused, model, "error", NO_PROFILE_KEY_MESSAGE);
+        return refused;
+      }
       const streamOptions: SimpleStreamOptions = {
         ...options,
+        apiKey,
         temperature: resolveTemperature(DEFAULT_TEMPERATURE, evalTemperatureOverride()),
         ...(DEFAULT_MAX_TOKENS > 0 ? { maxTokens: DEFAULT_MAX_TOKENS } : {}),
         timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
@@ -249,7 +261,7 @@ export class AgentStreamRuntime {
           "HTTP-Referer": HTTP_REFERER,
           "X-Title": X_TITLE,
           ...(options?.headers),
-          ...(options?.apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),
+          ...(apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),
         },
       };
       const onPayload = options?.onPayload;

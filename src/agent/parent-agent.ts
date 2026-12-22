@@ -24,7 +24,6 @@ export interface ParentAgentOptions {
   thinkingLevel: ThinkingLevel;
   tools: AgentTool[];
   messages: AgentMessage[];
-  getApiKey: (provider: string) => Promise<string | undefined> | string | undefined;
   beforeToolCall: BeforeToolCall;
   afterToolCall: AfterToolCall;
   finishTurn?: FinishTurn;
@@ -52,7 +51,6 @@ export function createParentAgent(options: ParentAgentOptions): ParentAgentHandl
       tools: options.tools,
       messages: options.messages,
     },
-    getApiKey: options.getApiKey,
     beforeToolCall: options.beforeToolCall,
     afterToolCall: options.afterToolCall,
     finishTurn: options.finishTurn,

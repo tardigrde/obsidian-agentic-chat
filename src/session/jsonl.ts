@@ -85,6 +85,8 @@ export interface ModelChangeSessionEntry {
   timestamp: string;
   provider: string;
   modelId: string;
+  /** The model profile (#673), when it is not the starting profile of `provider`. */
+  profile?: string;
 }
 
 export interface ThinkingLevelChangeSessionEntry {
@@ -250,7 +252,7 @@ export type SessionEntry =
 
 export interface SessionContext {
   messages: AgentMessage[];
-  model: { provider: string; modelId: string } | null;
+  model: { provider: string; modelId: string; profile?: string } | null;
   thinkingLevel: ThinkingChoice;
   /** Usage a rewind to zero kept on the session header (SON-2). */
   carriedUsage?: import("@earendil-works/pi-ai").Usage;
@@ -414,7 +416,7 @@ export function buildSessionContext(entries: SessionEntry[], leafId?: string | n
     if (entry.type === "message" && entry.message.role === "assistant") {
       assistantModel = { provider: entry.message.provider, modelId: entry.message.model };
     }
-    if (entry.type === "model_change") modelChange = { provider: entry.provider, modelId: entry.modelId };
+    if (entry.type === "model_change") modelChange = { provider: entry.provider, modelId: entry.modelId, ...(entry.profile ? { profile: entry.profile } : {}) };
     if (entry.type === "thinking_level_change") thinkingLevel = entry.thinkingLevel;
   }
   const messages: AgentMessage[] = [];

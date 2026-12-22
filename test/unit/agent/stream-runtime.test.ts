@@ -56,6 +56,7 @@ type CapturedCall = {
 function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSettings {
   return {
     ...DEFAULT_SETTINGS,
+    openrouterApiKey: "test-key",
     ...overrides,
   };
 }

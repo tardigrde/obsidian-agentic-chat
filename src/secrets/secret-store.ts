@@ -13,7 +13,9 @@ import {
   legacySecretId,
   mcpSecretId,
   normalizeSecretId,
+  profileSecretId,
 } from "./secret-ids";
+import { isModelProfile, type ModelProfile, type StartingProfileEntry } from "../profiles";
 import { splitUrlUserinfo } from "../utils/url";
 import type { ObservabilitySettings } from "../observability/settings";
 import { type SecretSlot, restorePreservedSettingValues, secretSlotsFrom } from "../settings-engine";
@@ -141,12 +143,29 @@ export type PersistedSettings = WithoutPlaintext<
   mcp: WithoutPlaintext<McpSettings, "proxyCredentials">;
   // Optional: pre-S7 data.json predates client-owned plugin server state.
   plugins: Omit<PluginSettings, "mcpState"> & { mcpState?: Record<string, PersistedMcpServerState> };
+  // Optional: a data.json from before 1.7 has no profiles.
+  profiles?: Record<string, WithoutPlaintext<ModelProfile, "apiKey" | "baseUrlCredentials"> | StartingProfileEntry>;
 };
 
 export function hydrateSettingsSecrets(settings: AgenticChatSettings, store: SecretStore): void {
   ensureSecretRefs(settings);
   for (const slot of SETTINGS_SECRET_SLOTS) hydrateSettingsSecretSlot(settings, slot, store);
   for (const [id, state] of Object.entries(settings.plugins.mcpState ?? {})) hydrateMcpRecordSecrets(id, state, store);
+  for (const [id, profile] of Object.entries(settings.profiles)) {
+    if (!isModelProfile(id, profile)) continue;
+    for (const slot of PROFILE_SECRET_SLOTS) hydrateSecretSlot(profile, slot.key, profileSecretId(id, slot.kind), store);
+  }
+}
+
+/** The secrets of a model profile; their ids derive from the profile id. */
+const PROFILE_SECRET_SLOTS = [
+  { key: "apiKey", kind: "api-key" },
+  { key: "baseUrlCredentials", kind: "base-url-credentials" },
+] as const;
+
+/** Forget the secrets of a deleted profile. */
+export function clearProfileSecrets(profileId: string, store: SecretStore): void {
+  for (const slot of PROFILE_SECRET_SLOTS) store.deleteSecret(profileSecretId(profileId, slot.kind));
 }
 
 export function settingsForStorage(settings: AgenticChatSettings, store: SecretStore): PersistedSettings {
@@ -161,6 +180,11 @@ export function settingsForStorage(settings: AgenticChatSettings, store: SecretS
   for (const [id, state] of Object.entries(settings.plugins.mcpState ?? {})) {
     const storedState = stored.plugins.mcpState?.[id];
     if (storedState) storeMcpRecordSecrets(id, state, storedState, store);
+  }
+  for (const [id, profile] of Object.entries(settings.profiles)) {
+    if (!isModelProfile(id, profile)) continue;
+    const output = stored.profiles[id] as unknown as Record<string, unknown>;
+    for (const slot of PROFILE_SECRET_SLOTS) storeSecretSlot(profile, output, slot.key, profileSecretId(id, slot.kind), store);
   }
   return stored;
 }
@@ -199,6 +223,12 @@ function takeUrlCredentials(settings: AgenticChatSettings): void {
     writePath(settings, field.url, url);
     if (userinfo) writePath(settings, field.credentials, userinfo);
     if (!url.trim()) writePath(settings, field.credentials, "");
+  }
+  for (const [id, profile] of Object.entries(settings.profiles)) {
+    if (!isModelProfile(id, profile)) continue;
+    const { url, userinfo } = splitUrlUserinfo(profile.baseUrl.trim());
+    profile.baseUrl = url;
+    if (userinfo) profile.baseUrlCredentials = userinfo;
   }
 }
 

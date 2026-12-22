@@ -44,12 +44,13 @@ describe("per-chat model edge cases (#782 review)", () => {
     expect(getStoredModelSelection([header, change("c", null, "picked/model"), { ...reply, parentId: "c" } as SessionEntry], "m1").model?.modelId).toBe("picked/model");
   });
 
-  it("shows no fallback when the stored model is the default itself", () => {
+  it("a chat on the default profile without a key is not lost: the send asks for the key", () => {
     const settings = { ...DEFAULT_SETTINGS, provider: "openrouter" as const, openrouterApiKey: "", openrouterModel: "default/model" };
     const resolved = resolveChatModel(settings, { model: { provider: "openrouter", modelId: "default/model" } });
-    expect(resolved).toEqual({ provider: "openrouter", modelId: "default/model", thinkingLevel: settings.thinkingLevel });
+    expect(resolved).toEqual({ profileId: "openrouter", provider: "openrouter", modelId: "default/model", thinkingLevel: settings.thinkingLevel });
     const other = resolveChatModel(settings, { model: { provider: "openrouter", modelId: "other/model" } });
-    expect(other.fallback).toEqual({ provider: "openrouter", modelId: "other/model" });
+    expect(other.modelId).toBe("other/model");
+    expect(other.lost).toBeUndefined();
   });
 
   it("a rewrite does not invent an effort for a session that never stored one", async () => {

@@ -1,0 +1,199 @@
+import { afterEach, describe, expect, it } from "vitest";
+import * as obsidianMock from "obsidian";
+import { configureCapabilityProbe, refreshCapabilities, resetCapabilityStoreForTests } from "../../../src/llm/capability-store";
+import { apiKeyForGateway } from "../../../src/profile-settings";
+import type { ModelProfile } from "../../../src/profiles";
+import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/settings-schema";
+import { parseSessionEntries } from "../../../src/session/jsonl";
+import { createObsidianFetcher } from "../../../src/tools/web-fetch";
+import { makeGatewayService, waitFor } from "../../support/agent-service-harness";
+import { FakeGateway, installGateway, onlyWhen, text, tool, type RequestUrlHook } from "../../support/fake-gateway";
+
+/**
+ * Model profiles at the wire (#673): two gateways, two keys. Every request of a
+ * chat (its turns, its subagents, its compaction) goes to that chat's gateway
+ * with that gateway's key, and never with the other one.
+ */
+
+const HOME = { url: "https://home.example.com", key: "home-key" };
+const WORK = { url: "https://work.example.com", key: "work-key" };
+
+function profile(overrides: Partial<ModelProfile> = {}): ModelProfile {
+  return {
+    name: "Work",
+    provider: "openai-compatible",
+    baseUrl: `${WORK.url}/v1`,
+    baseUrlCredentials: "",
+    apiFormat: "chat-completions",
+    apiKey: WORK.key,
+    model: "work-model",
+    contextWindow: 128_000,
+    thinkingLevel: "default",
+    ...overrides,
+  };
+}
+
+function twoGateways(overrides: Partial<AgenticChatSettings> = {}): Partial<AgenticChatSettings> {
+  return {
+    openaiCompatibleBaseUrl: `${HOME.url}/v1`,
+    openaiCompatibleApiKey: HOME.key,
+    openaiCompatibleModel: "home-model",
+    openaiCompatibleContextWindow: 128_000,
+    profiles: { work: profile() },
+    ...overrides,
+  };
+}
+
+const sent = (gateway: FakeGateway) =>
+  gateway.chatRequests.map((request) => {
+    const authorization = Object.entries(request.headers).find(([name]) => name.toLowerCase() === "authorization")?.[1];
+    return `${new URL(request.url).host} ${authorization} ${String(request.body?.model)}`;
+  });
+const home = (model = "home-model") => `home.example.com Bearer ${HOME.key} ${model}`;
+const work = (model = "work-model") => `work.example.com Bearer ${WORK.key} ${model}`;
+
+const isChild = (body: Record<string, unknown> | undefined): boolean => JSON.stringify(body?.messages ?? "").includes("CHILD TASK") && !JSON.stringify(body?.messages ?? "").includes("PARENT");
+const undo: Array<() => void> = [];
+
+afterEach(() => {
+  for (const step of undo.splice(0)) step();
+  resetCapabilityStoreForTests();
+});
+
+describe("a key goes only to its own profile's server (#673)", () => {
+  it("a chat's turns follow its profile; a switch changes server, key and model together", async () => {
+    const { service, gateway, settings } = await makeGatewayService({ turns: [text("a"), text("b"), text("c")], settings: twoGateways() });
+    await service.sendPrompt("one");
+    await service.setActiveModel("work", "work-model");
+    await service.sendPrompt("two");
+    await service.setActiveModel("openai-compatible", "home-model");
+    await service.sendPrompt("three");
+    expect(sent(gateway)).toEqual([home(), work(), home()]);
+    // The switch is the chat's, not a settings change.
+    expect(settings.provider).toBe("openai-compatible");
+    expect(settings.defaultProfile).toBe("");
+  });
+
+  it("compaction uses the chat's profile", async () => {
+    const { service, gateway } = await makeGatewayService({ turns: [text("a"), text("b"), text("short")], settings: twoGateways() });
+    await service.setActiveModel("work", "work-model");
+    await service.sendPrompt("first request ".repeat(100));
+    await service.sendPrompt("second request ".repeat(100));
+    expect((await service.compactNow()).compacted).toBe(true);
+    expect(sent(gateway)).toEqual([work(), work(), work()]);
+  });
+
+  it("a subagent uses the chat's profile", async () => {
+    const { service, gateway } = await makeGatewayService({
+      turns: [tool("subagent", { agent: "explorer", task: "CHILD TASK" }), onlyWhen(isChild, text("child report")), text("ok"), text("done")],
+      settings: twoGateways(),
+    });
+    await service.setActiveModel("work", "work-model");
+    await service.sendPrompt("PARENT: delegate");
+    await waitFor(() => gateway.chatRequests.some((request) => isChild(request.body)) && !service.hasRunningSubagents(), "the child");
+    expect(new Set(sent(gateway))).toEqual(new Set([work()]));
+  });
+
+  it("a subagent started on another saved profile uses that profile's server and key; the parent stays", async () => {
+    const { service, gateway } = await makeGatewayService({
+      turns: [tool("subagent", { agent: "explorer", task: "CHILD TASK", profile: "work" }), onlyWhen(isChild, text("child report")), text("ok"), text("done")],
+      settings: twoGateways(),
+    });
+    await service.sendPrompt("PARENT: delegate to my work profile");
+    await waitFor(() => gateway.chatRequests.some((request) => isChild(request.body)) && !service.hasRunningSubagents(), "the child");
+    const byRole = gateway.chatRequests.map((request, index) => ({ child: isChild(request.body), line: sent(gateway)[index] }));
+    expect(new Set(byRole.filter((row) => row.child).map((row) => row.line))).toEqual(new Set([work()]));
+    expect(new Set(byRole.filter((row) => !row.child).map((row) => row.line))).toEqual(new Set([home()]));
+  });
+
+  it("an unknown profile name starts nothing and tells the model which profiles exist", async () => {
+    const { service, gateway } = await makeGatewayService({
+      turns: [tool("subagent", { agent: "explorer", task: "CHILD TASK", profile: "nope" }), text("sorry")],
+      settings: twoGateways(),
+    });
+    await service.sendPrompt("PARENT: delegate");
+    const answer = JSON.stringify(gateway.chatRequests[1]?.body?.messages);
+    expect(answer).toContain("OpenAI-compatible");
+    expect(answer).toContain("Work");
+    expect(answer).not.toContain(WORK.key);
+    expect(gateway.chatRequests).toHaveLength(2);
+  });
+
+  it("a background question to a gateway carries only that gateway's key", async () => {
+    const gateway = new FakeGateway([], { models: [{ id: "home-model" }, { id: "work-model" }] });
+    undo.push(installGateway(gateway, obsidianMock as unknown as RequestUrlHook));
+    const settings = { ...DEFAULT_SETTINGS, ...twoGateways() };
+    configureCapabilityProbe({ fetcher: () => createObsidianFetcher(), apiKey: (provider, baseUrl) => apiKeyForGateway(settings, provider, baseUrl) });
+    await refreshCapabilities("openai-compatible", `${HOME.url}/v1`, "home-model");
+    await refreshCapabilities("openai-compatible", `${WORK.url}/v1`, "work-model");
+    await refreshCapabilities("openai-compatible", "https://stranger.example.com/v1", "x");
+    const keys = new Map<string, Set<string | undefined>>();
+    for (const request of gateway.requests) {
+      const host = new URL(request.url).host;
+      const key = Object.entries(request.headers).find(([name]) => name.toLowerCase() === "authorization")?.[1];
+      keys.set(host, (keys.get(host) ?? new Set()).add(key));
+    }
+    expect(keys.get("home.example.com")).toEqual(new Set([`Bearer ${HOME.key}`]));
+    expect(keys.get("work.example.com")).toEqual(new Set([`Bearer ${WORK.key}`]));
+    expect(keys.get("stranger.example.com")).toEqual(new Set([undefined]));
+  });
+});
+
+describe("a chat that lost its profile (#673)", () => {
+  it("sends nothing after the profile is deleted, and works again on the picked one", async () => {
+    const { service, gateway, settings } = await makeGatewayService({ turns: [text("a"), text("b")], settings: twoGateways() });
+    await service.setActiveModel("work", "work-model");
+    await service.sendPrompt("one");
+    delete settings.profiles.work;
+
+    await service.sendPrompt("must stay here");
+    expect(sent(gateway)).toEqual([work()]);
+    expect(service.promptBlockReason()).toContain("no longer exists");
+    expect((await service.compactNow()).compacted).toBe(false);
+    expect(gateway.chatRequests).toHaveLength(1);
+
+    await service.setActiveModel("openai-compatible", "home-model");
+    await service.sendPrompt("two");
+    expect(sent(gateway)).toEqual([work(), home()]);
+  });
+
+  it("a profile deleted or moved during a turn gets no key for the next request of that turn", async () => {
+    for (const change of ["delete", "move"] as const) {
+      const { service, gateway, settings } = await makeGatewayService({
+        turns: [tool("ls", { path: "" }), text("must not be asked")],
+        settings: twoGateways(),
+      });
+      await service.setActiveModel("work", "work-model");
+      service.onEvent((event) => {
+        if (event.type !== "tool_execution_start") return;
+        if (change === "delete") delete settings.profiles.work;
+        else (settings.profiles.work as ModelProfile).baseUrl = "https://elsewhere.example.com/v1";
+      });
+      await service.sendPrompt("list my notes");
+      expect(sent(gateway), change).toEqual([work()]);
+    }
+  });
+});
+
+describe("what a chat stores (#673)", () => {
+  it("names a custom profile in the session, survives a reload and a rewrite, and leaves starting profiles as before", async () => {
+    const { service, adapter, settings, sessionManager } = await makeGatewayService({ turns: [text("a")], settings: twoGateways({ defaultProfile: "work" }) });
+    await service.initialize();
+    const path = service.getSessionInfo()?.path as string;
+    const changes = () =>
+      parseSessionEntries(adapter.files.get(path) ?? "").flatMap((entry) =>
+        entry.type === "model_change" ? [{ provider: entry.provider, modelId: entry.modelId, profile: entry.profile }] : [],
+      );
+    // A new chat starts on the default profile.
+    expect(changes()).toEqual([{ provider: "openai-compatible", modelId: "work-model", profile: "work" }]);
+    await service.sendPrompt("hello");
+    await sessionManager.rewriteMessages(service.getMessages());
+    expect(changes().at(-1)).toEqual({ provider: "openai-compatible", modelId: "work-model", profile: "work" });
+
+    // Changing the default moves new chats only.
+    settings.defaultProfile = "";
+    expect(service.getActiveProfileId()).toBe("work");
+    await service.setActiveModel("openai-compatible", "home-model");
+    expect(changes().at(-1)).toEqual({ provider: "openai-compatible", modelId: "home-model", profile: undefined });
+  });
+});

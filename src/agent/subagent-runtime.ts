@@ -3,11 +3,11 @@ import type { App } from "obsidian";
 import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Usage } from "@earendil-works/pi-ai";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
-import { activeModelConfig, apiKeyForProvider, DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
+import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
 import { resolveTurnModel } from "../llm/models";
-import type { ActiveChatModelContext } from "./chat-model";
-import { resolveChildModel, type ChildModelRequest, type ResolvedChildModel } from "./child-model";
+import { defaultChatModelContext, type ActiveChatModelContext } from "./chat-model";
+import { profileChildContext, resolveChildModel, type ChildModelRequest, type ResolvedChildModel } from "./child-model";
 import { DO_NOT_FOLLOW_UNTRUSTED_RULE, PRIVATE_PATHS_RULE, UNTRUSTED_TOOL_OUTPUT_RULE } from "./safety-rules";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
 import { createVaultTools } from "../tools/vault-tools";
@@ -158,7 +158,6 @@ export class AgentSubagentRuntime {
         tools,
         messages: [],
       },
-      getApiKey: (provider) => apiKeyForProvider(this.getSettings(), provider),
       beforeToolCall: (context, signal) =>
         this.toolCalls.beforeToolCall(namespaceBeforeToolCall(context, childNamespace), signal),
       afterToolCall: (context) => this.toolCalls.afterToolCall(namespaceAfterToolCall(context, childNamespace)),
@@ -188,19 +187,14 @@ export class AgentSubagentRuntime {
   }
 
   private activeModelContext(): ActiveChatModelContext {
-    const settings = this.getSettings();
-    return (
-      this.getActiveModel?.() ?? {
-        provider: settings.provider,
-        modelConfig: activeModelConfig(settings),
-        thinkingLevel: settings.thinkingLevel,
-      }
-    );
+    return this.getActiveModel?.() ?? defaultChatModelContext(this.getSettings());
   }
 
-  /** Resolve and validate a `subagent` start's per-call model and effort (S6). */
+  /** Resolve and validate a `subagent` start's per-call profile, model and effort (S6, #673). */
   private resolveChildModel(request: ChildModelRequest = {}): ResolvedChildModel {
-    return resolveChildModel(this.activeModelContext(), request);
+    const active = this.activeModelContext();
+    const profile = request.profile?.trim();
+    return resolveChildModel(profile ? profileChildContext(this.getSettings(), active, profile) : active, request);
   }
 
   /** The parent turn's model (the running turn's, else the chat's), or a start's resolved selection. */

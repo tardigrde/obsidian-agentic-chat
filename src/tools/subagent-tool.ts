@@ -203,7 +203,7 @@ export interface SubagentToolDeps {
   getSubagents: () => Subagent[];
   /** Build a ready-to-run child Agent for a role (tools/model/stream wired by the caller). */
   createChildAgent: (subagent: Subagent, selection?: ResolvedChildModel) => Agent;
-  /** Resolve and validate a start's optional model/effort against the chat's own provider (S6). */
+  /** Resolve and validate a start's optional profile/model/effort (S6, #673). */
   resolveChildModel?: (request: ChildModelRequest) => ResolvedChildModel;
   /**
    * Report a child's token usage for session cost accounting, once per child
@@ -250,7 +250,7 @@ export interface SubagentBackgroundHooks {
   recordLateReport?: (report: SubagentReport, sessionPath: string) => void;
 }
 
-type SubagentParams = { agent?: string; task?: string; action?: string; id?: string; model?: string; effort?: string };
+type SubagentParams = { agent?: string; task?: string; action?: string; id?: string; profile?: string; model?: string; effort?: string };
 
 const SubagentParameters = Type.Object({
   action: Type.Optional(
@@ -261,6 +261,7 @@ const SubagentParameters = Type.Object({
   agent: Type.Optional(Type.String({ description: "role (start)" })),
   task: Type.Optional(Type.String({ description: "task (start/continue)" })),
   id: Type.Optional(Type.String({ description: "child id (continue/stop)" })),
+  profile: Type.Optional(Type.String({ description: "saved provider profile name; start only" })),
   model: Type.Optional(Type.String({ description: "start only" })),
   effort: Type.Optional(Type.String({ description: "start only" })),
 });
@@ -319,10 +320,10 @@ export function createSubagentTool(
     if (continuing) {
       selection = resolveContinuedChildModel(deps.resolveChildModel, params);
     } else {
-      if (!deps.resolveChildModel && (params.model?.trim() || params.effort?.trim())) {
-        throw new Error("subagent: model and effort are not available for this dispatch.");
+      if (!deps.resolveChildModel && (params.profile?.trim() || params.model?.trim() || params.effort?.trim())) {
+        throw new Error("subagent: profile, model and effort are not available for this dispatch.");
       }
-      selection = deps.resolveChildModel?.({ model: params.model, effort: params.effort });
+      selection = deps.resolveChildModel?.({ profile: params.profile, model: params.model, effort: params.effort });
     }
     const capReason = deps.spendCapReason?.();
     if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);
@@ -341,7 +342,7 @@ export function createSubagentTool(
     description:
       "Start a background subagent; returns a child id. Its report arrives as <subagent_report>: do not wait or poll. " +
       `One subagent {agent, task}; up to ${limit()} run at once. ` +
-      "Keep the default model/effort; set only when the user asks. " +
+      "Keep the default profile/model/effort; set only when the user asks. " +
       'Follow up: {action: "continue", id, task}; stop/status.',
     parameters: SubagentParameters,
     precheck: (args) => {

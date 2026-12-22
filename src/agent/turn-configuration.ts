@@ -6,7 +6,7 @@ import { pricingCatalogVersion } from "../llm/pricing-cache";
 import { agentThinkingLevel, buildModel, modelCapabilities, thinkingChoiceLabel, thinkingChoices, type AgentModel, type ModelConfig } from "../llm/models";
 import type { ModelCapabilities } from "../llm/capabilities";
 import type { StoredModelSelection } from "../session/stored-model";
-import { chatModelConfig, resolveChatModel, type ResolvedChatModel } from "./chat-model";
+import { chatModelConfig, resolveChatModel, type LostProfile, type ResolvedChatModel } from "./chat-model";
 import { resolveThinkingLevelForTurn } from "./turn-control";
 
 export interface AgentTurnConfigurationOptions {
@@ -44,6 +44,14 @@ export class AgentTurnConfiguration {
     return this.getActiveModelSelection().provider;
   }
 
+  getActiveProfileId(): string {
+    return this.getActiveModelSelection().profileId;
+  }
+
+  getLostProfile(): LostProfile | undefined {
+    return this.getActiveModelSelection().lost;
+  }
+
   getActiveModelId(): string {
     return this.getActiveModelSelection().modelId;
   }
@@ -75,7 +83,7 @@ export class AgentTurnConfiguration {
    */
   getActiveThinkingLevels(): ThinkingChoice[] {
     const config = this.modelConfigForTurn(this.getSettings());
-    const key = JSON.stringify([config.provider, config.modelId, config.ollamaBaseUrl, config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat]);
+    const key = JSON.stringify([config.profileId, config.provider, config.modelId, config.ollamaBaseUrl, config.openaiCompatibleBaseUrl, config.openaiCompatibleApiFormat]);
     // Both sources change what the model offers: the gateway probe and the model catalog.
     const generation = capabilitiesGeneration();
     const catalog = pricingCatalogVersion();
@@ -89,7 +97,7 @@ export class AgentTurnConfiguration {
 
   modelConfigForTurn(settings: AgenticChatSettings = this.getSettings()): ModelConfig {
     const selection = resolveChatModel(settings, this.getStoredModel?.());
-    return chatModelConfig(settings, selection.provider, selection.modelId);
+    return chatModelConfig(settings, selection.profileId, selection.modelId);
   }
 
   buildModelForTurn(settings: AgenticChatSettings = this.getSettings()): AgentModel {

@@ -81,6 +81,15 @@ function fallbackSessionFile(id: string): string {
   return [header, modelChange, thinking].map((entry) => JSON.stringify(entry)).join("\n") + "\n";
 }
 
+function lostGatewaySettings(): AgenticChatSettings {
+  return settingsFor({
+    provider: "openrouter",
+    openrouterModel: "fallback/model",
+    openaiCompatibleBaseUrl: "https://gateway.example.com/v1",
+    openaiCompatibleApiKey: "",
+  });
+}
+
 afterEach(() => {
   clearPricingCacheForTests();
   (Notice as unknown as { instances: unknown[] }).instances.length = 0;
@@ -257,74 +266,47 @@ describe("per-chat model selection", () => {
     await service.dispose();
   });
 
-  it("falls back to the default and shows a notice when the stored provider is not set up", async () => {
+  it("#673: a chat whose profile has no key sends nothing, keeps its profile, and says what to do", async () => {
     seedOpenRouterWindow("fallback/model");
     const adapter = new MemoryAdapter();
-    const header = { type: "session", version: 1, id: "s1", timestamp: "2026-01-01T00:00:00.000Z", cwd: "vault:test" };
-    const modelChange = {
-      type: "model_change",
-      id: "c1",
-      parentId: null,
-      timestamp: "2026-01-01T00:00:01.000Z",
-      provider: "openai-compatible",
-      modelId: "stored/model",
-    };
-    const thinking = {
-      type: "thinking_level_change",
-      id: "c2",
-      parentId: "c1",
-      timestamp: "2026-01-01T00:00:02.000Z",
-      thinkingLevel: "low",
-    };
-    adapter.files.set(
-      "sessions/fallback.jsonl",
-      [header, modelChange, thinking].map((entry) => JSON.stringify(entry)).join("\n") + "\n",
-    );
-    const settings = settingsFor({
-      provider: "openrouter",
-      openrouterModel: "fallback/model",
-      openaiCompatibleBaseUrl: "https://gateway.example.com/v1",
-      openaiCompatibleApiKey: "",
-    });
-    ;(Notice as unknown as { instances: unknown[] }).instances.length = 0;
-    const service = serviceLoading(settings, adapter, controlledStreamFn([]).streamFn);
-    await service.loadSession("sessions/fallback.jsonl");
+    adapter.seed("sessions/lost.jsonl", fallbackSessionFile("s1"));
+    const stream = controlledStreamFn(["must not run"]);
+    const service = serviceLoading(lostGatewaySettings(), adapter, stream.streamFn);
+    await service.loadSession("sessions/lost.jsonl");
 
-    expect(service.getActiveProvider()).toBe("openrouter");
-    expect(service.getActiveModelId()).toBe("fallback/model");
-    expect(service.getActiveThinkingLevel()).toBe("low");
-    const messages = (Notice as unknown as { instances: Array<{ message: string }> }).instances.map((notice) => notice.message);
-    expect(messages.some((message) => message.includes("stored/model") && /default/i.test(message) && /not set up|API key/i.test(message))).toBe(true);
-    // The fallback is runtime-only: the stored model stays in the session.
-    expect(storedModelChanges(adapter, "sessions/fallback.jsonl").map((entry) => entry.modelId)).toEqual(["stored/model"]);
+    // The chat does not move to the default provider by itself.
+    expect(service.getActiveProvider()).toBe("openai-compatible");
+    expect(service.getActiveModelId()).toBe("stored/model");
+    await service.sendPrompt("secret local text");
+    expect(stream.runs).toHaveLength(0);
+    expect(service.getMessages()).toHaveLength(0);
+    expect(service.promptBlockReason()).toMatch(/OpenAI-compatible.*no API key.*\/model/);
+
+    // Picking a profile unblocks it, for this chat only.
+    await service.setActiveModel("openrouter", "fallback/model");
+    expect(service.promptBlockReason()).toBeUndefined();
+    expect(storedModelChanges(adapter, "sessions/lost.jsonl").map((entry) => entry.modelId)).toEqual(["stored/model", "fallback/model"]);
     await service.dispose();
   });
 
-  it("notices a fallback once per chat, not once per tab", async () => {
+  it("notices a lost profile once per chat, not once per tab", async () => {
     seedOpenRouterWindow("fallback/model");
     const adapter = new MemoryAdapter();
     adapter.seed("sessions/fallback-one.jsonl", fallbackSessionFile("s1"));
     adapter.seed("sessions/fallback-two.jsonl", fallbackSessionFile("s2"));
-    const settings = settingsFor({
-      provider: "openrouter",
-      openrouterModel: "fallback/model",
-      openaiCompatibleBaseUrl: "https://gateway.example.com/v1",
-      openaiCompatibleApiKey: "",
-    });
-    ;(Notice as unknown as { instances: unknown[] }).instances.length = 0;
-    const service = serviceLoading(settings, adapter, controlledStreamFn([]).streamFn);
-    const fallbackNotices = () =>
+    const service = serviceLoading(lostGatewaySettings(), adapter, controlledStreamFn([]).streamFn);
+    const lostNotices = () =>
       (Notice as unknown as { instances: Array<{ message: string }> }).instances
         .map((notice) => notice.message)
-        .filter((message) => message.includes("stored/model"));
+        .filter((message) => message.includes("has no API key"));
 
     await service.loadSession("sessions/fallback-one.jsonl");
     await service.loadSession("sessions/fallback-two.jsonl");
-    expect(fallbackNotices()).toHaveLength(2);
+    expect(lostNotices()).toHaveLength(2);
 
-    // Redrawing the same chat does not repeat its fallback notice.
+    // Redrawing the same chat does not repeat its notice.
     await service.loadSession("sessions/fallback-two.jsonl");
-    expect(fallbackNotices()).toHaveLength(2);
+    expect(lostNotices()).toHaveLength(2);
     await service.dispose();
   });
 

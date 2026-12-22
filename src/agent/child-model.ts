@@ -9,6 +9,8 @@ import {
 } from "../llm/models";
 import { findCatalogModel, modelCatalogLoaded } from "../llm/pricing-cache";
 import { gatewayModelListed } from "../llm/capability-store";
+import { apiKeyForProfile, listProfiles, profileByName, profileModelConfig } from "../profile-settings";
+import type { AgenticChatSettings } from "../settings-schema";
 import { urlWithUserinfo } from "../utils/url";
 
 /** The chat's active provider, model config, and effort (structurally ActiveChatModelContext). */
@@ -18,19 +20,37 @@ export interface ChildModelContext {
   thinkingLevel: ThinkingChoice;
 }
 
-/** Per-call model and effort the main agent asked for on `subagent` start (S6). */
+/** Per-call profile, model and effort the main agent asked for on `subagent` start (S6, #673). */
 export interface ChildModelRequest {
+  profile?: string;
   model?: string;
   effort?: string;
 }
 
-/** A `continue` carries no per-call model or effort; the child keeps the chat's model. */
+/**
+ * The context of a start on another saved profile. The name comes from the
+ * model, so a wrong one names the profiles that exist. The chat's effort stays.
+ */
+export function profileChildContext(settings: AgenticChatSettings, active: ChildModelContext, name: string): ChildModelContext {
+  const profile = profileByName(settings, name);
+  const modelConfig = profile && profileModelConfig(settings, profile.id);
+  if (!profile || !modelConfig) {
+    const names = listProfiles(settings).map((candidate) => `"${candidate.name}"`).join(", ");
+    throw new Error(`subagent: no single profile is called "${name}". Saved profiles: ${names}. Nothing was run.`);
+  }
+  if (!apiKeyForProfile(settings, profile.id)) {
+    throw new Error(`subagent: the profile "${profile.name}" has no API key. The user adds it in Settings → Models. Nothing was run.`);
+  }
+  return { provider: profile.provider, modelConfig, thinkingLevel: active.thinkingLevel };
+}
+
+/** A `continue` carries no per-call profile, model or effort; the child keeps the chat's model. */
 export function resolveContinuedChildModel(
   resolve: ((request: ChildModelRequest) => ResolvedChildModel) | undefined,
   request: ChildModelRequest,
 ): ResolvedChildModel | undefined {
-  if (request.model?.trim() || request.effort?.trim()) {
-    throw new Error('subagent: model and effort work only for {action: "start"}, not "continue". Nothing was run.');
+  if (request.model?.trim() || request.effort?.trim() || request.profile?.trim()) {
+    throw new Error('subagent: profile, model and effort work only for {action: "start"}, not "continue". Nothing was run.');
   }
   return resolve?.({});
 }
@@ -60,6 +80,7 @@ export function resolveChildModel(active: ChildModelContext, request: ChildModel
   const requestedModel = request.model?.trim() || undefined;
   const requestedEffort = request.effort?.trim().toLowerCase() || undefined;
   let config = active.modelConfig;
+  if (!requestedModel && !config.modelId.trim()) throw new Error("subagent: this profile has no model set. Pass a model, or ask the user to set one in Settings → Models.");
   if (requestedModel) {
     if (active.provider !== "openai-compatible") {
       const other = otherProviderPrefix(requestedModel, active.provider);

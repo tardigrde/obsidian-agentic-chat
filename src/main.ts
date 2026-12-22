@@ -12,10 +12,10 @@ import {
   type TAbstractFile,
 } from "obsidian";
 import { VIEW_TYPE_AGENT_CHAT } from "./constants";
+import { apiKeyForGateway } from "./profile-settings";
 import { AgenticChatSettingTab } from "./settings";
 import {
   type AgenticChatSettings,
-  apiKeyForProvider,
   DEFAULT_SETTINGS,
   mergeSettings,
   retiredSettingsNotices,
@@ -110,7 +110,7 @@ export default class AgenticChatPlugin extends Plugin {
     // Ask the user's own gateway what the model can do (levels, context), in the background.
     configureCapabilityProbe({
       fetcher: () => (this.settings.network.proxyUrl ? createProxiedFetcher(this.settings.network) : createObsidianFetcher()),
-      apiKey: (provider) => apiKeyForProvider(this.settings, provider),
+      apiKey: (provider, baseUrl) => apiKeyForGateway(this.settings, provider, baseUrl),
       proxyUrl: () => this.settings.network.proxyUrl ?? "",
       adapter: this.app.vault.adapter,
       path: `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/capabilities-cache.json`,

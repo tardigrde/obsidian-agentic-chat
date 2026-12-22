@@ -30,7 +30,7 @@ export type ProbedProvider = "openai-compatible" | "ollama";
 export interface CapabilityProbeEnv {
   /** The fetcher for the user's gateway (the proxy when one is set). */
   fetcher: () => WebFetcher;
-  apiKey: (provider: ProbedProvider) => string | undefined;
+  apiKey: (provider: ProbedProvider, baseUrl: string) => string | undefined;
   /** The configured proxy, so a changed proxy invalidates cached answers. */
   proxyUrl?: () => string;
   adapter?: DataAdapter;
@@ -110,7 +110,7 @@ export function onCapabilitiesChanged(listener: () => void): () => void {
 export function gatewayCapabilities(provider: ProbedProvider, baseUrl: string, modelId: string): ModelCapabilities | undefined {
   if (!modelId.trim()) return undefined;
   const key = cacheKey(provider, baseUrl, modelId);
-  const entry = entryForEnvironment(provider, key);
+  const entry = entryForEnvironment(provider, baseUrl, key);
   if (!entry || isExpired(entry)) scheduleProbe(provider, baseUrl, modelId);
   return entry?.capabilities;
 }
@@ -142,7 +142,7 @@ function listKey(provider: string, baseUrl: string): string {
 export function gatewayModelListed(provider: ProbedProvider, baseUrl: string, modelId: string): boolean | undefined {
   if (provider === "ollama") return undefined;
   const entry = gatewayModelLists.get(listKey(provider, baseUrl));
-  if (!entry || entry.env !== environmentHash(provider)) return undefined;
+  if (!entry || entry.env !== environmentHash(provider, baseUrl)) return undefined;
   if (Date.now() - entry.fetchedAt > HIT_TTL_MS) return undefined;
   return entry.ids.has(modelId);
 }
@@ -171,26 +171,26 @@ function scheduleProbe(provider: ProbedProvider, baseUrl: string, modelId: strin
 }
 
 /** What a cached answer depends on besides the provider, base URL and model: a fixed key or proxy is a new setup. */
-function environmentHash(provider: ProbedProvider): number {
-  return fnv1a32(`${env?.apiKey(provider) ?? ""}\u0000${env?.proxyUrl?.() ?? ""}`);
+function environmentHash(provider: ProbedProvider, baseUrl: string): number {
+  return fnv1a32(`${env?.apiKey(provider, baseUrl) ?? ""}\u0000${env?.proxyUrl?.() ?? ""}`);
 }
 
 /** The cached entry only when it came from the current key and proxy. */
-function entryForEnvironment(provider: ProbedProvider, key: string): Entry | undefined {
+function entryForEnvironment(provider: ProbedProvider, baseUrl: string, key: string): Entry | undefined {
   const entry = entries.get(key);
-  return entry?.env === environmentHash(provider) ? entry : undefined;
+  return entry?.env === environmentHash(provider, baseUrl) ? entry : undefined;
 }
 
 function probe(provider: ProbedProvider, baseUrl: string, modelId: string): Promise<void> {
   const key = cacheKey(provider, baseUrl, modelId);
-  const envHash = environmentHash(provider);
+  const envHash = environmentHash(provider, baseUrl);
   // A probe started before a key change has its own slot, so the new one runs too.
   const flightKey = `${key}|${envHash}`;
   const running = inFlight.get(flightKey);
   if (running) return running;
   const task = (async () => {
     await loaded;
-    const fresh = entryForEnvironment(provider, key);
+    const fresh = entryForEnvironment(provider, baseUrl, key);
     if (fresh && !isExpired(fresh)) return;
     const listIds = new Set<string>();
     let listCacheKey: string | undefined;
@@ -200,7 +200,7 @@ function probe(provider: ProbedProvider, baseUrl: string, modelId: string): Prom
     };
     const answers = env ? await probeSources(env, provider, baseUrl, modelId, recordList) : [];
     // The key or proxy changed while this probe ran: its answer says nothing about the new setup.
-    if (envHash !== environmentHash(provider)) return;
+    if (envHash !== environmentHash(provider, baseUrl)) return;
     const fetchedAt = Date.now();
     const merged = mergeCapabilities(answers);
     // An answer with only undefined fields says nothing: judge by what it taught us.
@@ -234,7 +234,7 @@ async function probeSources(
   recordModelList: (key: string, ids: string[]) => void,
 ): Promise<Answer[]> {
   const fetcher = probeEnv.fetcher();
-  const key = probeEnv.apiKey(provider);
+  const key = probeEnv.apiKey(provider, baseUrl);
   const headers: Record<string, string> = key && key !== NO_API_KEY_PLACEHOLDER ? { Authorization: `Bearer ${key}` } : {};
   const getJson = (url: string, body?: object) => requestJson(fetcher, url, headers, body);
   const base = provider === "ollama" ? trimTrailingSlashes(baseUrl).replace(/\/v1$/i, "") : trimTrailingSlashes(baseUrl);

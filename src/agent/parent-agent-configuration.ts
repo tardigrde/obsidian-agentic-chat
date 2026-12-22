@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
-import { apiKeyForProvider, type AgenticChatSettings } from "../settings-schema";
+import type { AgenticChatSettings } from "../settings-schema";
 import type { AgentConversation, ParentAgentConfiguration } from "./conversation";
 import type { AgentRuntimeResourceState } from "./runtime-resource-state";
 import type { AgentStreamRuntime } from "./stream-runtime";
@@ -47,7 +47,6 @@ export class AgentParentConfigurationRuntime {
       model,
       thinkingLevel: this.options.turns.thinkingLevelForTurn(settings),
       tools: turn.tools,
-      getApiKey: (provider) => apiKeyForProvider(this.options.getSettings(), provider),
       beforeToolCall: (context, signal) => this.options.toolCalls.beforeToolCall(context, signal),
       afterToolCall: (context) => this.options.toolCalls.afterToolCall(context),
       // `finishTurn` also receives the run's abort signal; the guard does not

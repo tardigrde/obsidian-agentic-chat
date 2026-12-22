@@ -7,7 +7,9 @@ import type { ModelCapabilities } from "../llm/capabilities";
 import type { ProviderId } from "../llm/models";
 import { type ImageContent, type Usage } from "@earendil-works/pi-ai";
 import { recordSpendUsd, spendCapInputFor } from "./service-spend";
-import { activeModelId, apiKeyForProvider, type AgenticChatSettings } from "../settings-schema";
+import type { AgenticChatSettings } from "../settings-schema";
+import { apiKeyForProfile } from "../profile-settings";
+import { defaultChatModel, lostProfileMessage, storedModelFor } from "./chat-model";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { effectiveProxy, type ProxySettings } from "../network/proxy";
 import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
@@ -294,7 +296,8 @@ export class AgentService {
       sessionManager,
       getDefaults: () => {
         const settings = this.getSettings();
-        return { provider: settings.provider, modelId: activeModelId(settings), thinkingLevel: settings.thinkingLevel };
+        const { profileId, modelId, thinkingLevel } = defaultChatModel(settings);
+        return { ...storedModelFor(settings, profileId, modelId), thinkingLevel };
       },
       // Deferred: the configuration runtime is constructed next and reads this conversation's session id.
       buildConfiguration: () => this.parentConfiguration.build(),
@@ -389,6 +392,7 @@ export class AgentService {
       getActiveModelId: () => this.getActiveModelId(),
       getActiveProvider: () => this.getActiveProvider(),
       hasApiKey: () => this.hasApiKey(),
+      getLostProfile: () => this.lostProfileReason(),
       getSessionCostUsd: () => this.getSessionUsage().cost?.total ?? 0,
       maybeCompact: (signal) => this.conversationCompaction.runAutomatic(signal),
       sessionToken: () => this.sessionActions.getSessionToken(),
@@ -473,9 +477,18 @@ export class AgentService {
   /** The model id the next prompt will use (the chat's own, else the default). */
   getActiveModelId(): string { return this.chatModel.getActiveModelId(); }
 
-  /** Change only this chat's provider/model; a running turn keeps its own. */
-  setActiveModel(provider: ProviderId, modelId: string, binding?: ChatBinding): Promise<void> {
-    return this.chatModel.setActiveModel(provider, modelId, () => this.initialize(), binding);
+  /** The model profile the next prompt will use (the chat's own, else the default). */
+  getActiveProfileId(): string { return this.chatModel.getActiveProfileId(); }
+
+  /** Why this chat cannot send with the profile it saved, or undefined. */
+  lostProfileReason(): string | undefined {
+    const lost = this.chatModel.getLostProfile();
+    return lost && lostProfileMessage(lost);
+  }
+
+  /** Change only this chat's profile and model; a running turn keeps its own. */
+  setActiveModel(profileId: string, modelId: string, binding?: ChatBinding): Promise<void> {
+    return this.chatModel.setActiveModel(profileId, modelId, () => this.initialize(), binding);
   }
 
   /** The chat this tab shows now; a picker that waits for a fetch passes it back to setActiveModel. */
@@ -1028,7 +1041,7 @@ export class AgentService {
   }
 
   private hasApiKey(): boolean {
-    return !!apiKeyForProvider(this.getSettings(), this.getActiveProvider());
+    return !!apiKeyForProfile(this.getSettings(), this.getActiveProfileId());
   }
 
   private requireAgent(): Agent {
