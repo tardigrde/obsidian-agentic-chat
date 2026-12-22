@@ -1380,12 +1380,6 @@ body.is-mobile,
   cursor: pointer;
 }
 
-.agentic-chat-view button.agentic-chat-diff-expand:hover {
-  background-color: transparent;
-  box-shadow: none;
-  color: var(--ac-link);
-}
-
 .agentic-chat-deny-reason-input {
   width: 100%;
   min-height: var(--ac-input-min);

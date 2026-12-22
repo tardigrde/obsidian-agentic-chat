@@ -25,6 +25,14 @@ const BUTTONS: ExpectedButton[] = [
   { cls: "agentic-chat-subagent-report-link", background: "transparent", shadow: "none", color: "--ac-link" },
 ];
 
+const HOVER_BUTTONS = [
+  "agentic-chat-action-row",
+  "agentic-chat-error-retry",
+  "agentic-chat-menu-item",
+  "agentic-chat-source-chip",
+  "agentic-chat-subagent-open-report",
+];
+
 const TOKENS = [...new Set(BUTTONS.flatMap((button) => [button.background?.startsWith("--") ? button.background : null, button.color ?? null]).filter((token): token is string => !!token))];
 
 async function setTheme(theme: Theme): Promise<void> {
@@ -119,6 +127,37 @@ describe("chat button styles", function () {
           const expected = measured.tokens[spec.color];
           expect(`${theme} ${spec.cls} color=${got?.color}`).toBe(`${theme} ${spec.cls} color=${expected}`);
         }
+      }
+    }
+  });
+
+  it("shows the plugin's hover color on the buttons that have one", async function () {
+    for (const cls of HOVER_BUTTONS) {
+      await browser.execute((name) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = name;
+        button.dataset.probe = name;
+        button.textContent = "Label";
+        document.querySelector('[data-ac="messages"]')?.appendChild(button);
+      }, cls);
+      try {
+        await $(`[data-probe="${cls}"]`).moveTo();
+        await browser.waitUntil(
+          async () =>
+            await browser.execute((name) => {
+              const button = document.querySelector<HTMLElement>(`[data-probe="${name}"]`);
+              if (!button?.matches(":hover")) return false;
+              const probe = button.parentElement!.createSpan();
+              probe.style.backgroundColor = "var(--ac-hover)";
+              const expected = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return getComputedStyle(button).backgroundColor === expected;
+            }, cls),
+          { timeout: 3_000, timeoutMsg: `${cls} does not show the hover color` },
+        );
+      } finally {
+        await browser.execute((name) => document.querySelector(`[data-probe="${name}"]`)?.remove(), cls);
       }
     }
   });

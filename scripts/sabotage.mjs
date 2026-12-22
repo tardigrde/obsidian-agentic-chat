@@ -193,8 +193,9 @@ export function scratchCopy(root) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "sabotage-"));
   git(["worktree", "add", "--detach", dir, "HEAD"], root);
   // Against HEAD, so a staged change is in the copy too (`ls-files --modified` leaves it out).
-  const changed = git(["diff", "--name-only", "--no-renames", "HEAD"], root).split("\n").filter(Boolean);
-  const untracked = git(["ls-files", "--others", "--exclude-standard"], root).split("\n").filter(Boolean);
+  // `-z`: git quotes a name with other letters than ASCII without it.
+  const changed = git(["diff", "-z", "--name-only", "--no-renames", "HEAD"], root).split("\0").filter(Boolean);
+  const untracked = git(["ls-files", "-z", "--others", "--exclude-standard"], root).split("\0").filter(Boolean);
   for (const file of [...changed, ...untracked]) {
     const from = path.join(root, file);
     if (!existsSync(from)) {

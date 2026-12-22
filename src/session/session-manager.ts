@@ -596,9 +596,9 @@ export class ObsidianSessionManager {
 
   /** Usage carried from before a rewind: read from the session header, without walking the entries. */
   rewoundUsage(): SessionContext["carriedUsage"] { const header = this.entries[0]; return header?.type === "session" ? header.rewoundUsage : undefined; }
-  hasActiveSession(): boolean {
-    return this.sessionFile !== null;
-  }
+  hasActiveSession(): boolean { return this.sessionFile !== null; }
+  /** The active session file as saved, after its queued writes ("" without a session). */
+  readActiveSession(): Promise<string> { return this.serializedActive(async (file) => (file ? this.readSessionContent(file) : "")); }
 
   getActiveSessionInfo(): SessionInfo {
     if (!this.sessionFile) throw new Error("No active session.");

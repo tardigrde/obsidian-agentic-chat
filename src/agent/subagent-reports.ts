@@ -173,7 +173,7 @@ export function messageForModel(message: AgentMessage): AgentMessage {
   if (message.role !== "user") return message;
   const text = messageText(message);
   const report = parseSubagentReport(text);
-  if (!report || !report.summary || report.status === "aborted") return message;
+  if (!report?.summary || report.status === "aborted") return message;
   const sources = report.sources?.length ? trailer(SOURCES_PREFIX, report.sources) : "";
   const body = wrapToolOutput(`${unwrapToolOutput(report.body)}${sources}`, "subagent");
   const header = text.slice(0, text.indexOf("\n") + 1).replace(' sum="1"', "");

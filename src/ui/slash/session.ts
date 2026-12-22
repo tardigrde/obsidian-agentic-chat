@@ -10,8 +10,6 @@ import { SessionListModal } from "../session-list-modal";
 import type { SlashContext } from "./context";
 import { showNotice } from "../notifications";
 
-const NOTHING_TO_EXPORT = "Nothing to export yet — send a message first.";
-
 export function createSessionWorkflow(ctx: SlashContext): SessionWorkflowController {
   return new SessionWorkflowController({
     listSessions: () => ctx.service.listSessions(),
@@ -99,42 +97,43 @@ export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> 
     ctx.renderErrorMessage(`Unknown export format "${arg.trim()}". Use /export text or /export json.`);
     return;
   }
+  const service = ctx.service;
+  const sessionToken = service.getSessionToken();
+  // Another chat can open while the files are read: the result does not belong in it.
+  const isSameChat = () => ctx.service === service && service.getSessionToken() === sessionToken;
   // The whole chat, also what a compaction no longer sends to the model (CMD-13).
-  const messages = ctx.service.getChatMessages();
+  const messages = service.getChatMessages();
   if (!hasExportableTurns(messages)) {
-    ctx.renderInfoMessage("Export", [["Export", NOTHING_TO_EXPORT]]);
+    ctx.renderInfoMessage("Export", [["Export", "Nothing to export yet — send a message first."]]);
     return;
   }
   try {
-    const info = ctx.service.getSessionInfo();
-    const now = Date.now();
-    if (format === "json") {
-      const content = info ? await ctx.app.vault.adapter.read(info.path) : "";
-      if (!content) {
-        ctx.renderInfoMessage("Export", [["Export", NOTHING_TO_EXPORT]]);
-        return;
-      }
-      const path = `${EXPORT_FOLDER}/${exportFileName(info, now, ".jsonl")}`;
-      const file = await writeVaultFile(ctx.app, path, content);
-      ctx.renderInfoMessage("Export", [
-        ["Saved", file.path],
-        ["Note", 'Obsidian shows .jsonl files only when "Detect all file extensions" is on.'],
-      ]);
+    const info = service.getSessionInfo();
+    const json = format === "json";
+    const content = json
+      ? await service.readActiveSession()
+      : sessionToMarkdown(messages, info, await readReportArtifacts(service, messages));
+    const path = `${EXPORT_FOLDER}/${exportFileName(info, Date.now(), json ? ".jsonl" : ".md")}`;
+    const file = await writeVaultFile(ctx.app, path, content);
+    if (!isSameChat()) {
+      showNotice(`Chat exported to ${file.path}`);
       return;
     }
-    const artifactText = await readReportArtifacts(ctx, messages);
-    const markdown = sessionToMarkdown(messages, info, artifactText);
-    const path = `${EXPORT_FOLDER}/${exportFileName(info, now)}`;
-    const file = await writeVaultFile(ctx.app, path, markdown);
-    ctx.renderInfoMessage("Export", [["Saved", file.path]]);
+    const rows: [string, string][] = [["Saved", file.path]];
+    if (json) rows.push(["Note", 'Obsidian shows .jsonl files only when "Detect all file extensions" is on.']);
+    ctx.renderInfoMessage("Export", rows);
   } catch (error) {
+    if (!isSameChat()) {
+      showNotice(`Chat export failed: ${errorMessage(error)}`);
+      return;
+    }
     ctx.renderErrorMessage(`Export failed: ${errorMessage(error)}`);
   }
 }
 
 /** Long subagent report bodies by artifact id; a failed read falls back to the saved preview. */
 async function readReportArtifacts(
-  ctx: SlashContext,
+  service: SlashContext["service"],
   messages: readonly AgentMessage[],
 ): Promise<Map<string, string>> {
   const texts = new Map<string, string>();
@@ -143,7 +142,7 @@ async function readReportArtifacts(
     const id = parseSubagentReport(messageText(message))?.artifactId;
     if (!id || texts.has(id)) continue;
     try {
-      texts.set(id, await ctx.service.readArtifactText(id));
+      texts.set(id, await service.readArtifactText(id));
     } catch {
       // Keep the preview from the message.
     }

@@ -54,8 +54,6 @@ describe("/export", () => {
     const sessionPath = service().getSessionInfo()?.path;
     expect(sessionPath).toBeTruthy();
     const sessionText = await ui!.adapter.read(sessionPath!);
-    // In Obsidian, sessions and notes share one adapter; the harness keeps them apart.
-    vi.spyOn(ui!.app.vault.adapter, "read").mockImplementation((path) => ui!.adapter.read(path));
 
     await ui!.send("/export JSON");
     await settle(30);
@@ -94,6 +92,32 @@ describe("/export", () => {
     const markdown = await ui!.app.vault.read(exportedFiles()[0]!);
     expect(markdown).toContain("## Subagent report: explorer\n\nREPORT-START and REPORT-END");
     expect(markdown).not.toContain("artifact:art-1");
+  });
+
+  it("/export json saves the good backup when a session rewrite was cut off", async () => {
+    await ask();
+    const sessionPath = service().getSessionInfo()!.path;
+    const sessionText = await ui!.adapter.read(sessionPath);
+    await ui!.adapter.write(`${sessionPath}.bak`, sessionText);
+    await ui!.adapter.write(sessionPath, "torn");
+
+    await ui!.send("/export json");
+    await settle(30);
+
+    expect(await ui!.app.vault.read(exportedFiles()[0]!)).toBe(sessionText);
+  });
+
+  it("does not show the result in another chat that opened during the export", async () => {
+    await ask();
+    let release = (_text: string): void => undefined;
+    vi.spyOn(service(), "readActiveSession").mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    await ui!.send("/export json");
+    await service().newSession();
+    release("{}\n");
+    await settle(30);
+
+    expect(exportedFiles()).toHaveLength(1);
+    expect(ui!.root.textContent).not.toContain("Agentic Chat Exports/");
   });
 
   it("writes no file and says so for an unknown format", async () => {

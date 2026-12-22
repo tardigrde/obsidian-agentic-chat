@@ -134,6 +134,14 @@ describe("session export", () => {
     expect(md).not.toContain("[To follow up with this subagent");
   });
 
+  it("leaves the notes for the model out of a report without a row summary", () => {
+    const cut = "\n\n[This subagent read more files than are listed: only the first 20 are cited as sources.]";
+    for (const notes of [followUp, cut, cut + followUp, followUp + cut]) {
+      const md = sessionToMarkdown([user("Go"), reportMessage({ text: `Three notes [see below].${notes}` })], info);
+      expect(md.endsWith("## Subagent report: explorer\n\nThree notes [see below].\n")).toBe(true);
+    }
+  });
+
   it("renders a long subagent report from the artifact map", () => {
     const preview =
       'Preview head\n\n[Showing the first 3,500 of 9,000 characters. The full report is artifact "art-long".]';

@@ -4343,8 +4343,8 @@
     "fix": "#789",
     "bug": "/export after a compaction writes only what the model still sees.",
     "path": "src/ui/slash/session.ts",
-    "old": "const messages = ctx.service.getChatMessages();",
-    "new": "const messages = ctx.service.getMessages();"
+    "old": "const messages = service.getChatMessages();",
+    "new": "const messages = service.getMessages();"
   },
   {
     "id": "RC2-rewind-pins-reply-model",

@@ -147,10 +147,11 @@ describe("sabotage scratch copy", () => {
     try {
       mkdirSync(root);
       git("init", "-q");
-      for (const name of ["staged", "unstaged", "both", "gone-staged", "gone"]) put(name, "old");
+      for (const name of ["staged", "café", "unstaged", "both", "gone-staged", "gone"]) put(name, "old");
       git("add", ".");
       git("commit", "-q", "-m", "base");
       put("staged", "new");
+      put("café", "new");
       put("both", "half");
       put("added", "new");
       git("add", ".");
@@ -163,9 +164,8 @@ describe("sabotage scratch copy", () => {
       copy = scratchCopy(root);
 
       const read = (name: string) => readSource(path.join(copy, name));
-      expect(["staged", "unstaged", "both", "added", "untracked"].map((name) => [name, read(name)])).toEqual(
-        ["staged", "unstaged", "both", "added", "untracked"].map((name) => [name, "new"]),
-      );
+      const changed = ["staged", "café", "unstaged", "both", "added", "untracked"];
+      expect(changed.map((name) => [name, read(name)])).toEqual(changed.map((name) => [name, "new"]));
       expect([read("gone-staged"), read("gone")]).toEqual([null, null]);
     } finally {
       rmSync(parent, { recursive: true, force: true });

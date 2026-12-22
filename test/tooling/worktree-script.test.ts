@@ -73,8 +73,19 @@ describe("worktree helper", () => {
     }
   });
 
-  it("links node_modules when the main checkout matches the lockfile", () => {
-    const repo = makeDependencyRepo({ psychoscript: "0.20.0", typebox: "1.4.11" });
+  it("skips linking node_modules when only an indirect package has another version", () => {
+    const repo = makeDependencyRepo({ psychoscript: "0.20.0", typebox: "1.4.11", indirect: "1.0.0" });
+    try {
+      const created = runNew(repo, "old-indirect");
+      expect(created.linked).not.toContain("node_modules");
+      expect(created.skipped.join("\n")).toContain("indirect is 1.0.0 (lockfile 2.0.0)");
+    } finally {
+      rmSync(path.dirname(repo), { recursive: true, force: true });
+    }
+  });
+
+  it("links node_modules when the main checkout matches the lockfile, also without an optional package", () => {
+    const repo = makeDependencyRepo({ psychoscript: "0.20.0", typebox: "1.4.11", indirect: "2.0.0" });
     try {
       const created = runNew(repo, "matching");
       expect(created.linked).toContain("node_modules");
@@ -134,6 +145,8 @@ function makeDependencyRepo(installed: Record<string, string>): string {
         },
         "node_modules/psychoscript": { version: "0.20.0" },
         "node_modules/typebox": { version: "1.4.11" },
+        "node_modules/indirect": { version: "2.0.0", dev: true },
+        "node_modules/other-platform": { version: "1.0.0", optional: true },
       },
     }),
   );

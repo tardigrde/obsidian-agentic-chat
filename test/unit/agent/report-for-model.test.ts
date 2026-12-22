@@ -3,6 +3,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Model, type TranscriptContext } from "@earendil-works/pi-ai";
 import { formatSubagentReport, messageForModel, messageText, parseSubagentReport, subagentReportMessage } from "../../../src/agent/subagent-reports";
 import { toLlmMessages } from "../../../src/agent/stop-notice";
+import { nextSummaryChunk } from "../../../src/agent/compaction-chunks";
 import { generateSummaryWithStream } from "../../../src/agent/compaction-summary";
 import { estimateContextUsage } from "../../../src/agent/compaction";
 import type { SubagentChildStatus, SubagentReport } from "../../../src/tools/subagent-tool";
@@ -185,6 +186,16 @@ describe("the model gets each subagent report once", () => {
     expect(count(prompts[0], body)).toBe(1);
     expect(prompts[0]).not.toContain("Row summary");
     expect(prompts[0]).toContain("Vault files read");
+  });
+
+  it("leaves the row summary out when compaction splits a large report", () => {
+    const message = reportMessage({ text: "report line ".repeat(2_000), summary: "SUMMARY-ONLY", sources: ["Inbox/A.md"] });
+    const queue = [message];
+    const sent: string[] = [];
+    while (queue.length > 0) sent.push(...nextSummaryChunk(queue, 1_000).map(messageText));
+    expect(sent.length).toBeGreaterThan(1);
+    expect(sent.join("")).toContain("Vault files read");
+    expect(sent.join("")).not.toContain("SUMMARY-ONLY");
   });
 
   it("estimates a report message as the text that is sent", () => {
