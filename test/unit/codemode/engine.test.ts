@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_ERROR_TEXT_CHARS, MAX_MESSAGE_BYTES } from "../../../src/codemode/limits";
-import { errorKind, runProgram, standInForFloat16Array, type EngineRun } from "../../../src/codemode/worker/engine";
+import { errorKind, runProgram, type EngineRun } from "../../../src/codemode/worker/engine";
 
 /** The engine in Node: the same interpreter the worker runs, without the worker wall. */
 function run(source: string, overrides: Partial<EngineRun> = {}) {
@@ -21,20 +21,6 @@ function run(source: string, overrides: Partial<EngineRun> = {}) {
 }
 
 describe("engine", () => {
-  it("runs on an app without Float16Array (an Obsidian installer before Chrome 135)", async () => {
-    const original = Object.getOwnPropertyDescriptor(globalThis, "Float16Array");
-    Reflect.deleteProperty(globalThis, "Float16Array");
-    try {
-      standInForFloat16Array(globalThis);
-      expect(await run("return Math.round(12500 * (1 + 0.043 / 12) ** 84 * 100) / 100").result).toEqual({ ok: true, value: 16881.03 });
-      expect(await run("return [...new Float32Array([1.5, 2])]").result).toEqual({ ok: true, value: [1.5, 2] });
-      expect(await run("try { new Float16Array(2) } catch (e) { return e.message }").result).toMatchObject({ ok: true, value: expect.stringContaining("Float16Array") });
-    } finally {
-      Reflect.deleteProperty(globalThis, "Float16Array");
-      if (original) Object.defineProperty(globalThis, "Float16Array", original);
-    }
-  });
-
   it("runs a program that calls a declared tool and returns a value", async () => {
     const { result, calls } = run(`const r = await tools.read({ path: "a.md" }); return { len: r.text.length, keys: Object.keys(tools) }`);
     expect(await result).toEqual({ ok: true, value: { len: 'read:{"path":"a.md"}'.length, keys: ["read", "mcp__git__log"] } });

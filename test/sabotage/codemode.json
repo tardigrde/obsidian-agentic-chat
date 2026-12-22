@@ -212,8 +212,8 @@
     "claim": "NONE",
     "fix": "#804",
     "bug": "On an Obsidian with an installer from before Chrome 135, every script fails with an Internal error.",
-    "path": "src/codemode/worker/engine.ts",
-    "old": "if (\"Float16Array\" in scope) return;",
-    "new": "if (scope) return;"
+    "path": "src/codemode/worker/worker-main.ts",
+    "old": "  standInForFloat16Array(self);\n",
+    "new": ""
   }
 ]
