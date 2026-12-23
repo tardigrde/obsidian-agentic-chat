@@ -75,13 +75,17 @@ function renderSubagentReport(report: ParsedSubagentReport, artifactText: Readon
 function nestHeadings(body: string): string {
   let fence = "";
   const lines = body.split("\n").map((line) => {
-    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (mark && (!fence || mark.startsWith(fence))) fence = fence ? "" : mark;
-    return { line, level: fence || mark ? 0 : (/^#{1,6}(?=\s)/.exec(line)?.[0].length ?? 0) };
+    const opening = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const mark = opening?.[1] ?? "";
+    const rest = line.slice(opening?.[0].length ?? 0);
+    // Only a bare fence of the same kind, at least as long, closes a block.
+    const toggles = mark !== "" && (!fence || (mark.startsWith(fence) && !rest.trim()));
+    if (toggles) fence = fence ? "" : mark;
+    return { line, level: fence || toggles ? 0 : (/^ {0,3}(#{1,6})(?=\s)/.exec(line)?.[1].length ?? 0) };
   });
   const top = Math.min(...lines.map((entry) => entry.level || 7));
   const shift = Math.max(0, 3 - top);
-  return lines.map(({ line, level }) => (level ? "#".repeat(Math.min(6, level + shift)) + line.slice(level) : line)).join("\n");
+  return lines.map(({ line, level }) => (level ? line.replace(/#+/, "#".repeat(Math.min(6, level + shift))) : line)).join("\n");
 }
 
 function reportBody(report: ParsedSubagentReport, artifactText: ReadonlyMap<string, string>): string {
@@ -115,8 +119,8 @@ function renderAssistantMessage(message: AgentMessage, toolResults: ToolResultLo
 
 /** What `ask_user` asked and what the user picked, on one line; empty for every other tool. */
 function askedAndAnswered(result: unknown): string {
-  const details = (result as { details?: { kind?: unknown; question?: unknown; answer?: unknown } } | undefined)?.details;
-  if (details?.kind !== "ask_user" || typeof details.question !== "string" || typeof details.answer !== "string") return "";
+  const details = (result as { details?: { kind?: unknown; status?: unknown; question?: unknown; answer?: unknown } } | undefined)?.details;
+  if (details?.kind !== "ask_user" || details.status !== "answered" || typeof details.question !== "string" || typeof details.answer !== "string") return "";
   const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
   return `: ${oneLine(details.question)} → ${oneLine(details.answer)}`;
 }

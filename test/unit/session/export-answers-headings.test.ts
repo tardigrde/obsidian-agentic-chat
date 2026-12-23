@@ -21,4 +21,12 @@ describe("export (1.6.1 owner test)", () => {
     expect(markdown).toContain("\n# a comment\n");
     expect(markdown).toContain("\n#### Detail");
   });
+
+  it("keeps a code block open past a fence line with a language tag, and nests an indented heading", () => {
+    const text = "```md\n```js\n# inside\n```\n\n  # Indented";
+    const report = { childId: "sa-1", agent: "explorer", task: "t", toolCallId: "c", text, details: { kind: "subagent", children: [{ agent: "explorer", task: "t", status: "done" }] } } as unknown as SubagentReport;
+    const markdown = sessionToMarkdown([{ role: "user", content: [{ type: "text", text: formatSubagentReport(report) }] } as unknown as AgentMessage], undefined);
+    expect(markdown).toContain("\n# inside\n");
+    expect(markdown).toContain("\n  ### Indented");
+  });
 });

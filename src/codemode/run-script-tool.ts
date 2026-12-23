@@ -254,7 +254,9 @@ function resultText(status: RunScriptStatus, input: Finish): { text: string; tru
 function valueHint(input: Finish): string {
   const message = input.records?.length ? (input.error?.message ?? "") : "";
   if (message.includes("Cannot read properties of undefined")) return "\nTool values are under .data, for example (await tools.read({ path })).data.content";
-  if (message.includes("requires an iterable value")) return "\nA looped value is missing. read has no tags while Obsidian has not indexed the note: use (data.tags ?? []) and say so.";
+  if (message.includes("requires an iterable value") && input.records?.some((record) => record.tool === "read" && record.ok)) {
+    return "\nA looped value is missing. If it is the tags of a read: a note that Obsidian has not indexed has none. Use (data.tags ?? []) and say so.";
+  }
   return "";
 }
 

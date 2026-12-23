@@ -22,8 +22,8 @@ export async function resolveModeToggle(options: {
     const { confirmed, checked } = await confirmWithOption(options.app, {
       title: "Switch to YOLO?",
       message:
-        "YOLO runs vault changes without asking. A per-tool or MCP server Ask or Deny, and a recursive folder delete, " +
-        "still apply. The chat returns to Safe when Obsidian restarts.",
+        "YOLO runs vault changes and MCP tools without asking. A per-tool Ask or Deny, an MCP server Deny, and a " +
+        "recursive folder delete still apply. The chat returns to Safe when Obsidian restarts.",
       confirmText: "Switch to YOLO",
       checkboxLabel: "Don't ask again",
     });

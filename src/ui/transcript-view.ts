@@ -18,7 +18,7 @@ import {
   type ToolResultLite,
 } from "../agent/message-content";
 import { PendingUserSlots } from "./pending-user-slots";
-import { renderUserBubble } from "./user-message";
+import { keepEditMark, renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta } from "./format";
@@ -351,7 +351,7 @@ export class TranscriptView {
    */
   renderTranscript(messages: AgentMessage[], approvals?: ReadonlyMap<string, ApprovalRecord>, problems: readonly AgentProblem[] = []): void {
     const items = messages.map((message, index) => ({ kind: "message" as const, message, index }));
-    renderChatTranscriptHistory(this, { items, messages }, approvals, problems);
+    keepEditMark(this.messagesEl, () => renderChatTranscriptHistory(this, { items, messages }, approvals, problems));
     this.scrollToBottom();
   }
 
