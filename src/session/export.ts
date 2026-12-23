@@ -1,18 +1,30 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { isSummaryMessage } from "../agent/compaction";
 import { collectToolResults, messageText, toolCalls } from "../agent/message-content";
+import { parseSubagentReport, reportText, type ParsedSubagentReport } from "../agent/subagent-reports";
 import { type SessionInfo } from "./session-manager";
 import { stripPromptPreamble } from "./session-title";
 
 /** Default vault folder exported conversations are written into. */
 export const EXPORT_FOLDER = "Agentic Chat Exports";
 
+/** Notes at the end of a report that only tell the model what to do. */
+const MODEL_NOTES =
+  /(?:\n\n\[(?:To follow up with this subagent, call subagent with \{action: "continue", id: "[^"]*", task\}|This subagent read more files than are listed: only the first \d+ are cited as sources)\.\])+$/u;
+const STORED_ONLY = "This long report is stored in full.";
+const REPORT_STATUS: Readonly<Record<string, string>> = { error: " (failed)", aborted: " (stopped)" };
+
 /**
  * Render a session transcript as a portable Markdown note: YAML frontmatter, then
  * one `## You` / `## Assistant` section per turn (tool calls listed compactly).
- * Pure — the caller handles vault IO.
+ * Subagent reports get their own sections; `artifactText` supplies long report
+ * bodies by artifact id. Pure — the caller handles vault IO.
  */
-export function sessionToMarkdown(messages: AgentMessage[], info: SessionInfo | undefined): string {
+export function sessionToMarkdown(
+  messages: AgentMessage[],
+  info: SessionInfo | undefined,
+  artifactText: ReadonlyMap<string, string> = new Map(),
+): string {
   const title = info?.name?.trim() || "Agentic chat conversation";
   const heading = stripControls(title).replace(/\s+/g, " ").trim() || "Agentic chat conversation";
   const lines: string[] = ["---", `title: ${yamlString(title)}`];
@@ -22,27 +34,50 @@ export function sessionToMarkdown(messages: AgentMessage[], info: SessionInfo | 
 
   const toolResults = collectToolResults(messages);
   for (const message of messages) {
-    lines.push(...renderMessage(message, toolResults));
+    lines.push(...renderMessage(message, toolResults, artifactText));
   }
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
 type ToolResultLookup = ReturnType<typeof collectToolResults>;
 
-function renderMessage(message: AgentMessage, toolResults: ToolResultLookup): string[] {
-  if (message.role === "user") return renderUserMessage(message);
+function renderMessage(
+  message: AgentMessage,
+  toolResults: ToolResultLookup,
+  artifactText: ReadonlyMap<string, string>,
+): string[] {
+  if (message.role === "user") return renderUserMessage(message, artifactText);
   if (message.role === "assistant") return renderAssistantMessage(message, toolResults);
   return [];
 }
 
-function renderUserMessage(message: AgentMessage): string[] {
+function renderUserMessage(message: AgentMessage, artifactText: ReadonlyMap<string, string>): string[] {
   if (isSummaryMessage(message)) {
     const summary = messageText(message).trim();
     return summary ? ["## Summary of earlier conversation", "", summary, ""] : [];
   }
+  const report = parseSubagentReport(messageText(message));
+  if (report) return renderSubagentReport(report, artifactText);
   // Same strip as the chat, so exports read like the transcript.
   const text = stripPromptPreamble(messageText(message)).trim();
   return text ? ["## You", "", text, ""] : [];
+}
+
+function renderSubagentReport(report: ParsedSubagentReport, artifactText: ReadonlyMap<string, string>): string[] {
+  const suffix = REPORT_STATUS[report.status] ?? "";
+  const body = reportBody(report, artifactText).trim();
+  const lines = [`## Subagent report: ${report.agent}${suffix}`, ""];
+  if (body) lines.push(body, "");
+  return lines;
+}
+
+function reportBody(report: ParsedSubagentReport, artifactText: ReadonlyMap<string, string>): string {
+  if (report.artifactId) {
+    return artifactText.get(report.artifactId) ?? report.summary ?? STORED_ONLY;
+  }
+  // A stopped child has no report; its body is only an instruction for the model.
+  if (report.summary || report.status === "aborted") return report.summary ?? "";
+  return reportText(report).replace(MODEL_NOTES, "");
 }
 
 function renderAssistantMessage(message: AgentMessage, toolResults: ToolResultLookup): string[] {
@@ -64,10 +99,10 @@ function renderAssistantMessage(message: AgentMessage, toolResults: ToolResultLo
   return lines;
 }
 
-/** Filename for an exported session: sanitized title + a UTC timestamp, `.md`. */
-export function exportFileName(info: SessionInfo | undefined, now: number): string {
+/** Filename for an exported session: sanitized title + a UTC timestamp, `.md` by default. */
+export function exportFileName(info: SessionInfo | undefined, now: number, extension = ".md"): string {
   const stamp = new Date(now).toISOString().slice(0, 19).replace("T", " ").replaceAll(":", "-");
-  const suffix = ` ${stamp}.md`;
+  const suffix = ` ${stamp}${extension}`;
   const maxBaseBytes = 255 - new TextEncoder().encode(suffix).length;
   const base = sanitizeFileName(info?.name?.trim() || "Agentic chat conversation", maxBaseBytes);
   return `${base}${suffix}`;

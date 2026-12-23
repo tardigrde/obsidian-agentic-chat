@@ -40,7 +40,9 @@ conversation (USD)** stops at a limit when the plugin knows the price. See
 ### Where are my conversations stored?
 
 As JSONL files in `.obsidian/plugins/agentic-chat/sessions/`. `/sessions` browses,
-renames, deletes, and clears them; `/export` saves one as a note.
+renames, deletes, and clears them; `/export` saves one as a Markdown note or, with
+`/export json`, a `.jsonl` transcript
+([what it holds](usage.md#sessions-and-long-chats)).
 
 ### Why didn't the agent see a file I just added?
 
