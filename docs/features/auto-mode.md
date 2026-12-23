@@ -37,6 +37,7 @@ calls: they behave as in Safe.
 - A card in Auto says why it is there, for example "Auto is not sure that you
   asked for all of this."
 - The cost of the checks is in the chat's cost. One check costs about $0.00002.
+  At the chat's spend cap, Auto stops checking and you get the card.
 - If the check does not answer in 2 seconds, or fails, you get the normal card.
   After three failures in a row, one notice tells you.
 - If you deny a change and the agent tries exactly the same one again, you get

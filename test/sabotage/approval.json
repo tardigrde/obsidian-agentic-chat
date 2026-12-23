@@ -131,6 +131,22 @@
     "new": "  return state.mode === \"auto\" || resolveNamedToolPolicy("
   },
   {
+    "id": "AUTO-ignores-a-row-changed-during-the-check",
+    "claim": "APPR-18",
+    "bug": "In Auto mode, a tool the user sets to Ask or Deny while the check runs still runs with no card.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "      if (now.kind !== \"ask\" || !now.auto) return this.applyDecision(now, facts, signal);\n",
+    "new": ""
+  },
+  {
+    "id": "AUTO-deny-reason-lifts-the-denial",
+    "claim": "NONE",
+    "bug": "In Auto mode, a denied call that the agent repeats is checked again when the user typed a reason, so it can run.",
+    "path": "src/agent/auto-mode.ts",
+    "old": "\"user\" in step && !step.denyReason",
+    "new": "\"user\" in step"
+  },
+  {
     "id": "AUTO-error-runs-the-call",
     "claim": "APPR-17",
     "bug": "In Auto mode, a check that failed lets the call run without a card.",
@@ -167,15 +183,15 @@
     "claim": "NONE",
     "bug": "Turning the Auto experiment off leaves a running chat in Auto.",
     "path": "src/runtime-mode.ts",
-    "old": "    if (this.mode === \"auto\" && !this.host.isAutoOn()) this.apply(DEFAULT_MODE);\n    else this.guard",
-    "new": "    this.guard"
+    "old": "    if (this.mode === \"auto\" && !this.host.isAutoOn()) this.apply(DEFAULT_MODE);\n    else this.eachView",
+    "new": "    this.eachView"
   },
   {
     "id": "AUTO-save-clears-chat-grants",
     "claim": "APPR-7",
     "bug": "Every settings save in Safe mode ends 'Allow in this chat', and the spend ledger saves after each turn.",
     "path": "src/runtime-mode.ts",
-    "old": "this.guard(() => this.host.repaintControls());",
-    "new": "this.guard(() => this.host.refreshViews());"
+    "old": "this.eachView((view) => view.syncControls());",
+    "new": "this.eachView((view) => view.refreshModeFromSettings());"
   }
 ]

@@ -34,20 +34,7 @@ import type { ScriptApprovalPreview } from "../codemode/script-card";
 import { UNDOABLE_TOOLS, captureUndo, undoBarrierLabel } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { normalizedPathArgs } from "../vault/path";
-import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
-
-/** Tools whose `path` / `newPath` arguments name a vault entry. */
-const VAULT_PATH_TOOLS: ReadonlySet<string> = new Set([
-  "read",
-  "write",
-  "edit",
-  "rename",
-  "delete",
-  "set_properties",
-  "vault_inspect",
-  "import_document",
-  "download_file",
-]);
+import { privateCallMessage, type PrivateMatcher } from "../vault/private-rules";
 
 /** A pending tool call the user must approve. */
 export interface ToolApprovalRequest {
@@ -307,11 +294,8 @@ export class AgentToolCallController {
     facts.badPath = disallowedToolPath(toolName, args);
     if (facts.badPath) return facts;
     // The user is never asked to approve a call that must fail (U4 #11).
-    const privatePath = this.privateTarget(toolName, args);
-    if (privatePath) {
-      facts.privatePath = privatePathMessage(privatePath, this.isPathIgnored);
-      return facts;
-    }
+    facts.privatePath = privateCallMessage(toolName, args, this.isPathIgnored);
+    if (facts.privatePath) return facts;
     // `decide` ignores both for a tool set to Deny, so they are not looked up.
     if (!policyDeniesCall(toolName, args, this.getMode(), this.getSettings())) {
       facts.refused = await this.refusedChange(toolName, args);
@@ -351,12 +335,18 @@ export class AgentToolCallController {
   }
 
   /** The card, unless Auto mode's check lets the call run. */
-  private async applyAsk(decision: Extract<Decision, { kind: "ask" }>, { toolCallId, toolName, args }: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+  private async applyAsk(decision: Extract<Decision, { kind: "ask" }>, facts: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+    const { toolCallId, toolName, args } = facts;
     const label = this.labelForTool(toolName);
     const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
     const auto = verdict && autoAuditFields(verdict);
-    // A Stop during the check goes on to the card, which settles as stopped. Auto can also end while the check runs.
-    if (verdict?.allowed && !signal?.aborted && this.getMode() === "auto") {
+    // A Stop during the check goes on to the card, which settles as stopped.
+    if (verdict && !signal?.aborted) {
+      // The user can change a tool row, the ignored paths, or the mode while the check runs. What they set now wins.
+      const now = decide({ ...facts, privatePath: privateCallMessage(toolName, args, this.isPathIgnored) }, this.decisionState(false));
+      if (now.kind !== "ask" || !now.auto) return this.applyDecision(now, facts, signal);
+    }
+    if (verdict?.allowed && !signal?.aborted) {
       await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: AUTO_ALLOW_REASON, auto });
       return undefined;
     }
@@ -423,14 +413,6 @@ export class AgentToolCallController {
         // A folder the guard cannot inspect goes on: the tool checks again and fails closed.
         if (error instanceof DeleteRefusedError) return error.message;
       }
-    }
-    return null;
-  }
-
-  private privateTarget(toolName: string, args: unknown): string | null {
-    if (!this.isPathIgnored || !VAULT_PATH_TOOLS.has(toolName)) return null;
-    for (const path of normalizedPathArgs(args)) {
-      if (this.isPathIgnored(path)) return path;
     }
     return null;
   }

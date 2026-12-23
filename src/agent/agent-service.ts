@@ -280,7 +280,7 @@ export class AgentService {
       checkCall: createAutoCheck({
         app: this.app, getSettings: this.getSettings, getProfileId: () => this.getActiveProfile().id,
         getMessages: () => this.getChatMessages(), getDenials: () => this.sessionManager.deniedReasons(), getQueued: () => this.queuedUserTexts(),
-        recordCost: (usd) => this.recordSpend(usd), onUnreachable: () => this.streamNotices.autoUnreachable(),
+        recordCost: (usd) => this.recordSpend(usd), isCapped: () => spendCapBlockReason(this.spendCapInput()) !== undefined, onUnreachable: () => this.streamNotices.autoUnreachable(),
       }),
       getTools: () => this.agent?.state.tools ?? [],
       onUndoApplied: () => this.notifyChange(),

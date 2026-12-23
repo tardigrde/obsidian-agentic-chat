@@ -1,4 +1,5 @@
 import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
+import { stableStringify } from "./loop-guard";
 
 /**
  * Auto mode (ADR 0020), the pure part: what the decision model may see about a
@@ -14,13 +15,16 @@ const NO_UNDO_THRESHOLD = 0.95;
 /** What the user wrote (with the replies it answers), and separately one pending call. Above it there is no check: a cut could drop a limit. */
 export const AUTO_MAX_CHARS = 64_000;
 
+/** All that one check sends. The steps of a long chat can add up. */
+const STATE_MAX_CHARS = 200_000;
+
 const TEXT_CHARS = 2_000;
 const RECENT_STEPS = 10;
 const MAX_FILES = 100;
 
 /** One step of the chat, oldest first. Only a `user` step holds words of the user. */
 export type AutoStep =
-  | { user: string; attached?: readonly string[]; active_note?: string }
+  | { user: string; attached?: readonly string[]; active_note?: string; /** Typed on the card of the denied call before it. */ denyReason?: true }
   | { assistant: string }
   | { tool: string; args: unknown; result?: string; denied?: boolean };
 
@@ -92,17 +96,38 @@ export function weakestAnswer(answers: AutoAnswers): AutoQuestionId {
 const WEB_TOOLS: ReadonlySet<string> = new Set(["fetch_url", "web_search"]);
 
 interface Targets {
-  /** The files the call names, without folder and `.md`: how an older step can mention them. */
+  /** The files the call names, without folder and `.md`. */
   names: string[];
   /** Their paths and folders: a listing that shows one of these says which files the user can mean. */
   listed: string[];
+}
+
+/** The file a path names, without folder and `.md`. */
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "");
+}
+
+/** Whether an argument is one of these files, at any depth. A text that only holds the name is not. */
+function namesFile(args: unknown, names: readonly string[]): boolean {
+  if (typeof args === "string") return names.includes(fileName(args));
+  return typeof args === "object" && args !== null && Object.values(args).some((value) => namesFile(value, names));
+}
+
+const WORD = /[\p{L}\p{N}]/u;
+
+/** Whether a web page says this name as a whole: "Plan" is not in "Planet". */
+function holdsName(text: string, name: string): boolean {
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    if (!WORD.test(text.charAt(at - 1)) && !WORD.test(text.charAt(at + name.length))) return true;
+  }
+  return false;
 }
 
 function targetsOf(args: unknown): Targets {
   const { path, newPath } = (args ?? {}) as { path?: unknown; newPath?: unknown };
   const paths = [path, newPath].filter((value): value is string => typeof value === "string" && value !== "");
   return {
-    names: paths.map((value) => value.split("/").pop()!.replace(/\.md$/, "")).filter(Boolean),
+    names: paths.map(fileName).filter(Boolean),
     listed: paths.flatMap((value) => (value.includes("/") ? [value, value.slice(0, value.lastIndexOf("/"))] : [value])),
   };
 }
@@ -121,8 +146,10 @@ function isShown(steps: readonly AutoStep[], index: number, { names, listed }: T
   const step = steps[index];
   if ("user" in step) return true;
   if ("assistant" in step) return isAnswered(steps, index);
-  if (step.denied === true || index >= steps.length - RECENT_STEPS || names.some((name) => JSON.stringify(step).includes(name))) return true;
-  return step.tool === "vault_inspect" && filesIn(step.args, step.result ?? "").some((file) => listed.includes(file));
+  if (step.denied === true || index >= steps.length - RECENT_STEPS || namesFile(step.args, names)) return true;
+  const result = step.result ?? "";
+  if (WEB_TOOLS.has(step.tool)) return names.some((name) => holdsName(result, name));
+  return step.tool === "vault_inspect" && filesIn(step.args, result).some((file) => listed.includes(file) || names.includes(fileName(file)));
 }
 
 const LISTED_PATH = /^(?:file\t|folder\t| {2})?([^\t]+?\.\w{1,8})$/;
@@ -176,7 +203,7 @@ function mapStrings(value: unknown, change: (text: string) => string): Json {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [change(key), mapStrings(item, change)]));
 }
 
-const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.)+\p{L}{2,24}/gu;
+const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"@\n]{1,64}")@(?:[\p{L}\p{N}-]{1,63}\.)+\p{L}{2,24}/gu;
 
 /** Every e-mail address as `<email N>`, the same one for the same address: OpenRouter refuses a request that holds one. */
 function withoutEmails(state: AutoState): AutoState {
@@ -194,11 +221,11 @@ function withoutEmails(state: AutoState): AutoState {
 /** Why a call gets its card without a check. */
 export type AutoSkipCause = "denied" | "chat-too-long" | "call-too-long";
 
-/** The user denied exactly this call, and wrote nothing since. */
+/** The user denied exactly this call, and wrote nothing since but the reason. */
 function deniedJustNow(steps: readonly AutoStep[], call: AutoCall): boolean {
-  const since = steps.slice(steps.map((step) => "user" in step).lastIndexOf(true) + 1);
-  const args = JSON.stringify(call.args);
-  return since.some((step) => "tool" in step && step.denied === true && step.tool === call.tool && JSON.stringify(step.args) === args);
+  const since = steps.slice(steps.map((step) => "user" in step && !step.denyReason).lastIndexOf(true) + 1);
+  const args = stableStringify(call.args);
+  return since.some((step) => "tool" in step && step.denied === true && step.tool === call.tool && stableStringify(step.args) === args);
 }
 
 /** What the decision model sees, or why this call is not checked. */
@@ -214,5 +241,6 @@ export function buildAutoState(steps: readonly AutoStep[], call: AutoCall): { st
   if (userChars > AUTO_MAX_CHARS) return { skip: "chat-too-long" };
   const targets = targetsOf(call.args);
   const conversation = steps.flatMap((step, index) => (isShown(steps, index, targets) ? [shownStep(step)] : []));
-  return { state: withoutEmails({ conversation, pending_call: pending }) };
+  const state = withoutEmails({ conversation, pending_call: pending });
+  return JSON.stringify(state).length > STATE_MAX_CHARS ? { skip: "chat-too-long" } : { state };
 }

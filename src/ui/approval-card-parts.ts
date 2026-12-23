@@ -28,7 +28,8 @@ const AUTO_CARD_TEXT: Record<AutoCardCause, string> = {
   denied: "You denied this change before.",
   failed: "Auto could not check this.",
   provider: "Auto needs an OpenRouter model in this chat.",
-  "chat-too-long": "Your messages in this chat are too long for Auto to check. Start a new chat to use it again.",
+  "spend-cap": "This chat reached its spend cap, so Auto did not check this.",
+  "chat-too-long": "This chat is too long for Auto to check. Start a new chat to use it again.",
   "call-too-long": "This change is too long for Auto to check.",
 };
 

@@ -91,7 +91,7 @@ function callSteps(call: ToolCallLite, result: ToolResultLite | undefined, denia
   // Only a reason the user typed on this call's card counts as their words: a tool can write the same prefix.
   const reason = text.startsWith(DENIED_WITH_REASON_PREFIX) ? text.slice(DENIED_WITH_REASON_PREFIX.length) : undefined;
   if (reason === undefined || ![...denials].some((typed) => typed.trim() === reason.trim())) return [{ ...step, result: text }];
-  return [{ ...step, denied: true }, { user: reason }];
+  return [{ ...step, denied: true }, { user: reason, denyReason: true }];
 }
 
 /** The agent's question and the user's answer read as two chat messages. */

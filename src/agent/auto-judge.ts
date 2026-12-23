@@ -19,7 +19,7 @@ const FAILURES_BEFORE_NOTICE = 3;
 export const AUTO_ALLOW_REASON = "Allowed by Auto.";
 
 /** Why Auto leaves the card: the weakest answer, no answer, or no check. */
-export type AutoCardCause = AutoQuestionId | AutoSkipCause | "failed" | "provider";
+export type AutoCardCause = AutoQuestionId | AutoSkipCause | "failed" | "provider" | "spend-cap";
 
 export interface AutoVerdict {
   allowed: boolean;
@@ -43,6 +43,8 @@ export interface AutoCheckContext {
 export interface AutoJudgeOptions {
   getContext: () => AutoCheckContext;
   recordCost: (usd: number) => void;
+  /** The chat reached its spend cap: no more paid checks. */
+  isCapped: () => boolean;
   /** The model could not be reached several times in a row. */
   onUnreachable: () => void;
 }
@@ -59,6 +61,7 @@ export function createAutoJudge(options: AutoJudgeOptions): AutoCheck {
   const judge: AutoCheck = async (call, signal) => {
     const { messages, denials, queued, request } = options.getContext();
     if (!request) return { allowed: false, cause: "provider" };
+    if (options.isCapped()) return { allowed: false, cause: "spend-cap" };
     const built = buildAutoState(autoHistory({ messages, pendingCallId: call.id, denials, queued }), call);
     if ("skip" in built) return { allowed: false, cause: built.skip };
     const { answers, costUsd, error } = await askAutoModel(built.state, { ...request, ...(signal ? { signal } : {}) });

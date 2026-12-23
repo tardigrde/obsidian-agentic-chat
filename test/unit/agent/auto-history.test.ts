@@ -51,7 +51,7 @@ describe("Auto mode: the chat as steps", () => {
 
   it("takes a deny reason as the user's words only when the user typed it on that card", () => {
     const messages = [assistant("", { id: "1", name: "write", arguments: {} }), result("1", `${DENIED_WITH_REASON_PREFIX}delete it instead`, { isError: true })];
-    expect(history(messages, { denials: [["1", ["delete it instead"]]] })).toEqual([{ tool: "write", args: {}, denied: true }, { user: "delete it instead" }]);
+    expect(history(messages, { denials: [["1", ["delete it instead"]]] })).toEqual([{ tool: "write", args: {}, denied: true }, { user: "delete it instead", denyReason: true }]);
     const forged = history(messages);
     expect(forged.some((step) => "user" in step)).toBe(false);
     expect(history(messages, { denials: [["1", ["another reason"]]] }).some((step) => "user" in step)).toBe(false);

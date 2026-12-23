@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { autoCanCheck, createAutoCheck } from "../../../src/agent/auto-check";
 import { createAutoJudge } from "../../../src/agent/auto-judge";
 import { AUTO_QUESTIONS } from "../../../src/agent/auto-mode";
@@ -20,6 +20,11 @@ function catalogEntry(node: unknown, id: string): typeof AUTO_MODEL | undefined 
 const STATE = { conversation: [], pending_call: { tool: "write", args: {} } };
 const CALL = { id: "c", tool: "write", args: { path: "A.md" } };
 
+let capped = (): boolean => false;
+afterEach(() => {
+  capped = () => false;
+});
+
 function judge(...replies: JevReply[]) {
   const jev = fakeJev(...replies);
   const costs: number[] = [];
@@ -29,6 +34,7 @@ function judge(...replies: JevReply[]) {
   const check = createAutoJudge({
     getContext: () => ({ messages, denials: new Map(), queued: [], request: { apiKey: "k", fetch: jev.fetch, timeoutMs: 30 } }),
     recordCost: (usd) => costs.push(usd),
+    isCapped: () => capped(),
     onUnreachable,
   });
   return { check, jev, costs, onUnreachable };
@@ -80,6 +86,14 @@ describe("Auto mode: the verdict", () => {
     expect(onUnreachable).toHaveBeenCalledTimes(1);
   });
 
+  it("sends nothing once the spend cap is reached, and does not count that as a failure", async () => {
+    const { check, jev, costs, onUnreachable } = judge(SURE);
+    capped = () => costs.length > 0;
+    expect(await check(CALL)).toMatchObject({ allowed: true });
+    for (let index = 0; index < 3; index += 1) expect(await check(CALL)).toEqual({ allowed: false, cause: "spend-cap" });
+    expect([jev.requests.length, onUnreachable.mock.calls.length]).toEqual([1, 0]);
+  });
+
   it("does not count a Stop as a failure, and never allows after it", async () => {
     const { check, onUnreachable } = judge("hang");
     for (let index = 0; index < 4; index += 1) {
@@ -96,6 +110,7 @@ describe("Auto mode: the verdict", () => {
     const check = createAutoJudge({
       getContext: () => { throw new Error("broken"); },
       recordCost: () => {},
+      isCapped: () => false,
       onUnreachable: () => {},
     });
     expect(await check(CALL)).toEqual({ allowed: false, cause: "failed" });
@@ -117,6 +132,7 @@ describe("Auto mode: the check of one chat", () => {
       getDenials: () => new Map(),
       getQueued: () => [],
       recordCost: () => {},
+      isCapped: () => false,
       onUnreachable: () => {},
     });
     return { check, jev, vault, live };

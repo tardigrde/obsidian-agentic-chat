@@ -24,6 +24,8 @@ interface Setup {
   server?: ApprovalPolicy;
   verdict?: AutoVerdict;
   remember?: boolean;
+  /** Every path is private. */
+  ignored?: boolean;
   /** Runs while the check waits. */
   duringCheck?: () => void;
 }
@@ -51,6 +53,7 @@ function gate(setup: Setup) {
       return verdict;
     },
     getTools: () => [],
+    isPathIgnored: () => setup.ignored === true,
     onUndoApplied: () => {},
     recordApproval: (input) => void audit.push(input),
     subagentRegistry: new SubagentRegistry(),
@@ -126,6 +129,20 @@ describe("Auto mode at the gate", () => {
     const { call, cards } = gate(setup);
     await call("write");
     expect(cards).toHaveLength(1);
+  });
+
+  it("follows a tool row and a mode the user changed during the check", async () => {
+    const during = async (change: (setup: Setup, perTool: Record<string, ApprovalPolicy>) => void, verdict = YES) => {
+      const perTool: Record<string, ApprovalPolicy> = {};
+      const setup: Setup = { perTool, verdict, duringCheck: () => change(setup, perTool) };
+      const g = gate(setup);
+      const decision = await g.call("write");
+      return { blocked: decision?.block === true, cards: g.cards.length, checks: g.checked.length };
+    };
+    expect(await during((_setup, perTool) => void (perTool.write = "ask"))).toEqual({ blocked: false, cards: 1, checks: 1 });
+    expect(await during((_setup, perTool) => void (perTool.write = "deny"))).toEqual({ blocked: true, cards: 0, checks: 1 });
+    expect(await during((_setup, perTool) => void (perTool.write = "allow"), NO)).toEqual({ blocked: false, cards: 0, checks: 1 });
+    expect(await during((setup) => void (setup.ignored = true))).toEqual({ blocked: true, cards: 0, checks: 1 });
   });
 
   it("a Stop during the check does not run the call", async () => {

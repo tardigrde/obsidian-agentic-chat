@@ -71,12 +71,7 @@ export default class AgenticChatPlugin extends Plugin {
   private readonly runtimeMode = new RuntimeMode({
     isBusy: () => this.isAnyViewInFlight(),
     isAutoOn: () => isExperimentOn(this.settings, "auto-mode"),
-    refreshViews: () => {
-      for (const view of this.chatViews()) view.refreshModeFromSettings();
-    },
-    repaintControls: () => {
-      for (const view of this.chatViews()) view.syncControls();
-    },
+    views: () => this.chatViews(),
   });
   /** False when data.json belongs to a newer build; saves must not overwrite it. */
   private settingsWritable = true;

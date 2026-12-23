@@ -20,6 +20,7 @@ export interface AutoCheckDeps {
   getDenials: () => ReadonlyMap<string, ReadonlySet<string>>;
   getQueued: () => readonly string[];
   recordCost: (usd: number) => void;
+  isCapped: () => boolean;
   onUnreachable: () => void;
 }
 
@@ -33,6 +34,7 @@ export function createAutoCheck(deps: AutoCheckDeps): AutoCheck {
   const judge = createAutoJudge({
     getContext: () => ({ messages: deps.getMessages(), denials: deps.getDenials(), queued: deps.getQueued(), ...requestFor(deps.getSettings(), deps.getProfileId()) }),
     recordCost: deps.recordCost,
+    isCapped: deps.isCapped,
     onUnreachable: deps.onUnreachable,
   });
   return async (call, signal) => {

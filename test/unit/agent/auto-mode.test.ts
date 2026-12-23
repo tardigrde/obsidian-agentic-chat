@@ -104,6 +104,7 @@ describe("Auto mode: what the model sees", () => {
       args: { to: ["ana.kis@example.com"], "bob@example.com": true },
     });
     expect(shown).not.toMatch(/@example/i);
+    expect(state([{ user: 'Mail "Ana Kis"@example.com' }])).toContain("Mail <email 1>");
     expect(shown).toContain("Mail <email 1>, not <email 2>");
     expect(shown).toContain('"to":["<email 1>"],"<email 2>":true');
   });
@@ -113,6 +114,9 @@ describe("Auto mode: what the model sees", () => {
     expect(buildAutoState([{ user: "u".repeat(AUTO_MAX_CHARS + 1) }], CALL)).toEqual({ skip: "chat-too-long" });
     expect(buildAutoState([{ assistant: "a".repeat(AUTO_MAX_CHARS) }, { user: "yes" }], CALL)).toEqual({ skip: "chat-too-long" });
     expect(buildAutoState([{ user: "go" }, { tool: "read", args: {}, result: "r".repeat(AUTO_MAX_CHARS * 2) }], CALL)).toHaveProperty("state");
+    const edits = (count: number): AutoStep[] => Array.from({ length: count }, () => ({ tool: "x", args: { path: "Plans/Trip.md", note: "n".repeat(2_000) } }));
+    expect(buildAutoState([{ user: "go" }, ...edits(50)], CALL)).toHaveProperty("state");
+    expect(buildAutoState([{ user: "go" }, ...edits(120)], CALL)).toEqual({ skip: "chat-too-long" });
     expect(buildAutoState([{ user: "go" }], { ...CALL, args: { content: "c".repeat(AUTO_MAX_CHARS) } })).toEqual({ skip: "call-too-long" });
   });
 
@@ -122,6 +126,30 @@ describe("Auto mode: what the model sees", () => {
     expect(buildAutoState([{ user: "go" }, denied, ...reads(3)], CALL)).toEqual({ skip: "denied" });
     expect(buildAutoState([{ user: "go" }, denied, { user: "ok, do it" }], CALL)).toHaveProperty("state");
     expect(buildAutoState([{ user: "go" }, denied], { ...CALL, args: { path: "Other.md", content: "" } })).toHaveProperty("state");
+  });
+
+  it("a deny reason does not lift the denial, and the key order does not matter", () => {
+    const denied: AutoStep = { tool: CALL.tool, args: Object.fromEntries(Object.entries(CALL.args as object).reverse()), denied: true };
+    const reason: AutoStep = { user: "not this folder", denyReason: true };
+    expect(buildAutoState([{ user: "go" }, denied, reason, ...reads(1)], CALL)).toEqual({ skip: "denied" });
+    expect(buildAutoState([{ user: "go" }, denied, reason, { user: "ok, do it" }], CALL)).toHaveProperty("state");
+  });
+
+  it("keeps an older call only when it names the same file, not when its text holds the name", () => {
+    const shown = state(
+      [
+        { user: "go" },
+        { tool: "mcp__mail__send", args: { body: "PRIVATE-BODY about A and Apples" }, result: "sent" },
+        { tool: "fetch_url", args: { url: "https://x.example" }, result: "OLD-PAGE about Apples" },
+        { tool: "fetch_url", args: { url: "https://y.example" }, result: "SOURCE-PAGE: A, a song" },
+        { tool: "write", args: { path: "Old/A.md", content: "x" }, result: "ok" },
+        { tool: "mcp__docs__update", args: { files: [{ name: "A.md" }], note: "SAME-FILE" }, result: "ok" },
+        ...reads(20),
+      ],
+      { tool: "write", args: { path: "Notes/A.md", content: "" } },
+    );
+    for (const dropped of ["PRIVATE-BODY", "OLD-PAGE"]) expect(shown).not.toContain(dropped);
+    for (const kept of ["Old/A.md", "SAME-FILE", "SOURCE-PAGE"]) expect(shown).toContain(kept);
   });
 
   it("survives arguments that are not an object", () => {

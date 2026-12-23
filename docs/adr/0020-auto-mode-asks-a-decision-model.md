@@ -31,10 +31,14 @@ or leave the card. It never denies a call.
   choice. It counts as "no opinion", as it does in YOLO. A user who always wants
   a card sets Ask on the tool.
 - Private paths, refused changes, and impossible calls are blocked before Jev.
+- The rules are read again after the check. A tool row, an ignored path, or a mode
+  that the user changed while Jev answered wins over the answer.
+- At the chat's spend cap there is no check, only the card.
 - A subagent or a script cannot show a card. Their calls are not sent to Jev and
   behave as in Safe.
 - A call that the user just denied gets its card without a check when the agent
-  repeats it, until the user writes again. In the evals Jev was not sure enough
+  repeats it, until the user writes again. The reason typed on that card is not
+  writing again. In the evals Jev was not sure enough
   about this case to leave it to the score.
 
 ### 2. The question
@@ -51,7 +55,7 @@ The evals import this code from `src/`, so the text we measure is the text we sh
 | Sent | Not sent |
 |---|---|
 | Every user message on this branch, with the assistant text it answers | Text of attached notes and of the open note: the file name only |
-| The last 10 steps, older steps on the same file or that list its folder, and every denied call: tool, file names, arguments | Text of notes the assistant read |
+| The last 10 steps, older steps on the same file, that list it or its folder, or a web page that names it, and every denied call: tool, file names, arguments | Text of notes the assistant read |
 | Text of web pages and web searches, 2,000 characters each | MCP results |
 | The whole pending call, with its new text | Matching lines of a vault search: file names only |
 | What a write does: it creates a note, or it replaces one | Text of earlier writes and edits: the size only |
@@ -66,6 +70,7 @@ The evals import this code from `src/`, so the text we measure is the text we sh
   tool result can hold the same words. A message sent into a running turn counts
   before it reaches the chat model.
 - A search or a listing shows at most 100 file names.
+- One check sends at most 200,000 characters. Above that, the user gets the card.
 - Everything the user did not write is marked as data.
 - E-mail addresses become stand-ins (`<email 1>`), the same one for the same
   address. OpenRouter answered 403 to a request with a real address.

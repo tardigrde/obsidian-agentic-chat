@@ -166,6 +166,13 @@ describe("runtime mode", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("refuses Auto while its experiment is off", async () => {
+    const { plugin, refresh } = await loadedPlugin();
+    expect(plugin.setMode("auto")).toBe(false);
+    expect(plugin.mode).toBe("safe");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("a settings save repaints the control and keeps 'Allow in this chat'", async () => {
     // refreshModeFromSettings also clears the chat grants in Safe, so a save must not call it.
     const { plugin, refresh, repaint } = await loadedPlugin();
@@ -174,7 +181,7 @@ describe("runtime mode", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("a chat view that fails to refresh does not lose a settings save or a mode change", async () => {
+  it("a chat view that fails to refresh does not lose a settings save or a mode change, and the next view still follows", async () => {
     const { plugin, refresh, repaint, saved } = await loadedPlugin({ experiments: { "auto-mode": true } });
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     for (const view of [refresh, repaint]) {
@@ -182,6 +189,10 @@ describe("runtime mode", () => {
         throw new Error("view is gone");
       });
     }
+    const next = { refreshModeFromSettings: vi.fn(), syncControls: vi.fn() };
+    const workspace = plugin.app.workspace as unknown as { getLeavesOfType: () => { view: unknown }[] };
+    const [broken] = workspace.getLeavesOfType();
+    workspace.getLeavesOfType = () => [broken, { view: Object.assign(Object.create(ChatView.prototype), next, { isTurnInFlight: () => false }) }];
     const before = saved.length;
 
     expect(plugin.setMode("auto")).toBe(true);
@@ -189,6 +200,7 @@ describe("runtime mode", () => {
 
     expect(plugin.mode).toBe("auto");
     expect(saved).toHaveLength(before + 1);
+    expect([next.refreshModeFromSettings.mock.calls.length, next.syncControls.mock.calls.length]).toEqual([1, 1]);
   });
 
   it("a settings save keeps Auto while its experiment is on, and never writes the mode", async () => {
