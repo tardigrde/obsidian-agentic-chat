@@ -76,7 +76,7 @@ export class ChatActions {
       doctor: () => this.runDoctor(),
       usage: () => this.showUsage(),
       compact: () => this.runCompact(argString),
-      export: () => this.exportSession(),
+      export: () => this.exportSession(argString),
       undo: () => this.runUndo(),
       skill: () => this.runSkill(input.args[0], slashInputTailAfterFirst(input)),
       agent: () => this.runAgent(input.args[0], slashInputTailAfterFirst(input)),
@@ -119,7 +119,7 @@ export class ChatActions {
 
   showUsage(): void { showUsage(this.deps.slashCtx()); }
 
-  exportSession(): Promise<void> { return exportSession(this.deps.slashCtx()); }
+  exportSession(arg = ""): Promise<void> { return exportSession(this.deps.slashCtx(), arg); }
 
   showHelp(): void { showHelp(this.deps.slashCtx()); }
 

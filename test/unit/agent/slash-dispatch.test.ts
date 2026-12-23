@@ -57,7 +57,7 @@ const ROUTES: Record<string, [string, unknown[]]> = {
   doctor: ["runDoctor", []],
   usage: ["showUsage", []],
   compact: ["runCompact", ["a b"]],
-  export: ["exportSession", []],
+  export: ["exportSession", ["a b"]],
   undo: ["runUndo", []],
   skill: ["runSkill", ["a", "b"]],
   agent: ["runAgent", ["a", "b"]],

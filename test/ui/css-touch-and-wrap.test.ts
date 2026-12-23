@@ -32,11 +32,11 @@ describe("small-screen rules in styles.css", () => {
   });
 
   it("styles Open full report like the chat chips, with a small icon on the path line (S4)", () => {
-    const button = rule(".agentic-chat-subagent-open-report");
+    const button = rule(".agentic-chat-view button.agentic-chat-subagent-open-report");
     expect(button).toContain("display: inline-flex");
     expect(button).toContain("border: var(--ac-line) solid var(--ac-border)");
     expect(button).toContain("color: var(--ac-text-muted)");
-    const hover = rule(".agentic-chat-subagent-open-report:hover");
+    const hover = rule(".agentic-chat-view button.agentic-chat-subagent-open-report:hover");
     expect(hover).toContain("color: var(--ac-text)");
     const footer = rule(".agentic-chat-subagent-report-footer");
     expect(footer).toContain("display: flex");

@@ -1,4 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BASELINE_FILE,
@@ -6,6 +9,7 @@ import {
   compareBaseline,
   emptyRelatedSet,
   loadCorpus,
+  scratchCopy,
   selectFixes,
   selectForPaths,
   selectShard,
@@ -127,6 +131,46 @@ describe("sabotage outcome", () => {
     expect(validateCorpus([{ file: "x.json", id: "A-a", claim: "NONE", bug: "b", path: "src/a.ts", old: "x", new: "y", fix: 7 as unknown as string }], () => "x")).toEqual([
       'x.json: A-a: "fix" must be a string like "<sha> (#<PR>)"',
     ]);
+  });
+});
+
+describe("sabotage scratch copy", () => {
+  it("holds the tree as it is: staged, unstaged, and new files, without the deleted ones", () => {
+    const parent = mkdtempSync(path.join(tmpdir(), "sabotage-test-"));
+    const root = path.join(parent, "repo");
+    const git = (...args: string[]) => {
+      const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+    };
+    const put = (name: string, text: string) => writeFileSync(path.join(root, name), text);
+    let copy = "";
+    try {
+      mkdirSync(root);
+      git("init", "-q");
+      for (const name of ["staged", "café", "unstaged", "both", "gone-staged", "gone"]) put(name, "old");
+      git("add", ".");
+      git("commit", "-q", "-m", "base");
+      put("staged", "new");
+      put("café", "new");
+      put("both", "half");
+      put("added", "new");
+      git("add", ".");
+      git("rm", "-q", "gone-staged");
+      put("both", "new");
+      put("unstaged", "new");
+      put("untracked", "new");
+      rmSync(path.join(root, "gone"));
+
+      copy = scratchCopy(root);
+
+      const read = (name: string) => readSource(path.join(copy, name));
+      const changed = ["staged", "café", "unstaged", "both", "added", "untracked"];
+      expect(changed.map((name) => [name, read(name)])).toEqual(changed.map((name) => [name, "new"]));
+      expect([read("gone-staged"), read("gone")]).toEqual([null, null]);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+      if (copy) rmSync(copy, { recursive: true, force: true });
+    }
   });
 });
 

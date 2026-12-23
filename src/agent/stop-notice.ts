@@ -2,6 +2,7 @@ import { deprecated } from "../deprecations";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { textContent } from "../tools/result";
+import { messageForModel } from "./subagent-reports";
 
 /** Model fields needed to shape a synthetic assistant message. */
 export interface StopNoticeModel {
@@ -69,12 +70,14 @@ export function isStopNoticeMessage(message: AgentMessage): boolean {
  * stop notices. The notice stays in the transcript for the user.
  */
 export function toLlmMessages(messages: AgentMessage[]): Message[] {
-  return messages.filter(
-    (message): message is Message =>
-      (message.role === "system" ||
-        message.role === "user" ||
-        message.role === "assistant" ||
-        message.role === "toolResult") &&
-      !isStopNoticeMessage(message),
-  );
+  return messages
+    .filter(
+      (message): message is Message =>
+        (message.role === "system" ||
+          message.role === "user" ||
+          message.role === "assistant" ||
+          message.role === "toolResult") &&
+        !isStopNoticeMessage(message),
+    )
+    .map((message) => messageForModel(message));
 }

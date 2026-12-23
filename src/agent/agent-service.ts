@@ -459,9 +459,8 @@ export class AgentService {
     return this.sessionState.error ?? (turns ? this.agent?.state.errorMessage : undefined);
   }
 
-  getSessionInfo(): SessionInfo | undefined {
-    return this.conversation.info;
-  }
+  getSessionInfo(): SessionInfo | undefined { return this.conversation.info; }
+  readActiveSession(): Promise<string> { return this.sessionManager.readActiveSession(); }
 
   getSkills(): Skill[] {
     return this.runtimeResources.getSkills();

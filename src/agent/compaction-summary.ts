@@ -4,6 +4,7 @@ import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { AgentModel } from "../llm/models";
 import { textContent } from "../tools/result";
 import { isStopNoticeMessage } from "./stop-notice";
+import { messageForModel } from "./subagent-reports";
 
 /**
  * One compaction summary model call: the prompts, the transcript
@@ -132,8 +133,10 @@ function serializeConversation(messages: readonly AgentMessage[]): string {
 
 function serializeMessage(msg: AgentMessage): string | undefined {
   switch (msg.role) {
-    case "user":
-      return serializeUserMessage((msg as unknown as { content: Parameters<typeof contentText>[0] }).content);
+    case "user": {
+      const modeled = messageForModel(msg);
+      return serializeUserMessage((modeled as unknown as { content: Parameters<typeof contentText>[0] }).content);
+    }
     case "assistant":
       return serializeAssistantMessage((msg as unknown as { content: Parameters<typeof contentText>[0] }).content);
     case "toolResult":
