@@ -18,7 +18,7 @@ import {
   type ToolResultLite,
 } from "../agent/message-content";
 import { PendingUserSlots } from "./pending-user-slots";
-import { renderUserBubble } from "./user-message";
+import {  renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta } from "./format";

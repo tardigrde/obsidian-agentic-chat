@@ -17,6 +17,17 @@ export interface UserBubble {
   historyImages?: MessageImageLite[];
 }
 
+/**
+ * Call before a redraw, and the result after it: a message being edited stays
+ * marked, so what sending removes stays hidden (#784).
+ */
+export function holdEditMark(pane: HTMLElement): () => void {
+  const editing = pane.querySelector<HTMLElement>(".agentic-chat-user.is-editing")?.dataset.editIndex;
+  return () => {
+    if (editing !== undefined) pane.querySelector(`.agentic-chat-user[data-edit-index="${editing}"]`)?.addClass("is-editing");
+  };
+}
+
 export function renderUserBubble(
   parent: HTMLElement,
   host: { readonly app: App; beginEdit(index: number, text: string, el: HTMLElement): void },
@@ -36,6 +47,7 @@ export function renderUserBubble(
   // Persisted turns are editable: click to reload the prompt and rewrite it.
   if (editIndex !== undefined) {
     el.addClass("is-editable");
+    el.dataset.editIndex = String(editIndex);
     el.setAttribute("aria-label", "Rewind to here: click to edit and resend");
     el.addEventListener("click", (event) => {
       // A thumbnail without a vault path has no handler of its own; its click

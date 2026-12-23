@@ -333,7 +333,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   const modeLabelEl = modeToggleEl.createSpan({ cls: "agentic-chat-mode-label", text: "Safe" });
   modeToggleEl.setAttr(
     "title",
-    "Safe: ask before every edit and action. YOLO: run without asking (for trusted vaults). A per-tool Ask or Deny, and recursive folder delete, still apply.",
+    "Safe: ask before every edit and action. YOLO: run without asking (for trusted vaults). A per-tool Ask or Deny, an MCP server Deny, and recursive folder delete, still apply.",
   );
   const toggleMode = () => callbacks.toggleMode();
   modeToggleEl.addEventListener("click", toggleMode);

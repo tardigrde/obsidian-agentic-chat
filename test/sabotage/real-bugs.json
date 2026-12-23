@@ -4534,5 +4534,23 @@
     "path": "src/ui/slash/session.ts",
     "old": "    const suffix = copy === 1 ? extension : ` (${copy})${extension}`;",
     "new": "    const suffix = extension;"
+  },
+  {
+    "id": "RW-redraw-mark",
+    "claim": "NONE",
+    "fix": "#812 review note",
+    "bug": "a transcript redraw during an edit shows what sending will remove (#812 review note).",
+    "path": "src/ui/user-message.ts",
+    "old": "    if (editing !== undefined) pane.querySelector(",
+    "new": "    if (editing === \"never\") pane.querySelector("
+  },
+  {
+    "id": "CMD-export-fence-tag",
+    "claim": "NONE",
+    "fix": "#813 review note",
+    "bug": "a fence line with a language tag closes a code block early and its comments become headings (#813 review note).",
+    "path": "src/session/export.ts",
+    "old": "(mark.startsWith(fence) && !rest.trim())",
+    "new": "mark.startsWith(fence)"
   }
 ]

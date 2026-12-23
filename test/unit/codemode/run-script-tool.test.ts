@@ -272,9 +272,11 @@ describe("run_script results", () => {
   });
 
   it("says why a loop over a missing value fails after a read", async () => {
-    const hint = /no tags while Obsidian has not indexed/;
+    const hint = /Obsidian has not indexed/;
     const misread = await harness().run(script('const r = await tools.read({ path: "a.md" }); for (const t of ({ text: r.text }).tags) {} return 1', ["read"]));
     expect(unwrapToolOutput(misread.text)).toMatch(hint);
+    const other = await harness().run(script('await tools.vault_inspect({ action: "list" }); for (const t of ({}).a) {} return 1', ["vault_inspect"]));
+    expect(unwrapToolOutput(other.text)).not.toMatch(hint);
     const own = await harness().run(script("for (const t of ({}).a) {} return 1"));
     expect(unwrapToolOutput(own.text)).not.toMatch(hint);
   });

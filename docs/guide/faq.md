@@ -68,7 +68,7 @@ press Enter while it works.
 | **Agent** | The model plus a loop that calls tools until done. |
 | **Tool call / step** | One action (`read`, `edit`, …); click the activity line for details. |
 | **Approval gate** | Allow / ask / deny row per tool or MCP server. A row wins over the mode. |
-| **Safe / YOLO** | Composer switch: Safe asks before a change; YOLO auto-approves changes, except a per-tool or server Ask/Deny, and recursive deletes. |
+| **Safe / YOLO** | Composer switch: Safe asks before a change; YOLO auto-approves changes, except a per-tool Ask/Deny, an MCP server Deny, and recursive deletes. |
 | **Steering** | A message sent while the agent works; it arrives after the current turn. |
 | **Standing instructions** | `AGENTS.md` (`CLAUDE.md` / `GEMINI.md`) at the vault root, in every turn. |
 | **Skill** | A `SKILL.md` with reusable instructions; the model sees only its name and description until invoked. |
