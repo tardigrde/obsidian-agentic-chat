@@ -1,6 +1,6 @@
 import { privatePathMessage } from "../../vault/private-rules";
 import { selectionForPath } from "../../vault/editor-for-path";
-import { type App, TFile, TFolder, MarkdownView } from "obsidian";
+import { type App, TFile, TFolder, MarkdownView, getAllTags } from "obsidian";
 import { binaryKindByExtension, binaryReadError, looksBinary } from "../../vault/binary-file";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { IgnoreMatcher } from "../../vault/ignore";
@@ -164,7 +164,7 @@ export function createReadTool(app: App, isIgnored: IgnoreMatcher, memo?: ReadMe
         }
         const content = await app.vault.cachedRead(file);
         if (looksBinary(content)) throw binaryReadError(path, null, file.stat?.size);
-        return finishRead(path, content, window, readKey, mtime, memo);
+        return finishRead(path, content, window, readKey, mtime, memo, noteTags(app, file));
       }
       // Stale tree: the file is on disk (e.g. under a dot-folder the vault
       // index has not picked up) but missing from getFileByPath — fall back
@@ -208,6 +208,7 @@ function finishRead(
   readKey: { path: string; offset: number | undefined; limit: number | undefined },
   mtime: number,
   memo?: ReadMemo,
+  tags?: string[],
 ): AgentToolResult<Record<string, unknown>> {
   const slice = sliceTextByLines(content, window);
   // Record only after a successful read — a failed/refused read must
@@ -220,13 +221,21 @@ function finishRead(
     mtime,
     slice.startLine === 1 && slice.endLine === slice.totalLines && !slice.truncated,
   );
-  return sliceResult(path, slice);
+  return sliceResult(path, slice, tags);
 }
 
-/** A read slice; a script also gets the raw lines, without the header line. */
-function sliceResult(path: string, slice: ReturnType<typeof sliceTextByLines>): AgentToolResult<Record<string, unknown>> {
+/** The note's tags as Obsidian indexed them, without "#"; undefined while it has not. */
+function noteTags(app: App, file: TFile): string[] | undefined {
+  const cache = app.metadataCache?.getFileCache(file);
+  if (!cache) return undefined;
+  return [...new Set((getAllTags(cache) ?? []).map((tag) => tag.replace(/^#/, "")))].sort((left, right) => left.localeCompare(right));
+}
+
+/** A read slice; a script also gets the raw lines, without the header line, and the note's tags. */
+function sliceResult(path: string, slice: ReturnType<typeof sliceTextByLines>, tags?: string[]): AgentToolResult<Record<string, unknown>> {
   const position = { startLine: slice.startLine, endLine: slice.endLine, totalLines: slice.totalLines, truncated: slice.truncated };
-  return withScriptData(untrustedTextResult(formatTextSlice(path, slice), { path, ...position }, "read"), { path, content: slice.text, ...position });
+  const data = { path, content: slice.text, ...position, ...(tags ? { tags } : {}) };
+  return withScriptData(untrustedTextResult(formatTextSlice(path, slice), { path, ...position }, "read"), data);
 }
 
 /**

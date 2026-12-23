@@ -371,6 +371,7 @@
     "REWIND-clears-running-child",
     "REWIND-live-report-dropped-after-compaction",
     "RW15-no-key-bearer-header",
+    "SCRIPT-wrong-shape-without-hint",
     "SEARCH-caps-unclamped",
     "SEARCH-catastrophic-regex",
     "SEARCH-content-private",

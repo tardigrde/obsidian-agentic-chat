@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { load as loadYaml } from "js-yaml";
+import { parse as loadYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 
 type Step = { run?: string; uses?: string; with?: Record<string, unknown>; if?: string };

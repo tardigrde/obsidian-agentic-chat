@@ -4509,6 +4509,15 @@
     "new": ""
   },
   {
+    "id": "SCRIPT-wrong-shape-without-hint",
+    "claim": "NONE",
+    "fix": "#811",
+    "bug": "A script that reads past a tool result only says \"undefined\", and the model burns runs guessing the shape.",
+    "path": "src/codemode/run-script-tool.ts",
+    "old": ".trim() + valueHint(input), truncated: false };",
+    "new": ".trim(), truncated: false };"
+  },
+  {
     "id": "EXPORT-json-without-header",
     "claim": "NONE",
     "fix": "#805",

@@ -238,7 +238,7 @@ function resultText(status: RunScriptStatus, input: Finish): { text: string; tru
     case "ok":
       return valueText(input.value, input.truncated === true);
     case "script-error":
-      return { text: `The script failed. ${input.error?.kind ?? "Error"}: ${input.error?.message ?? ""}`.trim(), truncated: false };
+      return { text: `The script failed. ${input.error?.kind ?? "Error"}: ${input.error?.message ?? ""}`.trim() + valueHint(input), truncated: false };
     case "timeout":
       return { text: `The script ran longer than ${TIMEOUT_MS / 1000} seconds and was stopped. Make it do less, or split the work.`, truncated: false };
     case "stopped":
@@ -248,6 +248,12 @@ function resultText(status: RunScriptStatus, input: Finish): { text: string; tru
     case "rejected":
       return { text: `The script did not run. ${input.error?.kind ?? "Rejected"}: ${input.error?.message ?? ""}`.trim(), truncated: false };
   }
+}
+
+/** A model that skips `.data` sees only "undefined"; after a tool call, say where the values are. */
+function valueHint(input: Finish): string {
+  if (!input.records?.length || !input.error?.message.includes("Cannot read properties of undefined")) return "";
+  return "\nTool values are under .data, for example (await tools.read({ path })).data.content";
 }
 
 function valueText(value: unknown, engineCut: boolean): { text: string; truncated: boolean } {
