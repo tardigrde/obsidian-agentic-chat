@@ -141,8 +141,8 @@ export interface GatewayOptions {
   chatPaths?: string[];
   /** Paths that serve the Responses API (`POST /responses`); turns answer in that shape. */
   responsesPaths?: string[];
-  /** The `/models` list; `pricing` is per token, as OpenRouter-style gateways send it. */
-  models?: Array<{ id: string; context_length?: number; pricing?: { prompt: string; completion: string } }>;
+  /** The `/models` list; `pricing` is per token, `reasoning` says which efforts the model takes, as OpenRouter-style gateways send them. */
+  models?: Array<{ id: string; context_length?: number; pricing?: { prompt: string; completion: string }; reasoning?: { supported_efforts: string[]; default_effort?: string } }>;
   /** Reject a request whose body has this field with a 400 naming it, every time. */
   rejectField?: string;
 }

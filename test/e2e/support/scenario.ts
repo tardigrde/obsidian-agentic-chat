@@ -36,8 +36,8 @@ export interface Scenario {
    * Mobile. `"only"` runs there and not on desktop (a claim about the phone layout; `acceptance.e2e.ts` only).
    */
   phone?: boolean | "only";
-  /** How the fake gateway misbehaves, for example `{ rejectField: "stream_options" }`. */
-  gateway?: Omit<GatewayOptions, "models">;
+  /** How the fake gateway misbehaves, for example `{ rejectField: "stream_options" }`. `models` replaces the one priced `fake-model`. */
+  gateway?: GatewayOptions;
   turns: GatewayTurn[];
   /** What the user does: send, allow, deny, stop. Use the helpers in `./chat`. */
   act: (gateway: FakeGateway) => Promise<void>;
@@ -218,7 +218,7 @@ export async function readSessionJsonl(): Promise<string> {
 export async function runScenario(scenario: Scenario): Promise<void> {
   const base = await snapshotVault();
   const settingsBase = await snapshotSettings();
-  const gateway = new FakeGateway(scenario.turns, { ...scenario.gateway, models: PRICED });
+  const gateway = new FakeGateway(scenario.turns, { models: PRICED, ...scenario.gateway });
   const served = await listenGateway(gateway);
   try {
     if (scenario.vault) await writeNotes(scenario.vault);
