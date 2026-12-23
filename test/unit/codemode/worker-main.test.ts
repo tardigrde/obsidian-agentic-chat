@@ -10,7 +10,7 @@ async function runInWorkerScope(source: string, missingGlobal: string): Promise<
   let send: (event: { data: HostMessage }) => void = () => undefined;
   const done = new Promise<void>((resolve) => {
     const scope = vm.createContext({
-      crypto, performance, setTimeout, clearTimeout, TextEncoder, TextDecoder, structuredClone, AbortController,
+      crypto, performance, setTimeout, clearTimeout, TextEncoder, TextDecoder, structuredClone, AbortController, URL, URLSearchParams, Headers,
       isSecureContext: true,
       addEventListener: (_type: string, listener: typeof send) => { send = listener; },
       postMessage: (message: WorkerMessage) => {
