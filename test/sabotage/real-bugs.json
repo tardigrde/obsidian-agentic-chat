@@ -4525,5 +4525,14 @@
     "path": "src/ui/slash/session.ts",
     "old": "  if (parseSessionEntries(content)[0]?.type !== \"session\") throw new Error(\"Session file is missing a session header.\");\n",
     "new": ""
+  },
+  {
+    "id": "CMD-export-same-second",
+    "claim": "NONE",
+    "fix": "#805 review note",
+    "bug": "a second /export in the same second fails because the file exists (#805 review note).",
+    "path": "src/ui/slash/session.ts",
+    "old": "    const suffix = copy === 1 ? extension : ` (${copy})${extension}`;",
+    "new": "    const suffix = extension;"
   }
 ]
