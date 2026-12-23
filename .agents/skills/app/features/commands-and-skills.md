@@ -19,6 +19,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | CMD-12 | With the `skill` tool set to Deny, the agent gets no skill list. | agreed 2026-12-07 | `test/unit/agent/runtime-resources.test.ts#drops the skill list from the prompt when the skill tool is denied (#498)` |
 | CMD-10 | `/compact` rewrites the chat history, so the inference provider cache is lost. | agreed 2026-12-04 | `test/unit/session/session-jsonl.test.ts#builds [summary, ...kept, ...later] from the latest compaction entry` |
 | CMD-13 | `/compact` and automatic compaction change only what the model sees; every message stays in the chat, also after a reload. | agreed 2026-12-21 | `test/ui/compaction-view.test.ts#keeps the full history, card, cut line, and Markdown summary after /compact and after reload` |
+| CMD-14 | `/export` saves the chat as a Markdown note. A subagent report shows once, under its own heading, not as your message, with no internal tags. | agreed 2026-12-22 | `test/unit/session/session-export.test.ts#renders a short subagent report once under its own heading, without tags or model trailers`, `test/ui/export-command.test.ts#/export writes the full text of a long subagent report, not its saved start` |
+| CMD-15 | `/export json` saves the chat's transcript as a `.jsonl` file in the same folder, on desktop and phone. | agreed 2026-12-22 | `test/ui/export-command.test.ts#/export json writes the session file as it is on disk, and every line parses`, `test/e2e/specs/slash-unknown-command.e2e.ts#/export json saves the chat's transcript as a .jsonl file in the vault` |
 
 ## Sub-features
 
@@ -81,7 +83,7 @@ await $(".agentic-chat-info").waitForExist();
 | `/style` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/tooling/removed-features.test.ts#does not register /style and shows a retired hint` (unit only) | `partial` |
 | `/effort` | `src/ui/commands.ts#name: "effort"` | no committed check | `NONE` |
 | `/usage` | `src/ui/commands.ts#name: "usage"` | no committed check | `NONE` |
-| `/export` | `src/ui/commands.ts#name: "export"` | `test/unit/session/session-export.test.ts#session export` (renderer only) | `partial` |
+| `/export` (`text` or `json`) | `src/ui/commands.ts#name: "export"` | `test/ui/export-command.test.ts#/export text writes a Markdown note, and /help lists the format argument`; `test/e2e/specs/slash-unknown-command.e2e.ts#/export json saves the chat's transcript as a .jsonl file in the vault` | `covered` |
 | `import_pdf` tool removed | `src/tools/document-tools.ts#createDocumentTools` | `test/tooling/removed-features.test.ts#does not give the model the import_pdf alias` (unit only) | `partial` |
 | `/semantic-index` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/tooling/removed-features.test.ts#does not register /semantic-index and shows a retired hint` (unit only) | `partial` |
 | `/doctor` | `src/ui/commands.ts#name: "doctor"`; `src/agent/doctor-report.ts#buildDoctorReport` | `test/ui/doctor.test.ts#shows the status first, closed sections with counts, and saves a diagnostics entry for the miner`; `test/unit/agent/doctor-report.test.ts#lists problems first, each with a fix: a failed plugin, a failing MCP server, a stale catalog`; `test/unit/agent/doctor-report.test.ts#shows what is known about the model and which source said it` | `partial` |

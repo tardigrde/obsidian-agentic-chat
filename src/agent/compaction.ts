@@ -3,7 +3,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import { collectArtifactIdsFromText } from "../artifacts/artifact-references";
 import { textContent } from "../tools/result";
-import { messageText, parseSubagentReport, subagentRunKey } from "./subagent-reports";
+import { messageForModel, messageText, parseSubagentReport, subagentRunKey } from "./subagent-reports";
 
 export { formatUsd } from "../utils/format-usd";
 
@@ -62,8 +62,9 @@ function textField(value: unknown): string {
 
 /** CJK characters carry about one token each, not the Latin 3.5 chars/token (A06-M10). */
 function estimateMessageUsage(message: AgentMessage): number {
-  const base = estimateMessageTokens(message);
-  const content = (message as { content?: unknown }).content;
+  const modeled = messageForModel(message);
+  const base = estimateMessageTokens(modeled);
+  const content = (modeled as { content?: unknown }).content;
   let text = typeof content === "string" ? content : "";
   if (Array.isArray(content)) {
     text = content

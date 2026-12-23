@@ -1,5 +1,8 @@
 
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { formatCompactionSummary } from "../../agent/compaction";
+import { messageText, parseSubagentReport } from "../../agent/subagent-reports";
+import { parseSessionEntries } from "../../session/jsonl";
 import { EXPORT_FOLDER, exportFileName, hasExportableTurns, sessionToMarkdown } from "../../session/export";
 import { writeVaultFile } from "../../vault/storage";
 import { errorMessage } from "../../utils/errors";
@@ -87,23 +90,71 @@ function isSavedCardReason(reason: string): boolean {
   return reason === "no_gain" || reason === "summary_failed" || reason === "summary_empty" || reason === "aborted";
 }
 
-/** `/export`: write the active conversation to a Markdown note without changing active-note context. */
-export async function exportSession(ctx: SlashContext): Promise<void> {
+/** `/export [text|json]`: save the conversation as a Markdown note or its JSONL session file. */
+export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> {
   ctx.clearEmptyState();
+  const format = arg.trim().toLowerCase();
+  if (format && format !== "text" && format !== "json") {
+    ctx.renderErrorMessage(`Unknown export format "${arg.trim()}". Use /export text or /export json.`);
+    return;
+  }
+  const service = ctx.service;
+  const sessionToken = service.getSessionToken();
+  // Another chat can open while the files are read: the result does not belong in it.
+  const isSameChat = () => ctx.service === service && service.getSessionToken() === sessionToken;
   // The whole chat, also what a compaction no longer sends to the model (CMD-13).
-  const messages = ctx.service.getChatMessages();
+  const messages = service.getChatMessages();
   if (!hasExportableTurns(messages)) {
     ctx.renderInfoMessage("Export", [["Export", "Nothing to export yet — send a message first."]]);
     return;
   }
   try {
-    const markdown = sessionToMarkdown(messages, ctx.service.getSessionInfo());
-    const path = `${EXPORT_FOLDER}/${exportFileName(ctx.service.getSessionInfo(), Date.now())}`;
-    const file = await writeVaultFile(ctx.app, path, markdown);
-    ctx.renderInfoMessage("Export", [["Saved", file.path]]);
+    const info = service.getSessionInfo();
+    const json = format === "json";
+    const content = json
+      ? requireSessionHeader(await service.readActiveSession())
+      : sessionToMarkdown(messages, info, await readReportArtifacts(service, messages));
+    const path = `${EXPORT_FOLDER}/${exportFileName(info, Date.now(), json ? ".jsonl" : ".md")}`;
+    const file = await writeVaultFile(ctx.app, path, content);
+    if (!isSameChat()) {
+      showNotice(`Chat exported to ${file.path}`);
+      return;
+    }
+    const rows: [string, string][] = [["Saved", file.path]];
+    if (json) rows.push(["Note", 'Obsidian shows .jsonl files only when "Detect all file extensions" is on.']);
+    ctx.renderInfoMessage("Export", rows);
   } catch (error) {
+    if (!isSameChat()) {
+      showNotice(`Chat export failed: ${errorMessage(error)}`);
+      return;
+    }
     ctx.renderErrorMessage(`Export failed: ${errorMessage(error)}`);
   }
+}
+
+/** An emptied or torn file has no header: it is no transcript, so nothing is written. */
+function requireSessionHeader(content: string): string {
+  if (parseSessionEntries(content)[0]?.type !== "session") throw new Error("Session file is missing a session header.");
+  return content;
+}
+
+/** Long subagent report bodies by artifact id; a failed read falls back to the saved preview. */
+async function readReportArtifacts(
+  service: SlashContext["service"],
+  messages: readonly AgentMessage[],
+): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const id = parseSubagentReport(messageText(message))?.artifactId;
+    if (!id || texts.has(id)) continue;
+    try {
+      texts.set(id, await service.readArtifactText(id));
+    } catch {
+      // Keep the preview from the message.
+    }
+  }
+  return texts;
 }
 
 /** `/undo`: revert the agent's most recent vault change, reported in-pane. */

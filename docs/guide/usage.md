@@ -89,10 +89,19 @@ keep. An empty or cut-off summary is not committed. After a failed or no-gain
 automatic compaction, the chat backs off until the conversation grows and shows
 one notice; `/compact` still tries at once. Closing a tab cancels a compaction
 still in progress, so a reopened conversation keeps the turns sent after it.
-`/usage` shows tokens and cost, and `/export` saves the conversation as a
-Markdown note. Editing an earlier prompt keeps the cost already billed in the
-conversation total. If a conversation file has damaged lines, they are skipped
-and one notice names how many.
+`/usage` shows tokens and cost. Editing an earlier prompt keeps the cost already
+billed in the conversation total. If a conversation file has damaged lines, they
+are skipped and one notice names how many.
+
+`/export` saves the conversation in the `Agentic Chat Exports` folder:
+
+- `/export` or `/export text`: a Markdown note that you can read. A subagent
+  report has its own section.
+- `/export json`: the raw transcript, a `.jsonl` file. It holds the full text of
+  every note the agent read. It is in a normal vault folder, so the agent can
+  read it again. Obsidian hides `.jsonl` files unless **Detect all file
+  extensions** is on, and Obsidian Sync skips them unless other file types are
+  synced.
 
 Do not downgrade, compact with an older version, and upgrade again when a
 stopped subagent is in the session. Its spend can then count twice in `/usage`

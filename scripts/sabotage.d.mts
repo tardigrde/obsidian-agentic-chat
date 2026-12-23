@@ -28,4 +28,5 @@ export function selectFixes<T extends { fix?: string }>(entries: T[]): T[];
 export function emptyRelatedSet(report: unknown): boolean;
 export function workerCount(env?: Record<string, string | undefined>): number;
 export function suiteArgs(relatedPath: string | null, out: string, maxWorkers?: number): string[];
+export function scratchCopy(root: string): string;
 export const SELF_TEST: string;

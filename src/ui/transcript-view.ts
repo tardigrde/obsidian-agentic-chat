@@ -22,10 +22,9 @@ import { renderUserBubble } from "./user-message";
 import { addUsage, emptyUsage } from "../agent/usage";
 import { subagentDetailsUsage } from "../agent/session-usage";
 import { formatTurnMeta } from "./format";
-import { parseSubagentReport, reportChildDetails } from "../agent/subagent-reports";
+import { parseSubagentReport, reportChildDetails, reportText } from "../agent/subagent-reports";
 import { attachedPaths } from "../agent/prompt-context";
 import type { AgentProblem } from "../agent/agent-problems";
-import { unwrapToolOutput } from "../tools/tool-output-wrapper";
 import type { SubagentTranscriptEntry } from "../tools/subagent-tool";
 import { openRenderedExternalLink } from "./rendered-link";
 import { ScrollPin } from "./scroll-pinning";
@@ -262,7 +261,7 @@ export class TranscriptView {
     const report = parseSubagentReport(text);
     if (!report) return false;
     this.finishTurn(); this.turnUsage = null; // a report starts the next turn's meta (A02-M20)
-    const body = unwrapToolOutput(report.body);
+    const body = reportText(report);
     for (const path of report.sources ?? []) this.reportSources.add(path);
     if (settleRow) this.updateSubagent(report.toolCallId, reportChildDetails(report, body));
     // #783: the block carries the stored path and the same open button as the row.

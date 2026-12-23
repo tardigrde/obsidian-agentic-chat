@@ -175,6 +175,36 @@ function readWorktreeLinks(root) {
   return links;
 }
 
+function readJson(filePath) {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Why the main checkout's `node_modules` cannot serve this lockfile, or null when it can. */
+function nodeModulesSkipReason(mainRoot, worktreeRoot) {
+  const lockfile = readJson(path.join(worktreeRoot, "package-lock.json"));
+  if (!lockfile?.packages) return null;
+  const installed = readJson(path.join(mainRoot, "node_modules", ".package-lock.json"));
+  if (!installed?.packages) {
+    return "main checkout has no node_modules/.package-lock.json; run npm ci --ignore-scripts";
+  }
+  const problems = [];
+  for (const [key, expected] of Object.entries(lockfile.packages)) {
+    if (!key.startsWith("node_modules/") || !expected.version) continue;
+    const name = key.slice("node_modules/".length);
+    const actual = installed.packages[key]?.version;
+    if (actual && actual !== expected.version) problems.push(`${name} is ${actual} (lockfile ${expected.version})`);
+    // npm leaves optional packages out on some platforms.
+    if (!actual && !expected.optional && !expected.devOptional) problems.push(`${name} is missing (lockfile ${expected.version})`);
+  }
+  if (problems.length === 0) return null;
+  const more = problems.length > 5 ? `, and ${problems.length - 5} more` : "";
+  return `main checkout node_modules does not match package-lock.json: ${problems.slice(0, 5).join(", ")}${more}; run npm ci --ignore-scripts`;
+}
+
 function linkManifestEntries(mainRoot, targetRoot) {
   const linked = [];
   const skipped = [];
@@ -182,6 +212,13 @@ function linkManifestEntries(mainRoot, targetRoot) {
   for (const entry of readWorktreeLinks(mainRoot)) {
     const source = path.join(mainRoot, entry);
     const target = path.join(targetRoot, entry);
+    if (entry === "node_modules") {
+      const reason = nodeModulesSkipReason(mainRoot, targetRoot);
+      if (reason) {
+        skipped.push(`${entry} (${reason})`);
+        continue;
+      }
+    }
     if (!lexists(source)) {
       missing.push(entry);
       continue;

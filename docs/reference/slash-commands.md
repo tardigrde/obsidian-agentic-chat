@@ -13,7 +13,7 @@ The plugin handles slash commands itself: the command word is not sent as a mess
 - `/agent [name] [task]`: Delegate a task to a subagent. Without arguments, opens a picker.
 - `/undo`: Undo the last vault change the agent made. A reload or a session switch clears the undo history.
 - `/usage`: Show token and cost totals.
-- `/export`: Save this conversation as a Markdown note in the vault.
+- `/export [text|json]`: Save this conversation in the vault as a Markdown note (`text`, the default) or a `.jsonl` transcript (`json`).
 - `/doctor`: Health check: problems first, each with a fix; then model, mode, thinking, context, and cost (with subagents), then folded detail sections (model capabilities with their sources, plugins, MCP, tools, debug). It saves a code-and-count summary (no names or URLs) for bug reports.
 - `/help`: List available commands.
 

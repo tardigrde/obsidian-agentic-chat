@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { estimateContextUsage } from "./compaction";
 import { textContent } from "../tools/result";
+import { messageForModel } from "./subagent-reports";
 import { summaryPromptOverheadTokens } from "./compaction-summary";
 
 /** Tokens kept aside from the summary prompt + model output when chunking (A06-M7). */
@@ -79,7 +80,8 @@ export function nextSummaryChunk(queue: AgentMessage[], maxTokens: number): Agen
 
 function splitSummaryMessage(message: AgentMessage, maxTokens: number): AgentMessage[] {
   if (estimateContextUsage([message]) <= maxTokens) return [message];
-  const content = (message as { content?: unknown }).content;
+  // A piece is no report any more, so its row summary must go before the split.
+  const content = (messageForModel(message) as { content?: unknown }).content;
   let text = typeof content === "string" ? content : "";
   if (Array.isArray(content)) text = content.map(blockText).filter(Boolean).join("\n");
   const maxChars = Math.max(1, Math.floor(maxTokens * 3.5) - 16);

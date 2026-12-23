@@ -4343,8 +4343,8 @@
     "fix": "#789",
     "bug": "/export after a compaction writes only what the model still sees.",
     "path": "src/ui/slash/session.ts",
-    "old": "const messages = ctx.service.getChatMessages();",
-    "new": "const messages = ctx.service.getMessages();"
+    "old": "const messages = service.getChatMessages();",
+    "new": "const messages = service.getMessages();"
   },
   {
     "id": "RC2-rewind-pins-reply-model",
@@ -4489,5 +4489,32 @@
     "path": "src/mcp/tools.ts",
     "old": "  const fields = Object.values(value);\n  return fields.length === 1 && typeof fields[0] === \"string\" ? fields[0] : \"\";\n",
     "new": "  const result = (value as { result?: unknown }).result;\n  return typeof result === \"string\" ? result : \"\";\n"
+  },
+  {
+    "id": "SUB-report-sent-twice",
+    "claim": "SUB-12",
+    "fix": "#805",
+    "bug": "The row summary repeats the subagent report in every model request, so the user pays for the report twice.",
+    "path": "src/agent/stop-notice.ts",
+    "old": ".map((message) => messageForModel(message))",
+    "new": ""
+  },
+  {
+    "id": "EXPORT-report-as-user-turn",
+    "claim": "CMD-14",
+    "fix": "#805",
+    "bug": "/export writes a subagent report under \"You\", twice, with its internal tags.",
+    "path": "src/session/export.ts",
+    "old": "  if (report) return renderSubagentReport(report, artifactText);\n",
+    "new": ""
+  },
+  {
+    "id": "EXPORT-json-without-header",
+    "claim": "NONE",
+    "fix": "#805",
+    "bug": "/export json saves an empty or torn session file and says Saved.",
+    "path": "src/ui/slash/session.ts",
+    "old": "  if (parseSessionEntries(content)[0]?.type !== \"session\") throw new Error(\"Session file is missing a session header.\");\n",
+    "new": ""
   }
 ]
