@@ -131,7 +131,11 @@ property change), `/undo` refuses and says so: your edit stays, and that change
 is skipped so the next `/undo` reaches the change before it. A change whose
 result could not be checked is refused the same way.
 
-Every answer has copy and retry actions. Click a sent message to rewind to that
-prompt, edit it, and regenerate. A just-sent message can be clicked at once, and
-editing a turn brings back its attached notes as chips. Enter resends and Esc, or
-**Cancel** beside the status line, ends editing without sending.
+Every answer has copy and retry actions. Click a sent message to **rewind to
+here**: edit it and send it again. Sending removes its reply and everything after
+it. While you edit, that part is hidden and the status line says what will be
+removed. Esc, or **Cancel** beside the status line, brings it back and nothing
+changes. Files that the agent changed stay changed (use `/undo` for them). The
+edited text is sent as a prompt, so a `/` command in it does not run. A just-sent
+message can be clicked at once, and editing a turn brings back its attached notes
+as chips. Enter resends.

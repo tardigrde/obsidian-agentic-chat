@@ -358,5 +358,24 @@ describe("agentic-chat composer paths", function () {
       await restore();
     }
   });
+
+  it("rewind to here hides what sending would remove, and Cancel brings it back (#784)", async function () {
+    const lastAnswer = '[data-ac="messages"] > :last-child';
+    await expectUserSees(lastAnswer);
+    const answerText = await $(lastAnswer).getText();
+    const first = await $('[data-ac="user-message"]');
+    await first.click();
+    await expectUserSees('[data-ac="status"]');
+    expect(await $('[data-ac="status"]').getText()).toContain("Rewind to here: sending removes this reply and");
+    expect(await $(lastAnswer).isDisplayed()).toBe(false);
+    // An error that appears while editing (a blocked resend) stays readable.
+    await browser.executeObsidian(({ app }) => {
+      const view = app.workspace.getLeavesOfType("agentic-chat-chat-view")[0].view as unknown as { renderErrorMessage(text: string): void };
+      view.renderErrorMessage("Blocked resend.");
+    });
+    await expectUserSees('[data-ac="messages"] > .agentic-chat-info-error');
+    await $('[data-ac="edit-cancel"]').click();
+    await browser.waitUntil(async () => (await transcriptText()).includes(answerText));
+  });
 });
 

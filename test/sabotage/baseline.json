@@ -388,6 +388,7 @@
     "RETRY-zero-wait-ignores-abort",
     "REWIND-clears-running-child",
     "REWIND-live-report-dropped-after-compaction",
+    "RW-rewind-count",
     "RW15-no-key-bearer-header",
     "SCRIPT-wrong-shape-without-hint",
     "SEARCH-caps-unclamped",
