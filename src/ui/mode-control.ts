@@ -11,7 +11,7 @@ import { confirmYoloSwitch, resolveModeToggle } from "./yolo-mode";
 import { errorMessage } from "../utils/errors";
 
 const TWO_MODES_TITLE =
-  "Safe: ask before every edit and action. YOLO: run without asking (for trusted vaults). A per-tool Ask or Deny, and recursive folder delete, still apply.";
+  "Safe: ask before every edit and action. YOLO: run without asking (for trusted vaults). A per-tool Ask or Deny, an MCP server Deny, and recursive folder delete, still apply.";
 const THREE_MODES_TITLE =
   "Safe: ask before every edit and action. Auto: skip the card when a check is sure that you asked for the change. YOLO: run without asking (for trusted vaults).";
 const MODE_ORDER: readonly AgentMode[] = ["safe", "auto", "yolo"];

@@ -56,8 +56,9 @@ effort is saved with the chat too. See [Choosing a model](./models.md).
 **Safe** asks before every change. **YOLO** auto-approves changes until you
 switch back to **Safe**. Switching to YOLO asks once to confirm; check **Don't
 ask again** to skip that question. The switch is locked while a turn is starting
-or running, so a turn keeps the mode it started under. A per-tool or MCP server
-**Ask** or **Deny** still applies in YOLO, and a recursive folder delete still
+or running, so a turn keeps the mode it started under. A per-tool **Ask** or
+**Deny** still applies in YOLO, and so does an MCP server **Deny**. An MCP server
+set to **Ask** (the default) runs without asking. A recursive folder delete still
 asks unless the delete tool is set to Allow. To keep the agent from changing
 anything, set the change tools to **Deny** under **Agent > Approval gates >
 Per-tool overrides**.

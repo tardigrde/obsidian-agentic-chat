@@ -292,7 +292,8 @@ export class ChatComposer {
   }
 
   private clearEditingHighlight(): void {
-    this.editingEl?.removeClass("is-editing");
+    // A redraw moves the mark to a new bubble, so clear it wherever it is.
+    this.deps.statusEl().closest('[data-ac="view"]')?.querySelector(".agentic-chat-user.is-editing")?.removeClass("is-editing");
     this.editingEl = null;
   }
 

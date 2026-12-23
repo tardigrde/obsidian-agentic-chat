@@ -21,6 +21,7 @@ import { promptDisplayText } from "./prompt-display";
 import { addCompactionResult, renderCompactionNoticePanel, renderCompactionPanel } from "./info-panel-renderer";
 import type { PendingUserSlots } from "./pending-user-slots";
 import type { ScrollPin } from "./scroll-pinning";
+import { holdEditMark } from "./user-message";
 
 interface TranscriptHistoryHost {
   readonly app: App;
@@ -190,6 +191,7 @@ export function renderChatTranscriptHistory(
 ): void {
   const messages = transcript.messages;
   const streaming = view.host.isStreaming?.() ?? false;
+  const restoreEditMark = holdEditMark(view.messagesEl);
   // Read the text in flight before the reset destroys its bubble.
   const liveSnapshot = streaming ? view.bubble?.liveSnapshot() : undefined;
   resetHistoryView(view, approvals);
@@ -210,4 +212,5 @@ export function renderChatTranscriptHistory(
   if (!cutRendered && transcript.contextStartIndex !== undefined) renderCutLine(view);
   finishHistoryRender(view, messages, problems, streaming, liveSnapshot);
   if (transcript.items.length === 0) view.host.renderEmptyState();
+  restoreEditMark();
 }

@@ -33,7 +33,7 @@ export const MODES: Record<AgentMode, ModeDefinition> = {
     id: "yolo",
     label: "YOLO",
     icon: "zap",
-    description: "Auto-approve changes for this session (a per-tool or MCP server Ask or Deny, and the recursive folder delete check, still apply).",
+    description: "Auto-approve changes for this session (a per-tool Ask or Deny, an MCP server Deny, and the recursive folder delete check still apply).",
   },
 };
 
