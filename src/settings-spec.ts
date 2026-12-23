@@ -48,6 +48,7 @@ import { normalizeAllowedHosts } from "./tools/web-allowlist";
 import { WEB_SEARCH_PROVIDERS } from "./tools/web-search";
 import { deprecated } from "./deprecations";
 import { healExperiments } from "./experiments";
+import { healProfiles } from "./profiles";
 
 /** The data.json format this build reads and writes. */
 export const CURRENT_SETTINGS_VERSION = 1;
@@ -227,6 +228,8 @@ export const SETTINGS_SPEC = {
   openaiCompatibleContextWindow: { kind: "number", min: 0, max: MAX_CONTEXT_WINDOW_TOKENS, integer: true, default: 0, doc: true },
   thinkingLevel: { kind: "enum", values: THINKING_CHOICE_ORDER, default: "default", fromStored: thinkingLevelFromStored },
   thinkingDefaultMigrated: { kind: "fixed", value: true },
+  profiles: { kind: "map", heal: healProfiles, default: () => ({}) },
+  defaultProfile: { kind: "text", default: "" },
   // Strongest privacy out of the box: zero data retention, no prompt
   // logging/training, and any fallback provider must also satisfy both.
   privacy: {

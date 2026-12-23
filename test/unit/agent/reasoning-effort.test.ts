@@ -66,7 +66,7 @@ function litellmGateway(options: { rejectReasoningEffort?: boolean } = {}) {
 
 async function turn(gateway: ReturnType<typeof litellmGateway>, config: ModelConfig, stored: Parameters<typeof resolveTurnModel>[1]) {
   const { model, level } = resolveTurnModel(config, stored);
-  const runtime = new AgentStreamRuntime({ getSettings: () => DEFAULT_SETTINGS });
+  const runtime = new AgentStreamRuntime({ getSettings: () => ({ ...DEFAULT_SETTINGS, openaiCompatibleBaseUrl: BASE, openaiCompatibleApiKey: "sk-test" }) });
   const stream = runtime.buildStreamFn()(model, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] }), {
     apiKey: "sk-test",
     fetch: createModelFetch(gateway.fetcher),

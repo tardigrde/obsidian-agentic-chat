@@ -6,7 +6,6 @@ import {
   type AssistantMessageEventStream,
   type Model,
   type SimpleStreamOptions,
-  type StopReason,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import {
@@ -14,9 +13,10 @@ import {
   DEFAULT_MAX_TOKENS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_TEMPERATURE,
-  NO_API_KEY_PLACEHOLDER,
   type AgenticChatSettings,
 } from "../settings-schema";
+import { apiKeyForModel, keyHeaders } from "../profile-settings";
+import { failedStream, NO_PROFILE_KEY_MESSAGE, pushStreamError } from "./stream-errors";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
 import { markRejectedField, rejectedFields, RESPONSES_REASONING_TOKEN } from "../llm/capability-store";
@@ -239,18 +239,20 @@ export class AgentStreamRuntime {
     const report = reportRetries ? this.onRetryStatus : undefined;
     return (model, context, options) => {
       const settings = this.getSettings();
+      // Parent, subagents, and compaction all send through here: the key comes
+      // from the profile the model was built from (#673).
+      // The key comes from the model's profile at send time, never from the caller:
+      // one read earlier may be of a profile that is gone or moved.
+      const apiKey = apiKeyForModel(settings, model);
+      if (!apiKey) return failedStream(model, NO_PROFILE_KEY_MESSAGE);
       const streamOptions: SimpleStreamOptions = {
         ...options,
+        apiKey,
         temperature: resolveTemperature(DEFAULT_TEMPERATURE, evalTemperatureOverride()),
         ...(DEFAULT_MAX_TOKENS > 0 ? { maxTokens: DEFAULT_MAX_TOKENS } : {}),
         timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         maxRetries: DEFAULT_MAX_NETWORK_RETRIES,
-        headers: {
-          "HTTP-Referer": HTTP_REFERER,
-          "X-Title": X_TITLE,
-          ...(options?.headers),
-          ...(options?.apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),
-        },
+        headers: keyHeaders({ "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE, ...(options?.headers) }, apiKey),
       };
       const onPayload = options?.onPayload;
       // The keys of the last payload actually sent, so a rejected-field retry
@@ -303,7 +305,7 @@ export class AgentStreamRuntime {
   ): Promise<void> {
     // A stop that came before the request (the spend cap stops a turn between model calls) sends nothing.
     if (signal?.aborted) {
-      this.pushStreamError(outer, model, "aborted", "aborted");
+      pushStreamError(outer, model, "aborted", "aborted");
       return;
     }
     let attempt = 0;
@@ -322,6 +324,15 @@ export class AgentStreamRuntime {
         report?.(undefined);
         return;
       }
+      // The profile can be deleted or moved during the wait: ask for its key again.
+      const apiKey = apiKeyForModel(this.getSettings(), model);
+      if (!apiKey) {
+        report?.(undefined);
+        pushStreamError(outer, model, "error", NO_PROFILE_KEY_MESSAGE);
+        return;
+      }
+      streamOptions.apiKey = apiKey;
+      streamOptions.headers = keyHeaders(streamOptions.headers ?? {}, apiKey);
       if (!plan.free) attempt += 1;
     }
   }
@@ -449,7 +460,7 @@ export class AgentStreamRuntime {
       return;
     }
     const reason = signal?.aborted || outcome.classified.class === "aborted" ? "aborted" : "error";
-    this.pushStreamError(outer, model, reason, outcome.errorMessage);
+    pushStreamError(outer, model, reason, outcome.errorMessage);
   }
 
   private async delayBeforeRetry(
@@ -477,24 +488,8 @@ export class AgentStreamRuntime {
       // Stop during the wait: do not replay the buffered provider error; end
       // as the user's stop (A09-M18).
       buffered.length = 0;
-      this.pushStreamError(outer, model, "aborted", "aborted");
+      pushStreamError(outer, model, "aborted", "aborted");
       return false;
     }
-  }
-
-  private pushStreamError(outer: AssistantMessageEventStream, model: Model<Api>, reason: StopReason, errorMessage: string): void {
-    const dummy: import("@earendil-works/pi-ai").AssistantMessage = {
-      role: "assistant",
-      content: [],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      stopReason: reason,
-      errorMessage,
-      timestamp: Date.now(),
-    };
-    outer.push({ type: "error", reason: reason as never, error: dummy } as never);
-    outer.end(dummy);
   }
 }

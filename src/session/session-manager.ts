@@ -84,8 +84,7 @@ interface FileWrites {
 }
 
 export interface SessionDefaults {
-  provider: string;
-  modelId: string;
+  provider: string; modelId: string; profile?: string;
   thinkingLevel: ThinkingChoice;
 }
 
@@ -197,7 +196,7 @@ export class ObsidianSessionManager {
     // Queued, so an append called before the header is on disk lands after it.
     const header = serializeSessionEntries(this.entries);
     await this.serializedFor(sessionFile, () => this.adapter.write(sessionFile, header));
-    await this.appendModelChange(defaults.provider, defaults.modelId);
+    await this.appendModelChange(defaults.provider, defaults.modelId, defaults.profile);
     await this.appendThinkingLevelChange(defaults.thinkingLevel);
     return this.getActiveSessionInfo();
   }
@@ -332,8 +331,8 @@ export class ObsidianSessionManager {
   ): Promise<string[]> { return this.entryLog.appendCompactionUsages(usages, options); }
   /** Billed summary calls kept after discarded compaction passes on the active branch. */
   compactionUsageEntries(): CompactionUsageSessionEntry["usage"][] { return compactionUsageEntriesOnBranch(this.entries, this.leafId); }
-  async appendModelChange(provider: string, modelId: string): Promise<string> {
-    return this.appendEntry<ModelChangeSessionEntry>((base) => ({ type: "model_change", ...base, provider, modelId }));
+  async appendModelChange(provider: string, modelId: string, profile?: string): Promise<string> {
+    return this.appendEntry<ModelChangeSessionEntry>((base) => ({ type: "model_change", ...base, provider, modelId, ...(profile ? { profile } : {}) }));
   }
   async appendThinkingLevelChange(thinkingLevel: ThinkingChoice): Promise<string> {
     return this.appendEntry<ThinkingLevelChangeSessionEntry>((base) => ({ type: "thinking_level_change", ...base, thinkingLevel }));

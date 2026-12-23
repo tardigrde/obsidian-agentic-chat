@@ -240,6 +240,7 @@ describe("ChatView async lifecycle", () => {
       supportsImages: vi.fn(() => false),
       getSessionToken: () => sessionToken,
       reportSessionChanged,
+      getActiveProfile: () => ({ id: "openrouter" }),
       initialize: vi.fn(async () => {}),
       sendPrompt,
     };
@@ -283,6 +284,7 @@ describe("ChatView async lifecycle", () => {
       supportsImages: vi.fn(() => false),
       getSessionToken: () => "session-a",
       reportSessionChanged: vi.fn(),
+      getActiveProfile: () => ({ id: "openrouter" }),
       initialize: vi.fn(async () => {}),
       sendPrompt,
     };
@@ -341,6 +343,7 @@ describe("ChatView async lifecycle", () => {
       supportsImages: vi.fn(() => false),
       getSessionToken: () => sessionToken,
       reportSessionChanged,
+      getActiveProfile: () => ({ id: "openrouter" }),
       initialize,
       sendPrompt,
     };
@@ -389,6 +392,7 @@ describe("ChatView async lifecycle", () => {
       supportsImages: vi.fn(() => false),
       getSessionToken: () => sessionToken,
       reportSessionChanged,
+      getActiveProfile: () => ({ id: "openrouter" }),
       initialize: vi.fn(async () => {}),
       steerPrompt,
       sendPrompt: vi.fn(async () => {}),
@@ -422,6 +426,7 @@ describe("ChatView async lifecycle", () => {
       supportsImages: vi.fn(() => false),
       getSessionToken: () => "session-a",
       reportSessionChanged: vi.fn(),
+      getActiveProfile: () => ({ id: "openrouter" }),
       initialize: vi.fn(async () => {}),
       sendPrompt: vi.fn(async () => {
         view.closed = true;
@@ -443,6 +448,7 @@ interface FakeService {
   getSessionSwapState?: () => string;
   getSessionToken?: () => string;
   reportSessionChanged?: () => void;
+  getActiveProfile?: () => { id: string; lost?: string };
   initialize?: () => Promise<void>;
   steerPrompt?: (prompt: string, images: unknown[], expectedSessionToken?: string) => Promise<void>;
   sendPrompt: (prompt: string, images: unknown[], expectedSessionToken?: string) => Promise<void>;

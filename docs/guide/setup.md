@@ -33,14 +33,15 @@ More prompts: [Recipes](./recipes.md).
 
 1. Run a local Ollama server.
 2. Pull a model that supports tools.
-3. Set the provider to **Ollama (local)** and enter the model tag.
+3. In **Settings → Models**, set **Default profile** to **Ollama (local)** and
+   enter the model tag.
 4. Keep the default URL, `http://localhost:11434`, unless your server differs.
 
 Ollama requests stay on your device unless your own setup routes them elsewhere.
 
 ## OpenAI-compatible gateways
 
-Choose **OpenAI-compatible** for OpenWebUI, LM Studio, vLLM, llama.cpp, Chutes,
+Set **Default profile** to **OpenAI-compatible** for OpenWebUI, LM Studio, vLLM, llama.cpp, Chutes,
 or Venice.ai. Set the base URL to the path that serves `/chat/completions`, for
 example `http://localhost:1234/v1` for LM Studio; a bare URL gets `/api` for
 Chat Completions. For OpenWebUI, the site root and the API base both work. The
@@ -61,6 +62,7 @@ URL under OpenAI-compatible does not send the OpenRouter privacy routing
 that.
 
 Then paste the gateway bearer token and the model id that the gateway exposes.
+To keep a second gateway next to this one, add a [profile](./models.md#profiles).
 
 ## Thinking level
 

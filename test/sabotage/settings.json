@@ -101,5 +101,21 @@
     "path": "src/settings-tab-models.ts",
     "old": "      commitOn: \"change\",\n      placeholder: DEFAULT_OLLAMA_BASE_URL,",
     "new": "      placeholder: DEFAULT_OLLAMA_BASE_URL,"
+  },
+  {
+    "id": "PROFILE-copy-keeps-credentials",
+    "claim": "SET-18",
+    "bug": "A duplicated profile carries the server credentials of the original.",
+    "path": "src/profile-settings.ts",
+    "old": "    name: freeName(settings, name),\n",
+    "new": "    name: freeName(settings, name),\n    baseUrlCredentials: source.openaiCompatibleBaseUrlCredentials,\n"
+  },
+  {
+    "id": "PROFILE-default-deleted",
+    "claim": "SET-19",
+    "bug": "The default profile can be deleted.",
+    "path": "src/profile-settings.ts",
+    "old": " || defaultProfileId(settings) === id) return false;",
+    "new": ") return false;"
   }
 ]

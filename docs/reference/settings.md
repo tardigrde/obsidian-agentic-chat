@@ -2,13 +2,14 @@
 
 **Settings > Agentic Chat** has three tabs: **Models**, **Agent**, and **Advanced**. Agent holds what the agent may touch and spend: Ignored files, Approval, Spend limits, Auto-compaction (under its Context window heading), and Experimental features. The Context window (tokens) override is on Models. Defaults below are plugin defaults.
 
-The provider and model fields on **Models** set the default for new chats. A chat changes only its own model with `/model` or the composer model pill, and keeps it when reopened; its reasoning effort is saved with the chat too. If a chat's saved provider has no API key or is not set up, the chat falls back to the default and shows a notice.
+**Models** holds your [profiles](../guide/models.md#profiles): each is one provider, server, key, and model. New chats start with the default profile. A chat changes only its own profile and model with `/model` or the composer model pill, and keeps them when reopened; its reasoning effort is saved with the chat too. If a chat's profile is deleted or has no API key, the chat stays readable and sends nothing until you pick another profile.
 
 ## Models
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Provider <!-- key: provider --> | `openrouter` | `openrouter`, `ollama`, or `openai-compatible`. |
+| Default profile <!-- key: provider --> | OpenRouter (`openrouter`) | The profile of new chats. |
+| Edit profile | the default profile | Chooses the profile that the provider fields below belong to. **Add profile** asks for the provider; it cannot be changed later. **Manage profile** duplicates or deletes. A profile you add also has an **Effort** for new chats. |
 | OpenRouter model <!-- key: openrouterModel --> | `deepseek/deepseek-v4.1-flash` | Must support tools. **Browse** hides models without tool support (and, with strict routing on, without zero retention). |
 | Ollama server URL <!-- key: ollamaBaseUrl --> | `http://localhost:11434` | No API key needed. A trailing `/v1` is accepted and not doubled. |
 | Ollama model <!-- key: ollamaModel --> | `llama3.1` | The tag must support tools. |

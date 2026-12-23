@@ -5,6 +5,8 @@ import { clampThinkingChoice, type ProviderId } from "../llm/models";
 export interface PromptRunPreflight {
   isStreaming: boolean;
   hasApiKey: boolean;
+  /** Why this chat's own profile cannot be used; it never sends through another one instead (#673). */
+  lostProfile?: string;
   /** The active model id; an empty value blocks the send before any request. */
   modelId?: string;
   provider: ProviderId;
@@ -51,6 +53,7 @@ export function spendCapBlockReason(input: SpendCapInput): string | undefined {
 
 export function promptRunBlockReason(input: PromptRunPreflight): string | undefined {
   if (input.isStreaming) return "The agent is already responding.";
+  if (input.lostProfile) return input.lostProfile;
   if (input.modelId !== undefined && !input.modelId.trim()) {
     return "Choose a model in Settings → Models before sending a prompt.";
   }

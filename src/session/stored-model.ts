@@ -3,7 +3,7 @@ import { getSessionPath, type SessionEntry } from "./jsonl";
 
 /** The model and effort a session file stores; undefined effort means no entry yet. */
 export interface StoredModelSelection {
-  model: { provider: string; modelId: string } | null;
+  model: { provider: string; modelId: string; profile?: string } | null;
   thinkingLevel?: ThinkingChoice;
 }
 
@@ -19,7 +19,8 @@ export function getStoredModelSelection(entries: SessionEntry[], leafId?: string
   let thinkingLevel: ThinkingChoice | undefined;
   for (const entry of path) {
     if (entry.type === "model_change" && typeof entry.provider === "string" && typeof entry.modelId === "string") {
-      modelChange = { provider: entry.provider, modelId: entry.modelId };
+      const profile = typeof entry.profile === "string" && entry.profile ? { profile: entry.profile } : {};
+      modelChange = { provider: entry.provider, modelId: entry.modelId, ...profile };
     }
     if (entry.type === "thinking_level_change" && typeof entry.thinkingLevel === "string") {
       thinkingLevel = entry.thinkingLevel;

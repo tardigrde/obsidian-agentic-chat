@@ -16,6 +16,7 @@ import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
 import { isRecord } from "./utils/records";
 import { noticeSafeUrl } from "./utils/url";
 import type { PluginSettings } from "./plugins/settings";
+import type { StoredProfiles } from "./profiles";
 import type { McpSettings } from "./mcp/settings";
 import type { WebSearchProvider } from "./tools/web-search";
 import type { StoredProxySettings } from "./network/proxy";
@@ -115,6 +116,9 @@ export interface AgenticChatSettings {
    * the only choice offered, so it meant "send nothing" and became `default`.
    */
   thinkingDefaultMigrated: boolean;
+  /** Model profiles by id (#673); the flat keys above stay the starting ones. Use profile-settings.ts. */
+  profiles: StoredProfiles;
+  defaultProfile: string; // The profile of new chats; empty is the starting profile of `provider`.
   privacy: PrivacySettings;
   approval: ApprovalSettings;
   /** Agent Plugins packages loaded from a vault folder. */

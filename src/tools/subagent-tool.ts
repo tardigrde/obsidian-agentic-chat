@@ -47,6 +47,7 @@ export interface RetainedChild {
  * different services never collide.
  */
 export class SubagentRegistry {
+  readonly pinned = new WeakMap<Agent, ResolvedChildModel>(); // starts on a named profile, for `continue`
   private readonly activeStops = new Map<string, () => void>();
   /** Why a child was stopped, when it was not the user (the spend cap, a session change). */
   private readonly stopReasons = new Map<string, string>();
@@ -203,7 +204,7 @@ export interface SubagentToolDeps {
   getSubagents: () => Subagent[];
   /** Build a ready-to-run child Agent for a role (tools/model/stream wired by the caller). */
   createChildAgent: (subagent: Subagent, selection?: ResolvedChildModel) => Agent;
-  /** Resolve and validate a start's optional model/effort against the chat's own provider (S6). */
+  /** Resolve and validate a start's optional profile/model/effort (S6, #673). */
   resolveChildModel?: (request: ChildModelRequest) => ResolvedChildModel;
   /**
    * Report a child's token usage for session cost accounting, once per child
@@ -250,7 +251,7 @@ export interface SubagentBackgroundHooks {
   recordLateReport?: (report: SubagentReport, sessionPath: string) => void;
 }
 
-type SubagentParams = { agent?: string; task?: string; action?: string; id?: string; model?: string; effort?: string };
+type SubagentParams = { agent?: string; task?: string; action?: string; id?: string; profile?: string; model?: string; effort?: string };
 
 const SubagentParameters = Type.Object({
   action: Type.Optional(
@@ -258,10 +259,10 @@ const SubagentParameters = Type.Object({
       description: "default start",
     }),
   ),
-  agent: Type.Optional(Type.String({ description: "role (start)" })),
-  task: Type.Optional(Type.String({ description: "task (start/continue)" })),
-  id: Type.Optional(Type.String({ description: "child id (continue/stop)" })),
-  model: Type.Optional(Type.String({ description: "start only" })),
+  agent: Type.Optional(Type.String({ description: "role" })),
+  task: Type.Optional(Type.String({ description: "start/continue" })),
+  id: Type.Optional(Type.String()),
+  profile: Type.Optional(Type.String({ description: "saved name" })), model: Type.Optional(Type.String({ description: "start only" })),
   effort: Type.Optional(Type.String({ description: "start only" })),
 });
 
@@ -281,11 +282,7 @@ export function createSubagentTool(
   const registry = deps.registry ?? new SubagentRegistry();
   const limit = (): number =>
     Math.max(1, Math.trunc(deps.maxParallel?.() ?? DEFAULT_PARALLEL_SUBAGENTS) || DEFAULT_PARALLEL_SUBAGENTS);
-  /**
-   * Every check before a start or continue (unknown agent or child, a running
-   * child, no task, the spend cap, the parallel limit). The precheck runs it
-   * before any card; `execute` runs it again before the child starts.
-   */
+  /** Every check before a start or continue; the precheck runs it before any card, `execute` again before the child starts. */
   const startable = (params: SubagentParams) => {
     const task = params.task?.trim();
     const continuing = params.action === "continue";
@@ -317,12 +314,12 @@ export function createSubagentTool(
     }
     if (!agent || !task) throw new Error("subagent: provide both {agent, task}.");
     if (continuing) {
-      selection = resolveContinuedChildModel(deps.resolveChildModel, params);
+      selection = resolveContinuedChildModel(deps.resolveChildModel, params, retained && registry.pinned.get(retained.child));
     } else {
-      if (!deps.resolveChildModel && (params.model?.trim() || params.effort?.trim())) {
-        throw new Error("subagent: model and effort are not available for this dispatch.");
+      if (!deps.resolveChildModel && (params.profile?.trim() || params.model?.trim() || params.effort?.trim())) {
+        throw new Error("subagent: profile, model and effort are not available for this dispatch.");
       }
-      selection = deps.resolveChildModel?.({ model: params.model, effort: params.effort });
+      selection = deps.resolveChildModel?.({ profile: params.profile, model: params.model, effort: params.effort });
     }
     const capReason = deps.spendCapReason?.();
     if (capReason) throw new Error(`subagent: ${capReason} No subagent was started.`);
@@ -339,9 +336,9 @@ export function createSubagentTool(
     name: SUBAGENT_TOOL_NAME,
     label: "Dispatch subagent",
     description:
-      "Start a background subagent; returns a child id. Its report arrives as <subagent_report>: do not wait or poll. " +
-      `One subagent {agent, task}; up to ${limit()} run at once. ` +
-      "Keep the default model/effort; set only when the user asks. " +
+      "Start a background subagent {agent, task}; returns its id. Its report arrives as <subagent_report>: do not wait or poll; " +
+      `up to ${limit()} run at once. ` +
+      "Keep the default model/effort/profile; set only when the user asks. " +
       'Follow up: {action: "continue", id, task}; stop/status.',
     parameters: SubagentParameters,
     precheck: (args) => {
@@ -357,6 +354,7 @@ export function createSubagentTool(
 
       const childId = retained?.id ?? registry.nextChildId(deps.history?.());
       const child = retained?.child ?? deps.createChildAgent(subagent as Subagent, selection);
+      if (selection?.pinnedProfile) registry.pinned.set(child, selection);
       const status: SubagentChildStatus = {
         agent,
         task,

@@ -19,6 +19,7 @@ describe("ChatTurn edit-resend blocked by the provider gate (M6)", () => {
       supportsImages: () => false,
       truncateMessages,
       // The preflight a real service makes first (no key / spend cap).
+      getActiveProfile: () => ({ id: "openrouter" }),
       promptBlockReason: () => "No API key is set.",
       // Blocked shape (no API key / spend cap): the runtime returns without
       // ever calling the acceptance callback, as in chat-turn-blocked-send.

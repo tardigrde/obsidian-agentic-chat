@@ -4010,7 +4010,7 @@
     "fix": "v4.1 (A12-M24)",
     "bug": "a cached probe miss survives a fixed API key or proxy, so fallback levels stay for an hour.",
     "path": "src/llm/capability-store.ts",
-    "old": "  return entry?.env === environmentHash(provider) ? entry : undefined;",
+    "old": "  return entry?.env === environmentHash(provider, baseUrl) ? entry : undefined;",
     "new": "  return entry;"
   },
   {
@@ -4046,8 +4046,8 @@
     "fix": "v4.1 (A10-M11)",
     "bug": "a model fetched for one provider is applied to whatever provider is current when it is picked.",
     "path": "src/ui/slash/model.ts",
-    "old": "      void ctx.service.setActiveModel(provider, model.id, binding).then(",
-    "new": "      void ctx.service.setActiveModel(ctx.service.getActiveProvider(), model.id, binding).then("
+    "old": "      void ctx.service.setActiveModel(profileId, model.id, binding).then(",
+    "new": "      void ctx.service.setActiveModel(ctx.service.getActiveProfile().id, model.id, binding).then("
   },
   {
     "id": "CAP-empty-answer-replaces-good",
@@ -4135,8 +4135,8 @@
     "claim": "NONE",
     "fix": "v1.4.2 (RW-15)",
     "bug": "A local server without a key gets \"Authorization: Bearer no-key\".",
-    "path": "src/agent/stream-runtime.ts",
-    "old": "          ...(options?.apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),\n",
+    "path": "src/profile-settings.ts",
+    "old": "  if (apiKey === NO_API_KEY_PLACEHOLDER) return { ...rest, authorization: null };\n",
     "new": ""
   },
   {
@@ -4235,8 +4235,8 @@
     "fix": "#782 review",
     "bug": "A compaction pass planned on one provider sends the API key of the provider the chat switched to while the pass ran.",
     "path": "src/agent/compaction-runtime.ts",
-    "old": "      const provider = plannedModel?.provider ?? active.provider;",
-    "new": "      const provider = active.provider;"
+    "old": "      const apiKey = apiKeyForModel(settings, resolved.model);",
+    "new": "      const apiKey = apiKeyForModel(settings, resolveTurnModel(active.modelConfig, active.thinkingLevel).model);"
   },
   {
     "id": "MODEL-mid-turn-pick-rewrites-running-turn-records",
@@ -4370,7 +4370,7 @@
     "fix": "#789",
     "bug": "a continued subagent silently drops a model or effort.",
     "path": "src/agent/child-model.ts",
-    "old": "  if (request.model?.trim() || request.effort?.trim()) {\n    throw",
+    "old": "  if (request.model?.trim() || request.effort?.trim() || request.profile?.trim()) {\n    throw",
     "new": "  if (request.model === \"never\" && request.effort === \"never\") {\n    throw"
   },
   {

@@ -18,6 +18,7 @@ interface Opts {
   initialize?: () => Promise<void>;
   accept?: boolean;
   blockReason?: () => string | undefined;
+  lostProfile?: () => string | undefined;
   armed?: boolean;
   streaming?: boolean;
   inFlight?: boolean;
@@ -37,6 +38,7 @@ function harness(opts: Opts = {}) {
   let inFlight = opts.inFlight ?? false;
   const renderOutgoingUserMessage = vi.fn();
   const renderErrorMessage = vi.fn();
+  const pickProfile = vi.fn();
   const renderTranscript = vi.fn();
   const statusTexts: string[] = [];
   let live = opts.live ?? true;
@@ -53,6 +55,7 @@ function harness(opts: Opts = {}) {
     sendPrompt: vi.fn(async (...args: unknown[]) => { if (accept) (args[3] as ((n?: number) => void) | undefined)?.(opts.waitingReports); }),
     steerPrompt: vi.fn(async (...args: unknown[]) => { (args[3] as (() => void) | undefined)?.(); }),
     truncateMessages: vi.fn(async () => 1),
+    getActiveProfile: () => ({ id: "work", lost: opts.lostProfile?.() }),
     promptBlockReason: opts.blockReason ?? (() => undefined),
     abort: vi.fn(),
     continueTurn: vi.fn(async () => {}),
@@ -92,13 +95,14 @@ function harness(opts: Opts = {}) {
     renderOutgoingUserMessage,
     renderTranscript,
     showServiceError: vi.fn(),
+    pickProfile,
     scrollToBottom: vi.fn(),
     renderChips: vi.fn(),
     syncChrome: vi.fn(),
   } as unknown as ChatTurnDeps;
   const turn = new ChatTurn(deps);
   holder.turn = turn;
-  return { turn, service, composer, state, input, statusTexts, renderErrorMessage, renderTranscript, renderOutgoingUserMessage, switchTab: (next: ChatTab) => { currentTab = next; }, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; }, setInFlight: (v: boolean) => { inFlight = v; } };
+  return { turn, service, pickProfile, composer, state, input, statusTexts, renderErrorMessage, renderTranscript, renderOutgoingUserMessage, switchTab: (next: ChatTab) => { currentTab = next; }, setAccept: (v: boolean) => { accept = v; }, setStreaming: (v: boolean) => { streaming = v; }, setLive: (v: boolean) => { live = v; }, setInFlight: (v: boolean) => { inFlight = v; } };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -252,6 +256,16 @@ describe("ChatTurn: the retry snapshot and the preparing flag", () => {
     await h.turn.sendPrompt("hello");
     expect(h.state.lastSentPrompt).toBeNull();
     expect(h.state.lastSentDisplay).toBeNull();
+  });
+
+  it("a send blocked by a lost profile keeps the text and offers the profiles; another block does not (#673)", async () => {
+    const lost = harness({ accept: false, inputValue: "my text", lostProfile: () => "This chat's model profile no longer exists." });
+    await lost.turn.submit("enter");
+    expect(lost.input.value).toBe("my text");
+    expect(lost.pickProfile).toHaveBeenCalledOnce();
+    const capped = harness({ accept: false, inputValue: "my text" });
+    await capped.turn.submit("enter");
+    expect(capped.pickProfile).not.toHaveBeenCalled();
   });
 
   it("a blocked send does not leave the next send refused", async () => {
@@ -637,5 +651,29 @@ describe("ChatTurn: edit-and-resend tab binding (A01-M6c)", () => {
     // The text stays parked in the rewound tab's own draft, not dropped.
     expect(h.state.draft).toBe("edited");
     expect(h.service.truncateMessages).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("ChatTurn: a chat that lost its profile (#806 review)", () => {
+  const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: "boom", timestamp: 2 } as unknown as AgentMessage;
+
+  it("Ask again on a blocked chat keeps the failed turn and says why", async () => {
+    const h = harness({ messages: [userMessage("Q"), failed], blockReason: () => "Pick a profile." });
+    await h.turn.retryLast();
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+    expect(h.service.continueTurn).not.toHaveBeenCalled();
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("Pick a profile.");
+  });
+
+  it("a send cancelled by Stop does not open the profile picker", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({ accept: false, lostProfile: () => "deleted", initialize: () => gate });
+    const sending = h.turn.sendPrompt("hello");
+    h.turn.stopActiveTurn();
+    release();
+    await sending;
+    expect(h.input.value).toBe("hello");
+    expect(h.pickProfile).not.toHaveBeenCalled();
   });
 });

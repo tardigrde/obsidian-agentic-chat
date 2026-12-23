@@ -143,7 +143,7 @@ describe("declarative settings definitions", () => {
       (all.find((group) => group.id === id)?.items ?? []).map((item) => item.name);
 
     expect(names("models")).toEqual(
-      expect.arrayContaining(["Model provider", "HTTP proxy", "No proxy", "OpenRouter API key", "Model"]),
+      expect.arrayContaining(["Default profile", "Edit profile", "Profile name", "Manage profile", "HTTP proxy", "No proxy", "OpenRouter API key", "Model"]),
     );
     expect(names("agent")).toEqual(
       expect.arrayContaining(["Auto-compaction"]),

@@ -2,11 +2,13 @@ import type { AgentEvent, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ThinkingChoice } from "../constants";
 import type { ModelCapabilities } from "../llm/capabilities";
 import { resolveTurnModel, type AgentModel, type ProviderId } from "../llm/models";
+import { profileName } from "../profile-settings";
 import type { ObsidianSessionManager } from "../session/session-manager";
 import type { AgenticChatSettings } from "../settings-schema";
 import { noticeOnce } from "../ui/notifications";
 import {
-  modelFallbackNotice,
+  lostProfileMessage,
+  storedModelFor,
   type ActiveChatModelContext,
   type ResolvedChatModel,
 } from "./chat-model";
@@ -23,6 +25,14 @@ export interface ChatBinding {
   conversationGeneration: number;
 }
 
+/** The model profile a chat uses (#673). */
+export interface ActiveProfile {
+  id: string;
+  name?: string;
+  /** Why the chat cannot send with it, for the user. Undefined when it works. */
+  lost?: string;
+}
+
 export interface AgentChatModelOptions {
   sessionManager: ObsidianSessionManager;
   turns: AgentTurnConfiguration;
@@ -33,9 +43,9 @@ export interface AgentChatModelOptions {
   notifyChange: () => void;
 }
 
-/** Owns one chat's stored model/effort, fallback notices, and next-turn writes. */
+/** Owns one chat's stored model/effort, the lost-profile notice, and next-turn writes. */
 export class AgentChatModel {
-  private readonly fallbackNoticed = new Set<string>();
+  private readonly lostProfileNoticed = new Set<string>();
   /** A model/effort change arrived mid-turn; apply it once the turn ends. */
   private configurationPending = false;
   /** The model the running turn started with; audit, compaction, and subagents read it. */
@@ -49,6 +59,11 @@ export class AgentChatModel {
 
   getActiveModelId(): string {
     return this.options.turns.getActiveModelId();
+  }
+
+  getActiveProfile(): ActiveProfile {
+    const { profileId, lost } = this.options.turns.getActiveModelSelection();
+    return { id: profileId, name: profileName(this.options.getSettings(), profileId), lost: lost && lostProfileMessage(lost) };
   }
 
   getActiveThinkingLevel(): ThinkingChoice {
@@ -139,22 +154,24 @@ export class AgentChatModel {
   }
 
   /**
-   * Change only this chat's provider/model. A running turn keeps the model it
+   * Change only this chat's profile and model. A running turn keeps the model it
    * started with; the next turn reads the new `model_change` entry.
    */
   async setActiveModel(
-    provider: ProviderId,
+    profileId: string,
     modelId: string,
     initialize: () => Promise<void>,
     binding: ChatBinding = this.chatBinding(),
   ): Promise<void> {
     await this.initializeForWrite(initialize, binding);
+    // Looked up after the wait: the profile can be deleted while a list loads.
+    const next = storedModelFor(this.options.getSettings(), profileId, modelId);
     const current = this.options.sessionManager.storedModelSelection().model;
-    if (current?.provider !== provider || current.modelId !== modelId) {
-      await this.options.sessionManager.appendModelChange(provider, modelId);
+    if (current?.provider !== next.provider || current.modelId !== modelId || current.profile !== next.profile) {
+      await this.options.sessionManager.appendModelChange(next.provider, modelId, next.profile);
     }
     this.applyConfigurationIfIdle();
-    this.noticeFallback();
+    this.noticeLostProfile();
     this.options.notifyChange();
   }
 
@@ -186,7 +203,7 @@ export class AgentChatModel {
     }
   }
 
-  /** Hook for AgentService.notifyChange: apply a pending change and show any fallback notice. */
+  /** Hook for AgentService.notifyChange: apply a pending change and show a lost-profile notice. */
   beforeNotifyChange(): void {
     // A turn that ended drops its frozen model, so the next turn's preparation reads the chat's model.
     this.runningTurn();
@@ -194,7 +211,7 @@ export class AgentChatModel {
       this.configurationPending = false;
       this.options.applyConfiguration();
     }
-    this.noticeFallback();
+    this.noticeLostProfile();
   }
 
   private applyConfigurationIfIdle(): void {
@@ -207,15 +224,10 @@ export class AgentChatModel {
     this.options.applyConfiguration();
   }
 
-  private noticeFallback(): void {
+  private noticeLostProfile(): void {
     const selection: ResolvedChatModel = this.options.turns.getActiveModelSelection();
-    const text = modelFallbackNotice(selection);
-    if (!text || !selection.fallback) return;
+    if (!selection.lost) return;
     const sessionKey = this.options.sessionManager.getActiveSessionPath() ?? "";
-    noticeOnce(
-      this.fallbackNoticed,
-      `${sessionKey}|${selection.fallback.provider}|${selection.fallback.modelId}|${selection.provider}|${selection.modelId}`,
-      text,
-    );
+    noticeOnce(this.lostProfileNoticed, `${sessionKey}|${selection.profileId}|${selection.lost.reason}`, `Agentic Chat: ${lostProfileMessage(selection.lost)}`);
   }
 }

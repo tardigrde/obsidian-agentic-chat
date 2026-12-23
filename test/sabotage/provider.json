@@ -108,5 +108,200 @@
     "old": "const canDisable = !capabilities.mandatory && (",
     "new": "const canDisable = (",
     "fix": "post-1.3.0 chaos run"
+  },
+  {
+    "id": "PROFILE-key-by-provider",
+    "claim": "SET-20",
+    "bug": "A request takes the key of the first setup of the same provider type, so one gateway's key goes to another gateway.",
+    "path": "src/profile-settings.ts",
+    "old": "  const id = model.profileId ?? model.provider;",
+    "new": "  const id = model.provider;"
+  },
+  {
+    "id": "PROFILE-moved-server-keeps-key",
+    "claim": "SET-20",
+    "bug": "A profile whose URL changed during a turn still gives its key to the old server.",
+    "path": "src/profile-settings.ts",
+    "old": " || plainBaseUrl(modelBaseUrl(config)) !== plainBaseUrl(model.baseUrl)) return undefined;",
+    "new": ") return undefined;"
+  },
+  {
+    "id": "PROFILE-same-host-new-path-gets-key",
+    "claim": "SET-20",
+    "fix": "#806 review",
+    "bug": "A profile moved to another path on the same host gives its new key to the old endpoint.",
+    "path": "src/profile-settings.ts",
+    "old": "plainBaseUrl(modelBaseUrl(config)) !== plainBaseUrl(model.baseUrl)",
+    "new": "new URL(modelBaseUrl(config)).origin !== new URL(model.baseUrl).origin"
+  },
+  {
+    "id": "PROFILE-probe-any-key",
+    "claim": "SET-20",
+    "bug": "A background question to a gateway carries the key of another profile.",
+    "path": "src/profile-settings.ts",
+    "old": "config?.provider !== provider || plainBaseUrl(modelBaseUrl(config)) !== target",
+    "new": "config?.provider !== provider"
+  },
+  {
+    "id": "PROFILE-placeholder-hides-real-key",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A keyless profile on the same local URL hides the real key, so the gateway probe goes out without it.",
+    "path": "src/profile-settings.ts",
+    "old": "    if (key && key !== NO_API_KEY_PLACEHOLDER) return key;",
+    "new": "    if (key) return key;"
+  },
+  {
+    "id": "PROFILE-retry-reuses-key",
+    "claim": "SET-20",
+    "fix": "#806 review",
+    "bug": "A retry sends with the key read before the wait, after its profile was deleted.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      const apiKey = apiKeyForModel(this.getSettings(), model);",
+    "new": "      const apiKey = streamOptions.apiKey;"
+  },
+  {
+    "id": "PROFILE-caller-key-trusted",
+    "claim": "SET-20",
+    "fix": "#806 review",
+    "bug": "A key the caller passed is sent for a profile that is gone or moved.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      const apiKey = apiKeyForModel(settings, model);",
+    "new": "      const apiKey = options?.apiKey ?? apiKeyForModel(settings, model);"
+  },
+  {
+    "id": "PROFILE-continue-leaves-profile",
+    "claim": "SUB-13",
+    "fix": "#806 review",
+    "bug": "A continued subagent moves its context to the chat's provider.",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "firstPrompt ? selection : this.onPinnedProfile(selection)",
+    "new": "firstPrompt ? selection : undefined"
+  },
+  {
+    "id": "PROFILE-blocked-retry-truncates",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "Ask again on a blocked chat removes the failed reply and then sends nothing.",
+    "path": "src/ui/retry-turn.ts",
+    "old": "  if (blocked) {\n    deps.renderErrorMessage(blocked);",
+    "new": "  if (blocked === \"never\") {\n    deps.renderErrorMessage(blocked);"
+  },
+  {
+    "id": "PROFILE-stop-opens-picker",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A send cancelled by Stop opens the profile picker.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "kind === \"send\" && prep.stops === stopsBefore);",
+    "new": "kind === \"send\");"
+  },
+  {
+    "id": "PROFILE-effort-from-default",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A chat with no stored effort takes the default profile's effort.",
+    "path": "src/agent/chat-model.ts",
+    "old": "stored.thinkingLevel ?? view?.thinkingLevel ?? fallback.thinkingLevel",
+    "new": "stored.thinkingLevel ?? fallback.thinkingLevel"
+  },
+  {
+    "id": "PROFILE-url-spelling-loses-key",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "The same server written with its default port loses its key.",
+    "path": "src/profile-settings.ts",
+    "old": "  const plain = splitUrlUserinfo(url).url;\n  try {",
+    "new": "  const plain = splitUrlUserinfo(url).url;\n  if (plain) return trimTrailingChar(plain, \"/\");\n  try {"
+  },
+  {
+    "id": "PROFILE-copy-takes-url-password",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A duplicated profile takes the password that sits in the URL.",
+    "path": "src/profile-settings.ts",
+    "old": "splitUrlUserinfo(baseUrls[source.provider]).url;",
+    "new": "baseUrls[source.provider];"
+  },
+  {
+    "id": "PROFILE-browse-writes-other",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A model picked from Browse lands on a profile chosen while the list was open.",
+    "path": "src/settings-tab-models.ts",
+    "old": "if (host.editedProfileId() !== profileId) {",
+    "new": "if (profileId === \"\") {"
+  },
+  {
+    "id": "PROFILE-continue-status-names-chat-model",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A follow-up to a pinned subagent is shown with the chat's model.",
+    "path": "src/agent/child-model.ts",
+    "old": "  return pinned ?? resolve?.({});",
+    "new": "  return resolve?.({});"
+  },
+  {
+    "id": "PROFILE-default-save-moves-edited",
+    "claim": "NONE",
+    "fix": "#806 CI",
+    "bug": "The end of a Default profile save replaces the profile picked under Edit profile in the meantime.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.redraw();",
+    "new": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.showProfile(id);"
+  },
+  {
+    "id": "PROFILE-duplicate-steals-shown",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A save that ends late switches \"Edit profile\" to the copy over a profile picked meanwhile.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "            if (copy) host.showProfile(copy);\n            await saving;\n            host.redraw();",
+    "new": "            await saving;\n            if (copy) host.showProfile(copy);"
+  },
+  {
+    "id": "PROFILE-add-steals-shown",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A save that ends late switches \"Edit profile\" to the new profile over one picked meanwhile.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "    host.showProfile(added);\n    void saving.then(() => host.redraw());",
+    "new": "    void saving.then(() => host.showProfile(added));"
+  },
+  {
+    "id": "PROFILE-delete-steals-shown",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A save that ends late switches \"Edit profile\" to the default over a profile picked meanwhile.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "  host.showProfile(defaultProfileId(host.plugin.settings));\n  const deleted = await saving;",
+    "new": "  const deleted = await saving;\n  host.showProfile(defaultProfileId(host.plugin.settings));"
+  },
+  {
+    "id": "PROFILE-typed-window-moves",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A context window typed for one profile is saved to the profile shown when the timer ends.",
+    "path": "src/settings-definition-kit.ts",
+    "old": "        set = options.bind?.() ?? options.set;\n",
+    "new": "        set = options.set;\n"
+  },
+  {
+    "id": "PROFILE-retry-keeps-keyless-header",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A key added during a retry wait is held back by the keyless header.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      streamOptions.headers = keyHeaders(streamOptions.headers ?? {}, apiKey);\n",
+    "new": ""
+  },
+  {
+    "id": "PROFILE-doctor-ok-on-lost",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "/doctor says ok for a chat whose profile is deleted.",
+    "path": "src/agent/doctor-report.ts",
+    "old": "  if (input.lostProfile) {",
+    "new": "  if (input.lostProfile === \"\") {"
   }
 ]

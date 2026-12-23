@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
-import { ModelSuggestModal, type BrowsableModel } from "../../../src/ui/model-suggest-modal";
+import { ModelSuggestModal, type BrowsableModel, type ProfileSwitchRow } from "../../../src/ui/model-suggest-modal";
 import { deprecationsInUse, resetDeprecationsInUse } from "../../../src/deprecations";
 
 const MODELS: BrowsableModel[] = [
@@ -14,9 +14,11 @@ function modal(onChoose = vi.fn()): { instance: ModelSuggestModal; onChoose: typ
   return { instance, onChoose };
 }
 
+const idOf = (row: BrowsableModel | ProfileSwitchRow): string => ("open" in row ? "switch" : row.id);
+
 describe("ModelSuggestModal", () => {
   it("returns every model for an empty query, preserving order", () => {
-    expect(modal().instance.getSuggestions("   ").map((m) => m.id)).toEqual([
+    expect(modal().instance.getSuggestions("   ").map(idOf)).toEqual([
       "openai/gpt-5",
       "anthropic/claude",
       "meta/llama",
@@ -25,9 +27,9 @@ describe("ModelSuggestModal", () => {
 
   it("filters by id or friendly name, case-insensitively", () => {
     const { instance } = modal();
-    expect(instance.getSuggestions("CLAUDE").map((m) => m.id)).toEqual(["anthropic/claude"]);
-    expect(instance.getSuggestions("openai").map((m) => m.id)).toEqual(["openai/gpt-5"]);
-    expect(instance.getSuggestions("gpt-5").map((m) => m.id)).toEqual(["openai/gpt-5"]);
+    expect(instance.getSuggestions("CLAUDE").map(idOf)).toEqual(["anthropic/claude"]);
+    expect(instance.getSuggestions("openai").map(idOf)).toEqual(["openai/gpt-5"]);
+    expect(instance.getSuggestions("gpt-5").map(idOf)).toEqual(["openai/gpt-5"]);
     expect(instance.getSuggestions("nomatch")).toEqual([]);
   });
 
@@ -46,6 +48,20 @@ describe("ModelSuggestModal", () => {
     // name === id and contextLength === null, so the label is just the id.
     instance.renderSuggestion(MODELS[2], el);
     expect((el as { setText: ReturnType<typeof vi.fn> }).setText).toHaveBeenCalledWith("meta/llama");
+  });
+
+  it("puts the way to another profile first, and keeps it out of a model search (#673)", () => {
+    const open = vi.fn();
+    const onChoose = vi.fn();
+    const instance = new ModelSuggestModal(new App(), MODELS, onChoose, "Work model", { currentProfile: "Work", open });
+    expect(instance.getSuggestions("").map(idOf)[0]).toBe("switch");
+    expect(instance.getSuggestions("gpt-5").map(idOf)).toEqual(["openai/gpt-5"]);
+    expect(instance.getSuggestions("profile").map(idOf)).toEqual(["switch"]);
+    // "o" is in both: a typed search puts the model on top, so Enter picks it.
+    expect(instance.getSuggestions("o").map(idOf)).toEqual(["openai/gpt-5", "anthropic/claude", "switch"]);
+    instance.onChooseSuggestion(instance.getSuggestions("")[0], { shiftKey: false } as MouseEvent);
+    expect(open).toHaveBeenCalledOnce();
+    expect(onChoose).not.toHaveBeenCalled();
   });
 
   it("switches the saved model on a plain pick, and Shift no longer makes a one-shot override", () => {

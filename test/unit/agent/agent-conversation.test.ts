@@ -53,7 +53,6 @@ function configuration(overrides: Partial<ParentAgentConfiguration> = {}): Paren
     model: model(),
     thinkingLevel: "low",
     tools: [tool("read")],
-    getApiKey: () => "test-key",
     beforeToolCall: async () => undefined,
     afterToolCall: async () => undefined,
     sessionId: "session-1",

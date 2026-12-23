@@ -19,7 +19,7 @@ describe("M18 stop during retry wait", () => {
     };
     const notices: Array<string | undefined> = [];
     const runtime = new AgentStreamRuntime({
-      getSettings: () => DEFAULT_SETTINGS,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k" }),
       streamSimpleFn,
       onRetryStatus: (notice) => {
         notices.push(notice);

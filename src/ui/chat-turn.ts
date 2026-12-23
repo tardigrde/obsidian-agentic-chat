@@ -81,6 +81,8 @@ export interface ChatTurnDeps {
   renderOutgoingUserMessage: (text: string, attachments: ContextAttachment[], images?: ImageContent[], editIndex?: number) => (() => void) | void;
   renderTranscript: (messages: AgentMessage[]) => void;
   showServiceError: () => void;
+  /** Offer the saved profiles for the chat on screen. */
+  pickProfile: () => void;
   scrollToBottom: (options?: { force?: boolean }) => void;
   renderChips: () => void;
   syncChrome: () => void;
@@ -390,9 +392,15 @@ export class ChatTurn {
       return;
     } finally {
       if (owner && prep.owner === owner) prep.owner = null;
-      if (!accepted) this.restoreUnsentText(tab, text);
+      if (!accepted) this.handBackUnsent(tab, text, kind === "send" && prep.stops === stopsBefore);
     }
     this.deps.showServiceError();
+  }
+
+  /** Nothing was sent: the text goes back, and a chat whose profile is gone or has no key offers the others (#673). Not after a Stop. */
+  private handBackUnsent(tab: ChatTab, text: string, offerProfiles: boolean): void {
+    this.restoreUnsentText(tab, text);
+    if (offerProfiles && this.deps.isLiveTab(tab) && tab.service.getActiveProfile().lost) this.deps.pickProfile();
   }
 
   /** A send that did not start (no key, spend cap, session changed) keeps its chips and its text too. */

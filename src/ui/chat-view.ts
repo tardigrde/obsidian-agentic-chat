@@ -266,7 +266,7 @@ export class ChatView extends ItemView {
       renderOutgoingUserMessage: (text, attachments, images, editIndex) =>
         editIndex === undefined ? this.renderOutgoingUserMessage(text, attachments, images) : this.renderOutgoingUserMessage(text, attachments, images, true, editIndex),
       renderTranscript: () => renderChatTranscriptView(this),
-      showServiceError: () => this.showServiceError(),
+      showServiceError: () => this.showServiceError(), pickProfile: () => this.actions.pickProfile(),
       scrollToBottom: (options) => this.scrollToBottom(options),
       renderChips: () => this.renderChips(),
       syncChrome: () => this.syncChrome(),
@@ -440,8 +440,8 @@ export class ChatView extends ItemView {
     this.registerEvent(this.app.vault.on("create", invalidate));
     this.registerEvent(this.app.vault.on("delete", invalidate));
     this.registerEvent(this.app.vault.on("rename", invalidate));
-    // A gateway probe can change the effort levels the knob offers.
-    this.register(onCapabilitiesChanged(() => this.syncChrome()));
+    // A gateway probe can change the effort levels the knob offers; settings can change the chat's profile (#673).
+    for (const listen of [onCapabilitiesChanged, (sync: () => void) => this.plugin.settingsStore.onChange(sync)]) this.register(listen(() => this.syncChrome()));
     this.registerEvent(this.app.vault.on("modify", invalidate));
     // Keep the active-note pointer target in sync as the focused leaf/file changes.
     this.registerEvent(

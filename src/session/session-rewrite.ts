@@ -338,7 +338,7 @@ function appendMetadata(
   const base = () => ({ id: createEntryId(rebuilt), parentId: parentId(), timestamp: new Date().toISOString() });
   // Copy a model or an effort only when the branch stored one: a reply-only chat keeps following its replies.
   if (context.model && sources.oldByType("model_change")) {
-    push(withInherited({ type: "model_change", ...base(), provider: context.model.provider, modelId: context.model.modelId }, "model_change", ["type", "id", "parentId", "timestamp", "provider", "modelId"], sources));
+    push(withInherited({ type: "model_change", ...base(), ...context.model }, "model_change", ["type", "id", "parentId", "timestamp", "provider", "modelId", "profile"], sources));
   }
   if (sources.oldByType("thinking_level_change")) push(withInherited({ type: "thinking_level_change", ...base(), thinkingLevel: context.thinkingLevel }, "thinking_level_change", ["type", "id", "parentId", "timestamp", "thinkingLevel"], sources));
   if (sessionName) push(withInherited({ type: "session_info", ...base(), name: sessionName }, "session_info", ["type", "id", "parentId", "timestamp", "name"], sources));

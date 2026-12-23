@@ -4,12 +4,11 @@ import type { Usage } from "@earendil-works/pi-ai";
 import { addUsage, emptyUsage } from "./usage";
 import type { AgenticChatSettings } from "../settings-schema";
 import {
-  activeModelConfig,
-  apiKeyForProvider,
   DEFAULT_COMPACTION_THRESHOLD_PERCENT,
 } from "../settings-schema";
 import { resolveTurnModel, type AgentModel } from "../llm/models";
-import type { ActiveChatModelContext } from "./chat-model";
+import { apiKeyForModel, profileName } from "../profile-settings";
+import { defaultChatModelContext, type ActiveChatModelContext } from "./chat-model";
 import { CompactionNotLiveError, type SessionBinding } from "./session-actions";
 import { CompactionStoppedError } from "../session/session-rewrite";
 import {
@@ -444,25 +443,20 @@ export class AgentCompactionRuntime {
     thinkingLevel?: ThinkingLevel,
   ): Promise<SummaryResult> {
     const settings = this.getSettings();
-    const active = this.getActiveModel?.() ?? {
-      provider: settings.provider,
-      modelConfig: activeModelConfig(settings),
-      thinkingLevel: settings.thinkingLevel,
-    };
+    const active = this.getActiveModel?.() ?? defaultChatModelContext(settings);
     try {
-      // A planned pass keeps its own provider's key, even if the chat moved on.
-      const provider = plannedModel?.provider ?? active.provider;
-      const apiKey = apiKeyForProvider(settings, provider);
+      const resolved = plannedModel
+        ? { model: plannedModel, level: thinkingLevel ?? resolveTurnModel(active.modelConfig, active.thinkingLevel).level }
+        : resolveTurnModel(active.modelConfig, active.thinkingLevel);
+      // A planned pass keeps its own profile's key, even if the chat moved on.
+      const apiKey = apiKeyForModel(settings, resolved.model);
       if (!apiKey) {
         return {
           ok: false,
           reason: "missing_api_key",
-          message: `Nothing compacted. No API key is available for ${provider}.`,
+          message: `Nothing compacted. No API key is available for ${profileName(settings, resolved.model.profileId ?? resolved.model.provider) ?? "this chat's profile"}.`,
         };
       }
-      const resolved = plannedModel
-        ? { model: plannedModel, level: thinkingLevel ?? resolveTurnModel(active.modelConfig, active.thinkingLevel).level }
-        : resolveTurnModel(active.modelConfig, active.thinkingLevel);
       // The stream runtime owns per-attempt timeouts and retries; no outer
       // timer aborts the caller's Stop signal before a retry can run (A06-M15).
       const result = await generateSummaryWithStream(

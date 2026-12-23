@@ -70,7 +70,6 @@ describe("AgentParentConfigurationRuntime", () => {
     expect(nextTools).toEqual([readTool]);
     expect(nextStepArgs).toEqual([[readTool], []]);
     expect(configuration.sessionId).toBe("session-1");
-    expect(configuration.getApiKey("openrouter")).toBe("key");
   });
 
   it("ends the turn when a stopped approval left a stop request", () => {

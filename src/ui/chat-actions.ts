@@ -13,6 +13,7 @@ import { runAgent, runInit, runSkill } from "./slash/agents";
 import type { SlashContext } from "./slash/context";
 import { runDoctor, showHelp, showUsage } from "./slash/info";
 import { runEffort, switchModel } from "./slash/model";
+import { pickProfile } from "./slash/profile";
 import { createWorkflowRenderer } from "./slash/renderer";
 import { createSessionWorkflow, exportSession, newSession, runCompact, runSessions, runUndo } from "./slash/session";
 import type { SessionWorkflowController } from "./session-workflow-controller";
@@ -89,6 +90,7 @@ export class ChatActions {
 
   runSessions(arg: string): unknown { return runSessions(this.deps.slashCtx(), arg); }
 
+  pickProfile(): void { pickProfile(this.deps.slashCtx()); }
   switchModel(): Promise<void> { return switchModel(this.deps.slashCtx()); }
 
   runDoctor(): Promise<void> { return runDoctor(this.deps.slashCtx()); }

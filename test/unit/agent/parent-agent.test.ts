@@ -39,7 +39,6 @@ describe("createParentAgent", () => {
       thinkingLevel: "low",
       tools,
       messages,
-      getApiKey: () => "test-key",
       beforeToolCall: async () => undefined,
       afterToolCall: async () => undefined,
       sessionId: "session-1",
@@ -82,7 +81,6 @@ describe("createParentAgent", () => {
       thinkingLevel: "off",
       tools: [],
       messages: [],
-      getApiKey: () => "test-key",
       beforeToolCall: async () => undefined,
       afterToolCall: async () => undefined,
       onEvent: (event) => {
@@ -163,7 +161,6 @@ describe("guard stop notices (#283)", () => {
       thinkingLevel: "low",
       tools: [],
       messages,
-      getApiKey: () => "test-key",
       beforeToolCall: async () => undefined,
       afterToolCall: async () => undefined,
       onEvent: () => undefined,

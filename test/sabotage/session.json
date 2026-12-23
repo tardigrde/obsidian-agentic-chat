@@ -84,8 +84,8 @@
     "claim": "NONE",
     "bug": "Changing only the model id no longer appends a model_change entry, so a resumed conversation keeps using the old model and its pricing.",
     "path": "src/agent/agent-chat-model.ts",
-    "old": "    if (current?.provider !== provider || current.modelId !== modelId) {\n      await this.options.sessionManager.appendModelChange(provider, modelId);\n    }",
-    "new": "    if (current?.provider !== provider) {\n      await this.options.sessionManager.appendModelChange(provider, modelId);\n    }"
+    "old": "current?.provider !== next.provider || current.modelId !== modelId || current.profile",
+    "new": "current?.provider !== next.provider || current.profile"
   },
   {
     "id": "COMPACT-cut-after-tool-call",
@@ -226,5 +226,21 @@
     "path": "src/session/live-context.ts",
     "old": "    while (aligned.length < live.length && live[aligned.length] !== message) aligned.push(undefined);",
     "new": "    // no skip"
+  },
+  {
+    "id": "PROFILE-lost-falls-to-default",
+    "claim": "SESS-14",
+    "bug": "A chat whose profile was deleted moves to the default profile by itself, so a local-only chat can go to a cloud provider.",
+    "path": "src/agent/chat-model.ts",
+    "old": "modelId: model.modelId, thinkingLevel, lost: { reason: \"deleted\" } };",
+    "new": "modelId: model.modelId, thinkingLevel };"
+  },
+  {
+    "id": "PROFILE-dropped-by-rewrite",
+    "claim": "SESS-13",
+    "bug": "A rewind or compaction forgets the chat's profile.",
+    "path": "src/session/stored-model.ts",
+    "old": "modelId: entry.modelId, ...profile };",
+    "new": "modelId: entry.modelId };"
   }
 ]

@@ -82,6 +82,7 @@ function hostFor(settings: typeof DEFAULT_SETTINGS) {
       const field = settingsField(key);
       if (field) write(settings, key, normalizeWrite(field, value, read(settings, key), { configDir: ".obsidian" }));
     },
+    editedProfileId: () => settings.provider,
     redraw: () => undefined,
     secretInputDef: () => ({ name: "key" }),
   };
@@ -176,6 +177,8 @@ describe("typed values that cannot be used are rejected with a note (not healed 
     const tab = new AgenticChatSettingTab({ vault: { configDir: ".obsidian" } } as unknown as App, plugin as never);
     const host = {
       app: { vault: { configDir: ".obsidian" } },
+      plugin,
+      editedProfileId: () => settings.provider,
       save: async () => undefined,
       getControlValue: (key: string) => tab.getControlValue(key),
       setControlValue: (key: string, value: unknown) => tab.setControlValue(key, value),

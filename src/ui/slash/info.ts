@@ -38,6 +38,7 @@ export async function runDoctor(ctx: SlashContext): Promise<void> {
     subagentCostUsd: sumSubagentResultUsage(ctx.service.getMessages()).usage.cost.total,
     priceUnknown: ctx.service.isSessionPriceUnknown(),
     hasApiKey: ctx.service.hasProviderKey(),
+    lostProfile: ctx.service.getActiveProfile().lost,
     builtinSkillNames: BUILTIN_SKILL_NAMES,
     deprecations: deprecationsInUse(),
     capabilities: ctx.service.getActiveModelCapabilities(),

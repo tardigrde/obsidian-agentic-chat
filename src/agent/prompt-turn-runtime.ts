@@ -22,6 +22,7 @@ export interface AgentPromptTurnRuntimeOptions {
   getActiveModelId?: () => string;
   getActiveProvider?: () => ProviderId;
   hasApiKey: () => boolean;
+  getLostProfile?: () => string | undefined;
   getSessionCostUsd: () => number;
   /**
    * Compact the transcript when it is due. Resolves with a message when the
@@ -146,6 +147,7 @@ export class AgentPromptTurnRuntime {
     return promptRunBlockReason({
       isStreaming: this.options.conversation.requireAgent().state.isStreaming,
       hasApiKey: this.options.hasApiKey(),
+      lostProfile: this.options.getLostProfile?.(),
       modelId: this.options.getActiveModelId?.() ?? activeModelId(settings),
       provider: this.options.getActiveProvider?.() ?? settings.provider,
       spendCapUsd: settings.notifications.costCapUsd,

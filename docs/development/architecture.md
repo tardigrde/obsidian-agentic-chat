@@ -220,6 +220,11 @@ Write path: call `settingsStore.update(mutator)` to mutate and save once (return
 `agent/` and `plugins/` use the same path. A refusing secret store makes the save
 throw.
 
+Model profiles (#673): `src/profile-settings.ts` owns reading and editing them,
+the default, and which key a request gets. The three 1.x setups stay in their
+flat settings keys; added ones live in `profiles`, and their keys are kept in
+secret storage under ids that derive from the profile id.
+
 Change listeners: `settingsStore.onChange` runs only after a successful save.
 Mode is runtime-only: `main.ts` holds `runtimeMode` and never persists it, so
 every start is Safe. `mode` is a retired settings key. `setMode` checks that no

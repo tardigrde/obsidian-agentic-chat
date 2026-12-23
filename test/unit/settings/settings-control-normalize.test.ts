@@ -81,7 +81,6 @@ describe("setControlValue normalization (#286)", () => {
     const keys = controls.map((control) => control.key);
     expect(keys).toEqual(
       expect.arrayContaining([
-        "provider",
         "observability.backend",
         "observability.payloadMode",
         "observability.authHeaderName",

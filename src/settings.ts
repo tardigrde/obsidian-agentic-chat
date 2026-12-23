@@ -17,6 +17,7 @@ import { McpSettingsSection } from "./settings-mcp-section";
 import { agentDefinitions, approvalDefinitions, experimentalDefinitions, notificationDefinitions } from "./settings-tab-agent";
 import { EXPERIMENTS } from "./experiments";
 import type { SettingsTabHost } from "./settings-tab-host";
+import { defaultProfileId, editProfileSetup, hasProfile, isProfileSetupKey, settingsForProfile } from "./profile-settings";
 import { modelsDefinitions } from "./settings-tab-models";
 import { pluginDefinitions } from "./settings-tab-plugins";
 import { ignoredFileDefinitions } from "./settings-tab-ignored-files";
@@ -58,6 +59,14 @@ export class AgenticChatSettingTab extends PluginSettingTab {
       save: () => this.save(),
       getControlValue: (key) => this.getControlValue(key),
       setControlValue: (key, value) => this.setControlValue(key, value),
+      editedProfileId: () => this.editedProfileId(),
+      showProfile: (id) => {
+        this.shownProfile = id;
+        this.redraw();
+      },
+      editProfile: async (edit, id = this.editedProfileId()) => {
+        await this.plugin.settingsStore.update((settings) => editProfileSetup(settings, id, edit));
+      },
       redraw: () => this.redraw(),
       refresh: () => this.refresh(),
       ensurePluginsLoaded: () => this.ensurePluginsLoaded(),
@@ -73,6 +82,13 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   }
 
   private readonly host: SettingsTabHost;
+  /** The profile picked under "Edit profile"; empty or gone means the default one. */
+  private shownProfile = "";
+
+  private editedProfileId(): string {
+    const settings = this.plugin.settings;
+    return hasProfile(settings, this.shownProfile) ? this.shownProfile : defaultProfileId(settings);
+  }
 
   private async save(): Promise<void> {
     await this.plugin.settingsStore.save();
@@ -103,8 +119,10 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     });
   }
 
+  /** A provider key (server, key, model) reads and writes the profile being edited; every other key is global. */
   getControlValue(key: string): unknown {
-    let value: unknown = this.plugin.settings;
+    const settings = this.plugin.settings;
+    let value: unknown = isProfileSetupKey(key) ? settingsForProfile(settings, this.editedProfileId()) : settings;
     for (const part of key.split(".")) {
       if (!value || typeof value !== "object") return undefined;
       value = (value as Record<string, unknown>)[part];
@@ -132,7 +150,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
     // dropdown shows the switch. Only a real switch redraws, so typing the
     // rest of a URL never rebuilds the tab under the cursor.
     let formatSwitched = false;
-    await this.plugin.settingsStore.update((settings) => {
+    const write = (settings: AgenticChatSettings): void => {
       this.writeControlValue(settings, key, next);
       // Stored URL credentials belong to one server: a new server forgets them (RW-13).
       if (credentialsKey && typeof previous === "string" && typeof next === "string" && !sameUrlOrigin(previous, next)) {
@@ -144,7 +162,9 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         settings.openaiCompatibleApiFormat = format;
         formatSwitched = true;
       }
-    });
+    };
+    if (isProfileSetupKey(key)) await this.host.editProfile(write);
+    else await this.plugin.settingsStore.update(write);
     // A field marked `redraw` shows or hides rows; a proxy URL save moves its
     // user:pass@ to secret storage and shows the "credentials are stored" note (#471).
     if (formatSwitched || ("redraw" in field && field.redraw)) this.redraw();

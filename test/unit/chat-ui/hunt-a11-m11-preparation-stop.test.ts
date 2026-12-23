@@ -79,6 +79,7 @@ function chromeHarness(overrides: { isStreaming?: boolean; isTurnInFlight?: bool
     getActiveThinkingLevels: () => ["default"],
     getActiveThinkingLabel: () => "Default",
     getActiveProvider: () => settings.provider,
+    getActiveProfile: () => ({ id: "openrouter" }),
     getActiveModelId: () => settings.openrouterModel,
   };
   const settings = { ...structuredClone(DEFAULT_SETTINGS), provider: "openrouter" as const, openrouterModel: "test/model" };

@@ -279,3 +279,12 @@ describe("buildDoctorReport", () => {
     ]);
   });
 });
+
+describe("a chat whose profile is lost (#806 review)", () => {
+  it("is an error with the reason, and not a second key error", () => {
+    const report = buildDoctorReport(input({ hasApiKey: false, lostProfile: "This chat's model profile no longer exists." }));
+    expect(report.status).toBe("error");
+    expect(report.problems.map((problem) => problem.code)).toContain("lost_profile");
+    expect(report.problems.map((problem) => problem.code)).not.toContain("no_api_key");
+  });
+});

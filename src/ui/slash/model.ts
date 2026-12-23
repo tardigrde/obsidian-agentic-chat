@@ -1,5 +1,6 @@
 import type { ThinkingChoice } from "../../constants";
-import { apiKeyForProvider, DEFAULT_REQUEST_TIMEOUT_MS } from "../../settings-schema";
+import { apiKeyForProfile, profileName, settingsForProfile } from "../../profile-settings";
+import { DEFAULT_REQUEST_TIMEOUT_MS } from "../../settings-schema";
 import { listOpenAICompatibleModels, listOpenRouterModels } from "../../llm/models";
 import { createProxiedFetcher } from "../../mcp/fetcher";
 import { urlWithUserinfo } from "../../utils/url";
@@ -7,31 +8,26 @@ import { errorMessage } from "../../utils/errors";
 import { modelProviderLabel } from "../chrome-state";
 import { ModelSuggestModal } from "../model-suggest-modal";
 import type { SlashContext } from "./context";
+import { pickProfile } from "./profile";
 
+/**
+ * `/model` and the model pill: this profile's models, with a way to another
+ * profile on top. When there is no list to show (Ollama, a lost profile, no
+ * key, a server that does not answer), the profiles are the choice.
+ */
 export async function switchModel(ctx: SlashContext): Promise<void> {
-  const settings = ctx.plugin.settings;
-  const provider = ctx.service.getActiveProvider();
-  if (provider === "ollama") {
-    // Ollama has no model list here: /model moves this chat to the Ollama model
-    // from settings, so a chat is never stuck on an older one.
-    const modelId = settings.ollamaModel.trim();
-    if (!modelId || modelId === ctx.service.getActiveModelId()) {
-      ctx.renderErrorMessage("This chat uses the Ollama model from settings. Change it in plugin settings, then run /model here again.");
-      return;
-    }
-    try {
-      await ctx.service.setActiveModel("ollama", modelId);
-    } catch (error) {
-      ctx.renderErrorMessage(errorMessage(error));
-      return;
-    }
-    ctx.syncChrome();
-    ctx.renderInfoMessage("Model", [["This chat", `Ollama · ${modelId}`]]);
+  const profileId = ctx.service.getActiveProfile().id;
+  const settings = settingsForProfile(ctx.plugin.settings, profileId);
+  if (!settings || settings.provider === "ollama") {
+    pickProfile(ctx);
     return;
   }
-  const apiKey = apiKeyForProvider(settings, provider);
+  const provider = settings.provider;
+  const name = profileName(settings, profileId) ?? modelProviderLabel(provider);
+  const apiKey = apiKeyForProfile(settings, profileId);
   if (!apiKey) {
-    ctx.renderErrorMessage(`Set your ${modelProviderLabel(provider)} API key in settings first.`);
+    ctx.renderErrorMessage(`Set your ${name} API key in settings first, or pick another profile.`);
+    pickProfile(ctx);
     return;
   }
   // The pick is for the chat shown now; a swap during the fetch refuses it.
@@ -69,15 +65,17 @@ export async function switchModel(ctx: SlashContext): Promise<void> {
     // The view closed while this list was loading: do not open a picker on it.
     if (controller.signal.aborted) return;
     new ModelSuggestModal(ctx.app, models, (model) => {
-      // The list was fetched for this chat's provider; a later settings default
-      // change must not move this chat to another provider's model.
-      void ctx.service.setActiveModel(provider, model.id, binding).then(
+      // The list was fetched for this profile; a later settings default change
+      // must not move this chat to another profile's model.
+      void ctx.service.setActiveModel(profileId, model.id, binding).then(
         () => ctx.syncChrome(),
         (error) => ctx.renderErrorMessage(errorMessage(error)),
       );
-    }, `${modelProviderLabel(provider)} model`).open();
+    }, `${name} model`, { currentProfile: name, open: () => pickProfile(ctx, binding) }).open();
   } catch (error) {
-    if (!controller.signal.aborted) ctx.renderErrorMessage(errorMessage(error));
+    if (controller.signal.aborted) return;
+    ctx.renderErrorMessage(errorMessage(error));
+    pickProfile(ctx, binding);
   }
 }
 

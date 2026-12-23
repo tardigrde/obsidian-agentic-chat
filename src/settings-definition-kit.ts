@@ -85,6 +85,8 @@ export function boundedNumberRow(options: {
   emptyValue?: number;
   get: () => number;
   set: (value: number) => Promise<void>;
+  /** The writer for what is being typed now, when `set` could write elsewhere by the time the save runs. */
+  bind?: () => (value: number) => Promise<void>;
 }): SettingDefinitionRender {
   const { min, max, decimals } = options;
   const fmt = (value: number): string => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
@@ -99,6 +101,7 @@ export function boundedNumberRow(options: {
       text.inputEl.step = decimals ? "any" : "1";
       text.setValue(String(options.get()));
       let pending: number | undefined;
+      let set = options.set;
       const apply = (rewrite: boolean): void => {
         window.clearTimeout(pending);
         const raw = text.getValue().trim();
@@ -106,7 +109,7 @@ export function boundedNumberRow(options: {
         if (raw === "" && options.emptyValue !== undefined) {
           if (rewrite) text.setValue(String(options.emptyValue));
           note.setText("");
-          void options.set(options.emptyValue);
+          void set(options.emptyValue);
           return;
         }
         if (raw === "" || !Number.isFinite(parsed)) {
@@ -120,13 +123,14 @@ export function boundedNumberRow(options: {
         if (next === parsed) note.setText("");
         else if (parsed < min || parsed > max) note.setText(`${raw} is outside ${range}. Saved ${saved}.`);
         else note.setText(`Whole numbers only. Saved ${saved}.`);
-        void options.set(next);
+        void set(next);
       };
       // Input saves too, so closing the settings without a blur keeps the value (CH-140-4).
       // A field where empty turns a limit off waits for the typing to end: a half-typed
       // number is a real, stricter limit that could stop a running turn. The timer still
       // runs after the settings close.
       text.inputEl.addEventListener("input", () => {
+        set = options.bind?.() ?? options.set;
         if (options.emptyValue === undefined) return apply(false);
         window.clearTimeout(pending);
         pending = window.setTimeout(() => apply(false), 1000);
@@ -140,7 +144,7 @@ export function boundedNumberRow(options: {
 export function fieldNumberRow(
   host: ControlHost,
   key: string,
-  options: { name: string; desc: string; emptyValue?: number },
+  options: { name: string; desc: string; emptyValue?: number; bind?: () => (value: number) => Promise<void> },
 ): SettingDefinitionRender {
   const field = schemaField(key);
   if (field.kind !== "number") throw new Error(`Agentic chat: ${key} is not a number field`);

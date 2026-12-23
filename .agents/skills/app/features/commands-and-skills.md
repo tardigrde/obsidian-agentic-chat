@@ -79,7 +79,7 @@ await $(".agentic-chat-info").waitForExist();
 | `/sessions` | `src/ui/commands.ts#name: "sessions"` | `test/e2e/specs/runtime-behavior.e2e.ts#reopens, renames, and deletes persisted sessions without a model call` | `covered` |
 | `/new` | `src/ui/commands.ts#name: "new"` | `test/unit/session/session-actions.test.ts#makeActions` (unit only) | `partial` |
 | Alias-free command lookup | `src/ui/commands.ts#resolveCommand` | `test/unit/agent/commands.test.ts#does not resolve the removed working-directory commands or their aliases` (unit only) | `partial` |
-| `/model` | `src/ui/commands.ts#name: "model"` | no committed check | `NONE` |
+| `/model` | `src/ui/commands.ts#name: "model"`; `src/ui/slash/profile.ts#pickProfile` | `test/e2e/specs/model-profiles.e2e.ts#switches one chat to another profile from the model pill; the other chat stays` (from the pill, the same handler) | `covered` |
 | `/style` removed | `src/ui/commands.ts#SLASH_COMMANDS` | `test/tooling/removed-features.test.ts#does not register /style and shows a retired hint` (unit only) | `partial` |
 | `/effort` | `src/ui/commands.ts#name: "effort"` | no committed check | `NONE` |
 | `/usage` | `src/ui/commands.ts#name: "usage"` | no committed check | `NONE` |
