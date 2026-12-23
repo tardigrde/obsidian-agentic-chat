@@ -65,10 +65,23 @@ function renderUserMessage(message: AgentMessage, artifactText: ReadonlyMap<stri
 
 function renderSubagentReport(report: ParsedSubagentReport, artifactText: ReadonlyMap<string, string>): string[] {
   const suffix = REPORT_STATUS[report.status] ?? "";
-  const body = reportBody(report, artifactText).trim();
+  const body = nestHeadings(reportBody(report, artifactText).trim());
   const lines = [`## Subagent report: ${report.agent}${suffix}`, ""];
   if (body) lines.push(body, "");
   return lines;
+}
+
+/** A report's own headings start below the "## Subagent report" line; code blocks stay as they are. */
+function nestHeadings(body: string): string {
+  let fence = "";
+  const lines = body.split("\n").map((line) => {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark && (!fence || mark.startsWith(fence))) fence = fence ? "" : mark;
+    return { line, level: fence || mark ? 0 : (/^#{1,6}(?=\s)/.exec(line)?.[0].length ?? 0) };
+  });
+  const top = Math.min(...lines.map((entry) => entry.level || 7));
+  const shift = Math.max(0, 3 - top);
+  return lines.map(({ line, level }) => (level ? "#".repeat(Math.min(6, level + shift)) + line.slice(level) : line)).join("\n");
 }
 
 function reportBody(report: ParsedSubagentReport, artifactText: ReadonlyMap<string, string>): string {
@@ -89,14 +102,23 @@ function renderAssistantMessage(message: AgentMessage, toolResults: ToolResultLo
   if (calls.length === 0 && !text && !error && !failed) return [];
   const lines: string[] = [failed ? "## Assistant (error)" : "## Assistant", ""];
   for (const call of calls) {
-    const errored = failed || toolResults.get(call.id)?.isError ? " (error)" : "";
-    lines.push(`- \`${call.name}\`${errored}`);
+    const result = toolResults.get(call.id);
+    const errored = failed || result?.isError ? " (error)" : "";
+    lines.push(`- \`${call.name}\`${errored}${askedAndAnswered(result)}`);
   }
   if (calls.length > 0) lines.push("");
   if (text) lines.push(text, "");
   if (error) lines.push(`Error: ${error}`, "");
   else if (failed && !text && calls.length === 0) lines.push("The reply failed before any content.", "");
   return lines;
+}
+
+/** What `ask_user` asked and what the user picked, on one line; empty for every other tool. */
+function askedAndAnswered(result: unknown): string {
+  const details = (result as { details?: { kind?: unknown; question?: unknown; answer?: unknown } } | undefined)?.details;
+  if (details?.kind !== "ask_user" || typeof details.question !== "string" || typeof details.answer !== "string") return "";
+  const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+  return `: ${oneLine(details.question)} → ${oneLine(details.answer)}`;
 }
 
 /** Filename for an exported session: sanitized title + a UTC timestamp, `.md` by default. */

@@ -20,7 +20,11 @@ OpenAI-compatible gateway.
 
 By design, to stay bounded and work on a phone:
 
-- **No shell.** It cannot run commands, scripts, or git.
+- **No shell.** It cannot run terminal commands or git, and it cannot start a
+  program. The experimental [Scripts](docs/features/scripts.md) option (off by
+  default) lets the agent run a small program that it writes, in a sandbox. The
+  program reaches only the agent's read, search, web, and MCP tools, and the
+  built-in ones cannot change your vault.
 - **No stdio MCP.** Remote (HTTP) MCP servers only; it never starts a process.
 - **No semantic search.** Search matches text, links, and properties only.
 
@@ -85,6 +89,7 @@ Everything works on both, with three desktop-only exceptions:
   [Skills, subagents, AGENTS.md](docs/features/agent-workflows.md),
   [Agent plugins](docs/features/agent-plugins.md),
   [Web, MCP, observability](docs/features/web-mcp-observability.md),
+  [Scripts (experimental)](docs/features/scripts.md),
   [Privacy](docs/guide/privacy.md), [Security](docs/guide/security.md).
 - Reference: [Settings](docs/reference/settings.md),
   [Slash commands](docs/reference/slash-commands.md),

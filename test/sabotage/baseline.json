@@ -33,6 +33,7 @@
     "CHILD-no-loop-guard",
     "CMD-13-auto-audit-after-session-swap",
     "CMD-13-compaction-hides-old-chat-history",
+    "CMD-export-same-second",
     "CODE-r1-refusals-unbounded",
     "CODE-r10-script-grant-not-named",
     "CODE-r11-stale-mcp-facts",
