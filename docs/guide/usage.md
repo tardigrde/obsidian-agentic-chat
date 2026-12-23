@@ -62,6 +62,9 @@ asks unless the delete tool is set to Allow. To keep the agent from changing
 anything, set the change tools to **Deny** under **Agent > Approval gates >
 Per-tool overrides**.
 
+The experimental [Auto mode](../features/auto-mode.md) sits between the two: it
+skips the card when a check is sure that you asked for the change.
+
 ## Sessions and long chats
 
 Each chat is a session, saved as JSONL in the plugin folder. Your open tabs come

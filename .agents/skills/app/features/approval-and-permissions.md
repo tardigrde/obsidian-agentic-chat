@@ -22,6 +22,9 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 | APPR-14 | After the update, everything a stored "Deny before mutating tools" refused is still refused: each change tool and each MCP server shows Deny in its own row, and you change it there. | agreed 2026-12-11 | `test/unit/settings/global-approval-policy.test.ts#refuses the same calls as before, in Safe and YOLO, for vault and MCP tools`, `test/unit/settings/global-approval-policy.test.ts#sets every change tool without a row to Deny and keeps the rows the user set`, `test/e2e/specs/settings-migration.e2e.ts#turns a stored global deny into Deny rows that the settings show` |
 | APPR-15 | With Scripts on, one card before a script run lists the tools it will use. Allow runs the whole script; Deny stops it before any tool runs. | agreed 2026-12-21 | `test/unit/codemode/run-script-tool.test.ts#shows one card when a declared tool asks, and grants only the tools that asked`, `test/unit/codemode/run-script-tool.test.ts#does not run a declined script`, `test/ui/approval-card-script.test.ts#shows the summary, the vault line, one row per tool with its risk, and the source folded` |
 | APPR-16 | A script cannot call a tool it did not name before the run. With the built-in tools, it cannot change the vault or read a private note. An MCP tool can, if its server can reach the vault folder, and the card says so. | agreed 2026-12-22 | `test/unit/codemode/scriptable-tools.test.ts#limits the vault promise to the built-in tools when the script uses an MCP tool`, `test/unit/codemode/host-calls.test.ts#blocks a private path with the controller's reason and no content`, `test/unit/codemode/host-calls.test.ts#never runs a tool the script did not declare (I-3)`, `test/unit/codemode/scriptable-tools.test.ts#matches the interaction matrix for every built-in tool` |
+| APPR-17 | With Auto mode on, a change that I clearly asked for runs with no card, and its step says "Allowed by Auto". If Auto is not sure, or cannot check, I get the card, and it says why. | draft | `test/e2e/specs/auto-mode.e2e.ts#a change the check is sure of runs with no card, and its step says so`, `test/e2e/specs/auto-mode.e2e.ts#a change it is not sure of waits on a card that says why`, `test/ui/auto-mode.test.ts#shows normal cards when the check fails, with one notice after three` |
+| APPR-18 | In Auto, what I set wins: a tool set to Ask always shows its card, Deny blocks, Allow runs, and a recursive delete asks. | draft | `test/e2e/specs/auto-mode.e2e.ts#a tool set to Ask shows its card with no check` |
+| APPR-19 | The first switch to Auto tells me what is sent and to whom. The text of notes the agent read is not sent. | draft | `test/e2e/specs/auto-mode.e2e.ts#the first switch says what Auto sends, and then the control shows Auto`, `test/unit/agent/auto-mode.test.ts#keeps note text, earlier edits, search lines and MCP results out` |
 
 ## Sub-features
 
@@ -35,7 +38,7 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - No global policy (ADR 0017): Safe asks before a change, YOLO does not; a
   per-tool or MCP server row wins over the mode.
 - Per-tool overrides.
-- Modes: Safe and YOLO.
+- Modes: Safe and YOLO, and Auto with the experiment `auto-mode` (ADR 0020).
 - In-chat mode toggle.
 - Background-tab approval: the card waits in its tab, the tab gets the orange
   needs-you dot and "needs approval" in its aria-label, and a notice fires.
@@ -44,6 +47,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Scripts (experiment `codemode`): one card per `run_script` run lists the
   declared tools; each inner call passes the same gate with the run grant.
   An inner call can never ask: an `ask` becomes a denial the script reads.
+- Auto mode (experiment `auto-mode`): a decision model checks a call that would ask
+  and that no row covers. The mode control is then a button with a menu.
 
 ## How to get to it (user view)
 
@@ -52,7 +57,8 @@ Plain promises to a user (agreed on the date in the Status column; `draft` until
 - Open Settings and select Agentic Chat, then open the **Agent** tab and find **Approval gates** for
   gates and per-tool overrides.
 - Composer toolbar: click the Safe/YOLO toggle; the first switch to YOLO asks
-  to confirm.
+  to confirm. With Auto mode on (Settings, **Agent**, **Experimental**) the click
+  opens a menu; the first switch to Auto asks to confirm too.
 
 ## Driving it with the probe harness
 
@@ -98,7 +104,7 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Per-tool deny flips to allow | `src/settings-tab-agent.ts#approvalDefinitions` | `test/unit/agent/approval.test.ts#honors explicit per-tool overrides for either direction` (policy only; the recorded probe was deleted in #393 T23) | `partial` |
 | Working directories and `/add-dir` are gone | `src/ui/commands.ts#SLASH_COMMANDS` | `test/unit/agent/commands.test.ts` (unit) plus `/help` absence in `test/e2e/specs/smoke.e2e.ts#routes /help, /init, and /compact locally without a model call` | `covered` |
 | Safe asks before mutating tools | `src/agent/tool-call-controller.ts#beforeToolCall` | `test/e2e/specs/approval-deterministic.e2e.ts#asks before a scripted write and undo removes the created note` | `covered` |
-| Safe/YOLO toggle | `src/ui/chat-view.ts#syncControls`; `src/ui/chat-layout.ts#buildLayout` | `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming`; `test/unit/chat-ui/chat-view-mode-toggle.test.ts#disables the toggle while a tab has a turn in flight before streaming (A05-M1)`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the mode readable when the label is hidden: the icon changes` | `covered` |
+| Safe/YOLO toggle | `src/ui/mode-control.ts#syncModeControl`; `src/ui/chat-layout.ts#buildLayout` | `test/ui/chat-view-states.test.ts#the mode toggle flips Safe <-> YOLO when idle and refuses while streaming`; `test/unit/chat-ui/chat-view-mode-toggle.test.ts#disables the toggle while a tab has a turn in flight before streaming (A05-M1)`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the mode readable when the label is hidden: the icon changes` | `covered` |
 | Switching to YOLO asks once; Cancel stays Safe; Don't ask again is remembered | `src/ui/chat-view.ts#toggleMode`; `src/ui/confirm-modal.ts#confirmWithOption` | `test/ui/chat-view-states.test.ts#switching to YOLO asks first, Cancel keeps Safe, and Don't ask again stops asking`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the mode readable when the label is hidden: the icon changes` | `covered` |
 | Phone approval settle does not focus the composer (no keyboard pop) | `src/ui/chat-view.ts#confirmToolCallForTab` | `test/ui/mobile-touch-controls.test.ts#does not focus the composer and open the keyboard after Allow on a phone`; `test/e2e/specs/mobile-viewport.e2e.ts#keeps the approval card visible and touchable at phone width` | `covered` |
 | An approval does not open the activity block | `src/ui/activity-line.ts#setNeedsYou` | `test/e2e/specs/activity-line.e2e.ts#renders an approval as an inline card below the activity line, never a modal`; `test/ui/chat-view-states.test.ts#streaming -> approval pending -> Allow -> idle: the inline card blocks the tool until allowed` | `covered` |
@@ -114,6 +120,8 @@ await allowApproval(); // test/e2e/support/chat.ts
 | Script card before a `run_script` run (experiment on) | `src/codemode/run-script-tool.ts#createRunScriptTool`; `src/ui/approval-card-parts.ts#renderScriptApproval` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-card-allow`; `test/e2e/scenarios/codemode.scenario.ts#CODE-card-deny`; `test/unit/codemode/run-script-tool.test.ts` | `covered` |
 | Script card in YOLO: none for an MCP tool, one for a tool row that says Ask | `src/agent/decide.ts#decideDeclaredTool` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-yolo-mcp-script`; `test/e2e/scenarios/codemode.scenario.ts#CODE-yolo-ask-row`; `test/unit/agent/decide.test.ts` | `covered` |
 | Inner script calls pass the gate (private path, undeclared tool, cannot ask) | `src/codemode/host-calls.ts#HostCalls`; `src/agent/decide.ts#decideToolCall` | `test/e2e/specs/scenarios.e2e.ts#acceptance scenarios`; `test/e2e/scenarios/codemode.scenario.ts#CODE-private-blocked`; `test/e2e/scenarios/codemode.scenario.ts#CODE-undeclared-call`; `test/unit/codemode/host-calls.test.ts` | `covered` |
+| Auto mode: menu, first-switch dialog, allowed step, card with a reason (experiment on) | `src/ui/mode-control.ts#switchMode`; `src/agent/auto-check.ts#createAutoCheck` | `test/e2e/specs/auto-mode.e2e.ts#a change the check is sure of runs with no card, and its step says so`; `test/e2e/specs/auto-mode.e2e.ts#a change it is not sure of waits on a card that says why`; `test/e2e/specs/mobile-viewport.e2e.ts#fits the Auto mode menu and its dialog on a phone (#598)` | `covered` |
+| Auto mode off: the Safe/YOLO switch is the same, and Auto ends with its experiment | `src/ui/mode-control.ts#syncModeControl`; `src/main.ts#syncAutoMode` | `test/ui/auto-mode.test.ts#is the same Safe/YOLO switch while the experiment is off`; `test/e2e/specs/auto-mode.e2e.ts#turning the experiment off takes the chat back to Safe and to the switch` | `covered` |
 
 ## Gotchas
 
