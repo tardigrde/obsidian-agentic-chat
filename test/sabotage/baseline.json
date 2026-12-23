@@ -310,6 +310,7 @@
     "PROFILE-copy-keeps-credentials",
     "PROFILE-copy-takes-url-password",
     "PROFILE-default-deleted",
+    "PROFILE-default-save-moves-edited",
     "PROFILE-dropped-by-rewrite",
     "PROFILE-effort-from-default",
     "PROFILE-key-by-provider",

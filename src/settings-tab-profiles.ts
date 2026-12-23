@@ -37,8 +37,10 @@ export function profileDefinitions(settings: AgenticChatSettings, host: Settings
         .addDropdown((dropdown) => {
           for (const profile of profiles) dropdown.addOption(profile.id, profile.name);
           dropdown.setValue(defaultProfileId(settings)).onChange(async (id) => {
-            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));
+            // Shown before the save: a profile picked under "Edit profile" meanwhile stays.
             host.showProfile(id);
+            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));
+            host.redraw();
           });
         });
     }),

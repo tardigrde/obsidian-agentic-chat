@@ -240,5 +240,14 @@
     "path": "src/agent/child-model.ts",
     "old": "  return pinned ?? resolve?.({});",
     "new": "  return resolve?.({});"
+  },
+  {
+    "id": "PROFILE-default-save-moves-edited",
+    "claim": "NONE",
+    "fix": "#806 CI",
+    "bug": "The end of a Default profile save replaces the profile picked under Edit profile in the meantime.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.redraw();",
+    "new": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.showProfile(id);"
   }
 ]
