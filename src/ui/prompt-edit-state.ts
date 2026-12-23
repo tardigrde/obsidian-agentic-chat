@@ -8,6 +8,14 @@ export interface EndPromptEditResult {
   draftToRestore: string | null;
 }
 
+/** The status line while a sent message is edited: what sending removes, and what stays (#784). */
+export function rewindHint(after: ReadonlyArray<{ role: string }>): string {
+  const later = after.filter((message) => message.role === "user").length;
+  const plural = later === 1 ? "" : "s";
+  const removed = later === 0 ? "this reply" : `this reply and ${later} later message${plural}`;
+  return `Rewind to here: sending removes ${removed}. Files stay changed. /commands are sent as text.`;
+}
+
 /**
  * Pure state machine for rewriting a prior user prompt. ChatView owns the DOM
  * effects; this class owns which turn is being edited and what draft Esc restores.

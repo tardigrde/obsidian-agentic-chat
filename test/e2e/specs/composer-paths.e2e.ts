@@ -358,5 +358,17 @@ describe("agentic-chat composer paths", function () {
       await restore();
     }
   });
+
+  it("rewind to here hides what sending would remove, and Cancel brings it back (#784)", async function () {
+    const lastAnswer = '[data-ac="messages"] > :last-child';
+    await expectUserSees(lastAnswer);
+    const first = await $('[data-ac="user-message"]');
+    await first.click();
+    await expectUserSees('[data-ac="status"]');
+    expect(await $('[data-ac="status"]').getText()).toContain("Rewind to here: sending removes this reply and");
+    expect(await $(lastAnswer).isDisplayed()).toBe(false);
+    await $('[data-ac="edit-cancel"]').click();
+    await expectUserSees(lastAnswer);
+  });
 });
 

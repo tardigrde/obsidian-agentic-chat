@@ -3483,13 +3483,13 @@
     "new": "    const prefix = entry.slice(0, index);\n    const file = findVaultFile(options.app, prefix);\n    if (!file) continue;\n    return parseVaultAttachmentRef(entry);"
   },
   {
-    "id": "P3-phone-edit-hint",
-    "claim": "NONE",
-    "fix": "56312c41 (#752)",
-    "bug": "the phone edit hint names Enter and Esc, which the phone does not use (RW-7).",
-    "path": "src/ui/composer-controller.ts",
-    "old": "      Platform.isMobile ? \"Editing — Send to resend, Cancel to stop\" : \"Editing — Enter to resend, Esc to cancel\",",
-    "new": "      \"Editing — Enter to resend, Esc to cancel\","
+    "id": "RW-rewind-count",
+    "claim": "TURN-17",
+    "fix": "#784",
+    "bug": "the rewind warning counts the replies as later messages of the user.",
+    "path": "src/ui/prompt-edit-state.ts",
+    "old": "  const later = after.filter((message) => message.role === \"user\").length;",
+    "new": "  const later = after.length;"
   },
   {
     "id": "P3-tab-delete-repeat",

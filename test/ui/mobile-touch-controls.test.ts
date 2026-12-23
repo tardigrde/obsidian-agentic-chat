@@ -49,13 +49,13 @@ describe("phone Return and edit Cancel (A01-M7, A01-M18)", () => {
     expect(ui.calls()).toBe(1);
   });
 
-  it("RW-7: on a phone the edit hint names Send and Cancel, not Enter and Esc", async () => {
+  it("RW-7: on a phone the edit hint does not name Enter or Esc", async () => {
     platform.isMobile = true;
     ui = await mountChatView({ turns: [replayTextTurn("answer")] });
     const bubble = document.createElement("div");
     (ui.view as unknown as { beginEdit: (index: number, text: string, el: HTMLElement) => void }).beginEdit(0, "old prompt", bubble);
     await settle();
-    expect(ui.$('[data-ac="status"]')?.textContent).toBe("Editing — Send to resend, Cancel to stop");
+    expect(ui.$('[data-ac="status"]')?.textContent).toBe("Rewind to here: sending removes this reply. Files stay changed. /commands are sent as text.");
   });
 
   it("shows a Cancel button while editing; tapping it restores the draft", async () => {
