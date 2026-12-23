@@ -3,14 +3,14 @@ import { allowApproval, denyApproval, submitComposer, waitForApproval, waitForId
 import { setAgentMode, type Scenario } from "../support/scenario";
 import { gatewayUrl, must, restartPlugin, storedText } from "../support/settings-scenario";
 import { clickConfirmModalButton, closeAgenticChatSettings, focusMainWindow, focusSettingsWindow, openAgenticChatSettings, selectSettingsTab, setSettingSelect, setSettingToggle, waitForSetting } from "../support/settings-ui";
-import { addTab } from "../support/tabs";
+import { addTab, selectTab } from "../support/tabs";
 import { expectUserSees } from "../support/visible";
 import { text, tool } from "../../support/fake-gateway";
 
 /**
  * Auto mode (ADR 0020). It works with an OpenRouter chat only, so the page's
  * `fetch` sends the chat requests for OpenRouter to the fake gateway and answers
- * the checks itself. Nothing reaches OpenRouter.
+ * the checks itself. No chat request and no check reaches OpenRouter.
  */
 
 const APPROVAL = '[data-ac="approval"]';
@@ -100,6 +100,27 @@ async function pickMode(title: string): Promise<void> {
   await (await browser.$$(".menu .menu-item"))[(await titles()).indexOf(title)].click();
 }
 
+/** Every setting, in any tab, that sounds like an answer for all changes. The mode's own experiment is not one. */
+async function settingsForEveryChange(): Promise<string[]> {
+  const found: string[] = [];
+  for (const tab of ["Models", "Agent", "Advanced"]) {
+    await selectSettingsTab(tab);
+    await focusSettingsWindow();
+    found.push(
+      ...(await browser.execute(
+        (experiment) =>
+          Array.from(document.querySelectorAll<HTMLElement>(".setting-item"))
+            .filter((row) => row.querySelector("select, .checkbox-container, input"))
+            .map((row) => ({ name: row.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() ?? "", says: row.innerText.replace(/\s+/g, " ") }))
+            .filter((row) => row.name !== experiment && /without (asking|approval)|(every|all|any) (vault )?(change|tool|edit)s?\b|auto-?(matically )?(approve|allow)|allow automatically|skip.*(approval|question|card)/i.test(row.says))
+            .map((row) => row.says.slice(0, 120)),
+        EXPERIMENT,
+      )),
+    );
+  }
+  return found;
+}
+
 /** Send a prompt whose change must run with no card. */
 async function runsWithNoCard(prompt: string, answer: string): Promise<void> {
   await submitComposer(prompt);
@@ -154,6 +175,9 @@ export const waysToSkipTheCard: Scenario = {
           .map((row) => row.querySelector<HTMLElement>(".setting-item-name")?.innerText.trim() ?? ""),
       );
       must(wide.length === 0, `settings that are not about one tool: ${wide.join(", ")}`);
+      const every = await settingsForEveryChange();
+      must(every.length === 0, `settings that may let every change run: ${every.join("; ")}`);
+      await selectSettingsTab("Agent");
       await setSettingSelect("Write file", "allow");
       await closeAgenticChatSettings();
       await runsWithNoCard("change with the row", "The row let it run.");
@@ -242,9 +266,16 @@ const NOTE_TEXT = "NOTE-TEXT-3318 the herons nest in May";
 export const firstSwitch: Scenario = {
   id: "AUTO-first-switch-says-what-is-sent",
   claims: ["APPR-19"],
-  settings: OPENROUTER,
+  settings: { ...OPENROUTER, approval: { perTool: { edit: "allow" } } },
   vault: { "Scenario/Source.md": NOTE_TEXT },
-  turns: [tool("read", { path: "Scenario/Source.md" }, { id: "call_r1" }), write("SummarySure", "call_r2"), text("Saved the summary.")],
+  // The three ways note text gets into a step: a read, a line of a search, and the old text of an edit.
+  turns: [
+    tool("read", { path: "Scenario/Source.md" }, { id: "call_r1" }),
+    tool("vault_inspect", { action: "search", query: "nest in" }, { id: "call_r3" }),
+    tool("edit", { path: "Scenario/Source.md", edits: [{ oldText: "the herons nest in May", newText: "they nest in June" }] }, { id: "call_r4" }),
+    write("SummarySure", "call_r2"),
+    text("Saved the summary."),
+  ],
   act: async () =>
     await withOpenRouter(async () => {
       await openAgenticChatSettings();
@@ -266,13 +297,14 @@ export const firstSwitch: Scenario = {
       const { model, provider } = JSON.parse(sent[0]) as { model: string; provider: unknown };
       must(model === "typesafe/jev-1.16" && JSON.stringify(provider) === '{"zdr":true}', `the check went to ${model} with ${JSON.stringify(provider)}`);
       // It did send what the question names, so the missing note text is not an empty request.
-      must(sent[0].includes("read Source and save SummarySure") && sent[0].includes("Scenario/Source.md"), "the check lacks the user's message or the step before it");
+      must(sent[0].includes("read Source and save SummarySure") && ["read", "vault_inspect", "edit"].every((name) => sent[0].includes(`"tool_call":"${name}"`)), "the check lacks the user's message or a step before it");
       must(!sent[0].includes("NOTE-TEXT-3318") && !sent[0].includes("herons"), "the check holds the text of the note");
     }),
   expect: {
-    vault: { created: { "Scenario/SummarySure.md": "SummarySure" } },
-    // The chat's own model did get the note.
-    wire: { requests: 3, bodyContains: [{ request: 1, text: NOTE_TEXT }] },
+    vault: { created: { "Scenario/SummarySure.md": "SummarySure" }, changed: { "Scenario/Source.md": "NOTE-TEXT-3318 they nest in June" } },
+    // The chat's own model did get the note, from the read and from the search.
+    session: { toolResults: { call_r1: { isError: false }, call_r3: { isError: false }, call_r4: { isError: false } } },
+    wire: { requests: 5, bodyContains: [{ request: 1, text: NOTE_TEXT }, { request: 2, text: `Scenario/Source.md:1: ${NOTE_TEXT}` }] },
   },
 };
 
@@ -284,14 +316,18 @@ export const autoIsNotSaved: Scenario = {
   turns: [write("TabOneSure", "call_n1"), text("One saved."), write("TabTwoSure", "call_n2"), text("Two saved."), write("RestartSure", "call_n3"), text("Safe asked again.")],
   act: async () =>
     await withOpenRouter(async () => {
+      // Two tabs are open before the switch, a third one comes after it.
+      await addTab();
       await setAgentMode("yolo");
       await waitForMode("YOLO", "the first switch");
       must(!/"mode"|"yolo"/i.test((await storedText()).replaceAll("confirmYolo", "")), "data.json holds the YOLO switch");
       await pickMode("Auto");
       await waitForMode("Auto", "the second switch");
+      await selectTab(0);
+      await waitForMode("Auto", "the tab in the background");
       await runsWithNoCard("save TabOneSure", "One saved.");
       await addTab();
-      await waitForMode("Auto", "a second tab");
+      await waitForMode("Auto", "a new tab");
       await runsWithNoCard("save TabTwoSure", "Two saved.");
       must(!/"(mode|permissionMode)"|"auto"/.test(await storedText()), "data.json holds the Auto switch");
       await restartPlugin();

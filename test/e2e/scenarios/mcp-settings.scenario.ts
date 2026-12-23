@@ -83,11 +83,14 @@ export const serverAddress: Scenario = {
       await addServer("plain-http", "http://mcp.example.com/mcp");
       await browser.waitUntil(async () => /must use https/i.test(await noticeText()), { timeout: 5_000, timeoutMsg: "no word on why a plain HTTP address is refused" });
       must((await serverRows()).length === 0 && !(await packageExists("plain-http")), "a plain HTTP address was added");
-      await addServer("with-https", "https://mcp.example.com/mcp");
-      await browser.waitUntil(async () => (await serverRows()).some((row) => row.includes("with-https")), { timeout: 10_000, timeoutMsg: "an HTTPS address is refused" });
-      await clickServerButton("Remove");
-      await clickConfirmModalButton("Remove");
-      await browser.waitUntil(async () => (await serverRows()).length === 0, { timeout: 10_000, timeoutMsg: "the HTTPS server is not removed" });
+      // HTTPS, and the other two names of this computer over plain HTTP. `.invalid` is no real host.
+      for (const [name, url] of [["with-https", "https://mcp.invalid/mcp"], ["localhost", stub.url.replace("127.0.0.1", "localhost")], ["loopback-v6", stub.url.replace("127.0.0.1", "[::1]")]]) {
+        await addServer(name, url);
+        await browser.waitUntil(async () => (await serverRows()).some((row) => row.includes(name)), { timeout: 10_000, timeoutMsg: `${url} is refused` });
+        await clickServerButton("Remove");
+        await clickConfirmModalButton("Remove");
+        await browser.waitUntil(async () => (await serverRows()).length === 0, { timeout: 10_000, timeoutMsg: `the server ${name} is not removed` });
+      }
       await closeAgenticChatSettings();
       // The same rule for a package that somebody put in the vault: its server is not loaded, and Settings says so.
       await installStubPackage("http://mcp.example.com/mcp");

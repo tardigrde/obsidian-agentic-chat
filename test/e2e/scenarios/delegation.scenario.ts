@@ -3,7 +3,7 @@ import { submitComposer, waitForIdle, waitForTranscript } from "../support/chat"
 import { addServerInSettings, removeStubPackage } from "../support/mcp-scenario";
 import { startMcpStub, stopMcpStub } from "../support/mcp-stub";
 import { addProfiles, requestOf, senders, waitForPill } from "../support/profiles";
-import type { Scenario } from "../support/scenario";
+import { setAgentMode, type Scenario } from "../support/scenario";
 import { must, restartPlugin, storedText } from "../support/settings-scenario";
 import { closeAgenticChatSettings, openAgenticChatSettings, readAgenticChatSettings, readSettingSelect, selectSettingsTab, setSettingSelect, waitForSetting } from "../support/settings-ui";
 import { pickSuggestion } from "../support/suggest";
@@ -106,12 +106,16 @@ export const reportReachesModelOnce: Scenario = {
   id: "SUB-report-reaches-model-once",
   claims: ["SUB-12"],
   turns: [
-    ...delegate({ prompt: "delegate the short report", callId: "call_short", child: text(SHORT_REPORT), waiting: "Waiting for the short one.", final: "Four herons." }),
+    ...delegate({ prompt: "delegate the short report", callId: "call_short", child: held(text(SHORT_REPORT)), waiting: "Waiting for the short one.", final: "Four herons." }),
     onlyWhen((body) => bodyText(body).includes("and once more"), text("Still four.")),
-    ...delegate({ prompt: "delegate the long report", callId: "call_long", child: text(LONG_REPORT), waiting: "Waiting for the long one.", final: "It is stored." }),
+    ...delegate({ prompt: "delegate the long report", callId: "call_long", child: held(text(LONG_REPORT)), waiting: "Waiting for the long one.", final: "It is stored." }),
   ],
-  act: async () => {
+  act: async (gateway) => {
+    // Each child answers only after the parent's turn has ended: a faster one joins that turn, with one request less.
     await submitComposer("delegate the short report");
+    await waitForTranscript("Waiting for the short one.", 30_000);
+    await waitForIdle();
+    gateway.release();
     await waitForTranscript("Four herons.", 40_000);
     await waitForIdle();
     await submitComposer("and once more");
@@ -119,6 +123,9 @@ export const reportReachesModelOnce: Scenario = {
     await submitComposer("/new");
     await waitForIdle();
     await submitComposer("delegate the long report");
+    await waitForTranscript("Waiting for the long one.", 30_000);
+    await waitForIdle();
+    gateway.release();
     await waitForTranscript("It is stored.", 40_000);
   },
   expect: {
@@ -235,6 +242,9 @@ export const storedDenyBecomesRows: Scenario = {
     tool("search_tools", { query: "echo" }, { id: "call_f1" }),
     tool(ECHO, { text: "before" }, { id: "call_e1" }),
     text("All of it was refused."),
+    tool("write", { path: "Scenario/New.md", content: "yolo" }, { id: "call_w3" }),
+    tool(ECHO, { text: "in yolo" }, { id: "call_e3" }),
+    text("YOLO refused it too."),
     tool("write", { path: "Scenario/New.md", content: "yes" }, { id: "call_w2" }),
     tool("search_tools", { query: "echo" }, { id: "call_f2" }),
     tool(ECHO, { text: "after" }, { id: "call_e2" }),
@@ -253,6 +263,11 @@ export const storedDenyBecomesRows: Scenario = {
       await submitComposer("change things");
       await waitForTranscript("All of it was refused.", 30_000);
       await waitForIdle();
+      await setAgentMode("yolo");
+      await submitComposer("change things in YOLO");
+      await waitForTranscript("YOLO refused it too.", 30_000);
+      await waitForIdle();
+      await setAgentMode("safe");
 
       await openAgenticChatSettings();
       await selectSettingsTab("Agent");
@@ -277,7 +292,7 @@ export const storedDenyBecomesRows: Scenario = {
   expect: {
     sees: ["All of it was refused.", "The two rows work."],
     vault: { created: { "Scenario/New.md": "yes" } },
-    session: { toolResults: { call_w1: { isError: true }, call_d1: { isError: true }, call_e1: { isError: true }, call_w2: { isError: false }, call_e2: { isError: false }, call_d2: { isError: true } }, contains: ["echo: after"], absent: ["echo: before"] },
-    wire: { requests: 10 },
+    session: { toolResults: { call_w1: { isError: true }, call_d1: { isError: true }, call_e1: { isError: true }, call_w3: { isError: true }, call_e3: { isError: true }, call_w2: { isError: false }, call_e2: { isError: false }, call_d2: { isError: true } }, contains: ["echo: after"], absent: ["echo: before", "echo: in yolo"] },
+    wire: { requests: 13 },
   },
 };

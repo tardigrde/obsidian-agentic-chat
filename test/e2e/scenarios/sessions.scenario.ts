@@ -2,12 +2,12 @@ import { $, browser } from "@wdio/globals";
 import { confirmSessionDelete, openChat, submitComposer, transcriptText, waitForRestoredTabs, waitForTranscript } from "../support/chat";
 import { clearNotices, type Scenario } from "../support/scenario";
 import { must, noticeText, restartPlugin } from "../support/settings-scenario";
-import { addTab, ask, historyRows, openFromHistory, openHistory, openTabs, renameTab, searchHistory, selectTab, tabCount, tabLabels, waitForTabLabels, waitForTabs } from "../support/tabs";
+import { addTab, ask, historyRows, openFromHistory, openHistory, openTabs, pickFromHistory, renameTab, searchHistory, selectTab, tabCount, tabLabels, waitForTabLabels, waitForTabs } from "../support/tabs";
 import { addProfiles, HOME, requestOf, senders, waitForPill } from "../support/profiles";
 import { clickConfirmModalButton, clickSettingButton, closeAgenticChatSettings, openAgenticChatSettings, readSettingText, selectSettingsTab, setSettingSelect, setSettingText } from "../support/settings-ui";
 import { pickSuggestion, suggestionTexts } from "../support/suggest";
 import { expectUserSees } from "../support/visible";
-import { text } from "../../support/fake-gateway";
+import { held, text } from "../../support/fake-gateway";
 
 /** The tab strip and the conversation history. */
 
@@ -155,8 +155,8 @@ export const historyOnPhone: Scenario = {
 export const historyOpensTabs: Scenario = {
   id: "SESS-history-opens-tabs",
   claims: ["SESS-11"],
-  turns: [text("Answer about apples."), text("Answer about pears."), text("Answer about plums."), text("Answer about figs.")],
-  act: async () => {
+  turns: [text("Answer about apples."), text("Answer about pears."), text("Answer about plums."), text("Answer about figs."), held(text("More about figs."))],
+  act: async (gateway) => {
     const apples = await ask("Tell me about apples", "Answer about apples.");
     await submitComposer("/new");
     const pears = await ask("Tell me about pears", "Answer about pears.");
@@ -171,9 +171,16 @@ export const historyOpensTabs: Scenario = {
     // Already open: switch to its tab. Already on screen: nothing changes.
     await openFromHistory("figs");
     await waitForTabs([figs, apples], 0, "an open conversation did not switch to its tab");
-    await openFromHistory("figs");
-    await waitForTranscript("Answer about figs.");
+    // It must not stop a turn that runs there.
+    await submitComposer("And more?");
+    await gateway.waitForRequests(5);
+    await $('[data-ac="view"] [aria-label="Conversation history"]').click();
+    await $(".agentic-chat-session-list").waitForExist({ timeout: 10_000 });
+    await pickFromHistory("figs");
     await waitForTabs([figs, apples], 0, "opening the conversation on screen changed the tabs");
+    gateway.release();
+    await waitForTranscript("More about figs.", 30_000);
+    must((await transcriptText()).includes("Answer about figs."), "opening the conversation on screen changed its text");
     // An empty current tab is reused.
     await addTab();
     await openFromHistory("pears");
@@ -192,7 +199,7 @@ export const historyOpensTabs: Scenario = {
     const notice = await noticeText();
     must(notice.includes("5 tabs are open, so this conversation replaced the current one."), `no notice says that the tab was replaced: ${JSON.stringify(notice)}`);
   },
-  expect: { sees: ["Answer about plums."], notSees: ["Answer about figs."], session: { roles: ["user", "assistant"] }, wire: { requests: 4 } },
+  expect: { sees: ["Answer about plums."], notSees: ["Answer about figs."], session: { roles: ["user", "assistant"] }, wire: { requests: 5 } },
 };
 
 export const tabsComeBack: Scenario = {

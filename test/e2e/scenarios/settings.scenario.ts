@@ -6,10 +6,12 @@ import { denyApproval, submitComposer, waitForApproval, waitForTranscript } from
 import { clearNotices, type Scenario } from "../support/scenario";
 import { gatewayUrl, must, noticeText, restartPlugin, secretsNow, storedText } from "../support/settings-scenario";
 import {
+  clickSettingButton,
   closeAgenticChatSettings,
   focusMainWindow,
   focusSettingsWindow,
   openAgenticChatSettings,
+  readAgenticChatSettings,
   readSecret,
   readSettingPlaceholder,
   readSettingSelect,
@@ -24,6 +26,7 @@ import {
   waitForAgenticChatSetting,
   waitForSetting,
 } from "../support/settings-ui";
+import { pickSuggestion } from "../support/suggest";
 import { expectUserSees } from "../support/visible";
 import { text, tool } from "../../support/fake-gateway";
 
@@ -32,6 +35,8 @@ import { text, tool } from "../../support/fake-gateway";
 const GATEWAY_KEY_ID = "agentic-chat-openai-compatible-api-key";
 const OPENROUTER_KEY_ID = "agentic-chat-openrouter-api-key";
 const WEB_KEY_ID = "agentic-chat-web-search-api-key";
+const MCP_BEARER_ID = "scenario-old-mcp-bearer";
+const MCP_CLIENT_ID = "scenario-old-mcp-client";
 
 /** Run `steps` with the settings window open, and close it also when a step fails: an open window breaks every later scenario. */
 async function inSettings(steps: () => Promise<void>): Promise<void> {
@@ -93,25 +98,40 @@ async function rowOf(section: string, name: string): Promise<Row | undefined> {
 export const typedKeyIsSecret: Scenario = {
   id: "SET-key-typed-is-secret",
   claims: ["SET-2", "SET-3"],
+  settings: { web: { enabled: true, searchProvider: "tavily" } },
   turns: [text("Answered with the new key.")],
   act: async () => {
+    const typed = ["typed-in-settings", "typed-for-the-web", "typed-for-a-profile"];
+    const inFile = async (): Promise<string[]> => ((file) => typed.filter((key) => file.includes(key)))(await storedInSettings());
     await inSettings(async () => {
+      await selectSettingsTab("Advanced");
+      await setSettingText("Search API key", "typed-for-the-web");
+      await browser.waitUntil(async () => (await readSecret(WEB_KEY_ID)) === "typed-for-the-web", { timeout: 5_000, timeoutMsg: "the typed web key never reached secret storage" });
       await selectSettingsTab("Models");
       // The runner sets the provider behind the page: choose it here too, so the page shows its key row.
       await setSettingSelect("Default profile", "openai-compatible");
       await setSettingText("API key", "typed-in-settings");
       await browser.waitUntil(async () => (await readSecret(GATEWAY_KEY_ID)) === "typed-in-settings", { timeout: 5_000, timeoutMsg: "the typed key never reached secret storage" });
+      // The key of an added profile is stored in another way.
+      await clickSettingButton("Edit profile", "Add profile");
+      await pickSuggestion("OpenAI-compatible", { anyWindow: true });
+      await browser.waitUntil(async () => (await readSettingText("Profile name")) === "New profile", { timeout: 5_000, timeoutMsg: "the new profile is not shown" });
+      const profileId = Object.entries((await readAgenticChatSettings<{ profiles: Record<string, { name?: string }> }>()).profiles).find(([, profile]) => profile.name === "New profile")?.[0] ?? "";
+      await setSettingText("API key", "typed-for-a-profile");
+      await browser.waitUntil(async () => (await readSecret(`agentic-chat-profile-${profileId}-api-key`)) === "typed-for-a-profile", { timeout: 5_000, timeoutMsg: "the typed key of the profile never reached secret storage" });
       // The secret is stored before the file is written: a later save that is in the file proves that the file is current.
       await setSettingText("No proxy", "localhost,127.0.0.1,::1,saved-after.example");
       await browser.waitUntil(async () => (await storedInSettings()).includes("saved-after.example"), { timeout: 5_000, timeoutMsg: "the change after the key was not saved" });
-      must(!(await storedInSettings()).includes("typed-in-settings"), "data.json holds the typed key");
+      must((await inFile()).length === 0, `data.json holds the typed key: ${(await inFile()).join(", ")}`);
     });
     // A new window reads what is stored: dots, and the value nowhere on the page.
     await inSettings(async () => {
-      await selectSettingsTab("Models");
-      must((await readSettingPlaceholder("API key")) === "••••••••", "a stored key does not show as dots");
-      const page = await browser.execute(() => ({ html: document.documentElement.outerHTML, values: Array.from(document.querySelectorAll("input, textarea")).map((el) => (el as HTMLInputElement).value) }));
-      must(!page.html.includes("typed-in-settings") && !page.values.some((value) => value.includes("typed-in-settings")), "the settings page holds the value of a stored key");
+      for (const [tab, row] of [["Models", "API key"], ["Advanced", "Search API key"]]) {
+        await selectSettingsTab(tab);
+        must((await readSettingPlaceholder(row)) === "••••••••", `a stored key does not show as dots: ${row}`);
+        const page = await browser.execute(() => [document.documentElement.outerHTML, ...Array.from(document.querySelectorAll("input, textarea")).map((el) => (el as HTMLInputElement).value)].join("\n"));
+        must(!typed.some((key) => page.includes(key)), `the settings page holds the value of a stored key: ${row}`);
+      }
     });
     await submitComposer("hello");
     await waitForTranscript("Answered with the new key.", 30_000);
@@ -179,7 +199,7 @@ export const oldDataFileLoads: Scenario = {
   claims: ["SET-6", "SET-7"],
   turns: [tool("write", { path: "Scenario/Old.md", content: "x" }, { id: "call_old" }), text("Not written.")],
   act: async () => {
-    // A file from before secret storage: two keys in plain text, a stored mode, and one key that is already a secret.
+    // A file from before secret storage: two keys and the secrets of an MCP server in plain text, a stored mode, and one key that is already a secret.
     const data = {
       provider: "openai-compatible",
       openaiCompatibleBaseUrl: await gatewayUrl(),
@@ -188,15 +208,17 @@ export const oldDataFileLoads: Scenario = {
       openrouterApiKeySecretId: OPENROUTER_KEY_ID,
       mode: "yolo",
       web: { enabled: false, searchProvider: "tavily", searchApiKey: "old-plain-search" },
+      plugins: { mcpState: { "old-server": { authType: "bearer", authHeaderValue: "old-plain-bearer", authHeaderValueSecretId: MCP_BEARER_ID, oauth: { clientSecret: "old-plain-client", clientSecretSecretId: MCP_CLIENT_ID } } } },
     };
-    await restartPlugin({ data, secrets: { [GATEWAY_KEY_ID]: "", [WEB_KEY_ID]: "", [OPENROUTER_KEY_ID]: "already-secret" } });
+    await restartPlugin({ data, secrets: { [GATEWAY_KEY_ID]: "", [WEB_KEY_ID]: "", [MCP_BEARER_ID]: "", [MCP_CLIENT_ID]: "", [OPENROUTER_KEY_ID]: "already-secret" } });
     await browser.waitUntil(async () => !(await storedText()).includes("old-plain"), { timeout: 10_000, timeoutMsg: "data.json still holds a key in plain text" });
-    await mustHoldSecrets({ [GATEWAY_KEY_ID]: "old-plain-gateway", [WEB_KEY_ID]: "old-plain-search", [OPENROUTER_KEY_ID]: "already-secret" });
+    await mustHoldSecrets({ [GATEWAY_KEY_ID]: "old-plain-gateway", [WEB_KEY_ID]: "old-plain-search", [MCP_BEARER_ID]: "old-plain-bearer", [MCP_CLIENT_ID]: "old-plain-client", [OPENROUTER_KEY_ID]: "already-secret" });
     // The stored YOLO does not count: the plugin starts in Safe, so the write asks.
     await submitComposer("write the old note");
     await waitForApproval(30_000);
     await denyApproval();
     await waitForTranscript("Not written.", 30_000);
+    must(!(await noticeText()).includes("Allow automatically"), "a stored YOLO shows the notice about the global allow");
     // A switch to YOLO is not saved either, and Settings has no row for it.
     await browser.execute(() => document.querySelector<HTMLElement>('[data-ac="mode-toggle"]')?.click());
     await browser.waitUntil(

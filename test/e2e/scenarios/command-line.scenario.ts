@@ -119,9 +119,10 @@ export const runASkill: Scenario = {
       // An open chat loads a new skill a moment later: it is there once the menu offers it.
       await browser.waitUntil(
         async () => {
-          await $('[data-ac="composer-input"]').setValue("/scenario");
-          await browser.pause(150);
-          return await browser.execute((name) => Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-autocomplete-item")).some((item) => item.innerText.includes(name)), SKILL);
+          const offered = await browser.execute((name) => Array.from(document.querySelectorAll<HTMLElement>(".agentic-chat-autocomplete-item")).some((item) => item.innerText.includes(name)), SKILL);
+          // The menu is made when the text changes: type again, and look at the next poll.
+          if (!offered) await $('[data-ac="composer-input"]').setValue("/scenario");
+          return offered;
         },
         { timeout: 10_000, timeoutMsg: "the menu does not offer the new skill" },
       );
@@ -201,8 +202,10 @@ async function exportWith(command: string): Promise<{ path: string; content: str
 }
 
 const EXPORT_PROMPT = "ask the explorer about the herons";
-const REPORT = "HERON-REPORT there are four herons.";
+// Long enough for the artifact store: the chat keeps only its start.
+const REPORT = `HERON-REPORT ${"there are four herons. ".repeat(500)}HERON-TAIL`;
 const bodyOf = (body: Record<string, unknown> | undefined): string => JSON.stringify(body ?? {});
+const hasReport = (body: Record<string, unknown> | undefined): boolean => /<subagent_report id=[^>]* call=/.test(bodyOf(body));
 const isParent = (body: Record<string, unknown> | undefined): boolean => bodyOf(body).includes(EXPORT_PROMPT);
 
 export const exportMarkdown: Scenario = {
@@ -210,13 +213,16 @@ export const exportMarkdown: Scenario = {
   claims: ["CMD-14"],
   turns: [
     onlyWhen((body) => isParent(body) && !bodyOf(body).includes("call_export_sub"), tool("subagent", { agent: "explorer", task: "Count the birds" }, { id: "call_export_sub" })),
-    onlyWhen((body) => !isParent(body), text(REPORT)),
-    onlyWhen((body) => isParent(body) && bodyOf(body).includes("call_export_sub") && !bodyOf(body).includes("HERON-REPORT"), text("I asked the explorer.")),
-    onlyWhen((body) => isParent(body) && bodyOf(body).includes("HERON-REPORT"), text("Four herons it is.")),
+    onlyWhen((body) => !isParent(body), held(text(REPORT))),
+    onlyWhen((body) => isParent(body) && bodyOf(body).includes("call_export_sub") && !hasReport(body), text("I asked the explorer.")),
+    onlyWhen((body) => isParent(body) && hasReport(body), text("Four herons it is.")),
   ],
-  act: async () => {
+  act: async (gateway) => {
     try {
       await submitComposer(EXPORT_PROMPT);
+      await waitForTranscript("I asked the explorer.", 30_000);
+      await waitForIdle();
+      gateway.release();
       await waitForTranscript("Four herons it is.", 40_000);
       await waitForIdle();
       const { path, content } = await exportWith("/export");
@@ -226,7 +232,7 @@ export const exportMarkdown: Scenario = {
       must(you.length === 1 && you[0].body === EXPORT_PROMPT, `the note shows as the user's messages: ${JSON.stringify(you)}`);
       const reports = sections.filter((section) => section.body.includes("HERON-REPORT"));
       must(reports.length === 1 && /^Subagent report: explorer/.test(reports[0].heading) && reports[0].body === REPORT, `the report is in the note as ${JSON.stringify(reports)}`);
-      must(content.split("HERON-REPORT").length === 2, "the report is in the note more than once");
+      for (const part of ["HERON-REPORT", "HERON-TAIL"]) must(content.split(part).length === 2, `${part} is in the note ${content.split(part).length - 1} times`);
       must(sections.some((section) => section.heading === "Assistant" && section.body.includes("Four herons it is.")), "the answer is not in the note");
       const tags = content.match(/<\/?[a-z][\w-]*[^>\n]*>/gi) ?? [];
       must(tags.length === 0, `the note has internal tags: ${tags.join(" ")}`);

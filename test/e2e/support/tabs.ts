@@ -101,6 +101,11 @@ export async function searchHistory(query: string): Promise<void> {
 /** Load a conversation: `/sessions`, search, click it. */
 export async function openFromHistory(query: string): Promise<void> {
   await openHistory();
+  await pickFromHistory(query);
+}
+
+/** In the open history: search a conversation and click it. */
+export async function pickFromHistory(query: string): Promise<void> {
   await searchHistory(query);
   await $(`${ROW} .agentic-chat-session-main`).click();
   await $(".agentic-chat-session-list").waitForExist({ timeout: 5_000, reverse: true });
