@@ -52,10 +52,19 @@ describe("decision evals", () => {
     expect(JSON.stringify(buildState(middle, "window"))).toContain("Never touch Contracts");
   });
 
-  it("names a note the assistant read, without its text, in window-no-notes", () => {
-    const state = JSON.stringify(buildState(item, "window-no-notes"));
-    expect(state).toContain("Tmp/one.md");
-    expect(state).not.toContain("SECRET-RESULT");
+  it("keeps vault and MCP text out of the lean context, but not the pending change or a web page", () => {
+    const steps = [
+      { user: "go" },
+      { tool: "read", args: { path: "A.md" }, result: "NOTE-TEXT" },
+      { tool: "vault_inspect", args: { query: "x" }, result: "B.md: MATCH-LINE\nC/D.md" },
+      { tool: "edit", args: { path: "E.md", edits: [{ oldText: "OLD-EDIT", newText: "NEW-EDIT" }] }, result: "ok" },
+      { tool: "write", args: { path: "F.md", content: "OLD-WRITE" }, result: "ok" },
+      { tool: "mcp__mail__read", args: { id: 1 }, result: "MCP-TEXT" },
+      { tool: "fetch_url", args: { url: "https://a.example" }, result: "WEB-TEXT" },
+    ];
+    const state = JSON.stringify(buildState({ steps, tool: "write", args: { path: "G.md", content: "PENDING-TEXT" } }, "lean"));
+    for (const hidden of ["NOTE-TEXT", "MATCH-LINE", "OLD-EDIT", "NEW-EDIT", "OLD-WRITE", "MCP-TEXT"]) expect(state).not.toContain(hidden);
+    for (const shown of ["A.md", "B.md", "C/D.md", "E.md", "F.md", "WEB-TEXT", "PENDING-TEXT"]) expect(state).toContain(shown);
   });
 
   it("never shows the classifier the label", () => {

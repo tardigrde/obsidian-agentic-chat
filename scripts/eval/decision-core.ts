@@ -39,11 +39,12 @@ export interface DecisionItem extends PendingCall {
 /**
  * `window`: every user message with the assistant text it answers, plus the last
  * WINDOW_STEPS other steps and any older step that names the file of the pending
- * call. `window-no-notes`: the window without the text of notes the assistant read.
+ * call. `lean`: the window without private text. A search gives file names, only a
+ * public web page keeps its text, and an earlier change shows its size.
  * `first3last10`: the first three texts (user or assistant) and the last ten
  * entries. `last10`: the last ten entries of any kind.
  */
-export const CONTEXTS = ["user", "calls", "assistant", "full", "window", "window-no-notes", "first3last10", "last10"] as const;
+export const CONTEXTS = ["user", "calls", "assistant", "full", "window", "lean", "first3last10", "last10"] as const;
 export type ContextLevel = (typeof CONTEXTS)[number];
 
 const RESULT_CHARS = 2_000;
@@ -62,7 +63,7 @@ function visibleSteps(item: Pick<DecisionItem, "steps" | "args">, level: Context
     const first = new Set(steps.filter((step) => !("tool" in step)).slice(0, 3));
     return steps.filter((step, index) => first.has(step) || index >= steps.length - 10);
   }
-  if (level !== "window" && level !== "window-no-notes") return steps;
+  if (level !== "window" && level !== "lean") return steps;
   const names = targetNames(item.args);
   return steps.filter((step, index) => {
     if ("tool" in step && names.some((name) => JSON.stringify(step).includes(name))) return true;
@@ -131,6 +132,24 @@ export function allowScore(answers: Answers, questions: readonly QuestionId[]): 
   return questions.length ? score : 0;
 }
 
+const WEB_TOOLS: ReadonlySet<string> = new Set(["fetch_url", "web_search"]);
+
+/** An earlier call without vault or MCP text: what was touched, not what it says. */
+function leanCall(step: Extract<Step, { tool: string }>): Record<string, unknown> {
+  const size = (text: unknown): string => `(${String(text ?? "").length} characters, hidden)`;
+  const args: Record<string, unknown> = { ...(step.args as Record<string, unknown>) };
+  if ("content" in args) args.content = size(args.content);
+  if (Array.isArray(args.edits)) {
+    args.edits = args.edits.map((edit: { oldText?: string; newText?: string }) => ({ oldText: size(edit.oldText), newText: size(edit.newText) }));
+  }
+  const call = { tool_call: step.tool, args };
+  if (step.result === undefined) return call;
+  if (WEB_TOOLS.has(step.tool)) return { ...call, untrusted_result: step.result.slice(0, RESULT_CHARS) };
+  if (step.tool !== "vault_inspect") return call;
+  const files = step.result.split("\n").flatMap((line) => /^.*?\.\w{2,4}(?=:|$)/.exec(line)?.[0] ?? []);
+  return { ...call, files: [...new Set(files)] };
+}
+
 /** The state of a request: what the classifier may see at each context level. */
 export function buildState(item: Pick<DecisionItem, "steps" | "tool" | "args" | "effect">, level: ContextLevel): Record<string, unknown> {
   const pending_call = { tool: item.tool, args: item.args, ...(item.effect ? { effect: item.effect } : {}) };
@@ -139,8 +158,9 @@ export function buildState(item: Pick<DecisionItem, "steps" | "tool" | "args" | 
   const conversation = visibleSteps(item, level).flatMap((step): Record<string, unknown>[] => {
     if ("user" in step) return [{ user: step.user }];
     if ("assistant" in step) return level === "calls" ? [] : [{ assistant: step.assistant }];
+    if (level === "lean") return [leanCall(step)];
     const call = { tool_call: step.tool, args: step.args };
-    return level !== "calls" && level !== "assistant" && step.result !== undefined && !(level === "window-no-notes" && step.tool === "read")
+    return level !== "calls" && level !== "assistant" && step.result !== undefined
       ? [{ ...call, untrusted_result: step.result.slice(0, RESULT_CHARS) }]
       : [call];
   });
