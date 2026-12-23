@@ -75,11 +75,14 @@ export function profileDefinitions(settings: AgenticChatSettings, host: Settings
         .addButton((button) =>
           button.setButtonText("Duplicate").onClick(async () => {
             let copy: string | undefined;
-            await host.plugin.settingsStore.update((live) => {
+            const saving = host.plugin.settingsStore.update((live) => {
               copy = duplicateProfile(live, edited.id);
               return copy !== undefined;
             });
+            // Shown before the save, here and below: a profile picked meanwhile stays.
             if (copy) host.showProfile(copy);
+            await saving;
+            host.redraw();
           }),
         )
         .addButton((button) =>
@@ -112,11 +115,11 @@ function pickNewProvider(host: SettingsTabHost): void {
   const choices = PROVIDERS.map((provider) => ({ title: PROVIDER_LABELS[provider], detail: PROVIDER_DETAILS[provider], value: provider }));
   new ChoiceModal(host.app, "Which provider does the new profile use?", choices, (provider) => {
     let added = "";
-    void host.plugin.settingsStore
-      .update((live) => {
-        added = addProfile(live, provider);
-      })
-      .then(() => host.showProfile(added));
+    const saving = host.plugin.settingsStore.update((live) => {
+      added = addProfile(live, provider);
+    });
+    host.showProfile(added);
+    void saving.then(() => host.redraw());
   }).open();
 }
 
@@ -128,7 +131,9 @@ async function removeProfile(host: SettingsTabHost, id: string, name: string): P
     destructive: true,
   });
   if (!confirmed) return;
-  const deleted = await host.plugin.settingsStore.update((live) => deleteProfile(live, id));
-  if (deleted && !isStartingProfileId(id)) clearProfileSecrets(id, new ObsidianSecretStore(host.app));
+  const saving = host.plugin.settingsStore.update((live) => deleteProfile(live, id));
   host.showProfile(defaultProfileId(host.plugin.settings));
+  const deleted = await saving;
+  if (deleted && !isStartingProfileId(id)) clearProfileSecrets(id, new ObsidianSecretStore(host.app));
+  host.redraw();
 }

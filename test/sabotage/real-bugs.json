@@ -4135,8 +4135,8 @@
     "claim": "NONE",
     "fix": "v1.4.2 (RW-15)",
     "bug": "A local server without a key gets \"Authorization: Bearer no-key\".",
-    "path": "src/agent/stream-runtime.ts",
-    "old": "          ...(apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),\n",
+    "path": "src/profile-settings.ts",
+    "old": "  if (apiKey === NO_API_KEY_PLACEHOLDER) return { ...rest, authorization: null };\n",
     "new": ""
   },
   {

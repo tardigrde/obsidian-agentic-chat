@@ -132,6 +132,16 @@ export function apiKeyForModel(
   return apiKeyForProfile(settings, id);
 }
 
+/**
+ * Request headers for this key: a gateway with no key gets no Authorization
+ * header at all, and a key added during a retry wait is not held back.
+ */
+export function keyHeaders(headers: Record<string, string | null>, apiKey: string): Record<string, string | null> {
+  const { authorization, ...rest } = headers;
+  if (apiKey === NO_API_KEY_PLACEHOLDER) return { ...rest, authorization: null };
+  return authorization ? { ...rest, authorization } : rest;
+}
+
 /** One spelling per server: default port, host case, a trailing dot or slash do not make another one. */
 function plainBaseUrl(url: string): string {
   const plain = splitUrlUserinfo(url).url;

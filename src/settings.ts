@@ -64,8 +64,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
         this.shownProfile = id;
         this.redraw();
       },
-      editProfile: async (edit) => {
-        const id = this.editedProfileId();
+      editProfile: async (edit, id = this.editedProfileId()) => {
         await this.plugin.settingsStore.update((settings) => editProfileSetup(settings, id, edit));
       },
       redraw: () => this.redraw(),

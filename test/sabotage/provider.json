@@ -249,5 +249,50 @@
     "path": "src/settings-tab-profiles.ts",
     "old": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.redraw();",
     "new": "            await host.plugin.settingsStore.update((live) => setDefaultProfile(live, id));\n            host.showProfile(id);"
+  },
+  {
+    "id": "PROFILE-duplicate-steals-shown",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A save that ends late switches \"Edit profile\" to the copy over a profile picked meanwhile.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "            if (copy) host.showProfile(copy);\n            await saving;\n            host.redraw();",
+    "new": "            await saving;\n            if (copy) host.showProfile(copy);"
+  },
+  {
+    "id": "PROFILE-add-steals-shown",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A save that ends late switches \"Edit profile\" to the new profile over one picked meanwhile.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "    host.showProfile(added);\n    void saving.then(() => host.redraw());",
+    "new": "    void saving.then(() => host.showProfile(added));"
+  },
+  {
+    "id": "PROFILE-delete-steals-shown",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A save that ends late switches \"Edit profile\" to the default over a profile picked meanwhile.",
+    "path": "src/settings-tab-profiles.ts",
+    "old": "  host.showProfile(defaultProfileId(host.plugin.settings));\n  const deleted = await saving;",
+    "new": "  const deleted = await saving;\n  host.showProfile(defaultProfileId(host.plugin.settings));"
+  },
+  {
+    "id": "PROFILE-typed-window-moves",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A context window typed for one profile is saved to the profile shown when the timer ends.",
+    "path": "src/settings-definition-kit.ts",
+    "old": "        set = options.bind?.() ?? options.set;\n",
+    "new": "        set = options.set;\n"
+  },
+  {
+    "id": "PROFILE-retry-keeps-keyless-header",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A key added during a retry wait is held back by the keyless header.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      streamOptions.headers = keyHeaders(streamOptions.headers ?? {}, apiKey);\n",
+    "new": ""
   }
 ]

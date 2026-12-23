@@ -20,7 +20,7 @@ export interface SettingsTabHost {
   /** Show another profile's fields, and redraw. */
   showProfile(id: string): void;
   /** Change the shown profile's setup through the flat provider keys, and save. */
-  editProfile(edit: (target: AgenticChatSettings) => void): Promise<void>;
+  editProfile(edit: (target: AgenticChatSettings) => void, id?: string): Promise<void>;
   redraw(): void;
   refresh(): void;
   ensurePluginsLoaded(): void;

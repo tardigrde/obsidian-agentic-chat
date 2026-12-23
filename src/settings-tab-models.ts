@@ -319,6 +319,14 @@ export function openAICompatibleDefinitions(
     fieldNumberRow(host, "openaiCompatibleContextWindow", {
       name: "Context window (tokens)",
       emptyValue: 0,
+      // Saved after a pause in typing, to the profile it was typed for.
+      bind: () => {
+        const profileId = host.editedProfileId();
+        return (value) =>
+          host.editProfile((target) => {
+            target.openaiCompatibleContextWindow = value;
+          }, profileId);
+      },
       desc:
         "Optional. 0 auto-detects from the OpenRouter catalog for the same model slug (best effort). " +
         "Set the real value (e.g. 128000) if your gateway exposes a different window than " +

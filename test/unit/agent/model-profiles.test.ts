@@ -252,3 +252,18 @@ describe("a starting profile keeps the key rule on a retry (#806 review)", () =>
     expect(sent(gateway)).toEqual([home()]);
   });
 });
+
+describe("a key added while a retry waits (#806 review)", () => {
+  it("is sent, not held back by the header of the keyless attempt", async () => {
+    const { service, gateway, settings } = await makeGatewayService({
+      turns: [fail(503, "Service Unavailable"), text("ok")],
+      // A gateway on the home network needs no key: the first attempt sends none.
+      settings: twoGateways({ openaiCompatibleBaseUrl: "http://192.168.1.5/v1", openaiCompatibleApiKey: "" }),
+    });
+    const sending = service.sendPrompt("one");
+    await gateway.waitForRequests(1);
+    settings.openaiCompatibleApiKey = HOME.key;
+    await sending;
+    expect(sent(gateway)).toEqual(["192.168.1.5 undefined home-model", `192.168.1.5 Bearer ${HOME.key} home-model`]);
+  });
+});

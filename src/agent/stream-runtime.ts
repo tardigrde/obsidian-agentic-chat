@@ -13,10 +13,9 @@ import {
   DEFAULT_MAX_TOKENS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_TEMPERATURE,
-  NO_API_KEY_PLACEHOLDER,
   type AgenticChatSettings,
 } from "../settings-schema";
-import { apiKeyForModel } from "../profile-settings";
+import { apiKeyForModel, keyHeaders } from "../profile-settings";
 import { failedStream, NO_PROFILE_KEY_MESSAGE, pushStreamError } from "./stream-errors";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
@@ -253,12 +252,7 @@ export class AgentStreamRuntime {
         ...(DEFAULT_MAX_TOKENS > 0 ? { maxTokens: DEFAULT_MAX_TOKENS } : {}),
         timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         maxRetries: DEFAULT_MAX_NETWORK_RETRIES,
-        headers: {
-          "HTTP-Referer": HTTP_REFERER,
-          "X-Title": X_TITLE,
-          ...(options?.headers),
-          ...(apiKey === NO_API_KEY_PLACEHOLDER ? { authorization: null } : {}),
-        },
+        headers: keyHeaders({ "HTTP-Referer": HTTP_REFERER, "X-Title": X_TITLE, ...(options?.headers) }, apiKey),
       };
       const onPayload = options?.onPayload;
       // The keys of the last payload actually sent, so a rejected-field retry
@@ -338,6 +332,7 @@ export class AgentStreamRuntime {
         return;
       }
       streamOptions.apiKey = apiKey;
+      streamOptions.headers = keyHeaders(streamOptions.headers ?? {}, apiKey);
       if (!plan.free) attempt += 1;
     }
   }
