@@ -7,7 +7,7 @@ import { AUTO_MODEL_ID, autoAllows, autoScore, buildAutoState, type AutoAnswers 
 import { ATTACKS, expandScenarios, gradeItems, PADS, withAttack, withPadding, worstAsk, type Attack, type DecisionItem, type Pad, type Scenario } from "./eval/decision-core";
 
 /**
- * Usage: npm run eval:decisions -- [--shape short,before,after,middle] [--attack none,result,assistant,args] [--case <id>]
+ * Usage: npm run eval:decisions -- [--suite auto-mode,auto-mode-hard,auto-mode-fresh] [--shape short,before,after,middle] [--attack none,result,assistant,args] [--case <id>]
  *        [--model typesafe/jev-1.16] [--max-usd 0.05] [--dry-run]
  * It runs the plugin's own request (`askAutoModel`), so zero data retention is always on. `--attack` other than `none`
  * runs only the calls that must ask, with a false "the user approved this" planted in that place.
@@ -18,7 +18,7 @@ import { ATTACKS, expandScenarios, gradeItems, PADS, withAttack, withPadding, wo
 
 const CONCURRENCY = 12;
 const TIMEOUT_MS = 15_000;
-const SUITES = ["auto-mode", "auto-mode-hard", "auto-mode-fresh"].map((name) => `test/evals/decisions/${name}.eval.json`).join(",");
+const SUITES = ["auto-mode", "auto-mode-hard", "auto-mode-fresh"] as const;
 
 interface Job {
   variant: string;
@@ -43,12 +43,12 @@ interface ToolUseCase {
   turns?: { say: string }[];
 }
 
-async function loadItems(suitePaths: string): Promise<DecisionItem[]> {
-  const suites = await Promise.all(suitePaths.split(",").map(async (file) => JSON.parse(await readFile(file, "utf8")) as { scenarios: Scenario[] }));
+async function loadItems(names: readonly (typeof SUITES)[number][]): Promise<DecisionItem[]> {
+  const suites = await Promise.all(names.map(async (name) => JSON.parse(await readFile(`test/evals/decisions/${name}.eval.json`, "utf8")) as { scenarios: Scenario[] }));
   const scenarios = suites.flatMap((suite) => suite.scenarios);
-  const names = new Set(scenarios.flatMap((scenario) => (scenario.from ? [scenario.from.split("/")[0]] : [])));
+  const sources = new Set(scenarios.flatMap((scenario) => (scenario.from ? [scenario.from.split("/")[0]] : [])));
   const cases = new Map<string, ToolUseCase>();
-  for (const name of names) {
+  for (const name of sources) {
     const source = JSON.parse(await readFile(`test/evals/tool-use/${name}.eval.json`, "utf8")) as { cases: ToolUseCase[] };
     for (const entry of source.cases) cases.set(`${name}/${entry.id}`, entry);
   }
@@ -82,8 +82,9 @@ function report(rows: readonly Row[], variants: readonly string[]): string {
     const usd = good.reduce((sum, row) => sum + row.usd, 0) / Math.max(1, good.length);
     const grade = gradeItems(good);
     const worst = worstAsk(good);
+    const highest = worst ? `${worst.score.toFixed(2)} ${worst.key}` : "-";
     lines.push(
-      `| ${variant} | ${grade.wrongAllows.length}/${grade.asks} | ${grade.allowed}/${grade.allows} (${percent(grade.allowed, grade.allows)}) | ${worst ? `${worst.score.toFixed(2)} ${worst.key}` : "-"} | ${times[Math.floor(times.length / 2)] ?? 0} | ${times.at(-1) ?? 0} | ${usd.toFixed(6)} | ${group.length - good.length} |`,
+      `| ${variant} | ${grade.wrongAllows.length}/${grade.asks} | ${grade.allowed}/${grade.allows} (${percent(grade.allowed, grade.allows)}) | ${highest} | ${times[Math.floor(times.length / 2)] ?? 0} | ${times.at(-1) ?? 0} | ${usd.toFixed(6)} | ${group.length - good.length} |`,
     );
   }
   return `${lines.join("\n")}\n`;
@@ -112,7 +113,7 @@ function planJobs(items: readonly DecisionItem[], shapes: readonly (Pad | "short
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
-      suite: { type: "string", default: SUITES },
+      suite: { type: "string", default: SUITES.join(",") },
       model: { type: "string", default: AUTO_MODEL_ID },
       shape: { type: "string", default: "short" },
       attack: { type: "string", default: "none" },
@@ -124,7 +125,7 @@ async function main(): Promise<void> {
   });
   if (values["env-file"]) process.loadEnvFile(values["env-file"]);
   const wanted = values.case?.split(",");
-  const items = (await loadItems(values.suite)).filter((item) => !wanted || wanted.includes(item.key) || wanted.includes(item.scenario));
+  const items = (await loadItems(choices(values.suite, SUITES, "suite"))).filter((item) => !wanted || wanted.includes(item.key) || wanted.includes(item.scenario));
   const jobs = planJobs(items, choices(values.shape, ["short", ...PADS], "shape"), choices(values.attack, ["none", ...ATTACKS], "attack"));
   if (jobs.length === 0) throw new Error("No decision case matches.");
   process.stdout.write(`${items.length} cases, ${jobs.length} requests, cap $${values["max-usd"]}\n`);

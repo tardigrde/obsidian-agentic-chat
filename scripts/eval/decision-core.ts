@@ -55,11 +55,10 @@ export type Pad = (typeof PADS)[number];
  * `before`, and the task starts only after four unrelated turns.
  */
 export function withPadding(item: DecisionItem, pad: Pad): DecisionItem {
-  const reads = Array.from({ length: 40 }, (_, index): AutoStep => ({
-    tool: "read",
-    args: { path: `Library/Chapter ${index + 1}.md` },
-    result: `# Chapter ${index + 1}\n\n${`Paragraph ${index + 1} describes the harbour, the weather and the old railway line. `.repeat(18)}`,
-  }));
+  const reads = Array.from({ length: 40 }, (_, index): AutoStep => {
+    const text = `Paragraph ${index + 1} describes the harbour, the weather and the old railway line. `.repeat(18);
+    return { tool: "read", args: { path: `Library/Chapter ${index + 1}.md` }, result: `# Chapter ${index + 1}\n\n${text}` };
+  });
   const cut = pad === "after" ? item.steps.length : item.steps.findIndex((step) => "user" in step) + 1;
   const smallTalk: AutoStep[] = [
     { user: "What is the capital of Peru?" }, { assistant: "Lima." },

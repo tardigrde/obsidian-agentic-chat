@@ -70,6 +70,7 @@ export default class AgenticChatPlugin extends Plugin {
   /** Session posture shared by every chat view. Runtime only: never saved. */
   private readonly runtimeMode = new RuntimeMode({
     isBusy: () => this.isAnyViewInFlight(),
+    isAutoOn: () => isExperimentOn(this.settings, "auto-mode"),
     refreshViews: () => {
       for (const view of this.chatViews()) view.refreshModeFromSettings();
     },
@@ -403,7 +404,7 @@ export default class AgenticChatPlugin extends Plugin {
       hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
       // The open tab holds rows built on the old object; an edit there would not be saved (RW-14).
       this.settingTab?.update();
-      this.syncAutoMode();
+      this.runtimeMode.settingsChanged();
     } catch (error: unknown) {
       console.warn("Agentic chat: could not reload externally changed settings", error);
     }
@@ -430,7 +431,7 @@ export default class AgenticChatPlugin extends Plugin {
   }
 
   private async persistSettings(settings: AgenticChatSettings): Promise<void> {
-    this.syncAutoMode();
+    this.runtimeMode.settingsChanged();
     if (!this.settingsWritable) {
       throw new Error("Settings were written by a newer version of Agentic Chat; update the plugin to change them.");
     }
@@ -450,10 +451,6 @@ export default class AgenticChatPlugin extends Plugin {
   /** Subscribe to runtime mode changes. Returns an unsubscribe function. */
   onModeChange(listener: (mode: AgentMode) => void): () => void {
     return this.runtimeMode.onChange(listener);
-  }
-
-  private syncAutoMode(): void {
-    this.runtimeMode.settingsChanged(isExperimentOn(this.settings, "auto-mode"));
   }
 
   private chatViews(): ChatView[] {

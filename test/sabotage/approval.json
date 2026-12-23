@@ -167,7 +167,7 @@
     "claim": "NONE",
     "bug": "Turning the Auto experiment off leaves a running chat in Auto.",
     "path": "src/runtime-mode.ts",
-    "old": "    if (this.mode === \"auto\" && !autoAvailable) this.apply(DEFAULT_MODE);\n    else this.guard",
+    "old": "    if (this.mode === \"auto\" && !this.host.isAutoOn()) this.apply(DEFAULT_MODE);\n    else this.guard",
     "new": "    this.guard"
   },
   {

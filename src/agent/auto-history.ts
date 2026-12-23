@@ -29,23 +29,23 @@ export interface AutoHistoryInput {
  */
 export function autoHistory(input: AutoHistoryInput): AutoStep[] {
   const results = collectToolResults([...input.messages]);
-  const steps: AutoStep[] = [];
   // A gateway can use a call id again, so only the last reply can hold the waiting call.
   const lastReply = input.messages.map((message) => message.role).lastIndexOf("assistant");
-  for (const [index, message] of input.messages.entries()) {
+  const steps = input.messages.flatMap((message, index): AutoStep[] => {
     if (message.role === "user") {
-      if (!isSummaryMessage(message) && !isSubagentReportMessage(message)) steps.push(userStep(messageText(message), messageImages(message).length));
-      continue;
+      return isSummaryMessage(message) || isSubagentReportMessage(message) ? [] : [userStep(messageText(message), messageImages(message).length)];
     }
-    if (message.role !== "assistant") continue;
+    if (message.role !== "assistant") return [];
     const text = messageText(message).trim();
-    if (text) steps.push({ assistant: text });
-    for (const call of toolCalls(message)) {
-      if (index === lastReply && call.id === input.pendingCallId) break;
-      steps.push(...callSteps(call, results.get(call.id), input.denials.get(call.id)));
-    }
-  }
+    const calls = callsBefore(toolCalls(message), index === lastReply ? input.pendingCallId : undefined);
+    return [...(text ? [{ assistant: text }] : []), ...calls.flatMap((call) => callSteps(call, results.get(call.id), input.denials.get(call.id)))];
+  });
   return [...steps, ...undelivered(input.messages, input.queued ?? []).map((text) => userStep(text, 0))];
+}
+
+function callsBefore(calls: ToolCallLite[], pendingId: string | undefined): ToolCallLite[] {
+  const pending = calls.findIndex((call) => call.id === pendingId);
+  return pending < 0 ? calls : calls.slice(0, pending);
 }
 
 /** The queued texts that did not land: the last user messages are the first queued ones, in order. */

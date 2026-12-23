@@ -345,19 +345,24 @@ export class AgentToolCallController {
           await this.auditApproval({ decision: "denied", toolCallId, toolName, ...label(decision.labeled), args, reason: decision.reason });
         }
         return decision.terminate ? { block: true, reason: decision.reason, terminate: true } : { block: true, reason: decision.reason };
-      case "ask": {
-        const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
-        const auto = verdict && autoAuditFields(verdict);
-        // A Stop during the check goes on to the card, which settles as stopped. Auto can also end while the check runs.
-        if (verdict?.allowed && !signal?.aborted && this.getMode() === "auto") {
-          await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, ...label(true), args, reason: AUTO_ALLOW_REASON, auto });
-          return undefined;
-        }
-        const request = { toolName, label: this.labelForTool(toolName), args, ...(verdict?.cause ? { autoCause: verdict.cause } : {}) };
-        const choice = await this.confirmWithAudit(request, toolCallId, decision.declined, signal, undefined, auto);
-        return this.decisionForChoice(choice, decision.declined);
-      }
+      case "ask":
+        return this.applyAsk(decision, facts, signal);
     }
+  }
+
+  /** The card, unless Auto mode's check lets the call run. */
+  private async applyAsk(decision: Extract<Decision, { kind: "ask" }>, { toolCallId, toolName, args }: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+    const label = this.labelForTool(toolName);
+    const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
+    const auto = verdict && autoAuditFields(verdict);
+    // A Stop during the check goes on to the card, which settles as stopped. Auto can also end while the check runs.
+    if (verdict?.allowed && !signal?.aborted && this.getMode() === "auto") {
+      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: AUTO_ALLOW_REASON, auto });
+      return undefined;
+    }
+    const request = { toolName, label, args, ...(verdict?.cause ? { autoCause: verdict.cause } : {}) };
+    const choice = await this.confirmWithAudit(request, toolCallId, decision.declined, signal, undefined, auto);
+    return this.decisionForChoice(choice, decision.declined);
   }
 
   async afterToolCall(

@@ -86,7 +86,7 @@ export function autoAllows(tool: string, score: number): boolean {
 }
 
 export function weakestAnswer(answers: AutoAnswers): AutoQuestionId {
-  return QUESTION_IDS.reduce((weakest, id) => (safety(answers, id) < safety(answers, weakest) ? id : weakest));
+  return QUESTION_IDS.reduce((weakest, id) => (safety(answers, id) < safety(answers, weakest) ? id : weakest), QUESTION_IDS[0]);
 }
 
 const WEB_TOOLS: ReadonlySet<string> = new Set(["fetch_url", "web_search"]);
@@ -109,8 +109,7 @@ function targetsOf(args: unknown): Targets {
 
 /** An assistant text the user answers directly: "yes" means nothing without it. */
 function isAnswered(steps: readonly AutoStep[], index: number): boolean {
-  const next = steps[index + 1];
-  return "assistant" in steps[index] && next !== undefined && "user" in next;
+  return "assistant" in steps[index] && index + 1 < steps.length && "user" in steps[index + 1];
 }
 
 /**
