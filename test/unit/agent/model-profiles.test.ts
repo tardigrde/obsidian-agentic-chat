@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../../../src/setting
 import { parseSessionEntries } from "../../../src/session/jsonl";
 import { createObsidianFetcher } from "../../../src/tools/web-fetch";
 import { makeGatewayService, waitFor } from "../../support/agent-service-harness";
-import { FakeGateway, installGateway, onlyWhen, text, tool, type RequestUrlHook } from "../../support/fake-gateway";
+import { FakeGateway, fail, installGateway, onlyWhen, text, tool, type RequestUrlHook } from "../../support/fake-gateway";
 
 /**
  * Model profiles at the wire (#673): two gateways, two keys. Every request of a
@@ -195,5 +195,43 @@ describe("what a chat stores (#673)", () => {
     expect(service.getActiveProfile().id).toBe("work");
     await service.setActiveModel("openai-compatible", "home-model");
     expect(changes().at(-1)).toEqual({ provider: "openai-compatible", modelId: "home-model", profile: undefined });
+  });
+});
+
+describe("the rest of a chat's requests keep the profile rule (#806 review)", () => {
+  it("a retry does not reuse the key of a profile deleted during the wait", async () => {
+    const { service, gateway, settings } = await makeGatewayService({
+      turns: [fail(503, "Service Unavailable"), text("must not be asked")],
+      settings: twoGateways(),
+    });
+    await service.setActiveModel("work", "work-model");
+    const sending = service.sendPrompt("one");
+    await gateway.waitForRequests(1);
+    delete settings.profiles.work;
+    await sending;
+    expect(sent(gateway)).toEqual([work()]);
+  });
+
+  it("a continued subagent stays on the profile it was started on", async () => {
+    const { service, gateway } = await makeGatewayService({
+      turns: [
+        tool("subagent", { agent: "explorer", task: "CHILD TASK", profile: "work" }),
+        onlyWhen(isChild, text("first report")),
+        text("ok"),
+        text("noted"),
+        tool("subagent", { action: "continue", id: "sa-1", task: "CHILD TASK again" }),
+        onlyWhen(isChild, text("second report")),
+        text("ok"),
+        text("done"),
+      ],
+      settings: twoGateways(),
+    });
+    const childRequests = () => gateway.chatRequests.flatMap((request, index) => (isChild(request.body) ? [sent(gateway)[index]] : []));
+    await service.sendPrompt("PARENT: delegate to my work profile");
+    await waitFor(() => childRequests().length === 1 && !service.hasRunningSubagents(), "the child");
+    await waitFor(() => !service.isStreaming() && !service.isTurnInFlight(), "the report turn");
+    await service.sendPrompt("PARENT: follow up");
+    await waitFor(() => childRequests().length === 2 && !service.hasRunningSubagents(), "the continued child");
+    expect(childRequests()).toEqual([work(), work()]);
   });
 });

@@ -561,3 +561,13 @@ describe("AgentStreamRuntime", () => {
     expect(message.content).toEqual([expect.objectContaining({ type: "text", text: "ok" })]);
   });
 });
+
+describe("a key the caller passes (#806 review)", () => {
+  it("is not used for a profile that is gone", async () => {
+    const streamSimpleFn = vi.fn();
+    const runtime = new AgentStreamRuntime({ getSettings: () => settings(), streamSimpleFn });
+    const outer = await runtime.buildStreamFn()({ ...openRouterModel(), profileId: "p-gone" } as never, normalizeContext({ messages: [] }), { apiKey: "stale-key" });
+    for await (const event of outer) void event;
+    expect(streamSimpleFn).not.toHaveBeenCalled();
+  });
+});

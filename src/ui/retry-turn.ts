@@ -65,6 +65,12 @@ async function retryFailedTurn(
   failedIndex: number,
   sessionToken: number,
 ): Promise<void> {
+  // Removing the failed reply cannot be undone: check first that the turn can run.
+  const blocked = service.promptBlockReason();
+  if (blocked) {
+    deps.renderErrorMessage(blocked);
+    return;
+  }
   deps.clearEmptyState();
   let token = sessionToken;
   if (failedIndex < messages.length) {

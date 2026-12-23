@@ -60,6 +60,8 @@ export interface ResolvedChildModel {
   modelId: string;
   effort: ThinkingChoice;
   config: ModelConfig;
+  /** The saved profile the start named; a `continue` stays on it. */
+  pinnedProfile?: string;
 }
 
 function otherProviderPrefix(modelId: string, provider: ProviderId): string | undefined {

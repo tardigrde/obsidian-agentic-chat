@@ -6,7 +6,7 @@ import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import { DEFAULT_PARALLEL_SUBAGENTS } from "../settings-schema";
 import type { AgenticChatSettings } from "../settings-schema";
 import { resolveTurnModel } from "../llm/models";
-import { defaultChatModelContext, type ActiveChatModelContext } from "./chat-model";
+import { chatModelConfig, defaultChatModelContext, type ActiveChatModelContext } from "./chat-model";
 import { profileChildContext, resolveChildModel, type ChildModelRequest, type ResolvedChildModel } from "./child-model";
 import { DO_NOT_FOLLOW_UNTRUSTED_RULE, PRIVATE_PATHS_RULE, UNTRUSTED_TOOL_OUTPUT_RULE } from "./safety-rules";
 import { MUTATING_TOOLS } from "../tools/tool-contracts";
@@ -176,8 +176,9 @@ export class AgentSubagentRuntime {
     child.prompt = (async (input: string, images?: ImageContent[]) => {
       child.state.tools = this.buildChildTools(subagent, this.getSettings()).tools;
       // A continued child follows the parent turn's model, as a new child does;
-      // a start's per-call model/effort applies to its first run.
-      const next = firstPrompt && selection ? this.childTurnModel(selection) : this.childTurnModel();
+      // a start's per-call model/effort applies to its first run. A named profile
+      // stays: what the child read there must not move to another provider.
+      const next = this.childTurnModel(firstPrompt ? selection : this.onPinnedProfile(selection));
       firstPrompt = false;
       child.state.model = next.model;
       child.state.thinkingLevel = next.level;
@@ -194,7 +195,9 @@ export class AgentSubagentRuntime {
   private resolveChildModel(request: ChildModelRequest = {}): ResolvedChildModel {
     const active = this.activeModelContext();
     const profile = request.profile?.trim();
-    return resolveChildModel(profile ? profileChildContext(this.getSettings(), active, profile) : active, request);
+    if (!profile) return resolveChildModel(active, request);
+    const context = profileChildContext(this.getSettings(), active, profile);
+    return { ...resolveChildModel(context, request), pinnedProfile: context.modelConfig.profileId };
   }
 
   /** The parent turn's model (the running turn's, else the chat's), or a start's resolved selection. */
@@ -202,6 +205,12 @@ export class AgentSubagentRuntime {
     if (selection) return resolveTurnModel(selection.config, selection.effort);
     const active = this.activeModelContext();
     return resolveTurnModel(active.modelConfig, active.thinkingLevel);
+  }
+
+  /** A start's selection, rebuilt from its named profile's current setup; undefined without one. */
+  private onPinnedProfile(selection?: ResolvedChildModel): ResolvedChildModel | undefined {
+    if (!selection?.pinnedProfile) return undefined;
+    return { ...selection, config: chatModelConfig(this.getSettings(), selection.pinnedProfile, selection.modelId) };
   }
 
   private nextChildNamespace(): string {

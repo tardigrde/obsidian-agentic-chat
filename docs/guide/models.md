@@ -51,9 +51,10 @@ OpenRouter side by side, and to switch without typing a URL or key again.
   change.
 - **Subagents and `/compact`** use the chat's profile. If you ask for it in the
   chat ("use my Work profile for this subagent"), the agent can start a subagent
-  on another saved profile.
+  on another saved profile. A follow-up to that subagent stays on it.
 - **A profile is gone or has no key.** The chat stays readable, but it sends
   nothing until you pick another profile. Your text stays in the composer.
+  The default profile without a key is different: the chat asks you to add it.
 
 An API key goes only to the server of its own profile. The OpenRouter privacy
 switches, the proxy, and the spend caps are shared by all profiles.

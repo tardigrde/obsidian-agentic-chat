@@ -16,7 +16,7 @@ import {
   NO_API_KEY_PLACEHOLDER,
   type AgenticChatSettings,
 } from "../settings-schema";
-import { apiKeyForModel } from "../profile-settings";
+import { requestKey } from "../profile-settings";
 import { failedStream, NO_PROFILE_KEY_MESSAGE, pushStreamError } from "./stream-errors";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
@@ -242,7 +242,7 @@ export class AgentStreamRuntime {
       const settings = this.getSettings();
       // Parent, subagents, and compaction all send through here: the key comes
       // from the profile the model was built from (#673).
-      const apiKey = options?.apiKey ?? apiKeyForModel(settings, model);
+      const apiKey = requestKey(settings, model, options?.apiKey);
       if (!apiKey) return failedStream(model, NO_PROFILE_KEY_MESSAGE);
       const streamOptions: SimpleStreamOptions = {
         ...options,
@@ -328,6 +328,14 @@ export class AgentStreamRuntime {
         report?.(undefined);
         return;
       }
+      // The profile can be deleted or moved during the wait: ask for its key again.
+      const apiKey = requestKey(this.getSettings(), model, streamOptions.apiKey);
+      if (!apiKey) {
+        report?.(undefined);
+        pushStreamError(outer, model, "error", NO_PROFILE_KEY_MESSAGE);
+        return;
+      }
+      streamOptions.apiKey = apiKey;
       if (!plan.free) attempt += 1;
     }
   }

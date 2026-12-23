@@ -260,8 +260,8 @@ const SubagentParameters = Type.Object({
   ),
   agent: Type.Optional(Type.String({ description: "role" })),
   task: Type.Optional(Type.String({ description: "start/continue" })),
-  id: Type.Optional(Type.String({ description: "child id" })),
-  profile: Type.Optional(Type.String()), model: Type.Optional(Type.String({ description: "start only" })),
+  id: Type.Optional(Type.String()),
+  profile: Type.Optional(Type.String({ description: "saved name" })), model: Type.Optional(Type.String({ description: "start only" })),
   effort: Type.Optional(Type.String({ description: "start only" })),
 });
 
@@ -341,7 +341,7 @@ export function createSubagentTool(
     description:
       "Start a background subagent {agent, task}; returns its id. Its report arrives as <subagent_report>: do not wait or poll; " +
       `up to ${limit()} run at once. ` +
-      "Keep the default model/effort/profile (saved setup); set only when the user asks. " +
+      "Keep the default model/effort/profile; set only when the user asks. " +
       'Follow up: {action: "continue", id, task}; stop/status.',
     parameters: SubagentParameters,
     precheck: (args) => {

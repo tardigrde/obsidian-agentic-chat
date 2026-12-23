@@ -132,8 +132,28 @@ export function apiKeyForModel(
   return apiKeyForProfile(settings, id);
 }
 
+/**
+ * The key to send with. A model built from a profile takes that profile's key,
+ * asked for at send time: a key the caller read earlier may be of a profile that
+ * is gone or moved.
+ */
+export function requestKey(
+  settings: AgenticChatSettings,
+  model: ProfiledModel & { provider: string; baseUrl: string },
+  supplied?: string,
+): string | undefined {
+  return (model.profileId === undefined ? supplied : undefined) ?? apiKeyForModel(settings, model);
+}
+
+/** One spelling per server: default port, host case, a trailing dot or slash do not make another one. */
 function plainBaseUrl(url: string): string {
-  return trimTrailingChar(splitUrlUserinfo(url).url, "/");
+  const plain = splitUrlUserinfo(url).url;
+  try {
+    const { protocol, hostname, port, pathname, search } = new URL(plain);
+    return `${protocol}//${trimTrailingChar(hostname, ".")}:${port}${trimTrailingChar(pathname, "/")}${search}`;
+  } catch {
+    return trimTrailingChar(plain, "/");
+  }
 }
 
 /** The key for a background question to a gateway: of a profile with exactly that base URL, a real key first. */
@@ -211,10 +231,11 @@ export function duplicateProfile(settings: AgenticChatSettings, sourceId: string
   const id = addProfile(settings, source.provider);
   const copy = settings.profiles[id] as ModelProfile;
   const baseUrls: Record<ProviderId, string> = { openrouter: "", ollama: source.ollamaBaseUrl, "openai-compatible": source.openaiCompatibleBaseUrl };
+  const baseUrl = splitUrlUserinfo(baseUrls[source.provider]).url;
   settings.profiles[id] = {
     ...copy,
     name: freeName(settings, name),
-    baseUrl: baseUrls[source.provider],
+    baseUrl,
     apiFormat: source.openaiCompatibleApiFormat,
     model: activeModelId(source),
     contextWindow: source.provider === "openai-compatible" ? source.openaiCompatibleContextWindow : 0,

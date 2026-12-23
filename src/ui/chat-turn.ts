@@ -392,15 +392,15 @@ export class ChatTurn {
       return;
     } finally {
       if (owner && prep.owner === owner) prep.owner = null;
-      if (!accepted) this.handBackUnsent(tab, text, kind);
+      if (!accepted) this.handBackUnsent(tab, text, kind === "send" && prep.stops === stopsBefore);
     }
     this.deps.showServiceError();
   }
 
-  /** Nothing was sent: the text goes back, and a chat whose profile is gone or has no key offers the others (#673). */
-  private handBackUnsent(tab: ChatTab, text: string, kind: "send" | "steer"): void {
+  /** Nothing was sent: the text goes back, and a chat whose profile is gone or has no key offers the others (#673). Not after a Stop. */
+  private handBackUnsent(tab: ChatTab, text: string, offerProfiles: boolean): void {
     this.restoreUnsentText(tab, text);
-    if (kind === "send" && this.deps.isLiveTab(tab) && tab.service.getActiveProfile().lost) this.deps.pickProfile();
+    if (offerProfiles && this.deps.isLiveTab(tab) && tab.service.getActiveProfile().lost) this.deps.pickProfile();
   }
 
   /** A send that did not start (no key, spend cap, session changed) keeps its chips and its text too. */

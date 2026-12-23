@@ -227,3 +227,25 @@ describe("which key a request gets (#806 review)", () => {
     expect(apiKeyForGateway(settings, "openai-compatible", url)).toBe("real-key");
   });
 });
+
+describe("profile URLs (#806 review)", () => {
+  it("another spelling of the same server keeps the key", () => {
+    const settings = fresh();
+    const id = addProfile(settings, "openai-compatible");
+    Object.assign(custom(settings, id), { baseUrl: "https://gw.example/v1", apiKey: "k", model: "m" });
+    for (const baseUrl of ["https://gw.example:443/v1", "https://GW.Example/v1", "https://gw.example./v1", "https://gw.example/v1/"]) {
+      expect(apiKeyForModel(settings, { profileId: id, provider: "openai-compatible", baseUrl }), baseUrl).toBe("k");
+    }
+    for (const baseUrl of ["http://gw.example/v1", "https://gw.example:8443/v1", "https://gw.example/V1"]) {
+      expect(apiKeyForModel(settings, { profileId: id, provider: "openai-compatible", baseUrl }), baseUrl).toBeUndefined();
+    }
+  });
+
+  it("a copy does not take a user and password that sit in the URL", () => {
+    const settings = fresh();
+    const id = addProfile(settings, "openai-compatible");
+    custom(settings, id).baseUrl = "https://user:pass@gw.example/v1";
+    const copy = duplicateProfile(settings, id) as string;
+    expect(custom(settings, copy).baseUrl).toBe("https://gw.example/v1");
+  });
+});

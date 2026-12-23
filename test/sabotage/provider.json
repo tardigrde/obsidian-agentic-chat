@@ -150,5 +150,77 @@
     "path": "src/profile-settings.ts",
     "old": "    if (key && key !== NO_API_KEY_PLACEHOLDER) return key;",
     "new": "    if (key) return key;"
+  },
+  {
+    "id": "PROFILE-retry-reuses-key",
+    "claim": "SET-20",
+    "fix": "#806 review",
+    "bug": "A retry sends with the key read before the wait, after its profile was deleted.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      const apiKey = requestKey(this.getSettings(), model, streamOptions.apiKey);",
+    "new": "      const apiKey = streamOptions.apiKey;"
+  },
+  {
+    "id": "PROFILE-caller-key-trusted",
+    "claim": "SET-20",
+    "fix": "#806 review",
+    "bug": "A key the caller passed is sent for a profile that is gone.",
+    "path": "src/profile-settings.ts",
+    "old": "(model.profileId === undefined ? supplied : undefined) ?? apiKeyForModel(settings, model)",
+    "new": "supplied ?? apiKeyForModel(settings, model)"
+  },
+  {
+    "id": "PROFILE-continue-leaves-profile",
+    "claim": "SUB-13",
+    "fix": "#806 review",
+    "bug": "A continued subagent moves its context to the chat's provider.",
+    "path": "src/agent/subagent-runtime.ts",
+    "old": "firstPrompt ? selection : this.onPinnedProfile(selection)",
+    "new": "firstPrompt ? selection : undefined"
+  },
+  {
+    "id": "PROFILE-blocked-retry-truncates",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "Ask again on a blocked chat removes the failed reply and then sends nothing.",
+    "path": "src/ui/retry-turn.ts",
+    "old": "  if (blocked) {\n    deps.renderErrorMessage(blocked);",
+    "new": "  if (blocked === \"never\") {\n    deps.renderErrorMessage(blocked);"
+  },
+  {
+    "id": "PROFILE-stop-opens-picker",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A send cancelled by Stop opens the profile picker.",
+    "path": "src/ui/chat-turn.ts",
+    "old": "kind === \"send\" && prep.stops === stopsBefore);",
+    "new": "kind === \"send\");"
+  },
+  {
+    "id": "PROFILE-effort-from-default",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A chat with no stored effort takes the default profile's effort.",
+    "path": "src/agent/chat-model.ts",
+    "old": "stored.thinkingLevel ?? view?.thinkingLevel ?? fallback.thinkingLevel",
+    "new": "stored.thinkingLevel ?? fallback.thinkingLevel"
+  },
+  {
+    "id": "PROFILE-url-spelling-loses-key",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "The same server written with its default port loses its key.",
+    "path": "src/profile-settings.ts",
+    "old": "  const plain = splitUrlUserinfo(url).url;\n  try {",
+    "new": "  const plain = splitUrlUserinfo(url).url;\n  if (plain) return trimTrailingChar(plain, \"/\");\n  try {"
+  },
+  {
+    "id": "PROFILE-copy-takes-url-password",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A duplicated profile takes the password that sits in the URL.",
+    "path": "src/profile-settings.ts",
+    "old": "splitUrlUserinfo(baseUrls[source.provider]).url;",
+    "new": "baseUrls[source.provider];"
   }
 ]

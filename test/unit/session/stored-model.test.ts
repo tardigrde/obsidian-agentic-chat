@@ -67,3 +67,18 @@ describe("per-chat model edge cases (#782 review)", () => {
     expect(getStoredModelSelection(entries).thinkingLevel).toBeUndefined();
   });
 });
+
+describe("effort of a chat with a stored model and no stored effort (#806 review)", () => {
+  it("follows its own profile, not the default profile", () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      thinkingLevel: "low" as const,
+      defaultProfile: "work",
+      profiles: {
+        work: { name: "Work", provider: "openai-compatible" as const, baseUrl: "https://w.example/v1", baseUrlCredentials: "", apiFormat: "chat-completions" as const, apiKey: "k", model: "m", contextWindow: 0, thinkingLevel: "high" as const },
+      },
+    };
+    expect(resolveChatModel(settings, { model: { provider: "ollama", modelId: "llama-x" } }).thinkingLevel).toBe("low");
+    expect(resolveChatModel(settings, null).thinkingLevel).toBe("high");
+  });
+});

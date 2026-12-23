@@ -58,11 +58,11 @@ export function resolveChatModel(
   stored: StoredModelSelection | null | undefined,
 ): ResolvedChatModel {
   const fallback = defaultChatModel(settings);
-  const thinkingLevel = stored?.thinkingLevel ?? fallback.thinkingLevel;
   const model = stored?.model;
-  if (!model) return { ...fallback, thinkingLevel };
+  if (!model) return { ...fallback, thinkingLevel: stored?.thinkingLevel ?? fallback.thinkingLevel };
   const profileId = model.profile ?? model.provider;
   const view = settingsForProfile(settings, profileId);
+  const thinkingLevel = stored.thinkingLevel ?? view?.thinkingLevel ?? fallback.thinkingLevel;
   if (!view) {
     return { profileId, provider: fallback.provider, modelId: model.modelId, thinkingLevel, lost: { reason: "deleted" } };
   }

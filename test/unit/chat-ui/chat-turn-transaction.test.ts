@@ -653,3 +653,27 @@ describe("ChatTurn: edit-and-resend tab binding (A01-M6c)", () => {
     expect(h.service.truncateMessages).toHaveBeenCalledWith(1);
   });
 });
+
+describe("ChatTurn: a chat that lost its profile (#806 review)", () => {
+  const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: "boom", timestamp: 2 } as unknown as AgentMessage;
+
+  it("Ask again on a blocked chat keeps the failed turn and says why", async () => {
+    const h = harness({ messages: [userMessage("Q"), failed], blockReason: () => "Pick a profile." });
+    await h.turn.retryLast();
+    expect(h.service.truncateMessages).not.toHaveBeenCalled();
+    expect(h.service.continueTurn).not.toHaveBeenCalled();
+    expect(h.renderErrorMessage).toHaveBeenCalledWith("Pick a profile.");
+  });
+
+  it("a send cancelled by Stop does not open the profile picker", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const h = harness({ accept: false, lostProfile: () => "deleted", initialize: () => gate });
+    const sending = h.turn.sendPrompt("hello");
+    h.turn.stopActiveTurn();
+    release();
+    await sending;
+    expect(h.input.value).toBe("hello");
+    expect(h.pickProfile).not.toHaveBeenCalled();
+  });
+});

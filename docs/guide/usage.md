@@ -46,7 +46,8 @@ To use another provider or server, choose **Switch profile…** at the top of
 that list. For Ollama, the list shows the profiles at once. The choice is saved in the chat and survives a reload; other
 open chats and the next new chat keep theirs. **Settings → Models** sets only
 what new chats use. If a chat's profile is deleted or has no API key, the pill
-says **Pick a profile** and the chat sends nothing until you do. Alt+click the
+says **Pick a profile** and the chat sends nothing until you do. The default
+profile without a key is different: the chat asks you to add the key. Alt+click the
 pill cycles this chat's reasoning effort, and `/effort [level]` sets it; the
 effort is saved with the chat too. See [Choosing a model](./models.md).
 
