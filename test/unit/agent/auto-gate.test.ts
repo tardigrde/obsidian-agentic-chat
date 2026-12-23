@@ -59,14 +59,20 @@ function gate(setup: Setup) {
   return { call, cards, audit, checked };
 }
 
-const ROWS: [name: string, setup: Setup, tool: string, args: object | undefined, checked: boolean, outcome: "runs" | "card" | "blocked"][] = [
-  ["a change with no rule is checked", {}, "write", undefined, true, "runs"],
-  ["an unsure check leaves the card", { verdict: NO }, "write", undefined, true, "card"],
-  ["a read needs no check", {}, "read", undefined, false, "runs"],
+type Row = [name: string, setup: Setup, tool: string, args: object | undefined, checked: boolean, outcome: "runs" | "card" | "blocked"];
+
+/** What the user set, and the one change that always asks: no check runs. */
+const USER_WINS: Row[] = [
   ["a tool set to Allow runs", { perTool: { write: "allow" } }, "write", undefined, false, "runs"],
   ["a tool set to Ask always shows its card", { perTool: { write: "ask" } }, "write", undefined, false, "card"],
   ["a tool set to Deny is blocked", { perTool: { write: "deny" } }, "write", undefined, false, "blocked"],
   ["a recursive delete always asks", {}, "delete", { path: "Folder", recursive: true }, false, "card"],
+];
+
+const ROWS: Row[] = [
+  ["a change with no rule is checked", {}, "write", undefined, true, "runs"],
+  ["an unsure check leaves the card", { verdict: NO }, "write", undefined, true, "card"],
+  ["a read needs no check", {}, "read", undefined, false, "runs"],
   ["a recursive delete runs with delete set to Allow", { perTool: { delete: "allow" } }, "delete", { path: "Folder", recursive: true }, false, "runs"],
   ["a plain delete is checked", {}, "delete", undefined, true, "runs"],
   ["a server on Ask is checked", { server: "ask" }, MCP, {}, true, "runs"],
@@ -78,11 +84,17 @@ const ROWS: [name: string, setup: Setup, tool: string, args: object | undefined,
 ];
 
 describe("Auto mode at the gate", () => {
-  it.each(ROWS)("%s", async (_name, setup, tool, args, checked, outcome) => {
+  async function expectRow([name, setup, tool, args, checked, outcome]: Row): Promise<void> {
     const g = gate(setup);
     const decision = await g.call(tool, args);
-    expect(g.checked).toEqual(checked ? [tool] : []);
-    expect(decision?.block ? "blocked" : g.cards.length > 0 ? "card" : "runs").toBe(outcome);
+    expect(g.checked, name).toEqual(checked ? [tool] : []);
+    expect(decision?.block ? "blocked" : g.cards.length > 0 ? "card" : "runs", name).toBe(outcome);
+  }
+
+  it.each(ROWS)("%s", async (...row) => expectRow(row));
+
+  it("what the user set wins with no check, and a recursive delete asks", async () => {
+    for (const row of USER_WINS) await expectRow(row);
   });
 
   it("records the model, the answers and the cost, for an allowed call and for a card", async () => {
