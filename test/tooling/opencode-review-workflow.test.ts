@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { load as loadYaml } from "js-yaml";
+import { parse as loadYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 
 // The CI review workflow: a bug hunter and a design reviewer of

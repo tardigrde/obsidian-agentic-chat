@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { load as loadYaml } from "js-yaml";
+import { parse as loadYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 import { modelPassed, runsFor, selectModels, TEAR_DIR } from "../../scripts/tear.mjs";
 

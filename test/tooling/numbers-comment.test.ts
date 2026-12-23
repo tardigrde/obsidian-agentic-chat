@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { load as loadYaml } from "js-yaml";
+import { parse as loadYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 import { parseVerdict } from "../../scripts/check-review-gate.mjs";
 import {

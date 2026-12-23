@@ -1,4 +1,4 @@
-import { load } from "js-yaml";
+import { parse } from "yaml";
 
 /**
  * Minimal Obsidian API mock, substituted for the real `obsidian` package via
@@ -144,7 +144,7 @@ export async function requestUrl(request: RequestUrlParam): Promise<{
   return { status: response.status, text: response.text, json, headers: response.headers };
 }
 
-/** Obsidian parses YAML with js-yaml; the same parser here (checked in both hosts: test/support/vault-semantics.ts). */
+/** A YAML parser that reads what Obsidian reads (checked in both hosts: test/support/vault-semantics.ts). */
 export function parseYaml(input: string): unknown {
-  return load(input);
+  return parse(input);
 }
