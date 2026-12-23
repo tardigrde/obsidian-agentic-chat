@@ -17,11 +17,15 @@ export interface UserBubble {
   historyImages?: MessageImageLite[];
 }
 
-/** A redraw while a message is edited keeps it marked, so what sending removes stays hidden (#784). */
-export function keepEditMark(pane: HTMLElement, redraw: () => void): void {
+/**
+ * Call before a redraw, and the result after it: a message being edited stays
+ * marked, so what sending removes stays hidden (#784).
+ */
+export function holdEditMark(pane: HTMLElement): () => void {
   const editing = pane.querySelector<HTMLElement>(".agentic-chat-user.is-editing")?.dataset.editIndex;
-  redraw();
-  if (editing !== undefined) pane.querySelector(`.agentic-chat-user[data-edit-index="${editing}"]`)?.addClass("is-editing");
+  return () => {
+    if (editing !== undefined) pane.querySelector(`.agentic-chat-user[data-edit-index="${editing}"]`)?.addClass("is-editing");
+  };
 }
 
 export function renderUserBubble(

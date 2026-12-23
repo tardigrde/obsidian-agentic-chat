@@ -4541,8 +4541,8 @@
     "fix": "#812 review note",
     "bug": "a transcript redraw during an edit shows what sending will remove (#812 review note).",
     "path": "src/ui/user-message.ts",
-    "old": "  redraw();\n  if (editing !== undefined)",
-    "new": "  redraw();\n  if (editing === \"never\")"
+    "old": "    if (editing !== undefined) pane.querySelector(",
+    "new": "    if (editing === \"never\") pane.querySelector("
   },
   {
     "id": "CMD-export-fence-tag",

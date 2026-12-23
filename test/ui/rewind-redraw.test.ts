@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { replayTextTurn } from "../../src/agent/replay-stream";
+import { renderChatTranscript, type ChatTranscriptView } from "../../src/ui/chat-transcript-refresh";
 import { mountChatView, settle, type MountedChatView } from "./support/mount-chat-view";
 
 let ui: MountedChatView | undefined;
@@ -19,8 +20,8 @@ describe("a redraw while a sent message is edited (#784)", () => {
     }
     ui.$<HTMLElement>('[data-ac="user-message"]')?.click();
     await settle();
-    const view = ui.view as unknown as { service: { getMessages(): unknown[] }; renderTranscript(messages: unknown[]): void };
-    view.renderTranscript(view.service.getMessages());
+    // The redraw production uses, for example when a compaction record lands.
+    renderChatTranscript(ui.view as unknown as ChatTranscriptView);
     expect(ui.$(".agentic-chat-user.is-editing")?.textContent).toContain("first");
 
     ui.$<HTMLButtonElement>('[data-ac="edit-cancel"]')?.click();
