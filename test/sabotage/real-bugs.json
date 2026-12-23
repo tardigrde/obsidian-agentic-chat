@@ -3488,8 +3488,8 @@
     "fix": "#784",
     "bug": "the rewind warning counts the replies as later messages of the user.",
     "path": "src/ui/prompt-edit-state.ts",
-    "old": "  const later = after.filter((message) => message.role === \"user\").length;",
-    "new": "  const later = after.length;"
+    "old": "  const later = after.filter((message) => message.role === \"user\" && !isSummaryMessage(message) && !parseSubagentReport(messageText(message))).length;",
+    "new": "  const later = after.filter((message) => message.role === \"user\").length;"
   },
   {
     "id": "P3-tab-delete-repeat",

@@ -307,7 +307,7 @@ body.is-mobile,
 }
 
 /* What sending the edit removes is hidden until then; Cancel shows it again (#784). Errors stay. */
-.agentic-chat-user.is-editing ~ *:not(.agentic-chat-error) {
+.agentic-chat-user.is-editing ~ *:not(.agentic-chat-info-error) {
   display: none;
 }
 
