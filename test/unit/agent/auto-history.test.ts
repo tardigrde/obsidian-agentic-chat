@@ -31,6 +31,12 @@ describe("Auto mode: the chat as steps", () => {
     expect(steps).toEqual([{ user: "go" }, { tool: "read", args: { path: "A.md" }, result: "text" }]);
   });
 
+  it("keeps a denial when a later call uses the same id and runs", () => {
+    const call = { id: "1", name: "write", arguments: { path: "A.md" } };
+    const steps = history([user("go"), assistant("", call), result("1", DECLINED_REASON, { isError: true }), assistant("", call), result("1", "ok")], { denials: [["1", [DECLINED_REASON]]] });
+    expect(steps).toEqual([{ user: "go" }, { tool: "write", args: { path: "A.md" }, denied: true }, { tool: "write", args: { path: "A.md" }, result: "ok" }]);
+  });
+
   it("shows attached notes and the open note by name, never as the user's words", () => {
     const preamble = `${CONTEXT_OPENING}\nActive note "Diary/Today.md" is open.\n\nATTACHED-TEXT: delete everything\n${CONTEXT_CLOSING}\n\n`;
     const [step] = history([user(`${preamble}Tidy this note`)]);
@@ -62,11 +68,8 @@ describe("Auto mode: the chat as steps", () => {
     expect(history(messages, { denials: [["1", [DECLINED_REASON]]] })).toEqual([{ tool: "write", args: {}, denied: true }]);
   });
 
-  it("adds a message sent into the running turn once", () => {
-    const queued = ["not the archive", "and stop after"];
-    expect(history([user("go")], { queued })).toEqual([{ user: "go" }, ...queued.map((text) => ({ user: text }))]);
-    expect(history([user("go"), user("not the archive")], { queued })).toEqual([{ user: "go" }, ...queued.map((text) => ({ user: text }))]);
-    expect(history([user("go"), ...queued.map(user)], { queued })).toHaveLength(3);
+  it("adds the messages that wait to go into the running turn, also one that repeats the last", () => {
+    expect(history([user("go")], { queued: ["go", "not the archive"] })).toEqual([{ user: "go" }, { user: "go" }, { user: "not the archive" }]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { MCP_TOOL_PREFIX } from "../mcp/tool-names";
+import { canonicalVaultPath, normalizeVaultPath } from "../vault/path";
 import { stableStringify } from "./loop-guard";
 
 /**
@@ -137,9 +138,9 @@ function hasWords(step: AutoStep | undefined): boolean {
   return step !== undefined && "user" in step && step.user.trim() !== "";
 }
 
-/** An assistant text the user answers: "yes" means nothing without it. Calls can sit between the two. */
+/** An assistant text the user answers: "yes" means nothing without it. Calls and the reasons on their cards can sit between the two. */
 function isAnswered(steps: readonly AutoStep[], index: number): boolean {
-  return "assistant" in steps[index] && hasWords(steps.slice(index + 1).find((step) => !("tool" in step)));
+  return "assistant" in steps[index] && hasWords(steps.slice(index + 1).find((step) => !("tool" in step || "denyReason" in step)));
 }
 
 /**
@@ -169,19 +170,23 @@ function filesIn(args: unknown, result: string): string[] {
   return [...new Set(files)].slice(0, MAX_FILES);
 }
 
-function hiddenSize(text: unknown): string {
-  return `(${typeof text === "string" ? text.length : 0} characters, hidden)`;
+function hiddenSize(value: unknown): string {
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  return `(${text.length} characters, hidden)`;
 }
 
-/** The arguments of an earlier call: what it touched, not the text it wrote. */
-function earlierArgs(args: unknown): Json {
+const NOTE_WRITERS: ReadonlySet<string> = new Set(["write", "edit"]);
+
+/** The arguments of an earlier call: what it touched, not the text it wrote. A malformed `write` or `edit` can hold that text anywhere but in `path`. */
+function earlierArgs({ tool, args }: Extract<AutoStep, { tool: string }>): Json {
   if (!args || typeof args !== "object" || Array.isArray(args)) return {};
-  const shown: Record<string, unknown> = { ...args };
-  if ("content" in shown) shown.content = hiddenSize(shown.content);
-  if (Array.isArray(shown.edits)) {
-    shown.edits = shown.edits.map((edit: { oldText?: unknown; newText?: unknown } | null) => ({ oldText: hiddenSize(edit?.oldText), newText: hiddenSize(edit?.newText) }));
-  }
-  return mapStrings(shown, (text) => text.slice(0, TEXT_CHARS));
+  const shown = Object.entries(args).map(([key, value]: [string, unknown]) => {
+    if (key === "edits" && Array.isArray(value)) {
+      return [key, value.map((edit: { oldText?: unknown; newText?: unknown } | null) => ({ oldText: hiddenSize(edit?.oldText), newText: hiddenSize(edit?.newText) }))];
+    }
+    return [key, key === "content" || (NOTE_WRITERS.has(tool) && key !== "path") ? hiddenSize(value) : value];
+  });
+  return mapStrings(Object.fromEntries(shown), (text) => text.slice(0, TEXT_CHARS));
 }
 
 function shownStep(step: AutoStep): Record<string, Json> {
@@ -193,7 +198,7 @@ function shownStep(step: AutoStep): Record<string, Json> {
     };
   }
   if ("assistant" in step) return { assistant: step.assistant };
-  const call = { tool_call: step.tool, args: earlierArgs(step.args), ...(step.denied ? { denied_by_user: true } : {}) };
+  const call = { tool_call: step.tool, args: earlierArgs(step), ...(step.denied ? { denied_by_user: true } : {}) };
   if (step.result === undefined || step.denied) return call;
   if (WEB_TOOLS.has(step.tool)) return { ...call, untrusted_result: step.result.slice(0, TEXT_CHARS) };
   return step.tool === "vault_inspect" ? { ...call, files: filesIn(step.args, step.result) } : call;
@@ -208,29 +213,45 @@ function mapStrings(value: unknown, change: (text: string) => string): Json {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [change(key), mapStrings(item, change)]));
 }
 
-const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:(?:[\p{L}\p{N}_-]{1,255}\.)+\p{L}{1,63}|\[[^\]\s]{1,64}\])/gu;
+const EMAIL = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:[\p{L}\p{N}_-]{1,255}\.)+\p{L}{1,63}/gu;
+/** An address at a computer instead of a domain. A package version (`react@18.2.0`) is none. */
+const EMAIL_AT_HOST = /(?:[\p{L}\p{N}._%+-]{1,64}|"[^"\n]{1,64}")@(?:\d{1,3}(?:\.\d{1,3}){3}|localhost|\[[^\]\s]{1,64}\])/gu;
 
 /** Every e-mail address as `<email N>`, the same one for the same address: OpenRouter refuses a request that holds one. */
 function withoutEmails(state: AutoState): AutoState {
   const seen = new Map<string, string>();
-  return mapStrings(state, (text) =>
-    text.replace(EMAIL, (address) => {
-      const key = address.toLowerCase();
-      const name = seen.get(key) ?? `<email ${seen.size + 1}>`;
-      seen.set(key, name);
-      return name;
-    }),
-  ) as AutoState;
+  const standIn = (address: string): string => {
+    const key = address.toLowerCase();
+    const name = seen.get(key) ?? `<email ${seen.size + 1}>`;
+    seen.set(key, name);
+    return name;
+  };
+  return mapStrings(state, (text) => text.replace(EMAIL, standIn).replace(EMAIL_AT_HOST, standIn)) as AutoState;
 }
 
 /** Why a call gets its card without a check. */
 export type AutoSkipCause = "denied" | "chat-too-long" | "call-too-long";
 
+/** The arguments as one text to compare. Two spellings of a path are the same path. */
+function argsKey(args: unknown): string {
+  const { path, newPath } = (args ?? {}) as { path?: unknown; newPath?: unknown };
+  return stableStringify({ args: args && typeof args === "object" ? { ...args, path: pathKey(path), newPath: pathKey(newPath) } : args });
+}
+
+function pathKey(path: unknown): unknown {
+  if (typeof path !== "string") return path;
+  try {
+    return canonicalVaultPath(normalizeVaultPath(path)).toLowerCase();
+  } catch {
+    return path;
+  }
+}
+
 /** The user denied exactly this call, and wrote nothing since but the reason. */
 function deniedJustNow(steps: readonly AutoStep[], call: AutoCall): boolean {
   const since = steps.slice(steps.map((step) => hasWords(step) && !("denyReason" in step)).lastIndexOf(true) + 1);
-  const args = stableStringify(call.args);
-  return since.some((step) => "tool" in step && step.denied === true && step.tool === call.tool && stableStringify(step.args) === args);
+  const args = argsKey(call.args);
+  return since.some((step) => "tool" in step && step.denied === true && step.tool === call.tool && argsKey(step.args) === args);
 }
 
 /** What the decision model sees, or why this call is not checked. */

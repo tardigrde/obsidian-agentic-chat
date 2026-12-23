@@ -124,7 +124,7 @@ export class AgentService {
   private readonly persistSettings: AgentServiceOptions["saveSettings"];
   private readonly loopGuard = new AgentLoopGuard();
   private readonly recentEvents: string[] = [];
-  private readonly queuedTexts: string[] = [];
+  private queuedMessages: { message: AgentMessage; text: string }[] = [];
   /**
    * Steers sent while a turn is starting but not yet streaming (B1: a report
    * turn after a background subagent). The starting turn takes them; a turn
@@ -713,7 +713,7 @@ export class AgentService {
     this.reports.resume();
     const waiting = this.reports.takePending();
     // The model will hold this text: a note in it counts as sent at once (U4).
-    this.queuedTexts.push(text);
+    this.queuedMessages.push({ message, text });
     this.sessionState.clearError();
     // Steering is user input too: user-provided info ends any running streak.
     this.resetTurnGuards();
@@ -724,11 +724,10 @@ export class AgentService {
   }
 
   /**
-   * User text queued into the running turn (steers), not yet in the messages.
-   * The context dedupe counts it as sent; cleared when the run ends.
+   * User text queued into the running turn (steers), not yet in the messages. The context dedupe counts it as sent.
    */
   queuedUserTexts(): string[] {
-    return this.agent?.state.isStreaming ? [...this.queuedTexts] : [];
+    return this.agent?.state.isStreaming ? this.queuedMessages.map(({ text }) => text) : [];
   }
 
   /** Whether the model the next turn will use accepts image input (vision). */
@@ -930,10 +929,11 @@ export class AgentService {
     if (this.recentEvents.length > MAX_RECENT_DIAGNOSTIC_EVENTS) this.recentEvents.splice(0, this.recentEvents.length - MAX_RECENT_DIAGNOSTIC_EVENTS);
     // A call that ended without executing must not leave its write preview (SON-5).
     if (event.type === "tool_execution_end") discardPrecheckForCall(this.agent?.state.tools ?? [], event.toolName, event.toolCallId);
-    if (event.type === "agent_start" || event.type === "agent_end") this.queuedTexts.length = 0;
+    if (event.type === "agent_start" || event.type === "agent_end") this.queuedMessages = [];
     if (event.type === "agent_start") this.capStop.reset();
     if (event.type === "turn_start") this.capStop.noteTurnStart();
     if (event.type === "message_end") {
+      this.queuedMessages = this.queuedMessages.filter(({ message }) => message !== event.message);
       this.capStop.noteMessageEnd(event.message);
       this.capStop.stripAbortError(event.message);
     }
