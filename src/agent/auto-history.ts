@@ -18,7 +18,7 @@ export interface AutoHistoryInput {
   pendingCallId: string;
   /** What the user answered on cards, by call id (`deniedReasons`). */
   denials: ReadonlyMap<string, ReadonlySet<string>>;
-  /** What the user sent into the running turn, oldest first. Some of it can be in `messages` already. */
+  /** What the user sent into the running turn and is not in `messages` yet, oldest first. */
   queued?: readonly string[];
 }
 
@@ -28,8 +28,7 @@ export interface AutoHistoryInput {
  * user asking.
  */
 export function autoHistory(input: AutoHistoryInput): AutoStep[] {
-  const results = collectToolResults([...input.messages]);
-  // A gateway can use a call id again, so only the last reply can hold the waiting call.
+  // A gateway can use a call id again: a result belongs to the reply before it, and only the last reply can hold the waiting call.
   const lastReply = input.messages.map((message) => message.role).lastIndexOf("assistant");
   const steps = input.messages.flatMap((message, index): AutoStep[] => {
     if (message.role === "user") {
@@ -37,10 +36,11 @@ export function autoHistory(input: AutoHistoryInput): AutoStep[] {
     }
     if (message.role !== "assistant") return [];
     const text = messageText(message).trim();
+    const results = resultsOf(input.messages, index);
     const calls = callsBefore(toolCalls(message), index === lastReply ? input.pendingCallId : undefined);
     return [...(text ? [{ assistant: text }] : []), ...calls.flatMap((call) => callSteps(call, results.get(call.id), input.denials.get(call.id)))];
   });
-  return [...steps, ...undelivered(input.messages, input.queued ?? []).map((text) => userStep(text, 0))];
+  return [...steps, ...(input.queued ?? []).map((text) => userStep(text, 0))];
 }
 
 function callsBefore(calls: ToolCallLite[], pendingId: string | undefined): ToolCallLite[] {
@@ -48,13 +48,10 @@ function callsBefore(calls: ToolCallLite[], pendingId: string | undefined): Tool
   return pending < 0 ? calls : calls.slice(0, pending);
 }
 
-/** The queued texts that did not land: the last user messages are the first queued ones, in order. */
-function undelivered(messages: readonly AgentMessage[], queued: readonly string[]): readonly string[] {
-  const sent = messages.filter((message) => message.role === "user" && !isSubagentReportMessage(message)).map(messageText);
-  for (let landed = Math.min(queued.length, sent.length); landed > 0; landed--) {
-    if (sent.slice(-landed).every((text, index) => text === queued[index])) return queued.slice(landed);
-  }
-  return queued;
+/** The results of one reply: they come before the next one. */
+function resultsOf(messages: readonly AgentMessage[], reply: number): Map<string, ToolResultLite> {
+  const next = messages.findIndex((message, index) => index > reply && message.role === "assistant");
+  return collectToolResults(messages.slice(reply + 1, next < 0 ? undefined : next));
 }
 
 function userStep(text: string, images: number): AutoStep {
