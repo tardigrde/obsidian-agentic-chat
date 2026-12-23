@@ -107,13 +107,27 @@ describe("/export", () => {
     expect(await ui!.app.vault.read(exportedFiles()[0]!)).toBe(sessionText);
   });
 
+  it.each([
+    ["empty", ""],
+    ["without a session header", "torn\n{bad json}\n"],
+  ])("/export json writes no file when the session file is %s and has no backup", async (_case, content) => {
+    await ask();
+    await ui!.adapter.write(service().getSessionInfo()!.path, content);
+
+    await ui!.send("/export json");
+    await settle(30);
+
+    expect(exportedFiles()).toHaveLength(0);
+    expect(ui!.root.textContent).toContain("Export failed: Session file is missing a session header.");
+  });
+
   it("does not show the result in another chat that opened during the export", async () => {
     await ask();
     let release = (_text: string): void => undefined;
     vi.spyOn(service(), "readActiveSession").mockReturnValue(new Promise((resolve) => { release = resolve; }));
     await ui!.send("/export json");
     await service().newSession();
-    release("{}\n");
+    release('{"type":"session"}\n');
     await settle(30);
 
     expect(exportedFiles()).toHaveLength(1);

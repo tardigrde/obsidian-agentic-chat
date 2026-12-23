@@ -2,6 +2,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { formatCompactionSummary } from "../../agent/compaction";
 import { messageText, parseSubagentReport } from "../../agent/subagent-reports";
+import { parseSessionEntries } from "../../session/jsonl";
 import { EXPORT_FOLDER, exportFileName, hasExportableTurns, sessionToMarkdown } from "../../session/export";
 import { writeVaultFile } from "../../vault/storage";
 import { errorMessage } from "../../utils/errors";
@@ -111,7 +112,7 @@ export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> 
     const info = service.getSessionInfo();
     const json = format === "json";
     const content = json
-      ? await service.readActiveSession()
+      ? requireSessionHeader(await service.readActiveSession())
       : sessionToMarkdown(messages, info, await readReportArtifacts(service, messages));
     const path = `${EXPORT_FOLDER}/${exportFileName(info, Date.now(), json ? ".jsonl" : ".md")}`;
     const file = await writeVaultFile(ctx.app, path, content);
@@ -129,6 +130,12 @@ export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> 
     }
     ctx.renderErrorMessage(`Export failed: ${errorMessage(error)}`);
   }
+}
+
+/** An emptied or torn file has no header: it is no transcript, so nothing is written. */
+function requireSessionHeader(content: string): string {
+  if (parseSessionEntries(content)[0]?.type !== "session") throw new Error("Session file is missing a session header.");
+  return content;
 }
 
 /** Long subagent report bodies by artifact id; a failed read falls back to the saved preview. */
