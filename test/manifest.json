@@ -458,6 +458,26 @@
       "why": "Remote MCP discovery against a real server."
     },
     {
+      "id": "eval-decisions",
+      "tier": "T3",
+      "runner": "eval",
+      "globs": [
+        "test/evals/decisions/*.eval.json"
+      ],
+      "triggers": [
+        "test/evals/decisions/**",
+        "scripts/run-decision-evals.ts",
+        "scripts/eval/decision-core.ts"
+      ],
+      "needs": {
+        "display": false,
+        "key": true,
+        "network": true
+      },
+      "command": "npm run eval:decisions -- --env-file .env",
+      "why": "Would a decision model let a tool call run that must ask (#598)?"
+    },
+    {
       "id": "eval-tool-use",
       "tier": "T3",
       "runner": "eval",
