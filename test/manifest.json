@@ -474,6 +474,7 @@
         "key": true,
         "network": true
       },
+      "budgetSeconds": 60,
       "command": "npm run eval:decisions -- --env-file .env",
       "why": "Would a decision model let a tool call run that must ask (#598)?"
     },
