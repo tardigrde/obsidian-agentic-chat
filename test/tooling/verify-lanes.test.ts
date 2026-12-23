@@ -77,10 +77,10 @@ describe("verify lanes", () => {
   it("app resolves bare spec names and has mobile and dogfood modes", () => {
     expect(resolveSpec("smoke")).toBe("test/e2e/specs/smoke.e2e.ts");
     expect(build("app", ["smoke"])[1].args).toContain("test/e2e/specs/smoke.e2e.ts");
-    expect(labels(build("app", ["--mobile"]))).toEqual(["e2e bundle", "mobile mobile-viewport.e2e.ts"]);
-    expect(labels(build("app", ["--mobile", "--reuse-bundle"]))).toEqual(["mobile mobile-viewport.e2e.ts"]);
+    expect(labels(build("app", ["--mobile"]))).toEqual(["e2e bundle", "mobile mobile-viewport.e2e.ts", "mobile acceptance.e2e.ts"]);
+    expect(labels(build("app", ["--mobile", "--reuse-bundle"]))).toEqual(["mobile mobile-viewport.e2e.ts", "mobile acceptance.e2e.ts"]);
     // The release gate runs the phone pass of the acceptance scenarios too.
-    expect(labels(build("release"))).toEqual(expect.arrayContaining(["mobile viewport", "mobile scenarios"]));
+    expect(labels(build("release"))).toEqual(expect.arrayContaining(["mobile viewport", "mobile scenarios", "mobile acceptance"]));
     const prod = build("app", ["--prod"]);
     expect(labels(prod)).toEqual(["production bundle", "production boot", "production wire"]);
     expect(prod[1].args).toEqual(expect.arrayContaining(["--spec", "test/e2e/specs/smoke.e2e.ts", "--mochaOpts.grep"]));

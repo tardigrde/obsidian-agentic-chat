@@ -26,6 +26,7 @@ const TSC7 = path.join("scripts", "tsc7.mjs");
 export const SMOKE_SPEC = "test/e2e/specs/smoke.e2e.ts";
 export const MOBILE_SPEC = "test/e2e/specs/mobile-viewport.e2e.ts";
 export const MOBILE_SCENARIOS_SPEC = "test/e2e/specs/scenarios.e2e.ts";
+export const MOBILE_ACCEPTANCE_SPEC = "test/e2e/specs/acceptance.e2e.ts";
 export const MOBILE_TWO_TAB_SPEC = "test/e2e/specs/multi-tab-approval.e2e.ts";
 const TOOL_USE_SUITE_DIR = "test/evals/tool-use";
 
@@ -270,7 +271,7 @@ export const lanes = {
       return [step("production bundle", NODE, ["scripts/build.mjs", "production"]), productionBootStep(), productionWireStep()];
     }
     if (mobile) {
-      const targets = specs.length > 0 ? specs : [MOBILE_SPEC];
+      const targets = specs.length > 0 ? specs : [MOBILE_SPEC, MOBILE_ACCEPTANCE_SPEC];
       return [...bundle, ...targets.map((spec) => mobileStep(`mobile ${path.basename(spec)}`, spec))];
     }
     return [...bundle, e2eStep("e2e", specs, { extraArgs: passthrough })];
@@ -344,6 +345,7 @@ export const lanes = {
       e2eStep("e2e", []),
       mobileStep("mobile viewport", MOBILE_SPEC),
       mobileStep("mobile scenarios", MOBILE_SCENARIOS_SPEC),
+      mobileStep("mobile acceptance", MOBILE_ACCEPTANCE_SPEC),
       mobileStep("mobile two-tab", MOBILE_TWO_TAB_SPEC),
       scriptedDogfoodStep(),
     ];
