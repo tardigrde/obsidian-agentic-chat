@@ -98,50 +98,59 @@ async function mustFitPhone(): Promise<void> {
   for (const selector of [".agentic-chat-session-search", ".agentic-chat-session-row .agentic-chat-session-main", ".agentic-chat-session-row .agentic-chat-session-delete"]) await expectUserSees(selector);
 }
 
-function history(id: string, claims: string[], phone: boolean): Scenario {
-  return {
-    id,
-    claims,
-    ...(phone ? { phone: "only" as const } : {}),
-    turns: [text("Herons eat fish."), text("Otters eat crabs.")],
-    act: async () => {
-      await ask("Tell me about herons", "Herons eat fish.");
-      await submitComposer("/new");
-      await ask("Tell me about otters", "Otters eat crabs.");
-      await openHistory();
-      if (phone) await mustFitPhone();
-      await searchHistory("herons");
-      // Rename in the list.
-      await $(".agentic-chat-session-row .agentic-chat-session-rename").click();
-      await $(".agentic-chat-session-rename-input").setValue("Wetland notes");
-      await browser.keys("Enter");
-      await browser.waitUntil(async () => (await historyRows())[0]?.includes("Wetland notes") === true, { timeout: 5_000, timeoutMsg: "the renamed conversation does not show its new name" });
-      await searchHistory("Wetland");
-      // Delete asks first. Cancel keeps it, and loading it shows its messages.
-      await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
-      const cancel = $("//div[contains(@class,'modal-container')]//button[normalize-space()='Cancel']");
-      await cancel.waitForDisplayed({ timeout: 5_000, timeoutMsg: "the delete did not ask first" });
-      if (phone) await cancel.waitForStable({ timeout: 5_000 });
-      await cancel.click();
-      await cancel.waitForExist({ timeout: 5_000, reverse: true });
-      must((await historyRows()).length === 1, "Cancel deleted the conversation");
-      await $(".agentic-chat-session-row .agentic-chat-session-main").click();
-      await waitForTranscript("Herons eat fish.");
-      // Now confirm the delete of the other one.
-      await openHistory();
-      await searchHistory("otters");
-      await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
-      await confirmSessionDelete();
-      await browser.waitUntil(async () => (await historyRows()).length === 0, { timeout: 5_000, timeoutMsg: "the deleted conversation is still listed" });
-      await browser.keys("Escape");
-      await $(".agentic-chat-session-list").waitForExist({ timeout: 5_000, reverse: true });
-    },
-    expect: { sees: ["Herons eat fish."], session: { roles: ["user", "assistant"], contains: ["Wetland notes"] }, wire: { requests: 2 } },
-  };
+const HISTORY_TURNS = [text("Herons eat fish."), text("Otters eat crabs.")];
+const HISTORY_EXPECT: Scenario["expect"] = { sees: ["Herons eat fish."], session: { roles: ["user", "assistant"], contains: ["Wetland notes"] }, wire: { requests: 2 } };
+
+/** Search, rename, load, and delete in the history dialog. */
+async function useHistory(phone: boolean): Promise<void> {
+  await ask("Tell me about herons", "Herons eat fish.");
+  await submitComposer("/new");
+  await ask("Tell me about otters", "Otters eat crabs.");
+  await openHistory();
+  if (phone) await mustFitPhone();
+  await searchHistory("herons");
+  // Rename in the list.
+  await $(".agentic-chat-session-row .agentic-chat-session-rename").click();
+  await $(".agentic-chat-session-rename-input").setValue("Wetland notes");
+  await browser.keys("Enter");
+  await browser.waitUntil(async () => (await historyRows())[0]?.includes("Wetland notes") === true, { timeout: 5_000, timeoutMsg: "the renamed conversation does not show its new name" });
+  await searchHistory("Wetland");
+  // Delete asks first. Cancel keeps it, and loading it shows its messages.
+  await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
+  const cancel = $("//div[contains(@class,'modal-container')]//button[normalize-space()='Cancel']");
+  await cancel.waitForDisplayed({ timeout: 5_000, timeoutMsg: "the delete did not ask first" });
+  if (phone) await cancel.waitForStable({ timeout: 5_000 });
+  await cancel.click();
+  await cancel.waitForExist({ timeout: 5_000, reverse: true });
+  must((await historyRows()).length === 1, "Cancel deleted the conversation");
+  await $(".agentic-chat-session-row .agentic-chat-session-main").click();
+  await waitForTranscript("Herons eat fish.");
+  // Now confirm the delete of the other one.
+  await openHistory();
+  await searchHistory("otters");
+  await $(".agentic-chat-session-row .agentic-chat-session-delete").click();
+  await confirmSessionDelete();
+  await browser.waitUntil(async () => (await historyRows()).length === 0, { timeout: 5_000, timeoutMsg: "the deleted conversation is still listed" });
+  await browser.keys("Escape");
+  await $(".agentic-chat-session-list").waitForExist({ timeout: 5_000, reverse: true });
 }
 
-export const historyDialog = history("SESS-history", ["SESS-5", "SESS-6"], false);
-export const historyOnPhone = history("SESS-history-phone", ["SESS-8"], true);
+export const historyDialog: Scenario = {
+  id: "SESS-history",
+  claims: ["SESS-5", "SESS-6"],
+  turns: HISTORY_TURNS,
+  act: async () => await useHistory(false),
+  expect: HISTORY_EXPECT,
+};
+
+export const historyOnPhone: Scenario = {
+  id: "SESS-history-phone",
+  claims: ["SESS-8"],
+  phone: "only",
+  turns: HISTORY_TURNS,
+  act: async () => await useHistory(true),
+  expect: HISTORY_EXPECT,
+};
 
 export const historyOpensTabs: Scenario = {
   id: "SESS-history-opens-tabs",
