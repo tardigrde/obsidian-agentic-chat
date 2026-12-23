@@ -5,6 +5,16 @@ import type { LoadSessionOptions, SessionInfo } from "../session/session-manager
 import type { ActivateSessionOptions, ActiveSessionSnapshot } from "./conversation";
 import { AgentSessionSwapQueue, type AgentSessionSwapState } from "./session-swap-queue";
 import { errorMessage } from "../utils/errors";
+import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
+
+/** A deleted session leaves saved tool output behind. A failed cleanup must not fail the delete. */
+export async function cleanupArtifactsAfterDelete(store: ToolArtifactStoreLike | undefined): Promise<void> {
+  try {
+    await store?.cleanupArtifacts?.();
+  } catch (error) {
+    console.warn(`Agentic Chat: artifact cleanup after session deletion failed: ${errorMessage(error)}`);
+  }
+}
 
 export interface AgentSessionActionsRuntime {
   readonly activePath: string | null;

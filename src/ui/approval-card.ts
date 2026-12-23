@@ -8,7 +8,7 @@ import { inspectDeleteScope, type DeleteScope } from "../vault/delete-guard";
 import { compactDiffLines, diffLines, diffPrefix, diffStat, diffTooLarge, sectionAbove, type CompactDiffWindow, type DiffLine } from "../vault/diff";
 import { disallowedToolPath, normalizeVaultPath } from "../vault/path";
 import { findVaultEntry } from "../vault/path-lookup";
-import { grantedToolNames, previewArgs, renderScriptApproval } from "./approval-card-parts";
+import { grantedToolNames, previewArgs, renderAutoNote, renderScriptApproval } from "./approval-card-parts";
 import { acHook } from "./test-hooks";
 import { isVaultFolder } from "./vault-open";
 
@@ -127,6 +127,7 @@ export class ApprovalCard {
     if (this.request.script) this.descEl = renderScriptApproval(this.bodyEl, this.request.script);
     else {
       this.descEl = this.bodyEl.createDiv({ cls: "agentic-chat-approval-desc", text: toolApprovalDescription(this.request.toolName) });
+      if (this.request.autoCause) renderAutoNote(this.bodyEl, this.request.autoCause);
       const preview = this.bodyEl.createDiv({ cls: "agentic-chat-approval-preview" });
       preview.createEl("pre", { cls: "agentic-chat-approval-args", text: previewArgs(this.request.args) });
       const blocked = disallowedToolPath(this.request.toolName, this.request.args);

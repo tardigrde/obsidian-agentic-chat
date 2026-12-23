@@ -2662,7 +2662,7 @@ body.is-mobile,
   color: var(--ac-status-error);
 }
 
-/* Safe / YOLO: a shield and a label. Orange while YOLO. */
+/* Safe / Auto / YOLO: an icon and a label. Orange while YOLO. */
 .agentic-chat-mode-toggle {
   display: inline-flex;
   align-items: center;
@@ -2686,6 +2686,11 @@ body.is-mobile,
 .agentic-chat-mode-toggle.is-active,
 .agentic-chat-mode-toggle.is-active:hover {
   color: var(--ac-status-needs-you);
+}
+
+.agentic-chat-mode-toggle.is-auto,
+.agentic-chat-mode-toggle.is-auto:hover {
+  color: var(--ac-accent);
 }
 
 .agentic-chat-mode-toggle.is-disabled {

@@ -11,6 +11,7 @@ import {
   reportedRunKeysOnBranch,
   type PendingReportRecord,
 } from "./pending-reports";
+import { emptyUsage } from "../agent/usage";
 import { normalizeFolderPath } from "../vault/path";
 import {
   assertSessionVersion,
@@ -242,13 +243,18 @@ export function subagentUsageEntriesOnBranch(
   return records;
 }
 
-/** Billed summary calls kept after discarded compaction passes on the active branch. */
-export function compactionUsageEntriesOnBranch(
+/** Billed side calls on the active branch: summaries of discarded compaction passes, and the checks of Auto mode. */
+export function sideUsageOnBranch(
   entries: SessionEntry[],
   leafId: string | null,
 ): CompactionUsageSessionEntry["usage"][] {
   const usages: CompactionUsageSessionEntry["usage"][] = [];
   for (const entry of getSessionPath(entries, leafId)) {
+    if (entry.type === "action_audit" && entry.event.category === "approval" && typeof entry.event.auto?.costUsd === "number") {
+      const usage = emptyUsage();
+      usage.cost.total = entry.event.auto.costUsd;
+      usages.push(usage);
+    }
     if (entry.type !== "compaction_usage") continue;
     if (!entry.usage || typeof entry.usage !== "object") continue;
     usages.push(entry.usage);

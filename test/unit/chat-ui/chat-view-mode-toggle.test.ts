@@ -7,6 +7,7 @@ function harness(mode: "safe" | "yolo", options: { tabInFlight?: boolean } = {})
     modeToggleEl,
     plugin: {
       mode,
+      settings: { experiments: {} },
       isAnyViewStreaming: () => false,
       isAnyViewInFlight: () => false,
     },

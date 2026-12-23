@@ -27,7 +27,7 @@ describe("M19 empty successful stream", () => {
       });
       return inner;
     };
-    const runtime = new AgentStreamRuntime({ getSettings: () => ({ ...DEFAULT_SETTINGS }), streamSimpleFn });
+    const runtime = new AgentStreamRuntime({ getSettings: () => ({ ...DEFAULT_SETTINGS, openrouterApiKey: "k" }), streamSimpleFn });
     const model = buildModel({
       provider: "openrouter", modelId: "openai/gpt-4o-mini",
       privacy: { denyDataCollection: true, requireZDR: true, allowFallbacks: false },
@@ -36,6 +36,7 @@ describe("M19 empty successful stream", () => {
     });
     const outer = await runtime.buildStreamFn()(model, normalizeContext({ messages: [{ role: "user", content: "hi", timestamp: 1 }] }), { apiKey: "k" });
     const result = await outer.result();
-    expect(result.errorMessage).toBeTruthy();
+    // The exact text: a request that is refused before it is sent also has an error.
+    expect(result.errorMessage).toBe("The model returned an empty response.");
   });
 });

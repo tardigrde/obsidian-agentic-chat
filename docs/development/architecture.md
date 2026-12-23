@@ -228,8 +228,8 @@ secret storage under ids that derive from the profile id.
 Change listeners: `settingsStore.onChange` runs only after a successful save.
 Mode is runtime-only: `main.ts` holds `runtimeMode` and never persists it, so
 every start is Safe. `mode` is a retired settings key. `setMode` checks that no
-view has a turn preparing or running, calls `syncModeToViews`, then runs the
-`onModeChange` listeners.
+view has a turn preparing or running, tells every view, then runs the
+`onModeChange` listeners (`src/runtime-mode.ts`).
 
 Secret slots: `SETTINGS_SECRET_SLOTS` names every top-level slot, and
 `MCP_SECRET_SLOTS` names the four MCP slots once, for both user servers and
@@ -252,7 +252,9 @@ Invariants:
 - One save path. Every persisted read, write, strip, and migration uses the slot
   tables, so `data.json` and the secret keys keep their shape.
 - A plaintext secret key is omitted from `data.json`, never written as `""`.
-- A failed save does not notify listeners and does not broadcast the mode.
+- A failed save does not notify listeners and does not broadcast the mode. One
+  exception: turning the Auto experiment off ends Auto before the save, because a
+  failed save does not put the setting back.
 - `plugin.settings` and the owner hold the same object; a load swaps both.
 - `mcp.json` owns plugin server shape; settings own client state. A refresh
   writes the changed state back through the owner.

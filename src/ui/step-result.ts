@@ -35,6 +35,7 @@ export function syncStepResult(step: { status: string; declined?: boolean; resul
 export const APPROVAL_RECORD_TEXT: Record<ApprovalRecord, string> = {
   allowed: "Allowed by you",
   always: "Allowed by you (this chat)",
+  auto: "Allowed by Auto",
   denied: "Denied by you",
   stopped: "Stopped by you",
   interrupted: "Interrupted (reload)",

@@ -2,7 +2,7 @@
 // A line starting with "# " is a comment.
 
 import type { IgnoreMatcher } from "./ignore";
-import { pluginsFolderHit } from "./path";
+import { normalizedPathArgs, pluginsFolderHit } from "./path";
 import { createFileSystemDenyMatcher, createProtectedPathMatcher } from "./file-system-sandbox";
 
 export interface PropertyRule {
@@ -150,4 +150,24 @@ export function noteMetadataFromCache(cache: {
     for (const entry of list) if (typeof entry === "string" && entry.trim()) tags.push(entry.trim());
   }
   return { tags, frontmatter };
+}
+
+/** Tools whose `path` / `newPath` arguments name a vault entry. */
+const VAULT_PATH_TOOLS: ReadonlySet<string> = new Set([
+  "read",
+  "write",
+  "edit",
+  "rename",
+  "delete",
+  "set_properties",
+  "vault_inspect",
+  "import_document",
+  "download_file",
+]);
+
+/** The message that blocks a tool call on a private path, or null. */
+export function privateCallMessage(toolName: string, args: unknown, matcher: PrivateMatcher | undefined): string | null {
+  if (!matcher || !VAULT_PATH_TOOLS.has(toolName)) return null;
+  const path = normalizedPathArgs(args).find((candidate) => matcher(candidate));
+  return path === undefined ? null : privatePathMessage(path, matcher);
 }

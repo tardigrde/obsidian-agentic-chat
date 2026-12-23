@@ -45,7 +45,9 @@ import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from 
 import { migrateLegacyPlaintextSecrets, withUnmigratedSecrets } from "./secrets/legacy-plaintext";
 import { retainedBackupNotice } from "./plugins/import-sweep";
 import { PluginService } from "./plugins/service";
-import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransition } from "./agent/modes";
+import { isExperimentOn } from "./experiments-availability";
+import type { AgentMode } from "./agent/modes";
+import { RuntimeMode } from "./runtime-mode";
 import { SettingsStore } from "./settings-store";
 import { showErrorNotice, showNotice } from "./ui/notifications";
 
@@ -66,8 +68,11 @@ export default class AgenticChatPlugin extends Plugin {
   /** The same object the settings store owns; both change only through the store. */
   settings: AgenticChatSettings = DEFAULT_SETTINGS;
   /** Session posture shared by every chat view. Runtime only: never saved. */
-  private runtimeMode: AgentMode = DEFAULT_MODE;
-  private readonly modeListeners = new Set<(mode: AgentMode) => void>();
+  private readonly runtimeMode = new RuntimeMode({
+    isBusy: () => this.isAnyViewInFlight(),
+    isAutoOn: () => isExperimentOn(this.settings, "auto-mode"),
+    views: () => this.chatViews(),
+  });
   /** False when data.json belongs to a newer build; saves must not overwrite it. */
   private settingsWritable = true;
   private secretStore!: ObsidianSecretStore;
@@ -394,6 +399,7 @@ export default class AgenticChatPlugin extends Plugin {
       hydrateSettingsSecrets(next, withUnmigratedSecrets(this.secretStore, unmigrated));
       // The open tab holds rows built on the old object; an edit there would not be saved (RW-14).
       this.settingTab?.update();
+      this.runtimeMode.settingsChanged();
     } catch (error: unknown) {
       console.warn("Agentic chat: could not reload externally changed settings", error);
     }
@@ -420,6 +426,8 @@ export default class AgenticChatPlugin extends Plugin {
   }
 
   private async persistSettings(settings: AgenticChatSettings): Promise<void> {
+    // Before the save: a failed save does not put the setting back, so Auto must not go on without its experiment.
+    this.runtimeMode.settingsChanged();
     if (!this.settingsWritable) {
       throw new Error("Settings were written by a newer version of Agentic Chat; update the plugin to change them.");
     }
@@ -428,52 +436,26 @@ export default class AgenticChatPlugin extends Plugin {
 
   /** The shared runtime mode, read by every chat view and every agent service. */
   get mode(): AgentMode {
-    return this.runtimeMode;
+    return this.runtimeMode.current;
   }
 
-  /**
-   * One runtime posture for every view. Safe at each start; a settings save or
-   * an unrelated settings change never writes it. Callers validate streaming
-   * before asking; the returned false means no change landed.
-   */
+  /** One runtime posture for every view. False means no change landed. */
   setMode(target: AgentMode): boolean {
-    const blocked = validateModeTransition(this.isAnyViewInFlight());
-    if (blocked || this.runtimeMode === target) return false;
-    const transition = resolveModeTransition(this.runtimeMode, target);
-    if (!transition) return false;
-    this.runtimeMode = transition.nextMode;
-    this.syncModeToViews();
-    for (const listener of [...this.modeListeners]) {
-      try {
-        listener(this.runtimeMode);
-      } catch (error: unknown) {
-        console.warn("Agentic chat: mode change listener failed", error);
-      }
-    }
-    return true;
+    return this.runtimeMode.set(target);
   }
 
-  /** Subscribe to runtime Safe ↔ YOLO changes. Returns an unsubscribe function. */
+  /** Subscribe to runtime mode changes. Returns an unsubscribe function. */
   onModeChange(listener: (mode: AgentMode) => void): () => void {
-    this.modeListeners.add(listener);
-    return () => {
-      this.modeListeners.delete(listener);
-    };
+    return this.runtimeMode.onChange(listener);
   }
 
-  /** Push the shared runtime mode into chrome on every chat leaf. */
-  private syncModeToViews(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_AGENT_CHAT)) {
-      if (leaf.view instanceof ChatView) leaf.view.refreshModeFromSettings();
-    }
+  private chatViews(): ChatView[] {
+    return this.app.workspace.getLeavesOfType(VIEW_TYPE_AGENT_CHAT).flatMap((leaf) => (leaf.view instanceof ChatView ? [leaf.view] : []));
   }
 
   /** Whether any chat view has a turn preparing or running — the mode transition gate. */
   isAnyViewInFlight(): boolean {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_AGENT_CHAT)) {
-      if (leaf.view instanceof ChatView && leaf.view.isTurnInFlight()) return true;
-    }
-    return false;
+    return this.chatViews().some((view) => view.isTurnInFlight());
   }
 }
 

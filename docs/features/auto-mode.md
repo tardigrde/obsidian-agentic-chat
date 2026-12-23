@@ -1,0 +1,77 @@
+# Auto mode (experimental)
+
+Auto is a third mode between Safe and YOLO. Before the agent shows an approval
+card, a small model checks if you asked for the change. If it is sure, the
+change runs with no card. If it is not sure, you get the card, as in Safe.
+
+Auto is an [experiment](../adr/0018-experimental-features-are-outside-the-contract.md):
+it can change or go away in any release.
+
+## Turn it on
+
+1. Open **Settings → Agentic Chat → Agent → Experimental**.
+2. Turn on **Auto mode**.
+3. In a chat on an OpenRouter model, click the mode control in the composer and
+   pick **Auto**. The first time, the plugin tells you what it sends.
+
+The chat returns to Safe when Obsidian restarts, as with YOLO.
+
+## Your settings win
+
+| Your setting | Safe | Auto | YOLO |
+|---|---|---|---|
+| Tool or MCP server set to **Allow** | runs | runs | runs |
+| Tool or MCP server set to **Deny** | blocked | blocked | blocked |
+| Tool set to **Ask** | card | card | card |
+| MCP server on **Ask**, or a changing tool with no setting | card | **checked** | runs |
+| Recursive folder delete, unless `delete` is set to Allow | card | card | card |
+| **Allow in this chat** given | runs | runs | runs |
+
+To always get a card for a tool, set that tool to **Ask**. Auto never blocks a
+call. A subagent or a script cannot show a card, so Auto does not check their
+calls: they behave as in Safe.
+
+## What you see
+
+- A step that Auto let through says **Allowed by Auto**.
+- A card in Auto says why it is there, for example "Auto is not sure that you
+  asked for all of this."
+- The cost of the checks is in the chat's cost. One check costs about $0.00002.
+  At the chat's spend cap, Auto stops checking and you get the card.
+- If the check does not answer in 2 seconds, or fails, you get the normal card.
+  After three failures in a row, one notice tells you.
+- If you deny a change and the agent tries exactly the same one again, you get
+  the card again, with no check, until you write a new message.
+
+## What it sends
+
+Each check goes to `typesafe/jev-1.16` on OpenRouter with your own key, and only to
+endpoints with zero data retention.
+
+| Sent | Not sent |
+|---|---|
+| Your messages in this chat, and the replies you answered | The text of notes you attach: the file name only |
+| The change that waits, with its full text | The text of notes the agent read |
+| Recent steps: tool names, file names, and arguments | Results of MCP tools |
+| Text from web pages and web searches | The text of earlier changes, and the lines a vault search found |
+
+E-mail addresses are replaced by `<email 1>`, `<email 2>` before they are sent.
+Private text can still go out in the waiting change, in what you type or paste, and
+in a reply that quotes a note.
+
+Messages longer than 64,000 characters in total, or one change longer than that,
+are not checked. You get the card, and it says why.
+
+## Limits
+
+**Auto can be wrong.** In our tests it let no wrong call run, but the tests are
+170 made-up calls, not your vault. A page or a note can also try to fool it.
+If you answer "yes" to a reply, Auto takes that as your yes to all of it.
+`/undo` takes back most vault changes. It cannot take back an MCP call or a
+download, so Auto must be more sure before it lets one run.
+
+Do not use Auto for work where one wrong change is serious. Use Safe, or set that
+tool to **Ask**.
+
+How it was tested: [Decision evals](../development/evals.md#decision-evals). Why
+it works this way: [ADR 0020](../adr/0020-auto-mode-asks-a-decision-model.md).

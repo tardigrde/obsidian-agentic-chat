@@ -54,11 +54,12 @@ export const PRE_GATE_CAUSES: ReadonlySet<BlockCause> = new Set(["stopped", "bad
 /**
  * `labeled`: the audit record names the tool's label. `audit: "none"` writes
  * no record: the call is the model's mistake (a bad path, an impossible call)
- * or it starts nothing (subagent status and stop).
+ * or it starts nothing (subagent status and stop). `auto`: in Auto mode, a
+ * check may let the call run without the card (ADR 0020).
  */
 export type Decision =
   | { kind: "allow"; audit: "auto-approved" | "none"; reason?: string; labeled: boolean }
-  | { kind: "ask"; declined: string }
+  | { kind: "ask"; declined: string; auto?: true }
   | { kind: "block"; reason: string; audit: "denied" | "none"; labeled: boolean; terminate?: true; cause: BlockCause };
 
 export const CHAT_GRANT_REASON = "Allowed in this chat.";
@@ -162,7 +163,13 @@ function decideToolCall(call: CallFacts, state: DecisionState): Decision {
   }
   const cannotAsk = cannotAskReason(call.toolCallId, call.toolName);
   if (cannotAsk) return block(cannotAsk, "cannot-ask", "denied", { labeled: true });
-  return { kind: "ask", declined: isMcpToolName(call.toolName) ? DECLINED_MCP_REASON : DECLINED_REASON };
+  const declined = isMcpToolName(call.toolName) ? DECLINED_MCP_REASON : DECLINED_REASON;
+  return autoMayCheck(call, state) ? { kind: "ask", declined, auto: true } : { kind: "ask", declined };
+}
+
+/** Auto checks a call only when Safe asks and YOLO allows: a tool set to Ask and a recursive delete keep their card. */
+function autoMayCheck(call: CallFacts, state: DecisionState): boolean {
+  return state.mode === "auto" && resolveNamedToolPolicy(call.toolName, "yolo", state.settings, { args: call.args, ...call.policyFacts }).policy === "allow";
 }
 
 export type DeclaredToolDecision = { kind: "allow"; by: "settings" | "chat" } | { kind: "ask" } | { kind: "deny"; reason: string };

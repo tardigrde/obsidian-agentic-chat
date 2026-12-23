@@ -121,5 +121,77 @@
     "path": "src/agent/decide.ts",
     "old": "  const action = toolName === SUBAGENT_TOOL_NAME ? (args as { action?: unknown } | null)?.action : undefined;\n  if (isMcpToolName(toolName) || action === \"status\" || action === \"stop\") return false;",
     "new": "  if (toolName === SUBAGENT_TOOL_NAME || isMcpToolName(toolName)) return false;"
+  },
+  {
+    "id": "AUTO-checks-tool-set-to-ask",
+    "claim": "APPR-18",
+    "bug": "In Auto mode, a tool the user set to Ask is checked, so it can run without its card.",
+    "path": "src/agent/decide.ts",
+    "old": "  return state.mode === \"auto\" && resolveNamedToolPolicy(",
+    "new": "  return state.mode === \"auto\" || resolveNamedToolPolicy("
+  },
+  {
+    "id": "AUTO-ignores-a-row-changed-during-the-check",
+    "claim": "APPR-18",
+    "bug": "In Auto mode, a tool the user sets to Ask or Deny while the check runs still runs with no card.",
+    "path": "src/agent/tool-call-controller.ts",
+    "old": "      if (now.kind !== \"ask\" || !now.auto) return",
+    "new": "      if (false) return"
+  },
+  {
+    "id": "AUTO-deny-reason-lifts-the-denial",
+    "claim": "NONE",
+    "bug": "In Auto mode, a denied call that the agent repeats is checked again when the user typed a reason, so it can run.",
+    "path": "src/agent/auto-mode.ts",
+    "old": "hasWords(step) && !(\"denyReason\" in step)",
+    "new": "hasWords(step)"
+  },
+  {
+    "id": "AUTO-error-runs-the-call",
+    "claim": "APPR-17",
+    "bug": "In Auto mode, a check that failed lets the call run without a card.",
+    "path": "src/agent/auto-judge.ts",
+    "old": "    return { allowed: false, cause: \"failed\" };\n  };",
+    "new": "    return { allowed: true };\n  };"
+  },
+  {
+    "id": "AUTO-attached-text-counts-as-the-user",
+    "claim": "APPR-19",
+    "bug": "In Auto mode, the text of an attached note is sent as the user's words, so a note can ask for a change.",
+    "path": "src/agent/auto-history.ts",
+    "old": "    user: withoutSkillText(stripContextPreamble(text)),",
+    "new": "    user: withoutSkillText(text),"
+  },
+  {
+    "id": "AUTO-no-zero-retention",
+    "claim": "NONE",
+    "bug": "In Auto mode, the check does not ask for zero data retention.",
+    "path": "src/agent/auto-request.ts",
+    "old": "provider: { zdr: true } }),",
+    "new": "}),"
+  },
+  {
+    "id": "AUTO-no-undo-low-bar",
+    "claim": "NONE",
+    "bug": "In Auto mode, an MCP call or a download, which /undo cannot take back, runs at the same score as a note change.",
+    "path": "src/agent/auto-mode.ts",
+    "old": "const NO_UNDO_THRESHOLD = 0.95;",
+    "new": "const NO_UNDO_THRESHOLD = 0.9;"
+  },
+  {
+    "id": "AUTO-experiment-off-keeps-auto",
+    "claim": "NONE",
+    "bug": "Turning the Auto experiment off leaves a running chat in Auto.",
+    "path": "src/runtime-mode.ts",
+    "old": "    if (this.mode === \"auto\" && !this.host.isAutoOn()) this.apply(DEFAULT_MODE);\n    else this.eachView",
+    "new": "    this.eachView"
+  },
+  {
+    "id": "AUTO-save-clears-chat-grants",
+    "claim": "APPR-7",
+    "bug": "Every settings save in Safe mode ends 'Allow in this chat', and the spend ledger saves after each turn.",
+    "path": "src/runtime-mode.ts",
+    "old": "this.eachView((view) => view.syncControls());",
+    "new": "this.eachView((view) => view.refreshModeFromSettings());"
   }
 ]

@@ -15,16 +15,19 @@ async function loadedPlugin(
 ): Promise<{
   plugin: AgenticChatPlugin;
   refresh: ReturnType<typeof vi.fn>;
+  repaint: ReturnType<typeof vi.fn>;
   saved: Record<string, unknown>[];
   streaming: { value: boolean };
   preparing: { value: boolean };
 }> {
   const app = new FakeApp();
   const refresh = vi.fn();
+  const repaint = vi.fn();
   const streaming = { value: false };
   const preparing = { value: false };
   const view = Object.assign(Object.create(ChatView.prototype), {
     refreshModeFromSettings: refresh,
+    syncControls: repaint,
     isStreaming: () => streaming.value,
     isTurnInFlight: () => streaming.value || preparing.value,
   });
@@ -54,7 +57,8 @@ async function loadedPlugin(
   target.pluginService = service;
   await plugin.onload();
   refresh.mockClear();
-  return { plugin, refresh, saved, streaming, preparing };
+  repaint.mockClear();
+  return { plugin, refresh, repaint, saved, streaming, preparing };
 }
 
 describe("newer settings format", () => {
@@ -145,5 +149,76 @@ describe("runtime mode", () => {
     plugin.setMode("yolo");
 
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("turning the Auto experiment off ends Auto, also during a turn, and tells every chat", async () => {
+    const { plugin, refresh, streaming } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    const listener = vi.fn();
+    plugin.onModeChange(listener);
+    expect(plugin.setMode("auto")).toBe(true);
+    streaming.value = true;
+
+    plugin.settings.experiments["auto-mode"] = false;
+    await plugin.saveSettings();
+
+    expect(plugin.mode).toBe("safe");
+    expect(listener).toHaveBeenLastCalledWith("safe");
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("turning the experiment off ends Auto even when the save fails: the setting is off from then on", async () => {
+    const { plugin } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    plugin.setMode("auto");
+    (plugin as unknown as { saveData: () => Promise<void> }).saveData = async () => {
+      throw new Error("disk full");
+    };
+    const saving = plugin.settingsStore.update((settings) => void (settings.experiments["auto-mode"] = false));
+    await expect(saving).rejects.toThrow("disk full");
+    expect([plugin.settings.experiments["auto-mode"], plugin.mode]).toEqual([false, "safe"]);
+  });
+
+  it("refuses Auto while its experiment is off", async () => {
+    const { plugin, refresh } = await loadedPlugin();
+    expect(plugin.setMode("auto")).toBe(false);
+    expect(plugin.mode).toBe("safe");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("a settings save repaints the control and keeps 'Allow in this chat'", async () => {
+    // refreshModeFromSettings also clears the chat grants in Safe, so a save must not call it.
+    const { plugin, refresh, repaint } = await loadedPlugin();
+    await plugin.saveSettings();
+    expect(repaint).toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("a chat view that fails to refresh does not lose a settings save or a mode change, and the next view still follows", async () => {
+    const { plugin, refresh, repaint, saved } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const view of [refresh, repaint]) {
+      view.mockImplementation(() => {
+        throw new Error("view is gone");
+      });
+    }
+    const next = { refreshModeFromSettings: vi.fn(), syncControls: vi.fn() };
+    const workspace = plugin.app.workspace as unknown as { getLeavesOfType: () => { view: unknown }[] };
+    const [broken] = workspace.getLeavesOfType();
+    workspace.getLeavesOfType = () => [broken, { view: Object.assign(Object.create(ChatView.prototype), next, { isTurnInFlight: () => false }) }];
+    const before = saved.length;
+
+    expect(plugin.setMode("auto")).toBe(true);
+    await plugin.saveSettings();
+
+    expect(plugin.mode).toBe("auto");
+    expect(saved).toHaveLength(before + 1);
+    expect([next.refreshModeFromSettings.mock.calls.length, next.syncControls.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("a settings save keeps Auto while its experiment is on, and never writes the mode", async () => {
+    const { plugin, saved } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    plugin.setMode("auto");
+    await plugin.saveSettings();
+    expect(plugin.mode).toBe("auto");
+    expect(saved.every((data) => !("mode" in data))).toBe(true);
   });
 });
