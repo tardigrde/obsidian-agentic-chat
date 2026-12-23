@@ -169,5 +169,13 @@
     "path": "src/runtime-mode.ts",
     "old": "    if (this.mode === \"auto\" && !autoAvailable) this.apply(DEFAULT_MODE);\n    else this.guard",
     "new": "    this.guard"
+  },
+  {
+    "id": "AUTO-save-clears-chat-grants",
+    "claim": "APPR-7",
+    "bug": "Every settings save in Safe mode ends 'Allow in this chat', and the spend ledger saves after each turn.",
+    "path": "src/runtime-mode.ts",
+    "old": "this.guard(() => this.host.repaintControls());",
+    "new": "this.guard(() => this.host.refreshViews());"
   }
 ]

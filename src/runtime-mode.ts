@@ -3,8 +3,10 @@ import { type AgentMode, DEFAULT_MODE, resolveModeTransition, validateModeTransi
 export interface RuntimeModeHost {
   /** Whether any chat view has a turn preparing or running. */
   isBusy(): boolean;
-  /** Show the mode on every open chat view. */
+  /** The mode changed: every open chat view follows it. A change to Safe ends the chat grants. */
   refreshViews(): void;
+  /** Paint the mode control again; the mode is the same. */
+  repaintControls(): void;
 }
 
 /**
@@ -34,7 +36,7 @@ export class RuntimeMode {
   /** The mode control follows the Auto experiment, and Auto ends with it, also during a turn. */
   settingsChanged(autoAvailable: boolean): void {
     if (this.mode === "auto" && !autoAvailable) this.apply(DEFAULT_MODE);
-    else this.guard(() => this.host.refreshViews());
+    else this.guard(() => this.host.repaintControls());
   }
 
   /** Returns an unsubscribe function. */

@@ -782,7 +782,7 @@ export class ChatView extends ItemView {
     return this.chatTabs.isAnyTabInFlight();
   }
 
-  /** S4: called by the plugin after any persisted mode change (e.g. settings tab) so every leaf reflects the single source atomically. */
+  /** S4: called by the plugin after a mode change so every leaf reflects the single source atomically. */
   refreshModeFromSettings(): void {
     // "Allow in this chat" lasts until the switch to Safe, with or without a call in between (A5).
     if (this.plugin.mode === "safe") for (const tab of this.tabs) tab.service.clearChatGrants();
@@ -794,7 +794,7 @@ export class ChatView extends ItemView {
    * toggle, and disable it while a turn is starting or running so the posture
    * can't drift from the prompt/policy the in-flight turn started under.
    */
-  private syncControls(): void {
+  syncControls(): void {
     if (!this.modeToggleEl) return;
     const busy = this.plugin.isAnyViewInFlight() || this.chatTabs.isAnyTabInFlight();
     syncModeControl({ toggle: this.modeToggleEl, icon: this.modeIconEl, label: this.modeLabelEl }, this.plugin, busy);

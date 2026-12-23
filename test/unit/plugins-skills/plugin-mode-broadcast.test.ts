@@ -15,16 +15,19 @@ async function loadedPlugin(
 ): Promise<{
   plugin: AgenticChatPlugin;
   refresh: ReturnType<typeof vi.fn>;
+  repaint: ReturnType<typeof vi.fn>;
   saved: Record<string, unknown>[];
   streaming: { value: boolean };
   preparing: { value: boolean };
 }> {
   const app = new FakeApp();
   const refresh = vi.fn();
+  const repaint = vi.fn();
   const streaming = { value: false };
   const preparing = { value: false };
   const view = Object.assign(Object.create(ChatView.prototype), {
     refreshModeFromSettings: refresh,
+    syncControls: repaint,
     isStreaming: () => streaming.value,
     isTurnInFlight: () => streaming.value || preparing.value,
   });
@@ -54,7 +57,8 @@ async function loadedPlugin(
   target.pluginService = service;
   await plugin.onload();
   refresh.mockClear();
-  return { plugin, refresh, saved, streaming, preparing };
+  repaint.mockClear();
+  return { plugin, refresh, repaint, saved, streaming, preparing };
 }
 
 describe("newer settings format", () => {
@@ -162,12 +166,22 @@ describe("runtime mode", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("a settings save repaints the control and keeps 'Allow in this chat'", async () => {
+    // refreshModeFromSettings also clears the chat grants in Safe, so a save must not call it.
+    const { plugin, refresh, repaint } = await loadedPlugin();
+    await plugin.saveSettings();
+    expect(repaint).toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("a chat view that fails to refresh does not lose a settings save or a mode change", async () => {
-    const { plugin, refresh, saved } = await loadedPlugin({ experiments: { "auto-mode": true } });
+    const { plugin, refresh, repaint, saved } = await loadedPlugin({ experiments: { "auto-mode": true } });
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    refresh.mockImplementation(() => {
-      throw new Error("view is gone");
-    });
+    for (const view of [refresh, repaint]) {
+      view.mockImplementation(() => {
+        throw new Error("view is gone");
+      });
+    }
     const before = saved.length;
 
     expect(plugin.setMode("auto")).toBe(true);

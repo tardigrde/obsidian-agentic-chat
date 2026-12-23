@@ -73,6 +73,9 @@ export default class AgenticChatPlugin extends Plugin {
     refreshViews: () => {
       for (const view of this.chatViews()) view.refreshModeFromSettings();
     },
+    repaintControls: () => {
+      for (const view of this.chatViews()) view.syncControls();
+    },
   });
   /** False when data.json belongs to a newer build; saves must not overwrite it. */
   private settingsWritable = true;
