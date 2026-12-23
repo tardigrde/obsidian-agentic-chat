@@ -118,7 +118,7 @@ export const typedKeyIsSecret: Scenario = {
   },
   expect: {
     sees: ["Answered with the new key."],
-    wire: { requests: 1, custom: (requests) => (requests[0]?.headers.authorization === "Bearer typed-in-settings" ? [] : [`the turn used ${String(requests[0]?.headers.authorization)}, not the typed key`]) },
+    wire: { requests: 1, custom: (requests) => (requests[0]?.headers?.authorization === "Bearer typed-in-settings" ? [] : [`the turn used ${String(requests[0]?.headers?.authorization)}, not the typed key`]) },
   },
 };
 
@@ -221,7 +221,7 @@ export const oldDataFileLoads: Scenario = {
   expect: {
     sees: ["Not written."],
     session: { toolResults: { call_old: { isError: true } } },
-    wire: { requests: 2, custom: (requests) => (requests[0]?.headers.authorization === "Bearer old-plain-gateway" ? [] : ["the turn did not use the migrated key"]) },
+    wire: { requests: 2, custom: (requests) => (requests[0]?.headers?.authorization === "Bearer old-plain-gateway" ? [] : ["the turn did not use the migrated key"]) },
   },
 };
 
@@ -278,7 +278,7 @@ export const upgradeFrom110: Scenario = {
     session: { toolResults: { call_up: { isError: true } } },
     wire: {
       requests: 2,
-      custom: (requests) => (/^Bearer kept-secret-\d$/.test(String(requests[0]?.headers.authorization)) ? [] : [`the turn used ${String(requests[0]?.headers.authorization)}, not the key 1.1.0 stored`]),
+      custom: (requests) => (/^Bearer kept-secret-\d$/.test(String(requests[0]?.headers?.authorization)) ? [] : [`the turn used ${String(requests[0]?.headers?.authorization)}, not the key 1.1.0 stored`]),
     },
   },
 };

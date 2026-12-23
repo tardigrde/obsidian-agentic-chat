@@ -144,6 +144,8 @@ export function checkSession(entries: SessionEntry[], expected: SessionExpectati
 
 export interface WireRequestLike {
   path: string;
+  /** The gateway always sets it; the unit tests of these checks do not. */
+  headers?: Record<string, string>;
   body: Record<string, unknown> | undefined;
 }
 
