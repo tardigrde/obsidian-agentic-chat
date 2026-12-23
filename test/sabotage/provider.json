@@ -157,7 +157,7 @@
     "fix": "#806 review",
     "bug": "A retry sends with the key read before the wait, after its profile was deleted.",
     "path": "src/agent/stream-runtime.ts",
-    "old": "      const apiKey = requestKey(this.getSettings(), model, streamOptions.apiKey);",
+    "old": "      const apiKey = fromProfile ? apiKeyForModel(this.getSettings(), model) : streamOptions.apiKey;",
     "new": "      const apiKey = streamOptions.apiKey;"
   },
   {
@@ -222,5 +222,23 @@
     "path": "src/profile-settings.ts",
     "old": "splitUrlUserinfo(baseUrls[source.provider]).url;",
     "new": "baseUrls[source.provider];"
+  },
+  {
+    "id": "PROFILE-retry-trusts-starting-key",
+    "claim": "SET-20",
+    "fix": "#806 review",
+    "bug": "A retry of a starting profile's request still goes to the server the profile left.",
+    "path": "src/agent/stream-runtime.ts",
+    "old": "      const apiKey = fromProfile ? apiKeyForModel(this.getSettings(), model) : streamOptions.apiKey;",
+    "new": "      const apiKey = requestKey(this.getSettings(), model, streamOptions.apiKey);"
+  },
+  {
+    "id": "PROFILE-browse-writes-other",
+    "claim": "NONE",
+    "fix": "#806 review",
+    "bug": "A model picked from Browse lands on a profile chosen while the list was open.",
+    "path": "src/settings-tab-models.ts",
+    "old": "if (host.editedProfileId() !== profileId) {",
+    "new": "if (profileId === \"\") {"
   }
 ]

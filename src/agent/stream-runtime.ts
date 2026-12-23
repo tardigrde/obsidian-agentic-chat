@@ -16,7 +16,7 @@ import {
   NO_API_KEY_PLACEHOLDER,
   type AgenticChatSettings,
 } from "../settings-schema";
-import { requestKey } from "../profile-settings";
+import { apiKeyForModel, requestKey } from "../profile-settings";
 import { failedStream, NO_PROFILE_KEY_MESSAGE, pushStreamError } from "./stream-errors";
 import { createModelFetch } from "../llm/openai-compatible-request";
 import { createObsidianFetcher } from "../tools/web-fetch";
@@ -312,6 +312,8 @@ export class AgentStreamRuntime {
       pushStreamError(outer, model, "aborted", "aborted");
       return;
     }
+    // A key that came from a profile is asked for again before each retry.
+    const fromProfile = apiKeyForModel(this.getSettings(), model) !== undefined;
     let attempt = 0;
     for (;;) {
       // What was known when this attempt left: a parallel turn may learn the refused field while it flies.
@@ -329,7 +331,7 @@ export class AgentStreamRuntime {
         return;
       }
       // The profile can be deleted or moved during the wait: ask for its key again.
-      const apiKey = requestKey(this.getSettings(), model, streamOptions.apiKey);
+      const apiKey = fromProfile ? apiKeyForModel(this.getSettings(), model) : streamOptions.apiKey;
       if (!apiKey) {
         report?.(undefined);
         pushStreamError(outer, model, "error", NO_PROFILE_KEY_MESSAGE);

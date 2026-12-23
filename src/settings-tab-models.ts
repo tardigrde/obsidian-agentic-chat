@@ -183,6 +183,8 @@ export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost
         .addButton((button) =>
           button.setButtonText("Browse").onClick(async () => {
             const settings = setup();
+            // The list is for this profile's key: the pick is saved only while it is still shown.
+            const profileId = host.editedProfileId();
             if (!settings.openrouterApiKey) {
               showErrorNotice("Set your OpenRouter API key first.");
               return;
@@ -199,6 +201,10 @@ export function openRouterDefinitions(setup: ProfileSetup, host: SettingsTabHost
                 .filter((model) => model.supportsTools)
                 .sort((a, b) => a.id.localeCompare(b.id));
               new ModelSuggestModal(host.app, models, (model) => {
+                if (host.editedProfileId() !== profileId) {
+                  showErrorNotice("The edited profile changed. The model was not saved.");
+                  return;
+                }
                 void host.setControlValue("openrouterModel", model.id).then(() => host.redraw());
               }).open();
             } catch (error) {

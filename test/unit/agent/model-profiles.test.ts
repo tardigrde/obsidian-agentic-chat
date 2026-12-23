@@ -235,3 +235,17 @@ describe("the rest of a chat's requests keep the profile rule (#806 review)", ()
     expect(childRequests()).toEqual([work(), work()]);
   });
 });
+
+describe("a starting profile keeps the key rule on a retry (#806 review)", () => {
+  it("a retry does not go to a server the starting profile left", async () => {
+    const { service, gateway, settings } = await makeGatewayService({
+      turns: [fail(503, "Service Unavailable"), text("must not be asked")],
+      settings: twoGateways(),
+    });
+    const sending = service.sendPrompt("one");
+    await gateway.waitForRequests(1);
+    settings.openaiCompatibleBaseUrl = "https://elsewhere.example.com/v1";
+    await sending;
+    expect(sent(gateway)).toEqual([home()]);
+  });
+});
