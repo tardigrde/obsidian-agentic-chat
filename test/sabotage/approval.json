@@ -193,5 +193,32 @@
     "path": "src/runtime-mode.ts",
     "old": "this.eachView((view) => view.syncControls());",
     "new": "this.eachView((view) => view.refreshModeFromSettings());"
+  },
+  {
+    "id": "AUTO-malformed-edit-sends-note-text",
+    "claim": "APPR-19",
+    "fix": "review of 31d235b (#816)",
+    "bug": "In Auto mode, an earlier edit with malformed arguments sends the note text in them to the decision model.",
+    "path": "src/agent/auto-mode.ts",
+    "old": "(NOTE_WRITERS.has(tool) && key !== \"path\")",
+    "new": "false"
+  },
+  {
+    "id": "AUTO-reused-call-id-erases-a-denial",
+    "claim": "NONE",
+    "fix": "review of 31d235b (#816)",
+    "bug": "In Auto mode, when a provider uses a call id again, the later result replaces the user's earlier denial.",
+    "path": "src/agent/auto-history.ts",
+    "old": "messages.slice(reply + 1, next < 0 ? undefined : next)",
+    "new": "[...messages]"
+  },
+  {
+    "id": "AUTO-denied-call-with-another-path-spelling",
+    "claim": "NONE",
+    "fix": "review of 31d235b (#816)",
+    "bug": "In Auto mode, the agent repeats a denied call with another spelling of the path, and it is checked instead of shown on its card.",
+    "path": "src/agent/auto-mode.ts",
+    "old": "return canonicalVaultPath(normalizeVaultPath(path)).toLowerCase();",
+    "new": "return path;"
   }
 ]

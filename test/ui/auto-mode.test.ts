@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
+import { replayMixedTurn, replayTextTurn, replayToolCallTurn, type ReplayTurn } from "../../src/agent/replay-stream";
 import { DEFAULT_SETTINGS } from "../../src/settings-schema";
 import { seedOpenRouterWindow } from "../support/agent-service-harness";
 import { fakeJev, SURE, type JevReply } from "../support/fake-jev";
@@ -149,6 +149,18 @@ describe("Auto mode: a turn", () => {
     await ui.idle();
     expect(ui.app.vault.contentOf(NOTE)).toBe("text");
     expect(ui.root.textContent).not.toContain("Allowed by Auto");
+  });
+
+  it("shows the check a message sent during the turn once, before and after it lands, also when it repeats the first", async () => {
+    const write = (id: string) => ({ id, name: "write", args: { path: `Notes/${id}.md`, content: "text" } });
+    const jev = await mount([replayMixedTurn([write("a"), write("b")]), replayMixedTurn([write("c")]), replayTextTurn("done")], [UNSURE, SURE]);
+    await autoOn();
+    await ui.send("continue");
+    await ui.send("continue");
+    ui.$<HTMLButtonElement>('[data-ac="approval-allow"]')?.click();
+    await ui.idle();
+    const said = jev.requests.map(({ body }) => body.state.conversation.filter((step) => (step as { user?: string }).user === "continue").length);
+    expect(said).toEqual([1, 2, 2]);
   });
 
   it("shows normal cards when the check fails, with one notice after three", async () => {

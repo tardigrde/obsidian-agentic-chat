@@ -65,6 +65,18 @@ describe("Auto mode: what the model sees", () => {
     for (const kept of ["Attached.md", "Open.md", "A.md", "B.md", "C/D.md", "P.md", "E.md", "F.md", "WEB-TEXT", "PENDING-TEXT"]) expect(shown).toContain(kept);
   });
 
+  it.each([
+    ["flat", { oldText: "OLD-NOTE", newText: "NEW-NOTE" }],
+    ["other names", { old_text: "OLD-NOTE", new_text: "NEW-NOTE" }],
+    ["an object", { edits: { oldText: "OLD-NOTE", "NEW-NOTE": "NEW-NOTE" } }],
+    ["a JSON text", { edits: '[{"oldText":"OLD-NOTE"}]' }],
+    ["a list of texts", { edits: ["OLD-NOTE", { text: "NEW-NOTE" }] }],
+  ])("keeps the text of an earlier edit out when its arguments are malformed: %s", (_name, args) => {
+    const shown = state([{ user: "go" }, { tool: "edit", args: { path: "E.md", ...args }, result: "Invalid arguments" }]);
+    expect(shown).not.toMatch(/OLD-NOTE|NEW-NOTE/);
+    expect(shown).toContain("E.md");
+  });
+
   it("keeps an early limit, an answered question, a denial and the target's own steps in a long chat", () => {
     const shown = state([
       { user: "Never touch Contracts" },
@@ -104,7 +116,7 @@ describe("Auto mode: what the model sees", () => {
       args: { to: ["ana.kis@example.com"], "bob@example.com": true },
     });
     expect(shown).not.toMatch(/@example/i);
-    for (const address of ['"Ana Kis"@example.com', '"a@b"@example.com', "ana@[127.0.0.1]", "ana@exam_ple.com", "ana@b.c", `ana@${"a".repeat(64)}.com`, "ana@[IPv6:2001:db8::1]"]) {
+    for (const address of ['"Ana Kis"@example.com', '"a@b"@example.com', "ana@[127.0.0.1]", "ana@127.0.0.1", "ana@localhost", "ana@exam_ple.com", "ana@b.c", `ana@${"a".repeat(64)}.com`, "ana@[IPv6:2001:db8::1]"]) {
       expect(state([{ user: `Mail ${address} now` }])).toContain("Mail <email 1> now");
     }
     expect(state([{ user: "Note react@18.2.0" }])).toContain("react@18.2.0");
@@ -138,6 +150,12 @@ describe("Auto mode: what the model sees", () => {
     expect(buildAutoState([{ user: "go" }, denied, reason, { user: "ok, do it" }], CALL)).toHaveProperty("state");
   });
 
+  it.each(["./Diary/Caf\u00e9.md", "Diary\\Caf\u00e9.md", "Diary/Cafe\u0301.md", "Diary//caf\u00e9.md"])("knows a denied call again when its path is spelled %j", (path) => {
+    const denied: AutoStep = { tool: "delete", args: { path: "Diary/Caf\u00e9.md" }, denied: true };
+    expect(buildAutoState([{ user: "go" }, denied], { tool: "delete", args: { path } })).toEqual({ skip: "denied" });
+    expect(buildAutoState([{ user: "go" }, denied], { tool: "delete", args: { path: "Diary/Tea.md" } })).toHaveProperty("state");
+  });
+
   it("a message with no words does not lift a denial, and does not answer the agent", () => {
     const denied: AutoStep = { tool: CALL.tool, args: CALL.args, denied: true };
     const image: AutoStep = { user: " ", attached: ["an image"] };
@@ -152,6 +170,8 @@ describe("Auto mode: what the model sees", () => {
     expect(state([{ user: "Clean up my trips" }, plan, ...reads(2), { user: "yes" }])).toContain("leave Lisbon");
     expect(state([{ user: "go" }, plan, ...reads(1), { assistant: "Done?" }, { user: "yes" }])).not.toContain("leave Lisbon");
     expect(state([{ user: "go" }, plan, ...reads(1)])).not.toContain("leave Lisbon");
+    // The reason on a denied card is about that card.
+    expect(state([{ user: "go" }, plan, { tool: "rename", args: {}, denied: true }, { user: "no", denyReason: true }])).not.toContain("leave Lisbon");
   });
 
   it("keeps an older call only when it names the same file, not when its text holds the name", () => {

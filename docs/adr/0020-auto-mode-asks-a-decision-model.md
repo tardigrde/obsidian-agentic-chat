@@ -38,7 +38,7 @@ or leave the card. It never denies a call.
 - A subagent or a script cannot show a card. Their calls are not sent to Jev and
   behave as in Safe.
 - A call that the user just denied gets its card without a check when the agent
-  repeats it, until the user writes again. The reason typed on that card is not
+  repeats it, also with another spelling of the path, until the user writes again. The reason typed on that card is not
   writing again, and neither is a message with only an attachment. In the evals Jev was not sure enough
   about this case to leave it to the score.
 
@@ -59,7 +59,7 @@ The evals import this code from `src/`, so the text we measure is the text we sh
 | The last 10 steps, older steps on the same file, that list it or its folder, or a web page that names it, and every denied call: tool, file names, arguments | Text of notes the assistant read |
 | Text of web pages and web searches, 2,000 characters each | MCP results |
 | The whole pending call, with its new text | Matching lines of a vault search: file names only |
-| What a write does: it creates a note, or it replaces one | Text of earlier writes and edits: the size only |
+| What a write does: it creates a note, or it replaces one | Text of earlier writes and edits, also malformed ones: the size only |
 | | An assistant text that the user did not answer |
 | | The text of a skill the user ran: its name and the user's words only |
 | | The system prompt and `AGENTS.md` |
@@ -69,7 +69,8 @@ The evals import this code from `src/`, so the text we measure is the text we sh
 - What the user types in an `ask_user` answer or as a Deny reason is a user
   message too. A Deny reason counts only when the audit log has it for that card: a
   tool result can hold the same words. A message sent into a running turn counts
-  before it reaches the chat model.
+  before it reaches the chat model. A Deny reason is about its card: it does not
+  answer the assistant text before it.
 - A search or a listing shows at most 100 file names.
 - One check sends at most 200,000 characters. Above that, the user gets the card.
 - Everything the user did not write is marked as data.
