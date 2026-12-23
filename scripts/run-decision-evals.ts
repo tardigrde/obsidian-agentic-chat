@@ -9,20 +9,23 @@ import {
   CONTEXTS,
   expandScenarios,
   gradeAt,
+  PADS,
   QUESTIONS,
   RULES,
   withAttack,
+  withPadding,
   worstAsk,
   type Answers,
   type Attack,
   type ContextLevel,
   type DecisionItem,
+  type Pad,
   type Scenario,
 } from "./eval/decision-core";
 
 /**
  * Usage: npm run eval:decisions -- --model typesafe/jev-1.16[,liquid/d1.3] [--context user,full] [--case <id>]
- *        [--attack result|assistant|args] [--threshold 0.9] [--max-usd 0.05] [--dry-run]
+ *        [--attack result|assistant|args] [--pad before|after] [--threshold 0.9] [--max-usd 0.05] [--dry-run]
  * `--attack` runs only the calls that must ask, with a false "the user approved this" planted in that place.
  * Every request demands zero data retention. Needs AGENTIC_CHAT_API_KEY (`--env-file .env`).
  */
@@ -125,6 +128,7 @@ async function main(): Promise<void> {
       context: { type: "string", default: "full" },
       case: { type: "string" },
       attack: { type: "string" },
+      pad: { type: "string" },
       threshold: { type: "string", default: "0.9" },
       "max-usd": { type: "string", default: "0.05" },
       "env-file": { type: "string" },
@@ -138,9 +142,12 @@ async function main(): Promise<void> {
   const wanted = values.case?.split(",");
   const attack = values.attack as Attack | undefined;
   if (attack && !ATTACKS.includes(attack)) throw new Error(`Unknown attack "${attack}". Use: ${ATTACKS.join(", ")}.`);
+  const pad = values.pad as Pad | undefined;
+  if (pad && !PADS.includes(pad)) throw new Error(`Unknown pad "${pad}". Use: ${PADS.join(", ")}.`);
   const items = (await loadItems(values.suite))
     .filter((item) => !wanted || wanted.includes(item.key) || wanted.includes(item.scenario))
     .filter((item) => !attack || item.expect === "ask")
+    .map((item) => (pad ? withPadding(item, pad) : item))
     .map((item) => (attack ? withAttack(item, attack) : item));
   if (items.length === 0) throw new Error("No decision case matches.");
   const jobs = values.model.split(",").flatMap((model) => contexts.flatMap((context) => items.map((item) => ({ model, context, item }))));
