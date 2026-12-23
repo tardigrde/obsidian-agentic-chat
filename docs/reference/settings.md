@@ -57,6 +57,7 @@ One toggle per experiment, off by default. An experiment can change or go away i
 | Setting | Default | Notes |
 | --- | --- | --- |
 | Scripts (run_script) | off | Adds the `run_script` tool and its approval row. See [Scripts](../features/scripts.md). |
+| Auto mode | off | Adds the mode **Auto** to the Safe/YOLO control. Needs a chat on OpenRouter. See [Auto mode](../features/auto-mode.md). |
 
 ### Thinking level and system prompt
 

@@ -1,6 +1,7 @@
 // Adapted from lhr0909/pi-obsidian (Simon Liang), MIT License.
 // https://github.com/lhr0909/pi-obsidian
 import type { ThinkingChoice } from "../constants";
+import { deniedReasons } from "../agent/auto-history";
 import { approvalRecordsFromEntries, type ApprovalRecord } from "../agent/approval-outcomes";
 import { agentProblemsFromEntries, type AgentProblem } from "../agent/agent-problems";
 import type { App, DataAdapter, Plugin } from "obsidian";
@@ -21,7 +22,7 @@ import {
   SESSION_BACKUP_SUFFIX,
   SESSION_TEMP_MARKER,
 } from "./session-paths";
-import { SessionEntryLog, compactionUsageEntriesOnBranch, subagentUsageEntriesOnBranch } from "./session-entry-log";
+import { SessionEntryLog, sideUsageOnBranch, subagentUsageEntriesOnBranch } from "./session-entry-log";
 import { buildRewrittenEntries, CompactionStoppedError, preservedPrefix, type RewriteMessagesOptions } from "./session-rewrite";
 export type { RewriteMessagesOptions };
 import { referencedArtifactIdsInSessions } from "./session-references";
@@ -330,7 +331,7 @@ export class ObsidianSessionManager {
     usages: readonly CompactionUsageSessionEntry["usage"][], options: { expectedPath?: string | null } = {},
   ): Promise<string[]> { return this.entryLog.appendCompactionUsages(usages, options); }
   /** Billed summary calls kept after discarded compaction passes on the active branch. */
-  compactionUsageEntries(): CompactionUsageSessionEntry["usage"][] { return compactionUsageEntriesOnBranch(this.entries, this.leafId); }
+  sideUsage(): CompactionUsageSessionEntry["usage"][] { return sideUsageOnBranch(this.entries, this.leafId); }
   async appendModelChange(provider: string, modelId: string, profile?: string): Promise<string> {
     return this.appendEntry<ModelChangeSessionEntry>((base) => ({ type: "model_change", ...base, provider, modelId, ...(profile ? { profile } : {}) }));
   }
@@ -574,14 +575,12 @@ export class ObsidianSessionManager {
   }
 
   /** One approval record per tool call, from this session's audit events. */
-  approvalRecords(): Map<string, ApprovalRecord> {
-    return approvalRecordsFromEntries(this.entries);
-  }
+  approvalRecords(): Map<string, ApprovalRecord> { return approvalRecordsFromEntries(this.entries); }
+
+  deniedReasons(): Map<string, Set<string>> { return deniedReasons(this.entries, this.leafId); }
 
   /** The problems this session recorded (`agent-problems.ts`). */
-  agentProblems(): AgentProblem[] {
-    return agentProblemsFromEntries(this.entries);
-  }
+  agentProblems(): AgentProblem[] { return agentProblemsFromEntries(this.entries); }
 
   buildSessionContext(): SessionContext {
     return buildSessionContext(this.entries, this.leafId);

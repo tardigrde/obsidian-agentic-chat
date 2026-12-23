@@ -11,9 +11,9 @@ const vault = (mode: "safe" | "yolo", perTool: Record<string, "allow" | "ask" | 
   resolveToolPolicy({ family: "vault", mode, approval: { perTool }, toolName, args: {} }).policy;
 
 describe("MODES", () => {
-  it("defaults to safe and exposes only Safe and YOLO", () => {
+  it("defaults to safe and exposes Safe, Auto (an experiment) and YOLO", () => {
     expect(DEFAULT_MODE).toBe("safe");
-    expect(Object.keys(MODES)).toEqual(["safe", "yolo"]);
+    expect(Object.keys(MODES)).toEqual(["safe", "auto", "yolo"]);
   });
 });
 

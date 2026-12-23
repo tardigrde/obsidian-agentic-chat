@@ -46,6 +46,7 @@ export default defineConfig({
           { text: "Agent plugins", link: "/features/agent-plugins" },
           { text: "Web, MCP, and observability", link: "/features/web-mcp-observability" },
           { text: "Scripts (experimental)", link: "/features/scripts" },
+          { text: "Auto mode (experimental)", link: "/features/auto-mode" },
         ],
       },
       {

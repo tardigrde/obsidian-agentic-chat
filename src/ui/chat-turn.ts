@@ -472,9 +472,9 @@ export class ChatTurn {
         transcript.ensureBubble().updateStep(event.toolCallId, event.partialResult);
         break;
       case "tool_execution_end": {
-        // A rule blocked the call with no card: its row says so, as replay will.
-        const blocked = this.deps.service().approvalRecords().get(event.toolCallId);
-        if (blocked === "blocked") transcript.recordApprovalOutcome(event.toolCallId, blocked);
+        // A rule blocked the call, or Auto allowed it, with no card: its row says so, as replay will.
+        const record = this.deps.service().approvalRecords().get(event.toolCallId);
+        if (record === "blocked" || record === "auto") transcript.recordApprovalOutcome(event.toolCallId, record);
         transcript.ensureBubble().endStep(
           event.toolCallId,
           toolResultText(event.result),

@@ -322,7 +322,7 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   contextEl.hide();
   deps.register(wireContextBreakdownPanel(contextEl, composer));
 
-  // Safe / YOLO: one shield button. Orange while YOLO; icon only on phones.
+  // Safe / YOLO (and Auto, an experiment): one shield button. Orange while YOLO; icon only on phones. `mode-control.ts` paints it.
   const modeToggleEl = toolbar.createDiv({
     cls: "agentic-chat-mode-toggle",
     attr: { role: "switch", tabindex: "0", "aria-label": "Permission mode: Safe", "aria-checked": "false" },
@@ -331,10 +331,6 @@ export function buildLayout(deps: ChatLayoutDeps): ChatLayoutElements {
   const modeIcon = modeToggleEl.createSpan({ cls: "agentic-chat-mode-icon", attr: { "aria-hidden": "true" } });
   setIcon(modeIcon, "shield-check");
   const modeLabelEl = modeToggleEl.createSpan({ cls: "agentic-chat-mode-label", text: "Safe" });
-  modeToggleEl.setAttr(
-    "title",
-    "Safe: ask before every edit and action. YOLO: run without asking (for trusted vaults). A per-tool Ask or Deny, an MCP server Deny, and recursive folder delete, still apply.",
-  );
   const toggleMode = () => callbacks.toggleMode();
   modeToggleEl.addEventListener("click", toggleMode);
   modeToggleEl.addEventListener("keydown", (event) => {

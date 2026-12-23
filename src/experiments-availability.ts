@@ -3,6 +3,7 @@ import { EXPERIMENTS, isExperimentStoredOn, type Availability, type ExperimentDe
 
 const CHECKS: Record<ExperimentId, () => Availability> = {
   codemode: () => codemodeAvailability(),
+  "auto-mode": () => ({ available: true }),
 };
 
 /** Whether the experiment can run on this device. */

@@ -90,6 +90,7 @@ Everything works on both, with three desktop-only exceptions:
   [Agent plugins](docs/features/agent-plugins.md),
   [Web, MCP, observability](docs/features/web-mcp-observability.md),
   [Scripts (experimental)](docs/features/scripts.md),
+  [Auto mode (experimental)](docs/features/auto-mode.md),
   [Privacy](docs/guide/privacy.md), [Security](docs/guide/security.md).
 - Reference: [Settings](docs/reference/settings.md),
   [Slash commands](docs/reference/slash-commands.md),

@@ -42,8 +42,8 @@ type AgentSessionUsageReadoutInput = Pick<AgentServiceReadoutInput, "messages" |
   persistedSubagentUsage?: ReadonlyArray<{ toolCallId: string; childId: string; usage: Partial<ChildUsage> }>;
   /** Child ids still tracked live (their live usage already covers their persisted records). */
   liveChildIds?: ReadonlySet<string>;
-  /** Billed summary calls whose compaction pass was discarded (#669). */
-  persistedCompactionUsage?: readonly Usage[];
+  /** Billed summary calls whose compaction pass was discarded (#669), and the checks of Auto mode. */
+  sideUsage?: readonly Usage[];
 };
 export function agentContextReadout(
   input: AgentContextReadoutInput,
@@ -99,9 +99,7 @@ export function agentSessionUsage(input: AgentSessionUsageReadoutInput): Usage {
   // A stopped child's spend counts from its waiting report while that report
   // waits, so its problem record must not count it too (#578 SC-4, G7).
   if (input.problems) addUsage(total, stoppedChildrenUsage(input.problems, allMessages));
-  if (input.persistedCompactionUsage) {
-    for (const usage of input.persistedCompactionUsage) addUsage(total, usage);
-  }
+  for (const usage of input.sideUsage ?? []) addUsage(total, usage);
   if (input.persistedSubagentUsage && input.persistedSubagentUsage.length > 0) {
     const covered = new Set<string>();
     for (const message of allMessages) {

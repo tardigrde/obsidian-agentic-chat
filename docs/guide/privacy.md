@@ -60,6 +60,9 @@ yourself. Do not keep secrets there.
 Web access sends search queries to the selected backend and fetched URLs to the
 target sites. MCP sends tool arguments to your servers; remote servers must use
 HTTPS. Observability sends traces to your endpoint, metadata-only by default.
+The experimental Auto mode sends your messages and the waiting change to a second
+model on OpenRouter, always with zero data retention:
+[what it sends](../features/auto-mode.md#what-it-sends).
 
 ## Document import
 

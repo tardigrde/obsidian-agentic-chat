@@ -3,6 +3,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { buildSummaryMessage } from "../../../src/agent/compaction";
 import { collectDroppedUsage, subagentDetailsUsage, sumSessionUsage } from "../../../src/agent/session-usage";
 import { subagentReportMessage } from "../../../src/agent/subagent-reports";
+import { sideUsageOnBranch } from "../../../src/session/session-entry-log";
 import { emptyUsage, fromChildUsage, toChildUsage } from "../../../src/agent/usage";
 import { buildSessionContext, createSessionHeader, type SessionEntry } from "../../../src/session/jsonl";
 
@@ -187,5 +188,20 @@ describe("child agent usage in the conversation total", () => {
       expect(total.cost.total, status).toBeCloseTo(0.26, 6);
       expect(total.totalTokens, status).toBe(65);
     }
+  });
+});
+
+describe("sideUsageOnBranch", () => {
+  it("counts the checks of Auto mode on this branch, for an allowed call and for a card", () => {
+    const check = (id: string, parentId: string | null, decision: string, auto?: object) =>
+      ({ type: "action_audit", id, parentId, timestamp: "t", event: { category: "approval", decision, toolCallId: id, toolName: "write", ...(auto ? { auto } : {}) } }) as unknown as SessionEntry;
+    const entries = [
+      check("a", null, "auto-approved", { model: "m", costUsd: 0.25 }),
+      check("b", "a", "requested", { model: "m", costUsd: 0.5 }),
+      check("c", "b", "approved"),
+      check("other-branch", "a", "auto-approved", { model: "m", costUsd: 100 }),
+    ];
+    const total = sideUsageOnBranch(entries, "c").reduce((sum, { cost }) => sum + cost.total, 0);
+    expect(total).toBeCloseTo(0.75);
   });
 });

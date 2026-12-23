@@ -19,22 +19,28 @@ export async function resolveModeToggle(options: {
     return null;
   }
   if (target === "yolo" && options.confirmYolo) {
-    const { confirmed, checked } = await confirmWithOption(options.app, {
-      title: "Switch to YOLO?",
-      message:
-        "YOLO runs vault changes and MCP tools without asking. A per-tool Ask or Deny, an MCP server Deny, and a " +
-        "recursive folder delete still apply. The chat returns to Safe when Obsidian restarts.",
-      confirmText: "Switch to YOLO",
-      checkboxLabel: "Don't ask again",
-    });
-    if (!confirmed) return null;
-    if (checked) {
-      try {
-        await options.saveConfirmYolo();
-      } catch (error) {
-        showErrorNotice(`Could not save the YOLO confirmation choice: ${errorMessage(error)}`);
-      }
-    }
+    if (!(await confirmYoloSwitch(options.app, options.saveConfirmYolo))) return null;
   }
   return target;
+}
+
+/** Ask before YOLO, and keep "Don't ask again". */
+export async function confirmYoloSwitch(app: App, saveConfirmYolo: () => Promise<void>): Promise<boolean> {
+  const { confirmed, checked } = await confirmWithOption(app, {
+    title: "Switch to YOLO?",
+    message:
+      "YOLO runs vault changes and MCP tools without asking. A per-tool Ask or Deny, an MCP server Deny, and a " +
+      "recursive folder delete still apply. The chat returns to Safe when Obsidian restarts.",
+    confirmText: "Switch to YOLO",
+    checkboxLabel: "Don't ask again",
+  });
+  if (!confirmed) return false;
+  if (checked) {
+    try {
+      await saveConfirmYolo();
+    } catch (error) {
+      showErrorNotice(`Could not save the YOLO confirmation choice: ${errorMessage(error)}`);
+    }
+  }
+  return true;
 }

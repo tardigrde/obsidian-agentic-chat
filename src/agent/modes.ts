@@ -1,9 +1,10 @@
 /**
  * The session posture, runtime only (ADR 0017). `safe` asks before a change;
- * `yolo` does not. A row (per tool or per MCP server) always wins over the
- * mode; the ladder is `resolveToolPolicy` in approval-policy.ts.
+ * `yolo` does not; `auto` (an experiment, ADR 0020) lets a decision model skip
+ * the card, and is `safe` for everything else. A row (per tool or per MCP
+ * server) always wins over the mode; the ladder is `resolveToolPolicy` in approval-policy.ts.
  */
-export type AgentMode = "safe" | "yolo";
+export type AgentMode = "safe" | "auto" | "yolo";
 
 export const DEFAULT_MODE: AgentMode = "safe";
 
@@ -21,6 +22,12 @@ export const MODES: Record<AgentMode, ModeDefinition> = {
     label: "Safe",
     icon: "shield-check",
     description: "Ask before every change, unless a tool's own row says otherwise.",
+  },
+  auto: {
+    id: "auto",
+    label: "Auto",
+    icon: "bot",
+    description: "Skip the card when a check is sure that you asked for the change.",
   },
   yolo: {
     id: "yolo",

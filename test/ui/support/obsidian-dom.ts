@@ -491,6 +491,57 @@ export class Notice {
   }
 }
 
+/** One row of a {@link Menu}, with the classes Obsidian's own menu uses. */
+export class MenuItem {
+  constructor(
+    private readonly el: HTMLElement,
+    private readonly menu: Menu,
+  ) {}
+  setTitle(title: string): this {
+    createElIn(this.el, "div", { cls: "menu-item-title", text: title });
+    return this;
+  }
+  setIcon(icon: string): this {
+    setIcon(createElIn(this.el, "div", { cls: "menu-item-icon" }), icon);
+    return this;
+  }
+  setChecked(checked: boolean): this {
+    this.el.classList.toggle("mod-checked", checked);
+    return this;
+  }
+  setDisabled(disabled: boolean): this {
+    this.el.classList.toggle("is-disabled", disabled);
+    return this;
+  }
+  onClick(callback: () => void): this {
+    this.el.addEventListener("click", () => {
+      if (this.el.classList.contains("is-disabled")) return;
+      this.menu.hide();
+      callback();
+    });
+    return this;
+  }
+}
+
+export class Menu {
+  private readonly el = createElIn(null, "div", { cls: "menu" });
+  setUseNativeMenu(): this {
+    return this;
+  }
+  addItem(build: (item: MenuItem) => void): this {
+    build(new MenuItem(createElIn(this.el, "div", { cls: "menu-item" }), this));
+    return this;
+  }
+  showAtPosition(): this {
+    document.body.replaceChildren(...Array.from(document.body.children), this.el);
+    return this;
+  }
+  hide(): this {
+    this.el.parentElement?.replaceChildren(...Array.from(this.el.parentElement.children).filter((child) => child !== this.el));
+    return this;
+  }
+}
+
 /** Real Obsidian renders a lucide SVG; keep the class names selectors rely on. */
 export function setIcon(parent: HTMLElement, iconId: string): void {
   while (parent.firstChild) parent.removeChild(parent.firstChild);

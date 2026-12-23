@@ -34,6 +34,10 @@ changes your settings, and a per-tool **deny** still wins.
 The agent's file tools never change the plugins folder, and a recursive delete is
 refused when the folder holds ignored or protected content.
 
+**Auto** (experimental, off by default) skips the card when a small model is sure
+that you asked for the change. It can be wrong, also when a page or a note tries to
+fool it. See [Auto mode](../features/auto-mode.md).
+
 ## Prompt injection
 
 A note, web page, or MCP result can contain text that gives the agent orders. The

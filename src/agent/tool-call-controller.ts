@@ -8,6 +8,8 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { AgenticChatSettings } from "../settings-schema";
 import { type AgentMode, DEFAULT_MODE } from "./modes";
 import type { ApprovalAuditInput, CheckpointAuditInput } from "./action-audit-log";
+import type { ActionAuditAutoCheck } from "./action-audit-types";
+import { AUTO_ALLOW_REASON, autoAuditFields, type AutoCardCause, type AutoCheck } from "./auto-judge";
 import { createFileCheckpointFromUndo, refreshFileCheckpoint, restoreFileCheckpoint, type FileCheckpoint } from "./file-checkpoints";
 import { mcpToolPolicyFacts } from "../mcp/tools";
 import {
@@ -32,20 +34,7 @@ import type { ScriptApprovalPreview } from "../codemode/script-card";
 import { UNDOABLE_TOOLS, captureUndo, undoBarrierLabel } from "./undo";
 import { discardPrecheckFor, precheckFor } from "../tools/precheck";
 import { normalizedPathArgs } from "../vault/path";
-import { privatePathMessage, type PrivateMatcher } from "../vault/private-rules";
-
-/** Tools whose `path` / `newPath` arguments name a vault entry. */
-const VAULT_PATH_TOOLS: ReadonlySet<string> = new Set([
-  "read",
-  "write",
-  "edit",
-  "rename",
-  "delete",
-  "set_properties",
-  "vault_inspect",
-  "import_document",
-  "download_file",
-]);
+import { privateCallMessage, type PrivateMatcher } from "../vault/private-rules";
 
 /** A pending tool call the user must approve. */
 export interface ToolApprovalRequest {
@@ -56,6 +45,8 @@ export interface ToolApprovalRequest {
   toolCallId?: string;
   /** Set for the one card a script shows before it runs. */
   script?: ScriptApprovalPreview;
+  /** Why Auto mode left this card. */
+  autoCause?: AutoCardCause;
 }
 
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
@@ -107,6 +98,8 @@ interface ToolCallControllerOptions {
   /** Shared runtime posture; defaults to Safe when no host supplies one. */
   getMode?: () => AgentMode;
   confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
+  /** Auto mode's check of a call that would ask. Without it, Auto asks like Safe. */
+  checkCall?: AutoCheck;
   getTools: () => AgentTool[];
   onUndoApplied: () => void;
   /** Abort the live turn after a Stop decision, before sibling calls execute. */
@@ -130,6 +123,7 @@ export class AgentToolCallController {
   private readonly getSettings: () => AgenticChatSettings;
   private readonly getMode: () => AgentMode;
   private readonly confirmToolCall: (request: ToolApprovalRequest, signal?: AbortSignal) => Promise<UserApprovalChoice>;
+  private readonly checkCall?: AutoCheck;
   private readonly getTools: () => AgentTool[];
   private readonly onUndoApplied: () => void;
   private readonly onStopRequested?: () => void;
@@ -162,6 +156,7 @@ export class AgentToolCallController {
     this.getSettings = options.getSettings;
     this.getMode = options.getMode ?? (() => DEFAULT_MODE);
     this.confirmToolCall = options.confirmToolCall;
+    this.checkCall = options.checkCall;
     this.getTools = options.getTools;
     this.onUndoApplied = options.onUndoApplied;
     this.onStopRequested = options.onStopRequested;
@@ -299,11 +294,8 @@ export class AgentToolCallController {
     facts.badPath = disallowedToolPath(toolName, args);
     if (facts.badPath) return facts;
     // The user is never asked to approve a call that must fail (U4 #11).
-    const privatePath = this.privateTarget(toolName, args);
-    if (privatePath) {
-      facts.privatePath = privatePathMessage(privatePath, this.isPathIgnored);
-      return facts;
-    }
+    facts.privatePath = privateCallMessage(toolName, args, this.isPathIgnored);
+    if (facts.privatePath) return facts;
     // `decide` ignores both for a tool set to Deny, so they are not looked up.
     if (!policyDeniesCall(toolName, args, this.getMode(), this.getSettings())) {
       facts.refused = await this.refusedChange(toolName, args);
@@ -322,26 +314,47 @@ export class AgentToolCallController {
     return { mode: this.getMode(), settings: this.getSettings(), chatGrants: this.chatGrants, stopLatched };
   }
 
-  /** The effects of a decision: the audit record, the card for an `ask`, and the block result. */
-  private async applyDecision(decision: Decision, facts: CallFacts, signal?: AbortSignal): Promise<ToolGateDecision> {
+  /** The effects of a decision: the audit record, the card for an `ask`, and the block result. `overruled` is a paid check that no longer counts. */
+  private async applyDecision(decision: Decision, facts: CallFacts, signal?: AbortSignal, overruled?: ActionAuditAutoCheck): Promise<ToolGateDecision> {
     const { toolCallId, toolName, args } = facts;
     const label = (labeled: boolean): { label?: string } => (labeled ? { label: this.labelForTool(toolName) } : {});
+    const auto = overruled ? { auto: overruled } : {};
     switch (decision.kind) {
       case "allow":
         if (decision.audit === "auto-approved") {
-          await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, ...label(decision.labeled), args, ...(decision.reason ? { reason: decision.reason } : {}) });
+          await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, ...label(decision.labeled), args, ...(decision.reason ? { reason: decision.reason } : {}), ...auto });
         }
         return undefined;
       case "block":
         if (decision.audit === "denied") {
-          await this.auditApproval({ decision: "denied", toolCallId, toolName, ...label(decision.labeled), args, reason: decision.reason });
+          await this.auditApproval({ decision: "denied", toolCallId, toolName, ...label(decision.labeled), args, reason: decision.reason, ...auto });
         }
         return decision.terminate ? { block: true, reason: decision.reason, terminate: true } : { block: true, reason: decision.reason };
-      case "ask": {
-        const choice = await this.confirmWithAudit({ toolName, label: this.labelForTool(toolName), args }, toolCallId, decision.declined, signal);
-        return this.decisionForChoice(choice, decision.declined);
-      }
+      case "ask":
+        return this.applyAsk(decision, facts, signal, overruled);
     }
+  }
+
+  /** The card, unless Auto mode's check lets the call run. */
+  private async applyAsk(decision: Extract<Decision, { kind: "ask" }>, facts: CallFacts, signal?: AbortSignal, overruled?: ActionAuditAutoCheck): Promise<ToolGateDecision> {
+    const { toolCallId, toolName, args } = facts;
+    const label = this.labelForTool(toolName);
+    const verdict = decision.auto ? await this.checkCall?.({ id: toolCallId, tool: toolName, args }, signal) : undefined;
+    const auto = verdict ? autoAuditFields(verdict) : overruled;
+    // A Stop during the check goes on to the card, which settles as stopped.
+    if (verdict && !signal?.aborted) {
+      // The user can change a tool row, a protected path, or the mode while the check runs. What they set now wins.
+      const current = { ...facts, privatePath: privateCallMessage(toolName, args, this.isPathIgnored), refused: await this.refusedChange(toolName, args) };
+      const now = decide(current, this.decisionState(false));
+      if (now.kind !== "ask" || !now.auto) return this.applyDecision(now, current, signal, { ...autoAuditFields(verdict), cause: "overruled" });
+    }
+    if (verdict?.allowed && !signal?.aborted) {
+      await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args, reason: AUTO_ALLOW_REASON, auto });
+      return undefined;
+    }
+    const request = { toolName, label, args, ...(verdict?.cause ? { autoCause: verdict.cause } : {}) };
+    const choice = await this.confirmWithAudit(request, toolCallId, decision.declined, signal, undefined, auto);
+    return this.decisionForChoice(choice, decision.declined);
   }
 
   async afterToolCall(
@@ -406,22 +419,15 @@ export class AgentToolCallController {
     return null;
   }
 
-  private privateTarget(toolName: string, args: unknown): string | null {
-    if (!this.isPathIgnored || !VAULT_PATH_TOOLS.has(toolName)) return null;
-    for (const path of normalizedPathArgs(args)) {
-      if (this.isPathIgnored(path)) return path;
-    }
-    return null;
-  }
-
   private async confirmWithAudit(
     request: ToolApprovalRequest,
     toolCallId: string,
     deniedReason: string,
     signal?: AbortSignal,
     grants: readonly string[] = [request.toolName],
+    auto?: ActionAuditAutoCheck,
   ): Promise<UserApprovalChoice> {
-    await this.auditApproval({ decision: "requested", toolCallId, toolName: request.toolName, label: request.label, args: request.args });
+    await this.auditApproval({ decision: "requested", toolCallId, toolName: request.toolName, label: request.label, args: request.args, ...(auto ? { auto } : {}) });
     const choice = await this.confirmToolCall({ ...request, toolCallId }, signal);
     if (choice.approved && choice.remember === true) {
       for (const toolName of grants) this.chatGrants.add(toolName);
