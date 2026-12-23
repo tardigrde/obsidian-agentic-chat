@@ -134,6 +134,20 @@ describe("/export", () => {
     expect(ui!.root.textContent).not.toContain("Agentic Chat Exports/");
   });
 
+  it("two exports in the same second write two files", async () => {
+    await ask();
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 2, 3, 4, 5));
+    await ui!.send("/export");
+    await settle(30);
+    await ui!.send("/export");
+    await settle(30);
+    expect(ui!.root.textContent).not.toContain("Export failed");
+    expect(exportedFiles().map((file) => file.name).sort()).toEqual([
+      "Hello question 2026-01-02 03-04-05 (2).md",
+      "Hello question 2026-01-02 03-04-05.md",
+    ]);
+  });
+
   it("writes no file and says so for an unknown format", async () => {
     await ask();
     await ui!.send("/export xml");

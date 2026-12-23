@@ -114,8 +114,7 @@ export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> 
     const content = json
       ? requireSessionHeader(await service.readActiveSession())
       : sessionToMarkdown(messages, info, await readReportArtifacts(service, messages));
-    const path = `${EXPORT_FOLDER}/${exportFileName(info, Date.now(), json ? ".jsonl" : ".md")}`;
-    const file = await writeVaultFile(ctx.app, path, content);
+    const file = await writeExport(ctx.app, info, json ? ".jsonl" : ".md", content);
     if (!isSameChat()) {
       showNotice(`Chat exported to ${file.path}`);
       return;
@@ -129,6 +128,20 @@ export async function exportSession(ctx: SlashContext, arg = ""): Promise<void> 
       return;
     }
     ctx.renderErrorMessage(`Export failed: ${errorMessage(error)}`);
+  }
+}
+
+/** Two exports in the same second get the same name: the later one is numbered. */
+async function writeExport(app: SlashContext["app"], info: Parameters<typeof exportFileName>[0], extension: string, content: string) {
+  const now = Date.now();
+  for (let copy = 1; ; copy += 1) {
+    const suffix = copy === 1 ? extension : ` (${copy})${extension}`;
+    const path = `${EXPORT_FOLDER}/${exportFileName(info, now, suffix)}`;
+    try {
+      return await writeVaultFile(app, path, content);
+    } catch (error) {
+      if (copy >= 20 || !(await app.vault.adapter.exists(path))) throw error;
+    }
   }
 }
 

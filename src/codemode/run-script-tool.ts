@@ -252,8 +252,10 @@ function resultText(status: RunScriptStatus, input: Finish): { text: string; tru
 
 /** A model that skips `.data` sees only "undefined"; after a tool call, say where the values are. */
 function valueHint(input: Finish): string {
-  if (!input.records?.length || !input.error?.message.includes("Cannot read properties of undefined")) return "";
-  return "\nTool values are under .data, for example (await tools.read({ path })).data.content";
+  const message = input.records?.length ? (input.error?.message ?? "") : "";
+  if (message.includes("Cannot read properties of undefined")) return "\nTool values are under .data, for example (await tools.read({ path })).data.content";
+  if (message.includes("requires an iterable value")) return "\nA looped value is missing. read has no tags while Obsidian has not indexed the note: use (data.tags ?? []) and say so.";
+  return "";
 }
 
 function valueText(value: unknown, engineCut: boolean): { text: string; truncated: boolean } {

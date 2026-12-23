@@ -2,8 +2,10 @@
 
 What stops the agent from doing harm, and where those limits end. It reaches
 vault files through Obsidian's API, the web only with **Web access** on, and
-remote MCP servers you enable. It has no shell, runs no code, and cannot start a
-process. Egress: [Privacy model](./privacy.md).
+remote MCP servers you enable. It has no shell and cannot start a process.
+It runs no code, except with the experimental [Scripts](../features/scripts.md)
+option (off by default): then a program that the agent writes runs in a sandboxed
+interpreter. Egress: [Privacy model](./privacy.md).
 
 ## What asks first
 

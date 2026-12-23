@@ -306,6 +306,11 @@ body.is-mobile,
   outline-offset: var(--ac-line);
 }
 
+/* What sending the edit removes is hidden until then; Cancel shows it again (#784). Errors stay. */
+.agentic-chat-user.is-editing ~ *:not(.agentic-chat-info-error) {
+  display: none;
+}
+
 .agentic-chat-user-attachments {
   margin-bottom: var(--ac-space-1);
   color: var(--ac-text-muted);
@@ -1922,6 +1927,11 @@ body.is-mobile,
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* The rewind warning must be readable in full, also on a phone. */
+.agentic-chat-status.is-rewind-hint {
+  white-space: normal;
 }
 
 .agentic-chat-status:empty {

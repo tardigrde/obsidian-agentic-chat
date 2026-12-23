@@ -271,6 +271,14 @@ describe("run_script results", () => {
     expect(unwrapToolOutput(own.text)).not.toMatch(hint);
   });
 
+  it("says why a loop over a missing value fails after a read", async () => {
+    const hint = /no tags while Obsidian has not indexed/;
+    const misread = await harness().run(script('const r = await tools.read({ path: "a.md" }); for (const t of ({ text: r.text }).tags) {} return 1', ["read"]));
+    expect(unwrapToolOutput(misread.text)).toMatch(hint);
+    const own = await harness().run(script("for (const t of ({}).a) {} return 1"));
+    expect(unwrapToolOutput(own.text)).not.toMatch(hint);
+  });
+
   it("keeps the step record small after many calls", async () => {
     const run = harness();
     const result = await run.run(script('for (let i = 0; i < 200; i++) { await tools.read({ path: "N" + i + ".md" }); } return "done"'));

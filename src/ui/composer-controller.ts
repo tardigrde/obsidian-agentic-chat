@@ -1,4 +1,4 @@
-import { Platform, TFile, TFolder, type App } from "obsidian";
+import { TFile, TFolder, type App } from "obsidian";
 import type { AgentService } from "../agent/agent-service";
 import { isInstructionFilePath } from "../agent/instructions";
 import {
@@ -27,7 +27,7 @@ import {
 import { renderContextChips, renderPendingQueueChip } from "./context-chip-renderer";
 import { parseDroppedVaultPaths } from "./drag-drop";
 import { isImagePath } from "./image-attachments";
-import { PromptEditState } from "./prompt-edit-state";
+import { PromptEditState, rewindHint } from "./prompt-edit-state";
 import { visibleCommands } from "./commands";
 import { messageText } from "../agent/message-content";
 import { EditChips } from "./edit-attachments";
@@ -208,9 +208,12 @@ export class ChatComposer {
     }
     input.focus();
     input.setSelectionRange(displayText.length, displayText.length);
-    this.deps.statusEl().setText(
-      Platform.isMobile ? "Editing — Send to resend, Cancel to stop" : "Editing — Enter to resend, Esc to cancel",
-    );
+    this.showEditHint();
+  }
+
+  private showEditHint(): void {
+    this.deps.statusEl().setText(rewindHint(chatMessages(this.deps.service()).slice((this.promptEdit.index ?? 0) + 1)));
+    this.deps.statusEl().addClass("is-rewind-hint");
     this.editCancelEl()?.show();
   }
 
@@ -229,8 +232,7 @@ export class ChatComposer {
       this.editChips = chips;
       this.editingEl = el;
       el?.addClass("is-editing");
-      this.deps.statusEl().setText("Editing — Enter to resend, Esc to cancel");
-      this.editCancelEl()?.show();
+      this.showEditHint();
     };
   }
 
@@ -248,6 +250,7 @@ export class ChatComposer {
     this.clearEditingHighlight();
     if (edit.draftToRestore !== null) this.setComposerValue(edit.draftToRestore);
     this.deps.statusEl().setText("");
+    this.deps.statusEl().removeClass("is-rewind-hint");
     this.editCancelEl()?.hide();
   }
 

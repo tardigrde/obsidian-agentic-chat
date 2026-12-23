@@ -36,7 +36,7 @@ export function renderUserBubble(
   // Persisted turns are editable: click to reload the prompt and rewrite it.
   if (editIndex !== undefined) {
     el.addClass("is-editable");
-    el.setAttribute("aria-label", "Click to edit and resend");
+    el.setAttribute("aria-label", "Rewind to here: click to edit and resend");
     el.addEventListener("click", (event) => {
       // A thumbnail without a vault path has no handler of its own; its click
       // must not fall through to editing.
