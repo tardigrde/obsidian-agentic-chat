@@ -65,6 +65,7 @@ are not checked. You get the card, and it says why.
 
 **Auto can be wrong.** In our tests it let no wrong call run, but the tests are
 170 made-up calls, not your vault. A page or a note can also try to fool it.
+If you answer "yes" to a reply, Auto takes that as your yes to all of it.
 `/undo` takes back most vault changes. It cannot take back an MCP call or a
 download, so Auto must be more sure before it lets one run.
 

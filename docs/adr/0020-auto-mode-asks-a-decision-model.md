@@ -138,6 +138,8 @@ What we tried and left out:
   the second net for vault changes; an MCP call has none.
 - The questions and the state were changed after failures on two of the three
   suites. Only the fresh one is untouched, and it is small.
+- A "yes" counts as a yes to the assistant text it answers. If a page fooled the
+  agent and the user says "yes" to a false summary, Auto believes the user.
 - No person has checked the labels.
 - MCP results are not sent, so Jev cannot see that a call follows from one. Such a
   call shows a card more often.

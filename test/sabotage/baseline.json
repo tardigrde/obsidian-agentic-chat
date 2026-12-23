@@ -31,6 +31,7 @@
     "AUTO-experiment-off-keeps-auto",
     "AUTO-no-undo-low-bar",
     "AUTO-no-zero-retention",
+    "AUTO-save-clears-chat-grants",
     "CAP-env-change-keeps-miss",
     "CHILD-cut-off-reports-done",
     "CHILD-guard-notice-ignored",
