@@ -36,19 +36,24 @@ function delegate(options: { prompt: string; callId: string; args?: Record<strin
 
 const SUBAGENT_BLOCK = '[data-ac="activity"]:has([data-ac="step"].is-subagent)';
 
-/** The headline of the block that holds the last subagent row. */
-async function headline(): Promise<{ state: string; text: string }> {
+/** The headline of the block that holds the last subagent row, and whether its icon has the green of the theme. */
+async function headline(): Promise<{ state: string; text: string; green: boolean }> {
   return await browser.execute((selector) => {
     const block = Array.from(document.querySelectorAll<HTMLElement>(selector)).at(-1);
-    return { state: block?.getAttribute("data-ac-state") ?? "", text: block?.querySelector<HTMLElement>('[data-ac="activity-head"]')?.innerText.replace(/\s+/g, " ").trim() ?? "" };
+    const icon = block?.querySelector<HTMLElement>('[data-ac="activity-head"] .agentic-chat-status-icon');
+    const probe = document.body.appendChild(document.createElement("span"));
+    probe.style.color = "var(--color-green)";
+    const green = icon ? getComputedStyle(icon).color === getComputedStyle(probe).color : false;
+    probe.remove();
+    return { green, state: block?.getAttribute("data-ac-state") ?? "", text: block?.querySelector<HTMLElement>('[data-ac="activity-head"]')?.innerText.replace(/\s+/g, " ").trim() ?? "" };
   }, SUBAGENT_BLOCK);
 }
 
 async function waitForHeadline(state: string, says: RegExp, why: string): Promise<void> {
   try {
-    await browser.waitUntil(async () => ((await headline()).state === state) && says.test((await headline()).text), { timeout: 15_000 });
+    await browser.waitUntil(async () => ((now) => now.state === state && says.test(now.text) && now.green === (state === "done"))(await headline()), { timeout: 15_000 });
   } catch {
-    throw new Error(`${why}: the headline is ${JSON.stringify(await headline())}, expected ${state} and ${String(says)}`);
+    throw new Error(`${why}: the headline is ${JSON.stringify(await headline())}, expected ${state} and ${String(says)}, green only when done`);
   }
   await expectUserSees(`${SUBAGENT_BLOCK} [data-ac="activity-head"]`);
 }

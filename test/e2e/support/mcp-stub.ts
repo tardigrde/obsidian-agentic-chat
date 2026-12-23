@@ -109,6 +109,7 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
     });
     request.on("end", () => {
       if (options.oauth && handleOAuth(request, response, path, body)) return;
+      headers.push(request.headers);
       if (request.method !== "POST") {
         response.writeHead(405);
         response.end();
@@ -116,7 +117,6 @@ export function startMcpStub(options: McpStubOptions = {}): Promise<McpStubHandl
       }
       const bearer = /^Bearer (.+)$/i.exec(String(request.headers.authorization ?? ""))?.[1] ?? "";
       bearers.push(bearer);
-      headers.push(request.headers);
       if (options.oauth && (!accessToken || bearer !== accessToken)) {
         json(response, 401, { error: "unauthorized" }, {
           "www-authenticate": `Bearer resource_metadata="${options.challengeUrl ?? `${base}/.well-known/oauth-protected-resource`}"`,

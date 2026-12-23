@@ -2,7 +2,7 @@ import { $, browser } from "@wdio/globals";
 import { allowApproval, denyApproval, submitComposer, waitForApproval, waitForIdle, waitForTranscript } from "../support/chat";
 import { setAgentMode, type Scenario } from "../support/scenario";
 import { gatewayUrl, must, restartPlugin, storedText } from "../support/settings-scenario";
-import { clickConfirmModalButton, closeAgenticChatSettings, focusSettingsWindow, openAgenticChatSettings, selectSettingsTab, setSettingSelect, setSettingToggle, waitForSetting } from "../support/settings-ui";
+import { clickConfirmModalButton, closeAgenticChatSettings, focusMainWindow, focusSettingsWindow, openAgenticChatSettings, selectSettingsTab, setSettingSelect, setSettingToggle, waitForSetting } from "../support/settings-ui";
 import { addTab } from "../support/tabs";
 import { expectUserSees } from "../support/visible";
 import { text, tool } from "../../support/fake-gateway";
@@ -73,12 +73,14 @@ async function withOpenRouter(steps: () => Promise<void>): Promise<void> {
   try {
     await steps();
   } finally {
-    await closeAgenticChatSettings();
+    // First, so that a settings window that does not close cannot leave the stub behind.
+    await focusMainWindow();
     await browser.execute(() => {
       const page = window as unknown as StubWindow;
       if (page.autoStub) window.fetch = page.autoStub.realFetch;
       delete page.autoStub;
     });
+    await closeAgenticChatSettings();
   }
 }
 
