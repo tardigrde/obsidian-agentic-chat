@@ -188,10 +188,11 @@ export const subagentProfile: Scenario = {
         const wanted = { chat: requestOf("work"), call_same: requestOf("work"), call_spare: requestOf("spare"), compaction: requestOf("work") };
         const failures = Object.entries(wanted).filter(([name, sender]) => [...(seen.get(name) ?? [])].join() !== sender).map(([name, sender]) => `wire: ${name} went to ${JSON.stringify([...(seen.get(name) ?? [])])}, expected ${sender}`);
         if (seen.size !== 4) failures.push(`wire: requests of ${[...seen.keys()].join(", ")}`);
-        // No tool takes a key or a setting, and only a subagent start names a profile.
-        const tools = (requests[0]?.body?.tools as Array<{ function: { name: string; parameters?: { properties?: Record<string, unknown> } } }>) ?? [];
+        // No tool takes a key or a setting, and only a subagent start names a profile, when the user asks.
+        const tools = (requests[0]?.body?.tools as Array<{ function: { name: string; description: string; parameters?: { properties?: Record<string, unknown> } } }>) ?? [];
         const named = tools.flatMap(({ function: { name, parameters } }) => Object.keys(parameters?.properties ?? {}).filter((key) => /profile|key|secret|setting/i.test(key)).map((key) => `${name}.${key}`));
         if (named.join() !== "subagent.profile") failures.push(`wire: the tools take ${named.join(", ")}`);
+        if (!/profile; set only when the user asks/.test(tools.find((entry) => entry.function.name === "subagent")?.function.description ?? "")) failures.push("wire: the model is not told to name a profile only when the user asks");
         return failures;
       },
     },
