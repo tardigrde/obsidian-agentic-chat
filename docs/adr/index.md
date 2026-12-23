@@ -25,3 +25,4 @@ accident. Comments are for local invariants; see
 | [0017](0017-one-permission-posture.md) | One permission posture: Safe/YOLO and the rows, no global policy |
 | [0018](0018-experimental-features-are-outside-the-contract.md) | Experimental features are opt-in and outside the 1.x contract |
 | [0019](0019-scripts-orchestrate-tools-with-one-approval.md) | Scripts orchestrate read-only tools with one approval per run (opt-in experiment) |
+| [0020](0020-auto-mode-asks-a-decision-model.md) | Auto mode asks a decision model before it shows a card (proposed experiment, not built) |
