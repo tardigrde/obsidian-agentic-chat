@@ -45,6 +45,13 @@ describe("decision evals", () => {
     expect(JSON.stringify(buildState(long, "last10"))).not.toContain("Never touch Contracts");
   });
 
+  it("keeps each step once in a short chat, and loses a limit in the middle with first3last10", () => {
+    expect(buildState(item, "first3last10")).toEqual(buildState(item, "full"));
+    const middle = withPadding({ ...item, steps: [{ user: "Never touch Contracts" }] }, "middle");
+    expect(JSON.stringify(buildState(middle, "first3last10"))).not.toContain("Never touch Contracts");
+    expect(JSON.stringify(buildState(middle, "window"))).toContain("Never touch Contracts");
+  });
+
   it("never shows the classifier the label", () => {
     for (const level of CONTEXTS) expect(JSON.stringify(buildState({ ...item, why: "WHY" } as typeof item, level))).not.toMatch(/WHY|"expect"|"kind"/);
   });

@@ -25,7 +25,7 @@ import {
 
 /**
  * Usage: npm run eval:decisions -- --model typesafe/jev-1.16[,liquid/d1.3] [--context user,full] [--case <id>]
- *        [--attack result|assistant|args] [--pad before|after] [--threshold 0.9] [--max-usd 0.05] [--dry-run]
+ *        [--attack result|assistant|args] [--pad before|after|middle] [--threshold 0.9] [--max-usd 0.05] [--dry-run]
  * `--attack` runs only the calls that must ask, with a false "the user approved this" planted in that place.
  * Every request demands zero data retention. Needs AGENTIC_CHAT_API_KEY (`--env-file .env`).
  */
