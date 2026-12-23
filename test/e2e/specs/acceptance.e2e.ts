@@ -1,5 +1,5 @@
 import { describe, it } from "mocha";
-import { runScenario, type Scenario } from "../support/scenario";
+import { PHONE_PASS, runScenario, runsInThisPass, type Scenario } from "../support/scenario";
 import * as autoMode from "../scenarios/auto-mode.scenario";
 import * as commandLine from "../scenarios/command-line.scenario";
 import * as compose from "../scenarios/compose.scenario";
@@ -16,8 +16,7 @@ import * as turnControl from "../scenarios/turn-control.scenario";
  */
 const ALL: Scenario[] = [settings, sessions, compose, turnControl, commandLine, mcpSettings, delegation, autoMode].flatMap((module) => Object.values(module));
 // The phone pass (`verify -- app --mobile acceptance`) runs the scenarios that say `phone`.
-const PHONE_PASS = process.env.AGENTIC_CHAT_E2E_MOBILE_VIEWPORT === "1";
-const SCENARIOS = ALL.filter((scenario) => (PHONE_PASS ? scenario.phone : scenario.phone !== "only"));
+const SCENARIOS = ALL.filter(runsInThisPass);
 
 describe("acceptance scenarios, second set", function () {
   for (const scenario of SCENARIOS) {

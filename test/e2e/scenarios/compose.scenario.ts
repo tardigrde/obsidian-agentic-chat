@@ -111,11 +111,11 @@ export const commandMenu: Scenario = {
     const all = (await menuItems()).length;
     let problems = await menuProblems();
     must(problems.length === 0, `after /: ${problems.join("; ")}`);
-    // `/sta` narrows it to the commands whose name or description has a word that starts so.
+    // `/sta` narrows it to the commands with those letters in the name. A match in the description only is not listed.
     await type("sta");
     await browser.waitUntil(async () => (await menuItems()).length < all, { timeout: 5_000, timeoutMsg: "/sta does not narrow the menu" });
     const items = await menuItems();
-    must(items.length > 0 && items.every((item) => /sta/i.test(item)), `/sta lists ${JSON.stringify(items)}`);
+    must(items.length > 0 && items.every((item) => /^\S*sta/i.test(item)), `/sta lists ${JSON.stringify(items)}`);
     problems = await menuProblems();
     must(problems.length === 0, `after /sta: ${problems.join("; ")}`);
   },

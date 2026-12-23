@@ -33,7 +33,7 @@ export interface Scenario {
   ignoredGlobs?: string;
   /**
    * Also runs in the phone pass (`verify -- app --mobile scenarios`): a 390x844 emulated window, not real Obsidian
-   * Mobile. `"only"` runs there and not on desktop (a claim about the phone layout; `acceptance.e2e.ts` only).
+   * Mobile. `"only"` runs there and not on desktop (a claim about the phone layout).
    */
   phone?: boolean | "only";
   /** How the fake gateway misbehaves, for example `{ rejectField: "stream_options" }`. `models` replaces the one priced `fake-model`. */
@@ -51,6 +51,12 @@ export interface Scenario {
     wire?: WireExpectation;
   };
 }
+
+/** True in the phone pass (`verify -- app --mobile`). */
+export const PHONE_PASS = process.env.AGENTIC_CHAT_E2E_MOBILE_VIEWPORT === "1";
+
+/** Whether this pass, phone or desktop, runs the scenario. */
+export const runsInThisPass = (scenario: Scenario): boolean => (PHONE_PASS ? Boolean(scenario.phone) : scenario.phone !== "only");
 
 /** Close every notice, so the next check sees only new ones and no old one covers a button. */
 export async function clearNotices(): Promise<void> {

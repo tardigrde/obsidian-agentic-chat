@@ -271,6 +271,7 @@ export const lanes = {
       return [step("production bundle", NODE, ["scripts/build.mjs", "production"]), productionBootStep(), productionWireStep()];
     }
     if (mobile) {
+      // Not the phone scenarios of scenarios.e2e.ts: they run in the release lane, to keep the PR shard short.
       const targets = specs.length > 0 ? specs : [MOBILE_SPEC, MOBILE_ACCEPTANCE_SPEC];
       return [...bundle, ...targets.map((spec) => mobileStep(`mobile ${path.basename(spec)}`, spec))];
     }

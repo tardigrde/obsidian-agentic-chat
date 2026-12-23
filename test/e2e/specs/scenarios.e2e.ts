@@ -1,5 +1,5 @@
 import { describe, it } from "mocha";
-import { runScenario, type Scenario } from "../support/scenario";
+import { PHONE_PASS, runScenario, runsInThisPass, type Scenario } from "../support/scenario";
 import * as approval from "../scenarios/approval.scenario";
 import * as approvalCards from "../scenarios/approval-cards.scenario";
 import * as limits from "../scenarios/limits.scenario";
@@ -27,8 +27,7 @@ import * as mcpOauth from "../scenarios/mcp-oauth.scenario";
  */
 const ALL: Scenario[] = [...Object.values(approval), ...Object.values(approvalMore), ...Object.values(sessionKeeps), ...Object.values(tabs), ...Object.values(limits), ...Object.values(approvalCards), ...Object.values(approvalYolo), ...Object.values(privacy), ...Object.values(turn), ...Object.values(turnMore), ...Object.values(turnRecovery), ...Object.values(subagent), ...Object.values(commands), ...Object.values(compaction), ...Object.values(models), ...Object.values(settingsMode), ...Object.values(mcp), ...Object.values(mcpOauth), ...Object.values(codemode)];
 // The phone pass (`verify -- app --mobile scenarios`) runs the scenarios that say `phone: true`.
-const PHONE_PASS = process.env.AGENTIC_CHAT_E2E_MOBILE_VIEWPORT === "1";
-const SCENARIOS = PHONE_PASS ? ALL.filter((scenario) => scenario.phone) : ALL;
+const SCENARIOS = ALL.filter(runsInThisPass);
 
 describe("acceptance scenarios", function () {
   for (const scenario of SCENARIOS) {
