@@ -9,7 +9,7 @@ import { closeGateway, useGateway } from "../support/wire";
  * never reaches the model. Text that only starts with a slash, such as a path,
  * still goes to the model.
  */
-describe("unknown slash command", function () {
+describe("slash commands: an unknown word, and /export json", function () {
   let gateway: FakeGateway;
 
   before(async function () {
@@ -37,5 +37,19 @@ describe("unknown slash command", function () {
     await waitForIdle();
     expect(gateway.chatRequests).toHaveLength(1);
     expect(JSON.stringify(gateway.chatRequests[0]?.body)).toContain("/home/me/notes.md");
+  });
+
+  it("/export json saves the chat's transcript as a .jsonl file in the vault", async function () {
+    await submitComposer("/export json");
+    await waitForTranscript("Agentic Chat Exports/");
+    const exported = await browser.executeObsidian(async ({ app }) => {
+      const { files } = await app.vault.adapter.list("Agentic Chat Exports");
+      return await Promise.all(files.map(async (path) => ({ path, content: await app.vault.adapter.read(path) })));
+    });
+    expect(exported).toHaveLength(1);
+    expect(exported[0]?.path).toMatch(/\.jsonl$/);
+    const lines = (exported[0]?.content ?? "").trimEnd().split("\n").map((line) => JSON.parse(line) as { type: string });
+    expect(lines[0]?.type).toBe("session");
+    expect(exported[0]?.content).toContain("The model got the path.");
   });
 });

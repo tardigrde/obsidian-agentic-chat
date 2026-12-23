@@ -160,6 +160,27 @@ export function parseSubagentReport(text: string): ParsedSubagentReport | null {
   };
 }
 
+/** The report without its untrusted-output wrapper. */
+export const reportText = (report: ParsedSubagentReport): string => unwrapToolOutput(report.body);
+
+/**
+ * The report as the model reads it: the row summary repeats the report (or the
+ * failure text) and is only for the chat row, so it is left out of the request.
+ * A stopped child's summary holds the stop reason and stays. The saved message
+ * is never changed.
+ */
+export function messageForModel(message: AgentMessage): AgentMessage {
+  if (message.role !== "user") return message;
+  const text = messageText(message);
+  const report = parseSubagentReport(text);
+  if (!report?.summary || report.status === "aborted") return message;
+  const sources = report.sources?.length ? trailer(SOURCES_PREFIX, report.sources) : "";
+  const body = wrapToolOutput(`${unwrapToolOutput(report.body)}${sources}`, "subagent");
+  const header = text.slice(0, text.indexOf("\n") + 1).replace(' sum="1"', "");
+  const content: UserMessage["content"] = [{ type: "text", text: `${header}${body}${CLOSING}` }];
+  return { ...message, content };
+}
+
 export function messageText(message: unknown): string {
   if (!message || typeof message !== "object") return "";
   const { role, content } = message as { role?: unknown; content?: unknown };

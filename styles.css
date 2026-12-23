@@ -479,7 +479,10 @@ body.is-mobile,
   font-size: var(--ac-font-small);
 }
 
-.agentic-chat-error-retry {
+/* `.agentic-chat-view button.<class>`, here and below: a single class loses to
+   Obsidian's `button:not(.clickable-icon)` (0,1,1) and its :hover, which then
+   paint their own box, shadow, and text colour over ours. */
+.agentic-chat-view button.agentic-chat-error-retry {
   display: inline-flex;
   align-items: center;
   gap: var(--ac-space-1);
@@ -502,8 +505,10 @@ body.is-mobile,
   height: var(--ac-icon-xs);
 }
 
-.agentic-chat-error-retry:hover {
+.agentic-chat-view button.agentic-chat-error-retry:hover {
   background-color: var(--ac-hover);
+  color: var(--ac-text);
+  box-shadow: none;
 }
 
 /* A multi-line error collapses so only its first line shows until expanded. */
@@ -628,6 +633,7 @@ body.is-mobile,
   color: var(--ac-text);
   font-weight: var(--ac-weight-medium);
   margin-bottom: var(--ac-space-1);
+  overflow-wrap: anywhere;
 }
 
 .agentic-chat-ask-state {
@@ -647,8 +653,16 @@ body.is-mobile,
   gap: var(--ac-space-1);
 }
 
-.agentic-chat-ask-choice {
+/* Beats Obsidian's `button:not(.clickable-icon)` (0,1,1), whose fixed height
+   and `nowrap` cut a long choice off the card. */
+.agentic-chat-view button.agentic-chat-ask-choice {
   width: fit-content;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--ac-hit);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 
 .agentic-chat-ask-input {
@@ -771,7 +785,7 @@ body.is-mobile,
   gap: var(--ac-space-1h);
 }
 
-.agentic-chat-source-chip {
+.agentic-chat-view button.agentic-chat-source-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--ac-space-1);
@@ -789,11 +803,16 @@ body.is-mobile,
   transition: background-color var(--ac-motion), color var(--ac-motion);
 }
 
-.agentic-chat-source-chip:hover {
+.agentic-chat-view button.agentic-chat-source-chip:hover {
   background-color: var(--ac-hover);
   color: var(--ac-text);
+  box-shadow: none;
 }
 
+/* These buttons drop Obsidian's shadow, and with it its focus ring. */
+.agentic-chat-view button.agentic-chat-action-row:focus-visible,
+.agentic-chat-view button.agentic-chat-diff-expand:focus-visible,
+.agentic-chat-view button.agentic-chat-menu-item:focus-visible,
 .agentic-chat-source-chip:focus-visible,
 .agentic-chat-error-retry:focus-visible {
   outline: var(--ac-line-strong) solid var(--ac-accent);
@@ -1347,7 +1366,7 @@ body.is-mobile,
   line-height: 1.55;
 }
 
-.agentic-chat-diff-expand {
+.agentic-chat-view button.agentic-chat-diff-expand {
   display: block;
   width: 100%;
   padding: var(--ac-space-0) var(--ac-space-2);
@@ -1373,7 +1392,7 @@ body.is-mobile,
   justify-content: flex-end;
 }
 
-.agentic-chat-deny-cancel {
+.agentic-chat-view button.agentic-chat-deny-cancel {
   min-height: var(--ac-hit);
   padding: 0 var(--ac-space-3);
   border-radius: var(--ac-radius-s);
@@ -1690,7 +1709,7 @@ body.is-mobile,
 }
 
 /* S4: "Open full report" looks like the chat's chips, with a small file icon. */
-.agentic-chat-subagent-open-report {
+.agentic-chat-view button.agentic-chat-subagent-open-report {
   display: inline-flex;
   align-items: center;
   gap: var(--ac-space-1);
@@ -1708,9 +1727,10 @@ body.is-mobile,
   transition: background-color var(--ac-motion), color var(--ac-motion);
 }
 
-.agentic-chat-subagent-open-report:hover {
+.agentic-chat-view button.agentic-chat-subagent-open-report:hover {
   background-color: var(--ac-hover);
   color: var(--ac-text);
+  box-shadow: none;
 }
 
 .agentic-chat-subagent-open-report:focus-visible {
@@ -1730,7 +1750,7 @@ body.is-mobile,
 }
 
 /* S2: the row's link to its reported-back block. */
-.agentic-chat-subagent-report-link {
+.agentic-chat-view button.agentic-chat-subagent-report-link {
   align-self: flex-start;
   margin-top: var(--ac-space-1);
   padding: 0;
@@ -1749,7 +1769,10 @@ body.is-mobile,
   font-size: var(--ac-font-small);
 }
 
-.agentic-chat-subagent-report-link:hover {
+.agentic-chat-view button.agentic-chat-subagent-report-link:hover {
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--ac-link);
   text-decoration: underline;
 }
 
@@ -1906,7 +1929,7 @@ body.is-mobile,
 }
 
 /* Touch has no Esc key: an edit in progress gets a visible Cancel button. */
-.agentic-chat-edit-cancel {
+.agentic-chat-view button.agentic-chat-edit-cancel {
   flex: 0 0 auto;
   min-height: var(--ac-hit);
   padding: 0 var(--ac-space-2h);
@@ -2158,7 +2181,7 @@ body.is-mobile,
   font-size: var(--ac-font-small);
 }
 
-.agentic-chat-menu-item {
+.agentic-chat-view button.agentic-chat-menu-item {
   display: flex;
   align-items: center;
   gap: var(--ac-space-2);
@@ -2175,9 +2198,11 @@ body.is-mobile,
   cursor: pointer;
 }
 
-.agentic-chat-menu-item:hover,
-.agentic-chat-menu-item:focus-visible {
+.agentic-chat-view button.agentic-chat-menu-item:hover,
+.agentic-chat-view button.agentic-chat-menu-item:focus-visible {
   background-color: var(--ac-hover);
+  color: var(--ac-text);
+  box-shadow: none;
 }
 
 .agentic-chat-menu-num {
@@ -3087,7 +3112,7 @@ body.is-mobile,
   gap: var(--ac-space-0);
 }
 
-.agentic-chat-action-row {
+.agentic-chat-view button.agentic-chat-action-row {
   display: flex;
   align-items: center;
   gap: var(--ac-space-1h);
@@ -3100,8 +3125,9 @@ body.is-mobile,
   cursor: pointer;
 }
 
-.agentic-chat-action-row:hover {
+.agentic-chat-view button.agentic-chat-action-row:hover {
   background-color: var(--ac-hover);
+  box-shadow: none;
 }
 
 .agentic-chat-action-row-icon {
@@ -3196,11 +3222,11 @@ body.is-mobile,
 /* Touch: every control reaches 44px. Rows and buttons grow; small pills and
    the chip × keep their look and get an invisible 44px hit area around them. */
 .is-mobile .agentic-chat-step-head,
-.is-mobile .agentic-chat-error-retry,
+.is-mobile button.agentic-chat-error-retry,
 .is-mobile .agentic-chat-thought-head,
 .is-mobile .agentic-chat-subagent-stop,
-.is-mobile .agentic-chat-subagent-report-link,
-.is-mobile .agentic-chat-diff-expand {
+.is-mobile button.agentic-chat-subagent-report-link,
+.is-mobile button.agentic-chat-diff-expand {
   min-height: var(--ac-hit);
 }
 
@@ -3216,7 +3242,7 @@ body.is-mobile,
 
 .is-mobile .agentic-chat-source-chip,
 .is-mobile .agentic-chat-chip-remove,
-.is-mobile .agentic-chat-subagent-open-report {
+.is-mobile button.agentic-chat-subagent-open-report {
   position: relative;
 }
 

@@ -73,8 +73,10 @@ export function createAskUserPrompt(
       return;
     }
     signal?.addEventListener("abort", onAbort, { once: true });
-    for (const choice of request.choices) {
-      choices?.createEl("button", { cls: "agentic-chat-ask-choice", text: choice }).addEventListener("click", () => settle(choice));
+    if (choices) {
+      for (const choice of request.choices) {
+        acHook(choices.createEl("button", { cls: "agentic-chat-ask-choice", text: choice }), "ask-choice").addEventListener("click", () => settle(choice));
+      }
     }
     submit.addEventListener("click", () => settle(textarea.value));
     textarea.addEventListener("keydown", (event) => {
